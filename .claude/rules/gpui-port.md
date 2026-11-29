@@ -40,5 +40,6 @@ Read `docs/plans/gpui-port/README.md` (decisions D1 to D15, agent rules, epic fl
 - Window tests: a test window starts inactive; call `window.activate_window()` before expecting focus events, a blur or a caret. A text-field owner reads `TextInput::selection_start()` (`selectionStart`), not `cursor()`.
 - Focus rings: an element draws its ring when `ui::focus_visible::ring_shows` (or `is_visible`) says so, never from `window.last_input_was_keyboard()` or GPUI's `focus_visible` style, which end with every pointer move (ADR 0056; a unit test guards it).
 - Known trap without a fix: a tile under the pointer when the window opens stays drawn hovered after the pointer leaves.
+- Navigate Rust with the `LSP` tool (rust-analyzer: goToDefinition, findReferences, hover, goToImplementation) before grep; run findReferences before changing a signature (CLAUDE.md "Code intelligence (LSP)").
 - Every glob in this rule must match a file.
 - After changing the scripts or the workflow: `python3 -m unittest discover -s .claude/skills/gpui-port/scripts`.

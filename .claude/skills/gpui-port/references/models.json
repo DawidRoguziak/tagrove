@@ -16,7 +16,7 @@
   ],
   "roles": {
     "implementer_hard": {
-      "model": "fable",
+      "model": "opus",
       "effort": "high",
       "use": "Implement step of epics with tier hard (architecture, virtual grid, models with races, data safety)"
     },
@@ -31,7 +31,7 @@
       "use": "Tests step: ports the TypeScript behaviour cases to Rust tests, independent of the implementer"
     },
     "fixer_hard": {
-      "model": "fable",
+      "model": "opus",
       "effort": "high",
       "use": "check, parity, review and gate fixes in hard epics"
     },
@@ -61,7 +61,7 @@
       "use": "review-conventions, review-tooling"
     },
     "verifier_high": {
-      "model": "fable",
+      "model": "opus",
       "effort": "high",
       "use": "review-verifier for P0/P1 candidates"
     },

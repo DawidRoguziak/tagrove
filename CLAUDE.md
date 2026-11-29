@@ -174,6 +174,10 @@ The GPUI binary accepts only its two identifiers, in every build (`src-gpui/crat
 
 Each profile's data lives in `${XDG_DATA_HOME:-~/.local/share}/<identifier>/`: `media.db`, `thumbs/`, and `instance.lock`. The lock is per profile.
 
+## Code intelligence (LSP)
+
+rust-analyzer runs as an LSP server for this repository. Use the `LSP` tool (from a REPL script: `tools.LSP({operation, filePath, line, character})`, 1-based) for Rust navigation instead of grep where it fits: `goToDefinition` and `hover` for types and signatures, `findReferences` before changing a signature, field or variant so every caller changes in the same edit, `workspaceSymbol` to locate a type, `goToImplementation` for trait implementations (the `Backend` port and its fakes), `incomingCalls` to trace who reaches a function. This holds for subagents and workflow agents too (implementers, fixers, reviewers, verifiers). Diagnostics after edits are a hint; `cargo check --locked` / clippy stay the authority.
+
 ## Verification
 
 Use the lowest test layer that proves the behavior (matrix in [testing.md](docs/development/testing.md#choosing-the-test-level)):

@@ -129,6 +129,7 @@ const RULES = [
   "- Desktop runs are serial and private: a private Xvfb display with temporary XDG directories, never the user's real display or real app data; never two display-bound commands at once; never kill processes by name; never delete a lock you did not create; always stop what you started. `bun run test:all` and the full `bun run test:e2e:tauri` are run only by this workflow's gate.",
   "- Destructive behaviour (delete, clear, restore, duplicate resolution) is tested only on fresh temporary roots; never personal folders, the repository root or real app data.",
   "- The repository is public: no private paths, user names or real media names in code, docs, notes or fixtures.",
+  "- Use the LSP tool (rust-analyzer; callable from a REPL script as tools.LSP({operation, filePath, line, character})) for code navigation instead of grep where it fits: goToDefinition and hover for types and signatures, findReferences before changing a function signature, struct field or enum variant so every caller is updated in the same edit, workspaceSymbol to find a type, goToImplementation for trait impls (Backend port, fake backends). It is faster and more precise than reading and grepping; diagnostics still come from cargo check.",
   "- A single command of yours stops after 10 minutes; keep your own runs targeted (one crate, one test filter)."
 ].join("\n");
 
@@ -282,6 +283,7 @@ function brief(scope) {
     "Your files: all",
     `Rules to read: ${names(scope.rules)}   Docs to read: ${names(docs)}`,
     "User concerns: none",
+    "Code navigation: use the LSP tool (rust-analyzer; tools.LSP from a REPL script) for goToDefinition, findReferences, hover and goToImplementation when you trace callers, guards and types; prefer it over grep for Rust symbols.",
     "",
     "Return your findings through the structured output: one entry per finding with the fields of .claude/skills/review-changes/references/signal-bar.md, and `notes` for the short prose summary. An empty findings list is a normal, valuable result."
   ].join("\n");

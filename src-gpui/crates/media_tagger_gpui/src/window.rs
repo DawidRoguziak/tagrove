@@ -51,6 +51,9 @@ pub struct ShellStart {
     pub lightbox: Option<ScenarioLightbox>,
     /// The settings page, open (`Scenario::settings`).
     pub settings: Option<ScenarioSettings>,
+    /// Animated pictures stay on their first frame, so that the window comes to
+    /// rest for a comparison's capture (every scenario; epic E20).
+    pub still_animations: bool,
 }
 
 impl Default for ShellStart {
@@ -64,6 +67,7 @@ impl Default for ShellStart {
             dock: None,
             lightbox: None,
             settings: None,
+            still_animations: false,
         }
     }
 }
@@ -346,6 +350,9 @@ pub fn open_main_window_started(
         if let Some(settings) = start.settings {
             runtime.script_settings(settings, cx);
         }
+        runtime.animations().clone().update(cx, |animations, cx| {
+            animations.set_still(start.still_animations, cx)
+        });
     });
     let window = cx.open_window(options, |window, cx| {
         cx.new(|cx| ShellView::new(runtime.clone(), window, cx))

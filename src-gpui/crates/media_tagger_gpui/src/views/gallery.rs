@@ -37,6 +37,7 @@ mod selection;
 
 use std::{
     cell::Cell,
+    collections::HashSet,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -50,9 +51,11 @@ use media_tagger_client::{
     controls::{ButtonVariant, SliderRange},
     gallery::{
         layout::{self as gallery_layout, area, group_plates, media_group, thumbnail_key},
-        scrollbar_visible, GridEffect, GridGeometry, GridInput, LibraryRange, ScrollEdge,
-        ScrollbarDrag, SelectionGesture, SelectionInput, TileRequest, TimelineEffect,
-        TimelineInput, TimelineScrubber, VirtualGrid,
+        scrollbar_visible,
+        virtual_grid::IDLE_DELAY,
+        GridEffect, GridGeometry, GridInput, LibraryRange, ScrollEdge, ScrollbarDrag,
+        SelectionGesture, SelectionInput, TileRequest, TimelineEffect, TimelineInput,
+        TimelineScrubber, VirtualGrid,
     },
     i18n::I18n,
     library::{QueryInput, Viewport},
@@ -70,10 +73,10 @@ use media_tagger_client::{
 };
 
 pub use grid::{
-    chip_selector, group_plate_selector, init, key_bindings, loader_selector, picture_selector,
-    placeholder_selector, selection_mark_selector, tile_selector, GalleryEvent, LineDown, LineUp,
-    PageDown, PageUp, ScrollEnd, ScrollStart, SelectAll, FOOTER_SELECTOR, LOAD_ERROR_SELECTOR,
-    LOAD_RETRY_ID, SELECTION_RECTANGLE_SELECTOR, VIEWPORT_SELECTOR,
+    animation_selector, chip_selector, group_plate_selector, init, key_bindings, loader_selector,
+    picture_selector, placeholder_selector, selection_mark_selector, tile_selector, GalleryEvent,
+    LineDown, LineUp, PageDown, PageUp, ScrollEnd, ScrollStart, SelectAll, FOOTER_SELECTOR,
+    LOAD_ERROR_SELECTOR, LOAD_RETRY_ID, SELECTION_RECTANGLE_SELECTOR, VIEWPORT_SELECTOR,
 };
 pub use position::{
     timeline_tick_selector, timeline_year_selector, SCROLLBAR_SELECTOR, SCROLLBAR_THUMB_SELECTOR,
@@ -87,6 +90,7 @@ use super::{
     search::SearchBar,
 };
 use crate::{
+    animations::{Animations, Owner, TileAnimation},
     control::hooks,
     runtime::{self, Runtime},
     thumbs::Thumbnails,
@@ -123,6 +127,11 @@ type DemandStamp = (u64, Option<LibraryRange>, bool);
 pub struct GalleryView {
     runtime: Entity<Runtime>,
     thumbnails: Entity<Thumbnails>,
+    /// The animations of the tiles in view (epic E20).
+    animations: Entity<Animations>,
+    /// The window's scale factor as the last frame drew it: a tile's animation is
+    /// decoded at the tile's size in device pixels.
+    scale: f32,
     /// The search field and its tools; made and dropped with the view.
     search: Entity<SearchBar>,
     settings_opener: FocusHandle,
@@ -138,6 +147,14 @@ pub struct GalleryView {
     started: Instant,
     /// Ends the fast-scroll pause; replaced by every step that keeps it paused.
     idle_timer: Option<Task<()>>,
+    /// The scroll steps that moved the grid, slow ones included, and the timer that
+    /// ends the motion [`IDLE_DELAY`] after the last of them: while it runs, no
+    /// tile animation starts (`Self::sync_animations`). Replaced by every step.
+    motion: u64,
+    moving: Option<u64>,
+    motion_timer: Option<Task<()>>,
+    /// The assets whose tile animations the grid last asked to play.
+    animating: HashSet<i64>,
     /// The viewport the query model was last told, with the page-failure epoch it
     /// was told at: a new epoch publishes the same range again.
     published: (Option<Viewport>, u64),
@@ -205,6 +222,7 @@ impl GalleryView {
             )
         });
         let thumbnails = runtime.read(cx).thumbnails().clone();
+        let animations = runtime.read(cx).animations().clone();
         let search = cx.new(|cx| SearchBar::new(runtime.clone(), window, cx));
         let subscriptions = vec![
             cx.subscribe(&tile_size, |this, _, event, cx| {
@@ -231,6 +249,8 @@ impl GalleryView {
             }),
             // A picture arrived or failed: the tiles are drawn again.
             cx.observe(&thumbnails, |_, _, cx| cx.notify()),
+            // A tile's animation moved to its next frame.
+            cx.observe(&animations, |_, _, cx| cx.notify()),
             cx.observe_window_bounds(window, |_, _, cx| cx.notify()),
             cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
@@ -262,6 +282,8 @@ impl GalleryView {
                 }
                 this.thumbnails
                     .update(cx, |thumbnails, _| thumbnails.sync(Vec::new(), false));
+                this.animations
+                    .update(cx, |animations, cx| animations.sync_tiles(Vec::new(), cx));
             }),
         ];
         let (page_failure_epoch, gesture_stamp) = {
@@ -278,6 +300,8 @@ impl GalleryView {
         let mut view = Self {
             runtime,
             thumbnails,
+            animations,
+            scale: 1.0,
             search,
             settings_opener,
             tile_size,
@@ -286,6 +310,10 @@ impl GalleryView {
             viewport_size: None,
             started: cx.background_executor().now(),
             idle_timer: None,
+            motion: 0,
+            moving: None,
+            motion_timer: None,
+            animating: HashSet::new(),
             published: (None, page_failure_epoch),
             demand: None,
             grid_focus: cx.focus_handle(),
@@ -484,7 +512,50 @@ impl GalleryView {
             self.thumbnails
                 .update(cx, |thumbnails, _| thumbnails.sync(tiles, paused));
         }
+        self.sync_animations(cx);
         cx.notify();
+    }
+
+    /// The animated pictures among the tiles in view play once scrolling has
+    /// stopped (`ScrollIdle`): a fast scroll pauses them all and asks for no decode,
+    /// and while a slower one goes on, the tiles that played keep playing as long as
+    /// they stay in view, but none that came into view starts. A GIF plays from its
+    /// summary's path, an animated WebP or APNG once its original was read (epic
+    /// E20).
+    fn sync_animations(&mut self, cx: &mut Context<Self>) {
+        let side = (self.grid.layout().size as f32 * self.scale)
+            .round()
+            .max(1.0) as u32;
+        let moving = self.moving.is_some();
+        let mut tiles: Vec<TileAnimation> = match self.grid.range() {
+            Some(range) if !self.grid.paused() => {
+                let query = self.runtime.read(cx).model().query();
+                let animations = self.animations.read(cx);
+                (range.visible_start_index..=range.visible_end_index)
+                    .filter_map(|index| {
+                        let asset = query.asset_at(index)?;
+                        let path = match asset.kind.as_str() {
+                            "gif" => std::path::PathBuf::from(asset.preview_path.as_ref()?),
+                            "image" => animations.animated_path(asset.id)?.to_owned(),
+                            _ => return None,
+                        };
+                        Some(TileAnimation {
+                            asset_id: asset.id,
+                            path,
+                            version: asset.thumb_version.clone(),
+                            area: (side, side),
+                        })
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        if moving {
+            tiles.retain(|tile| self.animating.contains(&tile.asset_id));
+        }
+        self.animating = tiles.iter().map(|tile| tile.asset_id).collect();
+        self.animations
+            .update(cx, |animations, cx| animations.sync_tiles(tiles, cx));
     }
 
     /// Applies a scroll input and starts the timer it asks for.
@@ -496,7 +567,18 @@ impl GalleryView {
     /// Hands `input` to the grid and starts the timers it asks for, without a
     /// refresh.
     fn grid_input(&mut self, input: GridInput, cx: &mut Context<Self>) {
-        for effect in self.grid.handle(input) {
+        let step = matches!(
+            input,
+            GridInput::ScrollBy { .. }
+                | GridInput::ScrollTo { .. }
+                | GridInput::ScrollToEdge { .. }
+        );
+        let before = self.grid.scroll_top();
+        let effects = self.grid.handle(input);
+        if step && self.grid.scroll_top() != before {
+            self.moved(cx);
+        }
+        for effect in effects {
             let GridEffect::IdleTimer { token, delay } = effect;
             hooks::busy_for(Busy::ScrollIdle, delay);
             self.idle_timer = Some(cx.spawn(async move |this, cx| {
@@ -508,6 +590,25 @@ impl GalleryView {
                 .ok();
             }));
         }
+    }
+
+    /// A scroll step moved the grid: the motion ends `IDLE_DELAY` after the last
+    /// step, however slow, and the tiles in view play from then on.
+    fn moved(&mut self, cx: &mut Context<Self>) {
+        self.motion += 1;
+        let motion = self.motion;
+        self.moving = Some(motion);
+        hooks::busy_for(Busy::ScrollIdle, IDLE_DELAY);
+        self.motion_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(IDLE_DELAY).await;
+            this.update(cx, |this, cx| {
+                if this.moving == Some(motion) {
+                    this.moving = None;
+                    this.refresh(cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     /// The viewport was laid out at `size`.
@@ -868,6 +969,7 @@ impl GalleryView {
                     .is_preview_selected(index, selection.is_selected(index, asset_id))
         };
         let thumbnails = self.thumbnails.read(cx);
+        let animations = self.animations.read(cx);
         let layout = *self.grid.layout();
         let size = layout.size as f32;
         let gap = layout.gap as f32;
@@ -907,6 +1009,7 @@ impl GalleryView {
                                 index,
                                 size,
                                 thumbnails.picture(&thumbnail_key(asset)),
+                                animations.frame(Owner::Tile(asset_id)),
                                 selected(index, Some(asset_id)),
                                 i18n,
                                 theme,
@@ -985,6 +1088,19 @@ impl Render for GalleryView {
         // Textures of pictures the cache dropped since the last frame.
         self.thumbnails
             .update(cx, |thumbnails, cx| thumbnails.release_textures(window, cx));
+        // And of the tiles' animation frames; a frame that only moved an animation
+        // is no work for the E2E control surface.
+        if self
+            .animations
+            .update(cx, |animations, cx| animations.drawn(window, cx))
+        {
+            hooks::media_frame_drawn();
+        }
+        let scale = window.scale_factor();
+        if scale != self.scale {
+            self.scale = scale;
+            self.sync_animations(cx);
+        }
         let header = self.header(&i18n, theme, window, cx);
         let body = match empty {
             Some(state) => {

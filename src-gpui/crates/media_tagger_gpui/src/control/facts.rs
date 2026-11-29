@@ -52,6 +52,13 @@ pub fn look(window: &Window, activity: &Activity, cx: &App) -> Look {
         if lightbox.originals().read(cx).is_loading() {
             busy.push(Busy::Original);
         }
+        if runtime
+            .animations()
+            .read(cx)
+            .is_opening(crate::animations::Owner::Lightbox)
+        {
+            busy.push(Busy::Animation);
+        }
         let video = lightbox.video().read(cx);
         if video.has_waiting() {
             busy.push(Busy::Replies);
@@ -63,7 +70,7 @@ pub fn look(window: &Window, activity: &Activity, cx: &App) -> Look {
     busy.extend(state::pending(now));
     Look {
         draws: state::draws(),
-        video_draws: state::video_draws(),
+        media_draws: state::media_draws(),
         busy,
     }
 }
@@ -120,6 +127,8 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
     };
     let shell = shell.read(cx);
     let runtime = shell.runtime().read(cx);
+    let animations = runtime.animations().read(cx);
+    facts.animations = animations.playing();
     if let Some(gallery) = shell.gallery() {
         let gallery = gallery.read(cx);
         let grid = gallery.grid();
@@ -163,6 +172,7 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
     let lightbox = shell.lightbox().read(cx);
     if lightbox.is_open() {
         facts.lightbox_media = Some(load_state(lightbox.originals().read(cx).state()));
+        facts.lightbox_frame = animations.frame_index(crate::animations::Owner::Lightbox);
         let video = lightbox.video().read(cx).model();
         if lightbox
             .shown()

@@ -5,9 +5,9 @@
 //! by itself. The GPUI adapter reads the file and decodes it on a background thread
 //! and holds the decoded pixels, so this module also decides what is too large to
 //! hold ([`decode_refusal`]) and prepares the bytes: the format is taken from the
-//! content, never from the file name ([`sniff_format`]), and a GIF is cut down to its
-//! first frame ([`gif_first_frame`]), because the GPUI lightbox shows a GIF as a still
-//! picture with a chip (plan decision D8; the animation is epic E20).
+//! content, never from the file name ([`sniff_format`]). An animated picture is played
+//! by the adapter frame by frame (epic E20, `crate::animation`);
+//! [`gif_first_frame`] is no longer on the lightbox's path.
 
 use super::{image_controls::ImageRect, model::SelectedAsset, reduce::DecodeBudget};
 
@@ -98,7 +98,8 @@ pub enum StageContent {
     Pending,
     /// The picture of an image, zoomable.
     Image,
-    /// The first frame of a GIF, zoomable, with the GIF chip.
+    /// A GIF, zoomable: its animation, and its first frame until the animation has
+    /// one (epic E20).
     Gif,
     /// The placeholder of a video: its thumbnail as a poster, the Video label and its
     /// metadata; nothing plays (epic E21).

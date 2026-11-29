@@ -189,6 +189,10 @@ pub enum Busy {
     /// control. A frame drawn only for the next frame of a playing video is not work
     /// ([`IdleWatch`]).
     Video,
+    /// The lightbox's animation opens its file and decodes its first frame. A frame
+    /// drawn only for the next frame of a playing animation is not work
+    /// ([`IdleWatch`]).
+    Animation,
     /// The window drew a frame since the last look.
     Drawing,
     /// No frame was offered to the window in time.
@@ -196,7 +200,7 @@ pub enum Busy {
 }
 
 impl Busy {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Backend,
         Self::Replies,
         Self::Timers,
@@ -206,6 +210,7 @@ impl Busy {
         Self::ScrollIdle,
         Self::TooltipDelay,
         Self::Video,
+        Self::Animation,
         Self::Drawing,
         Self::NoFrame,
     ];
@@ -222,6 +227,7 @@ impl Busy {
             Self::ScrollIdle => "scroll-idle",
             Self::TooltipDelay => "tooltip-delay",
             Self::Video => "video",
+            Self::Animation => "animation",
             Self::Drawing => "drawing",
             Self::NoFrame => "no-frame",
         }
@@ -233,8 +239,9 @@ impl Busy {
 pub struct Look {
     /// Frames the window has drawn so far.
     pub draws: u64,
-    /// Of those, the frames that drew a new frame of the lightbox's video.
-    pub video_draws: u64,
+    /// Of those, the frames that drew a new frame of the lightbox's video or of an
+    /// animation.
+    pub media_draws: u64,
     /// Work that is pending now; never [`Busy::Drawing`], which the watch adds.
     pub busy: Vec<Busy>,
 }
@@ -258,17 +265,19 @@ pub enum IdleStep {
 /// The first look only sets the mark, so the answer to an input never comes before
 /// the frame that input's effects could draw.
 ///
-/// A playing video draws frames without end (epic E21). A frame that drew a new
-/// frame of the video does not count as drawn: when every frame since the mark drew
-/// one, the window rests as far as the models go, and the last frame shows their
-/// state together with whatever picture the video had then. Opening the video,
-/// waiting for its first frame and the answer to a control are work of their own
-/// ([`Busy::Video`]).
+/// A playing video (epic E21) and a playing animation (epic E20) draw frames
+/// without end. A frame that drew a new frame of either does not count as drawn:
+/// when every frame since the mark drew one, the window rests as far as the models
+/// go, and the last frame shows their state together with whatever picture the
+/// video and the animations had then. Opening the video, waiting for its first frame
+/// and the answer to a control are work of their own ([`Busy::Video`]), and so are
+/// opening the lightbox's animation and decoding its first frame
+/// ([`Busy::Animation`]).
 #[derive(Debug, Clone)]
 pub struct IdleWatch {
     timeout: Duration,
-    /// The draw counts (all, video) of the last look, when that look found nothing
-    /// pending.
+    /// The draw counts (all, video and animation) of the last look, when that look
+    /// found nothing pending.
     quiet_since: Option<(u64, u64)>,
 }
 
@@ -282,8 +291,8 @@ impl IdleWatch {
 
     /// One look, `waited` after the request arrived.
     pub fn look(&mut self, waited: Duration, look: &Look) -> IdleStep {
-        let drew = self.quiet_since.is_some_and(|(draws, video_draws)| {
-            look.draws.saturating_sub(draws) != look.video_draws.saturating_sub(video_draws)
+        let drew = self.quiet_since.is_some_and(|(draws, media_draws)| {
+            look.draws.saturating_sub(draws) != look.media_draws.saturating_sub(media_draws)
         });
         if look.busy.is_empty() && self.quiet_since.is_some() && !drew {
             return IdleStep::Idle;
@@ -291,7 +300,7 @@ impl IdleWatch {
         self.quiet_since = look
             .busy
             .is_empty()
-            .then_some((look.draws, look.video_draws));
+            .then_some((look.draws, look.media_draws));
         if waited >= self.timeout {
             let mut busy = look.busy.clone();
             if drew || busy.is_empty() {
@@ -475,6 +484,11 @@ pub struct WindowFacts {
     pub lightbox_media: Option<&'static str>,
     /// The lightbox's video, while one is shown.
     pub video: Option<VideoFacts>,
+    /// The frame (within one play) the lightbox's animation shows, while an animated
+    /// picture plays on its stage.
+    pub lightbox_frame: Option<usize>,
+    /// Animations that play in the window: the lightbox's and the tiles' (epic E20).
+    pub animations: usize,
     /// The text of the tooltip the last frame drew.
     pub tooltip: Option<String>,
     /// The overlay scrollbars of the scrollers that are drawn.
@@ -613,6 +627,7 @@ impl Snapshot {
                 .collect(),
         );
         root.insert("frames".into(), json!(window.frames));
+        root.insert("animations".into(), json!(window.animations));
         root.insert(
             "renderer".into(),
             window.renderer.as_ref().map_or(Value::Null, |renderer| {
@@ -688,6 +703,7 @@ impl Snapshot {
                         "fileName": lightbox.file_name,
                         "kind": lightbox.kind,
                         "media": window.lightbox_media,
+                        "frame": window.lightbox_frame,
                         "video": window.video.as_ref().map_or(Value::Null, |video| {
                             json!({
                                 "state": video.state,
@@ -834,15 +850,15 @@ mod tests {
     fn look(draws: u64, busy: &[Busy]) -> Look {
         Look {
             draws,
-            video_draws: 0,
+            media_draws: 0,
             busy: busy.to_vec(),
         }
     }
 
-    fn video_look(draws: u64, video_draws: u64, busy: &[Busy]) -> Look {
+    fn video_look(draws: u64, media_draws: u64, busy: &[Busy]) -> Look {
         Look {
             draws,
-            video_draws,
+            media_draws,
             busy: busy.to_vec(),
         }
     }
@@ -1060,6 +1076,8 @@ mod tests {
                     fullscreen: false,
                     first_frame: true,
                 }),
+                lightbox_frame: Some(2),
+                animations: 3,
                 tooltip: Some("Open settings".to_owned()),
                 scrollbars: vec![ScrollbarFacts {
                     name: super::scroller::SETTINGS_PAGE,
@@ -1106,6 +1124,7 @@ mod tests {
                     "fileName": "clip.mp4",
                     "kind": "video",
                     "media": "loading",
+                    "frame": 2,
                     "video": {
                         "state": "playing",
                         "session": 2,
@@ -1123,6 +1142,7 @@ mod tests {
                     { "name": "settings-page", "visible": true, "offset": 120.0, "maxOffset": 900.0 }
                 ],
                 "frames": 42,
+                "animations": 3,
                 "renderer": {
                     "device": "llvmpipe (LLVM 23.1, 256 bits)",
                     "driver": "llvmpipe",
@@ -1180,6 +1200,7 @@ mod tests {
                 "tooltip": null,
                 "scrollbars": [],
                 "frames": 0,
+                "animations": 0,
                 "renderer": null
             })
         );

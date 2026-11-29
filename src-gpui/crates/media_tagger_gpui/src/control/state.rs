@@ -27,8 +27,11 @@ struct DrawnTooltip {
 #[derive(Default)]
 struct Notes {
     draws: u64,
-    /// Frames that drew a new frame of the lightbox's video.
-    video_draws: u64,
+    /// Frames that drew a new frame of the lightbox's video or of an animation.
+    media_draws: u64,
+    /// The frame (its number in `draws`) last counted in `media_draws`: a frame that
+    /// drew a video frame and an animation frame is one such frame.
+    media_marked: Option<u64>,
     tooltip: Option<DrawnTooltip>,
     /// The element whose tooltip `Busy::TooltipDelay` waits for: the last one the
     /// pointer moved over without a button held.
@@ -63,14 +66,20 @@ pub fn draws() -> u64 {
     with(|notes| notes.draws)
 }
 
-/// The frame being drawn shows a new frame of the video.
-pub fn video_frame_drawn() {
-    with(|notes| notes.video_draws += 1);
+/// The frame being drawn shows a new frame of the video or of an animation. Counted
+/// once per frame, however many views say so.
+pub fn media_frame_drawn() {
+    with(|notes| {
+        if notes.media_marked != Some(notes.draws) {
+            notes.media_marked = Some(notes.draws);
+            notes.media_draws += 1;
+        }
+    });
 }
 
-/// Frames drawn so far that showed a new frame of the video.
-pub fn video_draws() -> u64 {
-    with(|notes| notes.video_draws)
+/// Frames drawn so far that showed a new frame of the video or of an animation.
+pub fn media_draws() -> u64 {
+    with(|notes| notes.media_draws)
 }
 
 pub fn tooltip_drawn(text: &str, element: Option<usize>) {
@@ -151,14 +160,31 @@ mod tests {
     use media_tagger_client::probe::Busy;
 
     use super::{
-        busy_for, clear, draws, frame_drawn, pending, reset, tooltip, tooltip_drawn,
-        tooltip_may_show, TIMER_MARGIN, TOOLTIP_MARGIN,
+        busy_for, clear, draws, frame_drawn, media_draws, media_frame_drawn, pending, reset,
+        tooltip, tooltip_drawn, tooltip_may_show, TIMER_MARGIN, TOOLTIP_MARGIN,
     };
 
     const DELAY: Duration = Duration::from_millis(500);
     /// Two elements with a tooltip, as `ui::tooltip` names them.
     const FAVORITE: Option<usize> = Some(0x10);
     const SETTINGS: Option<usize> = Some(0x20);
+
+    /// Epic E20: the video and the animations of the grid and the lightbox may all say
+    /// that a frame drew a new frame of theirs; it is one such frame.
+    #[test]
+    fn a_frame_with_new_media_frames_counts_once() {
+        reset();
+        frame_drawn();
+        media_frame_drawn();
+        media_frame_drawn();
+        media_frame_drawn();
+        assert_eq!((draws(), media_draws()), (1, 1));
+        frame_drawn();
+        assert_eq!(media_draws(), 1, "a frame that drew no media frame");
+        frame_drawn();
+        media_frame_drawn();
+        assert_eq!((draws(), media_draws()), (3, 2));
+    }
 
     #[test]
     fn a_frame_counts_and_forgets_the_tooltip_of_the_one_before() {

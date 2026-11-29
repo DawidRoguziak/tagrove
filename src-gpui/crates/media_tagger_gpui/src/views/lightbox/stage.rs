@@ -4,23 +4,24 @@
 //! the failure alerts, the navigation notice and the action rail.
 //!
 //! An image is drawn from its decoded pixels at the rectangle the session's viewer
-//! gives (fit, zoom and pan), clipped by the stage. A GIF is its first frame with a
-//! chip: nothing animates here (plan decision D8, epic E20). A video plays in the
-//! stage (`video.rs`, epic E21).
+//! gives (fit, zoom and pan), clipped by the stage. An animated picture (GIF,
+//! animated WebP, APNG) draws the frame its animation shows
+//! (`crate::animations`, epic E20), and its first frame from the originals until the
+//! animation has one. A video plays in the stage (`video.rs`, epic E21).
 
 use gpui::{
     canvas, div, point, prelude::*, px, size, AnyElement, Bounds, ClickEvent, Context, Corners,
     CursorStyle, MouseButton, MouseDownEvent, Pixels, Role, ScrollEvent, SharedString, Window,
 };
 use media_tagger_client::{
-    controls::{AlertTone, ChipTone, SpinnerSize, THUMBNAIL_LOADER},
+    controls::{AlertTone, SpinnerSize, THUMBNAIL_LOADER},
     icons::IconName,
     lightbox::{
         bordered_rect,
         image_controls::WHEEL_LINE,
         layout::{floating, rail, stage, video},
         media_summary, ImageRect, LightboxCommand, NavigationStatus, StageContent, StageCursor,
-        WheelMode, GIF_PLACEHOLDER_KEY,
+        WheelMode,
     },
     theme::{Rgba, RADII, TYPOGRAPHY},
 };
@@ -28,15 +29,14 @@ use media_tagger_client::{
 use super::{
     measure_stage, Frame, LightboxView, DELETE_ID, DETAILS_ERROR_SELECTOR,
     DETAILS_LOADING_SELECTOR, DETAILS_NOTICE_SELECTOR, FAVORITE_FAILED_SELECTOR, FAVORITE_ID,
-    FLOATING_CLOSE_ID, FULLSCREEN_ID, GIF_CHIP_SELECTOR, GROUP_FAILED_SELECTOR, IMAGE_SELECTOR,
-    MEDIA_COLUMN_SELECTOR, MEDIA_ERROR_SELECTOR, MEDIA_LOADING_SELECTOR, NAVIGATION_RETRY_ID,
-    NAVIGATION_SELECTOR, RAIL_SELECTOR, RESET_ZOOM_ID, RETRY_DETAILS_ID, STAGE_SELECTOR,
-    SUMMARY_SELECTOR, TRIGGER_ID,
+    FLOATING_CLOSE_ID, FULLSCREEN_ID, GROUP_FAILED_SELECTOR, IMAGE_SELECTOR, MEDIA_COLUMN_SELECTOR,
+    MEDIA_ERROR_SELECTOR, MEDIA_LOADING_SELECTOR, NAVIGATION_RETRY_ID, NAVIGATION_SELECTOR,
+    RAIL_SELECTOR, RESET_ZOOM_ID, RETRY_DETAILS_ID, STAGE_SELECTOR, SUMMARY_SELECTOR, TRIGGER_ID,
 };
+use crate::animations::Owner;
 use crate::ui::{
     alert::Alert,
     button::Button,
-    chip::Chip,
     fonts,
     spinner::Spinner,
     theme::{box_shadows, color, weight},
@@ -44,7 +44,7 @@ use crate::ui::{
 
 /// Where the texture of a picture is laid so that the picture covers `bounds`
 /// (`media_tagger_client::lightbox::bordered_rect`).
-pub(super) fn texture_bounds(
+pub(crate) fn texture_bounds(
     bounds: Bounds<Pixels>,
     pixels: (u32, u32),
     border: u32,
@@ -478,15 +478,29 @@ impl LightboxView {
                 ),
             ),
             StageContent::Image | StageContent::Gif => {
-                let (picture, pixels, border) = {
-                    let originals = self.originals.read(cx);
-                    (
-                        originals.picture().cloned(),
-                        originals.pixel_size().unwrap_or_default(),
-                        originals.border(),
-                    )
+                // An animation draws its frame once it has one; until then, and when
+                // it cannot be decoded, the picture of the originals (its first
+                // frame) stands.
+                let animated = self
+                    .animations
+                    .read(cx)
+                    .frame(Owner::Lightbox)
+                    .map(|frame| (frame.picture, frame.index, frame.pixels, frame.border));
+                let (picture, frame_index, pixels, border) = match animated {
+                    Some((picture, index, pixels, border)) => {
+                        (Some(picture), index, pixels, border)
+                    }
+                    None => {
+                        let originals = self.originals.read(cx);
+                        (
+                            originals.picture().cloned(),
+                            0,
+                            originals.pixel_size().unwrap_or_default(),
+                            originals.border(),
+                        )
+                    }
                 };
-                let stage_element = match (frame.image_rect, picture) {
+                match (frame.image_rect, picture) {
                     (Some(rect), Some(picture)) => {
                         let originals = self.originals.downgrade();
                         let image = div()
@@ -516,7 +530,7 @@ impl LightboxView {
                                             texture,
                                             Corners::default(),
                                             picture.clone(),
-                                            0,
+                                            frame_index,
                                             false,
                                         );
                                         if drawn.is_err() {
@@ -546,24 +560,6 @@ impl LightboxView {
                         stage_element.child(image)
                     }
                     _ => stage_element,
-                };
-                if frame.content == StageContent::Gif {
-                    stage_element.child(
-                        div()
-                            .id(GIF_CHIP_SELECTOR)
-                            .debug_selector(|| GIF_CHIP_SELECTOR.to_owned())
-                            .aria_label(SharedString::from(i18n.t(GIF_PLACEHOLDER_KEY)))
-                            .absolute()
-                            .left(px(stage::CHIP_INSET))
-                            .top(px(stage::CHIP_INSET))
-                            .child(
-                                Chip::new(i18n.t("gallery.gifChip"))
-                                    .tone(ChipTone::Gif)
-                                    .theme(frame.theme),
-                            ),
-                    )
-                } else {
-                    stage_element
                 }
             }
             StageContent::Video => self.video_stage(frame, stage_element, window, cx),

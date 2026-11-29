@@ -50,7 +50,7 @@
     "group-order-modal": "Plansza kolejności w modalu.",
     "lightbox-image": "Lightbox z obrazem, panel boczny otwarty.",
     "lightbox-image-zoomed": "Ten sam obraz po zoomie i przesunięciu.",
-    "lightbox-gif": "Lightbox z GIF-em (GPUI: zaślepka, D8).",
+    "lightbox-gif": "Lightbox z GIF-em (oba interfejsy go animują; GPUI trzyma pierwszą klatkę, scena poza porównaniem pikseli, E20).",
     "lightbox-video": "Lightbox z wideo (oba interfejsy odtwarzają je; GPUI czeka na pierwszą klatkę, E21).",
     "lightbox-delete-confirm": "Dialog potwierdzenia usunięcia z wpisanym słowem.",
     "settings-scan": "Ustawienia, sekcja skanu z jednym rootem i statusem operacji.",
@@ -847,29 +847,38 @@
     {
       "id": "E20",
       "slug": "gif-animation",
-      "title": "Animacja GIF w lightboxie",
+      "title": "Animacja GIF, WebP i APNG (lightbox i siatka)",
       "file": "E20-gif-animation.md",
-      "size": "M",
-      "tier": "standard",
+      "size": "L",
+      "tier": "hard",
       "deps": [
         "E16"
       ],
-      "status": "deferred",
-      "updated": null,
+      "status": "done",
+      "updated": "2026-11-29",
       "sources": [
-        "src/features/lightbox/LightboxMediaStage.tsx"
+        "src/features/lightbox/LightboxMediaStage.tsx",
+        "src/platform/tauri/assets.ts"
       ],
       "tests_sources": [],
       "docs": [
-        "docs/subsystems/lightbox.md"
+        "docs/subsystems/lightbox.md",
+        "docs/subsystems/library-query-and-gallery.md",
+        "docs/adr/0046-gpui-lightbox-reads-and-decodes-the-original-itself-within-a-budget.md",
+        "docs/adr/0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md",
+        "docs/adr/0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md",
+        "docs/frontend/gpui-architecture.md"
       ],
       "allowed_deps": [],
       "checks": [
         "base",
-        "gpui"
+        "client",
+        "gpui",
+        "locales"
       ],
       "parity": [
-        "lightbox-gif"
+        "lightbox-gif",
+        "gallery-default"
       ]
     },
     {

@@ -36,7 +36,7 @@ use media_tagger_client::{
     },
 };
 
-use crate::{thumbs::Thumbnails, ui};
+use crate::{animations::Animations, thumbs::Thumbnails, ui};
 
 /// A wake-up for one waiting task, raised from any thread. Raising it while nobody
 /// waits is remembered until the next wait.
@@ -116,6 +116,8 @@ pub struct Runtime {
     executor: Arc<dyn Executor>,
     /// The gallery's thumbnails; they outlive the gallery view.
     thumbnails: Entity<Thumbnails>,
+    /// The animations of the lightbox and the tiles (epic E20).
+    animations: Entity<Animations>,
     /// The clicks of a comparison scenario that wait for their tiles' rows.
     scripted_selection: &'static [ScenarioClick],
     /// A comparison scenario asks for the focus in the search field.
@@ -152,6 +154,7 @@ impl Runtime {
             let executor = parts.executor.clone();
             cx.new(|cx| Thumbnails::new(backend, executor, cx))
         };
+        let animations = cx.new(Animations::new);
         let backend = parts.backend.clone();
         let executor = parts.executor.clone();
         let driver = Driver::with_wake(
@@ -172,6 +175,7 @@ impl Runtime {
             backend,
             executor,
             thumbnails,
+            animations,
             scripted_selection: &[],
             scripted_search_focus: false,
             scripted_tag_list_focus: None,
@@ -504,6 +508,11 @@ impl Runtime {
     /// The thumbnails of the gallery's tiles.
     pub fn thumbnails(&self) -> &Entity<Thumbnails> {
         &self.thumbnails
+    }
+
+    /// The animations of the lightbox's stage and the gallery's tiles.
+    pub fn animations(&self) -> &Entity<Animations> {
+        &self.animations
     }
 
     /// The backend of the models.

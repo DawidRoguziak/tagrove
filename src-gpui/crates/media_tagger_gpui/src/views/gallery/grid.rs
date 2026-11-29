@@ -4,15 +4,17 @@
 //!
 //! Everything here is drawing: where a tile is and what it asks for are decided by
 //! `media_tagger_client::gallery` (the scroll state, the geometry, the thumbnail
-//! demand). A tile is a button named after its file; videos and GIFs show their static
-//! thumbnail with a chip (plan decision D8).
+//! demand). A tile is a button named after its file; videos show their static
+//! thumbnail with a chip, and an animated picture (a GIF with its chip, an animated
+//! WebP or APNG) plays in place of its thumbnail once its animation has a frame
+//! (`crate::animations`, epic E20).
 
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    actions, div, img, prelude::*, px, Animation, AnimationExt as _, AnyElement, App, ClickEvent,
-    Div, ElementId, KeyBinding, MouseButton, ObjectFit, Role, SharedString, Stateful, Toggled,
-    Window,
+    actions, canvas, div, img, point, prelude::*, px, size, Animation, AnimationExt as _,
+    AnyElement, App, Bounds, ClickEvent, Corners, Div, ElementId, KeyBinding, MouseButton,
+    ObjectFit, Pixels, Role, SharedString, Stateful, Toggled, Window,
 };
 use media_tagger_client::{
     controls::{
@@ -31,6 +33,7 @@ use media_tagger_core::models::AssetSummary;
 
 use crate::ui::focus_visible;
 use crate::{
+    animations::DrawFrame,
     thumbs::TilePicture,
     ui::{
         button::keyed_focus_handle,
@@ -40,6 +43,7 @@ use crate::{
         spinner::Spinner,
         theme::{box_shadow, box_shadows, color, focus_ring, weight, RingBorder},
     },
+    views::lightbox::texture_bounds,
 };
 
 /// Debug selectors (`VisualTestContext::debug_bounds`).
@@ -63,6 +67,11 @@ pub fn placeholder_selector(index: usize) -> String {
 /// The debug selector of the picture in the tile at `index`.
 pub fn picture_selector(index: usize) -> String {
     format!("gallery-tile-picture-{index}")
+}
+
+/// The debug selector of the animation playing in the tile at `index`.
+pub fn animation_selector(index: usize) -> String {
+    format!("gallery-tile-animation-{index}")
 }
 
 /// The debug selector of the loader in the tile at `index`.
@@ -170,6 +179,24 @@ fn selection_ring(theme: ThemeName) -> Shadow {
     )
 }
 
+/// The rectangle a picture of `pixels` covers `bounds` with, centred and cut on the
+/// longer side (`object-fit: cover`).
+pub fn cover_bounds(bounds: Bounds<Pixels>, pixels: (u32, u32)) -> Bounds<Pixels> {
+    if pixels.0 == 0 || pixels.1 == 0 {
+        return bounds;
+    }
+    let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+    let scale = (width / pixels.0 as f32).max(height / pixels.1 as f32);
+    let (drawn_width, drawn_height) = (pixels.0 as f32 * scale, pixels.1 as f32 * scale);
+    Bounds {
+        origin: point(
+            bounds.origin.x + px((width - drawn_width) / 2.0),
+            bounds.origin.y + px((height - drawn_height) / 2.0),
+        ),
+        size: size(px(drawn_width), px(drawn_height)),
+    }
+}
+
 /// One tile: the thumbnail, the delayed loader while it is on its way, the chip of a
 /// video or a GIF and, when it is selected, the primary ring and the check mark.
 #[allow(clippy::too_many_arguments)]
@@ -178,6 +205,7 @@ pub fn tile(
     index: usize,
     size: f32,
     picture: TilePicture,
+    animation: Option<DrawFrame>,
     selected: bool,
     i18n: &I18n<'_>,
     theme: ThemeName,
@@ -219,6 +247,15 @@ pub fn tile(
         tile.shadow(shadows)
     } else {
         tile.hover(move |style| style.shadow(hover_shadow.clone()))
+    };
+    // Once the tile's animation has a frame, the frame alone shows, on the tile's
+    // fill as on the lightbox's stage: the thumbnail is its first frame flattened to
+    // opaque pixels, and would show through the transparent parts of every later one.
+    // Before the first frame and after a failure the thumbnail (or its loader) shows.
+    let picture = if animation.is_some() {
+        TilePicture::Empty
+    } else {
+        picture
     };
     let tile = match picture {
         TilePicture::Ready(picture) => tile.child(
@@ -263,6 +300,39 @@ pub fn tile(
             )
         }
         TilePicture::Empty => tile,
+    };
+    // The frame of the tile's animation takes the thumbnail's place, cut to the tile
+    // as the thumbnail is (`object-fit: cover`).
+    let tile = match animation {
+        Some(frame) => tile.child(
+            div()
+                .debug_selector(move || animation_selector(index))
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, _| {
+                            let cover = cover_bounds(bounds, frame.pixels);
+                            let texture = texture_bounds(cover, frame.pixels, frame.border);
+                            window
+                                .paint_image(
+                                    bounds,
+                                    texture,
+                                    Corners::all(px(inner_radius)),
+                                    frame.picture.clone(),
+                                    frame.index,
+                                    false,
+                                )
+                                .ok();
+                        },
+                    )
+                    .size_full(),
+                ),
+        ),
+        None => tile,
     };
     let tile = if selected {
         tile.child(

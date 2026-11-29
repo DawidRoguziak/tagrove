@@ -263,9 +263,6 @@
       "video": "Impossibile riprodurre il video",
       "image": "Impossibile visualizzare l’immagine"
     },
-    "placeholder": {
-      "gifStill": "L’animazione GIF non è disponibile in questa versione. Viene mostrato il primo fotogramma."
-    },
     "tagSaving": "Salvataggio tag...",
     "retryTagSave": "Riprova",
     "tagDetailsLoading": "Caricamento dell’elenco completo dei tag...",

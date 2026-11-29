@@ -97,9 +97,9 @@ Treat `src/i18n/locales/en.json` as the canonical tree. For every other resource
 
 Changing these words changes what a user must type. Verify the displayed prompt and the accepted input in the corresponding language; do not assume machine-generated wording is safe for a destructive control.
 
-### Keys read only by the GPUI interface
+### Keys of the GPUI interface
 
-`lightbox.placeholder.gifStill` is read only by the GPUI interface, whose lightbox shows a GIF as its first frame (plan decision D8 of `docs/plans/gpui-port`). The Solid frontend does not use it; it is in all eleven files like every other key, and `the_locale_keys_of_the_lightbox_exist_in_every_language` in `src-gpui/crates/media_tagger_client/src/lightbox.rs` checks it together with every other key the GPUI lightbox names.
+The GPUI interface reads the same keys as the Solid frontend; no key is read by it alone since epic E20 removed `lightbox.placeholder` (the GIF still described by `gifStill` plays now). `the_locale_keys_of_the_lightbox_exist_in_every_language` in `src-gpui/crates/media_tagger_client/src/lightbox.rs` checks every key the GPUI lightbox names.
 
 ## Adding translations
 

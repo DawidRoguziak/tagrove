@@ -74,18 +74,11 @@ pub use reduce::{
 };
 pub use session::{AddTag, Dismissal, FocusTarget, KeyOutcome, Session, Shown, ViewerKey};
 
-/// The locale key of the placeholder that stands in for what the GPUI lightbox does
-/// not play yet (plan decision D8): the description of the GIF chip. (A video plays
-/// since epic E21.)
-pub const GIF_PLACEHOLDER_KEY: &str = "lightbox.placeholder.gifStill";
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
-    use super::{
-        video::ControlLabels, GroupClipboard, NavigationStatus, StageKind, GIF_PLACEHOLDER_KEY,
-    };
+    use super::{video::ControlLabels, GroupClipboard, NavigationStatus, StageKind};
     use crate::i18n::{Language, Locales};
 
     /// The keys the lightbox view passes to the translator itself.
@@ -179,7 +172,6 @@ mod tests {
             .filter_map(NavigationStatus::notice_key),
         );
         assert_eq!(keys.len(), 10);
-        keys.push(GIF_PLACEHOLDER_KEY);
         keys.extend(ControlLabels::KEYS);
         keys.extend([StageKind::Image, StageKind::Gif, StageKind::Video].map(StageKind::label_key));
         // What the view draws by name.

@@ -52,12 +52,13 @@ pub fn tooltip_may_show(held: bool, delay: Duration, element: Option<usize>) {
     let _ = (held, delay, element);
 }
 
-/// The frame being drawn shows a new frame of the lightbox's video: the E2E surface
-/// does not count it as drawing when that is all it shows (`IdleWatch`).
+/// The frame being drawn shows a new frame of the lightbox's video or of an
+/// animation (epic E20): the E2E surface does not count it as drawing when that is
+/// all it shows (`IdleWatch`). Several calls in one frame count once.
 #[inline]
-pub fn video_frame_drawn() {
+pub fn media_frame_drawn() {
     #[cfg(any(e2e_profile, test))]
-    super::state::video_frame_drawn();
+    super::state::media_frame_drawn();
 }
 
 /// A press took away the tooltip that waited for its delay.

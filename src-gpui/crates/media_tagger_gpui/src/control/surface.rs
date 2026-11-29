@@ -387,6 +387,15 @@ mod tests {
     }
 
     fn open(results: i64, cx: &mut TestAppContext) -> (Session, VisualTestContext) {
+        open_with((1..=results).map(asset).collect(), |_| {}, cx)
+    }
+
+    /// [`open`] with these rows, and the backend scripted further by `script`.
+    fn open_with(
+        rows: Vec<AssetSummary>,
+        script: impl FnOnce(&FakeBackend),
+        cx: &mut TestAppContext,
+    ) -> (Session, VisualTestContext) {
         super::super::state::reset();
         let backend = Arc::new(FakeBackend::new());
         backend
@@ -394,13 +403,14 @@ mod tests {
                 Ok(StartAssetQueryResult::Ready {
                     session_id: 1,
                     revision: 1,
-                    total: results as usize,
+                    total: rows.len(),
                     offset: 0,
-                    items: (1..=results).map(asset).collect(),
+                    items: rows.clone(),
                 })
             })
             .on_scan_startup_roots(|| Ok(None))
             .on_list_scan_roots(|| Ok(Vec::new()));
+        script(&backend);
         let executor = Arc::new(ManualExecutor::new());
         let watched = Arc::new(Watched::new(executor.clone() as Arc<dyn Executor>));
         let activity = watched.activity();
@@ -729,6 +739,69 @@ mod tests {
         // Reading asked nothing of the backend and left the view where it was.
         assert_eq!(session.executor.pending(), calls);
         assert_eq!(session.activity.tasks(), 0);
+    }
+
+    /// Epic E20, "Sterownik E2E": a frame of the window that only moved an animation
+    /// does not end idleness, so an idle request is answered while a GIF tile plays,
+    /// and the snapshot counts the animations that play.
+    #[gpui::test]
+    fn an_idle_request_is_answered_while_a_gif_tile_plays(cx: &mut TestAppContext) {
+        let media = tempfile::tempdir().expect("a temporary media directory");
+        let path = media.path().join("synthetic.gif");
+        let mut bytes = Vec::new();
+        {
+            let palette = [255, 0, 0, 0, 0, 255];
+            let mut encoder = gif::Encoder::new(&mut bytes, 4, 4, &palette).expect("a GIF");
+            encoder.set_repeat(gif::Repeat::Infinite).expect("a loop");
+            for color in [0u8, 1] {
+                encoder
+                    .write_frame(&gif::Frame {
+                        width: 4,
+                        height: 4,
+                        delay: 10,
+                        buffer: std::borrow::Cow::Owned(vec![color; 16]),
+                        ..gif::Frame::default()
+                    })
+                    .expect("a frame");
+            }
+        }
+        std::fs::write(&path, bytes).expect("write the GIF");
+        let mut gif = asset(1);
+        gif.kind = "gif".to_owned();
+        gif.file_name = "synthetic.gif".to_owned();
+        gif.preview_path = Some(path.to_string_lossy().into_owned());
+        let (session, mut cx) = open_with(
+            vec![gif],
+            |backend| {
+                // No thumbnail: the tile's picture is not what this case waits for.
+                backend.on_request_thumbnail(|_, responder| {
+                    responder.respond(media_tagger_client::backend::ThumbnailReply::BadRequest)
+                });
+            },
+            cx,
+        );
+        for _ in 0..3 {
+            session.frame(&mut cx);
+        }
+        let snapshot = &session.probe(&mut cx)["snapshot"];
+        assert_eq!(snapshot["animations"], 1, "{snapshot}");
+
+        session.request(r#"{"id":11,"request":"idle","timeoutMs":60000}"#, &mut cx);
+        let mut reply = None;
+        for _ in 0..10 {
+            // Every frame of the window draws the next frame of the GIF.
+            cx.executor().advance_clock(Duration::from_millis(100));
+            session.frame(&mut cx);
+            reply = session.reply();
+            if reply.is_some() {
+                break;
+            }
+        }
+        let reply = reply.expect("idle while the animation plays");
+        assert_eq!(reply["id"], 11);
+        assert_eq!(reply["idle"], true, "{reply}");
+        assert_eq!(reply["snapshot"]["animations"], 1);
+        assert!(super::super::state::media_draws() > 0);
     }
 
     /// The hooks of `ui::tooltip` where the views call them: GPUI keeps a tooltip for

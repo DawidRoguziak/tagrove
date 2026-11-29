@@ -56,6 +56,7 @@
 //!   shell draws around the views, the window's own decorations and the registry of
 //!   key contexts and shortcuts.
 
+pub mod animation;
 pub mod backend;
 pub mod bulk;
 pub mod controls;

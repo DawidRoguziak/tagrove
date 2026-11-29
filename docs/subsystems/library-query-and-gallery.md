@@ -431,6 +431,26 @@ What is the same:
   results; the `gallery.loadError` banner with Retry (`QueryInput::RetryLoad`). Retry is
   a tab stop that Enter and Space press; pressing it puts the focus on the grid, since
   the banner and its button leave while the load runs.
+- **Animated tiles** (epic E20, a deliberate difference from the Tauri tile, which is a
+  static thumbnail; [ADR 0058](../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md)).
+  A GIF tile in the visible range plays its animation from the summary's `preview_path`
+  in place of its thumbnail, cut to the tile as the thumbnail is, at the tile's size in
+  device pixels; the thumbnail shows until the first frame and after a failure (it is the
+  first frame flattened to opaque pixels, so it is not drawn under a transparent frame),
+  and the GIF chip stays. An animated WebP or APNG (kind `image`, no path in its summary) is recognised by
+  its header (`ANIM`, `acTL`) when the lightbox first reads its original, and its tile plays
+  from then on in the session; the schema does not change. Animations start once scrolling
+  has stopped (`ScrollIdle`, 150 ms after the last step that moved the grid): a paused
+  viewport asks for no decode and every tile's clock stops, and while a slower scroll goes
+  on, the tiles that play go on while they stay in view but none that came into view
+  starts. The tiles' decoders hold their canvases outside the frame budget, together at
+  most 128 MiB (`TILE_DECODER_BUDGET`); a tile whose decoder finds no room shows its
+  thumbnail until it leaves the view and comes back (a GIF's canvas is weighed from its
+  first bytes, before the file is read further or a frame decoded). A tile that grows (the
+  tile size, the scale factor) starts its animation again at the new size; one that
+  shrinks keeps its frames. A tile that leaves the view pauses and keeps its frames in the frame budget's LRU
+  until another animation needs the room; every tile pauses while the lightbox is open.
+  `gallery::grid::animation_selector` names the drawn frame.
 - **Position bar.** `GalleryScrollbar`: a `ScrollBar` named `gallery.scrollbarLabel`,
   10 px wide and 4 px from the right edge, 4 px from the top and the bottom of the
   viewport, with a thumb of at least 32 px; its value is the first visible item (1 to the

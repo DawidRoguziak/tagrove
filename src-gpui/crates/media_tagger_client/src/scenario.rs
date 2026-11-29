@@ -262,7 +262,9 @@ pub const LIGHTBOX_IMAGE_ZOOMED: ScenarioLightbox = ScenarioLightbox {
     drag: (120, 60),
     ..LIGHTBOX_IMAGE
 };
-/// `lightbox-gif`: the GIF, shown as its first frame with the chip.
+/// `lightbox-gif`: the GIF (epic E20). A scenario's animations stay on their first
+/// frame so that the window comes to rest for the capture; the stage is left out of
+/// the comparison, since the Tauri capture shows whatever frame its GIF had then.
 pub const LIGHTBOX_GIF: ScenarioLightbox = ScenarioLightbox::open(CONTROL_GIF_TILE);
 /// `lightbox-video`: the first MP4 (epic E21). The GPUI lightbox pauses a scripted
 /// video on its first frame drawn, so the window's pixels come to rest for the

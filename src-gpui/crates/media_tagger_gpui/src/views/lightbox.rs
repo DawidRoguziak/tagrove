@@ -10,8 +10,9 @@
 //! it has faded out, as the Solid presence owner is. While it fades out the view
 //! keeps drawing the last [`Shown`] values and takes no input.
 //!
-//! - `stage.rs`: the media column: the stage with the picture, the GIF's first
-//!   frame (plan decision D8) or the video, what floats over it, and the action rail.
+//! - `stage.rs`: the media column: the stage with the picture, the frame of an
+//!   animated picture (epic E20) or the video, what floats over it, and the action
+//!   rail.
 //! - `video.rs`: the video (epic E21): its frame or poster, the control bar, the
 //!   speed menu, the notice of a failed control and the error state with Retry.
 //! - `sidebar.rs`: the side panel: header, media group, tags, Information and the
@@ -24,6 +25,8 @@
 mod sidebar;
 mod stage;
 mod video;
+
+pub(crate) use stage::texture_bounds;
 
 pub use video::{
     rate_option_selector, VIDEO_CONTROLS_SELECTOR, VIDEO_CONTROL_ERROR_CLOSE_ID,
@@ -67,7 +70,8 @@ use media_tagger_client::{
 
 use super::tag_editor::{RemoveLabel, TagEditor, TagEditorEvent, TagEditorProps};
 use crate::{
-    media::Originals,
+    animations::{Animations, Owner},
+    media::{animation::Fit, Originals},
     runtime::Runtime,
     thumbs::Thumbnails,
     ui::{
@@ -109,7 +113,6 @@ pub const DIALOG_SELECTOR: &str = "lightbox-dialog";
 pub const MEDIA_COLUMN_SELECTOR: &str = "lightbox-media-column";
 pub const STAGE_SELECTOR: &str = "lightbox-media-stage";
 pub const IMAGE_SELECTOR: &str = "lightbox-image";
-pub const GIF_CHIP_SELECTOR: &str = "lightbox-gif-chip";
 pub const VIDEO_POSTER_SELECTOR: &str = "lightbox-video-poster";
 pub const DETAILS_LOADING_SELECTOR: &str = "lightbox-details-loading";
 pub const DETAILS_ERROR_SELECTOR: &str = "lightbox-details-error";
@@ -274,6 +277,9 @@ pub struct LightboxView {
     runtime: Entity<Runtime>,
     thumbnails: Entity<Thumbnails>,
     originals: Entity<Originals>,
+    /// The animations of the window: the stage plays an animated picture in them
+    /// and the grid under the lightbox pauses its tiles' (epic E20).
+    animations: Entity<Animations>,
     modal: Entity<ModalState>,
     session: Option<Session>,
     shown: Option<Shown>,
@@ -337,12 +343,13 @@ pub struct LightboxView {
 
 impl LightboxView {
     pub fn new(runtime: Entity<Runtime>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (i18n, language, thumbnails, backend, executor) = {
+        let (i18n, language, thumbnails, animations, backend, executor) = {
             let runtime = runtime.read(cx);
             (
                 runtime.i18n(),
                 runtime.model().language(),
                 runtime.thumbnails().clone(),
+                runtime.animations().clone(),
                 runtime.backend().clone(),
                 runtime.executor().clone(),
             )
@@ -405,6 +412,12 @@ impl LightboxView {
             cx.observe_in(&originals, window, |this, _, window, cx| {
                 this.apply(window, cx);
                 this.after_change(window, cx);
+            }),
+            // An animation of the stage moved to its next frame.
+            cx.observe(&animations, |this, _, cx| {
+                if this.session.is_some() {
+                    cx.notify();
+                }
             }),
             // The poster of a video arrived.
             cx.observe(&thumbnails, |this, _, cx| {
@@ -498,6 +511,7 @@ impl LightboxView {
             runtime,
             thumbnails,
             originals,
+            animations,
             modal,
             session: None,
             shown: None,
@@ -819,6 +833,10 @@ impl LightboxView {
             .update(cx, |input, cx| input.set_text("", cx));
         self.modal
             .update(cx, |modal, cx| modal.set_open(true, window, cx));
+        // A new opening plays its animation from the first frame, also over a
+        // lightbox that still fades out with the same picture.
+        self.animations
+            .update(cx, |animations, cx| animations.stop(Owner::Lightbox, cx));
     }
 
     /// The lightbox closed logically: it fades out showing what it showed last.
@@ -837,6 +855,8 @@ impl LightboxView {
             .update(cx, |thumbnails, _| thumbnails.sync_poster(None));
         self.modal
             .update(cx, |modal, cx| modal.set_open(false, window, cx));
+        self.animations
+            .update(cx, |animations, cx| animations.pause(Owner::Lightbox, cx));
     }
 
     /// The fade-out has ended: the session, the shown values and the picture go.
@@ -851,6 +871,10 @@ impl LightboxView {
         self.stage_bounds.set(None);
         self.originals
             .update(cx, |originals, cx| originals.show(None, cx));
+        self.animations.update(cx, |animations, cx| {
+            animations.stop(Owner::Lightbox, cx);
+            animations.set_covered(false, cx);
+        });
     }
 
     /// Announces what an accepted deletion has to tell. The Solid lightbox calls
@@ -994,6 +1018,7 @@ impl LightboxView {
             self.thumbnails
                 .update(cx, |thumbnails, _| thumbnails.sync_poster(poster));
         }
+        self.sync_animation(window, cx);
         let content = self.stage_content(&shown, cx);
         if let Some(session) = &mut self.session {
             let controls = session.controls_mut();
@@ -1062,6 +1087,43 @@ impl LightboxView {
                 input.set_text(&confirm_text, cx);
             }
             input.set_disabled(deleting || !active, window, cx);
+        });
+    }
+
+    /// Plays the animation of the stage's picture while the lightbox is active, holds
+    /// it while the lightbox fades out and drops it with its source; the grid's tiles
+    /// pause while a lightbox is there (epic E20).
+    fn sync_animation(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let active = self.session.as_ref().is_some_and(Session::is_active);
+        let animated = {
+            let originals = self.originals.read(cx);
+            originals
+                .is_animated()
+                .then(|| originals.source().cloned())
+                .flatten()
+        };
+        // The frames are reduced to the window's size: the stage is never larger,
+        // and the animation does not start again when the side panel opens.
+        let scale = window.scale_factor();
+        let viewport = window.viewport_size();
+        let area = (
+            (f32::from(viewport.width) * scale).round().max(1.0) as u32,
+            (f32::from(viewport.height) * scale).round().max(1.0) as u32,
+        );
+        let covered = self.session.is_some();
+        self.animations.update(cx, |animations, cx| {
+            animations.set_covered(covered, cx);
+            match animated {
+                Some(source) if active => {
+                    let path = std::path::Path::new(&source.path);
+                    if !matches!(source.kind, StageKind::Gif) {
+                        animations.remember_animated(source.asset_id, path);
+                    }
+                    animations.play(Owner::Lightbox, path, area, Fit::Contain, cx);
+                }
+                Some(_) => animations.pause(Owner::Lightbox, cx),
+                None => animations.stop(Owner::Lightbox, cx),
+            }
         });
     }
 
@@ -1652,8 +1714,13 @@ impl Render for LightboxView {
             playback.release_textures(window, cx);
             playback.frame_drawn()
         });
-        if video_frame {
-            crate::control::hooks::video_frame_drawn();
+        // Textures of animation frames dropped since the last frame; the gallery,
+        // drawn in the same frame, gives the same answer once.
+        let animation_frame = self
+            .animations
+            .update(cx, |animations, cx| animations.drawn(window, cx));
+        if video_frame || animation_frame {
+            crate::control::hooks::media_frame_drawn();
         }
         // Nothing is asked of the window's cursor until this frame's paint asks.
         self.window_cursor.set(None);

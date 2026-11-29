@@ -1122,6 +1122,7 @@ fn open_scenario(
                     dock: start.dock,
                     lightbox: start.lightbox,
                     settings: start.settings,
+                    still_animations: true,
                 },
                 cx,
             )

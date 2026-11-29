@@ -1323,7 +1323,7 @@ fn shows_the_next_picture_although_the_read_of_the_one_before_never_returns(
 
 /// LightboxModal.test.tsx, "retains the GIF node through details and metadata
 /// changes": the first frame is decoded once; details and a favorite write keep the
-/// same picture. The stage shows it with the GIF chip (plan decision D8).
+/// same picture. The stage draws no GIF chip since the animation plays (epic E20).
 #[gpui::test]
 fn retains_the_gif_picture_through_details_and_metadata_changes(cx: &mut TestAppContext) {
     let mut kinds = IMAGES;
@@ -1342,7 +1342,7 @@ fn retains_the_gif_picture_through_details_and_metadata_changes(cx: &mut TestApp
         view.read_with(&cx, |view, cx| view.originals().read(cx).size()),
         Some((1, 1))
     );
-    assert!(drawn(lightbox::GIF_CHIP_SELECTOR, &mut cx));
+    assert!(!drawn("lightbox-gif-chip", &mut cx));
     assert!(drawn(lightbox::IMAGE_SELECTOR, &mut cx));
 
     settle(&fixture, &mut cx);
@@ -1364,7 +1364,7 @@ fn retains_the_gif_picture_through_details_and_metadata_changes(cx: &mut TestApp
         Arc::ptr_eq(&first, &picture(&cx).unwrap()),
         "a favorite keeps the picture"
     );
-    assert!(drawn(lightbox::GIF_CHIP_SELECTOR, &mut cx));
+    assert!(!drawn("lightbox-gif-chip", &mut cx));
 }
 
 /// No TS counterpart: the webview frees an image with its node. Here `Originals`

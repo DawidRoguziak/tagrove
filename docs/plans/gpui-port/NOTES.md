@@ -59,3 +59,6 @@ Format: `YYYY-MM-DD | epik | rola | status | jedno zdanie | link do epiku`
 2026-11-29 | E21 | orkiestrator | in progress | workflow start od kroku implement | [E21](E21-native-video.md)
 2026-11-29 | E21 | workflow | blocked | Implementacja, testy, kontrole i przegląd gotowe; blokada: klasyfikator uprawnień odrzucił start bramki test:all, więc nie została uruchomiona. | [E21](E21-native-video.md)
 2026-11-29 | E21 | coordinator | done | Bramka końcowa uruchomiona ręcznie bez E2E Tauri (zasada projektu: nie uruchamiamy test:all ani test:e2e:tauri): quality, test, test:backend, test:client, test:gpui zielone; ignorowany test video_mpv z prawdziwym libmpv 4/4 zielony. Otwarty P3 r2-rust-1 (wczesna klatka przy zmianie rozmiaru) w reports/E21-review-open.md, wymaga sprawdzenia w działającej aplikacji. | [E21](E21-native-video.md)
+2026-11-29 | E20 | orkiestrator | todo | Plan epiku zatwierdzony 2026-11-29: animacja GIF/WebP/APNG w lightboxie i siatce, bez zamrażania, budżet klatek, cel 120 animacji naraz. | [E20](E20-gif-animation.md)
+2026-11-29 | E20 | orkiestrator | in progress | workflow start od kroku implement | [E20](E20-gif-animation.md)
+2026-11-29 | E20 | workflow | done | E20 zakończony: GIF, WebP i APNG animują się w lightboxie i na kafelkach, przegląd bez otwartych ustaleń, bramka przeszła. | [E20](E20-gif-animation.md)

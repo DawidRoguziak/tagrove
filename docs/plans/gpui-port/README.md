@@ -77,7 +77,7 @@ Decyzje podjęte przy tworzeniu planu. Każdą można zmienić przed E00; po E00
 | D5 | Profile i dane | Nowe identyfikatory `com.example.mediatagger.gpui.dev` i `.gpui.e2e` (tytuły „Tagrove GPUI Dev” / „Tagrove GPUI E2E”); bez identyfikatora wydania do E22 | Obie aplikacje działają jednocześnie (osobne `instance.lock`); błąd w porcie nie dotknie prawdziwej biblioteki. |
 | D6 | Preferencje UI | Plik w katalogu profilu przez port `PrefsStore`; tylko motyw i język | Parytet z localStorage (`media-tagger.theme`, `media-tagger.language`). |
 | D7 | Teksty | Jedno źródło: `src/i18n/locales/*.json` wkompilowane przez `include_str!`; własny silnik zgodny z używanym podzbiorem i18next | `bun run locale:check` dalej pilnuje kluczy dla obu aplikacji. |
-| D8 | GIF i wideo | Siatka: statyczna miniatura + chip (jak dziś). Lightbox: GIF jako pierwsza klatka z chipem, wideo jako panel-zaślepka z plakatem i metadanymi. Animacja i odtwarzanie odroczone (E20, E21) | Decyzja pozostawiona przez użytkownika; libmpv jest dziś związany z GTK/WebKit i wymaga osobnego projektu. Panel boczny działa dla wszystkich typów. |
+| D8 | GIF i wideo | Pierwotnie: siatka ze statyczną miniaturą + chip, lightbox z pierwszą klatką GIF-a i zaślepką wideo; animacja i odtwarzanie odroczone (E20, E21). Od E21 wideo gra w lightboxie (ADR 0057). Od E20 GIF, animowany WebP i APNG grają w lightboxie i na kaflach siatki (kafel: świadome odejście od Tauri), strumieniowo z klatek pomniejszonych do rozmiaru widoku w jednym budżecie klatek; chip „GIF” zostaje tylko na kaflu (ADR 0058) | Decyzja pozostawiona przez użytkownika; libmpv jest dziś związany z GTK/WebKit i wymaga osobnego projektu. Panel boczny działa dla wszystkich typów. Zmiana dla animacji: plan E20 zatwierdzony 2026-11-29. |
 | D9 | Tauri w trakcie portu | Bez zmian zachowania i wire; `test:all` zielone po każdym epiku | Tauri jest wzorcem do porównań i siatką bezpieczeństwa. |
 | D10 | Porównanie wizualne | Harness `compare:ui` (E01) i katalog scenariuszy; agent ocenia pary PNG. Parytet układu, tokenów i treści, nie pikseli | Inny rasteryzator fontów wyklucza porównanie piksel w piksel. |
 | D11 | Commity | Workflow nigdy nie commituje. Epik startuje na czystym drzewie, baza przeglądu = `HEAD`. Commit robi użytkownik albo `/gpui-port <epik> --commit` po kontroli prywatności | Reguły repozytorium; czysta baza trzyma zakres przeglądu w granicach epiku. |
@@ -136,14 +136,14 @@ Od E00 pilnują jej kompilator i `src-tauri/tests/architecture_boundaries.rs`:
 | E17 | [Ustawienia: szkielet, skan, miniatury, wygląd, język, strefa zagrożeń, o programie](E17-settings-core.md) | L | standardowy | E02, E06 | done 2026-11-23 |
 | E18 | [Ustawienia: import/eksport, przywracanie i duplikaty](E18-settings-data.md) | L | trudny | E17 | done 2026-11-24 |
 | E19 | [Domknięcie: parytet, wydajność, klawiatura, dokumentacja](E19-acceptance.md) | L | trudny | E10, E14, E16, E18 | done 2026-11-24 |
-| E20 | [Animacja GIF w lightboxie](E20-gif-animation.md) | M | standardowy | E16 | deferred |
+| E20 | [Animacja GIF, WebP i APNG (lightbox i siatka)](E20-gif-animation.md) | L | trudny | E16 | done 2026-11-29 |
 | E21 | [Natywne wideo (libmpv) w oknie GPUI](E21-native-video.md) | L | trudny | E16 | done 2026-11-29 |
 | E22 | [Przełączenie: identyfikator wydania, pakowanie, usunięcie Tauri](E22-cutover.md) | L | trudny | E19, E21 | deferred |
 <!-- epics:end -->
 
 Statusy: `todo`, `in progress`, `blocked`, `done`, `deferred`. Zmienia je tylko `port_state.py set-status` (manifest, ta tabela, plik epiku i [NOTES.md](NOTES.md) naraz).
 
-Kolejność: E00 → E01 → E02, E03 → E04 → E05 → E06 → E07 → E08 → E09 → dalej według zależności. Epiki modeli (E07, E08, E15) nie mają UI, więc można je robić, zanim powstanie odpowiadający im ekran. E20–E22 są odroczone i wymagają nowej decyzji.
+Kolejność: E00 → E01 → E02, E03 → E04 → E05 → E06 → E07 → E08 → E09 → dalej według zależności. Epiki modeli (E07, E08, E15) nie mają UI, więc można je robić, zanim powstanie odpowiadający im ekran. E22 jest odroczony i wymaga nowej decyzji.
 
 ## Przepływ epiku
 

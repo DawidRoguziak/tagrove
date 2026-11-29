@@ -346,9 +346,11 @@ Epic E15 ports the selection lifecycle, navigation and edits described above to 
 crate of the GPUI port, without a GUI
 ([ADR 0037](../adr/0037-gpui-client-backend-port-and-model-convention.md),
 [ADR 0045](../adr/0045-gpui-lightbox-model-embedded-with-a-ticket-range-and-tag-saves-as-changes.md)).
-The lightbox view, the image stage and the GIF placeholder are epic E16
+The lightbox view and the image stage are epic E16
 ([the next section](#gpui-port-the-lightbox-view)); the video is epic E21
-([GPUI port: the video](#gpui-port-the-video)). The Tauri path is unchanged.
+([GPUI port: the video](#gpui-port-the-video)); animated pictures are epic E20
+([ADR 0058](../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md)).
+The Tauri path is unchanged.
 
 | Solid (`src/features/lightbox`) | GPUI client (`src-gpui/crates/media_tagger_client/src/lightbox/`) |
 | --- | --- |
@@ -451,16 +453,16 @@ decides to the client crate
 ([ADR 0046](../adr/0046-gpui-lightbox-reads-and-decodes-the-original-itself-within-a-budget.md);
 a picture over the decode budget is shown reduced since
 [ADR 0050](../adr/0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md)).
-GIFs are shown as their first frame (plan decision D8; the animation is epic E20). Videos
-play since epic E21 ([GPUI port: the video](#gpui-port-the-video)). The Tauri path is
-unchanged.
+GIFs, animated WebPs and APNGs play since epic E20 ([ADR 0058](../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md)).
+Videos play since epic E21 ([GPUI port: the video](#gpui-port-the-video)). The Tauri path
+is unchanged.
 
 | Solid (`src/features/lightbox`) | GPUI |
 | --- | --- |
 | `LightboxModal.tsx` (`LightboxContent`'s signals and effects) | client `lightbox/session.rs`: `Session`, `Shown`, `Dismissal`, `KeyOutcome`, `AddTag`, `FocusTarget` |
 | `image/lightboxPanZoomService.ts` | client `lightbox/pan_zoom.rs` |
 | `image/createImageControls.ts` | client `lightbox/image_controls.rs`: `ImageControls`, `Fullscreen` |
-| `LightboxMediaStage.tsx` (what the stage shows) | client `lightbox/media.rs`: `StageContent`, `MediaSource`, the decode budget, `gif_first_frame`, the border of a small picture; `lightbox/reduce.rs`: what happens to a picture over the budget (`DecodeBudget`, `decode_plan`, `file_plan`, `AreaReducer`) |
+| `LightboxMediaStage.tsx` (what the stage shows) | client `lightbox/media.rs`: `StageContent`, `MediaSource`, the decode budget, the border of a small picture; `animation.rs`: the timing, loop counts, clock and frame budget of an animated picture (epic E20); `lightbox/reduce.rs`: what happens to a picture over the budget (`DecodeBudget`, `decode_plan`, `file_plan`, `AreaReducer`) |
 | `formatBytes`, `formatDuration`, the rail summary and the Information rows | client `lightbox/info.rs` |
 | The Tailwind classes and `.lightbox-*` rules | client `lightbox/layout.rs` |
 | `LightboxModal.tsx`, `LightboxMediaStage.tsx`, `LightboxActionRail.tsx` | adapter `views/lightbox.rs`, `views/lightbox/stage.rs` |
@@ -651,9 +653,20 @@ unchanged.
   pixels (`edge_border`, `with_edge_border`), laid out so that the border falls outside the
   picture's rectangle (`bordered_rect`): enlarged on the stage it has a sharp edge all
   round, as in the webview, instead of an edge mixed with its neighbour on the page.
-- **GIF.** A GIF is cut down to its first frame before it is decoded and drawn with a chip
-  (`gallery.gifChip`, described by `lightbox.placeholder.gifStill`). A video is never
-  decoded here; it plays ([the video](#gpui-port-the-video)).
+- **Animated pictures** (epic E20,
+  [ADR 0058](../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md)).
+  `Originals` decodes the first frame of a GIF (through the animation decoder, composed on
+  its canvas), of an animated WebP (alone) and of an APNG (its default picture) and marks the
+  picture animated. While the lightbox is active the stage asks `crate::animations` to play
+  the file (`Owner::Lightbox`, frames reduced to the window's size in device pixels, never
+  enlarged) and draws the animation's frame once it has one, with zoom and pan as a picture;
+  until then, and when the animation cannot be decoded, it draws the first frame; with no
+  first frame the media error shows. The animation holds while the lightbox fades out and is
+  dropped with its source, so a new opening and A→B→A start at frame 0. WebKitGTK's timing
+  is kept: a delay below 11 ms is 100 ms, the loop count of the file is played and the last
+  frame stays. `reduce_motion` does not stop it. While a lightbox is there the gallery's
+  tiles pause theirs. The stage has no GIF chip. A video is never decoded here; it plays
+  ([the video](#gpui-port-the-video)).
 - **Deletion notice.** `deleteMedia` of `LightboxModal.tsx` calls `window.alert` after an
   accepted deletion whose source was missing already (`lightbox.deleteConfirm.sourceMissing`)
   or whose cleanup is pending (`lightbox.deleteConfirm.cleanupPending` with the recovery

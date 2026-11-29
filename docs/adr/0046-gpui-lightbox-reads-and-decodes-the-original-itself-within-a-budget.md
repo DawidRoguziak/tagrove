@@ -1,6 +1,6 @@
 # 0046: The GPUI lightbox reads and decodes the original itself, within a budget, and one session of the client crate decides what its view does
 
-- Status: Accepted; the refusal of a picture over the budget and the single limit of 512 MiB on a file are superseded by [0050](0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md), and where the size of a picture comes from by [0051](0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md)
+- Status: Accepted; the refusal of a picture over the budget and the single limit of 512 MiB on a file are superseded by [0050](0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md), where the size of a picture comes from by [0051](0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md), and the GIF's first frame and the animated WebP by [0058](0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md)
 - Date: 2026-11-22
 - Areas: GPUI port, lightbox, memory, security surface
 - Related: [lightbox](../subsystems/lightbox.md#gpui-port-the-lightbox-view), [GPUI port plan](../plans/gpui-port/README.md) (epic E16, decisions D4 and D8), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0039](0039-gpui-overlay-layers-and-controls.md), [ADR 0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md), [ADR 0045](0045-gpui-lightbox-model-embedded-with-a-ticket-range-and-tag-saves-as-changes.md)

@@ -1307,20 +1307,23 @@ fn bytes_are_decoded_whole_within_the_budget_and_reduced_over_it(cx: &mut TestAp
 }
 
 /// An animated WebP whose frames together are over the budget is shown as its
-/// first frame, decoded alone, where it was the media error before.
+/// first frame, decoded alone, where it was the media error before. Since epic E20
+/// one within the budget is its first frame as well: the stage plays the rest from
+/// the file (`crate::animations`).
 #[gpui::test]
 fn an_animation_over_the_budget_for_its_frames_is_decoded_as_its_first_frame(
     cx: &mut TestAppContext,
 ) {
     let colors = [[200, 30, 40, 255], [10, 220, 30, 255], [20, 40, 210, 255]];
     let webp = animated_webp(32, 24, &colors);
-    // The three frames fit: every frame is decoded, as before.
+    // The three frames fit: the first is decoded, and the picture is an animation.
     let roomy = DecodeBudget {
         max_side: 64,
         max_pixels: 32 * 24 * 3,
     };
     let decoded = decode(Loaded::Bytes(webp.clone()), &roomy, cx).expect("the animation");
-    assert_eq!(decoded.picture.frame_count(), 3);
+    assert_eq!(decoded.picture.frame_count(), 1);
+    assert!(decoded.animated);
 
     // Two frames fit, three do not.
     let tight = DecodeBudget {

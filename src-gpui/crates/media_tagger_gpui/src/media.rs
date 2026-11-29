@@ -5,7 +5,9 @@
 //! scope is every path; here the adapter reads the file the backend's details named
 //! (`SelectedAsset::path`). What may be decoded is decided by
 //! `media_tagger_client::lightbox::media` and `reduce`: the format comes from the
-//! content, a GIF is cut down to its first frame (plan decision D8), and a picture
+//! content, an animation (a GIF, an animated WebP or APNG) is decoded as its first
+//! frame, which the stage then plays from the file (`crate::animations`, epic E20),
+//! and a picture
 //! over the budget is reduced while it is decoded, by the decoders of [`reduce`],
 //! which never hold it at its full size (ADR 0050). Such a picture is decoded as its
 //! file is read, so the file is never in memory; a file that is read whole has at
@@ -70,12 +72,16 @@ use gpui::{
     App, AppContext as _, Context, FutureExt as _, Image, ImageFormat, RenderImage, SvgRenderer,
     Task, Window,
 };
-use media_tagger_client::lightbox::{
-    decode_plan, edge_border, file_plan, gif_first_frame, gif_plan, sniff_format, webp_frame_count,
-    with_edge_border, DecodeBudget, DecodePlan, FileLimits, FilePlan, LoadState, MediaSource,
-    PictureFormat, HEAD_BYTES,
+use media_tagger_client::{
+    animation::{is_animated, Plays},
+    lightbox::{
+        decode_plan, edge_border, file_plan, gif_plan, sniff_format, webp_frame_count,
+        with_edge_border, DecodeBudget, DecodePlan, FileLimits, FilePlan, LoadState, MediaSource,
+        PictureFormat, HEAD_BYTES,
+    },
 };
 
+pub mod animation;
 pub mod reduce;
 
 use reduce::{Bitmap, Reduced};
@@ -95,6 +101,9 @@ pub struct Decoded {
     /// (`media_tagger_client::lightbox::edge_border`): the stage lays the texture
     /// out so that they fall outside the picture's rectangle.
     pub border: u32,
+    /// The file is an animation (a GIF, an animated WebP or APNG): the picture is
+    /// its first frame, and the stage plays the rest (`crate::animations`).
+    pub animated: bool,
 }
 
 impl Decoded {
@@ -174,6 +183,8 @@ pub struct Originals {
     natural: Option<(u32, u32)>,
     /// The border around the shown picture in its texture ([`Decoded::border`]).
     border: u32,
+    /// The shown picture is the first frame of an animation ([`Decoded::animated`]).
+    animated: bool,
     /// Counts the sources: a decode answers only the one it was started for.
     generation: u64,
     /// The generation again, for the load on the background thread to read: it gives
@@ -203,6 +214,7 @@ impl Originals {
             picture: None,
             natural: None,
             border: 0,
+            animated: false,
             generation: 0,
             shown: Arc::new(AtomicU64::new(0)),
             retired: Vec::new(),
@@ -264,6 +276,12 @@ impl Originals {
         self.border
     }
 
+    /// Whether the shown picture is the first frame of an animation, which the stage
+    /// plays from the source's file.
+    pub fn is_animated(&self) -> bool {
+        self.state == LoadState::Ready && self.animated
+    }
+
     /// Dropped pictures whose textures wait for [`Self::release_textures`].
     pub fn retired_pictures(&self) -> usize {
         self.retired.len()
@@ -294,6 +312,7 @@ impl Originals {
         self.retired.extend(self.picture.take());
         self.natural = None;
         self.border = 0;
+        self.animated = false;
         self.state = LoadState::Loading;
         self.source = source;
         cx.notify();
@@ -394,6 +413,7 @@ impl Originals {
         };
         self.natural = decoded.as_ref().map(|decoded| decoded.natural);
         self.border = decoded.as_ref().map_or(0, |decoded| decoded.border);
+        self.animated = decoded.as_ref().is_some_and(|decoded| decoded.animated);
         self.picture = decoded.map(|decoded| decoded.picture);
         cx.notify();
     }
@@ -405,6 +425,7 @@ impl Originals {
             self.retired.extend(self.picture.take());
             self.natural = None;
             self.border = 0;
+            self.animated = false;
             self.state = LoadState::Failed;
             cx.notify();
         }
@@ -519,15 +540,15 @@ fn picture_of(bitmap: Bitmap) -> Option<Picture> {
 }
 
 /// Makes the picture the stage shows of what a read handed over, within `budget`:
-/// a GIF as its first frame, an animated WebP with every frame if the budget holds
-/// them (the stage draws the first) and as its first frame alone if not, and a
-/// picture over the budget reduced, if its format and coding have a decode that
-/// does not hold all of it (`media_tagger_client::lightbox::decode_plan`,
-/// `gif_plan`). `wanted` stops a reduced decode early.
+/// an animation (a GIF, an animated WebP or APNG) as its first frame, which the stage
+/// then plays (`crate::animations`, epic E20), and a picture over the budget
+/// reduced, if its format and coding have a decode that does not hold all of it
+/// (`media_tagger_client::lightbox::decode_plan`, `gif_plan`). `wanted` stops a
+/// reduced decode early.
 ///
 /// The sizes the plan is made of are those the decoder that would decode the bytes
 /// whole reads from them ([`reduce::declared`]), the first frame of a GIF included:
-/// GPUI's decoders allocate by their own reading of a file, before they have read a
+/// the decoders allocate by their own reading of a file, before they have read a
 /// pixel of it.
 pub fn decode(
     loaded: Loaded,
@@ -540,11 +561,6 @@ pub fn decode(
         Loaded::Reduced(reduced) => return decoded_reduced(reduced),
     };
     let format = sniff_format(&bytes)?;
-    // All the stage shows of a GIF is its first frame, and no decoder is given more.
-    let bytes = match format {
-        PictureFormat::Gif => gif_first_frame(&bytes)?,
-        _ => bytes,
-    };
     let declared = reduce::declared(format, &bytes)?;
     let plan = match declared.first_frame {
         Some(frame) => gif_plan(declared.size, frame, budget),
@@ -556,15 +572,44 @@ pub fn decode(
             decode_plan(format, Some(declared.size), frames, budget)
         }
     };
+    let animated = match format {
+        PictureFormat::Gif => true,
+        PictureFormat::Webp | PictureFormat::Png => is_animated(&bytes),
+        PictureFormat::Jpeg | PictureFormat::Bmp => false,
+    };
     let format = match plan {
         DecodePlan::Refused(_) => return None,
+        DecodePlan::Reduce(_) => {
+            return decoded_reduced(reduce::reduce(format, Cursor::new(bytes), budget, wanted)?);
+        }
+        // The first frame of an animation is all the originals hold of it: the
+        // stage plays the rest from the file a frame at a time.
+        DecodePlan::Whole | DecodePlan::FirstFrame if format == PictureFormat::Gif => {
+            // The file is shared with the decoders, never copied: it may be as large
+            // as what is read whole.
+            let bytes = Shared(Arc::new(bytes));
+            return match first_frame(&bytes, format, declared.size) {
+                Some(decoded) => Some(decoded),
+                // A canvas the animation decoder does not take is shown as the
+                // first frame of the reduced decode.
+                None => {
+                    decoded_reduced(reduce::reduce(format, Cursor::new(bytes), budget, wanted)?)
+                }
+            };
+        }
         DecodePlan::FirstFrame => {
             let bitmap = reduce::webp_first_frame(&bytes, budget)?;
             let natural = (bitmap.width, bitmap.height);
-            return decoded_bitmap(bitmap, natural);
+            let mut decoded = decoded_bitmap(bitmap, natural)?;
+            decoded.animated = animated;
+            return Some(decoded);
         }
-        DecodePlan::Reduce(_) => {
-            return decoded_reduced(reduce::reduce(format, Cursor::new(bytes), budget, wanted)?);
+        DecodePlan::Whole if animated && format == PictureFormat::Webp => {
+            let bitmap = reduce::webp_first_frame(&bytes, budget)?;
+            let natural = (bitmap.width, bitmap.height);
+            let mut decoded = decoded_bitmap(bitmap, natural)?;
+            decoded.animated = true;
+            return Some(decoded);
         }
         DecodePlan::Whole => match format {
             PictureFormat::Gif => ImageFormat::Gif,
@@ -579,20 +624,56 @@ pub fn decode(
         .ok()?;
     let natural = pixel_size(&picture)?;
     // A picture of one frame that may share a texture page is copied with its
-    // border; it is small. The frames of an animation are left as they are.
+    // border; it is small.
     if picture.frame_count() == 1 && edge_border(natural.0, natural.1) > 0 {
         let bitmap = Bitmap {
             width: natural.0,
             height: natural.1,
             bgra: picture.as_bytes(0)?.to_vec(),
         };
-        return decoded_bitmap(bitmap, natural);
+        let mut decoded = decoded_bitmap(bitmap, natural)?;
+        decoded.animated = animated;
+        return Some(decoded);
     }
     Some(Decoded {
         picture,
         natural,
         border: 0,
+        animated,
     })
+}
+
+/// The first frame of the animation `bytes` hold, at the size of its canvas, as the
+/// animation decoder composes it (`animation::FrameSource`). `None` when that
+/// decoder does not take the file.
+fn first_frame(bytes: &Shared, format: PictureFormat, canvas: (u32, u32)) -> Option<Decoded> {
+    let mut source = animation::FrameSource::from_reader(
+        Cursor::new(bytes.clone()),
+        format,
+        Plays::Times(1),
+        canvas,
+        animation::Fit::Contain,
+    )?;
+    let natural = source.info().canvas;
+    match source.decode_next() {
+        animation::Step::Frame(frame) => Some(Decoded {
+            picture: picture_of(frame.bitmap)?,
+            natural,
+            border: frame.border,
+            animated: true,
+        }),
+        _ => None,
+    }
+}
+
+/// The bytes of a file read whole, read by more than one decoder without a copy.
+#[derive(Clone)]
+struct Shared(Arc<Vec<u8>>);
+
+impl AsRef<[u8]> for Shared {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
 }
 
 fn decoded_reduced(reduced: Reduced) -> Option<Decoded> {
@@ -618,6 +699,7 @@ fn decoded_bitmap(bitmap: Bitmap, natural: (u32, u32)) -> Option<Decoded> {
         picture: picture_of(bitmap)?,
         natural,
         border,
+        animated: false,
     })
 }
 

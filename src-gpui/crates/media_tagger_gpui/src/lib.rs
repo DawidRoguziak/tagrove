@@ -6,6 +6,7 @@
 //! only in `boot.rs` (startup composition); everything else goes through the client
 //! crate. `src-tauri/tests/architecture_boundaries.rs` enforces both.
 
+pub mod animations;
 pub mod boot;
 pub mod cli;
 pub mod control;
@@ -162,6 +163,8 @@ pub fn run_started_with(
                         dock: start.dock,
                         lightbox: start.lightbox,
                         settings: start.settings,
+                        // A scenario's capture needs a window at rest.
+                        still_animations: scenario.is_some(),
                     },
                     // One player for the process; without libmpv every video opens
                     // into its error state and nothing else changes.

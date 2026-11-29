@@ -3,7 +3,7 @@
 //! The core reports the progress of long operations through its `ProgressSink`
 //! port. In the Tauri adapter that is the shared `process-progress` event; here it
 //! is a [`ProgressHub`] owned by the backend. The contract is the same
-//! (`docs/architecture/ipc-contract.md`): one shared, best-effort, uncorrelated
+//! (`docs/architecture/system-overview.md#the-backend-port-and-the-model-convention`): one shared, best-effort, uncorrelated
 //! stream; consumers filter by `phase`; progress never proves that an operation
 //! finished, only the result of the call does.
 //!

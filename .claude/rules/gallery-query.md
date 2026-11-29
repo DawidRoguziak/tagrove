@@ -1,24 +1,19 @@
 ---
 paths:
-  - "src/library/**"
-  - "src/features/gallery/**"
-  - "src/app/AppGalleryView.tsx"
+  - "src-gpui/crates/media_tagger_client/src/library/**"
+  - "src-gpui/crates/media_tagger_client/src/gallery/**"
+  - "src-gpui/crates/media_tagger_gpui/src/views/gallery.rs"
+  - "src-gpui/crates/media_tagger_core/src/services/asset_query_service.rs"
 ---
 
 # Library query and gallery
 
 Read `docs/subsystems/library-query-and-gallery.md`.
 
-- Backend query sessions return pages of `AssetSummary` (no tags or byte size). The frontend page cache stores summaries verbatim and never fabricates detail fields. Details come from `get_asset_details` through the shared details cache.
-- `total` is the virtualizer count. The `assets` array holds only cached rows, so never index it as the global result list.
-- At most 24 pages (`MAX_CACHED_PAGES`) are kept (LRU of unprotected pages), with one request per page offset at a time. Only `ready` responses for the current generation are accepted.
-- The page cache is mutated in place; every change bumps the `version` signal. Any render-time read (`getAssetAt`, `assets`) must read `version`, or pooled grid cells stop updating.
-- There is no thumbnail queue or store: tiles load `thumb://` URLs from each summary's `thumb_version`. Old viewport pages stay as render-only fallback (`getAssetAt` only), never visible to `getAssetIndex`, async reads or ranges.
-- `stale` responses schedule one debounced refresh (250 ms, at most one per second); explicit refreshes run at once. There is no `hasMore`/reach-end loader: viewport demand is the only page loader.
-- `getIdsRangeAsync` reads the backend session vector through the binary `get_asset_query_id_range` (f64 LE `[count, ...ids]`, empty body = stale; ADR 0005), never through pages, and rejects the whole range instead of truncating it.
-- A refresh passes the first visible index as `anchorOffset`; the `ready` result carries that page and its `offset`.
-- The scale target is up to 1,000,000 results. The gallery virtualizer is our own (`gridGeometry.ts`, `createVirtualGrid.ts`; ADR 0003); tests cover 10k/26k/1M slots.
-- `GalleryGrid` recycles a fixed pool of row slots: scrolling must not create tile components or read layout beyond `scrollTop`. The fast-scroll pause suspends page demand; assets newly shown during it request cached thumbnails only (`c=1`).
-- The physical spacer is capped at `MAX_GRID_HEIGHT` (16,000,000 px, below WebKitGTK's 2^24 px precision limit). Taller results scroll natively inside a window at logical `base` (= `scrollShift`); `scrollTop` 0 is only the window start.
-- Invalidation is decided by `library/metadata/queryImpact.ts` (`none` / `tags` / `all`).
-- Timeline sections (`{ t: yyyymm UTC, start, count }`) come from the filtered build's own pass, or for unfiltered sessions from one lazy sort-key scan on the first sections read (never during the rebuild, which stays ID-only), labelled by bucket time so groups never split (ADR 0007). `get_asset_query_sections` is read once per session. The scrubber sits beside the position bar, never replaces it, and holds demand while dragging (`holdDemand`/`resumeDemand`).
+- Backend query sessions return pages of `AssetSummary` (no tags or byte size). The client's page cache stores summaries verbatim and never fabricates detail fields; details come from the details cache.
+- `total` is the grid's count; the cache holds only some pages, so never treat it as the global result list. At most 24 pages are kept, with one request per page offset at a time. Only `Ready` replies for the current generation are accepted; `Stale` schedules one debounced refresh.
+- ID ranges come from `get_asset_query_id_range` (`AssetIdRange::Ready(Vec<i64>)` or `Stale`), never through pages, and a range is rejected whole rather than truncated.
+- A refresh passes the first visible index as the anchor; the `Ready` result carries that page and its `offset`.
+- The scale target is up to 1,000,000 results: the grid keeps one logical `f64` offset and a byte-bounded picture cache (ADR 0042); the fast-scroll pause suspends page demand and asks for cached thumbnails only.
+- Invalidation is decided by the query-impact rule (`none` / `tags` / `all`).
+- Timeline sections (`{ t: yyyymm UTC, start, count }`) come from the session (ADR 0007). The rail sits beside the position bar, never replaces it, and holds demand while dragging.

@@ -137,22 +137,14 @@ pub fn slider_visuals(tokens: &ThemeTokens) -> SliderVisuals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{controls::control_source, theme::LIGHT};
+    use crate::theme::LIGHT;
 
-    #[test]
-    fn the_solid_slider_still_has_the_classes_copied_here() {
-        let source = control_source("UiSlider.tsx");
-        for class in [
-            "m-0 h-[4px] w-full appearance-none rounded-full border-0 bg-[var(--border-strong)] p-0",
-            "[&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3",
-            "[&::-webkit-slider-thumb]:border-[oklch(var(--b1))] [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_oklch(var(--p)/0.24)]",
-            "linear-gradient(to right, var(--color-primary) ${progress()}%, transparent ${progress()}%)",
-            "event.currentTarget.value = String(props.value);",
-        ] {
-            assert!(source.contains(class), "UiSlider.tsx lost: {class}");
-        }
-    }
-
+    /// The classes of the Solid `UiSlider.tsx` this control copies, as they stood at the cutover (E22):
+    /// - `m-0 h-[4px] w-full appearance-none rounded-full border-0 bg-[var(--border-strong)] p-0`
+    /// - `[&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3`
+    /// - `[&::-webkit-slider-thumb]:border-[oklch(var(--b1))] [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_oklch(var(--p)/0.24)]`
+    /// - `linear-gradient(to right, var(--color-primary) ${progress()}%, transparent ${progress()}%)`
+    /// - `event.currentTarget.value = String(props.value);`
     #[test]
     fn keys_step_page_and_jump_to_the_ends() {
         let range = SliderRange::new(0.0, 100.0);

@@ -114,46 +114,27 @@ mod tests {
         }
     }
 
-    /// The frontend's side of the rule, read from its source: when it changes, this
-    /// module and the core's rule have to be looked at again.
-    const MEDIA_TS: &str = include_str!("../../../../../src/utils/media.ts");
-    const MEDIA_TEST_TS: &str = include_str!("../../../../../src/utils/__tests__/media.test.ts");
-
-    #[test]
-    fn the_frontend_rule_is_the_one_this_module_was_matched_against() {
-        for line in [
-            r"return Boolean(tag) && !/[,;\s\p{Cc}]/u.test(tag);",
-            ".map((item) => item.trim().toLowerCase())",
-            ".filter(isValidTag)",
-        ] {
-            assert!(
-                MEDIA_TS.contains(line),
-                "src/utils/media.ts changed: {line}"
-            );
-        }
-    }
-
-    /// Every U+FEFF vector of `media.test.ts`, as that file lists them, gives the same
-    /// list here.
+    /// The frontend rule this module was matched against, as the Solid `src/utils/media.ts`
+    /// stood at the cutover (E22): `return Boolean(tag) && !/[,;\s\p{Cc}]/u.test(tag);`,
+    /// `.map((item) => item.trim().toLowerCase())` and `.filter(isValidTag)`.
+    ///
+    /// Every U+FEFF vector of its tests (`media.test.ts`), frozen here, gives the same list.
     #[test]
     fn the_feff_vectors_of_the_frontend_tests_give_the_same_lists() {
-        let table = MEDIA_TEST_TS
-            .split_once("const vectors: Array<[string, string[] | null]> = [")
-            .and_then(|(_, rest)| rest.split_once("];"))
-            .map(|(table, _)| table)
-            .expect("the vector table of media.test.ts");
-        let mut checked = 0;
-        for line in table.lines().map(str::trim).filter(|line| !line.is_empty()) {
-            let (input, expected): (String, Option<Vec<String>>) =
-                serde_json::from_str(line.trim_end_matches(',')).expect("a vector as JSON");
+        let vectors: [(&str, &[&str]); 5] = [
+            ("\u{FEFF}cat", &["cat"]),
+            ("ca\u{FEFF}t", &[]),
+            ("cat\u{FEFF}", &["cat"]),
+            ("\u{FEFF}", &[]),
+            ("\u{FEFF}Cat\u{FEFF}", &["cat"]),
+        ];
+        for (input, expected) in vectors {
             assert_eq!(
-                normalize_tags(vec![input.clone()]),
-                expected.unwrap_or_default(),
+                normalize_tags(vec![input.to_owned()]),
+                expected,
                 "{input:?}"
             );
-            checked += 1;
         }
-        assert_eq!(checked, 5, "the table of media.test.ts changed");
     }
 
     /// What JavaScript's `\s` and `trim()` treat as whitespace is whitespace for a tag:

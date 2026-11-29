@@ -1,12 +1,12 @@
 # Tag-save benchmark
 
-Measured 2026-10-03 with [tag_save_benchmark.rs](../../src-tauri/tests/tag_save_benchmark.rs).
+Measured 2026-10-03 with [tag_save_benchmark.rs](../../src-gpui/crates/media_tagger_core/tests/tag_save_benchmark.rs).
 The baseline is `d634c2efad4801747833307dde3f5dc32cb67ae1`; the second run uses the
 uncommitted tag-save changes over that revision. Both runs used the same benchmark
 source, SHA-256 `affba36e0e7d4cb37458b2b3639995a567bdbc831d885db2c55ece3e8e7f0b36`.
-The archived baseline had only that Rust test added. Both builds used the same
-generated frontend assets because Tauri requires `frontendDist` even when compiling
-backend tests. Neither benchmark starts the frontend.
+The archived baseline had only that Rust test added. At the time the benchmark was a
+test of the Tauri workspace (`src-tauri/`, before the cutover in epic E22); both test
+builds embedded the same generated frontend assets, and neither started an interface.
 
 The baseline and current measurements ran sequentially, in that order, after the
 full verification suite finished. No other repository tests or builds were launched
@@ -60,38 +60,31 @@ long-session behavior.
 
 ## Reproduction
 
-Run from the checkout containing the current changes. Build the frontend first so
-both Tauri test builds can embed the same assets. Keep the Cargo profile and host
-conditions the same and do not run the two versions concurrently.
+The benchmark is an ignored test of the core. Run it alone, with no other build or test
+on the host:
 
 ```sh
-repo=$PWD
-benchmark_root=$(mktemp -d /tmp/mediatagger-tag-benchmark-XXXXXX)
-mkdir "$benchmark_root/baseline"
-git archive d634c2e | tar -x -C "$benchmark_root/baseline"
-cp src-tauri/tests/tag_save_benchmark.rs "$benchmark_root/baseline/src-tauri/tests/"
-bun run build
-ln -s "$repo/dist" "$benchmark_root/baseline/dist"
-export CARGO_TARGET_DIR="$repo/src-tauri/target"
-cargo test --manifest-path "$benchmark_root/baseline/src-tauri/Cargo.toml" \
-  --locked --test tag_save_benchmark -- --ignored --nocapture \
-  > "$benchmark_root/before.log" 2>&1
-cargo test --manifest-path "$repo/src-tauri/Cargo.toml" \
-  --locked --test tag_save_benchmark -- --ignored --nocapture \
-  > "$benchmark_root/after.log" 2>&1
+cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core \
+  --test tag_save_benchmark -- --ignored --nocapture
 ```
 
-Both logs must report one passed diagnostic test and contain 27 numeric CSV rows.
-Keep raw logs locally. No worktree, schema migration, or benchmark-only production
-code is needed.
+The log must report one passed diagnostic test and contain 27 numeric CSV rows. Keep
+raw logs locally.
+
+To compare two revisions, run the same benchmark source in a `git archive` export of
+each revision, one after the other, with the same Cargo profile and host conditions.
+The 2026-10-03 baseline predates the cutover, so its export builds the Tauri workspace;
+the commands used for it are in the Git history of this page. No worktree, schema
+migration, or benchmark-only production code is needed.
 
 ## Verification and historical samples
 
-The separate [2026-10-03 verification](testing.md#tag-save-verification-on-2026-10-03)
-passed the full `bun run test:all` command with tag-editor E2E enabled. The real
-Tauri scenario verifies zero vocabulary-page requests for unchanged names and
-one page for changed names in its small initialized dictionary, plus persistence
-after frontend reload. These checks establish behavior rather than latency.
+The separate 2026-10-03 verification (in the Git history of `testing.md`, section "Tag-save verification on 2026-10-03")
+passed the full `bun run test:all` command of that time with tag-editor E2E enabled.
+That desktop scenario, removed with the Tauri application, verified zero
+vocabulary-page requests for unchanged names and one page for changed names in its
+small initialized dictionary, plus persistence after an interface reload. These
+checks established behavior rather than latency.
 
 Rows dated 2026-09-17 in the CSV retain the earlier measurements. That run used the
 same baseline and unoptimized test profile, but verification processes overlapped

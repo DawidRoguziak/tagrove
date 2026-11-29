@@ -104,15 +104,10 @@ impl DelayedReveal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{controls::STYLESHEET, theme::DARK};
+    use crate::theme::DARK;
 
-    #[test]
-    fn the_stylesheet_still_delays_the_tile_loader() {
-        assert!(STYLESHEET.contains(
-            ".thumbnail-loader { opacity: 0; pointer-events: none; animation: motion-fade-in 150ms ease-out 300ms forwards; }"
-        ));
-    }
-
+    /// The Solid stylesheet delayed the tile loader, as it stood at the cutover (E22):
+    /// `.thumbnail-loader { opacity: 0; pointer-events: none; animation: motion-fade-in 150ms ease-out 300ms forwards; }`
     #[test]
     fn the_loader_is_invisible_for_the_delay_then_fades_in() {
         let reveal = THUMBNAIL_LOADER;

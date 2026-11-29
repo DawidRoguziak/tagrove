@@ -1,7 +1,7 @@
 //! Progress of settings operations (`progressService.ts`): which phases of the shared
 //! progress stream belong to which operation, and how a phase reads.
 //!
-//! The stream is shared and uncorrelated (`docs/architecture/ipc-contract.md`): an
+//! The stream is shared and uncorrelated (`docs/architecture/system-overview.md#the-backend-port-and-the-model-convention`): an
 //! operation accepts only its own phases, and a translated phase name takes precedence
 //! over the event's `message`.
 

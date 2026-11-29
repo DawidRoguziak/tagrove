@@ -1,15 +1,12 @@
 //! Theme tokens of the two themes, `light` and `dark`, as Rust constants: colours,
-//! radii, shadows, motion and the type scale of `src/styles.css`, the stylesheet of
-//! the Solid frontend, so both interfaces draw the same design.
+//! radii, shadows, motion and the type scale, ported from the stylesheet of the Solid
+//! frontend (`src/styles.css`) so the GPUI interface drew the same design.
 //!
-//! The stylesheet stays the source: `theme/parity_tests.rs` parses it, resolves
-//! `var()`, `color-mix()` and `rgb()`, and fails when a token differs on either side
-//! or when the stylesheet gains a token this module does not carry.
+//! This module is the source since the Solid interface was removed (epic E22);
+//! `theme/parity_tests.rs` keeps the stylesheet's values as they stood then.
 
 mod tokens;
 
-#[cfg(test)]
-mod css;
 #[cfg(test)]
 mod parity_tests;
 
@@ -479,7 +476,7 @@ impl CubicBezier {
 }
 
 /// Animation timing. Motion never animates geometry, only opacity and colours
-/// (docs/frontend/architecture-and-ui-conventions.md).
+/// (docs/frontend/gpui-architecture.md).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     /// `--motion-feedback`: hover, press and colour changes.

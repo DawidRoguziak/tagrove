@@ -170,23 +170,13 @@ mod tests {
     use super::*;
     use crate::theme::ThemeName;
 
-    #[test]
-    fn the_solid_chip_list_still_has_the_classes_copied_here() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../src/features/search/tag-list/TagListChipList.tsx");
-        let source = std::fs::read_to_string(&path).expect("read TagListChipList.tsx");
-        for class in [
-            "rounded-[var(--radius-control)] border px-3 py-1 text-xs font-medium",
-            "focus-visible:ring-2 focus-visible:ring-primary/35",
-            "border-primary/45 bg-primary/12 text-primary-text hover:bg-primary/20",
-            "border-error/45 bg-error/12 text-error hover:border-error/60 hover:bg-error/18",
-            "border-base-content/12 bg-base-100 text-base-content hover:border-base-content/24 hover:bg-base-100/80",
-            "flex flex-wrap gap-1.5",
-        ] {
-            assert!(source.contains(class), "TagListChipList.tsx lost: {class}");
-        }
-    }
-
+    /// The classes of the Solid `TagListChipList.tsx` this module copies, as they stood at the cutover (E22):
+    /// - `rounded-[var(--radius-control)] border px-3 py-1 text-xs font-medium`
+    /// - `focus-visible:ring-2 focus-visible:ring-primary/35`
+    /// - `border-primary/45 bg-primary/12 text-primary-text hover:bg-primary/20`
+    /// - `border-error/45 bg-error/12 text-error hover:border-error/60 hover:bg-error/18`
+    /// - `border-base-content/12 bg-base-100 text-base-content hover:border-base-content/24 hover:bg-base-100/80`
+    /// - `flex flex-wrap gap-1.5`
     #[test]
     fn each_mode_has_its_colours() {
         for theme in ThemeName::ALL {

@@ -75,20 +75,12 @@ pub fn progress_visuals(tokens: &ThemeTokens) -> ProgressVisuals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{controls::control_source, theme::DARK};
+    use crate::theme::DARK;
 
-    #[test]
-    fn the_solid_progress_bar_still_has_the_classes_copied_here() {
-        let source = control_source("UiProgressBar.tsx");
-        for class in [
-            "flex w-full max-w-[420px] items-center gap-3",
-            "progress progress-primary h-1.5 min-w-0 flex-1 rounded-[2px]",
-            "text-xs text-base-content",
-        ] {
-            assert!(source.contains(class), "UiProgressBar.tsx lost: {class}");
-        }
-    }
-
+    /// The classes of the Solid `UiProgressBar.tsx` this control copies, as they stood at the cutover (E22):
+    /// - `flex w-full max-w-[420px] items-center gap-3`
+    /// - `progress progress-primary h-1.5 min-w-0 flex-1 rounded-[2px]`
+    /// - `text-xs text-base-content`
     #[test]
     fn the_fraction_is_clamped_like_a_progress_element() {
         let at = |value, max| ProgressValue::Determinate { value, max }.fraction();

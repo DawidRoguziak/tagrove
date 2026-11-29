@@ -2,11 +2,11 @@
 
 Tagrove is a desktop application for browsing and tagging large local collections of images, GIFs and videos. Organize files with tags, favorites and media groups, search the library and play videos without moving your collection into a cloud service.
 
-The public publisher is **Tagrove**. The application uses Tauri 2, Rust, SQLite, Solid 2 and TypeScript. Linux video playback uses libmpv, with ffmpeg and ffprobe for media processing.
+The public publisher is **Tagrove**. The application is written in Rust with GPUI (the UI framework of the Zed editor) and SQLite. Linux video playback uses libmpv, with ffmpeg and ffprobe for media processing.
 
 ## Build and development
 
-See [setup and build instructions](docs/development/setup-and-build.md), [system architecture](docs/architecture/system-overview.md) and [testing](docs/development/testing.md). Use Bun for frontend dependencies and `bun run tauri:dev` for desktop development. Development and tests use separate data profiles.
+See [setup and build instructions](docs/development/setup-and-build.md), [system architecture](docs/architecture/system-overview.md) and [testing](docs/development/testing.md). Use `bun run gpui:dev` for desktop development and `bun run build:release` for a release binary. Development and tests use separate data profiles.
 
 ## License and privacy
 

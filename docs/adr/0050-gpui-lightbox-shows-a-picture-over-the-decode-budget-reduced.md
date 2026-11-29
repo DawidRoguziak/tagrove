@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Areas: GPUI port, lightbox, memory, dependencies, security surface
-- Related: [lightbox](../subsystems/lightbox.md#gpui-port-the-lightbox-view), [GPUI interface](../frontend/gpui-architecture.md#parity-with-the-tauri-interface), [testing](../development/testing.md#gpui-workspace), [ADR 0046](0046-gpui-lightbox-reads-and-decodes-the-original-itself-within-a-budget.md) (whose refusal of a picture over the budget and whose single limit on a file's size this record replaces), [ADR 0051](0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md) (which makes the plan of what the decoder declares and counts the first frame of a GIF), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0020](0020-exif-orientation-and-legacy-thumbnail-adoption.md)
+- Related: [lightbox](../subsystems/lightbox.md), [GPUI interface](../frontend/gpui-architecture.md#differences-from-the-former-interface), [testing](../development/testing.md#gpui-workspace), [ADR 0046](0046-gpui-lightbox-reads-and-decodes-the-original-itself-within-a-budget.md) (whose refusal of a picture over the budget and whose single limit on a file's size this record replaces), [ADR 0051](0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md) (which makes the plan of what the decoder declares and counts the first frame of a GIF), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0020](0020-exif-orientation-and-legacy-thumbnail-adoption.md)
 
 ## Context
 

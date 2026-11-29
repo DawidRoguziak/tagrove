@@ -2,8 +2,8 @@
 # Run only inside the dedicated disposable Flatpak test container.
 set -euo pipefail
 [[ -f /.dockerenv && -d /inputs && "$EUID" == 0 ]]
-app_id="$(python3 -c 'import json; print(json.load(open("/inputs/src-tauri/tauri.conf.json"))["identifier"])')"
-[[ "$app_id" == com.example.mediatagger ]]
+# The local Flatpak's identifier: the release profile of the binary (ADR 0059).
+app_id=com.example.mediatagger
 [[ ! -e "/root/.var/app/$app_id" ]]
 [[ ! -e "/root/.local/share/$app_id" ]]
 mkdir -p "/root/.local/share/$app_id"

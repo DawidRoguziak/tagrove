@@ -179,38 +179,19 @@ pub fn icon_button_visuals(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        controls::control_source,
-        theme::{ThemeName, DARK, LIGHT},
-    };
+    use crate::theme::{ThemeName, DARK, LIGHT};
 
-    #[test]
-    fn the_solid_buttons_still_have_the_classes_copied_here() {
-        let button = control_source("UiButton.tsx");
-        for class in [
-            "btn btn-sm h-8 min-h-8 rounded-[var(--radius-control)] border px-3 normal-case font-semibold tracking-[-0.01em] disabled:cursor-not-allowed disabled:opacity-50",
-            "shadow-[var(--shadow-control)] border-primary bg-primary text-primary-content hover:border-primary hover:bg-primary/88",
-            "border-error/28 bg-error/8 text-error hover:border-error/50 hover:bg-error/16",
-            "border-transparent bg-transparent shadow-none text-[var(--text-muted)] hover:bg-base-content/10 hover:text-base-content",
-            "border-[var(--border-soft)] bg-[var(--surface-raised)] text-base-content shadow-[var(--shadow-control)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)]",
-            r#"variant: "secondary""#,
-        ] {
-            assert!(button.contains(class), "UiButton.tsx lost: {class}");
-        }
-        let icon_button = control_source("UiIconButton.tsx");
-        for class in [
-            "h-9 w-9 min-h-9 shrink-0 p-0",
-            "border-favorite/40! bg-favorite/12! text-favorite!",
-            "border-primary/40! bg-primary/12! text-primary-text!",
-            r#"iconClassName: "h-5 w-5 shrink-0""#,
-        ] {
-            assert!(
-                icon_button.contains(class),
-                "UiIconButton.tsx lost: {class}"
-            );
-        }
-    }
-
+    /// The classes of the Solid `UiButton.tsx` and `UiIconButton.tsx` these controls copy, as they stood at the cutover (E22):
+    /// - `btn btn-sm h-8 min-h-8 rounded-[var(--radius-control)] border px-3 normal-case font-semibold tracking-[-0.01em] disabled:cursor-not-allowed disabled:opacity-50`
+    /// - `shadow-[var(--shadow-control)] border-primary bg-primary text-primary-content hover:border-primary hover:bg-primary/88`
+    /// - `border-error/28 bg-error/8 text-error hover:border-error/50 hover:bg-error/16`
+    /// - `border-transparent bg-transparent shadow-none text-[var(--text-muted)] hover:bg-base-content/10 hover:text-base-content`
+    /// - `border-[var(--border-soft)] bg-[var(--surface-raised)] text-base-content shadow-[var(--shadow-control)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-raised)]`
+    /// - `variant: "secondary"`
+    /// - `h-9 w-9 min-h-9 shrink-0 p-0`
+    /// - `border-favorite/40! bg-favorite/12! text-favorite!`
+    /// - `border-primary/40! bg-primary/12! text-primary-text!`
+    /// - `iconClassName: "h-5 w-5 shrink-0"`
     #[test]
     fn each_variant_uses_the_tokens_of_its_classes() {
         for theme in ThemeName::ALL {

@@ -1,9 +1,9 @@
 # 0029: A held range selection keeps its query session alive with a one-ID read per minute
 
-- Status: Accepted
+- Status: Accepted; the Solid `createSelection` and `createAssetQuery` part superseded by [0043](0043-gpui-selection-synced-by-the-runtime-and-gestures-as-a-state-machine.md) (the keepalive lives in the client's `gallery/` selection)
 - Date: 2026-11-11
 - Areas: gallery selection, library query, bulk metadata writes
-- Related: [search, tags, and media groups](../subsystems/search-tags-and-media-groups.md#bulk-selection), [library query and gallery](../subsystems/library-query-and-gallery.md#backend-session-and-page-contract), [IPC contract](../architecture/ipc-contract.md#binary-id-ranges), [ADR 0005](0005-binary-id-ranges-and-anchored-refresh.md), [ADR 0008](0008-selection-spec-resolved-in-rust.md)
+- Related: [search, tags, and media groups](../subsystems/search-tags-and-media-groups.md#bulk-selection), [library query and gallery](../subsystems/library-query-and-gallery.md#backend-session-and-page-contract), [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), [ADR 0005](0005-binary-id-ranges-and-anchored-refresh.md), [ADR 0008](0008-selection-spec-resolved-in-rust.md)
 
 ## Context
 

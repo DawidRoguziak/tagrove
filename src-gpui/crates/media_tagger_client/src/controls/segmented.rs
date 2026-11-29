@@ -191,7 +191,7 @@ pub fn segmented_visuals(tokens: &ThemeTokens) -> SegmentedVisuals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{controls::STYLESHEET, theme::DARK};
+    use crate::theme::DARK;
 
     fn rects(width: f32) -> Vec<Rect> {
         (0..3)
@@ -206,19 +206,17 @@ mod tests {
 
     const LABELS: [&str; 3] = ["All", "Images", "Video"];
 
+    /// The rules this control copies from the Solid stylesheet, as they stood at the
+    /// cutover (E22):
+    /// - `padding: 3px; border: 0; border-radius: var(--radius-control); background: var(--surface-muted); box-shadow: inset 0 0 0 1px var(--border-strong); }`
+    /// - `.ui-segmented-label { display: grid; padding: 3px 12px; border-radius: 6px; font-size: 12px; line-height: 20px; color: var(--color-base-content); }`
+    /// - `.ui-segmented-reserve { visibility: hidden; font-weight: 600; }`
+    /// - `input:not(:checked) + .ui-segmented-label { background: var(--surface-raised);`
+    /// - `input:checked + .ui-segmented-label { background: transparent; color: var(--color-primary-content); font-weight: 600; }`
+    /// - `border-radius: 6px; background: var(--color-primary); transition: transform var(--motion-entrance) var(--motion-ease)`
+    /// - `.choice-input:focus-visible + span { outline: 2px solid var(--color-primary); outline-offset: 2px; }`
     #[test]
-    fn the_stylesheet_still_has_the_rules_copied_here() {
-        for rule in [
-            "padding: 3px; border: 0; border-radius: var(--radius-control); background: var(--surface-muted); box-shadow: inset 0 0 0 1px var(--border-strong); }",
-            ".ui-segmented-label { display: grid; padding: 3px 12px; border-radius: 6px; font-size: 12px; line-height: 20px; color: var(--color-base-content); }",
-            ".ui-segmented-reserve { visibility: hidden; font-weight: 600; }",
-            "input:not(:checked) + .ui-segmented-label { background: var(--surface-raised);",
-            "input:checked + .ui-segmented-label { background: transparent; color: var(--color-primary-content); font-weight: 600; }",
-            "border-radius: 6px; background: var(--color-primary); transition: transform var(--motion-entrance) var(--motion-ease)",
-            ".choice-input:focus-visible + span { outline: 2px solid var(--color-primary); outline-offset: 2px; }",
-        ] {
-            assert!(STYLESHEET.contains(rule), "src/styles.css lost: {rule}");
-        }
+    fn the_highlight_and_the_selected_text_follow_the_copied_rules() {
         let visuals = segmented_visuals(&DARK);
         assert_eq!(visuals.highlight, DARK.colors.primary);
         assert_eq!(visuals.selected_text, DARK.colors.primary_content);

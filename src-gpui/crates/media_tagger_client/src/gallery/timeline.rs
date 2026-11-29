@@ -612,7 +612,6 @@ mod tests {
     use media_tagger_core::models::AssetQuerySection;
 
     use super::*;
-    use crate::gallery::gallery_source;
 
     fn section(t: u32, start: usize, count: usize) -> AssetQuerySection {
         AssetQuerySection { t, start, count }
@@ -807,26 +806,18 @@ mod tests {
         assert_eq!(scrubber.current() + 1, scrubber.value_max() - 1);
     }
 
+    /// What the Solid `GalleryTimelineScrubber.tsx` and `GalleryGrid.tsx` declared, as they
+    /// stood at the cutover (E22): `export const TIMELINE_WIDTH = 10;`, `const INSET = 4;`,
+    /// `const MIN_TICK_GAP = 14;` and `const TIMELINE_RIGHT = 24;`; an unmounted rail ended
+    /// a drag in progress (`if (pointerId !== null) props.onRelease();`). The classes:
+    /// - `hover:bg-base-content/5 focus-visible:outline-2 focus-visible:outline-primary`, `outline-offset-2`
+    /// - `absolute right-0 h-px w-2 bg-base-content/30`
+    /// - `absolute right-3 -top-1.5 hidden whitespace-nowrap font-mono text-[10px] leading-none text-base-content/60 group-hover:block`
+    /// - `absolute inset-x-0 h-1 rounded-full bg-primary/70`
+    /// - `absolute right-5 -translate-y-1/2 whitespace-nowrap rounded-[var(--radius-surface)] border border-[var(--border-strong)] bg-[var(--surface-solid)] px-2 py-1 text-xs shadow-[var(--shadow-popover)]`
     #[test]
-    fn the_solid_rail_still_has_the_classes_copied_here() {
-        let source = gallery_source("GalleryTimelineScrubber.tsx");
-        // The unmounted rail ends a drag in progress.
-        assert!(source.contains("if (pointerId !== null) props.onRelease();"));
-        for class in [
-            "export const TIMELINE_WIDTH = 10;",
-            "const INSET = 4;",
-            "const MIN_TICK_GAP = 14;",
-            "hover:bg-base-content/5 focus-visible:outline-2 focus-visible:outline-primary",
-            "outline-offset-2",
-            "absolute right-0 h-px w-2 bg-base-content/30",
-            "absolute right-3 -top-1.5 hidden whitespace-nowrap font-mono text-[10px] leading-none text-base-content/60 group-hover:block",
-            "absolute inset-x-0 h-1 rounded-full bg-primary/70",
-            "absolute right-5 -translate-y-1/2 whitespace-nowrap rounded-[var(--radius-surface)] border border-[var(--border-strong)] bg-[var(--surface-solid)] px-2 py-1 text-xs shadow-[var(--shadow-popover)]",
-        ] {
-            assert!(source.contains(class), "{class}");
-        }
-        let grid = gallery_source("GalleryGrid.tsx");
-        assert!(grid.contains("const TIMELINE_RIGHT = 24;"));
+    fn the_rail_keeps_the_measures_copied_from_solid() {
+        assert_eq!((TIMELINE_WIDTH, TIMELINE_RIGHT), (10.0, 24.0));
         assert_eq!(
             TIMELINE_RIGHT + TIMELINE_WIDTH,
             crate::gallery::layout::area::PADDING_RIGHT
@@ -845,14 +836,12 @@ mod tests {
     /// The rail's layer is cut where the Solid scroller cuts it: at the viewport, which
     /// begins 4 px above the rail, ends 4 px below it and 24 px right of it, and reaches
     /// left to its own edge.
+    ///
+    /// The Solid layer lived inside the scroller, a sticky box at its top
+    /// (`class="pointer-events-none sticky top-0 z-10 h-0"`, `top: \`${INSET}px\``,
+    /// `const track = () => Math.max(0, props.viewport - 2 * INSET);`).
     #[test]
     fn the_rail_s_overlays_are_cut_at_the_viewport() {
-        let source = gallery_source("GalleryTimelineScrubber.tsx");
-        // The layer lives inside the scroller: a sticky box at its top.
-        assert!(source.contains(r#"class="pointer-events-none sticky top-0 z-10 h-0""#));
-        assert!(source.contains("top: `${INSET}px`,"));
-        assert!(source.contains("const track = () => Math.max(0, props.viewport - 2 * INSET);"));
-
         let clip = visuals::rail_clip(1440.0);
         assert_eq!(
             clip,

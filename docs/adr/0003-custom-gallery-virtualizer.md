@@ -1,9 +1,9 @@
 # 0003: Own row-pool virtualizer with a windowed native scroll, without TanStack virtual-core
 
-- Status: Accepted
+- Status: Superseded by [0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md) (the Solid grid was removed; the GPUI grid scrolls one logical offset without a physical window)
 - Date: 2026-11-07
 - Areas: gallery, frontend dependencies, bulk group order, duplicate resolver
-- Related: [library query and gallery](../subsystems/library-query-and-gallery.md#virtual-range-loading-and-thumbnail-prefetch), [setup and build](../development/setup-and-build.md), [testing](../development/testing.md#scroll-height-probe), [plan stage 05](../plans/grid-performance/05-custom-virtual-grid.md)
+- Related: [library query and gallery](../subsystems/library-query-and-gallery.md#virtual-range-loading-and-thumbnail-prefetch), [setup and build](../development/setup-and-build.md), [testing](../development/testing.md), [plan stage 05](../plans/grid-performance/05-custom-virtual-grid.md)
 
 ## Context
 

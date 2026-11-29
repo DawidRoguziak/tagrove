@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-11
 - Areas: data safety (CSV export, bundle export), database queries
-- Related: [data safety](../subsystems/data-safety-and-portability.md#export-target-validation), [IPC contract](../architecture/ipc-contract.md), [ADR 0016](0016-startup-sweep-of-abandoned-backup-temporaries.md)
+- Related: [data safety](../subsystems/data-safety-and-portability.md#export-target-validation), [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), [ADR 0016](0016-startup-sweep-of-abandoned-backup-temporaries.md)
 
 ## Context
 

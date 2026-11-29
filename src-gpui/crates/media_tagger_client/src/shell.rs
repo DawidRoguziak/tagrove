@@ -234,20 +234,13 @@ mod tests {
         assert!(item_count(&polish, 5).starts_with('5'));
     }
 
+    /// The icon tile of the Solid `GalleryEmptyState.tsx`, as it stood at the cutover (E22):
+    /// `mb-1 grid h-16 w-16 place-items-center rounded-[var(--radius-control)] bg-primary/10
+    /// text-primary-text ring-1 ring-primary/15`, the icon `className="h-8 w-8"` and
+    /// `--radius-control: 6px;` in the stylesheet.
     #[test]
-    fn the_icon_tile_of_the_empty_state_still_has_the_classes_copied_here() {
+    fn the_icon_tile_of_the_empty_state_keeps_the_copied_classes() {
         use super::empty_state as layout;
-        const SOURCE: &str = include_str!("../../../../src/features/gallery/GalleryEmptyState.tsx");
-        const STYLESHEET: &str = include_str!("../../../../src/styles.css");
-        assert!(
-            SOURCE.contains(
-                "mb-1 grid h-16 w-16 place-items-center rounded-[var(--radius-control)] \
-                 bg-primary/10 text-primary-text ring-1 ring-primary/15"
-            ),
-            "GalleryEmptyState.tsx changed the icon tile"
-        );
-        assert!(SOURCE.contains(r#"className="h-8 w-8""#));
-        assert!(STYLESHEET.contains("--radius-control: 6px;"));
         assert_eq!(crate::theme::RADII.control, 6.0);
         assert_eq!(
             (

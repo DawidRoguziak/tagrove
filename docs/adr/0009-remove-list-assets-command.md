@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-07
 - Areas: IPC, database, testing
-- Related: [IPC contract](../architecture/ipc-contract.md#asset-queries-and-reads), [database](../subsystems/database.md), [testing](../development/testing.md), [plan stage 10](../plans/grid-performance/10-open-topics.md), [ADR 0004](0004-trigger-maintained-gallery-sort-keys.md)
+- Related: [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), [database](../subsystems/database.md), [testing](../development/testing.md), [plan stage 10](../plans/grid-performance/10-open-topics.md), [ADR 0004](0004-trigger-maintained-gallery-sort-keys.md)
 
 ## Context
 

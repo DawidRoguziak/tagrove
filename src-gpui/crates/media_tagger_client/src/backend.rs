@@ -2,7 +2,7 @@
 //! decision D3).
 //!
 //! The trait has one method per use case the interface needs, with the names of
-//! the Tauri commands they replace (`docs/architecture/ipc-contract.md`) and the
+//! the Tauri commands they replace (`docs/architecture/system-overview.md#the-backend-port-and-the-model-convention`) and the
 //! result types of `media_tagger_core::models`. Window commands are not part of
 //! it, and of native video only the source: [`Backend::resolve_video_source`] is the
 //! core part of `open_video` (the authorized path of a video), while the player, its

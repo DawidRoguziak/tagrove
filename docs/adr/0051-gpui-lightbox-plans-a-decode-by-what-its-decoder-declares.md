@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-28
 - Areas: GPUI port, lightbox, memory, security surface
-- Related: [lightbox](../subsystems/lightbox.md#gpui-port-the-lightbox-view), [GPUI interface](../frontend/gpui-architecture.md#traps-of-the-pinned-gpui), [testing](../development/testing.md#gpui-workspace), [ADR 0046](0046-gpui-lightbox-reads-and-decodes-the-original-itself-within-a-budget.md) (whose rule for where the size of a picture comes from this record replaces), [ADR 0050](0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md) (whose budget, reduced decodes and panic guard this record applies to more of a file)
+- Related: [lightbox](../subsystems/lightbox.md), [GPUI interface](../frontend/gpui-architecture.md#traps-of-the-pinned-gpui), [testing](../development/testing.md#gpui-workspace), [ADR 0046](0046-gpui-lightbox-reads-and-decodes-the-original-itself-within-a-budget.md) (whose rule for where the size of a picture comes from this record replaces), [ADR 0050](0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md) (whose budget, reduced decodes and panic guard this record applies to more of a file)
 
 ## Context
 

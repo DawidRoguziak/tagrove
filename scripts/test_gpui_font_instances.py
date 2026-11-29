@@ -20,8 +20,7 @@ OUTPUT = ROOT / fonts.OUTPUT_DIR
 
 
 def copy_of_the_fonts(target):
-    """The sources and the committed instances in the layout of the repository."""
-    shutil.copytree(ROOT / fonts.SOURCE_DIR, target / fonts.SOURCE_DIR)
+    """The sources and the committed instances (one directory) in the layout of the repository."""
     shutil.copytree(OUTPUT, target / fonts.OUTPUT_DIR)
     return target / fonts.OUTPUT_DIR
 
@@ -50,10 +49,10 @@ class CommittedInstances(unittest.TestCase):
         self.assertIn('instances.json names other sources than the script reads', result.stderr)
         self.assertIn(f'python3 {fonts.GENERATOR}', result.stderr)
 
-    def test_the_instances_stay_out_of_the_tauri_bundle(self):
-        # Vite copies public/ into the frontend bundle; the instances are GPUI assets.
-        self.assertFalse(fonts.OUTPUT_DIR.startswith('public'))
-        self.assertEqual(sorted(path.name for path in (ROOT / fonts.SOURCE_DIR).glob('*.ttf')),
+    def test_the_sources_lie_next_to_the_instances(self):
+        self.assertEqual(fonts.SOURCE_DIR, fonts.OUTPUT_DIR)
+        made = {instance.file for instance in fonts.INSTANCES}
+        self.assertEqual(sorted(path.name for path in OUTPUT.glob('*.ttf') if path.name not in made),
                          fonts.source_names())
 
     def test_the_sources_declare_no_reserved_font_name(self):
@@ -207,7 +206,7 @@ class Check(unittest.TestCase):
     def test_a_changed_licence_fails(self):
         (self.out / 'Inter-OFL.txt').write_text('all rights reserved\n')
         self.assertEqual(self.problems(),
-                         [f'{fonts.OUTPUT_DIR}/Inter-OFL.txt differs from {fonts.SOURCE_DIR}/Inter-OFL.txt'])
+                         [f'{fonts.OUTPUT_DIR}/Inter-OFL.txt is not the OFL 1.1 notice of its font'])
 
     def test_another_fonttools_version_is_a_note_not_a_failure(self):
         fonts.fonttools_version = lambda: '0.0.1'
@@ -242,14 +241,16 @@ class Rebuild(unittest.TestCase):
     def test_writing_reproduces_the_committed_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            shutil.copytree(ROOT / fonts.SOURCE_DIR, repo / fonts.SOURCE_DIR)
+            (repo / fonts.SOURCE_DIR).mkdir(parents=True)
+            for name in [*fonts.source_names(), *fonts.LICENSES.values()]:
+                shutil.copy(ROOT / fonts.SOURCE_DIR / name, repo / fonts.SOURCE_DIR / name)
             manifest = fonts.write(repo)
             committed = json.loads((OUTPUT / fonts.MANIFEST).read_text())
             if committed['fonttools'] != fonts.fonttools_version():
                 self.skipTest('the instances were built with another fontTools version')
             self.assertEqual(manifest, committed)
             written = sorted(path.name for path in (repo / fonts.OUTPUT_DIR).iterdir())
-            self.assertEqual(written, sorted([fonts.MANIFEST, *fonts.LICENSES.values(),
+            self.assertEqual(written, sorted([fonts.MANIFEST, *fonts.LICENSES.values(), *fonts.source_names(),
                                               *(instance.file for instance in fonts.INSTANCES)]))
 
 

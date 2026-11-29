@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-20
 - Areas: architecture, GPUI port, thumbnails, scanning, testing
-- Related: [system overview](../architecture/system-overview.md#gpui-port-a-second-adapter-in-its-own-workspace), [IPC contract](../architecture/ipc-contract.md#the-same-contract-without-ipc-the-backend-port), [thumbnails](../subsystems/thumbnails.md#gpui-port-the-thumbnail-pipeline), [testing](../development/testing.md#gpui-workspace), [GPUI port plan](../plans/gpui-port/README.md) (decisions D3, D4), [ADR 0034](0034-tauri-independent-backend-core.md), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0006](0006-thumb-uri-scheme.md)
+- Related: [system overview](../architecture/system-overview.md#interface-the-gpui-adapter), [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), [thumbnails](../subsystems/thumbnails.md), [testing](../development/testing.md#gpui-workspace), [GPUI port plan](../plans/gpui-port/README.md) (decisions D3, D4), [ADR 0034](0034-tauri-independent-backend-core.md), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0006](0006-thumb-uri-scheme.md)
 
 ## Context
 

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-11
 - Areas: library query, IPC, gallery, scanning
-- Related: [library query and gallery](../subsystems/library-query-and-gallery.md#timeline-sections-and-scrubber), [IPC contract](../architecture/ipc-contract.md#asset-queries-and-reads), [ADR 0002](0002-backend-write-priority-and-scan-revisions.md), [ADR 0007](0007-session-timeline-sections.md)
+- Related: [library query and gallery](../subsystems/library-query-and-gallery.md#timeline-sections-and-scrubber), [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), [ADR 0002](0002-backend-write-priority-and-scan-revisions.md), [ADR 0007](0007-session-timeline-sections.md)
 
 ## Context
 

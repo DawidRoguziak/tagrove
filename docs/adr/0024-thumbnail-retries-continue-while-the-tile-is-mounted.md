@@ -1,9 +1,9 @@
 # 0024: A failed thumbnail keeps retrying with a capped backoff while its tile is mounted, and a returning source is requested again
 
-- Status: Accepted
+- Status: Accepted; the Solid `ThumbnailImage` superseded by [0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md) (the same backoff lives in the client's `thumbs.rs`)
 - Date: 2026-11-11
 - Areas: thumbnails (`thumb://` demand), gallery tiles
-- Related: [thumbnails](../subsystems/thumbnails.md#frontend-tiles), [library query and gallery](../subsystems/library-query-and-gallery.md), [ADR 0006](0006-thumb-uri-scheme.md), [ADR 0021](0021-visible-tiles-drop-a-pending-prefetch.md)
+- Related: [thumbnails](../subsystems/thumbnails.md), [library query and gallery](../subsystems/library-query-and-gallery.md), [ADR 0006](0006-thumb-uri-scheme.md), [ADR 0021](0021-visible-tiles-drop-a-pending-prefetch.md)
 
 ## Context
 

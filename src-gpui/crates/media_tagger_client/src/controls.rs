@@ -75,29 +75,15 @@ impl FocusRing {
     }
 }
 
-/// The stylesheet the controls copy rules from; tests check the rules are still there.
-#[cfg(test)]
-pub(crate) const STYLESHEET: &str = include_str!("../../../../src/styles.css");
-
-/// Reads a Solid control's source; tests check the classes are still there.
-#[cfg(test)]
-pub(crate) fn control_source(file: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../src/ui/controls")
-        .join(file);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{FocusRing, STYLESHEET};
+    use super::FocusRing;
     use crate::theme::DARK;
 
+    /// The rule of the Solid stylesheet, frozen at the cutover (E22):
+    /// `:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }`.
     #[test]
     fn the_base_focus_ring_is_the_stylesheet_outline() {
-        assert!(STYLESHEET.contains(
-            ":focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }"
-        ));
         let ring = FocusRing::base(&DARK);
         assert_eq!(ring.color, DARK.colors.primary);
         assert_eq!((ring.width, ring.offset, ring.outset()), (2.0, 3.0, 5.0));

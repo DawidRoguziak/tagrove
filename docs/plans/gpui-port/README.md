@@ -1,6 +1,6 @@
 # Port interfejsu na GPUI: plan epików
 
-Status: **w przygotowaniu** (2026-11-19). Plan, workflow i skill są gotowe; żaden epik nie został jeszcze uruchomiony. Bieżący stan jest w tabeli [Epiki](#epiki) (renderowanej z [epics.json](epics.json)) i w [NOTES.md](NOTES.md).
+Status: **port zakończony przełączeniem E22** (2026-11-29): binarka GPUI jest aplikacją, Tauri usunięto (ADR 0059–0061). Bieżący stan epików jest w tabeli [Epiki](#epiki) (renderowanej z [epics.json](epics.json)) i w [NOTES.md](NOTES.md).
 
 Odnośniki do kodu dotyczą commita `2b05641`. Przed edycją agent sprawdza je przez `rg`.
 
@@ -138,7 +138,7 @@ Od E00 pilnują jej kompilator i `src-tauri/tests/architecture_boundaries.rs`:
 | E19 | [Domknięcie: parytet, wydajność, klawiatura, dokumentacja](E19-acceptance.md) | L | trudny | E10, E14, E16, E18 | done 2026-11-24 |
 | E20 | [Animacja GIF, WebP i APNG (lightbox i siatka)](E20-gif-animation.md) | L | trudny | E16 | done 2026-11-29 |
 | E21 | [Natywne wideo (libmpv) w oknie GPUI](E21-native-video.md) | L | trudny | E16 | done 2026-11-29 |
-| E22 | [Przełączenie: identyfikator wydania, pakowanie, usunięcie Tauri](E22-cutover.md) | L | trudny | E19, E21 | deferred |
+| E22 | [Przełączenie: identyfikator wydania, pakowanie, usunięcie Tauri](E22-cutover.md) | L | trudny | E19, E21 | done 2026-11-29 |
 <!-- epics:end -->
 
 Statusy: `todo`, `in progress`, `blocked`, `done`, `deferred`. Zmienia je tylko `port_state.py set-status` (manifest, ta tabela, plik epiku i [NOTES.md](NOTES.md) naraz).
@@ -176,7 +176,7 @@ Skill: [`.claude/skills/gpui-port/SKILL.md`](../../../.claude/skills/gpui-port/S
 
 Katalog jest w [epics.json](epics.json) (`scenarios`). Scenariusz to nazwany, deterministyczny stan obu aplikacji na tym samym syntetycznym seedzie. E01 buduje harness i pierwsze dwa scenariusze; każdy epik UI dopisuje kroki swoich scenariuszy po stronie Tauri (`e2e/compare/scenarios/`) i stan startowy po stronie GPUI.
 
-Dodanie scenariusza (harness z E01, opis w [testing.md](../../development/testing.md#comparison-harness-tauri-and-gpui)):
+Dodanie scenariusza (harness z E01, opis w [testing.md](../../development/testing.md)):
 
 1. wpis w `scenarios` w [epics.json](epics.json) (jeśli go jeszcze nie ma) i w `parity` epiku;
 2. plik `e2e/compare/scenarios/<id>.js` z polami `id`, `theme`, `seed` (`empty`, `control`, `duplicates` albo `timeline`) i `tauri` (komendy `app:control`, które doprowadzają aplikację Tauri do tego stanu po zastosowaniu motywu i seeda) oraz, gdy scenariusz dotyczy wejścia (najechanie, Tab), z polem `gpui` (polecenia wejścia i `wait` z `gpui:control`, wysyłane do okna GPUI po starcie i przed zrzutem; strona Tauri musi wtedy aktywować swoje okno natywnym klikiem);

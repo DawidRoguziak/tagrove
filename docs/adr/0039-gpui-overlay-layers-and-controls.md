@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-21
 - Areas: GPUI port, frontend conventions, keyboard, accessibility
-- Related: [frontend conventions](../frontend/architecture-and-ui-conventions.md#gpui-port-theme-controls-and-overlays), [testing](../development/testing.md#gpui-workspace), [GPUI port plan](../plans/gpui-port/README.md) (epic E05), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0038](0038-gpui-text-field-own-element-and-key-context.md)
+- Related: [frontend conventions](../frontend/gpui-architecture.md), [testing](../development/testing.md#gpui-workspace), [GPUI port plan](../plans/gpui-port/README.md) (epic E05), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0038](0038-gpui-text-field-own-element-and-key-context.md)
 
 ## Context
 

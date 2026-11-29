@@ -9,12 +9,12 @@ case "$1" in
     ;;
   build)
     # This entire container runs with Docker --network none. Compilation uses
-    # only sources downloaded in the preceding container and its GNOME SDK.
+    # only sources downloaded in the preceding container and its Freedesktop SDK.
     flatpak-builder --arch=x86_64 --disable-download --disable-rofiles-fuse --force-clean \
       --state-dir=/work/state --repo=/work/repo build manifest.json
     mkdir /out
     app_id="$(python3 -c 'import json; print(json.load(open("manifest.json"))["app-id"])')"
-    version="$(python3 -c 'import json; print(json.load(open("source/package.json"))["version"])')"
+    version="$(python3 -c 'import tomllib; print(tomllib.load(open("source/src-gpui/Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
     flatpak build-bundle --arch=x86_64 --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \
       repo "/out/Tagrove-${version}-x86_64.flatpak" "$app_id" stable
     ostree init --repo=/work/validation-repo --mode=archive-z2

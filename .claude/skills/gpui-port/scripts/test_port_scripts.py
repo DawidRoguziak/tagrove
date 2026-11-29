@@ -338,6 +338,14 @@ class TempRepo(unittest.TestCase):
         with self.assertRaises(port.PortError):
             port.set_status(self.root, "E00", "finished")
 
+    def test_validate_checks_paths_only_of_epics_that_are_not_done(self):
+        manifest = port.load_manifest(self.root)
+        epic = port.find_epic(manifest, "E00")
+        epic["sources"] = ["no/such/path.rs"]
+        self.assertIn("E00: sources path does not exist: no/such/path.rs", port.validate(self.root, manifest))
+        epic["status"] = "done"
+        self.assertEqual(port.validate(self.root, manifest), [])
+
     def test_next_follows_dependencies(self):
         manifest = port.load_manifest(self.root)
         self.assertEqual(port.next_epic(manifest)["id"], "E00")
@@ -347,8 +355,13 @@ class TempRepo(unittest.TestCase):
     def test_args_refuses_unmet_dependencies_deferred_and_dirty_tree(self):
         with self.assertRaisesRegex(port.PortError, "waits on E00"):
             port.build_args(self.root, options(epic="E01"))
+        manifest = port.load_manifest(self.root)  # no epic of the real manifest is deferred any more
+        port.find_epic(manifest, "E20")["status"] = "deferred"
+        port.write_json(self.root / port.PLAN / "epics.json", manifest)
         with self.assertRaisesRegex(port.PortError, "deferred"):
             port.build_args(self.root, options(epic="E20"))
+        port.find_epic(manifest, "E20")["status"] = "todo"
+        port.write_json(self.root / port.PLAN / "epics.json", manifest)
         (self.root / "stray.txt").write_text("x")
         with self.assertRaisesRegex(port.PortError, "not clean"):
             port.build_args(self.root, options())

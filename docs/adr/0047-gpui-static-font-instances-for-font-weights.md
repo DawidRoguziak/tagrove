@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-25
 - Areas: GPUI adapter, fonts, licences
-- Related: [GPUI interface](../frontend/gpui-architecture.md#traps-of-the-pinned-gpui), [setup and build](../development/setup-and-build.md#gpui-adapter), [linux packaging](../development/linux-packaging.md#licenses-and-corresponding-sources), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [GPUI port plan](../plans/gpui-port/README.md)
+- Related: [GPUI interface](../frontend/gpui-architecture.md#traps-of-the-pinned-gpui), [setup and build](../development/setup-and-build.md#the-gpui-adapter), [linux packaging](../development/linux-packaging.md#licenses-and-corresponding-sources), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [GPUI port plan](../plans/gpui-port/README.md)
 ## Context
 
 The Tauri interface draws Inter and JetBrains Mono from two variable files in `public/fonts/`, and its stylesheet uses the weights 400, 500, 600, 650 and 700. The GPUI interface registers the same two files (`src-gpui/crates/media_tagger_gpui/src/ui/fonts.rs`).

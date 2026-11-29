@@ -27,15 +27,12 @@ export const gpuiE2eIdentifier = "com.example.mediatagger.gpui.e2e";
 export const gpuiE2eWindowTitle = "Tagrove GPUI E2E";
 
 export function validateGpuiE2eBuildConfiguration() {
-  const profilePath = path.resolve(
-    projectRoot,
-    "src-gpui",
-    "crates",
-    "media_tagger_gpui",
-    "src",
-    "profile.rs"
-  );
-  const profileSource = fs.readFileSync(profilePath, "utf8");
+  // profile.rs lists the profiles; src/identity.rs (shared with build.rs) spells their
+  // identifiers.
+  const sourceDir = path.resolve(projectRoot, "src-gpui", "crates", "media_tagger_gpui", "src");
+  const profileSource = ["profile.rs", "identity.rs"]
+    .map((file) => fs.readFileSync(path.resolve(sourceDir, file), "utf8"))
+    .join("\n");
 
   if (
     !gpuiE2eIdentifier.endsWith(".gpui.e2e") ||

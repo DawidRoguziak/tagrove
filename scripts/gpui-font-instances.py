@@ -3,11 +3,12 @@
 
 The GPUI commit pinned in 'src-gpui/Cargo.toml' loads every face without setting a
 variation axis, so it draws a variable font in its default instance only: with nothing
-but 'public/fonts/Inter.ttf' every weight is 400 (ADR 0047). This script writes one
+but the variable 'Inter.ttf' every weight is 400 (ADR 0047). This script writes one
 static TrueType file for every other weight the interface uses: the 'wght' axis pinned
-at that weight and every other axis pinned at its default. The files, their licences and
-the record 'instances.json' live in 'src-gpui/crates/media_tagger_gpui/assets/fonts/';
-'src/ui/fonts.rs' of that crate registers them next to the variable files.
+at that weight and every other axis pinned at its default. The variable sources, their
+licences, the instances and the record 'instances.json' all live in
+'src-gpui/crates/media_tagger_gpui/assets/fonts/'; 'src/ui/fonts.rs' of that crate
+registers the instances next to the variable files.
 
     python3 scripts/gpui-font-instances.py           write the instances and instances.json
     python3 scripts/gpui-font-instances.py --check   compare, write nothing
@@ -27,8 +28,10 @@ from pathlib import Path
 import sys
 
 REPO = Path(__file__).resolve().parents[1]
-SOURCE_DIR = 'public/fonts'
 OUTPUT_DIR = 'src-gpui/crates/media_tagger_gpui/assets/fonts'
+# The variable fonts and their licences lie next to the instances (epic E22 moved them
+# out of the Solid frontend's 'public/fonts').
+SOURCE_DIR = OUTPUT_DIR
 MANIFEST = 'instances.json'
 GENERATOR = 'scripts/gpui-font-instances.py'
 WINDOWS_ENGLISH = (3, 1, 0x409)
@@ -210,8 +213,6 @@ def write(repo):
     out.mkdir(parents=True, exist_ok=True)
     for file, data in built.items():
         (out / file).write_bytes(data)
-    for license_file in sorted(set(LICENSES.values())):
-        (out / license_file).write_bytes((repo / SOURCE_DIR / license_file).read_bytes())
     manifest = manifest_of(read_sources(repo), built, version)
     (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + '\n')
     return manifest
@@ -252,17 +253,17 @@ def check(repo):
     unknown = sorted(str(file) for file in set(recorded) - files)
     if unknown:
         problems.append(f"{MANIFEST} lists instances the script does not make: {', '.join(unknown)}")
-    stray = sorted(path.name for path in out.glob('*.ttf') if path.name not in files)
+    stray = sorted(path.name for path in out.glob('*.ttf') if path.name not in files | set(source_names()))
     if stray:
         problems.append(f"{OUTPUT_DIR} holds font files the script does not make: {', '.join(stray)}")
     for license_file in sorted(set(LICENSES.values())):
         try:
-            same = (out / license_file).read_bytes() == (repo / SOURCE_DIR / license_file).read_bytes()
-        except OSError as error:
-            problems.append(f'{license_file}: {error}')
+            text = (out / license_file).read_text()
+        except (OSError, ValueError) as error:
+            problems.append(f'{OUTPUT_DIR}/{license_file}: {error}')
             continue
-        if not same:
-            problems.append(f'{OUTPUT_DIR}/{license_file} differs from {SOURCE_DIR}/{license_file}')
+        if 'SIL OPEN FONT LICENSE Version 1.1' not in text:
+            problems.append(f'{OUTPUT_DIR}/{license_file} is not the OFL 1.1 notice of its font')
 
     version = fonttools_version()
     if version is None:

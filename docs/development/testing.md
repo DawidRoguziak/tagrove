@@ -1,239 +1,83 @@
 # Testing
 
-Implementation entry points: [Vitest configuration](../../vitest.config.ts), [frontend test setup](../../src/test/setup.ts), [CI workflow](../../.github/workflows/privacy.yml), [desktop harness](../../e2e/wdio.conf.js).
+Implementation entry points: [core integration targets](../../src-gpui/crates/media_tagger_core/tests), [client tests](../../src-gpui/crates/media_tagger_client/tests), [adapter window tests](../../src-gpui/crates/media_tagger_gpui/tests), [window driver](../../e2e/gpui/gpui-control.js), [CI workflow](../../.github/workflows/privacy.yml).
 
-Tagrove has four test layers. Use the lowest layer that can prove the behavior, then add a higher layer when the change crosses a contract or runtime boundary.
+Tagrove has four test layers. Use the lowest layer that can prove the behavior, then add a higher layer when the change crosses a contract or runtime boundary. The frontend unit tests, desktop E2E and comparison harness of the Tauri application left with it in epic E22; many client and adapter tests are ports of them and name the case they port.
 
 ## Test layer matrix
 
 | Layer | Location | Runner and command | What it exercises | What it does not prove |
 | --- | --- | --- | --- | --- |
-| Frontend unit and component | `vitest.config.ts` includes `src/**/*.{test,spec}.{ts,tsx}`; by convention tests live in `src/**/__tests__/` | Vitest with `bun run test` | TypeScript helpers, models, Solid rendering and interaction, frontend state transitions, and the JavaScript shape of mocked Tauri calls | A live Tauri bridge, SQLite, native dialogs, a WebView, or real filesystem behavior |
-| Rust unit | `#[cfg(test)]` modules beside backend code in `src-tauri/src/` | Cargo through `bun run test:backend` | Isolated database helpers, validation, scanning/indexing helpers, thumbnail scheduling and parsing, backup helpers, and command/service logic | A JavaScript caller, desktop window, packaged resources, or a complete application workflow |
-| Rust integration and backend workflow | All Cargo-discovered integration targets in `src-tauri/tests/` | Cargo through `bun run test:backend`, or `cargo test --manifest-path src-tauri/Cargo.toml --locked --test <target>` for one target | File-backed SQLite and temporary-filesystem behavior across multiple backend modules; ignored diagnostics require explicit opt-in | Tauri startup, IPC serialization, WebDriver, UI, profile isolation, or packaging |
-| Desktop E2E | `e2e/specs/*.e2e.js` | WebdriverIO, `tauri-driver`, and WebKitWebDriver on Linux | A real unbundled debug Tauri window, the JavaScript-to-Rust invoke bridge, selected UI workflows, and E2E profile/build isolation | Production app data, all native dialogs, or all locales |
-| GPUI session smoke | `e2e/compare/gpui-e2e.js` with the steps of `gpui-e2e-support.js` | `bun run test:e2e:gpui` (xdotool on a private Xvfb, the application's own idle answer and state probe) | The real GPUI window of the E2E build: input through the X server, activation, the gallery, search, lightbox, selection, settings, a tooltip and an overlay scrollbar, in six steps | More than that smoke; a window manager, Wayland, text beyond ASCII; it is not part of `test:all` |
+| Core unit and integration | `#[cfg(test)]` modules of `src-gpui/crates/media_tagger_core/src` and the targets in `src-gpui/crates/media_tagger_core/tests/` | `bun run test:backend` (`cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core`), or `--test <target>` for one | Database helpers, SQL, validation, scanning, thumbnails, backup, use cases, file-backed workflows across modules, the architecture rules | A view, a window, packaged resources |
+| Client | `src-gpui/crates/media_tagger_client` (unit tests and `tests/`) | `bun run test:client` | Models, the `Backend` port on the real core with a temporary profile, executors, texts, theme tokens, the editing model of the text field | Rendering, real input, a display |
+| Adapter and window | `src-gpui/crates/media_tagger_gpui` (unit tests and `tests/`) | `bun run test:gpui` | Startup guards and profiles, the window tests of every screen area on GPUI's test platform and the headless renderer, fonts, decoding | A real display server, a window manager, the GPU of a desktop |
+| Window session | `e2e/gpui/gpui-e2e.js` with the steps of `gpui-e2e-support.js` | `bun run test:e2e:gpui` (xdotool on a private Xvfb, the application's idle answer and state probe) | The real window of the E2E build: input through the X server, activation, the gallery, search, lightbox, selection, settings, a tooltip and an overlay scrollbar | A window manager, Wayland, text beyond ASCII, a real GPU |
 
-Despite its filename, `src-tauri/tests/backend_e2e.rs` is not a desktop E2E test. It is one Rust test binary that builds a temporary file-backed database and exercises a CSV-style tag merge, media-group update, query, and library-clear workflow through Rust helpers. It does not launch Tauri, load the frontend, call the command layer through IPC, or validate the E2E Tauri profile. Only `e2e/specs/*.e2e.js` drives the desktop application.
+Despite its filename, `backend_e2e.rs` is a Rust test of the core: one temporary file-backed database and a CSV-style tag merge, media-group update, query and library-clear workflow through core helpers.
 
 ## Package scripts
 
-Run commands from the repository root.
-
-| Script | Exact behavior |
+| Command | Runs |
 | --- | --- |
-| `bun run test` | Runs Vitest once through Node with an 8192 MiB old-space limit. Vitest discovers the frontend `*.test.ts` and `*.test.tsx` files. |
-| `bun run test:watch` | Starts Vitest in watch mode. |
-| `bun run test:build` | Runs a Vite production build and asserts the Solid entry, no React production modules/dependencies and no legacy source trees. Does not run TypeScript; use `build` or `typecheck` too. |
-| `bun run test:backend` | Runs locked Cargo tests, including Rust library unit tests and all Cargo-discovered integration targets in `src-tauri/tests/`. Tests marked `#[ignore]` are skipped unless explicitly requested. The application binary itself has `test = false`. |
-| `bun run test:backend:integration` | Runs only the locked `backend_integration` Rust integration-test binary. |
-| `bun run test:backend:e2e` | Runs only the locked Rust-only `backend_e2e` workflow test binary. It is not the WebdriverIO suite. |
-| `bun run test:e2e:tauri` | Runs all `e2e/specs/**/*.e2e.js` specs through `e2e/wdio.conf.js`; preparation builds the frontend and an isolated Tauri executable before starting the driver. |
-| `bun run app:control` | Keeps an isolated desktop E2E session open on a private Xvfb display for UI interaction, screenshots, and console inspection; see persistent desktop control below. |
-| `bun run test:e2e-build` | Checks frontend build order, profile rejection, preference isolation, and WDIO failure exit with fake build tools in a disposable project, plus the native-screenshot display guard (`e2e/display.test.js`) against fake process tables. |
-| `bun run test:app-control` | Runs Node tests for controller input validation, session-state gating, probe-timeout classification, timeout budgets, the command queue (stop outside the queue, skipped stale commands, coalesced console polls), local-port conflicts, temporary-directory ownership, process-tree cleanup, and shared PNG/GIF/MP4 fixtures. Checks both playable MP4s with ffprobe for video and zero audio streams, and the audio video fixture for one video stream, one audio stream, and the requested length. Requires Linux local sockets, ffmpeg, and ffprobe. |
-| `bun run test:locale-tools` | Runs the offline locale-validator and safe-generator regression tests through Node's built-in test runner. |
-| `bun run typecheck` | Runs separate no-emit checks for the Solid application/tests and Vite/Vitest configuration. |
-| `bun run lint` | Runs Biome lint across its configured source, E2E, and script includes. |
-| `bun run format:check` | Checks formatting in `scripts`, `vite.config.ts`, and `vitest.config.ts`; it does not format application source or Markdown. |
-| `bun run locale:check` | Checks language resources and placeholder parity offline; see [localization](localization.md#automated-locale-contract). |
-| `bun run rust:fmt` | Runs `cargo fmt --all -- --check` for the backend manifest. |
-| `bun run rust:clippy` | Runs locked Clippy for all targets/features, denying warnings. |
-| `bun run rust:check` | Runs locked Cargo check for all targets/features. |
-| `bun run audit:js` | Runs `bun audit --production --audit-level=high`. |
-| `bun run audit:rust` | Runs Cargo audit against the Rust lockfile with the advisory exclusions described below. Requires `cargo-audit`. |
-| `bun run test:client` | Runs the locked tests of `media_tagger_client` in the GPUI workspace (`src-gpui/Cargo.toml`), including the `Backend` port on the real core with temporary profiles. No GUI stack is compiled for it. |
-| `bun run test:gpui` | Runs the locked tests of `media_tagger_gpui`: unit tests and the integration targets `animation_measure` (ignored only), `animation_window`, `bulk_dock_ported`, `bulk_dock_window`, `control`, `controls`, `fonts`, `gallery_grid`, `gallery_position`, `gallery_position_render`, `gallery_selection`, `kit`, `large_picture_memory`, `large_pictures`, `lightbox_ported`, `lightbox_render`, `lightbox_window`, `overlays`, `video_mpv` (ignored only), `video_ported`, `video_window`, `scenario`, `scenario_window`, `search_ported`, `search_window`, `settings_data_ported`, `settings_data_window`, `settings_ported`, `settings_render`, `settings_window`, `shell_ported`, `shell_window`, `startup`, `tag_editor_window`, `scrollbars`, `tag_list_window`, `text_input`, `text_input_owner` and `tooltips`. Needs no display; see [GPUI workspace](#gpui-workspace). |
-| `bun run gpui:fmt` | Runs `cargo fmt --all -- --check` for the GPUI workspace. |
-| `bun run gpui:clippy` | Runs locked Clippy for all targets/features of the GPUI workspace, denying warnings. |
-| `bun run gpui:lock-parity` | Runs `scripts/gpui-lock-parity.py`: the core's dependencies are identical in `src-tauri/Cargo.lock` and `src-gpui/Cargo.lock`, and the GPUI lock has only reviewed sources. |
-| `bun run gpui:fonts:check` | Runs `scripts/gpui-font-instances.py --check`: the font sources in `public/fonts/` and the static instances in `src-gpui/crates/media_tagger_gpui/assets/fonts/` have the checksums of `instances.json`, and with the fontTools version recorded there a fresh build of every instance gives the committed bytes. Without fontTools, or with another version, the build is skipped with a note. `bun run gpui:fonts` writes the files instead. |
-| `bun run test:gpui-tools` | Runs the Python tests `scripts/test_gpui_*.py` and the tests of the GPUI E2E build script (`scripts/gpui-build-e2e.test.mjs`, with a fake `cargo` in a disposable project: the debug build, `--release` into the same target directory with the same identifier check, and any other argument refused before cargo runs). The Python tests are those of the lock guard (`test_gpui_lock_parity.py`, synthetic locks plus the repository's own) and of the font instance generator (`test_gpui_font_instances.py`): the committed instances pass `--check`; each instance is static, has the weight class, names and style bits of its weight and the glyphs and copyright of its source; every axis but `wght` stays at its default; building twice gives the same bytes and writing into an empty copy reproduces the committed files; and the check reports a changed instance, a replaced source, a missing or stray file, a record that describes another face, a changed licence and an instance whose bytes are not what the script builds. The cases that read a font skip without fontTools; the checksum cases run without it. |
-| `bun run audit:gpui` | Runs Cargo audit against `src-gpui/Cargo.lock` with no advisory exclusions. Requires `cargo-audit`. |
-| `bun run gpui:control` | Keeps the GPUI E2E binary open on a private Xvfb display with scratch XDG directories: named start states, screenshots, input through xdotool that waits for the application to be idle, the state probe, and a measurement session (`--release`, `--frame-log`, `--launch-timeout`, `restart`). See [comparison harness](#comparison-harness-tauri-and-gpui) and [GPUI window driver](#gpui-window-driver-and-session-test). |
-| `bun run test:e2e:gpui` | Runs `e2e/compare/gpui-e2e.js`: starts one `gpui:control` session on a fresh temporary media root, drives a smoke through the real GPUI window and always stops the session. Display-bound; never next to another desktop run, and not part of `test:all` or `quality`. See [GPUI window driver](#gpui-window-driver-and-session-test). |
-| `bun run compare:ui` | Captures the named scenarios in the Tauri application (through `app:control`) and in the GPUI application (through `gpui:control`) and writes both screenshots, a side-by-side image and `result.json` to `artifacts/gpui-compare/<scenario>/`. Display-bound; never next to another desktop run. |
-| `bun run test:compare` | Runs `node --test e2e/compare`: the guards, catalogue and result tests of the comparison harness, the tests of the measurement tools (`measure-support.test.js`), and the tests of the GPUI window driver and of the session test's steps (input forms, xdotool command lines, where input may go, the start of a launch, the conversation with the application on a fake clock), and of the scrollbar check on the Tauri captures of the timeline scenarios. Needs ffmpeg and no display. |
-| `bun run measure` | Runs `e2e/compare/measure.js`, the read-only tools of a measurement session: `fingerprint <directory>` (files, bytes and a hash over the relative path, size and modification time of every file; contents are not read; a symbolic link is listed, not followed), `frames <frame log> [after] [upTo]` (count, time on the UI thread and interval of the GPUI frame log's frames between two probes' `frames`: mean, p50, p95, p99, max, and how many took over 16.7 ms) and `memory <pid>` (RSS and PSS from `/proc` of the process and every process it started). It starts and writes nothing. See [measuring both applications on a real library](#measuring-both-applications-on-a-real-library). |
-| `bun run quality` | Runs locale validation/tests, application and Vite/Vitest type checks, Biome lint/format checks, rustfmt, locked Clippy with warnings denied, production Bun audit, and RustSec audit with the explicit advisory exclusions in `audit:rust`; then the GPUI workspace part: `gpui:fmt`, `gpui:clippy`, `gpui:lock-parity`, `test:gpui-tools`, `test:compare` and `audit:gpui`. |
-| `bun run test:all` | Sequentially runs `quality`, frontend Vitest, the complete locked Rust test suite, the GPUI workspace tests (`test:client`, `test:gpui`), and desktop E2E. It stops at the first failed layer. It does not run `test:e2e:gpui`. |
-
-`bun run tauri:build:e2e` is a test-support script rather than a test runner. It invokes `e2e/build-e2e.js` to create the isolated unbundled debug executable. It runs `bun run build` for the application before invoking Tauri. Its overlay disables the redundant `beforeBuildCommand`.
-
-Focused examples:
+| `bun run test:backend` | The core's unit tests and every integration target (`architecture_boundaries`, `backend_e2e`, `backend_integration`, `backend_runtime`, `tag_vocabulary`, `thumbnail_bulk`, `thumbnail_clear`; the ignored `grid_baseline` and `tag_save_benchmark`). `test:backend:integration` and `test:backend:e2e` run one target. |
+| `bun run test:client` | `cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client`. |
+| `bun run test:gpui` | `cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui`: unit tests and the window tests of every screen area. |
+| `bun run test:e2e:gpui` | One `gpui:control` session and the smoke steps; display-bound and serial. |
+| `bun run test:e2e-tools` | `node --test e2e/gpui e2e/display.test.js e2e/fixtures.test.js`: the driver, its guards, scenarios, seeds and fixtures without a display. |
+| `bun run test:gpui-tools` | The font generator's tests, `scripts/test_lock_sources.py`, and the fake-`cargo` tests of `scripts/gpui-build-e2e.mjs` and `scripts/build-release.mjs`. |
+| `bun run test:packaging` | `packaging/tests`: the Flatpak generator (sources from `src-gpui/Cargo.lock`, reviewed Git sources only, Rust-only build tools, the local and publication identity), `vendor_git.py` on a synthetic Git workspace, the notices, the desktop entry, the AppImage tool pins, the release inputs, the export scripts. |
+| `bun run test:privacy` | The privacy gate's regression tests. |
+| `bun run quality` | The static checks and the script tests ([setup and build](setup-and-build.md#package-scripts)). |
+| `bun run test:all` | `quality`, `test:backend`, `test:client`, `test:gpui` and `test:e2e:gpui`. The last needs Xvfb, `xauth`, `xprop`, ImageMagick, ffmpeg and `xdotool` and runs one at a time per checkout. |
 
 ```bash
-bun run test -- src/features/lightbox/__tests__/LightboxModal.test.tsx
-bun run test -- --maxWorkers=1
-cargo test --manifest-path src-tauri/Cargo.toml --locked module_or_test_name
-cargo test --manifest-path src-tauri/Cargo.toml --locked --test backend_integration test_name
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client test_name
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client --test text_editor
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test shell_window
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test startup
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test control
-# the same adapter tests in a build for the E2E profile, which has the control surface (own target directory)
-MEDIATAGGER_GPUI_IDENTIFIER=com.example.mediatagger.gpui.e2e CARGO_TARGET_DIR=src-gpui/target-e2e \
-  cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --lib --test control
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test scenario
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test scenario_window
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test text_input
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test text_input_owner
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test overlays
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test controls
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test kit
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test gallery_grid
-# a measurement, not a check: a frame while scrolling through 100,000 synthetic results
-cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test gallery_grid frame_time -- --ignored --nocapture
-# a measurement, not a check: a frame of the tag list with 1,000, 5,000 and 20,000 loaded tags
-cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test tag_list_window frame_time -- --ignored --nocapture
-# a measurement, not a check: scrolling, query refresh and memory on 1,000,000 results of the real core
-TMPDIR=/var/tmp cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test million -- --ignored --nocapture
-# a measurement, not a check: reduced decodes of 400 and 269 megapixels with the lightbox's budget (about 1 GiB of memory)
-cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test large_picture_memory -- --ignored --nocapture
-cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test animation_measure -- --ignored --nocapture
-# the real libmpv (epic E21): options, software render, hwdec, preferences across files, a refused reference
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test video_mpv -- --ignored --nocapture --test-threads=1
-# a measurement, not a check: a scroll frame on the UI thread and its rasterization on the GPU through the headless renderer
-MEDIATAGGER_GPUI_REQUIRE_RENDERER=1 cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui \
-  --test gallery_position_render frame_and_raster_time -- --ignored --nocapture
-node --test e2e/compare/scenarios.test.js
-node --test e2e/compare/gpui-input.test.js
-node --test e2e/compare/gpui-launch.test.js e2e/compare/gallery-bar.test.js
-bun run test:e2e:gpui --list
-```
-
-There is no numeric coverage threshold. Run the frontend and backend suites explicitly; they are not CI merge gates.
-
-Solid library model tests live beside `src/library` owners and run with `bun run test -- src/library`.
-They use Solid Testing Library's owned `renderHook` and `src/test/settle.ts` for explicit
-batch boundaries. Deferred promises control races; queue tests use fake timers. The model
-integration suites cover mutation admission/draining, canonical publication, query and
-identity invalidation and cache bounds. They mock platform
-IPC and do not establish native-bridge or desktop feature parity.
-
-The opt-in `e2e/specs/search-recovery.e2e.js` suite runs with
-`MEDIATAGGER_SEARCH_RECOVERY=1`. It uses temporary PNG fixtures and faults the first
-suggestion-worker construction after each reload. Retry then runs the real bundled worker.
-It checks native pointer and Tab/Enter recovery in search, lightbox and bulk editors,
-plus literal `constructor` and `__proto__` selection through the rendered tag modal.
-Its native clicks go through `e2e/native-input.py`, which needs `MEDIATAGGER_NATIVE_DISPLAY`
-equal to `DISPLAY` and a `/tmp/mediatagger-*` `XDG_DATA_HOME`; without the display variable the
-first native step fails with a `KeyError`. Run it on a private display with disposable XDG
-directories, using the isolation rules below:
-
-```sh
-dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1100x24 -nolisten tcp' \
-  sh -c 'export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; MEDIATAGGER_SEARCH_RECOVERY=1 exec bun run test:e2e:tauri --spec e2e/specs/search-recovery.e2e.js'
+# one core target, one test
+cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core --test backend_integration <name>
+# ignored diagnostics of the core
+cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core --test backend_runtime metadata_scale_measurements -- --ignored --nocapture --test-threads=1
+# the ZIP central-directory parse cost (MEDIATAGGER_ZIP_DIAG="<real>:<declared>,...", default 100000:100000; data-safety-and-portability.md)
+MEDIATAGGER_ZIP_DIAG=100000:100000 cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_core --lib zip_central_directory_parse_cost_diagnostic -- --ignored --nocapture --test-threads=1
 ```
 
 ## Continuous integration
 
 `.github/workflows/privacy.yml` is the only GitHub Actions workflow. It runs the `privacy` job on pull requests and pushes to `main`, using `ubuntu-24.04`. It fetches full history, installs checksum-pinned Gitleaks 8.30.1, scans publication data, and runs the privacy regression tests. It does not upload artifacts or use an Actions cache.
 
-Frontend checks, Rust checks, application tests, and Linux packaging are run explicitly with the commands documented here and in [Linux packaging](linux-packaging.md). The local `audit:rust` script excludes `RUSTSEC-2026-0194` and `RUSTSEC-2026-0195` without recording a rationale; an excluded advisory is not proof of safety. `audit:gpui` has no exclusions: `src-gpui/Cargo.lock` pins the `quick-xml` users of the GPUI tree at releases that fix both advisories, and it reports the remaining unmaintained and unsound notices as warnings. Real desktop E2E uses the isolated `.e2e` profile on a configured Linux host. The Docker release build does not run tests.
+Rust checks, application tests, and Linux packaging are run explicitly with the commands documented here and in [Linux packaging](linux-packaging.md). `audit:rust` reads `src-gpui/Cargo.lock` without exclusions: the lock pins the `quick-xml` users of the GPUI tree at releases that fix RUSTSEC-2026-0194 and RUSTSEC-2026-0195, and it reports the remaining unmaintained and unsound notices as warnings. The Docker release build does not run tests.
 
-## Frontend tests and Vitest
+## Core tests
 
-`vitest.config.ts` runs one Solid project across all source tests, using the Solid plugin,
-browser export conditions and inlined Solid dependencies. Pure tests execute once in the
-same project. Use file or directory arguments for focused runs. `tsconfig.json`
-checks every application and test source with `jsxImportSource: @solidjs/web`.
+Rust unit tests live in `#[cfg(test)]` modules beside their implementation: private helpers, parsing and normalization, database query semantics, validation, scheduler behavior and use-case branches. The framework-free startup phases are covered the same way: `app/bootstrap.rs` runs `open_storage` and `start_workers` on a temporary profile and checks ffmpeg search precedence. The startup composition of the adapter (`boot.rs`, the identifier guard, `InstanceLock`) is tested in `media_tagger_gpui` (`tests/startup.rs`), including the library of the Tauri release opened unchanged. The startup refusal when a thumbnail worker fails to spawn has no test.
 
-`vitest.config.ts` is part of the test contract:
-
-- `environment: "jsdom"` provides a browser-like DOM, but it is not WebKitGTK or a Tauri runtime.
-- `src/test/setup.ts` imports DOM mocks from `setup-dom.ts`, awaits English i18next initialization and disposes mounted Solid roots after each test. DOM setup provides jest-dom matchers, observers, animation frames, storage and the controlled suggestion worker.
-- `globals: false` means every test imports `describe`, `it`, `expect`, `vi`, and other Vitest APIs explicitly.
-- `css: true` makes Vitest process imported CSS instead of replacing every stylesheet with an empty stub.
-- `pool: "forks"` runs tests in child-process workers. `maxWorkers: 2` limits concurrency because the suite is memory-heavy.
-- `execArgv: ["--max-old-space-size=8192"]` gives each fork the configured Node heap limit. The `test` package script also gives the parent Vitest process the same limit.
-
-Keep frontend tests next to the owning module in `__tests__`, using the existing `.test.ts`/`.test.tsx` naming. Pure services should use direct inputs and outputs. Models should use owned `renderHook` from `@solidjs/testing-library`; components should use Testing Library queries and `userEvent` where user behavior matters. Mock Tauri APIs and repository API modules explicitly with `vi.mock`, reset mock implementations and timers in `beforeEach`/`afterEach`, and clear storage when a test changes persistent browser state. Do not treat a mocked `invoke` assertion as proof that Rust accepts the payload; that requires a Rust contract test or desktop E2E.
-
-Create JSX inside the renderer callback so it belongs to the test owner. Use
-`src/test/renderSolid.tsx` when a controlled prop update must preserve the component's DOM
-and local state. Its `rerender` publishes props on that same owner. Use `settle` from
-`src/test/settle.ts` for explicit model-command batch boundaries, and deferred promises
-for ordering async responses. Forced flushes belong in tests, not production orchestration.
-Cleanup from `src/test/setup.ts` disposes mounted owners; assert listener/observer/timer
-cleanup directly when that lifetime is the behavior under test.
-
-Binary IPC responses (`tauri::ipc::Response`, currently only
-[`get_asset_query_id_range`](../architecture/ipc-contract.md#binary-id-ranges)) reach
-JavaScript as an `ArrayBuffer`, not JSON. Mock them at the layer under test with
-`src/test/idRange.ts`:
-
-- when a test mocks `@tauri-apps/api/core` `invoke` (wrapper tests in
-  `src/platform/tauri/__tests__/api.test.ts`), resolve `idRangeBuffer(ids)`, the real
-  f64 little-endian `[count, ...ids]` body; resolve an empty `ArrayBuffer` for `stale`;
-- when a test mocks the `platform/tauri/assets` module (model and component tests),
-  mock `getAssetQueryIdRange` and resolve `idRangeResult(ids)` (a decoded
-  `{ status: "ready", ids: Float64Array }`) or `{ status: "stale" }`;
-  `sequentialIds(start, end)` builds the usual index + 1 fixture IDs.
-
-A decoded mock does not exercise `decodeAssetIdRange`; keep its edge cases (unaligned
-views, malformed lengths, count mismatch) in the wrapper tests.
-
-The setup awaits `i18n.changeLanguage("en")`. Tests that change language or rely on persisted language must restore their state; the setup is not rerun before every individual test.
-
-## Rust unit and integration tests
-
-Rust unit tests live in `#[cfg(test)]` modules beside their implementation. This is the right layer for private helpers, parsing and normalization, database query semantics, validation, scheduler behavior, and service/command branches that do not require a running Tauri application.
-
-The framework-free startup phases are covered the same way: `src-tauri/crates/media_tagger_core/src/app/bootstrap.rs` runs `open_storage` and `start_workers` on a temporary profile (interrupted restore rolled back before the database opens, abandoned backup temporaries swept, an uncommitted file operation recovered and the startup connection left FULL-sync (the order of those two and of the snapshots is not pinned), the scan-root snapshot, a corrupt or newer database refused and left unchanged, `AppState` built) and checks ffmpeg search precedence. The adapter side in `lib.rs` (identifier guard, `InstanceLock`, video phase) has no Rust test; only the position of `manage(AppState)` as the last step of `setup`, which ends the `thumb://` 503 window, is checked statically by `app_state_is_managed_last_in_setup` in `architecture_boundaries`. Desktop E2E (`app.smoke`, `startup-scan`, `thumbnail-fade`) and a `bun run tauri:dev` launch prove the running sequence. The startup refusal when a thumbnail worker fails to spawn (`worker_spawn_failures` in `start_workers`) has no test, because a failed thread spawn cannot be provoked without a port.
-
-The backend is a workspace of two packages, the adapter `media_tagger` and the core `media_tagger_core` (see [system overview](../architecture/system-overview.md#backend-module-boundaries)). `bun run test:backend` runs the unit tests of both and every integration target; narrow it with `cargo test --manifest-path src-tauri/Cargo.toml --locked -p media_tagger_core` (core unit tests, no GUI stack) or `-p media_tagger --lib` (adapter unit tests). `--test <target>` needs no `-p`, because only the adapter has integration targets. The adapter's player tests use the core's ADR 0028 fixtures (`test_support.rs`) through the core feature `test-support`, which only the adapter's `[dev-dependencies]` enable.
-
-Cargo discovers integration targets in `src-tauri/tests/`. Inspect the current target list with `cargo metadata --manifest-path src-tauri/Cargo.toml --locked --offline --no-deps --format-version 1`, selecting targets whose `kind` contains `test`. The focused package scripts select only `backend_integration` and `backend_e2e`; they do not cover every integration target.
-
-The integration binaries belong to the adapter package and use the public `media_tagger_core` API (`architecture_boundaries.rs` also imports the command and video DTOs from `media_tagger`). Examples include:
-
-- `backend_integration.rs` covers file-backed asset/tag queries, root-prefix deletion and distinct thumbnail paths, complete library clearing, bulk tag merge, bulk media-group replacement, and file-mutation journal recovery across a restart (root removed, library cleared, root unreachable, interrupted delete, and a bundle restored over a library with a committed delete awaiting cleanup).
-- `backend_e2e.rs` composes database and tag helpers into one backend workflow: export-shaped rows, CSV-style tag parsing/normalization/merge, filtering, group replacement, and library clearing. It does not invoke the CSV command parser itself.
-- `architecture_boundaries.rs` also scans the GPUI workspace `../src-gpui/crates` ([ADR 0036](../adr/0036-gpui-second-adapter-in-its-own-workspace.md)): `client_manifest_has_no_gui_dependencies` (the `GUI_CRATES` list plus `gpui*`, `wgpu*`, `blade*`), `client_reaches_the_core_only_through_its_backend_adapter` (outside `backend/core_backend.rs` only `media_tagger_core::{models, error}`; an alias, a glob import or a bare `use media_tagger_core` counts as a violation), `gpui_adapter_reaches_the_core_only_in_startup_composition` (outside `boot.rs` the same two modules and no use case; nowhere a `db::` path, lock helper, `Connection` or `admit`) and `gpui_port_dependency_direction`. `gpui_port_rules_flag_core_access_outside_the_allowed_files` and `scanner_finds_external_crate_modules` test the rules on synthetic sources.
-- `architecture_boundaries.rs` guards what the compiler does not ([ADR 0034](../adr/0034-tauri-independent-backend-core.md)) and freezes the IPC wire contract (commands, wire arguments, DTO JSON shapes, event names). `core_manifest_has_no_gui_dependencies` parses `crates/media_tagger_core/Cargo.toml` (std only, with a self-test on a synthetic manifest) and rejects any Tauri, GTK, WebKit or libmpv crate. A std-only tokenizer (comments and literals removed) scans both `src-tauri/src` and `src-tauri/crates/media_tagger_core/src`, telling the packages apart by root: the core's `db` does not reach `services`, `app` or `usecases`; the adapter's `video/` does not import `commands/`; `commands_do_not_touch_db_or_locks` rejects a `db::` path, `Connection`, `admit`, a `with_*lock` helper and any `locks` path in the adapter's `commands/`, so SQL and workflow locks are reached only through the core's `usecases/`; the core's `app/bootstrap.rs` does not reach `usecases` (`bootstrap_does_not_import_usecases`); and `app_state_is_managed_last_in_setup` requires `app.manage(bootstrap::start_workers(..)?)` to be the last step of `setup` in the adapter's `lib.rs` (the `thumb://` 503 window), with a self-test on synthetic sources. Tests of that logic therefore live in `src-tauri/crates/media_tagger_core/src/usecases/*`, not beside the handlers. Run it with `cargo test --manifest-path src-tauri/Cargo.toml --locked --test architecture_boundaries`.
-
-Ignored diagnostics require explicit opt-in. For example, run `cargo test --manifest-path src-tauri/Cargo.toml --locked --test backend_runtime metadata_scale_measurements -- --ignored --nocapture --test-threads=1` for isolated memory/timing measurements, or use the [tag-save benchmark command](#tag-save-performance-regressions). Discovering or building these targets in the default suite does not execute their ignored tests.
+The integration targets in `src-gpui/crates/media_tagger_core/tests/` use the public `media_tagger_core` API; the core dev-depends on itself with the feature `test-support` (the ADR 0028 fixtures of `test_support.rs`). `architecture_boundaries.rs` guards what the compiler does not ([ADR 0034](../adr/0034-tauri-independent-backend-core.md), [ADR 0060](../adr/0060-one-cargo-workspace-with-the-core-in-src-gpui.md)): the core manifest names no GUI crate, `db` does not reach upper layers, `app/bootstrap.rs` does not reach `usecases`, the client reaches the core beyond `models` and `error` only in `backend/core_backend.rs`, and the adapter only in `boot.rs`, never with a `db::` path, lock helper, `Connection` or `admit`.
 
 Fixture and isolation patterns:
 
-- Use the `tempfile` dev dependency and hold the returned `TempDir` for the full test. Its directory is removed on drop.
-- Use `Connection::open_in_memory()` for database-only unit tests. Use `tempdir()/media.db`, `db::open_connection`, and `db::init_schema` when the file-backed behavior is part of the assertion.
-- Create scan roots and media placeholders only below the test temp directory. Many backend tests need path identity and metadata, not decodable media, so small byte strings are intentional fixtures.
-- When image decoding is the behavior under test, generate a valid image in the temp directory, as the scan-service tests do. Do not reuse a personal media library.
-- Build ZIP/backup fixtures inside the temp directory and keep all restore destinations there. For filesystem-destructive code, assert both the database result and the surviving or removed files.
-- Scheduler tests inject a processor and use synthetic paths; parser tests use literal tool output. They should not depend on a locally installed `ffmpeg` unless the test explicitly targets the executable boundary.
+- Use `tempfile` and hold the returned `TempDir` for the full test. Use `Connection::open_in_memory()` for database-only unit tests, `tempdir()/media.db` with `db::open_connection` and `db::init_schema` when file-backed behavior is part of the assertion.
+- Create scan roots and media placeholders only below the test temp directory; never a personal media library. Build ZIP/backup fixtures and restore destinations there, and for filesystem-destructive code assert both the database result and the surviving or removed files.
+- Cargo may run tests concurrently. Never use a shared fixed database, app-data directory, scan root, output filename, or mutable process-global fixture.
 
-Cargo may execute independent tests concurrently. Never use a shared fixed database, app-data directory, scan root, output filename, or mutable process-global fixture. If a test truly changes process-wide state, serialize it explicitly or redesign it around injected state.
-
-The Rust player regression generates a temporary MP4 with ffmpeg and drives the actual libmpv worker using null audio/video output. It verifies seeking, looping, replacement, settings retention, corrupt-file errors, and retry recovery without claiming GTK or OpenGL coverage. A separate test supersedes a committed session before `loadfile` and checks retirement without cancelling the replacement request.
-
-Two more real-libmpv tests build the player from the production option table with test overrides for the outputs. One checks that libmpv accepts the options and reports `video-timing-offset=0` and `audio-fallback-to-null=yes`. The other plays a generated MP4 with a silent audio track while the only allowed audio driver cannot open (`ao=pcm` writing into a missing directory), and requires advancing playback, `current-ao=null`, a selected audio track, and no error event. Unit tests in `video/surface.rs` check that a frame render passes `MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME=0`, and run a private GLib main context in which a redraw is requested for every frame: a source queued at `DEFAULT_IDLE`, as wry queues IPC responses, must still run within one frame. None of these tests creates a GTK widget or an OpenGL context; the real render path is covered only by desktop E2E.
-
-Reference blocking ([ADR 0028](../adr/0028-media-tools-open-only-the-file-they-are-given.md)) has real-tool tests on both sides. `reference_fixtures` in `test_support.rs` (core test fixtures shared by the player tests in `video/player.rs` and by `thumbs.rs`) writes eleven text files named `*.mp4` (m3u, pls, HLS, EDL, DASH, `concat`, SDP) that point at a `127.0.0.1` listener bound to a free port, at a generated clip outside the fixture folder and at a sibling clip. The player test opens each through the worker with the production option table and requires an error event, no `metadata` event, no connection and no open of a named clip, then plays a generated clip on the same player. Opens are observed with an inotify watch (`OpenWatch`), because access times are not recorded on a `noatime` temp filesystem. A companion test sets `access-references=yes` and requires the playlist to reach the listener and play the outside clip, which shows that the fixtures and both detectors work. `video_tools_refuse_reference_content_and_still_read_real_containers` in `thumbs.rs` runs the same files through `probe_video_duration_ms` and `create_video_thumb` with the system `/usr/bin/ffmpeg` and `ffprobe`, then checks MP4, MKV, MOV and AVI clips. The listener never answers and is the only network endpoint these tests name.
-
-The same worker regression runs 30 cycles of all six speed choices, alternating same-file reopening and two-file replacement. It checks autoplay from the beginning, advancing time, retained rate and rejection of stale controls, close and failure events. Real-libmpv flag tests cover true/false values, property errors and guarded C-integer storage. Run these with `cargo test --manifest-path src-tauri/Cargo.toml video_ --lib`. The native lifecycle suites live in `src/features/lightbox/video/__tests__`, covering session races, labels, bounds acknowledgment, fullscreen, retry, keyboard ownership and disposal. The native bounds helper and its tests live beside the video model.
+Reference blocking ([ADR 0028](../adr/0028-media-tools-open-only-the-file-they-are-given.md)) has real-tool tests: `reference_fixtures` in `test_support.rs` writes text files named `*.mp4` (m3u, pls, HLS, EDL, DASH, `concat`, SDP) that point at a `127.0.0.1` listener and at clips outside the fixture folder; `video_tools_refuse_reference_content_and_still_read_real_containers` in `thumbs.rs` runs them through `probe_video_duration_ms` and `create_video_thumb` with the system ffmpeg and ffprobe. The libmpv side is `tests/video_mpv.rs` of the adapter (ignored diagnostics, [GPUI workspace](#gpui-workspace)).
 
 ## GPUI workspace
 
-The GPUI port ([ADR 0036](../adr/0036-gpui-second-adapter-in-its-own-workspace.md); architecture in [GPUI interface: architecture](../frontend/gpui-architecture.md)) is tested in its own workspace; every command takes `--manifest-path src-gpui/Cargo.toml --locked`. None of these tests needs a display server, and none opens a real app-data directory: startup tests pass temporary directories to `boot::start` or a temporary `XDG_DATA_HOME` to `run_with`, the display check is tested against sockets in temporary directories, backend tests run the core on a temporary profile, and the profile tests are pure.
+The workspace `src-gpui/` ([ADR 0060](../adr/0060-one-cargo-workspace-with-the-core-in-src-gpui.md); architecture in [GPUI interface: architecture](../frontend/gpui-architecture.md)) holds the core, client and adapter tests; every command takes `--manifest-path src-gpui/Cargo.toml --locked`. None of these tests needs a display server, and none opens a real app-data directory: startup tests pass temporary directories to `boot::start` or a temporary `XDG_DATA_HOME` to `run_with`, the display check is tested against sockets in temporary directories, backend tests run the core on a temporary profile, and the profile tests are pure.
 
 The client crate has three test doubles behind its feature `test-support` ([ADR 0037](../adr/0037-gpui-client-backend-port-and-model-convention.md)), which the crate's own tests get through a dev-dependency on itself and which a normal build never enables:
 
 - `FakeBackend` (`backend/fake.rs`): script a method with `on_<method>(handler)`, read `calls()`, answer held thumbnail requests with `answer_thumbnail(index, reply)`, publish progress with `emit_progress`.
 - `ManualExecutor` (`exec/manual.rs`): each backend call of a model is a waiting task; `run_nth(index)` decides which call answers first, `advance(duration)` moves the virtual clock for timers. A model test drives `Driver::handle`, runs tasks, then `Driver::pump`.
-- `TempCore` (`backend/core_backend.rs`, module `test_support`): the real core opened with `bootstrap::open_storage` and `start_workers` in a fresh temporary directory with `data/` and `media/`; `write_image` adds a synthetic PNG, `relaunch` opens the profile again with a new startup-scan snapshot, `seed_synthetic_library` fills the library with any number of synthetic rows by SQL (the statements of `seed_library` in `src-tauri/tests/grid_baseline.rs`, for measurements on a large library; no file exists behind those rows), `hold_scan_lock` holds the core's scan lock on a thread of its own until the returned value is dropped (the stand-in for a running scan; the production `CoreBackend` never holds a lock for a caller), and dropping it removes the directory. It has no ffmpeg, so video thumbnails are not covered there.
+- `TempCore` (`backend/core_backend.rs`, module `test_support`): the real core opened with `bootstrap::open_storage` and `start_workers` in a fresh temporary directory with `data/` and `media/`; `write_image` adds a synthetic PNG, `relaunch` opens the profile again with a new startup-scan snapshot, `seed_synthetic_library` fills the library with any number of synthetic rows by SQL (the statements of `seed_library` in `src-gpui/crates/media_tagger_core/tests/grid_baseline.rs`, for measurements on a large library; no file exists behind those rows), `hold_scan_lock` holds the core's scan lock on a thread of its own until the returned value is dropped (the stand-in for a running scan; the production `CoreBackend` never holds a lock for a caller), and dropping it removes the directory. It has no ffmpeg, so video thumbnails are not covered there.
 
 | Where | What it proves |
 | --- | --- |
-| `media_tagger_client` unit tests (`i18n.rs`, `i18n/`, `theme.rs`, `theme/`, `prefs.rs`, `prefs/`) | i18n: every English key resolves in every language to that language's own non-blank text, a missing key falls back to English and then to the key, plural rules of all eleven languages match `Intl.PluralRules` vectors, `formattedCount` matches `Intl.NumberFormat`, interpolation, `translate_backend_text` (the cases of `backendText.test.ts`), the language list, labels and locale files agree with `languages.ts` and `core.ts`, and the language is chosen from the preference, then `LC_ALL`/`LC_MESSAGES`/`LANG`, then English. Theme: the token constants match `src/styles.css` (parsed, with `var()` and `color-mix()` resolved), and a colour, shadow, motion or type-scale change on one side only, or a new stylesheet token, fails. Preferences: the file round-trips, a damaged or unreadable file reads as defaults, a failed save keeps the old file, concurrent saves leave one complete file. |
-| `media_tagger_client::runtime`, `shell`, `window_chrome`, `shortcuts` | The application runtime with `FakeBackend`, `ManualExecutor` and `MemoryPrefsStore` (ports of `startupScanRemount.test.ts` and the runtime parts of `shell.test.tsx`): the start sequence runs once and stores the start theme and language; a startup scan without work refreshes nothing, one with work or a failure refreshes the library and the roots and finishes only after both answered, and a failure is kept, not retried, and blocks nothing; a startup scan that could not take the settings runner (an operation held it at start) is refreshed by the runtime itself and leaves that operation its lock; a late library or root answer changes nothing and a failed refresh keeps what was published; a library refresh reads the known tags with the query, two refreshes share one pass over them, and the startup scan finishes only after the query, the known tags and the roots answered; the embedded query model loads the page of a viewport, answers a ticketed read and runs its stale-refresh timer through `RuntimeInput::Query`; the embedded library model loads details, queues a favorite behind a tag edit and answers both through `RuntimeInput::Library`, and a query refresh sent as `RuntimeInput::Query` empties its details cache; views switch without a backend call and Back ends the scan highlight; theme and language change at once and are saved one save at a time, a failed save keeps the change; the tile size follows the slider and the wheel inside its range. The shell's empty state from roots and total, the item count with plural and digit grouping, every shell text in English. The window decorations: the maximise button follows the window state, grips exist only for a normal window and match the `.window-resize-edges` rules of `src/styles.css` (the test reads them), close turns red only under the pointer, a press and a move start one window move and a double click maximises. The shortcut registry: contexts nest inside `Shell`, no keystroke is bound twice in one context (the gallery's six scroll keys are its first entries), and the keys that type a character are recognised. The embedded selection (epic E11, the `selection` cases of `runtime/tests.rs`): a Shift range is read through the query model's `get_asset_query_id_range` and published from its answer, which never shows up in `take_query_events` while another caller's ticketed read still does; a failed range read sets `gallery_load_failed` and Retry reads it again; a refresh that overtakes a range read leaves neither a selection nor an error; IDs survive a new session with their `key`, ranges survive a refresh into the same session, are cleared with `RangeCleared` by another session and with `RangeExpired` by a failed query; a held range reads one ID of its session at once and then every 60 s of the executor's clock, and stops when it is cleared; a range whose first keepalive read is `Stale` is dropped with `RangeExpired`; a range selection is written through `apply_selection_mutation` with its spec, and a `Stale` write refreshes the query and clears it; an identity reset clears the selection and keeps selection mode. |
+| `media_tagger_client` unit tests (`i18n.rs`, `i18n/`, `theme.rs`, `theme/`, `prefs.rs`, `prefs/`) | i18n: every English key resolves in every language to that language's own non-blank text, a missing key falls back to English and then to the key, plural rules of all eleven languages match `Intl.PluralRules` vectors, `formattedCount` matches `Intl.NumberFormat`, interpolation, `translate_backend_text` (the cases of `backendText.test.ts`), the language list, labels and locale files agree with `languages.ts` and `core.ts`, and the language is chosen from the preference, then `LC_ALL`/`LC_MESSAGES`/`LANG`, then English. Theme: the token constants match the values of `src/styles.css` as they stood at the cutover (E22), kept as tables in `theme/parity_tests.rs` (what the last parse of the stylesheet gave, with `var()` and `color-mix()` resolved), so a colour, shadow, motion or type-scale constant changed in Rust alone fails. Preferences: the file round-trips, a damaged or unreadable file reads as defaults, a failed save keeps the old file, concurrent saves leave one complete file. |
+| `media_tagger_client::runtime`, `shell`, `window_chrome`, `shortcuts` | The application runtime with `FakeBackend`, `ManualExecutor` and `MemoryPrefsStore` (ports of `startupScanRemount.test.ts` and the runtime parts of `shell.test.tsx`): the start sequence runs once and stores the start theme and language; a startup scan without work refreshes nothing, one with work or a failure refreshes the library and the roots and finishes only after both answered, and a failure is kept, not retried, and blocks nothing; a startup scan that could not take the settings runner (an operation held it at start) is refreshed by the runtime itself and leaves that operation its lock; a late library or root answer changes nothing and a failed refresh keeps what was published; a library refresh reads the known tags with the query, two refreshes share one pass over them, and the startup scan finishes only after the query, the known tags and the roots answered; the embedded query model loads the page of a viewport, answers a ticketed read and runs its stale-refresh timer through `RuntimeInput::Query`; the embedded library model loads details, queues a favorite behind a tag edit and answers both through `RuntimeInput::Library`, and a query refresh sent as `RuntimeInput::Query` empties its details cache; views switch without a backend call and Back ends the scan highlight; theme and language change at once and are saved one save at a time, a failed save keeps the change; the tile size follows the slider and the wheel inside its range. The shell's empty state from roots and total, the item count with plural and digit grouping, every shell text in English. The window decorations: the maximise button follows the window state, grips exist only for a normal window and match the `.window-resize-edges` rules of `src/styles.css` as they stood at the cutover (kept as values in the test), close turns red only under the pointer, a press and a move start one window move and a double click maximises. The shortcut registry: contexts nest inside `Shell`, no keystroke is bound twice in one context (the gallery's six scroll keys are its first entries), and the keys that type a character are recognised. The embedded selection (epic E11, the `selection` cases of `runtime/tests.rs`): a Shift range is read through the query model's `get_asset_query_id_range` and published from its answer, which never shows up in `take_query_events` while another caller's ticketed read still does; a failed range read sets `gallery_load_failed` and Retry reads it again; a refresh that overtakes a range read leaves neither a selection nor an error; IDs survive a new session with their `key`, ranges survive a refresh into the same session, are cleared with `RangeCleared` by another session and with `RangeExpired` by a failed query; a held range reads one ID of its session at once and then every 60 s of the executor's clock, and stops when it is cleared; a range whose first keepalive read is `Stale` is dropped with `RangeExpired`; a range selection is written through `apply_selection_mutation` with its spec, and a `Stale` write refreshes the query and clears it; an identity reset clears the selection and keeps selection mode. |
 | `media_tagger_client`, `tests/app_runtime.rs` | The runtime through the public API of the client crate (ports of `startupScanRemount.test.ts`, `shell.test.tsx`, `preferenceStorage.test.tsx` and the shell part of `gallery.test.tsx`). With `FakeBackend` and `ManualExecutor`: a startup scan with work publishes its rows for 0, 3 and 160 initial rows and is never asked again, a launch without startup work refreshes nothing more, a failed scan publishes what it committed and is not retried; the first-folder route highlights scanning until Back; every language is live and stored; an unknown stored theme starts dark; the count shows the total and a settings round trip queries nothing; the runtime state survives view switches. On the real core through `TempCore` with a `FilePrefsStore` in the temporary profile: a second runtime of the same launch replays the startup scan instead of scanning again (single flight); an empty profile starts into the "Add first folder" state; theme and language survive the view round trip and the next launch; a preference path that can be neither read nor written starts on the defaults and still changes for the session; and the runtime starts on the production `ThreadExecutor`, scans once and publishes the library and roots. |
 | `media_tagger_client`, `tests/search_ported.rs` | The search behaviour of the Solid specification (epic E12) through the public API of `media_tagger_client::search`: the grammar cases of `media.test.ts` and `literalTagSearch.test.ts` (operators, counts up to `Number.MAX_SAFE_INTEGER`, quoted literals round-tripping through typed search and suggestion replacement), `tokenService` and `inputService` (the token under the caret, byte offsets), `filterService` and `createSearch` (draft and applied state, an unchanged resubmit, a refused submit keeps the applied filters until Clear), the parser errors with their own text in every language, and the suggestion session cases of `createSuggestions` and `SearchTagator` (a late answer to an older draft is dropped, a group name asks for nothing). With `FakeBackend` and `ManualExecutor`: every valid command starts one query with the whole draft, an unchanged known-tags refresh builds the suggestion index once, and a request for 100,000 tags only queues work. On the real core through `TempCore`: tag, kind, favourites, `tags`, `tags:N`, `gN:` and literal filters count the matching assets (the `search-applied` state). |
 | `media_tagger_client::search::tag_list` (`search/tag_list.rs` with `tag_list/tests.rs`, `selection.rs`, `layout.rs`) and its runtime cases in `runtime/tests.rs` | The tag list model (epic E13; ports of `createTagList.test.ts`, `tagListSelectionService.test.ts` and the model cases of `TagListModal.test.tsx`) with answers given by hand: a page of an older filter or of a closed list is dropped, one page request runs at a time and closing stops it; a failed next page is filled from the known tags at its offset, and when that adds nothing loading on its own stops until a scroll asks again; the known-tags fallback is prepared only while the list is open, deduplicated keeping the first spelling and filtered, and a new vocabulary while open starts over; whitespace around the filter starts nothing; the placeholder tells loading, an empty library and no match apart; only a scroll within 120 px of the end or content no more than 120 px taller than the list loads the next page, and a scroll back to the end after leaving it loads again; a click includes only after the 220 ms timer, a click on another tag applies the waiting one, a stale timer does nothing and a double click cancels the waiting click; a single click includes an inactive tag and clears a chosen one, a double click toggles exclusion, and the choices become a filter sorted without case and Latin diacritics; a failed Apply keeps the list and its choices; literal names pass unchanged. `layout`: the classes of `TagListChipList.tsx` still match, each mode has its colours, the content fits the window less 2 rem. In the runtime with `FakeBackend` and `ManualExecutor`: pages of 100 through `list_tags` and the click timer on the executor, Apply writes `cat -dog` into the search and closes the list only after the query answered; a failed query keeps it open with its choices; a failed first page shows the library's known tags. |
 | `media_tagger_client`, `tests/tag_list_core.rs` | The tag list as a workflow over the runtime (epic E13). On the real core through `TempCore` in a temporary library: the first page holds 100 of 152 tags, the next page the rest with no tag twice, and a filter starts over with the matching tags; `camera` included and `cat` excluded search SQLite, find the one matching image and close the list once the query answered. On `FakeBackend`: Apply without choices clears the search and closes the list, Apply with unchanged choices closes it again, and a page of an earlier opening is dropped. |
-| `media_tagger_client::tagging` | The shared tag editor without a GUI (epic E13): the classes copied from `TagEditor.tsx` still match the Solid source, the frame shows loading before the tags and the tags before the empty text, the two variants differ in height and background, and the suggestion list keeps to the window (`list_placement`). |
+| `media_tagger_client::tagging` | The shared tag editor without a GUI (epic E13): the classes copied from `TagEditor.tsx` match the Solid source as it stood at the cutover (kept as values in the test), the frame shows loading before the tags and the tags before the empty text, the two variants differ in height and background, and the suggestion list keeps to the window (`list_placement`). |
 | `media_tagger_client::text` (`text.rs`, `text/`) | The editing model of the text field ([ADR 0038](../adr/0038-gpui-text-field-own-element-and-key-context.md)). Boundaries: the caret steps over whole grapheme clusters (ZWJ families, flags, skin tones, keycaps, combining marks, Hangul jamo, CJK), word steps skip whitespace and ASCII punctuation, a double click takes the segment under the pointer. `LineEditor`: typing, deletion by cluster and by word, selections made in both directions and across their anchor, replacement of a selection, clipboard cut and paste, a range replaced for a suggestion, undo and redo with their grouping and the 100-step bound, the acceptance filter, and offsets from outside moved to a character boundary. Pasted line breaks become spaces and trailing ones are dropped; a typed line break or tab never reaches the buffer. Input method: composing, committing (one undo step back to the text before the composition), an emptied composition, unmarking, a dead-key sequence, a rejected result, caret movement that leaves a composition alone, and every UTF-16 range up to two units past the end without a slice inside a character. Also the UTF-8 ↔ UTF-16 conversions, the key table (each keystroke bound once), the style runs (lengths always add up to the line), the horizontal scroll (the caret stays visible, no empty space behind the line), and the field's visuals against the `input` rules of `src/styles.css`. Since [ADR 0048](../adr/0048-gpui-text-field-caret-primary-selection-and-webkit-parity.md): focus by Tab selects the whole text and a press or a focus from code does not (`focus_gained`); a middle click pastes at the pressed position as one line and one undo step, and a refused paste only moves the caret (`paste_at`); `CaretBlink` (`text/blink.rs`: the phase, shown and hidden in turn, the deadline never in the present, sixteen changes in ten idle seconds, restart on an edit, a held pointer, the end with the focus); `DragAutoscroll` (`text/autoscroll.rs`: one step an interval, no burst after a late timer, the pointer coming back, a stop and a new start); `text::a11y` (runs of grapheme clusters with word starts counted in characters, the split at 255 characters and of a cluster above 255 bytes, positions and offsets both ways, clamping). A read-only buffer ([ADR 0052](../adr/0052-gpui-about-links-open-through-an-opener-that-answers.md)): the selection moves by keys, a double click and Tab, and typing, paste, a middle click, deletion, undo, a cut and an input method change nothing; the owner still sets the text. |
 | `media_tagger_client`, `tests/text_editor.rs` | The same model through the public API of `media_tagger_client::text` only, as an owner uses it. Ported from the Tauri interface: a picked suggestion replaces its token (first, negative, with a multibyte tag, with the selection elsewhere) as one undo step and the caret lands behind it on a character boundary (`inputService.test.ts`); the confirmation field hands over case and surrounding spaces as typed and drops the line break a pasted word ends in; a paste the order field's filter refuses leaves text and selection alone. From the acceptance criteria, over texts with ZWJ sequences, flags, skin tones, combining marks, Hangul jamo and CJK: no motion leaves the caret or the anchor inside a cluster, no deletion removes part of one and undo restores it, selecting cluster by cluster to the left takes the whole text as a reversed selection, a selection grown one way shrinks back the other way, every cluster boundary survives the round trip through UTF-16, a multi-line paste is one line and one undo step, and undo brings back a reversed selection that typing replaced. The last section holds what one Backspace left in the Tauri interface's search field (WebKitGTK 2.54.2, ICU 78) for nineteen texts: combining marks, Hangul, a keycap, Devanagari, Thai, Arabic and Hebrew sequences, flags, ZWJ and tag sequences; the model removes the same cluster, and Delete does for the two texts observed. |
 | `media_tagger_client::backend` (`backend.rs`, `error.rs`, `id_range.rs`) | A thumbnail request needs a positive ID and a 16-hex version token; a responder answers once and a dropped one answers `Unavailable`; `i18n:<key>` texts name their locale key and other core text stays unchanged; the binary ID range decodes to typed IDs, with an empty body as `Stale` and malformed or incomplete bodies refused. |
@@ -259,12 +103,12 @@ The client crate has three test doubles behind its feature `test-support` ([ADR 
 | `tests/settings_core.rs` (client) | The settings model inside `AppRuntime` with `FakeBackend` on `ManualExecutor` (epic E17): the startup scan holds the runner's lock and a launch without work leaves the scan line empty; the video tools are read once at start; a second operation is refused in the same turn without a backend call; progress is subscribed before the call, only the operation's own phases count, and the subscription ends with the reply; a failed rescan still refreshes the library and the roots and keeps its error; clear-library runs behind the mutation barrier and lists the roots again; removing a root waits for its confirmation. |
 | `tests/settings_ported.rs` (client) | The TypeScript cases of `src/features/settings/__tests__` (epic E17) at the model layer with `FakeBackend` on `ManualExecutor`: the progress, status and video-tool helpers; the exclusive runner (same-turn lock, subscription before the call, foreign and late progress dropped, translated backend errors that leave other sections alone); clear-library draining an in-flight write, refusing writes under the barrier and unlocking after an uncertain failure; the startup scan (once, refresh after work only, no retry, partial result; after a scan with work a failed library refresh or root listing is the scan line's error, and a failed scan keeps its error when its refreshes fail too) and the startup-scan switch (no scan, saved value kept on failure); the launch's root listing held back on `ManualExecutor` until an operation added a folder does not replace the roots that operation published; manual rescans with their refreshes; the language of pending, progress, summary and error lines; thumbnail Stop ownership (one request, late and retired answers ignored); the folder dialog, root removal and refused stop answers. One case clears the library of a fresh `TempCore` profile and checks the media files stay on disk. |
 | `tests/settings_ported.rs` (adapter) | The view half of the same TypeScript cases on GPUI's test platform: each scan control asks for its operation with its row's root; "Choose folder" opens the system folder dialog; up to three roots without "Show more", which expands and collapses, survives root refreshes, works while row actions are locked and resets when the page is made again; a running operation disables the sections' actions; the scan spinner; confirmations that ignore Escape and their buttons while locked and run their operations otherwise; About links opened only on click; About last in the navigation and on the page; the three `settings-*` scenario start states, whose navigation click is made on the page the launch's work left: the Appearance section starts 96 px from the top, About's link leaves 48 px below the last section, the focus is on the clicked link's section and no focus ring is drawn. Every settings scenario starts at rest: half a second after its navigation click scrolled the page, no overlay scrollbar is drawn and no timer of one waits. The About links ([ADR 0052](../adr/0052-gpui-about-links-open-through-an-opener-that-answers.md), `AboutSection.test.tsx`) with a scripted opener installed in place of the system's launcher: a link that opens leaves nothing; one that cannot be opened draws the alert below the buttons with its address in a read-only field named "Link address", which a press focuses and Ctrl+A, Ctrl+C copy from, whose name follows the language, and which goes when the next link opens; a page without an installed opener shows the address and starts nothing; while a link is being opened a second request is refused, the focused button gives the focus up in the frame that draws it disabled and has it again after the answer. |
-| `tests/settings_window.rs` (adapter) | The settings page in the main window on GPUI's test platform with `FakeBackend` on `ManualExecutor` (epic E17): every section is drawn in page order with the roots and the video tools; a navigation click scrolls to its section and marks it, the section starting 96 px from the top of the window, and the end of the page keeps 48 px below About; a click on "Danger zone", which the page ends before, leaves About marked as the scroll event of the Tauri page does, a second click that scrolls nothing marks "Danger zone", a window that only moves (a bounds change with the same viewport size) keeps that mark, and a resize or a scroll marks by position again; the navigation is 240 px wide at 24 px from the left and 96 px from the top with links 40 px high and 44 px apart (20 px icons); an activated navigation link moves the focus to its section, which is no tab stop, shows the focus ring after Enter and not after a click, and the next Tab reaches the section's first control; the remove confirmation keeps the path it asked about while it fades out and the next question shows its own root; a click on a legal text's summary unfolds its text and turns its disclosure marker, a second click folds it, each summary alone; Tab goes round through the header's controls, the seven navigation links and the sections' controls in page order, and Shift+Tab goes back the same way, from a section's first control and from a section a link moved the focus to; "clear library" asks first and No closes the question without a call; the theme cards and the language list change the runtime. From the keyboard: the theme cards are one tab stop (the checked card), the arrows move the focus and the theme with wrapping and Space selects the focused card; Enter opens the language list on the current language, Up and Down mark a language without wrapping, Home and End open the list or jump, Enter picks the marked language and keeps the focus on the field, and Escape closes the list without picking and leaves the page open; a navigation link answers Enter and a legal text's summary folds and unfolds on Space and Enter. `the_settings_page_shows_the_titles_of_the_solid_page_as_tooltips`: the Back button shows `common.back` and each scan root's row its whole path as a tooltip. The overlay scrollbars (`the_page_and_an_unfolded_text_have_overlay_scrollbars`): nothing of the page's bar is drawn at rest and the sections keep the page padding to the right edge; the wheel shows it; a press at the end of its track scrolls to the end of the page, where the navigation marks the last section, and the held thumb dragged up brings the page and the mark back to the top; it fades after its rest; the unfolded licence text has a bar of its own, which a pointer move over the text shows while the page's stays hidden, and a text that is folded and unfolded starts at its top. Scrolls made by code ([settings operations](../subsystems/settings-operations.md#gpui-port-settings)): a navigation click is at its section in the frame of the click, with and without reduced motion; a page opened by "Add first folder" in a low window scrolls its scan section to the middle frame by frame on the executor's clock (ahead of linear, the navigation marking by position meanwhile, the destination within half a pixel of the middle, no frame asked for once the scrollbar it showed has faded), jumps there with reduced motion, and stops where it is after a wheel turn, a press on the scrollbar or a navigation click; a page opened otherwise, and one with room for its scan section, stays at its top and asks for no frame. |
+| `tests/settings_window.rs` (adapter) | The settings page in the main window on GPUI's test platform with `FakeBackend` on `ManualExecutor` (epic E17): every section is drawn in page order with the roots and the video tools; a navigation click scrolls to its section and marks it, the section starting 96 px from the top of the window, and the end of the page keeps 48 px below About; a click on "Danger zone", which the page ends before, leaves About marked as the scroll event of the Tauri page did, a second click that scrolls nothing marks "Danger zone", a window that only moves (a bounds change with the same viewport size) keeps that mark, and a resize or a scroll marks by position again; the navigation is 240 px wide at 24 px from the left and 96 px from the top with links 40 px high and 44 px apart (20 px icons); an activated navigation link moves the focus to its section, which is no tab stop, shows the focus ring after Enter and not after a click, and the next Tab reaches the section's first control; the remove confirmation keeps the path it asked about while it fades out and the next question shows its own root; a click on a legal text's summary unfolds its text and turns its disclosure marker, a second click folds it, each summary alone; Tab goes round through the header's controls, the seven navigation links and the sections' controls in page order, and Shift+Tab goes back the same way, from a section's first control and from a section a link moved the focus to; "clear library" asks first and No closes the question without a call; the theme cards and the language list change the runtime. From the keyboard: the theme cards are one tab stop (the checked card), the arrows move the focus and the theme with wrapping and Space selects the focused card; Enter opens the language list on the current language, Up and Down mark a language without wrapping, Home and End open the list or jump, Enter picks the marked language and keeps the focus on the field, and Escape closes the list without picking and leaves the page open; a navigation link answers Enter and a legal text's summary folds and unfolds on Space and Enter. `the_settings_page_shows_the_titles_of_the_solid_page_as_tooltips`: the Back button shows `common.back` and each scan root's row its whole path as a tooltip. The overlay scrollbars (`the_page_and_an_unfolded_text_have_overlay_scrollbars`): nothing of the page's bar is drawn at rest and the sections keep the page padding to the right edge; the wheel shows it; a press at the end of its track scrolls to the end of the page, where the navigation marks the last section, and the held thumb dragged up brings the page and the mark back to the top; it fades after its rest; the unfolded licence text has a bar of its own, which a pointer move over the text shows while the page's stays hidden, and a text that is folded and unfolded starts at its top. Scrolls made by code ([settings operations](../subsystems/settings-operations.md#the-settings-page)): a navigation click is at its section in the frame of the click, with and without reduced motion; a page opened by "Add first folder" in a low window scrolls its scan section to the middle frame by frame on the executor's clock (ahead of linear, the navigation marking by position meanwhile, the destination within half a pixel of the middle, no frame asked for once the scrollbar it showed has faded), jumps there with reduced motion, and stops where it is after a wheel turn, a press on the scrollbar or a navigation click; a page opened otherwise, and one with room for its scan section, stays at its top and asks for no frame. |
 | `tests/settings_render.rs`, `the_settings_page_draws_its_sections_and_marks_the_one_in_view` | The settings page with one root in both themes through `HeadlessAppContext` with GPUI's wgpu renderer (epic E17): the page opens on the scan section with its navigation link drawn in the active suggestion colour, and a navigation to Appearance and to About marks that section. |
 | `tests/settings_render.rs`, `the_data_sections_and_the_resolver_draw_in_both_themes` | The sections of epic E18 through the same renderer, in both themes, with a scripted scan of one group of two files and scripted thumbnails: the import/export card at the scroll margin with its first operation row on `--surface-muted`; the resolver over the dimmed page on `--surface-solid`, its first rename field found by its top border and read back as `border-base-content/20` around `bg-base-100/70` on the asset card, 40 px high, with the file's name in it and nothing drawn around it; the same field with the focus, with the base-content outline 2 px off its border; the duplicate card after the scan with the primary Start button and the last result right of it. |
 | `tests/settings_render.rs`, `the_about_section_draws_the_address_of_a_link_it_could_not_open` | The About section after a link that could not be opened (no opener is installed), through the same renderer in both themes: the address field on `--surface-raised` over the card, as wide as the card's content, with the address written in it and not in the error colour, and the message above it in ink redder than any other text of the card. |
-| `media_tagger_client::settings` (`about.rs`, `scroll.rs`, `transfer.rs`), unit tests | What the settings page decides without a window about its links ([ADR 0052](../adr/0052-gpui-about-links-open-through-an-opener-that-answers.md)), its first-folder scroll ([settings operations](../subsystems/settings-operations.md#gpui-port-settings)) and the clock of an export's name ([ADR 0055](../adr/0055-gpui-local-time-of-an-export-name-read-in-process-with-chrono.md)). `about.rs`: `LinkOpening`, the state of `openLink` (one request at a time, only its own answer counts, a failure leaves its address until the next request), and the two locale keys still used by `AboutSection.tsx`. `scroll.rs`: the Solid sources still ask for an instant navigation scroll and a smooth, centred first-folder scroll, and the stylesheet names `scroll-behavior` once, to switch it off; `center_scroll_target`; the duration (the distance at 1,000 px a second, 200 ms at most); the eased offset, which never goes back or past its destination; `ScrollAnimator` frame by frame, its jump with reduced motion, its end when the page was moved by anything else or a navigation click, and a new scroll replacing a running one. `transfer.rs`: the timestamp of a moment at an offset from UTC (both sides of midnight, a year's end, a leap day, a zone off the hour), and a clock without an offset naming the export in UTC. |
-| `media_tagger_gpui`, unit tests of `opener.rs` and `runtime.rs` | A link counts as opened only when an opener says so, and without one it does not; the system opener refuses everything but an `https` address before it would start a launcher (no test starts one), and the two addresses of the About section are such addresses. The clock of an export's default name is read in the process: the system's time, an offset of less than a day, a name of the Tauri interface's length. An offset lookup that panics gives no offset and the UTC name, one that answers is passed through for the moment it was asked for (`clock_with`), and under `TZ=UTC-24`, whose offset of a day makes `chrono` 0.4.42 panic, the clock has no offset instead of ending the process (the test binary runs that one test again as a child with that `TZ`). |
+| `media_tagger_client::settings` (`about.rs`, `scroll.rs`, `transfer.rs`), unit tests | What the settings page decides without a window about its links ([ADR 0052](../adr/0052-gpui-about-links-open-through-an-opener-that-answers.md)), its first-folder scroll ([settings operations](../subsystems/settings-operations.md#the-settings-page)) and the clock of an export's name ([ADR 0055](../adr/0055-gpui-local-time-of-an-export-name-read-in-process-with-chrono.md)). `about.rs`: `LinkOpening`, the state of `openLink` (one request at a time, only its own answer counts, a failure leaves its address until the next request), and the texts of the two locale keys `AboutSection.tsx` used at the cutover. `scroll.rs`: the first-folder scroll brings the middle of the section to the middle of the page (the one smooth scroll the Tauri page had; its navigation scroll jumped); `center_scroll_target`; the duration (the distance at 1,000 px a second, 200 ms at most); the eased offset, which never goes back or past its destination; `ScrollAnimator` frame by frame, its jump with reduced motion, its end when the page was moved by anything else or a navigation click, and a new scroll replacing a running one. `transfer.rs`: the timestamp of a moment at an offset from UTC (both sides of midnight, a year's end, a leap day, a zone off the hour), and a clock without an offset naming the export in UTC. |
+| `media_tagger_gpui`, unit tests of `opener.rs` and `runtime.rs` | A link counts as opened only when an opener says so, and without one it does not; the system opener refuses everything but an `https` address before it would start a launcher (no test starts one), and the two addresses of the About section are such addresses. The clock of an export's default name is read in the process: the system's time, an offset of less than a day, a name of the length the Tauri interface used. An offset lookup that panics gives no offset and the UTC name, one that answers is passed through for the moment it was asked for (`clock_with`), and under `TZ=UTC-24`, whose offset of a day makes `chrono` 0.4.42 panic, the clock has no offset instead of ending the process (the test binary runs that one test again as a child with that `TZ`). |
 | `tests/settings_data.rs` (client) | Import/export, restore and duplicate resolution of the settings model inside `AppRuntime` (epic E18). With `FakeBackend` on `ManualExecutor`: a cancelled file dialog ends each of the four actions without a backend call, a dialog that cannot open is the operation's error and a late answer is dropped; exports go to the chosen path and refresh nothing; a CSV import and a confirmed restore run behind the mutation barrier, wait for a tag write that is in flight, refuse writes meanwhile, reset the library's identity before the barrier comes down whether they succeeded or not, and refresh afterwards (a failed refresh after a successful import is the import's error); a restore stores the archive and one folder per root before its confirmation, Cancel imports nothing, a cancelled mapping or a failed inspection opens no confirmation, and Confirm is consumed once; a second choice of an archive gives the waiting restore up at once, so a cancelled, failed or completed second choice can never confirm the first archive, while a choice or a Cancel that is refused because an operation runs keeps it, and leaving the page gives it up as Cancel does; a backend call that panics is the operation's `WorkerFailed` error and releases the lock (an export, a duplicate scan with its progress subscription), and behind the mutation barrier (CSV import, restore, clear-library) it also brings the barrier down with the operation's reset, reads the library again and admits tag writes again; a duplicate scan opens the resolver and takes only its own progress; an empty batch, a blank rename and an unknown asset never reach the backend; a batch with a delete waits for its confirmation; a confirmed batch is one request with the scan's revision and what the scan saw, followed by a best-effort refresh and rescan; committed, rolled-back, recovery-required and rejected batches each have their line; the operations of both sections exclude each other and every confirmation. With the real core on a fresh temporary profile and fresh temporary media (`TempCore`), and nothing else: duplicates are renamed and deleted on disk only after the confirmation; a batch staged on a stale scan changes no file; a backup restores the library it was made of after the library was cleared; a CSV export imports back. |
 | `tests/settings_data_window.rs` (adapter) | The import/export and duplicate sections on GPUI's test platform with `FakeBackend` on `ManualExecutor` (epic E18), by pointer: the navigation brings the import/export section to 96 px from the top; an export asks the platform for a save dialog and writes to the answered path, and a dialog closed without a file is a cancellation; a restore asks for the archive and for one folder per root (the section's line names the root), opens the overwrite confirmation, imports nothing on Cancel and once on Confirm with the mapping; "Start" opens the resolver with its group and asset cards, whose rename fields hold the files' names and whose previews are asked for; "Queue delete", "Clear action", "Generate UUID", "Queue rename" and "Discard changes" change the form, a resolved group shows its badge, and a batch that still leaves two files of one name is never sent; a staged delete is applied only after the confirmation drawn over the resolver; a running scan disables Close and Escape; of 200 groups only the ones near the visible part are drawn and ask for previews, also after a scroll to the end; a group of 298 files is 38 rows of at most eight files, of which only the rows near the visible part are drawn, ask for previews, keep them and get rename fields, at the start and at the end of the group, where the fields of the first rows are gone, a delete staged in its last row still leaves the group unresolved so nothing is sent, the last file of a row and the first of the next lie as far apart as two files of one row, and the next group is a card of its own below it; a rename field whose row scrolled away is released, also the focused one, which no longer has the focus, while its draft stays in the form, and the field made when the row comes back shows the draft and stages nothing; a rescan that finds nothing empties the open resolver, starts the form over and leaves no preview asked for or pinned although the resolver stays open; a rename field is 40 px high with its 12 px text 12 px from the left and centred, a press on the frame's padding focuses it and shows the outline 4 px around the frame, and the field of a file staged for deletion takes no focus and is the `FieldChrome::Framed` field its frame dims once; Escape closes the dialog on top and nothing under it (the delete confirmation over the resolver, the resolver or the overwrite confirmation over the page), closes neither a dialog nor the page while an operation runs, a press where the Back button lies under the overwrite confirmation gives the restore up and keeps the page, and with no dialog open Escape closes the page; a page left with a restore waiting does not ask again when it is opened the next time; the start states of the scenarios `settings-import-export`, `settings-duplicates` and `duplicates-resolver`. A dialog that was just closed is still drawn and takes the pointer, so these tests advance the clock past its fade before the next click, and they scroll a section into view before they click in it. The resolver's list has an overlay scrollbar for all its groups (`the_resolver_s_list_has_an_overlay_scrollbar_for_all_its_groups`): with 200 groups the thumb is the shortest one at the top and hidden at rest, a press at the end of the track draws the last group, the dialog stays open, and the thumb is at the track's end once the last rows are measured. |
 | `tests/settings_data_ported.rs` (client) | The ports of the model cases of the import/export and duplicate tests in `src/features/settings/__tests__` (epic E18; each test names its TS case), without a window and without touching a file. `duplicateValidationService.test.ts`, every case, on `validate_changes`, `is_group_resolved` and `file_name_from_path`: three renames resolve a block of four and two do not, deletes that leave one file resolve it, a rename with a slash and a lone dot are refused, a change of an unknown asset is refused, names that differ only in case collide, an untouched group does not fail the batch, and the file name comes from Unix and Windows paths. `createDuplicateResolver.test.tsx` on `DuplicateResolver`: a staged rename follows the draft and is trimmed, a delete replaces a rename and is unmarked or cleared, a generated draft keeps the extension and stages nothing, and a reset forgets drafts and staged changes; through `AppRuntime` with `FakeBackend` on `ManualExecutor`, what the form staged is the one batch that is sent, with the trimmed name and what the scan saw. `pluralCopy.test.tsx`, the rows of this epic in every language: the two sentences of the delete confirmation, the last-result line of the duplicate section and the plural keys of the batch summaries. `createSettingsActions.test.tsx`, "preserves the timestamped filename and dialog contract": the title, the suggested name and the filter of both exports. `DuplicatesSection.test.tsx`, "disables start while locked", for the model: a Start while another operation runs scans nothing. The view halves are the adapter's `tests/settings_data_ported.rs`, the next row. |
@@ -284,15 +128,15 @@ The client crate has three test doubles behind its feature `test-support` ([ADR 
 | `tests/large_picture_memory.rs` (adapter) | What a reduced decode holds, with the process's allocator counted (its own target, tests one at a time): a PNG of 2,048 × 2,048 reduced to 512 × 512 holds its result of 1 MiB and less than 1 MiB more (measured: 0.5 MiB), a JPEG of that size decoded at a quarter less than five times its result and less than half the picture at full size (measured: 2 MiB of 16), and a decode that is no longer wanted after four reads or rows gives nothing and leaves nothing held. A GIF of 35 bytes whose first frame declares 65,535 × 65,535 on a screen of 1 × 1 and of 640 × 480 (`a_gif_frame_that_declares_gibibytes_holds_one_row`) is read and decoded to no picture holding the picture of its screen and less than 1 MiB more (measured: 420 KiB), where GPUI's decoder would ask for 20 GiB; the target's allocator refuses a block over 4 GiB, so a decode that asks for the frame aborts the test instead of taking the machine's memory. Ignored, `measures_reduced_decodes_at_the_budget_of_the_lightbox`: a PNG of 20,000 × 20,000 and a grey JPEG of 16,400 × 16,400 with the lightbox's budget; prints time, peak, result and the size at full resolution, and how soon a stale decode returns (release mode: about 5 s and 769 MiB for a result of 767 MiB; 0.2 s and 320 MiB for 256 MiB; under 50 ms and 6 ms; the same again on 2026-11-28: 5.0 s, 769 and 767 MiB; 0.2 s, 320 and 256 MiB; 30 and 7 ms). |
 | `tests/lightbox_render.rs` (adapter) | The lightbox drawn by GPUI's renderer through `HeadlessAppContext` (skipped without a GPU or software driver unless `MEDIATAGGER_GPUI_REQUIRE_RENDERER` is set; `MEDIATAGGER_GPUI_SCREENSHOT_DIR` keeps the frame): a picture of 4 × 4 pixels of one colour, opened by a scripted start beside thumbnails of another colour, fills the rectangle the viewer laid out with its colour to the pixel, and the stage beside each edge is the stage. Without the border of repeated edge pixels its colour covers 1,178 of 1,560 px. |
 | `media_tagger_gpui::media` | The read of an original on temporary files, with a budget of 16 bytes in place of `MAX_SOURCE_BYTES`: a file within the budget is read and a larger one is not; a source that is no longer wanted and a missing file are not read; a link to a regular file is followed, while a link to a device (`/dev/null`), a directory and a pipe without a writer (made with `mkfifo`; refused without being opened, so nothing blocks) are not read; a reader that reports no length and holds more than the budget is given up one byte past the budget, and one that reports a length over the budget is not read at all. A decode that panics gives nothing (`guarded`). |
-| `media_tagger_client::scenario` | Scenario ids are matched whole, are unique and are safe as file names; every scenario is in `scenarios` of `docs/plans/gpui-port/epics.json` and has its Tauri steps in `e2e/compare/scenarios/<id>.js` with the same theme and seed; the three gallery scenarios use the control seed at the default, smallest and largest tile size; `gallery-selection` makes the clicks of its Tauri steps (same tiles, same modifiers, same order, only the last one with Shift), and `selection_inputs` waits for the session and the rows of the clicked tiles and clicks the assets those tiles show; the two `search-` scenarios type and tag what their Tauri steps type and tag; `tag-list-modal` adds the tags its Tauri steps add and opens the tag list with the choices its Tauri steps make (`camera` included by a click, `cat` excluded by a double click, the focus on the last tag clicked); only the `search-` scenarios and `tag-list-modal` carry tags; the three dock scenarios (`bulk-dock-tags`, `bulk-dock-group`, `group-order-modal`) make the clicks of `gallery-selection` and then, in the order of their Tauri steps, add `holiday`, or choose the group tab and type `trip`, and open the larger order view, and no other scenario uses the dock; the five `lightbox-` scenarios open the tile their Tauri steps click (the GIF, the first PNG or the first MP4 of the control seed, whose order the test reads from `e2e/compare/seed.js`), press `+` and drag as often and as far as those steps do, or open the delete confirmation with the English confirmation word typed, and their Tauri steps end with the pointer parked on the rail's summary; no other scenario opens the lightbox. The `kit` board is none of them. |
-| `media_tagger_client::controls`, `icons`, `kit` | Each control's looks against the classes of its Solid source and the rules of `src/styles.css` (the tests read both and fail when a copied class changes): button variants with hover and disabled, icon buttons (active, heart, danger), chip tones, alert tones, the progress bar's track and clamped fraction, slider thumb and track, the segmented control, the DaisyUI `toggle-sm` measures, both spinners (the lightbox's stage loader is the tile ring at 34 px). The slider's keys (arrows, Page keys by a tenth of the range and at least a step, Home, End, nothing at an end), step snapping and pointer positions; the segmented arrows wrapping; the highlight track (port of the `UiSegmentedControl` case "slides selection but snaps changed layout and translation"); the thumbnail loader's delay and fade; the 22 icon names, the asset paths of the three variants (plain, filled, heavy) and how the filled and the heavy variant are derived from a drawing; every text of the `kit` board resolves in all eleven languages. `controls::tooltip`: the tooltip's tokens in both themes, its width rule and the 500 ms delay; `TooltipPresses`, what a press does to tooltips (a press makes every mark taken before it stale for good, a mark taken after it is allowed once the pointer has moved with no button held, and a move with a button held, as in a drag that began elsewhere, holds tooltips back without being a press); and the inventory guard: `TOOLTIP_SITES` lists every `title` attribute of the `.tsx` sources under `src/` (file and the attribute's value), the test reads the sources and fails with the missing or stale entries when a `title` is added, changed or removed; `UiAlert` and `LightboxVideoPlayer`, whose `title` property is a heading and an accessible name, are checked to still be that; no source uses another kind of tooltip (`data-tip`, an SVG `<title>` besides `UiIcon`); every listed locale key resolves and is named by a Solid source. |
+| `media_tagger_client::scenario` | Scenario ids are matched whole, are unique and are safe as file names; every scenario is in `scenarios` of `docs/plans/gpui-port/epics.json` and has its file `e2e/gpui/scenarios/<id>.js` with the same theme and seed; the Tauri steps named below are the ones frozen at the cutover in `tests/fixtures/tauri-scenario-steps/`; the three gallery scenarios use the control seed at the default, smallest and largest tile size; `gallery-selection` makes the clicks of its Tauri steps (same tiles, same modifiers, same order, only the last one with Shift), and `selection_inputs` waits for the session and the rows of the clicked tiles and clicks the assets those tiles show; the two `search-` scenarios type and tag what their Tauri steps type and tag; `tag-list-modal` adds the tags its Tauri steps add and opens the tag list with the choices its Tauri steps make (`camera` included by a click, `cat` excluded by a double click, the focus on the last tag clicked); only the `search-` scenarios and `tag-list-modal` carry tags; the three dock scenarios (`bulk-dock-tags`, `bulk-dock-group`, `group-order-modal`) make the clicks of `gallery-selection` and then, in the order of their Tauri steps, add `holiday`, or choose the group tab and type `trip`, and open the larger order view, and no other scenario uses the dock; the five `lightbox-` scenarios open the tile their Tauri steps click (the GIF, the first PNG or the first MP4 of the control seed, whose order the test reads from `e2e/gpui/seed.js`), press `+` and drag as often and as far as those steps do, or open the delete confirmation with the English confirmation word typed, and their Tauri steps end with the pointer parked on the rail's summary; no other scenario opens the lightbox. The `kit` board is none of them. |
+| `media_tagger_client::controls`, `icons`, `kit` | Each control's looks against the classes of its Solid source and the rules of `src/styles.css` as they stood at the cutover (E22), kept as values in the tests since those files left with the Tauri application: button variants with hover and disabled, icon buttons (active, heart, danger), chip tones, alert tones, the progress bar's track and clamped fraction, slider thumb and track, the segmented control, the DaisyUI `toggle-sm` measures, both spinners (the lightbox's stage loader is the tile ring at 34 px). The slider's keys (arrows, Page keys by a tenth of the range and at least a step, Home, End, nothing at an end), step snapping and pointer positions; the segmented arrows wrapping; the highlight track (port of the `UiSegmentedControl` case "slides selection but snaps changed layout and translation"); the thumbnail loader's delay and fade; the 22 icon names, the asset paths of the three variants (plain, filled, heavy) and how the filled and the heavy variant are derived from a drawing; every text of the `kit` board resolves in all eleven languages. `controls::tooltip`: the tooltip's tokens in both themes, its width rule and the 500 ms delay; `TooltipPresses`, what a press does to tooltips (a press makes every mark taken before it stale for good, a mark taken after it is allowed once the pointer has moved with no button held, and a move with a button held, as in a drag that began elsewhere, holds tooltips back without being a press); and the inventory: `TOOLTIP_SITES` is the list of the Solid interface's `title` attributes frozen at the cutover (29 sites, file and the attribute's value, none listed twice; `UiAlert` and `LightboxVideoPlayer`, whose `title` property is a heading and an accessible name, are not tooltips), the adapter checks every listed site against its views, and every listed text is a key of the locale files. |
 | `media_tagger_client::overlay` | The layer stack (Escape to the top layer only, a locked top layer, initial focus only for a modal still on top, the restore rules: covered by a modal, a newer modal, a nonmodal layer registered meanwhile, focus kept below a nonmodal layer, a missing target falling back to the next layer) and the modal presence (ports of the `UiModal` cases: a 100 ms exit that stays present, a stale finish on a rapid reopen, reduced motion, the snapshot of the open values, the four width presets against `UiModal.tsx`). |
 | `media_tagger_gpui::cli` | No argument starts the application; `--identifier` stands alone; `--scenario` takes exactly one id; every other argument is refused with its text. |
 | `media_tagger_gpui::scenario` | Without a scenario every profile starts in the default (dark) state; the E2E profile starts in every catalogued scenario, with its seed, tile size, selection clicks (`gallery-selection` and the three dock scenarios), tags (only the two `search-` scenarios and `tag-list-modal`), search header (only the two `search-` scenarios), open tag list (only `tag-list-modal`), dock steps (only the three dock scenarios) and scripted lightbox (only the five `lightbox-` scenarios: the tile, the presses of `+`, the drag, the confirmation word), the settings page (only the five `settings-` scenarios and `duplicates-resolver`: the navigation link clicked, the first root's startup-scan switch, what happens to the duplicate resolver), and on the `kit` board; the dev profile refuses a scenario, `kit` included, before looking it up; an unknown id is refused with the known ids. `seed_library` on `FakeBackend`: the control seed scans the seeded directory as the one root, scenario tags go to the tiles of the unfiltered library by index, the empty seed touches nothing, a missing variable or directory is refused before the backend is called, and a refused scan fails the start; the timeline seed scans the directory and then writes its media group to the second and third tile of the unfiltered library with the orders 1 and 2, a library too short for the group or a refused write fails the start with nothing half written, and no other seed reads the library or writes a group. What the window makes of a scripted lightbox start (`Runtime::script_lightbox`, `Runtime::take_scripted_lightbox`, the view's scripted steps) is tested in `tests/lightbox_window.rs`: `a_scripted_start_opens_the_lightbox_on_its_tile_zoomed_and_dragged` and `a_scripted_start_opens_the_delete_confirmation_with_its_word_typed`. |
 | `tests/gallery_grid.rs`, `#[gpui::test]` cases | The gallery grid on GPUI's test platform with `FakeBackend` (a synthetic library of any size, thumbnails held or answered with an 8 × 8 JPEG) and `ManualExecutor` (ports of the `GalleryGrid.test.tsx` cases that apply without selection, scrollbar and timeline): tiles fill the width in square rows below the header and only the range is drawn; a short result keeps the footer at the bottom of the viewport and does not scroll; the wheel moves rows by its distance and the second page is asked for once; End pauses page and thumbnail demand, draws still slots, and after 150 ms on the executor's clock the same range is demanded (its pages once, visible tiles at once, overscan as prefetch); tiles first shown during a pause ask for cached thumbnails only; a picture is drawn once decoded off the UI thread and videos and GIFs carry a chip; bytes that are no picture leave the tile empty; a decoder that panics (`Thumbnails::set_decoder`) leaves its tiles empty with nothing pending and the next thumbnails are decoded, where without the guard the panic reaches the UI thread through the awaiting task; a click on a tile emits `GalleryEvent::OpenAsset`; Ctrl with the wheel changes the tile size instead of scrolling; a tile size change keeps the first visible asset at the top; the scroll keys; the load error banner above the empty state and its Retry, which Tab reaches and Enter and Space press, leaving the focus on the grid; leaving the gallery gives up the viewport and the thumbnail requests. `Thumbnails` alone: the picture cache stays within a 50-picture budget while 2,010 pictures pass through, and every dropped picture waits for its texture to be released. |
 | `tests/gallery_position.rs`, `#[gpui::test]` cases | The position bar and the month timeline beside the grid (epic E10), same platform and fixtures: the bar spans the viewport 4 px from the right edge with a 32 px minimum thumb and is absent when nothing scrolls; a press beside the thumb centres it on the pointer without moving the focus, the drag follows the pointer outside the bar and clamps at the end; the focused bar scrolls by a row, a page and to the ends; the rail sits 24 px from the right edge, steps months and years with the keys, labels the current month while focused, and keeps reporting the month it jumped to when the end of the result clamps the scroll; a drag holds demand, jumps once per frame (`Window::simulate_next_frame`) and resumes on release; sections unavailable for the snapshot (ADR 0027) or a single month leave no rail; what the rail draws above the tiles (the month label, the years, its focus ring) lies in one layer whose bounds are the viewport's, so the label of the first month, centred on the rail's top, loses its upper 9 px and the first year its upper 2 px, as in the Solid scroller, and the ring stays when the pointer then moves over the rail (`the_rail_s_layer_is_cut_at_the_viewport`), and a press on a tile under that layer still opens the tile. |
 | `tests/gallery_position_render.rs`, `the_bar_and_the_timeline_draw_as_in_the_solid_gallery` | The bar and the rail through the headless renderer, read back as pixels in both themes, over 100,000 synthetic results in sixty months of five years: the idle track (`base-content/5`) with a 32 px `--border-strong` thumb at the top and at the end, the clear idle rail with its `primary/70` marker and 8 px `base-content/30` year ticks; under the pointer the rail's `base-content/5` fill, the year labels and the month label 20 px left of the rail's right edge, 26 px high (one `text-xs` line, `py-1`, a 1 px `--border-strong` border) on `--surface-solid`; after the keyboard the 2 px primary ring 2 px outside the bar and the rail; after Home on the rail the label of the first month below the viewport's top and the tools row above it pixel for pixel as at rest. Skipped without a renderer unless `MEDIATAGGER_GPUI_REQUIRE_RENDERER` is set; with `MEDIATAGGER_GPUI_SCREENSHOT_DIR` set it leaves `gallery-position-<state>-<theme>.png` there. |
-| `tests/gallery_position_render.rs`, `frame_and_raster_time_on_the_headless_renderer` (ignored) | A measurement, not a check: 300 frames of wheel scrolling 48 px each through 100,000 synthetic results, every thumbnail answered with a 390 px JPEG, at the default and the smallest tile size, through the headless renderer on the machine's GPU adapter (or Mesa's software rasterizer). For each frame it prints the time on the UI thread (the event, the model's work, the thumbnails decoded on the test's thread, layout and paint) and the time to render the frame's scene on the adapter and read it back (2,880 × 1,800 RGBA, an upper bound of the rasterization). `MESA_VK_DEVICE_SELECT=<vendor>:<device>` with `MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1` picks a card on a machine with two. Numbers: [GPUI architecture](../frontend/gpui-architecture.md#performance-on-a-real-library-beside-the-tauri-application). |
+| `tests/gallery_position_render.rs`, `frame_and_raster_time_on_the_headless_renderer` (ignored) | A measurement, not a check: 300 frames of wheel scrolling 48 px each through 100,000 synthetic results, every thumbnail answered with a 390 px JPEG, at the default and the smallest tile size, through the headless renderer on the machine's GPU adapter (or Mesa's software rasterizer). For each frame it prints the time on the UI thread (the event, the model's work, the thumbnails decoded on the test's thread, layout and paint) and the time to render the frame's scene on the adapter and read it back (2,880 × 1,800 RGBA, an upper bound of the rasterization). `MESA_VK_DEVICE_SELECT=<vendor>:<device>` with `MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1` picks a card on a machine with two. Numbers: [GPUI architecture](../frontend/gpui-architecture.md#performance-on-a-real-library). |
 | `tests/gallery_selection.rs`, `#[gpui::test]` cases | Selection mode in the gallery (epic E11), same platform and fixtures, with ID ranges answered by the scripted backend: the bulk-actions toggle turns the mode on and off, holds a layer of the layer stack while it is on, and a click selects (check mark drawn) instead of emitting `OpenAsset`; Ctrl-click toggles and reads nothing, Shift-click reads the range from the anchor once, Ctrl+Shift adds it; a press that moves at once draws no rectangle, one held for 150 ms of the executor's clock does, with the tiles under it marked before the release, and the release selects them, replaces or (Ctrl) adds, and does not toggle the pressed tile with its own click; a rectangle starts in a gap and draws nothing outside selection mode; near the bottom edge frames (`Window::simulate_next_frame`) scroll the grid and the rectangle grows, clipped to the viewport; a long press of 500 ms emits `OpenAsset` and leaves the selection alone, never with a modifier; Ctrl+A selects 50,000 results as one range with only the keepalive read, does nothing outside selection mode, and Escape clears while the mode stays on; Retry on the banner repeats a range read that failed (the press on the button starts no gesture); selection mode and the selection survive the settings page, whose Escape closes only the page, while a range read on its way and a failed range with its Retry do not; the start state of `gallery-selection` selects its three tiles once. |
 | `tests/gallery_grid.rs`, `frame_time_while_scrolling_a_large_library` (ignored) | A measurement, not a check: 600 frames of wheel scrolling through 100,000 synthetic results at the default and the smallest tile size and at 900 px a frame, each frame being the scroll step, the backend replies, the decodes and `Window::draw` on the test platform (element tree, layout and paint into a scene; no GPU). Run it in a release build; debug selectors are not recorded there, so the case uses none. |
 | `tests/million.rs`, `scrolling_refreshing_and_memory_on_a_million_results` (ignored) | A measurement, not a check (epic E19): the main window on the test platform against the real core on a temporary profile seeded with 1,000,000 synthetic assets (`TempCore::seed_synthetic_library`; `MEDIATAGGER_GPUI_PERF_ROWS` sets another size). The gallery's query calls go to the core and are timed inside their handlers; every thumbnail is answered with one real 390 px JPEG the core rendered for a picture of a second temporary library. It prints, each line starting with `[million]`: the seed time; the first frame with tiles; frame times of 600 wheel steps at two tile sizes and at 900 px a frame, once with every thumbnail pending (the frame alone) and once with the pictures answered (the test platform decodes them on the test's thread, the application does not); the far jumps to the end and the start; a refresh with nothing changed and after a write that changed the order; each filter of the grid baseline as a new query, with the core's `start_asset_query` time next to it; and the resident set, the bytes Rust code holds (a counting allocator in the test binary) and the sizes of the page cache and the picture cache after each tour of a long session (`MEDIATAGGER_GPUI_PERF_TOURS`, 8 by default; `MEDIATAGGER_GPUI_PERF_TRACE_MIB` prints the call stack of every Rust allocation of at least that many MiB, to find what grows). Each step delivers the frame before it draws (`Window::simulate_next_frame`) and moves both clocks, GPUI's and the executor's; a draw without the delivery keeps the next-frame callback of every animated element, which reads as a leak. Backend calls run on the test's thread (`ManualExecutor`), so a step's time on the UI thread and in the backend are reported apart. Run it alone, in release mode, with `TMPDIR` on a disk-backed file system, and compare it with `query_rebuild_and_page_baseline` of [the grid baseline](#grid-performance-baseline) run on the same host; the numbers of the run recorded for the port are in [GPUI interface: architecture](../frontend/gpui-architecture.md#performance-on-one-million-results). |
@@ -300,6 +144,7 @@ The client crate has three test doubles behind its feature `test-support` ([ADR 
 | `media_tagger_gpui::boot` | `start` on a temporary profile creates `instance.lock`, `media.db` and `thumbs/`; a second start on the same directory is refused until the first is dropped; two profiles run side by side; a corrupt database stops the startup, stays unchanged and does not keep the lock. |
 | `media_tagger_gpui::window` | The display check: no `WAYLAND_DISPLAY` and no `DISPLAY` is an error instead of a headless start; a listening Wayland socket is found by absolute path and by name in `XDG_RUNTIME_DIR`; a socket file whose server is gone, a missing socket and a relative name without `XDG_RUNTIME_DIR` are refused; a dead `WAYLAND_DISPLAY` falls back to a live local X display and Wayland wins when both answer; an inherited `WAYLAND_SOCKET` and a non-local `DISPLAY` are not probed. The event loop: `a_window_that_cannot_open_ends_the_event_loop_with_its_error` runs GPUI's real Linux platform headless in a child process with an opener that fails, and requires the loop to end with `cannot open the main window: …` instead of running on without a window (the child is stopped after 30 s). |
 | `tests/startup.rs` | The startup guards in the order `run` promises, through `run_with` with an injected identifier and environment: an identifier off the allowlist is refused before the display check and before anything is written; no display, and a display that does not answer, stop before the app-data directory exists; a relative data home is refused; a profile held by another instance stops before the window. Where the check has to pass, a socket in a temporary directory stands in for the compositor. The built binary: `--identifier` prints an allowed identifier, and without a display or with one that does not answer it exits with status 1, the `Tagrove GPUI cannot start` message and no app data. |
+| `tests/release_profile.rs` | The release profile after the cutover (epic E22, ADR 0059 to 0061): the release and the publisher's windows are titled `Tagrove` with the profile's identifier as `app_id`; the desktop entry in `packaging/linux/` runs `media_tagger` and its `StartupWMClass` is the release window's `app_id`; `CARGO_PKG_VERSION` equals the `package.json` version; `src-gpui/Cargo.toml` has exactly the core, client and adapter as members and `src-tauri/Cargo.*` is gone; no string literal in a Rust file of the workspace names a removed file (`src/` of the Solid frontend, `public/`, `node_modules`, `src-tauri/`, `e2e/compare`, `e2e/specs`) or skips because something `is not installed`. |
 | `tests/scenario.rs` | Through `run_scenario_with`: the dev profile and an identifier off the allowlist refuse a scenario, and the E2E profile refuses an unknown one, before the display check and with no app data; a catalogued scenario on the E2E profile goes on to the display check. The built binary refuses `--scenario` unless it is the E2E build and refuses unknown or conflicting arguments, with status 1 and no app data. |
 | `media_tagger_gpui::control` (unit tests in `src/control.rs` and `src/control/`), `cli::tests` | The E2E control surface where it is compiled for tests ([ADR 0053](../adr/0053-gpui-e2e-control-surface-on-standard-streams-and-input-through-the-private-display.md)). The guard: the surface is allowed on the E2E profile of a build that has it and nowhere else, a refusal names both profiles, the surface is built in exactly when the baked identifier is the E2E one, and a build without it composes the bare executor whatever is asked. The command line: a build without the surface refuses `--control` as an unknown argument, a build with it takes the flag once, beside `--scenario` only and without a value. The UI thread's notes (`state`): a frame counts and forgets the tooltip of the one before, a resting pointer is busy until its tooltip shows or a press cancels it, a pointer that moves from a shown tooltip to another element waits for that element's, two elements with the same text are two elements, a tooltip that is not the one waited for ends no wait, an element that cannot be named equals no other, a wait ends by itself after its time and margin, a reason is listed once with its later deadline. The surface on the main window over `FakeBackend`, a `ManualExecutor` wrapped in `Watched` and streams the test holds (`surface`): a probe is answered at once with the window's facts and names the thumbnails the backend still holds; an idle request waits for a held backend call and then for the frame that draws its answer; one without work is answered by the second frame; a timeout answers with what is pending and the facts as they are; a window that is offered no frame answers `no-frame` 500 ms after the timeout and never twice; requests are answered in order and a refused line does not stop the surface; a snapshot follows the view and a request asks nothing of the backend; with the tooltip hooks where `ui/tooltip.rs` calls them, a move from a button whose tooltip shows onto another button, and from the search field's shown tooltip onto the clear button inside the field (while the field's is still drawn), is busy with `tooltip-delay` and answered idle only when that button's own tooltip shows; request lines are read one by one with a long one cut, reading stops when nobody listens, and replies are written one a line. |
 | `tests/control.rs` | The control guard through `run_started_with`, in a build like the binary's (no test configuration): the dev profile refuses the surface before the display check whatever the build contains, the E2E profile refuses it in a build that has none and goes on to the display check in one that has, and the identifier and the scenario are refused first; no case creates app data. This build has the surface, and its command line the flag, exactly when it was built for the E2E profile. `build.rs` sets `e2e_profile` only inside the comparison with the E2E identifier, `control.rs` declares `facts`, `state` and `surface` under `cfg(any(e2e_profile, test))` and nothing else, and every hook is empty elsewhere. The built binary: for the dev profile it refuses `--control` as an unknown argument, for the E2E profile it takes the flag and stops at the display check; either way with status 1, nothing on standard output and no app data. |
@@ -311,7 +156,7 @@ The client crate has three test doubles behind its feature `test-support` ([ADR 
 | `tests/tag_list_window.rs` | The tag list (epic E13) in the main window with `FakeBackend` and `ManualExecutor`, delivering the next frame after each step (a dialog takes and gives back the focus one frame later). The launcher in the tools row opens the dialog with the focus in its filter and asks for the first page of 100; a click includes a tag only after the 220 ms timer, a double click (a second press with click count 2) excludes one, Apply starts one query with the chosen tags, closes the dialog, writes `camera -cat` into the search field and gives the focus back to the launcher; Escape closes the dialog and opening it again shows an empty filter; Shift+Enter and Shift+Space on a focused tag exclude and include it and keep its focus. The `tag-list-modal` start state opens the dialog with `camera` included and `cat` excluded. A frame draws only the rows near the visible part of the list (`drawn_chips`): with 1,000 tags loaded the top of the list draws the same buttons as with 100, the end draws the last tag and not the first, and a drawn tag still takes hover and clicks; the drawn rows are the rows of `flex flex-wrap gap-1.5` (each button inside the list, one gap between buttons and between rows, a new row only for a button that does not fit, a tag wider than the list on a taller row of its own). `a_tag_button_shows_its_tag_and_state_as_its_tooltip`: a tag button's tooltip is `tagList.tagButtonTitle` with its state (not selected, included, excluded), and the close button shows `tagList.closeModal`. The list's overlay scrollbar (`the_bar_shows_the_whole_list_and_a_press_at_its_end_loads_the_next_page`): hidden at rest, its thumb is the viewport's share of the whole content while fewer than the loaded tags are drawn; the wheel shows it without asking for a page, and it fades; a press at the end of the track scrolls to the end of the loaded tags, the next page loads, and the filter keeps the focus. |
 | `tests/tag_list_window.rs`, `frame_time_while_scrolling_and_hovering_a_long_tag_list` (ignored) | A measurement, not a check (review findings r2-perf-1, r4-gpui-3, r6-gpui-1 of E13): with about 1,000, 5,000 and 20,000 tags loaded by scrolling to the end, 300 frames each of an unchanged redraw, of wheel scrolling 40 px a frame and of the pointer moving over the tags, each frame being the event, the work it queues and `Window::draw` on the test platform (no GPU; text shaped by GPUI's `NoopTextSystem`); it prints mean, p95 and max. Run it in a release build, where no debug selector is recorded. The scroll and hover frames include the list's overlay scrollbar, which those inputs show; the run before and the run after it was added (2026-11-27, same host) agree: redraw 0.93 to 0.94 ms and 0.94 ms, scroll 2.05 to 2.07 ms and 2.05 to 2.06 ms, hover 1.59 to 1.61 ms and 1.61 to 1.62 ms on average, p95 at most 2.12 ms and 1.96 ms. Run again on 2026-11-28 after the tooltips gave every chip its hover listeners: redraw 1.04 to 1.05 ms, scroll 2.25 to 2.27 ms, hover 1.78 to 1.81 ms on average, p95 at most 2.38 ms, the same at 1,000, 5,000 and 20,000 tags (about a tenth more than before, still flat in the number of tags). |
 | `tests/tag_editor_window.rs` | The shared tag editor (epic E13, `TagEditor.test.tsx`) in a window of its own with a runtime that knows the tags `cat` and `car`: chips and the field in one frame and a press on its blank padding focuses the field; a remove button asks the owner without focusing the field; disabled and loading editors refuse focus, typing, Enter and removal; assigned tags are never suggested, Enter adds the draft, Down and Enter hand the picked tag to the owner and the list stays open; disabling closes the list and enabling recovers it; the exclusions follow new props; Escape closes the list and keeps the draft and the focus. |
-| `tests/bulk_dock_window.rs` | The bulk dock (epic E14) in the main window with `FakeBackend` (seven images) and `ManualExecutor`, delivering a few frames after each step. Selection mode shows the 100-pixel chip at the bottom centre of the gallery's viewport, a selection expands it to the dock's width, the counter clears the selection and keeps the mode, and turning the mode off drops the dock; a press on the dock's own padding changes nothing on the grid beneath; one selected asset shows its complete tag list with remove buttons, a removal writes the list without that tag and shows the backend's canonical list, and the heart toggles the favorite of the selection; a tag typed for three assets is normalized and merged once, shown as a chip without a remove button, the field is emptied and focused again, and an invalid draft stays with its message and sends nothing; the tabs follow clicks, Left (wrapping), End and Home with the focus, the group tab has the tall height on the same bottom edge, the keys scroll nothing beneath, and clearing the selection returns to the Tags tab; a group key shows the inline board, Right on a grip moves its tile and keeps the grip's focus, and Apply sends the inline order with orders 1 to n; a tile dragged onto another shows the insertion line and takes its place on release; the larger view starts from the inline draft, replaces the inline board, drops its changes on Cancel and saves exactly its order, after which the inline draft restarts from the saved one. The three dock scenarios start with their tag added and no field focused, or with the key typed and the board inline or in the larger view, in the gallery's order of the three tiles (the Shift click replaces the selection with their range), and save nothing. The group key row keeps the Solid grid's 40-pixel track for the "Generate UUID" button (8 pixels after the field, Apply 48 pixels after the button's left edge and at the panel's right edge). Escape in the tag field closes its suggestions while they show items and otherwise clears the selection, Escape in the group key field clears the selection, and selection mode stays on in both. A publish of the runtime that changes nothing leaves the group key field's text, selection and focus alone and makes it report nothing. A press on a blank part of the dock takes the focus out of the tag field and out of the group key field and gives it to the gallery's grid, which stands for the body the webview gives it to, while a press on the field keeps it and the press changes no selection beneath; Ctrl+A then selects every result, and in a window too low for the seven tiles End and Home scroll the grid after such a press, while End in the dock's field scrolls nothing. `the_dock_shows_the_titles_of_the_solid_dock_as_tooltips`: the heart, the counter (with the count), the UUID button (`bulk.groupModal.generateUuid`, not its accessible name), a tile's file name on the inline board and in the larger view, and the group's key below the larger view's title. |
+| `tests/bulk_dock_window.rs` | The bulk dock (epic E14) in the main window with `FakeBackend` (seven images) and `ManualExecutor`, delivering a few frames after each step. Selection mode shows the 100-pixel chip at the bottom centre of the gallery's viewport, a selection expands it to the dock's width, the counter clears the selection and keeps the mode, and turning the mode off drops the dock; a press on the dock's own padding changes nothing on the grid beneath; one selected asset shows its complete tag list with remove buttons, a removal writes the list without that tag and shows the backend's canonical list, and the heart toggles the favorite of the selection; a tag typed for three assets is normalized and merged once, shown as a chip without a remove button, the field is emptied and focused again, and an invalid draft stays with its message and sends nothing; the tabs follow clicks, Left (wrapping), End and Home with the focus, the group tab has the tall height on the same bottom edge, the keys scroll nothing beneath, and clearing the selection returns to the Tags tab; a group key shows the inline board, Right on a grip moves its tile and keeps the grip's focus, and Apply sends the inline order with orders 1 to n; a tile dragged onto another shows the insertion line and takes its place on release; the larger view starts from the inline draft, replaces the inline board, drops its changes on Cancel and saves exactly its order, after which the inline draft restarts from the saved one. The three dock scenarios start with their tag added and no field focused, or with the key typed and the board inline or in the larger view, in the gallery's order of the three tiles (the Shift click replaces the selection with their range), and save nothing. The group key row keeps the Solid grid's 40-pixel track for the "Generate UUID" button (8 pixels after the field, Apply 48 pixels after the button's left edge and at the panel's right edge). Escape in the tag field closes its suggestions while they show items and otherwise clears the selection, Escape in the group key field clears the selection, and selection mode stays on in both. A publish of the runtime that changes nothing leaves the group key field's text, selection and focus alone and makes it report nothing. A press on a blank part of the dock takes the focus out of the tag field and out of the group key field and gives it to the gallery's grid, which stands for the document body the Tauri interface gave it to, while a press on the field keeps it and the press changes no selection beneath; Ctrl+A then selects every result, and in a window too low for the seven tiles End and Home scroll the grid after such a press, while End in the dock's field scrolls nothing. `the_dock_shows_the_titles_of_the_solid_dock_as_tooltips`: the heart, the counter (with the count), the UUID button (`bulk.groupModal.generateUuid`, not its accessible name), a tile's file name on the inline board and in the larger view, and the group's key below the larger view's title. |
 | `tests/bulk_dock_ported.rs` | The view cases of `BulkDock.test.tsx` and `GroupOrderModal.test.tsx` in the main window with `FakeBackend` and `ManualExecutor`; a pending save is a call the test has not run. The tag field gets the focus back after its save ended even when the focus moved meanwhile, a retired selection's save neither clears the draft nor takes the focus, the tag failure and the partial count show on both tabs, the header row holds the field, the heart and the counter in that order, a failed tag read keeps editing disabled until Retry, the tags show their loading state, a group conflict shows on the group tab only, Cancel and Escape give the focus back to "Sort in larger view", a saving larger view ignores Escape, Cancel and a second Save, the closing view keeps its last order until it is gone, a thousand selected items draw and request pictures only near the view, and a tile moved by keys stays drawn and in view. One selected asset loses a tag through its chip's remove control (named "Remove tag …"), gains the typed draft on Enter and a suggestion by a press; the suggestion list lies above the field, reaches outside the dock's box and takes the press there, so it is not clipped to the dock. |
 | `tests/search_ported.rs` | The search header's view cases of `SearchTagatorWrapper.test.tsx`, `SearchTagator.test.tsx` and `suggestionRecovery.test.tsx` on GPUI's test platform: Ctrl+K and Meta+K focus the field, not with Shift or Alt and not under a modal layer; the media kind and favourites each submit once, a refused Search starts nothing and Clear gives the focus back; the list hangs below the field and closes on a press outside, on Tab and on a blur (the drawn frame no longer holds it); Retry after a failed suggestion search (a dropped executor task) works by pointer and by Tab and Enter and gives the focus back; the draft, kind and favourites survive a remount of the gallery; with 100,000 known tags a keystroke only queues the matching on the executor. |
 | `tests/text_input_owner.rs` | The text field inside a stand-in for the tag editor (a chip's remove button before the field, a button after it, a suggestion list that takes the arrow keys while it is open), with application shortcuts bound on the keys the field uses and Tab and Shift+Tab bound to the focus order. The cases of `src/features/tagging/__tests__/TagEditor.test.tsx` that are about the field: Enter submits the typed draft to the owner and the arrow keys walk the owner's list without moving the caret; Tab moves from the chip to the field and on, Shift+Tab back, and Escape closes the list while the draft and the focus stay; a disabled field takes no typing, keys or click, is skipped by Tab, and submits its kept draft once it is enabled again. From the acceptance criteria: every key the field binds stays silent for the application while the field has the focus, even where the key changes nothing (an empty field, Delete at the end), and each fires with the focus on the chip; a long value set by the owner scrolls with the caret visible and a click in the scrolled line puts the caret under the pointer; the candidate-window bounds of a composition in a scrolled line lie inside the field, at the start of the composition when asked before the next frame and ending at the caret after it; a composition ends when the focus leaves, its text stays, reaches the owner and is one undo step; copy and cut take a ZWJ sequence whole and an empty clipboard pastes nothing; a click anywhere on an emoji puts the caret at one of its edges. Tab and Shift+Tab go through `ui::layers::move_focus`, as in the application: arriving in the field they select its whole text (which is then in the primary selection and is replaced by the next typed character), a press or a focus from code selects nothing, an arrival is not remembered for a later focus, and Tab in a window whose only tab stop is the field selects nothing. |
@@ -326,7 +171,7 @@ The client crate has three test doubles behind its feature `test-support` ([ADR 
 | `tests/shell_window.rs`, `#[gpui::test]` cases | The shell on GPUI's test platform with `FakeBackend`, `ManualExecutor` and `MemoryPrefsStore` (ports of `shell.test.tsx`, `bootstrap.test.tsx`, `startupScanRemount.test.ts` and `WindowControls.test.tsx` where they apply): the main window options carry the profile's title, application id, minimum size and client-side decorations; the start asks for the library, the startup scan and the roots once and draws header, count, empty state, the three window buttons and the eight grips; switching to the settings page and back keeps the runtime entity and its tile size and makes a new gallery view whose slider shows that size, with no backend call; Escape closes the settings page and gives the focus back to the settings button; a failed startup scan leaves the window usable and is not asked again; a scan with work refreshes the count; theme and language switch live and are saved; the close button closes the window, by a click and by Tab from the settings button to it and Enter. The ring of the empty state's icon tile is 66 px around the 64 px tile and takes no room: the title starts 16 px (`mb-1` and the 12 px gap) below the tile. |
 | `tests/shell_window.rs`, `the_empty_shell_renders_through_the_headless_renderer` | The empty shell in both themes through `HeadlessAppContext` with GPUI's wgpu renderer: two captures of the same state are identical, the header has the chrome colour and the gallery the application background. |
 | `tests/shell_window.rs`, `the_window_text_uses_the_bundled_fonts` | The fonts of the window through the real platform text system (`HeadlessAppContext`, no renderer needed): after `window::init_application` the shell's root text style names the sans family of the typography tokens, and Inter and JetBrains Mono each resolve to a face of their own, not to GPUI's fallback stack, with that face's advance widths. Fails when the startup path stops registering the bundled fonts. |
-| `tests/fonts.rs`, `every_weight_is_drawn_by_a_face_of_its_own_without_system_fonts` | The font weights through the real platform text system in a process that sees no system font ([ADR 0047](../adr/0047-gpui-static-font-instances-for-font-weights.md)). The test starts its own binary again with `FONTCONFIG_FILE` naming a configuration with one empty directory (with no directory at all the text system would fall back to the usual system folders) and measures there, after `window::init_application`: only Inter and JetBrains Mono are known; Inter at 400, 500, 600, 650 and 700 and JetBrains Mono at 400, 500 and 600 each resolve to a face of their own; the advance of `m` is that of the file (Inter 1794, 1819, 1844, 1856 and 1869 units, JetBrains Mono 600); the heading `No folders attached` at 24 px is 224.11 px wide at 400 and wider with every weight, shaped with the face that was asked for; a rasterized `H` has more coverage with every weight in both families; a weight above the heaviest face takes that face. Needs no display and no renderer. Fails when an instance is not registered: every weight then has the advance of the variable file. `the_probe_measures_every_registered_face` keeps the measured weights and `STATIC_FACES` the same list. |
+| `tests/fonts.rs`, `every_weight_is_drawn_by_a_face_of_its_own_without_system_fonts` | The font weights through the real platform text system in a process that sees no system font ([ADR 0047](../adr/0047-gpui-static-font-instances-for-font-weights.md)). The test starts its own binary again with `MEDIATAGGER_GPUI_FONT_PROBE` set (the child measures instead of starting a child; the test sets it, never set it by hand) and `FONTCONFIG_FILE` naming a configuration with one empty directory (with no directory at all the text system would fall back to the usual system folders) and measures there, after `window::init_application`: only Inter and JetBrains Mono are known; Inter at 400, 500, 600, 650 and 700 and JetBrains Mono at 400, 500 and 600 each resolve to a face of their own; the advance of `m` is that of the file (Inter 1794, 1819, 1844, 1856 and 1869 units, JetBrains Mono 600); the heading `No folders attached` at 24 px is 224.11 px wide at 400 and wider with every weight, shaped with the face that was asked for; a rasterized `H` has more coverage with every weight in both families; a weight above the heaviest face takes that face. Needs no display and no renderer. Fails when an instance is not registered: every weight then has the advance of the variable file. `the_probe_measures_every_registered_face` keeps the measured weights and `STATIC_FACES` the same list. |
 | `media_tagger_gpui::ui::fonts` | The families are the first of the stylesheet's `@font-face` rules. The two variable files say weight 400. Each static face, read from its table directory, `OS/2` and `name` tables, is a static TrueType file that says the family and the weight it is registered for, and no two faces share a PostScript name, a full name or a family and weight. Every weight of the typography tokens has an Inter face, and medium and semibold have a JetBrains Mono face. The registered faces are exactly the instances `assets/fonts/instances.json` lists, with the same family and weight. |
 | `tests/shell_ported.rs` | The shell cases of `shell.test.tsx`, `WindowControls.test.tsx` and `bootstrap.test.tsx` driven through clicks, keys and focus on GPUI's test platform with `FakeBackend`, `ManualExecutor` and `MemoryPrefsStore`: "Add first folder" highlights scanning until Back; theme and language change live, are saved, and survive Escape and reopening the settings page; Escape from the page gives the focus back to the settings button and leaves no layer; the window is drawn in its theme and switches views before the startup scan answers, which is asked once; the tile size set with the slider's keys survives a view switch; fullscreen removes the eight resize grips until it ends; secondary presses and presses on header controls never move the window; a primary drag on the header starts a window move, a double click toggles maximise, and the minimise and maximise buttons ask the window (each seen as the test window's `unimplemented!`, so those cases are `should_panic`); a secondary click opens no menu; the window opens on the gallery with identity, settings button and count in its header and the window buttons last. |
 
@@ -344,7 +189,7 @@ Two paths work on a machine whose only Vulkan driver is a hardware one, with no 
      the_empty_shell_renders_through_the_headless_renderer -- --nocapture
    ```
 
-2. **The real binary on a private Xvfb display**, captured with `import -window root` as `app:control` does for Tauri. Xvfb has no DRI3, so the hardware Vulkan driver cannot present there; GPUI falls back to EGL with Mesa's software rasterizer and the window is drawn correctly. Use scratch XDG directories (mode 700) so that the profile, the D-Bus session and the portal state stay out of the real session, and run one display-bound command at a time:
+2. **The real binary on a private Xvfb display**, captured with `import -window root`. Xvfb has no DRI3, so the hardware Vulkan driver cannot present there; GPUI falls back to EGL with Mesa's software rasterizer and the window is drawn correctly. Use scratch XDG directories (mode 700) so that the profile, the D-Bus session and the portal state stay out of the real session, and run one display-bound command at a time:
 
    ```bash
    unset WAYLAND_DISPLAY
@@ -358,39 +203,16 @@ Two paths work on a machine whose only Vulkan driver is a hardware one, with no 
 
    The window's title is the profile title and its `WM_CLASS` is the identifier. Sending `WM_DELETE_WINDOW` closes the window and the process exits with status 0. Stop only the process ID you started, never by name.
 
-A real screen is never used for captures. The [comparison harness](#comparison-harness-tauri-and-gpui) uses the second path.
+A real screen is never used for captures. [`gpui:control`](#bun-run-gpuicontrol) uses the second path.
 
-### Comparison harness (Tauri and GPUI)
 
-`bun run compare:ui <scenario> [<scenario> ...]` captures the same named state of both applications on the same synthetic data, so that the screenshots can be compared by eye or by an agent (plan decision D10: layout, tokens and content, not pixels). `bun run compare:ui --list` prints the scenarios it knows. For each scenario it leaves, in the ignored `artifacts/gpui-compare/<scenario>/`:
+### Scenarios
 
-| File | Content |
-| --- | --- |
-| `tauri.png` | The private 1440×900 display with the Tauri window, taken through `app:control`. This is the reference. |
-| `gpui.png` | The private 1440×900 display with the GPUI window, taken through `gpui:control`. |
-| `side-by-side.png` | Both captures joined left to right (Tauri, then GPUI). |
-| `result.json` | Scenario id, description (from `docs/plans/gpui-port/epics.json`), theme, seed, and per side `ok`, file, size, window title and the pixel signature (`magick identify -format %#`), or the error. It holds no time and no absolute path, so two runs that draw the same pixels write the same file. In an error the checkout, the temporary directory and the home directory read `<checkout>`, `<tmp>` and `<home>`, and any other absolute path reads `<path>`; the console output of the run keeps the full text. An error still names its control session, so it can differ between two failed runs. |
+A scenario is a named start state of the E2E build (`media_tagger_gpui --scenario <id>`, `gpui:control start --scenario <id>`): one file `e2e/gpui/scenarios/<id>.js` with `{ id, theme, seed }` and, where the scenario is about an input, `gpui` steps; an entry in `SCENARIOS` of `src-gpui/crates/media_tagger_client/src/scenario.rs`; and an entry in `scenarios` of `docs/plans/gpui-port/epics.json`. `e2e/gpui/scenarios.test.js` and the unit tests of `scenario.rs` keep the three in step, including the theme. The seeds (`empty`, `control`, `duplicates`, `timeline`) are written by `e2e/gpui/seed.js` into the session's temporary media directory. Until the cutover each scenario also held the `app:control` steps of the comparison harness, which captured the Tauri and the GPUI window side by side; those steps are frozen in `src-gpui/crates/media_tagger_client/tests/fixtures/tauri-scenario-steps/`, where the scenario tests still check the GPUI start states against them.
 
-The scenario directory is emptied at the start of a run, so a rerun leaves the same set of files. When a Tauri step fails, the display at that moment is kept as `tauri-failed.png`, `result.json` records the error, no `side-by-side.png` is written, and the command exits with status 1 after the remaining scenarios. The same holds for a capture of a timeline scenario that fails its scrollbar check ("Timeline scenarios" below): the screenshot is kept as `tauri-failed.png` and no `tauri.png` is written.
+### `bun run gpui:control`
 
-A **scenario** is one file `e2e/compare/scenarios/<id>.js` with `{ id, theme, seed, tauri }` and, where the scenario is about an input, `gpui`, an entry in `SCENARIOS` of `src-gpui/crates/media_tagger_client/src/scenario.rs`, and an entry in `scenarios` of `docs/plans/gpui-port/epics.json`; `e2e/compare/scenarios.test.js` and the unit tests of `scenario.rs` keep the three in step, including the theme.
-
-- **Tauri side.** `app:control start` always begins in English with the dark theme and its own seed indexed (four PNGs, one GIF, two MP4s). `tauriSteps` in `e2e/compare/scenarios.js` turns the declared state into `app:control` commands: the light theme is chosen on the settings page, `seed: "empty"` removes the seeded scan root through the settings page, `seed: "duplicates"` rescans all roots there (before those steps `compare.js` has added the seed's one extra file to the media directory the session indexed, `addControlDuplicate` of `e2e/compare/seed.js`, which refuses any directory that does not hold exactly the control seed; the directory is the session's one scan root from its READY line and must lie below the system's temporary directory, `controlMediaRoot`), `seed: "timeline"` rescans there as well (before it `compare.js` has replaced the control seed in that directory with the timeline files, `replaceControlSeedWithTimeline`, behind the same two guards; the rescan reports 120 indexed and 7 removed), and a reload follows, so the capture shows what a fresh start on that profile shows. For the `timeline` seed the steps then make its one media group through the bulk dock and reload once more (below). The scenario's own `tauri` steps come next (`[command, ...arguments]`, validated by `validateRequest` of `e2e/control-support.js`; only acting commands, `wait` and `refresh`), then `wait idle`. `e2e/control.js` itself is unchanged.
-- **GPUI side.** `media_tagger_gpui --scenario <id>` starts the application in the state of that id. Only the E2E build accepts it: `scenario::start_state` refuses a scenario on the dev profile and an unknown id before the display check, so nothing is written. A scenario is a start state, and for most that is all. One that is about an input (a hover, a Tab) also has `gpui` steps: commands of the [GPUI window driver](#gpui-window-driver-and-session-test) that `compare.js` sends after the start and before the capture (`gpuiSteps` of `e2e/compare/scenarios.js`; only the input commands and `wait`, each checked by the driver's own `validateRequest` when the file is loaded). A start state stays the tool for what a model can be told (a tile size, a selection, an open dialog); real input is for what only a pointer or the keyboard brings about. One GPUI session serves every scenario of a run, and `scenario <id>` restarts the application, not the display, so after the capture of a scenario that sent input `compare.js` moves the pointer back to the middle of the display, where a fresh Xvfb has it (`gpuiRestoreSteps`, also after input that failed half-way). That step is an input command, and `gpui:control` refuses input for an application that is no longer running, so it cannot be all there is: every launch of `gpui:control` (`start` and `scenario <id>`) itself begins by moving the pointer to the middle of the display, before it captures the display and before it starts the application (`beginLaunch` of `gpui-control-support.js`). The next scenario then starts as a first one does, also after an application that died with the pointer somewhere else, and no capture depends on the scenarios before it.
-- **Seed.** `e2e/compare/seed.js` builds the media directory of a GPUI scenario from `e2e/fixtures.js` with the file names `app:control` uses (`control`), adds to those a copy of `control-1.png` in the subfolder `copy` with a fixed, oldest modification time (`duplicates`: one duplicate group of two files, and the seven control tiles keep their places), leaves it empty (`empty`), or writes the timeline files (`timeline`, below), in the session's scratch root. Its path is exported to the application as `MEDIATAGGER_GPUI_SCENARIO_MEDIA`. `shell-empty` and `shell-empty-light` use the empty seed. A scenario with the `control` seed (`gallery-default`, `gallery-tiles-small`, `gallery-tiles-large`, `gallery-selection`) indexes that directory before its window opens: `scenario::seed_library` scans it as the library's one root through the `Backend` port (`scan_folder`), as `app:control start` indexes the same files for Tauri, and a missing or invalid directory fails the start. Thumbnails are rendered on demand once the tiles ask, so the capture waits for the display to settle. The Tauri steps of the two tile-size scenarios focus the native range input with a click, press Home or End, and click the item count to take the focus off the slider again; the GPUI side starts with that tile size (`Scenario::tile_size`). `gallery-selection` turns bulk mode on and clicks the second tile, Control-clicks the first and Shift-clicks the third (`click` and `modclick` on `button[data-asset-index]`), which leaves the first three tiles selected, then clicks the item count to take the hover off the tiles; the GPUI side makes the same three clicks on its selection model as soon as the rows of those tiles are loaded (`Scenario::selection`, `scenario::selection_inputs`, `Runtime::script_selection`). Both captures show the expanded bulk dock on its Tags tab. `search-suggestions` gives the first tile the tags `camera`, `car` and `cat` (Tauri: through the bulk dock with bulk mode turned off again; GPUI: `seed_library` reads the unfiltered library once and calls `set_asset_tags` before the window opens, `Scenario::tags`) and types `ca` into the focused search field, so the suggestion list is open with its first option active; `search-applied` types `-cat` and chooses the Images segment, which submits both, so the count shows the four images (GPUI: `Scenario::search`, `Runtime::script_search`). `tag-list-modal` gives the first tile the same three tags, opens the tag list from the tools row, clicks `camera` (included once its 220 ms timer fired) and double-clicks `cat` (excluded); the GPUI side opens the runtime's tag list and makes the same choices with double clicks, which need no timer (`Scenario::tag_list`, `ScenarioTagList::inputs`, `Runtime::script_tag_list`), and the dialog follows the open list as soon as the gallery view exists. The three dock scenarios make the clicks of `gallery-selection` and click the item count before they touch the dock, so no tile keeps the pointer's hover: `bulk-dock-tags` types `holiday` into the dock's tag field and presses Enter, which leaves the tag as an add-only chip; `bulk-dock-group` clicks the Group & order tab and types `trip` into the key field, which shows the inline order board of the three tiles; `group-order-modal` also clicks "Sort in larger view". Nothing is applied in the two group scenarios. The gallery order of the control seed is pinned and the same in both applications and in every run. The gallery sorts by modification time in whole seconds and then by asset ID, the seed is written within about a second, and a scan gives IDs in the order its workers finish, so both seeding paths set each file's modification time from its name with one rule before the application scans the root: `pinControlSeedOrder` in `e2e/compare/seed.js`, called by `seedMedia` for GPUI and by `app:control start` (`e2e/control.js`) for Tauri. `CONTROL_SEED_ORDER` lists the files first tile first (`control-playable.gif`, `control-1.png` to `control-4.png`, `control-playable-1.mp4`, `control-playable-2.mp4`), and `controlSeedModifiedSeconds` gives them distinct whole seconds one minute apart below a fixed instant in 2020, independent of write order, scan threads and the clock of the run. The order board of the group scenarios therefore shows `control-playable.gif`, `control-1.png` and `control-2.png` on both sides. Because `app:control start` seeds the same way, every `app:control` session (`/verify-mediatagger`, the audit QA) sees that order and those 2020 dates too. The GPUI side makes the same steps on its dock once the clicks are made and their range is read (`Scenario::dock`, `Runtime::script_dock`, `Runtime::take_scripted_dock`): the tag through the dock's own add, the tab and the key at once, the larger view as soon as the inline board is there. No field gets the focus by a scripted step, since a capture of the Tauri window on its private display shows neither a caret nor a focus ring. The three `settings-` scenarios open the settings page at once (`Scenario::settings`, `Runtime::script_settings`). `settings-scan` turns the first root's startup-scan switch on once the startup scan has ended and the roots are listed. The other two click a navigation link, and the view makes that click only when the launch's work has ended (the startup scan with its refreshes, the root listing, the read of the video tools) and one frame has laid out the page it left (`Runtime::scripted_settings_section`): the scan section above the target grows by the video tool line when that read answers, and a click made before would leave the section short of its place by that much. The click moves the focus to the section as a pointer click does, without a focus ring. `settings-import-export` clicks the import/export link. `settings-duplicates` and `duplicates-resolver` use the `duplicates` seed, click the duplicates link and then "Start", which opens the resolver and scans; `settings-duplicates` closes the resolver again once the group `control-1.png` is listed, so the section shows its last result and the scan's summary, and `duplicates-resolver` leaves it open on that one group with its two files, nothing staged. The GPUI side makes "Start" once the navigation click is made and no operation runs, and the Close of `settings-duplicates` once that scan has answered (`ScenarioSettings::duplicates`, `Runtime::scripted_section_clicked`).
-
-- **Active and inactive windows.** Neither private display has a window manager, so a window is inactive until something gives it the input focus, and an inactive window draws no caret and no focus ring. A scenario without `gpui` steps is captured in two inactive windows. The first input command of `gpui:control` activates the GPUI window, so a scenario with `gpui` input is captured in an active GPUI window, and its `tauri` steps must then activate the Tauri window too, which only a native click does (`["native", "click", x, y]`: the GTK WebView has the input focus after it, and WebKit matches `:focus-visible` only then). `capturesActiveWindows` of `scenarios.js` names the kind, and `scenarios.test.js` requires of every scenario file that its Tauri steps hold a native click exactly when its GPUI steps send input. Today the six `gallery-timeline` scenarios are the ones captured active; every other capture is of inactive windows.
-- **Timeline seed.** `seed: "timeline"` is 120 PNGs of one colour each, 64 px square, that `e2e/compare/seed.js` writes byte by byte (`plainPng`: 8-bit RGB in one stored deflate block, so the files depend on no compressor, no fixture and no real media): 115 files in 30 months of 2023, 2022 and 2021 (six months hold nothing, two to six files a month) and five without a date (`timelineSeedFiles`). Every dated file has a second of its own between the 15th and the 20th of its month at noon UTC, so the gallery order is the order of that list whatever IDs a scan hands out and whatever the time zone, and neighbouring months have different hues. The undated files have modification times before the Unix epoch (set with a `Date`: `fs.utimes` turns a negative number into the current time), which the index stores as 0 and the timeline lists last as "No date" ([ADR 0007](../adr/0007-session-timeline-sections.md)); they tie, their order falls to the asset ID, and so all five are the same grey. The seed's one media group is its second and third tile (`TIMELINE_GROUP_TILES`, key `trip`): the older file of December 2023 and the newest of November 2023. A group stands at the time of its newest member, so the tiles keep their places and December's section counts three files. The Tauri steps make the group through the bulk dock (a click, a Control-click, the Group & order tab, the key, Apply, a wait until both tiles say "Part of a media group", bulk mode off, a reload: `LIBRARY_TIMELINE_GROUP` of `scenarios.js`); the GPUI side writes it before its window opens (`Seed::group`, `scenario::seed_library`: `set_assets_media_group_bulk` with the orders 1 and 2 the dock gives its board). At the default tile size the 120 tiles are twenty rows, more than five windows high, so both applications scroll and show the rail with 31 months and a tick for each of the three years.
-- **Timeline scenarios.** `gallery-timeline`, `gallery-timeline-hover` and `gallery-timeline-focus`, and the same three with `-light` after `gallery-timeline`, share their steps (`e2e/compare/timeline-steps.js`). All six are captured in active windows. *At rest* the pointer is parked in the 12 px gap between the first two tile columns. It cannot stay in the middle of the display, where Xvfb puts it: the GPUI window knows it is there and draws the tile under it hovered, while the WebView hears of a pointer only once it has moved. *Hover* rests the pointer on the rail at 40% of its height (2 px further down, so that it lies well inside one file's share of the track and no rounding decides the month): the hover fill, the years beside the ticks and the label "August 2022". *Focus* reaches the rail with Tab: six presses after the native click on the tools row in the Tauri window, fourteen from nothing in the GPUI window, whose gallery has its own position bar before the rail ([ADR 0042](../adr/0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md)); the ring is around the rail and the label "December 2023" at its marker, cut at the top of the gallery. Each side waits for what it is about to be captured with: the Tauri steps for the label's text and for the rail matching `:focus-visible`, the GPUI steps for the facts `gallery.timeline.label` and `gallery.timeline.focused`. The pointer is parked after the last Tab on both sides, and the ring stays through the move as WebKit's `:focus-visible` does (`ui::focus_visible`, [ADR 0056](../adr/0056-gpui-focus-ring-follows-a-focus-visible-rule-of-its-own.md)). The GPUI pointer is parked by way of a tile, because a tile drawn hovered before any pointer move keeps that look when the pointer leaves it ([traps of the pinned GPUI](../frontend/gpui-architecture.md#traps-of-the-pinned-gpui)). The Tauri capture of each of the six shows WebKit's overlay scrollbar on the gallery; the GPUI capture shows the gallery's own bar in its place (ADR 0042).
-- **The scrollbar check of the timeline captures.** WebKit draws that bar only for a while after a pointer move over the gallery: it appears within a second, rests for two and fades over three ([ADR 0049](../adr/0049-gpui-overlay-scrollbar-shared-primitive.md)). The Tauri side has no settle loop, so what a capture shows of the bar depends on when the screenshot is taken, and `compare.js` checks it for every scenario of the `timeline` seed (`captureTauri`; the rules are pure functions in `e2e/compare/gallery-bar.js`). It reads a strip at the right edge of the gallery out of the screenshot, columns 1432 to 1438 from y 97 down: the 3 px thumb, the 1 px line on either side of it, and one column of background beyond each. The bar is the longest run of rows in which the thumb's middle column differs from the background, and the capture is accepted only when every pixel of that run is the pixel of the bar at rest: the thumb in `--border-strong` on `--color-base-200` of the scenario's theme, the line beside it, and the two rows at either end where the line closes around the thumb's rounded corners (`GALLERY_BAR_COLORS`; the thumb and the background are held to `src/styles.css` by `gallery-bar.test.js`, the line and the end rows are WebKitGTK 2.54's drawing, read from the captures). The thumb must be at least 28 rows long; where it stands and how long it is are not fixed, so a seed with more or fewer rows needs no change here. A screenshot whose bar is not at rest is taken once more, about a third of a second later (`captureWithGalleryBar`, two screenshots at most, and the console says so): a bar that was still appearing is at rest by then, and the second screenshot is accepted by the same rule or not at all; a bar that fades is paler still, and a missing bar gets no second screenshot. **A capture without the bar, or with a paler one, is a timing artefact, not a difference between the applications.** That side then fails with a message that says so and names the strength found ("at about 58% of its strength"), the screenshot is kept as `tauri-failed.png`, `result.json` records the error, and no `tauri.png` and no `side-by-side.png` are written, so a bar that is not at rest is never recorded as a reference. What to do: run the scenario again, alone if the machine was busy; nothing in the applications needs a look. Two messages mean something else. One that names 99% in every run means the installed WebKitGTK draws the line or the corners differently: read `GALLERY_BAR_COLORS` against a capture. And a strip that is not the gallery's background at all (the other theme, something drawn over the edge, a run too short to be a bar) fails without a word about timing and points at the same constants.
-
-  Measured on the development host on 2026-11-28, with temporary time stamps around the native move and the `import` call (three runs of the six scenarios, six captures of each kind): the screenshot was taken 0.72 to 0.98 s after the last native pointer move at rest, 0.88 to 1.02 s after it with the focus, and 1.07 to 1.34 s after it with the hover, whose steps wait for the label first. In one of those runs eighteen more screenshots followed each capture. At rest and with the hover the bar stayed at rest until 2.0 s after the move and was gone after 4.5 s: there the reloaded gallery had already woken it about a second before the move, and a move during the appearance does not start its time again. With the focus, where the move wakes it anew six Tab presses later, it stayed until 3.1 s. A bar woken from nothing by a move alone was at 88 to 97% between 0.54 and 0.71 s and at rest in every sample from 0.88 s on. Towards the fade the captures therefore have about 0.7 s to spare where it is least (the hover). Towards the appearance they have next to nothing with the focus, and the later runs of that day showed it: in two of seven runs the first `gallery-timeline-light-focus` screenshot, taken 0.85 to 0.95 s after the move by the session logs, held the bar with the middle of the thumb at its colour and the four corner pixels of the thumb one value short (`#dee4e0` for `#dde3df`), which is another signature. The first of the two was recorded as ok by an earlier form of the check, which read the thumb's middle column only; that is why the check asks for every pixel. The second met the check as it is now: the console named 99%, and the second screenshot, 0.3 s later, was at rest and had the signature of every other run. Of the 42 first screenshots of those seven runs these two were the only ones not at rest. The second screenshot and the refusals were tried on the extra screenshots of the measured run: each of the six series after a move from nothing was accepted with its second screenshot, a series entered while the bar faded was refused with the strength of its second one, and one entered after the bar had gone was refused at once.
-
-The two applications never run at the same time. Every Tauri capture uses its own `app:control` session (start, steps, screenshot, stop), because the steps change the profile; then one GPUI session serves all scenarios. Each `app:control start` rebuilds the frontend and relinks the E2E binary, so a scenario costs about a minute on the Tauri side.
-
-#### `bun run gpui:control`
-
-`e2e/compare/gpui-control.js` is the counterpart of `app:control` for the GPUI adapter. This section is about its sessions and start states; its input commands, the application's idle answer and the state probe are in [GPUI window driver and session test](#gpui-window-driver-and-session-test).
+`e2e/gpui/gpui-control.js` drives the E2E build of the application. This section is about its sessions and start states; its input commands, the application's idle answer and the state probe are in [GPUI window driver and session test](#gpui-window-driver-and-session-test).
 
 ```sh
 bun run gpui:control start [--scenario <id>]   # keep it running; prints BUILD, then READY with the session ID
@@ -404,18 +226,19 @@ bun run gpui:control stop <session>
 ```
 
 - **Guards.** `start` refuses before it builds or locks anything when `scripts/gpui-build-e2e.mjs` does not name the identifier `com.example.mediatagger.gpui.e2e`, the title `Tagrove GPUI E2E`, the target directory `src-gpui/target-e2e` and the binary inside it (`validateGpuiIdentity`). After `bun run gpui:build:e2e` it asks the binary for its baked identifier again. The doctor, which runs before `screenshot` and after `scenario`, requires the live window to carry that title, the identifier as its window class and the process ID of the application the session started, and the profile to be open inside the session's scratch root.
-- **One display-bound run at a time.** `start` and `compare:ui` refuse while `artifacts/app-control/active.lock` exists or while the wdio launcher of `bun run test:e2e:tauri` runs in this checkout (found in the process table: the `wdio` CLI with this checkout's `e2e/wdio.conf.js`, resolved against its working directory). `start` also refuses while a desktop driver port (4444, 4446, 4447) is taken, and checks all of this again once it holds its lock. The session's own lock is `artifacts/gpui-control/active.lock`; `compare:ui` refuses while it exists. A lock is only ever removed by the session that wrote it, and only while it still names that session; no process is signalled by name.
+- **One display-bound run at a time.** `start` still refuses while a lock or a process of the removed Tauri runs is present (`artifacts/app-control/active.lock`, or the `wdio` CLI with this checkout's `e2e/wdio.conf.js` in the process table, resolved against its working directory), and while a desktop driver port (4444, 4446, 4447) is taken, and checks all of this again once it holds its lock. The session's own lock is `artifacts/gpui-control/active.lock`. A lock is only ever removed by the session that wrote it, and only while it still names that session; no process is signalled by name.
 - **Isolation.** Each session gets a new root `media-tagger-gpui-control-*` under `realpath(os.tmpdir())` with `data`, `config`, `cache`, `runtime` (mode 700) and `media`, and an authenticated Xvfb (`1440x900x24`, TCP disabled) on an explicit display from `:90` up, never `:0` or `:1`. The application runs with those XDG directories, without `WAYLAND_DISPLAY`, and with a D-Bus address inside the scratch root where no bus listens, so it does not reach the desktop portal of the user's session. No `dbus-run-session` is needed. `scenario` stops the application, removes only `<scratch>/data/com.example.mediatagger.gpui.e2e` and `<scratch>/media`, seeds, and starts it again.
 - **Readiness.** The application is started with `--control` ([ADR 0053](../adr/0053-gpui-e2e-control-surface-on-standard-streams-and-input-through-the-private-display.md)). A launch waits until a window with the E2E title has its class and process ID set, then for the first line of the application's control surface (its version and the E2E identifier), then for the application's own answer that it is idle: the window has drawn and no model has work pending. A launch whose application is not idle within 20 s fails and names what was busy. Last, two captures 200 ms apart must have the same pixels and differ from the display before the launch, which only confirms that the display shows that frame. Before any of this, and before the capture of the display it compares with, a launch moves the pointer to the middle of the display (`xdotool mousemove 720 450`, an absolute move that names no window, through the same guarded tool runner as the captures): the pinned GPUI draws what lies under the pointer hovered from its first frame on, so every launch starts with the pointer where a fresh display has it, whatever the launch before did. Xvfb has no DRI3; GPUI draws through EGL with Mesa's software rasterizer there.
 - **Measurement sessions.** Three options of `start`, each at most once, leave every default of the sessions tests use as it is (`parseStartArguments`): `--release` builds the same E2E profile with optimizations into `src-gpui/target-e2e/release/` (`bun run gpui:build:e2e --release`, behind the same profile-list, target-directory and baked-identifier checks) and launches that binary and no other (`validateGpuiIdentity` accepts exactly the release binary of the E2E target for such a session, and exactly the debug one otherwise); `--frame-log` gives the application the variable `MEDIATAGGER_GPUI_FRAME_LOG` with a file `frames-NN.log` in the evidence folder, one a launch (a variable of the caller's own environment is dropped, so the log is never on by accident), and the application writes one line a frame: the frame's number as the probe's `frames` counts it, its start in microseconds of the Unix time, and the microseconds until GPUI ran the callback deferred after `Window::draw` and `Window::present` (`media_tagger_gpui::control::frames`; read it with `bun run measure frames`), with at most one more line a key press for a draw GPUI makes inside that key's dispatch, which holds no present; `--launch-timeout <ms>` (20,000 to 120,000) waits longer than the default 20 s for the first idle, for a library that takes longer to show; `scenario` and `restart` inherit it (`restartTimeout`). `restart <session> [<ms>]` stops the application and starts it again on the profile and media directory it has, in no scenario, as a user's second start does; its answer and `session.json` carry the times of that launch (`launch`: the window mapped, the control surface's first line, idle and the display settled, in ms after the process started, with the frame count at idle and the frame log's path). A first start on a large unindexed library is not what this is for: index it from the settings page of the running session and `restart` it.
 - **Captures** and every other X tool call of the session (the window lookup, the launch's pointer move, the input) go through `assertPrivateDisplay` of `e2e/display.js` with a display and authority file taken from the session manifest only (`createXTool` of `gpui-control-support.js`, which is not built without that proof).
-- **Stop.** `stop`, SIGINT, SIGTERM and SIGHUP stop the owned process groups, remove the marked scratch root and then the lock; once a stop has begun the session spawns nothing more, so an interrupted start does not retry its Xvfb or launch the application; evidence (`session.json`, `process.log`, `actions.jsonl`, screenshots) stays under `artifacts/gpui-control/<session>/`. A signalled `start` exits with 129, 130 or 143. `compare:ui` starts the session over an IPC channel, and the session stops itself the same way when that launcher disappears. `compare:ui` stops the session it started on every path, including a failed step and its own SIGINT/SIGTERM/SIGHUP (exit 129, 130 or 143). If owned processes cannot be stopped, the scratch root and the lock stay for inspection, as with `app:control`.
+- **Stop.** `stop`, SIGINT, SIGTERM and SIGHUP stop the owned process groups, remove the marked scratch root and then the lock; once a stop has begun the session spawns nothing more, so an interrupted start does not retry its Xvfb or launch the application; evidence (`session.json`, `process.log`, `actions.jsonl`, screenshots) stays under `artifacts/gpui-control/<session>/`. A signalled `start` exits with 129, 130 or 143. A session started by a launcher over a Node IPC channel (as `test:e2e:gpui` starts it) stops itself the same way when that launcher disappears. If owned processes cannot be stopped, the scratch root and the lock stay for inspection.
 
-Prerequisites beyond those of `app:control`: `xprop`, ImageMagick's `magick` and `xdotool`. `start` checks every one before it builds.
+Prerequisites: Xvfb, `xauth`, `xprop`, ImageMagick's `magick` and `import`, ffmpeg and `xdotool`. `start` checks every one before it builds.
 
-`bun run test:compare` (`node --test e2e/compare`, which loads every `*.test.js` of the directory through `e2e/compare/index.js`) needs no display. It covers the identity guards, the scratch and profile cleanup guards, the lock, the application and X-tool environments, the window identity parser, the launcher lookup against fake process tables, the scenario catalogue and its agreement with `epics.json` and the Rust catalogue, the generated Tauri steps (those of the `timeline` seed in their order: rescan, reload, group, reload), the steps for the GPUI window and what they may not run, the pointer's way home after a scenario that sent input, the activation rule over every scenario file, the six timeline scenarios against their shared steps (the same pointer on both sides, Tab only, each side waiting for its label), the seeds (ffmpeg for the control seed; for the timeline seed the counts, months and times, the group across a month boundary, the hover point against the list, the PNG bytes against zlib's own inflate and CRC-32, two runs writing the same bytes and times, and the replacement refused for any directory but the control seed), the result file (including that the error of a failed side reaches it without an absolute path), and `e2e/compare/guards.test.js`, which runs both commands in a disposable copy of the checkout with a fake `bun` and requires a refusal with nothing built, locked or started when an `app:control` lock, a GPUI lock or a running desktop E2E launcher is present, or when the build script names another identifier, title, target directory or binary. One case of that file lets `start` run up to its Xvfb with stand-ins for the build, the binary and the X tools (an `Xvfb` that never reports ready), interrupts it with SIGTERM and requires exit status 143, no second Xvfb, no process, no scratch root and no lock. `start` probes the machine's driver ports (4444, 4446, 4447) before its own lock, so that case and the GPUI-lock case report `skipped` while another program holds one of those ports. The same file requires `bun run test:e2e:gpui` to refuse beside either lock or a running desktop E2E launcher with nothing built or started, and an input command to be refused at the client for a session manifest without a display, with a display that may be a real desktop, or with the display (or Wayland session) of the command's own environment. `gpui-input.test.js` and `gpui-e2e-support.test.js` cover the driver and the session test's steps without a display ([GPUI window driver](#gpui-window-driver-and-session-test)). `gpui-launch.test.js` covers the start of a launch against a recorded tool runner and a fake process table: the pointer's move home is the first thing sent, as an absolute move, with the display and authority of the manifest whatever the caller's environment names, before the capture of the display and before the application starts; a manifest with a display that may be a real desktop, with no Xvfb of this user behind it or with a foreign scratch root gets no move, no capture and no application, a move that fails starts nothing, and `gpui-control.js` is required to launch through `beginLaunch` with `assertPrivateDisplay` as its proof. `gallery-bar.test.js` covers the scrollbar check of the timeline captures on small strips built in the test, in both themes: a bar at full strength wherever it stands, no bar, a half faded bar with its strength in the message, a bar a pixel value short of its colour, one pixel of the thumb, the line or an end row off its value (each in turn), the capture of 2026-11-28 whose four corner pixels were a value short, a strip of another theme, a covered column beside the bar and a run too short to be a bar (refused, but not called a timing artefact), a stray pixel above the bar, malformed strips, the thumb and the background against `src/styles.css`, and the second screenshot (taken only for a bar that is not at rest, accepted only at rest, never a third).
+`bun run test:e2e-tools` (`node --test e2e/gpui`, which loads every `*.test.js` of the directory through `e2e/gpui/index.js`) needs no display. It covers the identity guards, the scratch and profile cleanup guards, the lock, the application and X-tool environments, the window identity parser, the launcher lookup against fake process tables, the scenario catalogue and its agreement with `epics.json` and the Rust catalogue (a scenario file with the former `tauri` steps is refused), the steps for the GPUI window and what they may not run, the pointer's way home after a scenario that sent input, the activation rule over every scenario file, the six timeline scenarios against their shared steps (the same pointer on both sides, Tab only, each side waiting for its label), the seeds (ffmpeg for the control seed; for the timeline seed the counts, months and times, the group across a month boundary, the hover point against the list, the PNG bytes against zlib's own inflate and CRC-32, two runs writing the same bytes and times, and the replacement refused for any directory but the control seed), the result file (including that the error of a failed side reaches it without an absolute path), and `e2e/gpui/guards.test.js`, which runs both commands in a disposable copy of the checkout with a fake `bun` and requires a refusal with nothing built, locked or started when an `app:control` lock, a GPUI lock or a running desktop E2E launcher is present, or when the build script names another identifier, title, target directory or binary. One case of that file lets `start` run up to its Xvfb with stand-ins for the build, the binary and the X tools (an `Xvfb` that never reports ready), interrupts it with SIGTERM and requires exit status 143, no second Xvfb, no process, no scratch root and no lock. `start` probes the machine's driver ports (4444, 4446, 4447) before its own lock, so that case and the GPUI-lock case report `skipped` while another program holds one of those ports. The same file requires `bun run test:e2e:gpui` to refuse beside either lock or a running desktop E2E launcher with nothing built or started, and an input command to be refused at the client for a session manifest without a display, with a display that may be a real desktop, or with the display (or Wayland session) of the command's own environment. `gpui-input.test.js` and `gpui-e2e-support.test.js` cover the driver and the session test's steps without a display ([GPUI window driver](#gpui-window-driver-and-session-test)). `gpui-launch.test.js` covers the start of a launch against a recorded tool runner and a fake process table: the pointer's move home is the first thing sent, as an absolute move, with the display and authority of the manifest whatever the caller's environment names, before the capture of the display and before the application starts; a manifest with a display that may be a real desktop, with no Xvfb of this user behind it or with a foreign scratch root gets no move, no capture and no application, a move that fails starts nothing, and `gpui-control.js` is required to launch through `beginLaunch` with `assertPrivateDisplay` as its proof.
 
-The session with the real tools (Xvfb, the built binary, input, the application's answers, capture and stop) is covered by `bun run test:e2e:gpui`, which needs a display stack and a build and is not part of `test:all`; signal cleanup after readiness is not covered by an automated test. The harness was also verified by running `bun run compare:ui shell-empty shell-empty-light` twice (same files and the same four pixel signatures), by interrupting `gpui:control start` with SIGTERM, `compare:ui` with SIGTERM during its Tauri session and with SIGKILL during its GPUI session, and checking each time that no lock, scratch root, Xvfb or application process was left. A SIGKILL of `compare:ui` during its Tauri session leaves the `app:control` session running; stop it with `bun run app:control stop <session>`. On 2026-11-28 the six `gallery-timeline` scenarios were run four times, twice together with `gallery-default` and `gallery-tiles-large` and in two different orders: every Tauri capture of the six had the same pixel signature in all four runs, and every GPUI capture in the three runs made after the rail's layer was corrected. The Tauri captures of the two control-seed scenarios are not that steady, with or without this change: each has two variants that differ by one level of one channel in a few pixels of the icon thumbnails (4 pixels in `gallery-default`, 388 in `gallery-tiles-large`), so their signatures are compared as a set, not as one value. After the launch's pointer move and the scrollbar check were added (the same day), the six timeline scenarios were run twice more with the final harness: all twelve signatures were the earlier ones in both runs, once by way of a second Tauri screenshot. `gallery-default` and `settings-scan` were captured before and after the launch's pointer move was added: the GPUI capture of `gallery-default` kept its signature; that of `settings-scan` never has the same one in two sessions, with or without the change, because the page shows the scan root's path with the session's random scratch name (a region of 46×14 px), and with that region masked the two captures were pixel for pixel the same. `bun run test:e2e:gpui` passed its six steps with the change.
+The session with the real tools (Xvfb, the built binary, input, the application's answers, capture and stop) is covered by `bun run test:e2e:gpui`, which needs a display stack and a build and is the last step of `test:all`; signal cleanup after readiness is not covered by an automated test. Before the cutover it was also checked by hand: `gpui:control start` interrupted with SIGTERM left no lock, scratch root, Xvfb or application process. On 2026-11-28 repeated captures of the six `gallery-timeline` scenarios and of `gallery-default` had the same pixels from run to run; those of `settings-scan` never do, because its page shows the scan root's path with the session's random scratch name (a region of 46×14 px); with that region masked, two captures are the same pixel for pixel.
+
 
 ### GPUI window driver and session test
 
@@ -450,7 +273,7 @@ bun run gpui:control wait <session> <fact> <value> [timeoutMs<=90000]     # wait
 - **One xdotool call an input.** Modifiers are pressed and released inside that call; after a failed call the controller releases what the call may have left pressed. A drag presses, holds (200 ms unless told otherwise), moves 6 px towards its end and then the rest in steps.
 - **Every input command waits until the application is idle again** and returns `{command, idle, waitedMs, snapshot}`; a script of commands needs no sleeps. When the application is not idle within 20 s the command fails and names what was busy. `probe` returns `{idle, busy, snapshot}` at once; `wait <fact> <value>` polls the probe every 50 ms (the value is JSON when it parses as JSON, plain text otherwise; a fact is a dotted path into the snapshot such as `tooltip`, `selection.count` or `scrollbars.0.visible`).
 - **Where input goes.** Only to the display the session started. The display and its authority file come from the session manifest; a command is refused when the manifest names no display, a display that is not a private `:N` (or is `:0` or `:1`), or the `DISPLAY` or `WAYLAND_DISPLAY` of the environment the command runs in. The client checks before it connects and the controller before every input command, and every xdotool call passes `assertPrivateDisplay` (a live Xvfb of this user serves the display with that authority file). xdotool gets an environment of four variables and none of the caller's.
-- **Activation.** The private display has no window manager, so nothing makes the window the active one. The first input command of a launch gives it the X input focus (`xdotool windowfocus`), as a window manager does for the window a user works in; from then on the caret blinks and focus changes are reported. A session that sends no input never activates its window; `compare:ui` sends input only for a scenario with `gpui` steps ([comparison harness](#comparison-harness-tauri-and-gpui), "Active and inactive windows").
+- **Activation.** The private display has no window manager, so nothing makes the window the active one. The first input command of a launch gives it the X input focus (`xdotool windowfocus`), as a window manager does for the window a user works in; from then on the caret blinks and focus changes are reported. A session that sends no input never activates its window; a scenario sends input only through its `gpui` steps ([scenarios](#scenarios)).
 - **Before every command** the doctor still requires the window's title, class and process and the open profile, as before a screenshot. `doctor <session>` itself also runs `xdotool version` and reports it, and fails when xdotool is missing.
 
 #### Idle
@@ -504,7 +327,7 @@ The surface itself: `media_tagger_gpui --control` reads one JSON request a line 
 
 #### `bun run test:e2e:gpui`
 
-`e2e/compare/gpui-e2e.js` starts one `gpui:control` session in the `gallery-default` state, which builds the E2E binary behind the guards of `bun run gpui:build:e2e` and seeds the seven synthetic files of the control seed (`e2e/compare/seed.js`) into the session's fresh temporary media root. Then it drives the steps of `e2e/compare/gpui-e2e-support.js` through the real window:
+`e2e/gpui/gpui-e2e.js` starts one `gpui:control` session in the `gallery-default` state, which builds the E2E binary behind the guards of `bun run gpui:build:e2e` and seeds the seven synthetic files of the control seed (`e2e/gpui/seed.js`) into the session's fresh temporary media root. Then it drives the steps of `e2e/gpui/gpui-e2e-support.js` through the real window:
 
 1. The gallery shows the seeded tiles: seven results, seven tiles, no thumbnail pending, idle.
 2. A tooltip appears on hover (the settings button), the next control's own (the minimise button beside it) is shown by the time a move straight onto it returns, and it goes when the pointer leaves; the first input activated the window.
@@ -513,11 +336,11 @@ The surface itself: `media_tagger_gpui --control` reads one JSON request a line 
 5. Ctrl+A selects every result in selection mode.
 6. Settings open, the page's overlay scrollbar shows after a wheel turn, and Escape returns to the gallery.
 
-`bun run test:e2e:gpui --list` prints the steps. One line a step is printed in the form of the Test Anything Protocol; the run stops at the first failed step, skips the rest and exits with 1. A failed step leaves `failed-NN-<step>.png` (the display), `.log` (the recent process log) and `.json` (the error and the snapshot) in `artifacts/gpui-control/<session>/`, next to `session.json`, `process.log` and `actions.jsonl`. The session is stopped on every path: after the last step, after a failed step or a failed start, and on SIGINT, SIGTERM and SIGHUP (exit 130, 143, 129); the controller runs over an IPC channel and stops itself if the runner disappears.
+`bun run test:e2e:gpui --list` prints the steps. One line a step is printed in the form of the Test Anything Protocol; the run stops at the first failed step, skips the rest and exits with 1. A failed step leaves `failed-NN-<step>.png` (the display), `.log` (the recent process log) and `.json` (the error and the snapshot) in `artifacts/gpui-control/<session>/`, next to `session.json`, `process.log` and `actions.jsonl`. The session is stopped on every path: after the last step, after a failed step or a failed start, and on SIGINT, SIGTERM and SIGHUP (exit 130, 143, 129); the controller runs over a Node IPC channel and stops itself if the runner disappears.
 
-It is display-bound and joins the serial queue: it refuses to start while `artifacts/app-control/active.lock` or `artifacts/gpui-control/active.lock` exists or the wdio launcher of `bun run test:e2e:tauri` runs in this checkout, and `gpui:control start` refuses again for a taken driver port and once it holds the lock. The Tauri commands do not look for a GPUI session, so never start them while `artifacts/gpui-control/active.lock` exists. It destroys nothing outside the session's scratch root. It is not part of `test:all` or `quality`; run it by itself. On 2026-11-28 it passed 15 times in a row on one desktop host (ten, and five more after the last change to the controller), and eleven times after the hover step gained its second tooltip (five in a row, then six in a row, the last five on the final source): 5.5 to 6.5 s a run with a warm build (11 to 15 s for a run that linked the binary again), of which the six steps take 3.8 to 4.3 s (about 3.5 s before the second tooltip, which costs one more delay). With the idle rule that asked only whether some tooltip shows, that step fails on the real window: the move onto the minimise button returns with no tooltip.
+It is display-bound and joins the serial queue: it refuses to start while `artifacts/gpui-control/active.lock` exists, and also while the lock or the `wdio` launcher of the removed Tauri runs is present, and `gpui:control start` refuses again for a taken driver port and once it holds the lock. It destroys nothing outside the session's scratch root. It is the last step of `test:all` and not part of `quality`; never run it beside another display-bound command. On 2026-11-28 it passed 15 times in a row on one desktop host (ten, and five more after the last change to the controller), and eleven times after the hover step gained its second tooltip (five in a row, then six in a row, the last five on the final source): 5.5 to 6.5 s a run with a warm build (11 to 15 s for a run that linked the binary again), of which the six steps take 3.8 to 4.3 s (about 3.5 s before the second tooltip, which costs one more delay). With the idle rule that asked only whether some tooltip shows, that step fails on the real window: the move onto the minimise button returns with no tooltip.
 
-`bun run test:compare` covers the driver without a display: the forms of every input command and what is refused, the xdotool command line of each input, the release after a failed call, the display refusals, the line splitter, the conversation with the application on a clock the test owns (the first line and its version and identifier, answers by ID in any order, a refused request, the timeout with its margin, an application that exits, a write that fails), `wait` and the fact paths, and the session test's steps against a stand-in window (they pass on one that behaves, a wrong answer fails its step with one evidence call and skips the rest).
+`bun run test:e2e-tools` covers the driver without a display: the forms of every input command and what is refused, the xdotool command line of each input, the release after a failed call, the display refusals, the line splitter, the conversation with the application on a clock the test owns (the first line and its version and identifier, answers by ID in any order, a refused request, the timeout with its margin, an application that exits, a write that fails), `wait` and the fact paths, and the session test's steps against a stand-in window (they pass on one that behaves, a wrong answer fails its step with one evidence call and skips the rest).
 
 Troubleshooting:
 
@@ -530,11 +353,12 @@ Troubleshooting:
 | `Refusing input` | The session manifest's display is not the session's own private display; never point input at another display |
 | A click lands on the wrong control | The positions are those of the 1440x900 layout of the start state; take a `screenshot` and read the pixel |
 
-### Measuring both applications on a real library
 
-A measurement, not a check: both applications on one real library, through `gpui:control` and `app:control` on their private displays, one session at a time. The numbers of 2026-11-28 and what each one contains are in [GPUI architecture](../frontend/gpui-architecture.md#performance-on-a-real-library-beside-the-tauri-application). That run used a local image dataset on the development host (a user's decision for this measurement; its path is not recorded, and no file name, content or picture of it goes into the repository); any other library works the same way.
+### Measurements on a real library
 
-The library is only read. Each application indexes a reflink copy of it in the media directory of its session, so the database, the thumbnails and every write (the tag the search uses) stay in that session's temporary profile. Never run delete, clear, restore, duplicate resolution or import in such a session, and never point a scan root at the library itself.
+A measurement, not a check: the application on one real library, through a `gpui:control` measurement session on its private display. The numbers of 2026-11-28, taken beside the Tauri application before the cutover, and what each one contains are in [GPUI architecture](../frontend/gpui-architecture.md#performance-on-a-real-library). That run used a local image dataset on the development host (a user's decision for this measurement; its path is not recorded, and no file name, content or picture of it goes into the repository); any other library works the same way.
+
+The library is only read. The application indexes a reflink copy of it in the media directory of its session, so the database, the thumbnails and every write (the tag the search uses) stay in that session's temporary profile. Never run delete, clear, restore, duplicate resolution or import in such a session, and never point a scan root at the library itself.
 
 1. Before anything, record the library's fingerprint, and check the space where the profiles will live (about 0.6 GB of thumbnails and database for 30,000 files, on a disk-backed file system, not `/tmp` on tmpfs):
 
@@ -543,7 +367,7 @@ The library is only read. Each application indexes a reflink copy of it in the m
    mkdir -m 700 /var/tmp/tagrove-measure && df -h /var/tmp
    ```
 
-2. GPUI. Neither lock may exist (`artifacts/app-control/active.lock`, `artifacts/gpui-control/active.lock`). Start a measurement session and keep it running:
+2. No display-bound session may run (`artifacts/gpui-control/active.lock` must not exist). Start a measurement session and keep it running:
 
    ```sh
    TMPDIR=/var/tmp/tagrove-measure MEDIATAGGER_PERF=1 bun run gpui:control start --scenario gallery-default --release --frame-log
@@ -551,464 +375,30 @@ The library is only read. Each application indexes a reflink copy of it in the m
 
    Copy the library into the session's media directory (the `media` beside the `data` of the READY line's profile) with `cp -a --reflink=always <library>/<folder> <scratch>/media/dataset/`, remove the seven control files there, open the settings page, press "Rescan all" and then "Render thumbnails for all indexed assets", and wait until the operation has finished (the rows with a thumbnail, counted in the profile's `media.db` with `sqlite3 -readonly`, reach the number of files). `bun run gpui:control restart <session>` then starts the application on the indexed library; its answer has the launch times. Drive it with the input commands and read, between two `probe` answers, `bun run measure frames <evidence>/frames-NN.log <frames before> <frames after>`, and `bun run measure memory <appPid>`. Stop the session; that removes its scratch root.
 
-3. Tauri, the same way through `app:control` (`TMPDIR=/var/tmp/tagrove-measure MEDIATAGGER_PERF=1 VITE_MEDIATAGGER_PERF=1 bun run app:control start`, the copy into the media directory of the READY line's scan root, the same two buttons; `native wheel` and `native key` for XTEST input). The core's `[perf]` lines are in the session's `process.log`, the frontend's long tasks and query measures in its console (`logs`). `bun run measure memory <pid of media_tagger>` counts its two WebKit processes with it.
+3. After the last session: the fingerprint again (it must be the same; a difference is a finding before anything else), and remove `/var/tmp/tagrove-measure`. Raw logs and results belong in the ignored `artifacts/dataset-measure/` only.
 
-4. After the last session: the fingerprint again (it must be the same; a difference is a finding before anything else), and remove `/var/tmp/tagrove-measure`. Raw logs and results belong in the ignored `artifacts/dataset-measure/` only.
 
 ## Packaging checks
 
 `bun run test:packaging` verifies lockfile source generation, publication identity rejection, checksum inventory, duplicate-bundle rejection, and failed-build preservation with disposable artifacts. Docker builds perform format-specific artifact checks. See [package verification](linux-packaging.md) for installed-package tests and remaining desktop coverage.
 
-## Real desktop E2E
 
-Release production is documented in [setup and builds](setup-and-build.md#docker-packages). Its build does not run test suites.
-
-Specs that need the library contents for assertions call `listAssetsForAssertions` from `e2e/assets.js` (it replaced the removed `list_assets` command, [ADR 0009](../adr/0009-remove-list-assets-command.md)). It runs a query session under its own owner (`e2e-assertions`) and returns `{ items, total }` with `AssetDetails` items in gallery order. A start from any owner supersedes a start that is still running, so the helper waits until the app has no `start_asset_query` in flight and presses the gallery's Retry if it still interrupted one; call it while the gallery is idle when possible.
-
-Specs without an opt-in flag run on every `bun run test:e2e:tauri`: `app.smoke`, `app.workflows`, `group-order`, `review-fixes`, and `startup-scan`. The others skip unless their flag is `1`:
-
-| Spec | Flag |
-| --- | --- |
-| `about` | `MEDIATAGGER_ABOUT` |
-| `animations` | `MEDIATAGGER_ANIMATIONS` (plus `MEDIATAGGER_NATIVE_DISPLAY`) |
-| `gallery-browsing` | `MEDIATAGGER_GALLERY_BROWSING` |
-| `gallery.performance` | `MEDIATAGGER_GALLERY_PERF` (plus `MEDIATAGGER_NATIVE_DISPLAY`) |
-| `gallery-100k` | `MEDIATAGGER_GALLERY_100K` |
-| `gallery-selection` | `MEDIATAGGER_GALLERY_SELECTION` |
-| `gallery-timeline` | `MEDIATAGGER_GALLERY_TIMELINE` |
-| `grid-baseline` | `MEDIATAGGER_GRID_BASELINE` |
-| `lightbox-activity` | `MEDIATAGGER_LIGHTBOX_ACTIVITY` (plus `MEDIATAGGER_NATIVE_DISPLAY`) |
-| `lightbox-images` | `MEDIATAGGER_LIGHTBOX_IMAGES` |
-| `lightbox-recovery` | `MEDIATAGGER_LIGHTBOX_RECOVERY` |
-| `native-video-escape`, `video-speed` | `MEDIATAGGER_NATIVE_VIDEO` (plus `MEDIATAGGER_NATIVE_DISPLAY`) |
-| `search-recovery` | `MEDIATAGGER_SEARCH_RECOVERY` (plus `MEDIATAGGER_NATIVE_DISPLAY`) |
-| `selection-recovery` | `MEDIATAGGER_SELECTION_RECOVERY` |
-| `settings-language` | `MEDIATAGGER_SETTINGS_LANGUAGE` (plus `MEDIATAGGER_NATIVE_DISPLAY`) |
-| `settings-maintenance` | `MEDIATAGGER_SETTINGS_MAINTENANCE` |
-| `startup-scan-remount` | `MEDIATAGGER_STARTUP_REMOUNT` |
-| `tag-editor` | `MEDIATAGGER_TAG_EDITOR` |
-| `thumbnail-fade` | `MEDIATAGGER_THUMBNAIL_FADE` |
-| `ui.redesign` | `MEDIATAGGER_UI_REDESIGN` (plus `MEDIATAGGER_NATIVE_DISPLAY`) |
-
-### Linux prerequisites
-
-1. Install the repository dependencies, normal Tauri build prerequisites, libmpv/GTK/OpenGL stack, ffmpeg, and ffprobe.
-2. Install `tauri-driver`:
-
-   ```bash
-   cargo install tauri-driver --locked
-   ```
-
-3. Install WebKitWebDriver, or set `WEBKIT_WEBDRIVER_PATH` to its full path.
-4. If `tauri-driver` is not at `~/.cargo/bin/tauri-driver`, set `TAURI_DRIVER_PATH` to its full path.
-5. Put ffmpeg on `PATH` or set `FFMPEG_PATH` so the mixed-media workflow can generate temporary GIF and MP4 fixtures. The two playable MP4s have no audio tracks; the playback-responsiveness case generates one 60-second MP4 with a silent AAC track. For `test:app-control`, put ffprobe on `PATH` or set `FFPROBE_PATH`.
-6. Run under a graphical session with working GTK/OpenGL, and ensure TCP port `127.0.0.1:4444` is free.
-
-The harness runs `media_tagger` with WebKitWebDriver. When running the suite through Xvfb from a Wayland session, unset `WAYLAND_DISPLAY` and set `GDK_BACKEND=x11`; setting `DISPLAY` alone does not force GTK onto the private display. Only the E2E window profile permits resizing down to 320 × 240 so responsive lightbox behavior can be tested; dev and release retain their 1000 × 720 minimum.
-
-Native screenshots read the whole X screen with ImageMagick `import -window root`, which on a developer desktop would copy unrelated windows into `artifacts/`. Specs therefore capture only through `captureDisplay` in `e2e/display.js` (`animations`, `gallery.performance`, `lightbox-activity`, `native-video-escape`, `settings-language`, `ui.redesign`, `video-speed`), and their `before` hooks call `assertPrivateDisplay` first. The guard throws, and never skips, unless `DISPLAY` is a local `:N` equal to `MEDIATAGGER_NATIVE_DISPLAY`, is not `:0` or `:1`, `XAUTHORITY` is absolute, and a live `Xvfb` owned by the current user serves that display with exactly that authority file, passed as `-auth` (`app:control`, older `xvfb-run`) or as `XAUTHORITY` in the Xvfb environment (newer `xvfb-run`). Run these specs with the headless recipe that exports `MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"` inside `xvfb-run`. The standalone `e2e/gallery-scale/webkit.py` tool is not a spec and does not use this guard.
-
-The desktop harness discovers all `e2e/specs/**/*.e2e.js` files. Opt-in suites still require
-their documented environment flags; explicit `--spec` flags restrict discovery. After
-checking the native window title, each spec starts in English with the dark theme.
-Reloads within a spec preserve preferences so persistence checks remain meaningful.
-
-### Build, driver, and session order
-
-`bun run test:e2e:tauri` performs these steps in order:
-
-1. WebdriverIO `onPrepare` records the start time and validates the E2E build configuration.
-2. It removes only the expected old E2E executable and calls the guarded E2E app-data cleanup.
-3. `buildE2eApp()` validates again and runs `bun run build`, producing a fresh frontend in `dist/`. A failed build stops WDIO before starting workers.
-4. The helper removes only the expected executable, sets `CARGO_TARGET_DIR` to the isolated target, and runs `tauri build --debug --no-bundle --config src-tauri/tauri.conf.e2e.json -- --locked`.
-5. The build helper verifies that the expected executable exists.
-6. WebdriverIO `beforeSession` starts `tauri-driver` with `--native-driver <WEBKIT_WEBDRIVER_PATH>`.
-7. WebdriverIO opens one session for the isolated application. `maxInstances: 1` keeps the shared desktop state serial.
-8. Before tests run, the suite reads the live window title and refuses to continue unless it exactly matches the E2E title. WebdriverIO logs and ignores an error thrown from the `before` hook, so on a mismatch (or an unreadable title) the guard stops `tauri-driver` and ends the worker with exit status 78 before any spec or preference write, and the launcher's `onWorkerEnd` hook then ends the whole run with status 1 so no later spec file starts another worker.
-9. `afterSession` and process signal handlers stop `tauri-driver`. An interrupted run exits with the conventional signal status (130 for SIGINT, 143 for SIGTERM, 129 for SIGHUP) instead of 0, so `&&` chains such as `test:all` stop (the handlers are prepended because the `create-wdio` SIGINT handler that the WDIO CLI loads exits with 1 synchronously and would otherwise run first). A worker whose launcher disappears stops its own `tauri-driver` and exits with status 1 instead of staying orphaned.
-
-The exact E2E identity is:
-
-| Property | Required value |
-| --- | --- |
-| Tauri identifier | `com.example.mediatagger.e2e` |
-| Product/window title | `Tagrove E2E` |
-| Cargo target directory | `src-tauri/target-e2e` |
-| Executable | `src-tauri/target-e2e/debug/media_tagger` |
-| Build kind | Debug, unbundled (`--debug --no-bundle`) |
-| WebDriver endpoint | `127.0.0.1:4444` |
-| Production identifier kept separate | `com.example.mediatagger` |
-
-Tauri derives the E2E app-data directory from `${XDG_DATA_HOME:-~/.local/share}/com.example.mediatagger.e2e`.
-
-### Isolation guarantees and cleanup guards
-
-The build helper refuses to build unless all of these conditions hold:
-
-- the overlay identifier is exactly `com.example.mediatagger.e2e` and ends in `.e2e`;
-- the configured window list contains the exact title `Tagrove E2E`;
-- the resolved target directory is not `src-tauri/target` and ends in `target-e2e`.
-
-The pre-run app-data cleanup resolves both paths and refuses recursive deletion unless:
-
-- the E2E and production app-data paths differ;
-- the E2E directory's parent is exactly the resolved app-data root;
-- its basename is exactly `com.example.mediatagger.e2e`;
-- the identifier ends in `.e2e`.
-
-Only then does it recursively remove the E2E directory with retries. An `EPERM` lock is a limitation: the runner warns, skips that cleanup, and continues, so stale isolated E2E state may remain. The live-title check is the final guard before specs containing destructive actions; it ends the run with a non-zero status rather than throwing.
-
-### Isolated desktop smoke
-
-With the Linux prerequisites, Xvfb, xauth and `dbus-run-session` installed, run this
-from the repository root in Bash. It creates temporary XDG directories and uses authenticated Xvfb with a private D-Bus
-session. The existing harness still validates the E2E identifier, build target, cleanup
-path and live title. Do not run another desktop controller or build concurrently.
-
-```bash
-set -euo pipefail
-smoke_root=$(mktemp -d /tmp/mediatagger-doc-smoke-XXXXXX)
-export XDG_DATA_HOME="$smoke_root/data" XDG_CONFIG_HOME="$smoke_root/config"
-export XDG_CACHE_HOME="$smoke_root/cache" XDG_RUNTIME_DIR="$smoke_root/runtime"
-mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR"
-chmod 700 "$XDG_RUNTIME_DIR"
-printf 'Temporary smoke profile: %s\n' "$smoke_root"
-unset WAYLAND_DISPLAY
-export GDK_BACKEND=x11 LANG=C.UTF-8 LC_ALL=C.UTF-8
-export GIO_USE_VFS=local GTK_USE_PORTAL=0
-dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1100x24 -nolisten tcp' \
-  sh -c 'export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; exec bun run test:e2e:tauri --spec e2e/specs/app.smoke.e2e.js --logLevel warn'
-```
-
-This smoke checks gallery/settings navigation, confirmation cancellation and persisted bulk
-tag/group actions. After the bulk tag is saved it searches for the tag and waits until the
-rendered tiles are exactly the two selected assets (the unfiltered gallery must show more). Its input PNGs are public repository icons; source files are not deleted.
-It does not prove native playback or native file pickers. Keep logs/screenshots in ignored
-`artifacts/`. After the owned app/driver/display processes exit, check for session-owned FUSE
-mounts under the printed temporary root, unmount any that remain, and remove only that root.
-A failed run retains the root for inspection; never substitute a development/release profile.
-
-### Fixtures, selectors, and destructive workflows
-
-`app.smoke.e2e.js` indexes the checked-in PNG assets under `src-tauri/icons` and exercises navigation, settings, bulk tags, and bulk groups. It does not delete those source files. `app.workflows.e2e.js` creates unique roots with `fs.mkdtemp`, uses `e2e/fixtures.js` to copy valid PNG icons or use ffmpeg to generate a small GIF and two MP4 files without audio tracks, and records temporary CSV/ZIP artifact paths under the operating-system temp directory. Its `afterEach` clears the isolated library database and removes only those roots and artifacts. Video coverage includes picture clicks to pause/resume and focused Left/Right seeking by five seconds, plus native IPC checks for paused seeking, fullscreen session continuity, retained preferences, autoplay on replacement, and stale closes. These checks use backend snapshot attributes, not GTK button clicks or video pixels. Other video coverage checks authorized native opening, the full native-player footprint, absence of a DOM control rail, rapid source switching, absence of an HTML `<video>`, error fallback, and native-surface cleanup. One case opens a 60-second MP4 with a silent audio track (`createAudioVideoFixture`), long enough that playback cannot loop during the check, and requires ten consecutive `list_scan_roots` round trips to finish within two seconds each while playback advances. It fails when native redraws starve async IPC responses. The private runtime directory of the documented run has no audio server, so there the clip plays through libmpv's null output; with the host's `XDG_RUNTIME_DIR` it opens a real output and stays inaudible. WebDriver cannot inspect pixels or controls rendered by GTK above the WebView.
-
-The workflow suite deliberately tests library clear, scan-root removal, backup restore, and permanent media deletion. Keep every deletable media fixture under a newly created temp root. Never change a destructive spec to index a personal directory, the repository root, or production app data. Do not weaken the identifier, target-directory, app-data-path, or live-title guards to make a failing run proceed.
-
-Desktop selectors currently mix stable IDs/classes/data attributes, `aria-label` values, visible English text selectors such as `button=Apply`, and a small number of XPath expressions. Prefer stable accessible roles/names or explicit test IDs when text is not itself the behavior. If visible copy or accessibility labels change, update the associated E2E selectors in the same change.
-
-After checking the live E2E title, the desktop harness sets only `media-tagger.language=en` and `media-tagger.theme=dark`, then reloads before each spec. It leaves unrelated storage untouched. A reload inside a spec retains any language/theme changes, allowing persistence assertions. The tooling tests (`bun run test:e2e-build`) verify that an unexpected or unreadable title ends the worker with status 78 before any preference write, that the launcher's `onWorkerEnd` hook turns that status into a run-ending exit 1, that SIGINT, SIGTERM and SIGHUP end it with 130, 143 and 129, and that a worker exits when its launcher disconnects.
-
-### UI redesign matrix
-
-`e2e/specs/ui.redesign.e2e.js` is opt-in with `MEDIATAGGER_UI_REDESIGN=1`. It uses fresh
-copied media and the normal isolated E2E identity. It exercises both themes at 1440×900 and
-1000×720, search/suggestions, validation and empty results, bulk selection, tag browsing,
-lightbox deletion cancellation, settings navigation, duplicates and confirmation dialogs.
-It verifies theme persistence after reload, native arrow-key changes in the theme and media
-radio groups, and a visible focus ring when tabbing to the selected media segment.
-Contrast checks read the live theme tokens and require 4.5:1 for main/primary text on all
-three surfaces and secondary text on workspace/panels. Inactive segments use main text
-because the light secondary color does not meet 4.5:1 on raised controls.
-The fixtures include long filenames and tags.
-The media-kind cases wait until every rendered tile carries the selected kind's chip before reading or opening the first tile, because the previous result set stays rendered until the new query replies. An `afterEach` hook restores English and bulk-off (reload only when needed), so one failed case does not leave Polish selectors for the rest of the suite.
-It also checks Polish gallery/settings/lightbox text, both-theme drawers at 600px and 320px, the collapsed floating bulk dock at 900px, native-control appearance, and failure to decode a temporary original. Screenshots capture
-the private X11 display into a fresh timestamped `artifacts/ui-redesign/` subdirectory per run.
-The normal workflow suite covers narrow lightbox and native media behavior; the separate
-`MEDIATAGGER_GALLERY_PERF=1` suite exercises 3,584 images (28 pages, more than the 24-page frontend cache) and asserts that a revisited page is fetched again after eviction. It also checks selection summary IPC and full-selection metadata writes after eviction and filter changes.
-
-Run the opt-in spec through the existing harness on a private X11 display with temporary
-XDG data/config/cache directories. Preserve all profile and cleanup guards. The spec's screenshot
-guard requires `MEDIATAGGER_NATIVE_DISPLAY` to name that display. Example after setting those
-XDG directories:
-
-```sh
-unset WAYLAND_DISPLAY; export GDK_BACKEND=x11
-dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1100x24 -nolisten tcp' \
-  sh -c 'export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; MEDIATAGGER_UI_REDESIGN=1 exec bun run test:e2e:tauri --spec e2e/specs/ui.redesign.e2e.js'
-```
-
-### Animation geometry
-
-`e2e/specs/animations.e2e.js` is opt-in with `MEDIATAGGER_ANIMATIONS=1`. It seeds
-192 temporary PNGs and long labels, then samples scroll dimensions and positions on
-every rendering frame before, during and after interaction. The segmented-selection cases
-click through `e2e/native-input.py`, so `XDG_DATA_HOME` must be a fresh `/tmp/mediatagger-*`
-directory. Both themes run at 699,
-700, 767, 768, 999 and 1000 CSS pixels. Hover/press, bottom-of-gallery selection,
-suggestions, standard dialogs, bulk dock, inline information/confirmation and
-repeated lightbox drawer toggles are covered. Modal samples also record opening and
-closing opacity, durations, accessibility hiding, inertness and fixed shell bounds.
-The `modal media lifecycle` case checks image/GIF/video opening, navigation without
-another entrance, closing and fullscreen, saving synthetic screenshots. Run just
-that case with `--mochaOpts.grep 'modal media lifecycle'`. Native fullscreen video
-uses Escape to return to the window before Close preview; its immediate playback
-shutdown during the exit is covered separately by the lightbox component tests. Layout-changing actions are paired with
-the same actions with decorative CSS animation and transitions disabled and the
-modal duration tokens set to zero. The existing
-clipped drawer slide stays enabled in both halves of the comparison. Filtering, resizing and
-intentional navigation are not required to preserve scroll position.
-The segmented-control cases additionally sample every label and adjacent toolbar child
-through mouse selection, native arrow keys and rapid changes. They check intermediate
-highlight movement, final alignment, keyboard focus and immediate resize placement in
-both themes, English and Polish, at 320, 699 and 1000 CSS pixels. A query with no matches
-holds result counts constant so functional count changes do not affect this comparison.
-Use `--mochaOpts.grep 'segmented selection'` to run only these cases. The same cases assert
-immediate highlight placement when running with the real reduced-motion preference.
-
-Worker-pending suggestion shells are hidden and excluded from popup comparisons.
-A metadata loading row can appear for a single frame in only one run; its temporary
-content height is excluded from the range comparison. Scroll positions, viewport
-dimensions and the complete settled layout remain checked.
-
-Run twice on a private X11 display with temporary XDG directories, as for the redesign
-matrix. Set `gtk-enable-animations=true` in the temporary
-`$XDG_CONFIG_HOME/gtk-3.0/settings.ini` for the first run, then `false` for the second.
-Each file needs a `[Settings]` header. Restart the desktop app between runs so WebKit
-reads the GTK preference. Use a private D-Bus session and a temporary GSettings keyfile
-backend as well; the GTK file alone did not activate the preference on the verified host.
-With the temporary XDG directories already exported, run:
-
-```sh
-export GSETTINGS_BACKEND=keyfile
-export GDK_BACKEND=x11
-gsettings set org.gnome.desktop.interface enable-animations false
-dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1100x24 -nolisten tcp' \
-  sh -c 'export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; MEDIATAGGER_ANIMATIONS=1 MEDIATAGGER_REDUCED_MOTION=1 exec bun run test:e2e:tauri --spec e2e/specs/animations.e2e.js'
-```
-
-Set the key and GTK file to `true` and omit `MEDIATAGGER_REDUCED_MOTION` for normal motion.
-Force `GDK_BACKEND=x11` so GTK uses the private Xvfb display even on a Wayland host.
-The GTK WebView must have native focus for WebKit to expose `:focus-visible`. On bare
-Xvfb, activate it with a native click in the window; WebDriver DOM clicks alone do not
-activate the GTK widget. The segmented cases assert `document.hasFocus()` before sampling.
-Keep these settings inside the temporary profile. WebKitGTK 2.52 reads
-[`gtk-enable-animations`](https://github.com/WebKit/WebKit/blob/webkitgtk-2.52.6/Source/WebKit/UIProcess/gtk/SystemSettingsManagerProxyGtk.cpp).
-The spec asserts the real `prefers-reduced-motion` query;
-injected CSS supplies only the comparison baseline, never preference emulation.
-
-Frame samples and failure screenshots stay in a timestamped `artifacts/animations/`
-directory. The component tests cover focus trapping, inertness, Escape and restoration;
-they cannot prove desktop scroll geometry.
-
-The `ui.redesign.e2e.js` case selected by `--mochaOpts.grep 'corner badges'` checks the Video/GIF badge colors and offsets, floating image/GIF controls down to 320px, and bulk ordering inline in the dock and in the larger modal in both themes. Use `MEDIATAGGER_UI_REDESIGN=1` and the same isolated desktop setup.
-
-### Gallery thumbnail fade
-
-`e2e/specs/thumbnail-fade.e2e.js` is opt-in with `MEDIATAGGER_THUMBNAIL_FADE=1`.
-It creates 192 temporary colorful PNGs and samples image opacity on rendering frames
-during rapid tag-filter changes and native wheel scrolling in both themes. It checks
-immediate full opacity and no entrance animation on gallery images, including newly
-mounted rows. Tile backgrounds and the gallery container stay opaque. The filename and
-opt-in flag retain their historical names. Screenshots and samples remain under
-`artifacts/thumbnail-fade/`.
-
-Run on a private X11 display with temporary XDG directories, using the GTK and GSettings
-setup in [animation geometry](#animation-geometry). Run again with animations disabled
-and `MEDIATAGGER_REDUCED_MOTION=1` to check the real reduced-motion preference.
-
-```sh
-MEDIATAGGER_THUMBNAIL_FADE=1 bun run test:e2e:tauri --spec e2e/specs/thumbnail-fade.e2e.js
-```
-
-`ThumbnailImage.test.tsx` covers delayed/cached/failed loads, transparent placeholders,
-source replacement, unchanged-source rerenders, and the default without fading.
-
-### Gallery selection gestures
-
-`e2e/specs/gallery-selection.e2e.js` is opt-in with `MEDIATAGGER_GALLERY_SELECTION=1`. It uses native pointer actions for additive clicks, Ctrl-click toggling, replacing and additive rectangles, shrinking, post-drag click suppression, and edge scrolling in both themes. It also checks that a long press opens the lightbox without changing the selection, Escape clearing and drag cancellation, unused space below a short gallery, and control clicks. A 2,051-file temporary collection proves selection across unloaded pages (about 17 pages, below the 24-page cache, so it does not force eviction; its 2,051-item range is below the 10,000-position limit, so it is resolved to IDs with one binary read); normal-mode clicks still open the lightbox. Screenshots are saved under `artifacts/gallery-selection/`.
-
-Run through the existing isolated harness on a private X11 display with temporary XDG directories:
-
-```sh
-MEDIATAGGER_GALLERY_SELECTION=1 bun run test:e2e:tauri --spec e2e/specs/gallery-selection.e2e.js
-```
-
-### Timeline and select-all selection spec
-
-`e2e/specs/gallery-timeline.e2e.js` is opt-in with `MEDIATAGGER_GALLERY_TIMELINE=1` (plan stages 08 and 09). It copies 12,005 synthetic PNGs into a temporary root and sets their file times over twelve months of 2023 plus five files in June 2012, then checks the month timeline: labels and `aria-valuemax`, End to the oldest month with its tiles visible and their UTC months read through `get_asset_details`, ArrowUp/Home/PageDown, a native pointer drag that holds demand (`data-scroll-paused`) and settles on the month under the pointer without placeholders, a native pointer click that focuses the rail so the arrow keys move it, and a native click at the right edge of a last-column tile that opens the lightbox (the tile column clears the rail). It then selects all results with Ctrl+A in bulk mode (one range, above the 10,000-position limit), excludes one tile with a native Ctrl-click, adds a tag through one `apply_selection_mutation`, checks that the excluded asset is untagged and that the tag filter returns exactly the selected count, and that the new session clears the range selection with its notice. Key-to-data and tag timings go to `artifacts/gallery-timeline/timings.json`. Use a fresh `/tmp/mediatagger-*` profile as in the other native-input specs:
-
-```sh
-MEDIATAGGER_GALLERY_TIMELINE=1 bun run test:e2e:tauri --spec e2e/specs/gallery-timeline.e2e.js
-```
-
-### 100k collection: Shift-click and anchored refresh
-
-`e2e/specs/gallery-100k.e2e.js` is opt-in with `MEDIATAGGER_GALLERY_100K=1` (grid-performance stage 10, replacing the temporary spec behind the stage 04 measurements). It copies 100,000 synthetic PNGs (about 450 MB) into a fresh temporary root, scans it through `rescan_all_roots` (polled in the page, because it outlives the WebDriver script timeout) and runs three cases in order:
-
-- In bulk mode, a click near index 50,000 and a native Shift-click 9,999 positions further: exactly 10,000 positions, the largest range that `createSelection` resolves to IDs, so the app must send exactly one `get_asset_query_id_range` and no page reads.
-- A click on index 0 and a Shift-click on index 99,999: the counter shows 100,000 and no IDs are resolved (the range stays a selection spec, ADR 0008). The only `get_asset_query_id_range` allowed is the ADR 0029 keepalive read (`start` 0, `end` 0, at most one); any other range read fails the case.
-- At index ~50,000, Search without filter changes: exactly one `start_asset_query` whose `anchorOffset` is the first visible index, the anchor's page never requested again (the reply carries it), at most two page reads and only for neighbouring pages that the visible and overscan rows reach, and 240 sampled frames with the same first visible tile and no placeholder in view.
-
-The spec counts commands by wrapping the page's `fetch` for `ipc:` URLs (Tauri's IPC bridge), as `grid-baseline` does. Shift-click times run from the tile's `click` event to the bulk counter text (in-page `performance.now()`) and must stay below 200 ms. Copy, scan and click timings and the refresh evidence go to `artifacts/gallery-100k/timings.json`. Copying takes tens of seconds and the debug scan about as long, so a run takes a few minutes; check the host is idle before reading the timings. Use the isolated recipe with a fresh `/tmp/mediatagger-*` profile:
-
-```sh
-MEDIATAGGER_GALLERY_100K=1 bun run test:e2e:tauri --spec e2e/specs/gallery-100k.e2e.js
-```
-
-### Native speed menu and repeated playback
-
-`e2e/specs/video-speed.e2e.js` is opt-in with `MEDIATAGGER_NATIVE_VIDEO=1`. It uses generated MP4s and native XTest pointer/key events through `e2e/native-input.py`. WebDriver reads session snapshots and supplies DOM geometry; it does not click GTK controls. The spec checks outside dismissal over the picture, controls, sidebar and backdrop, trigger toggling, Escape before fullscreen, focus loss, zero bounds, stale bounds, and 30 speed-change/close/reopen cycles across two videos. Some cycles explicitly close the backend session while the menu is open to check teardown. A recovery case corrupts only its generated original, checks the failure UI, restores the bytes, clicks Retry and compares decoded frames. Mixed-media navigation also checks that leaving fullscreen video restores the GIF windowed layout.
-
-`e2e/specs/native-video-escape.e2e.js` uses the same opt-in and private-display setup.
-It proves GTK play focus with Space changing playback and GTK volume focus with
-End/Home changing volume, while DOM input counters remain empty. Escape must then
-close the windowed preview. Countercases cover WebView focus, speed-menu dismissal,
-fullscreen exit, inline delete confirmation and the narrow drawer. Screenshots and
-observations stay under `artifacts/native-video-escape/`. Run it by substituting this
-spec path in the command below. Session retirement, higher registered layers and
-pending deletion also have controlled frontend/Rust tests; desktop input cannot be
-established by dispatching a DOM `KeyboardEvent`.
-The drawer trigger and cleanup close use the native pointer helper to reveal fading
-controls and wait for hit-testable geometry before clicking. The helper approaches from
-an adjacent pixel so it still generates movement when the pointer already rests on the
-target. A native regression parks the pointer over each floating button, waits for zero
-opacity and disabled pointer input, then opens the drawer and closes the preview through
-that helper. An unchanged pointer coordinate must not be treated as user activity.
-
-The bottom-button fullscreen regression runs at 1000px and 600px in both themes with WebView, native play-button, and speed-menu focus. It pauses the short looping fixture to measure position preservation, checks the session and sidebar choice, and clicks the floating reopen/close controls above native video. Run just this case with `--mochaOpts.grep 'bottom-button fullscreen'`.
-
-Each cycle captures two native screenshots and uses `e2e/video-frames.py` to require colored, changing pixels inside the picture, excluding controls and sidebar. Evidence and pixel measurements remain under `artifacts/video-speed/<timestamp>/`. Dependencies beyond the ordinary desktop harness are Python with Pillow and PyGObject, libXtst, and ImageMagick `import`. The focus fixture opens a temporary GTK window in the isolated session.
-
-Use a fresh `/tmp/mediatagger-*` profile and an authenticated private Xvfb display. Set `MEDIATAGGER_NATIVE_DISPLAY` to that display only. The helper refuses ordinary `:0` and `:1` displays. For example, with temporary XDG data/config/cache directories already exported:
-
-```sh
-GDK_BACKEND=x11 MEDIATAGGER_NATIVE_VIDEO=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1000x24 -nolisten tcp' sh -c 'export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; bun run test:e2e:tauri --spec e2e/specs/video-speed.e2e.js'
-```
-
-For Wayland, use a private compositor and display its development viewer inside private Xvfb. Run the app with `GDK_BACKEND=wayland`, its private Wayland socket and isolated runtime directory. Native input targets the viewer, which forwards it through the compositor. `MEDIATAGGER_NATIVE_X` and `MEDIATAGGER_NATIVE_Y` account for viewer chrome; verify offsets against screenshots. The GTK controls are measured at scale 1 with the default theme. Record the actual `native video GDK backend` startup line; the host's session type alone does not identify the app backend. A Wayland viewer run does not prove behavior on every compositor or GPU.
-
-### Lightbox controls and inactivity
-
-`e2e/specs/lightbox-activity.e2e.js` is opt-in with `MEDIATAGGER_LIGHTBOX_ACTIVITY=1`.
-It generates PNG, GIF and MP4 fixtures and checks both themes at 1000px and 600px.
-Native clicks and keys verify header Close placement, keyboard collapse/reopen focus,
-the first Enter after idle, computed opacity and pointer hit testing, and unchanged
-media rectangles and native session identity through the fade. The open panel stays visible.
-The group-copy and hover cases check the 32px sidebar button placement and copy feedback
-at both widths. Native pointer movement over metadata and island padding keeps the bottom
-box clickable beyond three seconds while top controls hide; exiting into surrounding row
-space restores delayed hiding. Run just these cases with `--mochaOpts.grep 'keeps the bottom box'`.
-Samples and private-display screenshots remain under `artifacts/lightbox-activity/`.
-
-Use temporary XDG directories, a private D-Bus session, and authenticated Xvfb as in
-[native speed verification](#native-speed-menu-and-repeated-playback). Set the temporary
-GTK/GSettings animation preference as in [animation geometry](#animation-geometry),
-then run:
-
-```sh
-GDK_BACKEND=x11 MEDIATAGGER_LIGHTBOX_ACTIVITY=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1000x24 -nolisten tcp' sh -c 'export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; bun run test:e2e:tauri --spec e2e/specs/lightbox-activity.e2e.js'
-```
-
-Repeat with the temporary animation preference disabled and `MEDIATAGGER_REDUCED_MOTION=1`.
-Presentation model tests cover the exact three-second deadline, movement filtering, pointer presses,
-wheel/scroll/keyboard resets, native activity callbacks, touch visibility and cleanup.
-Component tests cover pending-deletion guards and the first navigation shortcut after idle.
-
-### Persistent desktop control
-
-`e2e/control.js` reuses the E2E build configuration and shared media fixtures without running
-the Mocha suite. The `/audit` QA stages drive it inside a sandbox on a copy of a large dataset;
-see the [audit process](audit/README.md) and its [scenario catalog](audit/qa-scenarios.md). The [MediaTagger verification skill](../../.claude/skills/verify-mediatagger/SKILL.md) (`/verify-mediatagger` in Claude Code)
-contains the complete launch, doctor, interaction, evidence, and cleanup workflow, with
-recipes for gallery/search, settings, and lightbox.
-
-```sh
-bun run app:control start
-```
-
-Keep `start` running in its terminal or tool exec session. Wait for the `READY` line, then use
-its session ID in separate commands. `bun run app:control help` documents the arguments.
-The commands are grouped into classes (`COMMAND_CLASS` in `e2e/control-support.js`):
-
-- observe: `doctor`, `inspect`, `screenshot`, `logs`, `wait`, and `alert text`;
-- act: `click`, `dblclick`, `modclick`, `fill`, `select`, `keys`, `scroll`, `drag`, `wheel`,
-  `alert accept|dismiss|send`, `resize`, and `native`;
-- control: `refresh`, `diagnose`, and `stop`.
-
-Commands run one at a time through one WebDriver session. `stop` is handled at once, outside
-that queue, so it ends a session even while another command waits on a WebView that does not
-answer; queued commands that have not started by then, or whose client already disconnected,
-are not run. The 2-second console poll keeps at most one drain queued. Every command except
-`stop` and `logs` first runs the doctor, which checks the live E2E title,
-resolved app-data path, scan roots, and owned display/driver processes. `validateRequest`
-enforces arities and ranges (drag hold 150–3000 ms, wheel ±5000, wait ≤ 90 s, resize
-320–1440 × 240–900, native coordinates inside the 1440×900 display, keysyms, printable ASCII).
-Modifier keys are always released, and a drag holds at least 150 ms and first moves 6 px, so
-it satisfies the rectangle-selection threshold.
-
-The doctor reports a session `state`:
-
-- `ok`;
-- `alert-open` when a `window.alert` is showing; WebDriver runs with
-  `unhandledPromptBehavior: "ignore"`, and only `alert`, `screenshot`, `doctor`, `logs`, and
-  `stop` run until it is handled;
-- `busy-maintenance` when the title and app-data path are verified but the `list_scan_roots`
-  probe outlasts the 30 s script timeout. The maintenance gate (backup export/import) and the
-  scan/thumbnail locks (Clear library, Remove root) wait without a limit, so this lasts as long
-  as the operation. Observe commands still run; actions are refused. The guards themselves are
-  unchanged;
-- `unresponsive` when an identity probe (window title, app-data path) times out. These need the
-  app's main thread, which a native modal dialog blocks: GTK's own "The folder contents could
-  not be displayed" dialog, shown when a path typed into a save dialog names a missing folder,
-  is the known case. Observe commands, `native key Escape` (to dismiss the dialog), and `stop`
-  run; every other action is refused. The doctor result names the `probe` that timed out and
-  a `hint`;
-- `tainted` after a `native` command whose follow-up doctor failed; only `logs`,
-  `screenshot`, and `stop` run. A follow-up doctor that reports `busy-maintenance` or
-  `unresponsive` does not taint the session.
-
-The WebDriver HTTP request budget (35 s) is 5 s above the 30 s script timeout, so the driver
-reports a script timeout before the client aborts the request; a client-side "Request timed
-out!" during a probe is classified the same way. One doctor costs at most two request budgets
-(the alert probe and the first probe that does not answer), and the 190 s socket budget covers
-the doctor before a command plus a 90 s `wait`, or a native command with its 20 s helper limit
-and its own doctor (`SOCKET_TIMEOUT_MS` in `e2e/control-support.js`). The `unresponsive` gate
-and the out-of-queue `stop` are recorded in [ADR 0023](../adr/0023-app-control-unresponsive-state-and-out-of-queue-stop.md).
-
-`native` runs `e2e/control-native.py` (XTest) with an environment built only from the
-session manifest. It refuses before opening any display unless the display is private and
-matches the session, `XAUTHORITY` is `<scratch>/Xauthority`, `XDG_DATA_HOME` is
-`<scratch>/data`, and `<scratch>/owner` holds the session ID. It drives GTK video controls and
-native file dialogs. `key` accepts `Control`/`Ctrl`, `Shift`, `Alt`, `Meta`, and `Super` and maps them to the `_L` keysyms; raw keysyms work too. In a file dialog the recipe is `key Control+l`, `key Control+a`, `type <path>`, `key Return`; without the select-all a save name keeps its `.csv` suffix and becomes `tags.csv.csv`. `fill` selects the field first so it replaces the value, and a bare `*=text` or `=text` selector matches any element by its own text in every command that takes a WebdriverIO selector, not `inspect`, which uses CSS (WebdriverIO would match anchors only). The session scratch root also holds an empty `export/` directory for CSV and backup exports, which the app refuses inside the indexed media root. The controller starts Xvfb on an explicit display from `:90` up (never `:0`/`:1`) and retries the next number if one is taken. The older `e2e/native-input.py` serves the Mocha specs only.
-
-In addition to normal desktop prerequisites, this controller needs Xvfb, xauth, and
-ImageMagick's `import`. It creates an authenticated private display with TCP disabled and
-uses local driver ports 4446/4447 plus a private Unix socket. Sandbox environments must allow
-these local sockets and native processes. An occupied port is refused; the controller does
-not attach to another instance. A checkout lock refuses a second controller. Do not run
-ordinary desktop E2E or another frontend/E2E build concurrently with it, because build
-outputs are shared.
-
-Each session gets fresh XDG data/config/cache directories below a new temporary root
-(`media-tagger-control-*` under `realpath(os.tmpdir())`, so `TMPDIR` chooses the parent).
-`start` refuses a root whose `control.sock` path would exceed the 107-byte Linux socket path
-limit. Cleanup requires the root's parent to equal the controller's `realpath(os.tmpdir())`;
-the long-running controller process performs `stop`, so its `TMPDIR` never changes. It
-builds fresh frontend assets and the existing `.e2e` executable, copies four PNGs, generates
-the shared GIF/two MP4 fixtures, and seeds only that temporary media directory. The MP4s
-have no audio tracks. It sets English in this isolated WebView before reloading. Existing dev/release profiles and the
-ordinary E2E runner's cleanup behavior are unchanged.
-
-Evidence is retained under ignored `artifacts/app-control/<session>/`: PNG screenshots,
-`actions.jsonl`, `console.jsonl`, `process.log`, and `session.json`. `logs` returns the latest
-24,000 characters from each log. Frontend console collection attaches after connection,
-preserves original console behavior, and records reload gaps or buffer overflow. It does
-not capture the earliest frontend startup messages or worker consoles. Driver and inherited
-application stdout/stderr are recorded from launch. `diagnose` emits known test messages;
-it does not prove application error handling.
-
-Screenshots capture the private display, including GTK overlays. Gallery/image screenshots
-were visually verified. The controller's original verification did not establish decoded
-MP4 playback. The separate native speed regression above checks decoded picture changes
-with native input. WebDriver selectors still cannot control native GTK playback buttons
-or native file dialogs. Preserve isolation when checking those paths.
-
-`stop` and handled signals close the WebDriver session and owned process groups before
-removing the marked temporary root. Stop is repeatable, and evidence survives. Failed
-startup uses the same cleanup. If owned processes cannot be stopped, temporary data stays
-in place. SIGKILL/host crashes can leave a lock and temporary state; inspect recorded
-process identities before manual recovery, never kill by process name or automatically
-remove a lock merely because a connection failed.
+## Manual checks on a real desktop
+
+Agents run the window only on a private Xvfb display, so these checks are left to a person on a real desktop, with a disposable library. None of them has been done for the GPUI application:
+
+- fullscreen on a Wayland compositor and on an X11 window manager (the three-second answer of the window);
+- the file dialogs of the XDG portal (titles and filters, [ADR 0054](../adr/0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md));
+- opening the About links, including the Wayland activation token;
+- zoom with the wheel of a real mouse, and a touchpad;
+- hover and the cursor while dragging;
+- an input method (IME), the primary selection and the caret blink on X11 and Wayland;
+- window decorations under a window manager that draws its own title bar;
+- the overlay scrollbars with a real pointer, and tooltips at the window's edge;
+- video: audio/video synchronisation and the frame pace of the software renderer;
+- a frame of the release binary rasterized on a real GPU (Xvfb has no DRI3);
+- the timeline rail at the end of the library ("No date" at the bottom);
+- the packages: the Docker builds of Flatpak, AppImage and the native archive, `scripts/test-linux-packages.sh` (its UI smoke `packaging/tests/media-ui.py` still clicks by the Tauri window's coordinates and reaches the folder dialog through the XDG portal; unverified for GPUI, [Linux packaging](linux-packaging.md#verification)), and a first start of the release binary on a library the Tauri release left ([Linux packaging](linux-packaging.md#verification)).
 
 ## Privacy and source packaging regressions
 
@@ -1016,30 +406,15 @@ remove a lock merely because a connection failed.
 
 `bun run test:packaging` also requires Gitleaks because failure/rollback fixtures pass through actual source preparation before their simulated Docker failures. They assert that the intended Docker/export failure was reached. For the real bundle audit and prerequisites, see [release privacy checks](linux-packaging.md#privacy-gate-and-release-inputs).
 
-## Gallery performance measurements
-
-Run the complete opt-in suite in its declared order, using a private Xvfb/D-Bus session and disposable XDG directories as described under [real desktop E2E](#real-desktop-e2e):
-
-```sh
-unset WAYLAND_DISPLAY; export GDK_BACKEND=x11
-dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1100x24 -nolisten tcp' \
-  sh -c 'export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; MEDIATAGGER_GALLERY_PERF=1 exec bun run test:e2e:tauri --spec e2e/specs/gallery.performance.e2e.js'
-```
-
-Do not use a single-case filter to verify cache provenance. The timing case must precede the stable-metadata traversal, GIF check and selection scenario. The fixture contains 3,584 PNGs, 12 GIFs and two videos. Library and thumbnail clearing precede indexing; startup/filtering then prepares some previews. Timing uses only images, at indices 128 through 1920 in steps of 128 and then the last index (3583). The same route and filter apply to the revisit. The initial mounted area and untimed returns to 128/0 are excluded from first-use statistics.
-
-`artifacts/gallery-performance/timings.json` records preparation, initial visible/mounted IDs, initial final-JPEG filenames, route/filter, per-scroll file inventories, visible IDs/filenames, raw elapsed times and animation-frame intervals. It classifies samples by whether none, some or all visible JPEGs existed before the scroll. Only the first category enters the first-use summary, and at least one such sample is required. Every revisit sample must reuse existing files. Raw arrays retain order; percentile calculation sorts a copy. File inventories are outside the measured intervals.
-
-The observations measure scroll-to-visible-JPEG-decode with WebDriver/polling overhead. They exclude the subsequent opacity fade and do not flush the OS cache. First-use refers to preview files absent at the pre-scroll snapshot, not uncached source reads or proof that no render was queued. Revisits cross the 24-page frontend cache bound, so they are not promises of resident query pages or decoded images. Keep build profile, viewport, route, fixture and host conditions comparable; this suite has no portable latency threshold. Screenshots and measurements remain ignored local artifacts. See [gallery behavior](../subsystems/library-query-and-gallery.md#gallery-performance-verification) and [thumbnail reuse](../subsystems/thumbnails.md#cache-provenance-in-gallery-measurements).
 
 ## Grid-performance baseline
 
 The [grid-performance plan](../plans/grid-performance/README.md) records numbers before and after its stages in the results table of [stage 07](../plans/grid-performance/07-verification-and-docs.md#wyniki). Two opt-in measurements produce them. Neither has thresholds; compare runs made with the same build profile on the same idle host.
 
-`src-tauri/tests/grid_baseline.rs` contains six ignored diagnostics. Run them alone, in release mode, with `TMPDIR` on a disk-backed filesystem, because a tmpfs `/tmp` hides SQLite write costs:
+`src-gpui/crates/media_tagger_core/tests/grid_baseline.rs` contains six ignored diagnostics. Run them alone, in release mode, with `TMPDIR` on a disk-backed filesystem, because a tmpfs `/tmp` hides SQLite write costs:
 
 ```sh
-TMPDIR=/var/tmp cargo test --manifest-path src-tauri/Cargo.toml --locked --release \
+TMPDIR=/var/tmp cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_core \
   --test grid_baseline -- --ignored --nocapture --test-threads=1
 ```
 
@@ -1048,534 +423,41 @@ TMPDIR=/var/tmp cargo test --manifest-path src-tauri/Cargo.toml --locked --relea
 - `sort_key_backfill_plan_and_bulk_group_baseline` times the one-time sort-key backfill of a 1,000,000-row library, prints the plan of the unfiltered order query and times grouping 5,000 assets ([ADR 0004](../adr/0004-trigger-maintained-gallery-sort-keys.md)).
 - `ranged_set_media_group_baseline` runs ranged `setMediaGroup` writes through `apply_selection_mutation` on the same synthetic 100,000- and 1,000,000-row libraries: the first tenth of the gallery into a new group, all assets but three into one group, the same again (no row changes), and every group cleared. It reports the processed and updated counts, the call time, and the longest stretch another connection polling `BEGIN IMMEDIATE` every 200 µs was locked out ([ADR 0026](../adr/0026-set-based-ranged-group-write-with-index-rebuild.md)).
 - `jpeg_24mp_thumbnail_baseline` generates a 6000×4000 JPEG and times `thumbs::create_image_thumb`.
-- `steady_scroll_visible_thumbnail_wait_baseline` models a gallery of 8 columns, 5 visible rows and 4 overscan rows that scrolls 160 rows at 20 rows/s over never-rendered images and then stops. The real scheduler renders hard links of one synthetic 24 MP JPEG with this host's browsing worker count and with 2 workers. For sticky prefetches (before [ADR 0021](../adr/0021-visible-tiles-drop-a-pending-prefetch.md)), a LIFO High queue (modelled as Interactive) and the `p=1` drop, it reports the backlog at the stop and how long each tile visible at the stop waits for its result. The request pattern is modelled; WebKit and IPC are not part of it.
+- `steady_scroll_visible_thumbnail_wait_baseline` models a gallery of 8 columns, 5 visible rows and 4 overscan rows that scrolls 160 rows at 20 rows/s over never-rendered images and then stops. The real scheduler renders hard links of one synthetic 24 MP JPEG with this host's browsing worker count and with 2 workers. For sticky prefetches (before [ADR 0021](../adr/0021-visible-tiles-drop-a-pending-prefetch.md)), a LIFO High queue (modelled as Interactive) and the `p=1` drop, it reports the backlog at the stop and how long each tile visible at the stop waits for its result. The request pattern is modelled; the client and the window are not part of it.
 
-Each output line starts with `[baseline]` and contains only counts and timings. Rust-side samples exclude IPC, serialization and the WebView.
+Each output line starts with `[baseline]` and contains only counts and timings. The samples time the core alone, without the client's executor and the window.
 
-`e2e/specs/grid-baseline.e2e.js` is opt-in with `MEDIATAGGER_GRID_BASELINE=1`. Run the whole spec, because its three cases share one library and must run in order. It uses the isolated desktop recipe above, and setting `TMPDIR` to a disk-backed directory keeps the media and app data off tmpfs:
-
-```sh
-MEDIATAGGER_GRID_BASELINE=1 MEDIATAGGER_PERF=1 bun run test:e2e:tauri --spec e2e/specs/grid-baseline.e2e.js
-```
-
-With ffmpeg, the spec generates 240 browse JPEGs and 20,000 scan JPEGs at 320×240, plus the shared GIF and two MP4 fixtures. The scan files get modification times spread over 2015–2023, so the browse images stay first in the gallery. It indexes the browse folder and wraps the IPC fetch bridge to record command timings.
-
-1. A single 20,000-file scan takes about two seconds in this build, while each preview operation takes about a second of WebDriver input. So the page runs a loop that alternates `scan_folder` on the 20,000 files with `remove_scan_root`, and the loop ends after a scan. While the loop runs, the spec opens 20 previews. In each one it types a new tag, presses Enter and immediately clicks the favorite button with WebDriver input. An in-page frame loop timestamps the input and the moment the UI shows the tag chip and the favorite state. Each operation is then labelled with its load phase (scan, remove or between) and classified from the UI, the IPC trace and the persisted details as failed, without IPC, delayed (over one second) or successful. The favorite button changes only after the backend succeeds. The tag chip, however, appears at once as a pending intent, so a tag counts as confirmed only when its `set_asset_tags` call returns. The spec also counts `start_asset_query` calls and stale pages during scan phases.
-2. It renders all thumbnails, reloads, and drives scripted decaying flings and jumps by setting `scrollTop` on animation frames. For each one it records the time from stop to complete visible tiles, frame gaps in the following second, frames with `data-scroll-paused` set, mounted tiles and grid DOM nodes. WebKitGTK 2.54 does not expose `longtask` entries, so frame gaps come from `requestAnimationFrame` intervals.
-3. It clears thumbnails, reloads and jumps to six cold positions. For each visible tile it records the time from the jump to its first real thumbnail load.
-
-`artifacts/grid-baseline/<timestamp>/results.json` keeps the raw samples, and screenshots are stored next to it. The desktop build is the unbundled debug E2E profile, so backend work in this spec runs unoptimized. The scripted flings are DOM scrolling, not native kinetic input, and Xvfb uses software rendering.
+The desktop half of this baseline (`e2e/specs/grid-baseline.e2e.js` of the Tauri application) was removed with it; its results stay in the Git history.
 
 ## Choosing the test level
 
-For documentation-only changes, verify local links/anchors, referenced commands and symbols, and `git diff --check`. Run an existing focused test when it resolves a behavior claim. An explicitly requested workflow-validation stage, such as Solid migration stage 10, also runs its documented build and isolated smoke recipe. Ordinary prose edits do not require release builds or destructive desktop tests.
-
-| Change | Minimum focused proof | Add when applicable |
-| --- | --- | --- |
-| Pure TypeScript service, parser, or reducer | Vitest unit test | Component/model test if rendering or Solid ownership matters |
-| Solid component, model, keyboard behavior, modal, or accessibility contract | Vitest with Testing Library | Desktop E2E for behavior dependent on WebView/Tauri or a high-value full workflow |
-| Rust helper, SQL query, validation, scheduler, scan, thumbnail, or backup logic | Rust unit test | File-backed integration test for transactions or filesystem/SQLite interaction |
-| Public backend workflow spanning database modules | `backend_integration` or the Rust-only `backend_e2e` binary | Desktop E2E if the JavaScript command boundary or UI is part of the contract |
-| Tauri command name/payload, serialization, event/channel, startup, profile, or app-data behavior | Rust test plus frontend API test | Desktop E2E to prove the real bridge and bootstrap |
-| Destructive UI confirmation, filesystem mutation, import/export/restore, or critical user journey | Lower-layer tests for edge cases | Isolated desktop E2E for the representative happy path and safety guard |
-| Packaging, native libraries, or release resources | Build and lower-layer tests | Build and smoke-test the Linux artifact; release scripts do not run application tests automatically |
-| GPUI port: client model, text or theme logic | Rust unit test in `media_tagger_client` | `#[gpui::test]` in `media_tagger_gpui` when layout or input handling is part of the claim |
-| GPUI port: view, window, profile or startup composition | Rust test in `media_tagger_gpui` (`TestAppContext`, temporary profile) | The headless renderer for pixels; the real binary on a private Xvfb display for what only the display server shows: a step of `bun run test:e2e:gpui`, or commands of `bun run gpui:control`, for input through X, activation, a tooltip's delay or a whole journey ([GPUI window driver](#gpui-window-driver-and-session-test)) |
-| GPUI window driver or session test (`e2e/compare/`) | `bun run test:compare` (no display) | `bun run test:e2e:gpui` when the conversation with the application, an xdotool command line or a step changed |
+| Change | Lowest proving layer |
+| --- | --- |
+| SQL, schema, query semantics, scan/thumbnail/backup code | Core unit test |
+| A workflow across several core modules | A core integration target |
+| A use case the interface calls | A port test in `backend/core_tests.rs` of the client on the real core |
+| A model, its replies and their order | Client test with `FakeBackend` and `ManualExecutor` |
+| A view, a key, focus, layout | Window test of the adapter on GPUI's test platform |
+| Something only a real window shows (input through the X server, activation, a real idle answer) | `bun run test:e2e:gpui` or a `gpui:control` session |
+| Destructive filesystem flows | Core edge cases on fresh temporary roots, then a session on a disposable profile |
+| Packaging | `bun run test:packaging`, then the Docker builds ([manual checks](#manual-checks-on-a-real-desktop)) |
 
 ## Known limitations
 
-- jsdom and mocked Tauri calls do not prove IPC serialization or native runtime behavior.
-- `backend_e2e.rs` does not test the desktop, command serialization, the native CSV dialog/parser path, or profile isolation.
-- The desktop suite is an unbundled debug build and does not verify the release artifact's exact shared-library environment.
-- Desktop E2E requires a configured Linux host. The release container does not include WebKitWebDriver, Xvfb, or `tauri-driver`.
-- Specs start in English/dark after the title guard; translated scenarios must switch language explicitly.
-- An `EPERM` during E2E app-data deletion leaves stale isolated data and does not fail fast.
-- Desktop runs share `dist/`, the E2E target and driver port. Run them serially, including standalone E2E builds.
-- `compare:ui` shows that both applications were captured in the named state; it does not compare pixels and has no threshold (see [comparison harness](#comparison-harness-tauri-and-gpui)).
-- The GPUI window is driven by pixel positions of the 1440x900 layout, not by selectors, and only on the harness's own Xvfb (X11, no window manager). `bun run test:e2e:gpui` is a smoke of six steps, not a suite; what the application's idle answer does not see is listed in [GPUI window driver](#gpui-window-driver-and-session-test).
-- Native video playback depends on libmpv, GTK, and OpenGL. WebDriver sees the native session container and backend snapshot attributes, but not decoded `GtkGLArea` pixels or the native GTK control overlay.
-- A private `XDG_RUNTIME_DIR` has no PipeWire or PulseAudio socket, so desktop runs that follow the documented recipe play video through libmpv's null audio output. No suite verifies audible output, and no suite measures frame pacing or A/V sync.
-- Backend fixtures cover many filesystem semantics but do not constitute exhaustive testing on every supported filesystem or operating system.
+- The window tests run on GPUI's test platform and the headless renderer, `test:e2e:gpui` on Xvfb: no window manager, no Wayland, no real GPU.
+- The real-window flows the removed desktop E2E covered (settings, filtering, roots, bulk edits, lightbox mutations, CSV, DB bundles, video speed and Escape) have no session test beyond the smoke yet; what covers them is the client and window tests listed above.
+- Docker package builds are not part of any automated run.
 
 ## Troubleshooting
 
-| Symptom | Check and resolution |
-| --- | --- |
-| Cannot connect to `127.0.0.1:4444`, address already in use, or driver exits immediately | Stop stale `tauri-driver`/WebDriver processes and confirm port 4444 is free. Only one configured suite can use the endpoint at a time. |
-| Session creation fails because the native driver is missing | Install WebKitWebDriver or point `WEBKIT_WEBDRIVER_PATH` at it. |
-| `tauri-driver` is not found | Install it with Cargo or set `TAURI_DRIVER_PATH` to the full executable path. The default is `~/.cargo/bin/tauri-driver`. |
-| E2E app data cannot be removed or old state appears | Close the E2E application and stale drivers, then rerun. An `EPERM` warning means cleanup was skipped; inspect only the isolated `com.example.mediatagger.e2e` directory, never delete production app data as a workaround. |
-| Standalone E2E build shows old frontend behavior | Both E2E entry points build `dist/` first. Check that the run reached a successful frontend build and launched the expected E2E executable; do not run another build concurrently. |
-| E2E build refuses its identifier, title, or target | Restore `src-tauri/tauri.conf.e2e.json` and `e2e/build-e2e.js` to the exact isolated values. The refusal is a safety check, not a cache problem. |
-| Expected English heading/button is missing | Verify the isolated app's selected language. The specs use English text and `aria-label` selectors; the harness should have reset language after its title guard; check whether the spec changed it. |
-| Vitest process is killed or runs out of memory | Run a focused file and retry with `bun run test -- --maxWorkers=1`. Keep large mocks/DOM trees cleaned up; the configured default is two forks with an 8192 MiB heap limit. |
-| A frontend test cannot find `IntersectionObserver`, `ResizeObserver`, or animation-frame APIs | Confirm the test is using the repository `vitest.config.ts` and `src/test/setup.ts` rather than invoking an alternate config. |
-| Cargo test leaves or collides with data | Move the fixture under `tempfile::tempdir()` or use an in-memory database. Remove shared fixed paths and process-global mutable state. |
+**`test:e2e:gpui` or `gpui:control start` refuses to start.** Another display-bound session holds `artifacts/gpui-control/active.lock` or a driver port; stop that session with its own command. Never delete a lock you did not create.
+
+**A window test fails only without system fonts.** Register the application fonts in the test (`ui::fonts`); `tests/text_input.rs` draws with a system font on purpose.
 
 ## Change checklist
 
-- Choose the lowest test layer that observes the changed behavior.
-- Add a regression assertion for a bug before or with the fix.
-- Keep frontend mocks reset and make asynchronous state transitions explicit.
-- Keep Rust filesystem/database fixtures unique and temporary.
-- For IPC changes, verify the Rust command contract and the frontend payload; use desktop E2E for a critical bridge path.
-- For destructive desktop tests, confirm all media, artifacts, app data, and build output remain under the isolated paths above.
-- Run the focused test while iterating, then the complete affected layer.
-- Run `bun run test:all` when the change crosses frontend, backend, and desktop workflow boundaries and the Linux desktop prerequisites are available.
-- For packaging/resource changes, supplement automated tests with an installed-package smoke test.
-
-## Startup scan regression
-
-`e2e/specs/startup-scan.e2e.js` creates two disposable media folders, enables one through the Settings checkbox, and uses fresh WebDriver sessions to launch new app processes. It proves selected-folder scanning, persistence, no automatic scan after toggling/Settings navigation/frontend reload, next-launch discovery, disabling on a later launch, and manual Rescan all including unchecked folders. Run it with the normal isolated desktop harness:
-
-```sh
-bun run test:e2e:tauri -- --spec ./e2e/specs/startup-scan.e2e.js
-```
-
-The focused frontend regressions are `src/features/settings/__tests__/startupScan.test.tsx`
-and `src/app/__tests__/startupScanRemount.test.ts`. Runtime tests defer completion across
-replacement with zero, fully cached and partially cached rows, cover retained success and
-failure, and await the actual startup action before checking disposal. Native tests in
-`adapter/startup_scan.rs` cover launch-snapshot contention, shared waiting,
-abandoned observers, retained success/error, worker panic and no-work launches. Existing
-Rust tests also cover schema migration, preference persistence and backup compatibility.
-
-On Linux, opt into a real remount during native scanning:
-
-```sh
-MEDIATAGGER_STARTUP_REMOUNT=1 bun run test:e2e:tauri -- --spec ./e2e/specs/startup-scan-remount.e2e.js
-```
-
-Use the private display and temporary XDG directories from the isolated desktop recipe.
-The spec copies the guarded E2E binary to its own temporary directory and places a gated
-`ffprobe` wrapper beside it. The wrapper holds actual video metadata probing across a
-WebView reload, then delegates to `/usr/bin/ffprobe`. No application response is mocked.
-The spec checks gallery counts changing from 0 to 1 and 2 to 3 without another UI action,
-retained completion after another reload, one probe invocation and no gate timeout.
-Screenshots and result JSON remain under `artifacts/startup-scan-remount/`; the spec returns
-to the original E2E binary and removes its temporary executable, wrapper and media.
-This test requires `/usr/bin/python3`, `/usr/bin/ffmpeg` and `/usr/bin/ffprobe`.
-
-## Backend runtime regressions
-
-`backend_runtime.rs` exercises precise fingerprint/version coupling, version-2 failure migration, dedicated FULL-synchronous connections, and a real 514-file scan across batching and overlapping roots. Unit tests cover maintenance admission/draining, pool callback cleanup, query cache budget/epoch, stale `thumb://` renders that are never served and re-render on retry, directory-sync failures after successful moves, disk-staged CSV row order/clears, and bounded subprocess diagnostics/timeouts.
-
-Run the opt-in metadata measurements alone so SQLite's process-wide allocator counters are attributable:
-
-```sh
-cargo test --manifest-path src-tauri/Cargo.toml --test backend_runtime -- --ignored --nocapture --test-threads=1
-```
-
-The fixtures contain 1,000 and 10,000 metadata rows and no media collection. The output distinguishes Rust ID-vector capacity from additional peak SQLite allocation and checks indexed filename lookup plus seven-row thumbnail pages.
-
-## Review fix regressions
-
-`e2e/specs/review-fixes.e2e.js` uses disposable media to verify navigation after a group-order save beyond the first 128-item page, literal tag include/exclude and autocomplete, and thumbnail clearing after a changed-file rescan. The order fixture uses positive integers with gaps so a valid integer edit moves an asset between its neighbors. It saves screenshots and the clear/regeneration result under `artifacts/app-review/2026-09-06/fix-verification/`. Run it with the isolated desktop harness:
-
-```sh
-bun run test:e2e:tauri -- --spec ./e2e/specs/review-fixes.e2e.js
-```
-
-Lower-layer regressions are `src/features/lightbox/__tests__/createLightbox.test.ts`, `literalTagSearch.test.ts`, the library model/API tests, the query-position service test, and `src-tauri/tests/thumbnail_clear.rs`. The Rust file-backed test also checks nested obsolete files, skipped symlinks, exclusive-reader coordination, failure-marker removal, source preservation, actual image regeneration, and the two-pass sweep's progress when files appear or vanish between the counting and deleting walks.
-
-## About and publisher metadata
-
-`e2e/specs/about.e2e.js` is opt-in with `MEDIATAGGER_ABOUT=1`. On an authenticated
-private Xvfb display with temporary XDG directories, run:
-
-```sh
-GDK_BACKEND=x11 MEDIATAGGER_ABOUT=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' sh -c 'export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; bun run test:e2e:tauri --spec e2e/specs/about.e2e.js'
-```
-
-Use a fresh `/tmp/mediatagger-*` data/config/cache profile, as in native video
-verification. The native input helper requires libXtst and refuses the ordinary
-`:0` and `:1` displays. The spec checks About navigation and focus at the bottom of
-Settings, the package version and exact bundled GPL/privacy text, Polish and English,
-and both themes. It exercises real Opener capability rejection for unrelated URLs,
-file opening and explicit application selection. One test changes only the outgoing
-Opener URL at the fetch boundary to provoke a real native denial after a button click;
-it verifies the error UI and native focus and keyboard selection of the original address.
-Screenshots remain in ignored `artifacts/about/` directories.
-
-`AboutSection.test.tsx` covers both links, opener rejection/retry, metadata, local
-text and navigation. Packaging tests check local/publication IDs across generated
-files, case-insensitive GitHub identity, publisher/capability consistency, missing
-release fields, and legal/capability/publisher inputs in a source archive. Release
-fields are excluded from publisher identity comparison because an archive cannot
-contain its own final checksum.
-
-For a real browser handoff, use the persistent desktop controller with a browser
-profile and MIME-handler configuration inside its disposable XDG directories. Check
-both source and contact buttons, then close only that browser before stopping the
-controller. The September 2026 verification opened the repository and issues page
-in Firefox on the private display, without signing in or submitting anything.
-This unbundled desktop check does not verify a Flatpak portal or an installed release
-package. Opener reports errors returned by its launch call; a browser failure after
-a successful detached launch may not be reported to the application.
-
-
-## Shared tag editor regressions
-
-`TagEditor.test.tsx` covers composition, blank-space focus, disabled/loading guards,
-controlled exclusion updates and keyboard focus. `BulkDock.test.tsx` uses
-deferred saves to check that success, a failed result and rejection from a retired
-selection cannot erase a new draft or move focus. Save-completion tests also cover
-waiting for the enabled input to commit and canceling pending focus on selection changes. `LightboxModal.test.tsx` checks that
-Escape dismisses suggestions while retaining the lightbox, draft and input focus.
-
-`e2e/specs/tag-editor.e2e.js` is opt-in with `MEDIATAGGER_TAG_EDITOR=1`. It requires
-a disposable XDG profile and an authenticated private Xvfb display, with
-`MEDIATAGGER_NATIVE_DISPLAY` set to that display. Use the same isolation setup as
-[native speed verification](#native-speed-menu-and-repeated-playback), then run:
-
-```sh
-GDK_BACKEND=x11 MEDIATAGGER_TAG_EDITOR=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1100x24 -nolisten tcp' sh -c 'export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; bun run test:e2e:tauri --spec e2e/specs/tag-editor.e2e.js'
-```
-
-The spec copies two disposable PNGs and seeds long/many tags through the backend.
-Behavior checks use the visible editors: native clicks on field padding, keyboard
-submission, suggestion selection and removal. Geometry and computed styles cover
-both editors, both themes, 600px and 1100px widths, height limits, wrapping,
-input visibility and focus feedback. Read-only details calls check persisted writes,
-including a multiple-selection addition, followed by a frontend reload. The test also observes real Tauri custom-protocol fetches and cloned responses: existing-name additions and shared-name removals in both editors issue zero vocabulary-page requests, while new/last-reference names issue one page for the small fixture. Multi-selection merges verify both flag values. Counting begins after a rendered
-suggestion proves vocabulary initialization. Assertions wait for the editor to
-finish, then for all observed vocabulary fetches to settle; the cloned save
-response alone is not a completion barrier. The fetch observer is restored after
-the scenario and in cleanup. Both assets are read again after the frontend reload.
-`vocabulary-ipc.json` records requests and canonical responses.
-Evidence remains under `artifacts/tag-editor/<timestamp>/`. The popup assertion is
-placement-aware: the lightbox editor opens suggestions below the input, and the bulk
-dock (at the bottom of the viewport) opens them above it. The bottom-edge placement
-limitation of below-input lists remains a separate issue; the lightbox check uses a
-desktop viewport with room below the input.
-
-## Tag-save performance regressions
-
-`src-tauri/tests/tag_vocabulary.rs` uses disposable file-backed databases to verify
-vocabulary flags, shared and last-reference removals, unrelated orphans, retained
-IDs, legacy renames/collisions, count repairs, missing/empty inputs, revisions, and
-rollback after a failed revision write. It checks idempotent index creation on new
-and existing schemas. Query-plan assertions use 1,000 tags, because SQLite may
-prefer a scan on a tiny table, and require indexed normalization and candidate
-lookups. Existing `db.rs` tests also cover query impact and shared mapping repairs.
-
-`src/library/vocabulary/__tests__/createKnownTags.test.ts` covers complete pagination, stable array identity,
-changed publication, overlapping changes, unchanged saves joining an active pass,
-failed-refresh retry, reset, and unmount. API and save-path tests cover both flag
-values. Save mocks and deferred responses in `src/app/__tests__/runtimeIntegration.test.ts` and the affected model tests derive their types from the API or action signatures, so
-missing required fields fail `bun run typecheck`. Runtime integration cases defer saves to verify shared metadata ownership and maintenance;
-vocabulary tests check refresh counts, and sidebar tests check mounted editor state and focus. `SuggestionClient.test.ts` composes the real vocabulary model and worker
-client with a controlled worker: twenty unchanged saves after hydration add zero
-page requests and zero worker vocabulary messages.
-
-Run the focused file-backed tests and the diagnostic benchmark with:
-
-```sh
-cargo test --manifest-path src-tauri/Cargo.toml --locked --test tag_vocabulary
-cargo test --manifest-path src-tauri/Cargo.toml --locked --test tag_save_benchmark -- --ignored --nocapture
-```
-
-The benchmark calls the real revision-aware single and bulk helpers on disposable
-WAL databases. It crosses 1,000/10,000/50,000 vocabulary names with 1/15/30 initial
-tags per target asset and 1/4/16 background assignments per vocabulary name. Each
-row reports the mean of twelve calls in microseconds, excluding fixture creation.
-Bulk calls process ten assets. Existing-name additions increase target counts over
-the twelve calls. All vocabulary names remain referenced by background assets.
-There are no timing thresholds. Keep build profile and host conditions the same
-when comparing revisions. See [recorded results](tag-save-benchmark.md).
-
-### Tag-save verification on 2026-10-03
-
-`bun run test:all` completed with exit 0 on Arch-based Linux using a private Xvfb
-and D-Bus session, disposable XDG directories and `MEDIATAGGER_TAG_EDITOR=1`.
-Quality checks, 699 frontend tests, 206 Rust tests and 28 desktop tests passed.
-The desktop runner discovered 16 spec files; 77 cases behind other opt-in flags
-were skipped. Two Rust diagnostics were ignored in the full suite; the tag-save
-benchmark runs separately as described in [the benchmark report](tag-save-benchmark.md).
-The configured RustSec exclusions and allowed warnings were unchanged.
-
-The tag-editor scenario observed 18 successful saves: thirteen responses with
-`vocabulary_changed=false` caused zero extra vocabulary pages; five responses with
-`true` caused exactly one page each. The final observer state recorded five pages,
-eighteen responses and zero pending pages. Both assets retained the multi-selection
-tag after frontend reload. The five tag-editor cases also passed independently.
-
-The desktop run exposed two issues corrected before the successful full rerun.
-Bulk save focus restoration now prevents parent scrolling while `TagEditor`
-reveals the input inside the field. The group-navigation regression now uses
-spaced integer orders, matching the current editor validation, while retaining
-the same neighbor-navigation assertions beyond the first page.
-
-To reproduce from the repository root, with the prerequisites above installed:
-
-```sh
-scratch=$(mktemp -d /tmp/mediatagger-tag-save-XXXXXX)
-export XDG_DATA_HOME="$scratch/data" XDG_CONFIG_HOME="$scratch/config"
-export XDG_CACHE_HOME="$scratch/cache" XDG_RUNTIME_DIR="$scratch/runtime"
-mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR"
-chmod 700 "$XDG_RUNTIME_DIR"
-unset WAYLAND_DISPLAY
-export GDK_BACKEND=x11 LANG=C.UTF-8 LC_ALL=C.UTF-8 MEDIATAGGER_TAG_EDITOR=1
-dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1100x24 -nolisten tcp' \
-  sh -c 'export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; bun run test:all'
-```
-
-The spec removes its synthetic media roots. After the desktop processes exit,
-unmount any session-owned FUSE mounts below `$scratch/runtime/doc` and
-`$scratch/runtime/gvfs` before removing the scratch directory. Desktop screenshots and IPC evidence stay local under
-`artifacts/`; keep redirected command logs local as well. No media or raw desktop
-artifacts accompany this report.
-
-## Solid feature verification
-
-Migration-only shell/reference specs and renderer switches have been removed.
-`bun run test:build` checks the actual production module graph for the Solid entry and
-absence of React, its adapters and the removed source trees.
-
-`src/test/renderSolid.tsx` updates props under one component owner; `settle.ts` supplies
-explicit batch boundaries. Virtual grid tests retain 10,000/26,000/1,000,000-slot limits,
-row-pool identity, null-ref startup, resize anchoring and cleanup. Query/cache tests
-exercise page eviction and in-place page merges. Model tests use deferred IPC for
-canonical publication, contention, partial responses and disposal.
-
-Run opt-in suites under the private display and disposable XDG profile described above:
-
-```sh
-MEDIATAGGER_GALLERY_BROWSING=1 bun run test:e2e:tauri --spec e2e/specs/gallery-browsing.e2e.js
-MEDIATAGGER_TAG_EDITOR=1 MEDIATAGGER_GALLERY_SELECTION=1 bun run test:e2e:tauri \
-  --spec e2e/specs/tag-editor.e2e.js --spec e2e/specs/gallery-selection.e2e.js --spec e2e/specs/group-order.e2e.js
-MEDIATAGGER_SETTINGS_MAINTENANCE=1 bun run test:e2e:tauri --spec e2e/specs/settings-maintenance.e2e.js
-```
-
-Gallery browsing indexes 2,048 PNGs plus GIF/video fixtures, crosses 16 pages (within the
-24-page cache, so eviction is covered by `gallery.performance`), keeps the DOM bounded, and records geometry at 1440/600/320px in English/Polish and both themes.
-Tag-editor tests verify persisted writes, vocabulary IPC counts and focus. Maintenance
-holds delivery of a real scan response across settings remount, and verifies mixed duplicate
-batches against files and reloaded rows. Native chooser interaction is mocked in frontend
-tests; desktop CSV/bundle roundtrips call real commands directly.
-
-`MEDIATAGGER_REDUCED_MOTION=1` requires the actual WebView preference, configured through the
-isolated GTK profile. Run animation, thumbnail, activity and maintenance variants with it.
-Screenshots, timing samples and raw logs stay ignored under `artifacts/`.
-
-
-## Lightbox page recovery and late image loads
-
-`MEDIATAGGER_LIGHTBOX_RECOVERY=1` enables `e2e/specs/lightbox-recovery.e2e.js`.
-Run it with the private Xvfb display and disposable XDG profile described above:
-
-```sh
-MEDIATAGGER_LIGHTBOX_RECOVERY=1 bun run test:e2e:tauri --spec e2e/specs/lightbox-recovery.e2e.js
-```
-
-The spec indexes 132 copied PNG fixtures. It changes the requested offset of the second
-page to an invalid unsigned value at the fetch boundary, producing a real native rejection.
-It verifies cached Previous, visible lightbox Retry, exactly one fresh page request after
-restoring the payload, and navigation from index 127 to 128. A second case retains image A,
-navigates to loaded image B, then assigns a synthetic SVG source to detached A to deliver
-an actual WebKit load event. B retains its fitted dimensions and zoom, and subsequent zoom
-and reset still target B. This controls late DOM delivery, not the original asset protocol's
-network or decode timing. Screenshots and JSON observations stay in ignored
-`artifacts/lightbox-recovery/`; media and isolated app data are disposable.
-
-The focused model/component tests in `createLightbox.test.ts`, `imageControls.test.tsx`
-and `createAssetQuery.test.ts` cover prefetch failure, repeat Retry failure, selection/close/
-refresh/disposal races, target-only page recovery, ID/path image replacement, inactive
-owners and pan after late load. Run the affected frontend layer with:
-
-```sh
-bun run test -- src/features/lightbox src/library/query/__tests__/createAssetQuery.test.ts src/app/__tests__/lightboxRecovery.test.tsx
-```
-
-
-## Selection retry after layout changes
-
-`MEDIATAGGER_SELECTION_RECOVERY=1` enables `e2e/specs/selection-recovery.e2e.js`.
-Run with a private Xvfb display and disposable XDG profile as described above:
-
-```sh
-MEDIATAGGER_SELECTION_RECOVERY=1 bun run test:e2e:tauri --spec e2e/specs/selection-recovery.e2e.js
-```
-
-The spec indexes 2,052 copied PNG fixtures and scrolls across many query pages, so the
-selected range spans unloaded and evicted pages. Selections read IDs through the binary
-`get_asset_query_id_range` command, not pages: the spec fails that read by sending a
-negative unsigned `start` at the fetch boundary. Native Shift-click and rectangle
-selection must retain their previous IDs, render the gallery error banner, survive its
-actual ResizeObserver geometry change, and complete the original additive range through
-the visible Retry button with exactly one successful range read for `0..=endpoint`. It
-records range requests and measured grid margins under ignored `artifacts/selection-recovery/`.
-The scroll helper allows one pixel at viewport edges because WebKit rounds `scrollTop`
-while active rectangle scrolling preserves fractional offsets. A failure records the
-last forty scroll attempts, including requested index, actual offsets and tile bounds.
-Frontend regressions in `GalleryGrid.test.tsx`, `createGridHandlers.test.tsx` and
-`createSelection.test.ts` cover the integrated query/selection/banner path, pending reads,
-live gesture cancellation, new input, mode/query changes, identity reset and disposal.
-
-
-## Million-result gallery layout
-
-Run `sh e2e/gallery-scale/run.sh` from the repository root. It builds the actual
-`GalleryGrid`, its row-pool virtualizer, selection model and production CSS into a standalone
-fixture, then opens an ephemeral WebKitGTK 4.1 view on a private Xvfb display.
-Python needs PyGObject and GTK 3/WebKit2 4.1 typelibs. Native input uses libX11 and
-libXtst; screenshots require ImageMagick `import`. The runner uses temporary XDG
-folders, a loopback fixture server and its own display. It does not attach to Tauri
-or read the user's library. Do not run `webkit.py` against a normal desktop.
-
-Lazy synthetic summaries exercise one million results at one, five, six and eight
-columns, narrow width, tile-size changes, viewport-height changes and resize anchors.
-Assertions require final index 999999 to be visible, demanded and selected by native
-clicks, with a spacer no taller than `MAX_GRID_HEIGHT` (16,000,000 pixels), the windowed
-mode with the gallery scrollbar, unchanged columns when the native gutter is removed, and
-fewer than 120 mounted tiles. XTest drags the gallery scrollbar thumb, presses its track,
-sends End/Home from a focused tile, wheels after an idle window recentre (which must keep
-the visible tiles), and drives Shift-click and rectangle selection. The fixture checks
-global selection IDs and range reads, then disposes the gallery and checks that further
-scroll/resize events publish no ranges. It also includes a native 100-result control. Screenshots, JSON results and profile/server
-cleanup evidence remain ignored under `artifacts/gallery-scale/`.
-
-This establishes native layout and input behavior with synthetic data. Range callbacks
-represent page demand; there is no million-row SQLite query, thumbnail rendering or
-performance comparison. The integrated `GalleryGrid.test.tsx` regression separately
-runs the real sparse page cache with a mocked transport, demands offset 999936 and
-checks the final tile, bounded cache and footer total. Footer tests check the
-end state and its language change; there is no sequential `hasMore`/reach-end loader, so
-sparse viewport demand is the only page loader. For live media/IPC and timing provenance
-use the separate gallery browsing and performance suites above.
-
-`bun run typecheck` and `bun run lint` cover the fixture sources (`e2e/gallery-scale/tsconfig.json`, `*.ts`/`*.tsx`), so there is no separate manual `tsc` step.
-
-```sh
-bun run test -- src/features/gallery src/app/__tests__/gallery.test.tsx src/library/__tests__/createLibrary.test.ts src/library/query/__tests__/createAssetQuery.test.ts
-sh e2e/gallery-scale/run.sh
-```
-
-### Million-result timeline jump and select-all
-
-`GALLERY_MILLION=1 sh e2e/gallery-scale/run.sh` opens `million.html` (`million.tsx`) in the same private WebKitGTK setup. It mounts the production `createLibrary` page cache, `GalleryGrid` with `GalleryTimelineScrubber`, and `createSelection` wired as in `createAppRuntime`. Only the transport is synthetic: one million results, 120 months (January 2016 to December 2025) split into backend-sized sections of at most 5,000, and pages and the sections read answered after 12 ms. A stand-in `<output>` shows `selection.count`, as the bulk dock counter does.
-
-- **Timeline:** three samples, each from a fresh session (empty page cache). XTest presses End on the focused rail; the time runs from the first capturing `keydown` listener to the first animation frame in which the first tiles of the oldest month are in view with data. Each End sample must request at least one page (a sample served from cache fails the run; the page count is recorded but not compared with one) and stay below 300 ms; Home returns to the anchor page. The rail's `aria-valuetext` must read the oldest month.
-- **Select-all:** in bulk mode, XTest Ctrl+A from a focused tile; the time runs from the `keydown` listener to the counter text `1000000` (MutationObserver) and must stay below 50 ms, with no `get_asset_query_id_range` call (the mock rejects it), no materialized IDs (`ids.size === 0`, `ranged`), and visible tiles marked selected. Three samples.
-
-WebKitGTK's `event.timeStamp` for XTest keys is not on the `performance.now()` clock, so the fixture timestamps in its own listener; the native input latency before that is not part of the number. Results go to `artifacts/gallery-scale/result.json`, with screenshots `million-oldest-month.png` and `million-select-all.png`. Like the other fixtures this measures frontend work on software-rendered Xvfb, not SQLite, real thumbnails or native IPC; the backend side of both operations is in `grid_baseline.rs` and `backend_integration` (`one_million_select_all_tag_and_favorite`).
-
-```sh
-GALLERY_MILLION=1 sh e2e/gallery-scale/run.sh
-```
-
-### Scroll height probe
-
-`GALLERY_HEIGHT_PROBE=1 sh e2e/gallery-scale/run.sh` opens `height-probe.html`, a plain-DOM
-page with the production `.gallery-scroll` CSS, in the same private WebKitGTK setup. For
-spacers from 4M to 33.5M pixels it records `scrollHeight`, `scrollTop` write/read-back
-(odd and fractional), the layout offset and `elementFromPoint` hit of a 2D-translated
-`contain: strict` marker near the end, one native wheel step, and a screenshot per height.
-It then compares the native gutter with `scrollbar-color: transparent` and
-`scrollbar-width: none`. Check painting afterwards with ImageMagick, for example
-`convert artifacts/gallery-scale/height-probe-paint-16000k.png -format '%[pixel:p{150,290}]' info:`
-(the marker is `srgb(204,51,51)`). For device scale 2, run `webkit.py` through the same
-environment with `GDK_SCALE=2` and a larger Xvfb screen, and double the pixel coordinates.
-WebKitGTK 2.54.2 was exact up to 16,777,000 pixels and from 16,800,000 pixels rounded odd
-offsets and stopped painting the marker at both scales; `MAX_GRID_HEIGHT` derives from this
-(see [gallery behavior](../subsystems/library-query-and-gallery.md#virtual-range-loading-and-thumbnail-prefetch)).
-
-## Fast gallery scrolling
-
-`createVirtualGrid.test.tsx` covers the half-viewport threshold, cumulative logical
-distance across reversals, slow motion, the 150 ms idle deadline, unchanged final
-ranges, geometry anchors and disposal. The integrated
-`GalleryGrid.test.tsx` checks that a fast jump keeps loaded tiles and images
-while page and thumbnail demand stop, that paused placeholders do not
-pulse, and that uncached slots skip passing pages and resume the final range.
-Library tests retain late pages and independent selection/lightbox reads through
-pause and filter changes.
-
-Run the gallery and library suite, type checks and native scale fixture with the
-commands in [million-result gallery layout](#million-result-gallery-layout).
-The native fixture waits past the pause deadline before inspecting loaded tiles.
-
-For a separate native timing run:
-
-```sh
-GALLERY_PERFORMANCE=1 sh e2e/gallery-scale/run.sh
-```
-
-`performance.tsx` uses the actual gallery and sparse page cache with `thumb://` tiles,
-26,000 synthetic summaries and generated SVG thumbnails. The Tauri transport is mocked
-with 12 ms page replies; `webkit.py` registers a synthetic `thumb` scheme that answers
-each thumbnail after 20 ms. XTest drags the real
-scrollbar thumb in sixty steps spaced 20 ms apart, repeating three times after
-query/cache reset. Both variants must reach index 25999. The script records rAF
-intervals during motion and the first 150 ms after the last position change,
-page invocation counts, `thumb://` and cached-only (`c=1`) image requests, and time from the last
-scroll event to a loaded visible image and to image opacity above 0.95. It also
-checks that no paused frame has pulsing placeholders or spinners, and records paused
-frames that still show loaded images and the tile elements created per drag.
-
-For a before/after comparison, run the fixture on the earlier commit and on the change,
-copying `artifacts/gallery-scale/result.json` after each run because the next run
-replaces it. (The former `GALLERY_BASELINE_DIR` source substitution was removed with
-`@tanstack/virtual-core`, which the old sources need.) Run both variants without
-concurrent builds or test suites. This is a frontend
-comparison on software-rendered Xvfb, not a SQLite, native IPC or real-media decode
-benchmark. Results include the pause's deliberate delay. Gallery images now appear at full opacity
-as soon as they load; the historical comparison below was recorded with the fade enabled.
-
-The runner leaves raw samples, request traces, screenshots and profile/server
-cleanup evidence in ignored `artifacts/gallery-scale/`. The performance screenshot
-is `performance-thumbnails.png`.
-
-The initial fast-scroll verification on 2026-10-17, before removal of the gallery
-image fade, used WebKitGTK 2.54.1 on private Xvfb, with three passes
-per variant and no concurrent tests. Both variants stopped at the same physical
-scroll offset, 1,611,408 pixels, with the final result visible.
-
-| Metric per drag | Before | After |
-| --- | --- | --- |
-| rAF interval p95 | 21 to 23 ms | 17 ms |
-| Largest rAF interval | 22 to 28 ms | 17 to 18 ms |
-| Page requests | 56 to 62 | 2 |
-| Thumbnail batch requests | 17 to 19 | 1 |
-| Thumbnail IDs requested | 756 to 860 | 28 |
-| First loaded visible image after stopping | 33 to 85 ms | 233 to 238 ms |
-| Visible image opacity above 0.95 after stopping | 295 to 341 ms | 489 to 490 ms |
-
-The final two page reads were offsets 25856 and 25984, both in the current overscan
-range. An intermediate run exposed an unrelated offset-128 read through the old
-sequential near-end callback. That callback has since been removed entirely (grid
-performance stage 04): only viewport demand loads pages, and the integrated
-million-result regression rejects earlier offsets. The timing fixture no longer passes a
-near-end callback.
-All 242 sampled paused frames across the final three passes had no images or animations.
-The longer image delay is the cost of the 150 ms pause plus queueing, loading and fade.
-These samples show reduced frontend work and more regular frames in this fixture;
-they do not establish timings for real media collections or GPU-rendered desktops.
-
-The focused run passed 217 tests across 19 files, application and fixture type checks,
-Biome lint and the production module-graph build check. The native million-result suite
-passed all ten layout/input scenarios. Baseline/final timing samples are saved locally
-as `performance-before.json` and `performance-after.json`, and scale results as
-`scale-result.json`, in `artifacts/gallery-scale/`. Both timing runs and the scale run
-confirmed removal of their temporary profiles and shutdown of their fixture servers.
-No Rust or full Tauri desktop suite was run for this frontend-only change.
-
-
-A follow-up on 2026-10-17 removed `fadeIn` from `GalleryTile` after reproducing dim
-incoming rows below the fast-scroll thresholds. The timing fixture now also drives
-forty actual DOM scroll-position changes of 240 pixels at 60 ms intervals in a
-600-pixel viewport. It samples decoded visible images each animation frame before
-the native scrollbar scenarios. This paced scenario uses DOM scrolling in WebKitGTK,
-not native wheel input; the existing three scrollbar drags still use XTest.
-
-Before the fix, 114 of 154 frames contained dimmed, already loaded images, with up
-to eight affected images and minimum opacity 0.574. After the fix, none of 156 frames
-contained dimmed images. Neither run activated the fast-scroll pause during this
-scenario. After native scrollbar dragging, loaded and fully visible image times
-now coincide at 223 to 240 ms after the last scroll event; p95 frame intervals stayed
-at 17 ms, with two final-range page requests and one thumbnail batch per drag.
-Raw results and screenshots are in `artifacts/gallery-scale/fade-before.json`,
-`fade-after.json`, `moderate-scroll-before.png` and `moderate-scroll-after.png`.
-This follow-up used the isolated WebKitGTK fixture; the updated full-Tauri
-`thumbnail-fade.e2e.js` expectations were not run in this check.
+- Pick the layer from the table above and keep fixtures in temporary directories.
+- A new backend call: a port method, its `CoreBackend` implementation, a line in `fake_backend!` and a test in `backend/core_tests.rs`.
+- A new snapshot fact of the control surface: `probe.rs`, the state probe table above and `a_snapshot_has_the_documented_members` together.
+- A new scenario: the three places of [Scenarios](#scenarios).
+- Report what ran and what remains unverified.

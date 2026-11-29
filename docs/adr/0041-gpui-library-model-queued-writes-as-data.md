@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-21
 - Areas: GPUI port, metadata coordination, tags, vocabulary, settings maintenance
-- Related: [search, tags and media groups](../subsystems/search-tags-and-media-groups.md#gpui-port-metadata-mutations-and-the-vocabulary), [frontend conventions](../frontend/architecture-and-ui-conventions.md#gpui-port-runtime-window-and-shell), [GPUI port plan](../plans/gpui-port/README.md) (epic E08, decision D4), [ADR 0001](0001-per-asset-metadata-write-queue.md), [ADR 0033](0033-feff-is-tag-whitespace-in-rust-and-legacy-rows-are-split-on-read.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0040](0040-gpui-query-model-tickets-and-timer-throttle.md)
+- Related: [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), [frontend conventions](../frontend/gpui-architecture.md), [GPUI port plan](../plans/gpui-port/README.md) (epic E08, decision D4), [ADR 0001](0001-per-asset-metadata-write-queue.md), [ADR 0033](0033-feff-is-tag-whitespace-in-rust-and-legacy-rows-are-split-on-read.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0040](0040-gpui-query-model-tickets-and-timer-throttle.md)
 
 ## Context
 

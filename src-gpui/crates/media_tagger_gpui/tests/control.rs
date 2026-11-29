@@ -175,7 +175,12 @@ fn the_surface_modules_are_declared_under_the_e2e_configuration_only() {
         "the configuration is set inside the comparison"
     );
     assert_eq!(build.matches("rustc-cfg=").count(), 1);
-    assert!(build.contains("const E2E_IDENTIFIER: &str = \"com.example.mediatagger.gpui.e2e\";"));
+    // The identifiers live in src/identity.rs, which build.rs includes.
+    assert!(build.contains("#[path = \"src/identity.rs\"]"));
+    let identity = std::fs::read_to_string(crate_dir.join("src/identity.rs")).expect("identity.rs");
+    assert!(
+        identity.contains("pub const E2E_IDENTIFIER: &str = \"com.example.mediatagger.gpui.e2e\";")
+    );
 
     let control = std::fs::read_to_string(crate_dir.join("src/control.rs")).expect("control.rs");
     let lines: Vec<&str> = control.lines().collect();

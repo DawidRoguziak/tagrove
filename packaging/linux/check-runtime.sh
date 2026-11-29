@@ -7,12 +7,11 @@ for binary in "$@"; do
   if grep -q 'not found' <<< "$dependencies"; then exit 1; fi
 done
 ldd "$1" | grep 'libmpv'
-ldd "$1" | grep 'libgtk-3'
-ldd "$1" | grep 'libwebkit2gtk-4.1'
+# The GPUI binary draws without GTK and WebKitGTK.
+# (An explicit test: `set -e` ignores the status of a pipeline negated with `!`.)
+if ldd "$1" | grep -E 'libgtk-3|libwebkit2gtk'; then
+  echo "$1 links GTK or WebKitGTK" >&2
+  exit 1
+fi
 "$2" -v error -f lavfi -i color=c=red:s=64x64 -frames:v 1 -y /tmp/tagrove-package-frame.png
 "$3" -v error -show_entries stream=width,height /tmp/tagrove-package-frame.png
-python3 - <<'PY'
-import ctypes
-for library, symbol in [("libEGL.so.1", "eglGetProcAddress"), ("libGL.so.1", "glXGetProcAddressARB"), ("libGLESv2.so.2", "glGetString")]:
-    assert getattr(ctypes.CDLL(library), symbol)
-PY

@@ -1,9 +1,9 @@
 # 0011: Audit QA runs on a reflink copy inside a sandbox
 
-- Status: Accepted
+- Status: Accepted; its `app:control` input commands superseded by [0053](0053-gpui-e2e-control-surface-on-standard-streams-and-input-through-the-private-display.md) (`app:control` was removed in E22; the QA stages must move to `gpui:control` before they run again)
 - Date: 2026-11-08
 - Areas: testing, data safety, security surface, agent tooling
-- Related: [audit process](../development/audit/README.md), [audit safety model](../../.claude/skills/audit/references/safety.md), [testing: persistent desktop control](../development/testing.md#persistent-desktop-control), [ADR 0023](0023-app-control-unresponsive-state-and-out-of-queue-stop.md)
+- Related: [audit process](../development/audit/README.md), [audit safety model](../../.claude/skills/audit/references/safety.md), [testing: persistent desktop control](../development/testing.md#gpui-window-driver-and-session-test), [ADR 0023](0023-app-control-unresponsive-state-and-out-of-queue-stop.md)
 
 ## Context
 

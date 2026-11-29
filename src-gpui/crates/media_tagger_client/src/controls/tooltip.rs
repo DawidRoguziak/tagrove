@@ -4,8 +4,9 @@
 //! application in both themes.
 //!
 //! [`TOOLTIP_SITES`] lists every `title` of the Solid sources with what it shows and
-//! where the GPUI interface shows the same; a test reads the Solid sources and fails
-//! when a site is added or removed without the list.
+//! where the GPUI interface shows the same. The Solid sources are gone since the cutover
+//! (E22); the list is the inventory frozen then, and the adapter checks every listed site
+//! against its views.
 //!
 //! [`TooltipPresses`] is what the pointer's buttons do to tooltips: a press takes away
 //! the one that shows and the one that waits to show, and none shows while a button is
@@ -385,8 +386,6 @@ pub const TITLE_PROPERTIES_THAT_ARE_NOT_TOOLTIPS: &[(&str, &str, &str)] = &[
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
-
     use super::*;
     use crate::{
         i18n::{I18n, Language, Params},
@@ -489,167 +488,30 @@ mod tests {
         assert_eq!(tooltip_text("a.png"), Some("a.png"));
     }
 
-    fn solid_root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src")
-    }
-
-    /// Every `.tsx` source of the Solid interface that is not a test, with its path
-    /// below `src`.
-    fn solid_sources() -> Vec<(String, String)> {
-        fn walk(dir: &Path, root: &Path, found: &mut Vec<(String, String)>) {
-            let entries =
-                std::fs::read_dir(dir).unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
-            for entry in entries {
-                let path = entry.expect("a directory entry").path();
-                let name = path.file_name().unwrap().to_string_lossy().into_owned();
-                if path.is_dir() {
-                    if name != "__tests__" && name != "test" {
-                        walk(&path, root, found);
-                    }
-                } else if name.ends_with(".tsx") && !name.contains(".test.") {
-                    let relative = path.strip_prefix(root).unwrap();
-                    let relative = relative.to_string_lossy().replace('\\', "/");
-                    let source = std::fs::read_to_string(&path)
-                        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-                    found.push((relative, source));
-                }
-            }
-        }
-        let root = solid_root().canonicalize().expect("the Solid sources");
-        let mut found = Vec::new();
-        walk(&root, &root, &mut found);
-        found.sort();
-        assert!(found.len() > 50, "the Solid sources moved: {}", found.len());
-        found
-    }
-
-    /// The value that starts at `source`: a braced expression or a quoted string.
-    fn attribute_value(source: &str) -> &str {
-        let mut depth = 0usize;
-        let quoted = source.starts_with('"');
-        for (index, character) in source.char_indices() {
-            match character {
-                '"' if quoted && index > 0 => return &source[..=index],
-                '{' if !quoted => depth += 1,
-                '}' if !quoted => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return &source[..=index];
-                    }
-                }
-                _ => {}
-            }
-        }
-        panic!(
-            "an attribute value that does not end: {}",
-            &source[..40.min(source.len())]
+    /// The inventory as it stood when the Solid sources were removed (E22): the test that
+    /// read every `title` of those sources passed with exactly these sites.
+    #[test]
+    fn the_inventory_is_the_one_frozen_at_the_cutover() {
+        assert_eq!(TOOLTIP_SITES.len(), 29);
+        let mut pairs: Vec<(&str, &str)> = TOOLTIP_SITES
+            .iter()
+            .map(|site| (site.solid, site.title))
+            .collect();
+        pairs.sort();
+        pairs.dedup();
+        assert_eq!(pairs.len(), TOOLTIP_SITES.len(), "a title is listed twice");
+        assert_eq!(
+            TITLE_PROPERTIES_THAT_ARE_NOT_TOOLTIPS
+                .iter()
+                .map(|(component, _, _)| *component)
+                .collect::<Vec<_>>(),
+            ["UiAlert", "LightboxVideoPlayer"]
         );
     }
 
-    /// The name of the JSX element whose opening tag holds the byte `at`.
-    fn element_at(source: &str, at: usize) -> &str {
-        let before = &source[..at];
-        let mut end = before.len();
-        while let Some(open) = before[..end].rfind('<') {
-            let name = &before[open + 1..];
-            let length = name
-                .find(|character: char| !character.is_ascii_alphanumeric())
-                .unwrap_or(name.len());
-            if length > 0 && name.as_bytes()[0].is_ascii_alphabetic() {
-                return &name[..length];
-            }
-            end = open;
-        }
-        panic!("no element before byte {at}");
-    }
-
-    /// Every `title` attribute of the Solid sources: file, element, value.
-    fn solid_titles() -> Vec<(String, String, String)> {
-        let mut titles = Vec::new();
-        for (file, source) in solid_sources() {
-            let mut from = 0;
-            while let Some(found) = source[from..].find("title=") {
-                let at = from + found;
-                from = at + "title=".len();
-                let attribute = source[..at]
-                    .chars()
-                    .next_back()
-                    .is_some_and(char::is_whitespace);
-                if !attribute {
-                    continue;
-                }
-                let value = attribute_value(&source[from..]);
-                let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
-                titles.push((file.clone(), element_at(&source, at).to_owned(), value));
-            }
-        }
-        titles
-    }
-
     #[test]
-    fn the_inventory_lists_every_title_of_the_solid_sources() {
-        let not_tooltips: Vec<&str> = TITLE_PROPERTIES_THAT_ARE_NOT_TOOLTIPS
-            .iter()
-            .map(|(component, _, _)| *component)
-            .collect();
-        let mut found: Vec<(String, String)> = solid_titles()
-            .into_iter()
-            .filter(|(_, element, _)| !not_tooltips.contains(&element.as_str()))
-            .map(|(file, _, value)| (file, value))
-            .collect();
-        found.sort();
-        let mut listed: Vec<(String, String)> = TOOLTIP_SITES
-            .iter()
-            .map(|site| (site.solid.to_owned(), site.title.to_owned()))
-            .collect();
-        listed.sort();
-
-        let missing: Vec<_> = found.iter().filter(|site| !listed.contains(site)).collect();
-        let gone: Vec<_> = listed.iter().filter(|site| !found.contains(site)).collect();
-        assert!(
-            missing.is_empty() && gone.is_empty(),
-            "TOOLTIP_SITES is out of step with the Solid sources.\n\
-             A title the list does not have (add it, and its tooltip to the GPUI view): {missing:#?}\n\
-             A listed title the sources no longer have (remove it, and its tooltip): {gone:#?}"
-        );
-        assert_eq!(found, listed, "a title is listed or set twice");
-    }
-
-    #[test]
-    fn the_title_properties_that_are_not_tooltips_still_are_not() {
-        let titles = solid_titles();
-        for (component, file, line) in TITLE_PROPERTIES_THAT_ARE_NOT_TOOLTIPS {
-            let source = std::fs::read_to_string(solid_root().join(file))
-                .unwrap_or_else(|error| panic!("{file}: {error}"));
-            assert!(source.contains(line), "{file} lost: {line}");
-            assert!(
-                titles.iter().any(|(_, element, _)| element == component),
-                "{component} is no longer given a title"
-            );
-        }
-        // An icon's `title` would be an SVG `<title>`, which is a tooltip too; nothing
-        // sets one, or the inventory test above fails on it.
-        assert!(titles.iter().all(|(_, element, _)| element != "UiIcon"));
-    }
-
-    #[test]
-    fn the_solid_sources_have_no_other_kind_of_tooltip() {
-        for (file, source) in solid_sources() {
-            for other in ["data-tip", "tooltip", "<abbr", "setAttribute(\"title\""] {
-                assert!(!source.contains(other), "{file} has {other}");
-            }
-            if file != "ui/controls/UiIcon.tsx" {
-                assert!(!source.contains("<title"), "{file} has an SVG title");
-            }
-        }
-        let styles = crate::controls::STYLESHEET;
-        assert!(!styles.contains("tooltip") && !styles.contains("data-tip"));
-    }
-
-    #[test]
-    fn every_listed_text_is_a_key_the_solid_sources_name() {
+    fn every_listed_text_is_a_key_of_the_locale_files() {
         let i18n = I18n::new(Language::default());
-        let sources = solid_sources();
         let params = Params::new().with_count(2);
         for site in TOOLTIP_SITES {
             let TooltipText::Keys(keys) = site.text else {
@@ -660,11 +522,6 @@ mod tests {
                 assert!(
                     i18n.resolve(key, &params).is_some(),
                     "{}: {key} is not a text of the locale files",
-                    site.solid
-                );
-                assert!(
-                    sources.iter().any(|(_, source)| source.contains(key)),
-                    "{}: no Solid source names {key}",
                     site.solid
                 );
             }

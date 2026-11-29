@@ -58,25 +58,17 @@ pub fn alert_visuals(tokens: &ThemeTokens, tone: AlertTone) -> AlertVisuals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{controls::control_source, theme::ThemeName};
+    use crate::theme::ThemeName;
 
-    #[test]
-    fn the_solid_alert_still_has_the_classes_copied_here() {
-        let source = control_source("UiAlert.tsx");
-        for class in [
-            "rounded-[var(--radius-control)] border px-3.5 py-3 text-base-content",
-            "border-warning/52 bg-warning/14",
-            "border-error/52 bg-error/14",
-            "border-info/52 bg-info/14",
-            "m-0 text-xs font-semibold leading-5 text-base-content",
-            "m-0 text-xs leading-5 text-base-content/78",
-            "mt-0.5",
-            r#"tone: "info""#,
-        ] {
-            assert!(source.contains(class), "UiAlert.tsx lost: {class}");
-        }
-    }
-
+    /// The classes of the Solid `UiAlert.tsx` this control copies, as they stood at the cutover (E22):
+    /// - `rounded-[var(--radius-control)] border px-3.5 py-3 text-base-content`
+    /// - `border-warning/52 bg-warning/14`
+    /// - `border-error/52 bg-error/14`
+    /// - `border-info/52 bg-info/14`
+    /// - `m-0 text-xs font-semibold leading-5 text-base-content`
+    /// - `m-0 text-xs leading-5 text-base-content/78`
+    /// - `mt-0.5`
+    /// - `tone: "info"`
     #[test]
     fn each_tone_tints_border_and_background() {
         for theme in ThemeName::ALL {

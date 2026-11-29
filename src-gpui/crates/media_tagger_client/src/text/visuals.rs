@@ -161,8 +161,6 @@ mod tests {
     use super::*;
     use crate::theme::{ThemeName, DARK, LIGHT};
 
-    const STYLESHEET: &str = include_str!("../../../../../src/styles.css");
-
     const FOCUSED: FieldState = FieldState {
         focused: true,
         disabled: false,
@@ -172,23 +170,16 @@ mod tests {
         disabled: true,
     };
 
-    #[test]
-    fn the_stylesheet_still_has_the_rules_this_module_copies() {
-        for rule in [
-            "border-radius: var(--radius-control);",
-            "background: var(--surface-raised);",
-            "color: var(--color-base-content);",
-            "padding: 8px 10px;",
-            "box-shadow: var(--field-shadow);",
-            "input::placeholder { color: var(--text-muted); }",
-            "input:disabled, select:disabled { cursor: not-allowed; opacity: 0.55; }",
-            "box-shadow: var(--field-shadow-focus);",
-            "::selection { background: var(--color-primary); color: var(--color-primary-content); }",
-        ] {
-            assert!(STYLESHEET.contains(rule), "src/styles.css lost: {rule}");
-        }
-    }
-
+    /// The rules of the Solid stylesheet this module copies, as they stood at the cutover (E22):
+    /// - `border-radius: var(--radius-control);`
+    /// - `background: var(--surface-raised);`
+    /// - `color: var(--color-base-content);`
+    /// - `padding: 8px 10px;`
+    /// - `box-shadow: var(--field-shadow);`
+    /// - `input::placeholder { color: var(--text-muted); }`
+    /// - `input:disabled, select:disabled { cursor: not-allowed; opacity: 0.55; }`
+    /// - `box-shadow: var(--field-shadow-focus);`
+    /// - `::selection { background: var(--color-primary); color: var(--color-primary-content); }`
     #[test]
     fn a_boxed_field_uses_the_input_tokens_of_its_theme() {
         for theme in ThemeName::ALL {
@@ -237,23 +228,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_tag_list_filter_still_has_the_classes_of_an_outlined_field() {
-        const TAG_LIST_MODAL: &str =
-            include_str!("../../../../../src/features/search/tag-list/TagListModal.tsx");
-        for class in [
-            " border border-base-content/12 bg-base-100 px-3 py-2.5 ",
-            " shadow-[var(--shadow-surface)] ",
-            " focus-visible:border-primary/40 ",
-            " focus-visible:shadow-[var(--field-shadow-focus)]",
-        ] {
-            assert!(
-                TAG_LIST_MODAL.contains(class),
-                "TagListModal.tsx lost: {class}"
-            );
-        }
-    }
-
+    /// The filter of the Solid `TagListModal.tsx` was an outlined field, as it stood at the cutover (E22):
+    /// - `border border-base-content/12 bg-base-100 px-3 py-2.5`
+    /// - `shadow-[var(--shadow-surface)]`
+    /// - `focus-visible:border-primary/40`
+    /// - `focus-visible:shadow-[var(--field-shadow-focus)]`
     #[test]
     fn an_outlined_field_has_a_border_on_the_base_background() {
         for theme in ThemeName::ALL {
@@ -285,15 +264,10 @@ mod tests {
 
     /// The rename field of the duplicate resolver: its frame carries the 0.55 of
     /// `input:disabled`, so the text inside is 40 % of the base content once (0.22 in
-    /// all), not 0.55 twice (0.30).
+    /// all), not 0.55 twice (0.30). The Solid `DuplicateAssetCard.tsx` drew it as a daisyUI
+    /// input (`class="input input-sm …"`) at the cutover (E22).
     #[test]
     fn a_framed_field_takes_the_disabled_colours_of_the_daisy_input_and_no_opacity() {
-        const ASSET_CARD: &str =
-            include_str!("../../../../../src/features/settings/DuplicateAssetCard.tsx");
-        assert!(
-            ASSET_CARD.contains("class=\"input input-sm "),
-            "DuplicateAssetCard.tsx: the rename field is no daisyUI input any more"
-        );
         for theme in ThemeName::ALL {
             let tokens = theme.tokens();
             let content = tokens.colors.base_content;

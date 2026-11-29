@@ -1,22 +1,15 @@
-# MediaTagger verification map
+# Feature map for a gpui:control session
 
-Start the controller and run doctor as described in [the skill](../SKILL.md). Use the session
-ID printed by `READY` as `control_session`. All fixtures and writes must remain temporary.
-Read the feature's gotchas before acting. Preserve action logs and screenshots after cleanup.
+The scenarios of `e2e/gpui/scenarios/` start the window in a named state with seeded media
+(`gpui:control start --scenario <id>`): the empty shell, the gallery at its tile sizes and with the
+month timeline, selection and the bulk dock, search with suggestions, the tag list, the lightbox on
+an image, a GIF and a video, the delete confirmation, and the settings sections (scan, import/export,
+duplicates, appearance and language, danger zone and About). `bun run gpui:control` without a
+scenario starts on the `control` seed (four PNGs, one GIF, two MP4s) in the gallery.
 
-- [Gallery and search](gallery-search.md): search submission, empty results, clear, tiles, timeline, selection, and tile size.
-- [Settings](settings.md): navigation, scan-path visibility, language, native folder picker, and long operations.
-- [Lightbox](lightbox.md): image viewing, keyboard close, tags, native video controls, and delete.
+Useful facts of the state probe (`docs/development/testing.md`, "State probe"): `view`, `theme`,
+`language`, `focus`, `layers`, `dialogs`, `library.results`, `search.text`, `selection.count`,
+`gallery.timeline`, `lightbox`, `tooltip`, `scrollbars`.
 
-The map covers these entry points only. Native file dialogs and GTK playback controls are
-driven with `native` (XTest on the private display, coordinates from a screenshot); no
-arbitrary IPC is exposed, so do not claim them as verified through an IPC call.
-
-Controller commands beyond click/fill/keys: `wait ... visible|hidden` (tile loader), `drag`
-(timeline scrubber, rectangle selection), `modclick` (Shift/Ctrl selection), `wheel ... ctrl`
-(tile size), `select` (language), `alert` (delete alert), `resize`, and `native`. Doctor states
-beyond `ok`: `alert-open`, `busy-maintenance`, `unresponsive`, `tainted`.
-
-For each proof, record the action and resulting state with `inspect` and `screenshot`. For
-a persistent change, reopen the affected UI or read the temporary database as well. Follow
-the owning subsystem documentation for broader test coverage.
+The Tauri-era recipes (CSS selectors through `app:control`) were removed with the Tauri
+application in epic E22.

@@ -321,68 +321,27 @@ mod tests {
     use super::{dialog, resolver};
     use crate::theme::TYPOGRAPHY;
 
-    const STYLESHEET: &str = include_str!("../../../../../src/styles.css");
-    const ASSET_CARD: &str =
-        include_str!("../../../../../src/features/settings/DuplicateAssetCard.tsx");
-
+    /// The Solid stylesheet had `h2, h3 { font-size: 18px; }`, and the five dialogs
+    /// (`DuplicateResolverDialog`, `DuplicateDeleteConfirmDialog`,
+    /// `ImportDbOverwriteConfirmDialog`, `ClearLibraryConfirmDialog`,
+    /// `RemoveScanRootConfirmDialog`) drew their heading as `<h3 class="m-0">`, without a size
+    /// class that would bring its own line height (as they stood at the cutover, E22).
     #[test]
     fn a_dialog_heading_is_an_h3_on_the_root_line_height() {
-        assert!(STYLESHEET.contains("h2, h3 { font-size: 18px; }"));
         assert_eq!(dialog::HEADING_SIZE, TYPOGRAPHY.h2_size);
         assert_eq!(
             dialog::HEADING_LINE_HEIGHT,
             TYPOGRAPHY.h2_size * TYPOGRAPHY.root_line_height
         );
-        // No size class on the headings: `text-lg` would bring its own line height.
-        for (name, source) in [
-            (
-                "DuplicateResolverDialog.tsx",
-                include_str!("../../../../../src/features/settings/DuplicateResolverDialog.tsx"),
-            ),
-            (
-                "DuplicateDeleteConfirmDialog.tsx",
-                include_str!(
-                    "../../../../../src/features/settings/DuplicateDeleteConfirmDialog.tsx"
-                ),
-            ),
-            (
-                "ImportDbOverwriteConfirmDialog.tsx",
-                include_str!(
-                    "../../../../../src/features/settings/ImportDbOverwriteConfirmDialog.tsx"
-                ),
-            ),
-            (
-                "ClearLibraryConfirmDialog.tsx",
-                include_str!("../../../../../src/features/settings/ClearLibraryConfirmDialog.tsx"),
-            ),
-            (
-                "RemoveScanRootConfirmDialog.tsx",
-                include_str!(
-                    "../../../../../src/features/settings/RemoveScanRootConfirmDialog.tsx"
-                ),
-            ),
-        ] {
-            let heading = source
-                .split("<h3 ")
-                .nth(1)
-                .and_then(|rest| rest.split('>').next())
-                .unwrap_or_else(|| panic!("{name} has a heading"));
-            assert!(heading.contains("class=\"m-0\""), "{name}: {heading}");
-        }
     }
 
+    /// The rename field of the Solid `DuplicateAssetCard.tsx`, as it stood at the cutover
+    /// (E22): `class="input input-sm h-10 w-full rounded-[var(--radius-control)] border
+    /// border-base-content/20 bg-base-100/70"`, with daisyUI's field shadow off
+    /// (`--depth: 0;`) and `input:disabled, select:disabled { cursor: not-allowed; opacity:
+    /// 0.55; }` in the stylesheet.
     #[test]
-    fn the_rename_field_still_has_the_classes_its_frame_copies() {
-        assert!(
-            ASSET_CARD.contains(
-                "class=\"input input-sm h-10 w-full rounded-[var(--radius-control)] border \
-                 border-base-content/20 bg-base-100/70\""
-            ),
-            "DuplicateAssetCard.tsx changed the rename field's classes"
-        );
-        assert!(STYLESHEET.contains("--depth: 0;"), "daisyUI's field shadow");
-        assert!(STYLESHEET
-            .contains("input:disabled, select:disabled { cursor: not-allowed; opacity: 0.55; }"));
+    fn the_rename_field_keeps_the_classes_its_frame_copies() {
         assert_eq!(resolver::INPUT_FONT_SIZE, TYPOGRAPHY.xs.size);
         assert_eq!(resolver::INPUT_DISABLED_OPACITY, 0.55);
         // The text of the disabled field: 40 % of the base content under that opacity.
@@ -390,14 +349,12 @@ mod tests {
         assert!((text * resolver::INPUT_DISABLED_OPACITY - 0.22).abs() < 1e-6);
     }
 
+    /// The rules of the Solid stylesheet, as they stood at the cutover (E22):
+    /// `.choice-input:focus-visible + span { outline: 2px solid var(--color-primary);
+    /// outline-offset: 2px; }` and `.theme-choice > span { display: grid; gap: 8px; padding:
+    /// 8px; border: 1px solid var(--border-soft);`.
     #[test]
     fn a_theme_card_has_the_outline_of_a_choice_input_around_its_border() {
-        assert!(STYLESHEET.contains(
-            ".choice-input:focus-visible + span { outline: 2px solid var(--color-primary); outline-offset: 2px; }"
-        ));
-        assert!(STYLESHEET.contains(
-            ".theme-choice > span { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--border-soft);"
-        ));
         assert_eq!(
             (
                 super::theme_choice::FOCUS_OUTLINE_OFFSET,

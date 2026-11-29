@@ -1,15 +1,17 @@
-//! Tagrove GPUI adapter (ADR 0036): the second UI adapter over `media_tagger_core`,
-//! next to the Tauri adapter in `src-tauri/`.
+//! Tagrove GPUI adapter (ADR 0036): the interface of the application over
+//! `media_tagger_core` since the Tauri adapter was removed (epic E22, ADR 0060).
 //!
 //! Dependency direction: `media_tagger_gpui` → `media_tagger_client` →
 //! `media_tagger_core`. This crate holds views and executor glue. It reaches the core
 //! only in `boot.rs` (startup composition); everything else goes through the client
-//! crate. `src-tauri/tests/architecture_boundaries.rs` enforces both.
+//! crate. `src-gpui/crates/media_tagger_core/tests/architecture_boundaries.rs` enforces
+//! both.
 
 pub mod animations;
 pub mod boot;
 pub mod cli;
 pub mod control;
+pub mod identity;
 pub mod media;
 pub mod opener;
 pub mod profile;

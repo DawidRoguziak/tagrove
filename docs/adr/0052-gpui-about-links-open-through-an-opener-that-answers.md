@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-28
 - Areas: GPUI port, settings, text field, dependencies, security surface
-- Related: [settings operations](../subsystems/settings-operations.md#gpui-port-settings), [GPUI interface](../frontend/gpui-architecture.md#parity-with-the-tauri-interface), [frontend conventions](../frontend/architecture-and-ui-conventions.md#gpui-port-the-text-field), [testing](../development/testing.md#gpui-workspace), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0038](0038-gpui-text-field-own-element-and-key-context.md), [ADR 0054](0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md) and [ADR 0055](0055-gpui-local-time-of-an-export-name-read-in-process-with-chrono.md) (decided in the same change and recorded apart), [GPUI port plan](../plans/gpui-port/README.md) (notes of E22)
+- Related: [settings operations](../subsystems/settings-operations.md), [GPUI interface](../frontend/gpui-architecture.md#differences-from-the-former-interface), [frontend conventions](../frontend/gpui-architecture.md), [testing](../development/testing.md#gpui-workspace), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0038](0038-gpui-text-field-own-element-and-key-context.md), [ADR 0054](0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md) and [ADR 0055](0055-gpui-local-time-of-an-export-name-read-in-process-with-chrono.md) (decided in the same change and recorded apart), [GPUI port plan](../plans/gpui-port/README.md) (notes of E22)
 
 ## Context
 

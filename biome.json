@@ -2,14 +2,9 @@
   "$schema": "https://biomejs.dev/schemas/2.3.13/schema.json",
   "files": {
     "includes": [
-      "src/**/*.ts",
-      "src/**/*.tsx",
       "e2e/**/*.js",
-      "e2e/gallery-scale/**/*.ts",
-      "e2e/gallery-scale/**/*.tsx",
       "scripts/**/*.js",
       "scripts/**/*.mjs",
-      "*.ts",
       "!!artifacts"
     ]
   },

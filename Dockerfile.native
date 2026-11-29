@@ -8,47 +8,48 @@ RUN pacman -Syu --noconfirm \
       curl \
       ffmpeg \
       file \
-      gtk3 \
-      libglvnd \
+      fontconfig \
+      freetype2 \
+      git \
+      libxcb \
+      libxkbcommon \
+      libxkbcommon-x11 \
       mpv \
       openssl \
       unzip \
+      vulkan-icd-loader \
+      wayland \
       xz \
       dbus \
-      webkit2gtk-4.1 \
     && pacman -Scc --noconfirm
 
 COPY packaging/linux/download.py packaging/linux/install-toolchains.sh packaging/linux/toolchains.json /inputs/packaging/linux/
 RUN bash /inputs/packaging/linux/install-toolchains.sh \
     && rustc -vV \
     && cargo --version \
-    && bun --version \
-    && node --version \
-    && pkg-config --modversion gtk+-3.0 \
-    && pkg-config --modversion webkit2gtk-4.1 \
     && pkg-config --modversion mpv \
-    && objdump -T /usr/lib/libEGL.so.1 | grep -q 'eglGetProcAddress' \
-    && objdump -T /usr/lib/libGL.so.1 | grep -q 'glXGetProcAddressARB' \
+    && pkg-config --modversion xkbcommon \
     && ffmpeg -version | head -n 1
 
 WORKDIR /workspace
 
-COPY package.json bun.lock bunfig.toml ./
-RUN bun install --frozen-lockfile
-
-COPY src-tauri/Cargo.toml src-tauri/Cargo.lock ./src-tauri/
-COPY src-tauri/crates/media_tagger_core/Cargo.toml ./src-tauri/crates/media_tagger_core/
-RUN mkdir -p src-tauri/src src-tauri/crates/media_tagger_core/src \
-    && touch src-tauri/src/lib.rs src-tauri/crates/media_tagger_core/src/lib.rs \
-    && cargo fetch --manifest-path src-tauri/Cargo.toml --locked
+COPY src-gpui/Cargo.toml src-gpui/Cargo.lock ./src-gpui/
+COPY src-gpui/crates/media_tagger_core/Cargo.toml ./src-gpui/crates/media_tagger_core/
+COPY src-gpui/crates/media_tagger_client/Cargo.toml ./src-gpui/crates/media_tagger_client/
+COPY src-gpui/crates/media_tagger_gpui/Cargo.toml ./src-gpui/crates/media_tagger_gpui/
+RUN for crate in media_tagger_core media_tagger_client media_tagger_gpui; do \
+      mkdir -p "src-gpui/crates/$crate/src" && touch "src-gpui/crates/$crate/src/lib.rs"; \
+    done \
+    && cargo fetch --manifest-path src-gpui/Cargo.toml --locked
 
 COPY . .
 
 FROM dependencies AS release
-RUN bun run tauri:build:linux \
-    && ldd src-tauri/target/release/media_tagger > /tmp/media-tagger-ldd.txt \
+RUN MEDIATAGGER_GPUI_IDENTIFIER=com.example.mediatagger cargo build \
+      --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui \
+    && test "$(src-gpui/target/release/media_tagger_gpui --identifier)" = com.example.mediatagger \
+    && ldd src-gpui/target/release/media_tagger_gpui > /tmp/media-tagger-ldd.txt \
     && grep -q 'libmpv' /tmp/media-tagger-ldd.txt \
-    && grep -q 'libgtk-3' /tmp/media-tagger-ldd.txt \
     && ! grep -q 'not found' /tmp/media-tagger-ldd.txt
 
 RUN bash packaging/linux/export-native.sh

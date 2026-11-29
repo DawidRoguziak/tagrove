@@ -213,12 +213,6 @@ impl ScrollAnimator {
 mod tests {
     use super::*;
 
-    const NAVIGATION: &str =
-        include_str!("../../../../../src/features/settings/SettingsNavigation.tsx");
-    const SCAN_SECTION: &str =
-        include_str!("../../../../../src/features/settings/sections/ScanSettingsSection.tsx");
-    const STYLESHEET: &str = include_str!("../../../../../src/styles.css");
-
     const fn metrics(offset: f32, max_offset: f32) -> ScrollMetrics {
         ScrollMetrics { offset, max_offset }
     }
@@ -227,32 +221,13 @@ mod tests {
         Duration::from_millis(milliseconds)
     }
 
-    /// Which scroll of the Tauri page is animated is read from its sources: a change
-    /// there fails here, and the rule of this module is looked at again.
-    #[test]
-    fn the_tauri_page_animates_the_first_folder_scroll_and_no_other() {
-        // The navigation jumps.
-        assert!(
-            NAVIGATION.contains(r#"scrollIntoView({ block: "start", behavior: "instant" })"#),
-            "SettingsNavigation.tsx no longer scrolls instantly"
-        );
-        assert!(!NAVIGATION.contains("smooth"));
-        // The highlighted scan section scrolls to the middle, smoothly unless motion
-        // is reduced.
-        let compact: String = SCAN_SECTION.split_whitespace().collect();
-        assert!(
-            compact.contains(
-                r#"sectionElement.scrollIntoView({behavior:reduceMotion?"auto":"smooth",block:"center"});"#
-            ),
-            "ScanSettingsSection.tsx no longer scrolls its highlighted section to the middle"
-        );
-        assert!(SCAN_SECTION.contains(r#"window.matchMedia?.("(prefers-reduced-motion: reduce)")"#));
-        // No rule of the stylesheet makes a scroll smooth: the property is named once,
-        // to switch it off.
-        assert_eq!(STYLESHEET.matches("scroll-behavior").count(), 1);
-        assert!(STYLESHEET.contains("scroll-behavior: auto !important;"));
-    }
-
+    /// Which scroll of the Tauri page was animated, as its sources stood at the cutover
+    /// (E22): `SettingsNavigation.tsx` jumped (`scrollIntoView({ block: "start", behavior:
+    /// "instant" })`, nothing smooth); `ScanSettingsSection.tsx` scrolled its highlighted
+    /// section to the middle, smoothly unless motion was reduced
+    /// (`sectionElement.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block:
+    /// "center" })`); and the stylesheet named `scroll-behavior` once, to switch it off
+    /// (`scroll-behavior: auto !important;`). This module animates that one scroll.
     #[test]
     fn the_middle_of_the_section_goes_to_the_middle_of_the_page() {
         // A section 600 px high whose top is 93 px down a page 720 px high: its middle

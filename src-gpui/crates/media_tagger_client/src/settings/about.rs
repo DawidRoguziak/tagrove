@@ -1,10 +1,11 @@
-//! The About section (`AboutSection.tsx`): the build metadata, the two links and the
-//! legal texts, all read from the files the Tauri page reads them from, so the two
-//! interfaces cannot drift apart.
+//! The About section (ported from the Solid `AboutSection.tsx`): the build metadata, the
+//! two links and the legal texts. The version and licence are the workspace's
+//! (`[workspace.package]` of `src-gpui/Cargo.toml`, the version of the application, ADR
+//! 0061); the publisher and repository come from `packaging/flatpak/publisher.json`, which
+//! the packaging reads too.
 
 use std::sync::OnceLock;
 
-const PACKAGE_JSON: &str = include_str!("../../../../../package.json");
 const PUBLISHER_JSON: &str = include_str!("../../../../../packaging/flatpak/publisher.json");
 /// The full GPL text (`LICENSE`), shown in English.
 pub const LICENSE_TEXT: &str = include_str!("../../../../../LICENSE");
@@ -14,9 +15,9 @@ pub const PRIVACY_TEXT: &str = include_str!("../../../../../PRIVACY.md");
 /// What the About section lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AboutInfo {
-    /// `version` of `package.json`.
+    /// `version` of the workspace (`CARGO_PKG_VERSION`).
     pub version: String,
-    /// `license` of `package.json`.
+    /// `license` of the workspace (`CARGO_PKG_LICENSE`).
     pub license: String,
     /// `developerName` of `packaging/flatpak/publisher.json`.
     pub publisher: String,
@@ -32,11 +33,10 @@ fn field(json: &serde_json::Value, name: &str) -> String {
 pub fn info() -> &'static AboutInfo {
     static INFO: OnceLock<AboutInfo> = OnceLock::new();
     INFO.get_or_init(|| {
-        let package: serde_json::Value = serde_json::from_str(PACKAGE_JSON).unwrap_or_default();
         let publisher: serde_json::Value = serde_json::from_str(PUBLISHER_JSON).unwrap_or_default();
         AboutInfo {
-            version: field(&package, "version"),
-            license: field(&package, "license"),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            license: env!("CARGO_PKG_LICENSE").to_owned(),
             publisher: field(&publisher, "developerName"),
             repository: field(&publisher, "repository"),
         }
@@ -237,16 +237,10 @@ mod tests {
         assert_eq!(opening.failed_url(), Some(first.url.as_str()));
     }
 
+    /// The Solid `AboutSection.tsx` used both keys (`t("settings.about.openError")`,
+    /// `t("settings.about.linkAddress")`) as it stood at the cutover (E22).
     #[test]
     fn the_fallback_texts_are_those_of_the_solid_section() {
-        const SECTION: &str =
-            include_str!("../../../../../src/features/settings/sections/AboutSection.tsx");
-        for key in [OPEN_ERROR_KEY, LINK_ADDRESS_KEY] {
-            assert!(
-                SECTION.contains(&format!("t(\"{key}\")")),
-                "AboutSection.tsx no longer uses {key}"
-            );
-        }
         let i18n = crate::i18n::I18n::new(crate::i18n::Language::En);
         assert_eq!(
             i18n.t(OPEN_ERROR_KEY),

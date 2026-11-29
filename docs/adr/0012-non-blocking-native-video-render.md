@@ -1,9 +1,9 @@
 # 0012: Native video rendering never waits on the GTK main thread
 
-- Status: Accepted
+- Status: Accepted; its GTK `GLArea` and GLib wake-up priority superseded by [0057](0057-gpui-video-plays-with-the-libmpv-software-renderer-as-window-pictures.md) (the non-blocking render and the player options carry over to the software renderer)
 - Date: 2026-11-10
 - Areas: lightbox, native video, GTK main loop, IPC responsiveness
-- Related: [lightbox](../subsystems/lightbox.md#media-presentation), [testing](../development/testing.md)
+- Related: [lightbox](../subsystems/lightbox.md), [testing](../development/testing.md)
 
 ## Context
 

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-22
 - Areas: GPUI port, lightbox, runtime
-- Related: [lightbox](../subsystems/lightbox.md#gpui-port-the-lightbox-model), [GPUI port plan](../plans/gpui-port/README.md) (epic E15, decision D4), [ADR 0022](0022-lightbox-delete-fails-fast-during-a-scan.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0040](0040-gpui-query-model-tickets-and-timer-throttle.md), [ADR 0041](0041-gpui-library-model-queued-writes-as-data.md), [ADR 0044](0044-gpui-bulk-model-reads-its-neighbours-and-the-dock-state-belongs-to-the-view.md)
+- Related: [lightbox](../subsystems/lightbox.md), [GPUI port plan](../plans/gpui-port/README.md) (epic E15, decision D4), [ADR 0022](0022-lightbox-delete-fails-fast-during-a-scan.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0040](0040-gpui-query-model-tickets-and-timer-throttle.md), [ADR 0041](0041-gpui-library-model-queued-writes-as-data.md), [ADR 0044](0044-gpui-bulk-model-reads-its-neighbours-and-the-dock-state-belongs-to-the-view.md)
 
 ## Context
 

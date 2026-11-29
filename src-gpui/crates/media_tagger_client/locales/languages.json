@@ -1,0 +1,49 @@
+{
+  "$comment": "The interface languages in the order the language setting lists them; en is canonical. Read by media_tagger_client (Language::ALL is checked against it) and by scripts/locale-contract.mjs.",
+  "languages": [
+    {
+      "code": "en",
+      "nativeLabel": "English"
+    },
+    {
+      "code": "pl",
+      "nativeLabel": "Polski"
+    },
+    {
+      "code": "fr",
+      "nativeLabel": "Français"
+    },
+    {
+      "code": "de",
+      "nativeLabel": "Deutsch"
+    },
+    {
+      "code": "it",
+      "nativeLabel": "Italiano"
+    },
+    {
+      "code": "es",
+      "nativeLabel": "Español"
+    },
+    {
+      "code": "ru",
+      "nativeLabel": "Русский"
+    },
+    {
+      "code": "zh",
+      "nativeLabel": "中文（简体）"
+    },
+    {
+      "code": "ja",
+      "nativeLabel": "日本語"
+    },
+    {
+      "code": "ko",
+      "nativeLabel": "한국어"
+    },
+    {
+      "code": "cs",
+      "nativeLabel": "Čeština"
+    }
+  ]
+}

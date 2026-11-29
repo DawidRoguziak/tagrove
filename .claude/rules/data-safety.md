@@ -1,13 +1,11 @@
 ---
 paths:
-  - "src-tauri/crates/media_tagger_core/src/services/asset_mutation_service.rs"
-  - "src-tauri/crates/media_tagger_core/src/app/bootstrap.rs"
-  - "src-tauri/crates/media_tagger_core/src/services/backup_service.rs"
-  - "src-tauri/crates/media_tagger_core/src/services/csv_service.rs"
-  - "src-tauri/src/commands/import_export.rs"
-  - "src-tauri/src/commands/assets.rs"
-  - "src-tauri/crates/media_tagger_core/src/usecases/import_export.rs"
-  - "src-tauri/crates/media_tagger_core/src/usecases/assets.rs"
+  - "src-gpui/crates/media_tagger_core/src/services/asset_mutation_service.rs"
+  - "src-gpui/crates/media_tagger_core/src/app/bootstrap.rs"
+  - "src-gpui/crates/media_tagger_core/src/services/backup_service.rs"
+  - "src-gpui/crates/media_tagger_core/src/services/csv_service.rs"
+  - "src-gpui/crates/media_tagger_core/src/usecases/import_export.rs"
+  - "src-gpui/crates/media_tagger_core/src/usecases/assets.rs"
 ---
 
 # Destructive operations, CSV, backup/restore
@@ -20,5 +18,5 @@ Read `docs/subsystems/data-safety-and-portability.md`. For a restore change, als
 - Cleanup of a committed delete never blocks startup: on any failure recovery logs, keeps the journal row and the file, and continues; drop the row only when the staging file is verifiably gone (ADR 0013).
 - Bundle export/import run under the maintenance gate. Restore is staged and recovered at startup.
 - Startup recovery order lives in `app::bootstrap::open_storage`: restore recovery → sweep of backup temporaries → `thumbs/` → DB + `init_schema` (FULL sync) → pending file-op recovery → snapshots. Nothing opens `media.db` before restore recovery; `app::bootstrap::tests` pins this on a temporary profile.
-- On the frontend, CSV import, restore, and clear-library run inside `library.tags.runWithMutationBarrier`.
-- Test destructive paths with lower-layer edge cases plus isolated desktop E2E on temporary media only.
+- In the client, CSV import, restore, and clear-library run inside the library's mutation barrier.
+- Test destructive paths with lower-layer edge cases on temporary media only, then a session on a disposable profile.

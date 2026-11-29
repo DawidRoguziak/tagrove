@@ -152,19 +152,29 @@ mod tests {
 
     use super::{initial_language, Language, LocaleEnvironment, FALLBACK_LANGUAGE};
 
-    const LANGUAGES_TS: &str = include_str!("../../../../../src/i18n/languages.ts");
-    const CORE_TS: &str = include_str!("../../../../../src/i18n/core.ts");
+    /// The one list of languages, shared with the locale tools
+    /// (`scripts/locale-contract.mjs`).
+    const LANGUAGES_JSON: &str = include_str!("../../locales/languages.json");
 
-    /// The quoted strings between `start` and the next `end` of `source`.
-    fn quoted_between<'a>(source: &'a str, start: &str, end: &str) -> Vec<&'a str> {
-        let from = source.find(start).expect("start marker") + start.len();
-        let body = &source[from..from + source[from..].find(end).expect("end marker")];
-        body.split('"').skip(1).step_by(2).collect()
+    /// `(code, native label)` of every language, in the order of `languages.json`.
+    fn listed() -> Vec<(String, String)> {
+        let json: serde_json::Value = serde_json::from_str(LANGUAGES_JSON).expect("JSON");
+        json["languages"]
+            .as_array()
+            .expect("a languages list")
+            .iter()
+            .map(|entry| {
+                (
+                    entry["code"].as_str().expect("code").to_owned(),
+                    entry["nativeLabel"].as_str().expect("label").to_owned(),
+                )
+            })
+            .collect()
     }
 
     #[test]
-    fn languages_follow_app_languages_in_order() {
-        let codes = quoted_between(LANGUAGES_TS, "APP_LANGUAGES = [", "]");
+    fn languages_follow_the_language_list_in_order() {
+        let codes: Vec<String> = listed().into_iter().map(|(code, _)| code).collect();
         let ours: Vec<&str> = Language::ALL
             .iter()
             .map(|language| language.code())
@@ -176,44 +186,16 @@ mod tests {
     }
 
     #[test]
-    fn native_labels_match_languages_ts() {
-        // `Record<AppLanguage, string> = { en: "English", ... }`: each quoted value
-        // keyed by the bare identifier before its colon.
-        let from = LANGUAGES_TS
-            .find("APP_LANGUAGE_NATIVE_LABELS")
-            .expect("labels");
-        let body = &LANGUAGES_TS[from..];
-        let body = &body[body.find('{').unwrap() + 1..body.find("};").unwrap()];
-        let labels: HashMap<&str, &str> = body
-            .split(',')
-            .filter_map(|entry| {
-                let (key, value) = entry.split_once(':')?;
-                Some((key.trim(), value.trim().trim_matches('"')))
-            })
-            .collect();
+    fn native_labels_match_the_language_list() {
+        let labels: HashMap<String, String> = listed().into_iter().collect();
 
         assert_eq!(labels.len(), Language::ALL.len());
         for language in Language::ALL {
             assert_eq!(
-                labels.get(language.code()).copied(),
+                labels.get(language.code()).map(String::as_str),
                 Some(language.native_label()),
                 "{}",
                 language.code()
-            );
-        }
-    }
-
-    #[test]
-    fn every_language_is_a_resource_of_core_ts() {
-        for language in Language::ALL {
-            let code = language.code();
-            assert!(
-                CORE_TS.contains(&format!("import {code} from \"./locales/{code}.json\";")),
-                "{code} is imported"
-            );
-            assert!(
-                CORE_TS.contains(&format!("{code}: {{ translation: {code} }}")),
-                "{code} is a resource"
             );
         }
     }

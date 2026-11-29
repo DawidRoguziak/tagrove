@@ -261,6 +261,8 @@ mod tests {
         assert_eq!(lead(true), 74.0);
     }
 
+    /// The Solid stylesheet had `.workspace-body--bulk { padding-bottom: 88px; }` at the
+    /// cutover (E22).
     #[test]
     fn selection_mode_leaves_room_for_the_dock_below_the_footer() {
         assert_eq!(trail(true, false), footer::HEIGHT);
@@ -268,11 +270,6 @@ mod tests {
         // The empty state has no footer and nothing below it.
         assert_eq!(trail(false, false), 0.0);
         assert_eq!(trail(false, true), 0.0);
-        let styles = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/styles.css"),
-        )
-        .expect("read src/styles.css");
-        assert!(styles.contains(".workspace-body--bulk { padding-bottom: 88px; }"));
     }
 
     #[test]

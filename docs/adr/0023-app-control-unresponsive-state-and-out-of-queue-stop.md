@@ -1,9 +1,9 @@
 # 0023: app:control reports an unresponsive app instead of failing, allows only native Escape there, and runs stop outside the command queue
 
-- Status: Accepted
+- Status: Superseded by [0053](0053-gpui-e2e-control-surface-on-standard-streams-and-input-through-the-private-display.md) (`app:control` was removed with the Tauri application in E22; `gpui:control` drives the GPUI E2E build)
 - Date: 2026-11-11
 - Areas: testing, agent tooling, security surface
-- Related: [testing: persistent desktop control](../development/testing.md#persistent-desktop-control), [verification skill](../../.claude/skills/verify-mediatagger/SKILL.md), [ADR 0011](0011-audit-qa-data-safety.md)
+- Related: [testing: persistent desktop control](../development/testing.md#gpui-window-driver-and-session-test), [verification skill](../../.claude/skills/verify-mediatagger/SKILL.md), [ADR 0011](0011-audit-qa-data-safety.md)
 
 ## Context
 

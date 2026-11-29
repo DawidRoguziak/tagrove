@@ -1,7 +1,14 @@
-"""Generate both local and publication manifests from the same locked inputs."""
+"""Generate both local and publication manifests from the same locked inputs (ADR 0061).
+
+The application is the GPUI binary of the one Cargo workspace `src-gpui/`. Its crates come
+from `src-gpui/Cargo.lock`: crates.io packages as archives, Git packages (Zed and the
+repositories the pinned Zed commit pins) as Git sources at their full commit, vendored by
+`vendor_git.py` inside the offline build. No Git repository outside the reviewed list of
+`scripts/lock-sources.py` is accepted.
+"""
 import argparse
-import base64
 from datetime import date
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -9,23 +16,11 @@ import tomllib
 from urllib.parse import unquote, urlparse
 import xml.etree.ElementTree as ET
 
-
-# Bun 1.4.0 hashes prerelease tags in cache directory names. Keep support
-# limited to the reviewed Solid toolchain; verify new pins with an offline install.
-# See docs/development/linux-packaging.md, "Offline Bun prereleases".
-BUN_PRERELEASE_CACHE_VERSIONS = {
-    "2.0.0-rc.13": "2.0.0-98a7d2f7a9c83bb0",
-    "3.0.0-next.47": "3.0.0-8cbfe09f91d6122d",
-    "1.0.0-beta.2": "1.0.0-4049f5e8f1219d89",
-    "1.0.0-beta.3": "1.0.0-7b1dbbf11ca1d290",
-}
-
-
-def read_bun_lock(path):
-    # Bun's text lockfile is JSON with trailing commas. Preserve string contents.
-    text = re.sub(r'("(?:\\.|[^"\\])*")|,\s*(?=[}\]])',
-                  lambda match: match[1] or "", path.read_text())
-    return json.loads(text)
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+# The release profile of the binary (RELEASE in src-gpui/crates/media_tagger_gpui/src/profile.rs):
+# the identifier the Tauri release used, so a local Flatpak opens the same library.
+LOCAL_APP_ID = "com.example.mediatagger"
+GIT_SOURCE = re.compile(r"git\+([^?#]+)\?rev=([0-9a-f]{40})#([0-9a-f]{40})")
 
 
 def inline_file(name, contents, dest=None):
@@ -35,35 +30,46 @@ def inline_file(name, contents, dest=None):
     return source
 
 
+def app_version(root):
+    """The version of the application: `[workspace.package].version` of the workspace."""
+    return tomllib.loads((root / "src-gpui/Cargo.toml").read_text())["workspace"]["package"]["version"]
+
+
+def reviewed_git_sources(root):
+    spec = importlib.util.spec_from_file_location("lock_sources", root / "scripts/lock-sources.py")
+    lock_sources = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lock_sources)
+    return lock_sources.reviewed_git_sources(root)
+
+
+def git_checkout_dir(url):
+    """Where a Git source is checked out in the build directory (shared with vendor_git.py)."""
+    spec = importlib.util.spec_from_file_location("vendor_git", Path(__file__).with_name("vendor_git.py"))
+    vendor_git = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vendor_git)
+    return vendor_git.git_checkout_dir(url)
+
+
 def dependency_sources(root):
     sources = []
-    seen = set()
-    for package in read_bun_lock(root / "bun.lock")["packages"].values():
-        locator, registry, _, integrity = package
-        name, version = locator.rsplit("@", 1)
-        if locator in seen:
-            continue
-        seen.add(locator)
-        if registry or not re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]+", name):
-            raise ValueError(f"Unsupported non-registry Bun dependency: {locator}")
-        cache_version = BUN_PRERELEASE_CACHE_VERSIONS.get(version, version)
-        if cache_version == version and not re.fullmatch(r"\d+\.\d+\.\d+", version):
-            raise ValueError(f"Bun cache naming needs explicit support for {locator}")
-        algorithm, digest = integrity.split("-", 1)
-        if algorithm not in ("sha512", "sha256"):
-            raise ValueError(f"Unsupported integrity algorithm: {algorithm}")
-        sources.append({
-            "type": "archive",
-            "url": f"https://registry.npmjs.org/{name}/-/{name.split('/')[-1]}-{version}.tgz",
-            algorithm: base64.b64decode(digest, validate=True).hex(),
-            "dest": f"bun-cache/{name}@{cache_version}@@@1",
-        })
-    lock = tomllib.loads((root / "src-tauri/Cargo.lock").read_text())
+    reviewed = reviewed_git_sources(root)
+    used_git = {}
+    lock = tomllib.loads((root / "src-gpui/Cargo.lock").read_text())
     for package in lock["package"]:
         if "source" not in package:
             continue
-        if package["source"] != "registry+https://github.com/rust-lang/crates.io-index":
-            raise ValueError(f"Unsupported Cargo source: {package['source']}")
+        source = package["source"]
+        if source.startswith("git+"):
+            match = GIT_SOURCE.fullmatch(source)
+            if not match:
+                raise ValueError(f"Unsupported Git source (a full rev is required): {source}")
+            url, rev, commit = match.groups()
+            if reviewed.get(url) != commit or rev != commit:
+                raise ValueError(f"Unreviewed Git source: {source}")
+            used_git[url] = commit
+            continue
+        if source != CRATES_IO:
+            raise ValueError(f"Unsupported Cargo source: {source}")
         name, version = package["name"], package["version"]
         dest = f"cargo-vendor/{name}-{version}"
         sources.extend([{
@@ -75,13 +81,13 @@ def dependency_sources(root):
         }, inline_file(".cargo-checksum.json", json.dumps({
             "package": package["checksum"], "files": {},
         }), dest)])
-    sources.append(inline_file("config.toml", '''[source.crates-io]
-replace-with = "vendored-sources"
-[source.vendored-sources]
-directory = "../cargo-vendor"
-[net]
-offline = true
-''', "src-tauri/.cargo"))
+    config = ['[source.crates-io]', 'replace-with = "vendored-sources"']
+    for url, commit in sorted(used_git.items()):
+        sources.append({"type": "git", "url": url, "commit": commit, "dest": git_checkout_dir(url)})
+        config += ["", f'[source."git+{url}?rev={commit}"]', f'git = "{url}"', f'rev = "{commit}"',
+                   'replace-with = "vendored-sources"']
+    config += ["", "[source.vendored-sources]", 'directory = "../cargo-vendor"', "", "[net]", "offline = true", ""]
+    sources.append(inline_file("config.toml", "\n".join(config), "src-gpui/.cargo"))
     return sources
 
 
@@ -154,7 +160,7 @@ def metadata(root, publisher):
     if publisher.get("developerName"):
         developer = ET.SubElement(component, "developer", id=publisher["developerId"])
         ET.SubElement(developer, "name").text = publisher["developerName"]
-    version = json.loads((root / "package.json").read_text())["version"]
+    version = app_version(root)
     release = {"version": version, "date": publisher.get("releaseDate") or date.today().isoformat()}
     ET.SubElement(ET.SubElement(component, "releases"), "release", release)
     if publisher.get("screenshots"):
@@ -170,32 +176,33 @@ def build_publisher(root, publisher, publication=False):
     validate_publisher(publisher, publication)
     if publication:
         return dict(publisher)
-    local_id = json.loads((root / "src-tauri/tauri.conf.json").read_text())["identifier"]
-    return dict(publisher, appId=local_id)
+    return dict(publisher, appId=LOCAL_APP_ID)
+
+
+def desktop_entry(root, app_id):
+    """The desktop entry of a package whose binary was built for `app_id`: its icon is named
+    after it, and GPUI sets the window's class to it (`app_id` of the window)."""
+    desktop = (root / "packaging/linux/com.example.mediatagger.desktop").read_text()
+    desktop = desktop.replace("Icon=tagrove", "Icon=" + app_id)
+    return re.sub(r"(?m)^StartupWMClass=.*$", "StartupWMClass=" + app_id, desktop)
 
 
 def generate(root, publisher, publication=False):
     publisher = build_publisher(root, publisher, publication)
     tools = json.loads((root / "packaging/linux/toolchains.json").read_text())
-    tool_sources = [dict(type="archive", dest=f"toolchain-{name}", **source)
-                    for name, source in tools.items()]
+    tool_sources = [dict(type="archive", dest="toolchain-rust", **tools["rust"])]
     app_sources = [{"type": "archive", "url": publisher["releaseUrl"],
                     "sha256": publisher["releaseSha256"]}] if publication else [
                         {"type": "dir", "path": str(root.resolve())}]
     app_sources += dependency_sources(root)
-    overlay = json.loads((root / "src-tauri/tauri.flatpak.conf.json").read_text())
-    overlay["identifier"] = publisher["appId"]
-    desktop = (root / "src-tauri/linux/com.example.mediatagger.desktop").read_text()
-    desktop = desktop.replace("Icon=tagrove", "Icon=" + publisher["appId"])
     app_sources.extend([
-        inline_file("tauri.flatpak.generated.json", json.dumps(overlay), "src-tauri"),
-        inline_file("tagrove.desktop", desktop),
+        inline_file("tagrove.desktop", desktop_entry(root, publisher["appId"])),
         inline_file("tagrove.metainfo.xml", metadata(root, publisher)),
         inline_file("publisher.json", json.dumps(publisher)),
     ])
     return {
-        "app-id": publisher["appId"], "runtime": "org.gnome.Platform",
-        "runtime-version": "50", "sdk": "org.gnome.Sdk", "command": "media_tagger",
+        "app-id": publisher["appId"], "runtime": "org.freedesktop.Platform",
+        "runtime-version": "25.08", "sdk": "org.freedesktop.Sdk", "command": "media_tagger",
         "default-branch": "stable",
         "finish-args": ["--share=ipc", "--socket=wayland", "--socket=fallback-x11",
                         "--socket=pulseaudio", "--device=dri", "--filesystem=home",
@@ -211,8 +218,6 @@ def generate(root, publisher, publication=False):
             "build-options": {"no-debuginfo": True, "strip": False},
             "build-commands": [
                 "mkdir -p /app/tools/bin",
-                "install -m755 toolchain-bun/bun /app/tools/bin/bun",
-                "cp -a toolchain-node/. /app/tools/",
                 "toolchain-rust/install.sh --prefix=/app/tools --disable-ldconfig --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu",
             ], "sources": tool_sources,
         }, *json.loads((root / "packaging/flatpak/media.json").read_text()), {
@@ -223,7 +228,7 @@ def generate(root, publisher, publication=False):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--publisher", type=Path)

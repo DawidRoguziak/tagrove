@@ -7,13 +7,17 @@ import sys
 import tarfile
 import tempfile
 
-REQUIRED_INPUTS = ["package.json", "bun.lock", "bunfig.toml", "src-tauri/tauri.conf.json",
-                   "src-tauri/linux/com.example.mediatagger.desktop", "packaging/flatpak/generate.py", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock",
-                   "src-tauri/crates/media_tagger_core/Cargo.toml",
-                   "src-tauri/tauri.flatpak.conf.json", "packaging/flatpak/install.sh",
-                   "packaging/linux/toolchains.json", "packaging/flatpak/media.json",
-                   "packaging/linux/notices.py", "packaging/linux/check-runtime.sh", "LICENSE", "PRIVACY.md",
-                   "src-tauri/capabilities/default.json"]
+REQUIRED_INPUTS = ["src-gpui/Cargo.toml", "src-gpui/Cargo.lock",
+                   "src-gpui/crates/media_tagger_core/Cargo.toml",
+                   "src-gpui/crates/media_tagger_client/Cargo.toml",
+                   "src-gpui/crates/media_tagger_gpui/Cargo.toml",
+                   "src-gpui/crates/media_tagger_gpui/build.rs",
+                   "src-gpui/crates/media_tagger_gpui/src/identity.rs",
+                   "packaging/linux/com.example.mediatagger.desktop", "packaging/flatpak/generate.py",
+                   "packaging/flatpak/vendor_git.py", "scripts/lock-sources.py",
+                   "packaging/flatpak/install.sh", "packaging/linux/toolchains.json",
+                   "packaging/flatpak/media.json", "packaging/linux/notices.py",
+                   "packaging/linux/check-runtime.sh", "LICENSE", "LICENSES/Apache-2.0.txt", "PRIVACY.md"]
 PUBLISHER_INPUT = "packaging/flatpak/publisher.json"
 
 
@@ -60,4 +64,4 @@ if __name__ == "__main__":
         destination = Path(temporary)
         download.download({"release": {"url": publisher["releaseUrl"], "sha256": publisher["releaseSha256"]}}, destination)
         verify_archive(root, destination / "release")
-    print("Verified public release digest, lockfiles, version and packaging inputs")
+    print("Verified public release digest, lock file, version and packaging inputs")

@@ -2,13 +2,13 @@
   "generator": "scripts/gpui-font-instances.py",
   "fonttools": "4.67.0",
   "sources": {
-    "public/fonts/Inter.ttf": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
-    "public/fonts/JetBrainsMono.ttf": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda"
+    "src-gpui/crates/media_tagger_gpui/assets/fonts/Inter.ttf": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+    "src-gpui/crates/media_tagger_gpui/assets/fonts/JetBrainsMono.ttf": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda"
   },
   "instances": [
     {
       "file": "Inter-500.ttf",
-      "source": "public/fonts/Inter.ttf",
+      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/Inter.ttf",
       "family": "Inter",
       "style": "Medium",
       "postscript_name": "Inter-Medium",
@@ -18,7 +18,7 @@
     },
     {
       "file": "Inter-600.ttf",
-      "source": "public/fonts/Inter.ttf",
+      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/Inter.ttf",
       "family": "Inter",
       "style": "SemiBold",
       "postscript_name": "Inter-SemiBold",
@@ -28,7 +28,7 @@
     },
     {
       "file": "Inter-650.ttf",
-      "source": "public/fonts/Inter.ttf",
+      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/Inter.ttf",
       "family": "Inter",
       "style": "650",
       "postscript_name": "Inter-650",
@@ -38,7 +38,7 @@
     },
     {
       "file": "Inter-700.ttf",
-      "source": "public/fonts/Inter.ttf",
+      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/Inter.ttf",
       "family": "Inter",
       "style": "Bold",
       "postscript_name": "Inter-Bold",
@@ -48,7 +48,7 @@
     },
     {
       "file": "JetBrainsMono-500.ttf",
-      "source": "public/fonts/JetBrainsMono.ttf",
+      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/JetBrainsMono.ttf",
       "family": "JetBrains Mono",
       "style": "Medium",
       "postscript_name": "JetBrainsMono-Medium",
@@ -58,7 +58,7 @@
     },
     {
       "file": "JetBrainsMono-600.ttf",
-      "source": "public/fonts/JetBrainsMono.ttf",
+      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/JetBrainsMono.ttf",
       "family": "JetBrains Mono",
       "style": "SemiBold",
       "postscript_name": "JetBrainsMono-SemiBold",

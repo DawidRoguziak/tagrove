@@ -3098,11 +3098,13 @@ dependencies = [
  "image",
  "jpeg-decoder",
  "libc",
+ "media_tagger_core",
  "rand 0.8.8",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "walkdir",
  "zip",
 ]

@@ -26,9 +26,9 @@ fn every_embedded_locale_file_parses() {
 
 #[test]
 fn the_embedded_files_are_exactly_the_locale_directory() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/i18n/locales");
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
     let files: BTreeSet<String> = std::fs::read_dir(&directory)
-        .expect("read src/i18n/locales")
+        .expect("read locales")
         .map(|entry| {
             entry
                 .expect("directory entry")
@@ -40,6 +40,7 @@ fn the_embedded_files_are_exactly_the_locale_directory() {
     let ours: BTreeSet<String> = Language::ALL
         .iter()
         .map(|language| format!("{}.json", language.code()))
+        .chain(["languages.json".to_owned()])
         .collect();
 
     assert_eq!(files, ours);

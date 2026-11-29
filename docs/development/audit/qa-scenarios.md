@@ -6,6 +6,15 @@ rules and traps: [qa-driving.md](../../../.claude/skills/audit/references/qa-dri
 `qa/plan.json`; each `QA-NN` suite runs as one `qa-tester` agent in the block's session, and
 targeted `QA-T*` suites come from static records.
 
+**Not runnable at present.** The catalog was written for the Tauri application's window and its
+driver `app:control` (WebdriverIO selectors into the DOM, `ctl inspect`, `native` input,
+`console.jsonl`), all removed in epic E22. Its steps, selectors and oracles therefore describe
+the removed build, and the QA stages are unavailable until the catalog and the scripts move to
+`gpui:control`, whose window has no DOM and is read through the state probe
+([testing](../testing.md#gpui-window-driver-and-session-test); [audit status](README.md#status-after-the-cutover)).
+The expected behaviour each scenario names still points at the owning subsystem pages, which
+describe the current application.
+
 Notation used throughout:
 
 - `ctl <cmd> <id> ...` stands for `bun run app:control <cmd> <id> ...`; type the full command
@@ -53,7 +62,7 @@ Destructive: no. Session: shared S1 session
 
 **QA-01.4 Thumbnails appear and `thumb://` 503 retries are logged**
 - **Steps:** At the top of the gallery run `ctl wait <id> '[data-testid="tile-thumb-loader"]' hidden 60000` (the loader is always in the DOM; wait for `hidden`, not `gone`). Scroll to a not-yet-seen part with `ctl wheel <id> .gallery-scroll 5000` three times. Search `process.log` and `console.jsonl` for `thumb://` entries with status 503 or 404.
-- **Expected:** Tiles show pictures. A 503 (full queue, `Retry-After: 1`) is retried after 500 ms and 2000 ms and then resolves; after these retries a tile shows a transparent placeholder and keeps retrying (4 s, 8 s, 16 s, then every 30 s) while it stays mounted, so it fills in once the queue accepts it ([thumbnails](../../subsystems/thumbnails.md#the-thumb-protocol), [frontend tiles](../../subsystems/thumbnails.md#frontend-tiles)). A 404 with `c=1` is only a cache miss.
+- **Expected:** Tiles show pictures. A 503 (full queue, `Retry-After: 1`) is retried after 500 ms and 2000 ms and then resolves; after these retries a tile shows a transparent placeholder and keeps retrying (4 s, 8 s, 16 s, then every 30 s) while it stays mounted, so it fills in once the queue accepts it ([thumbnails](../../subsystems/thumbnails.md#on-demand-requests), [frontend tiles](../../subsystems/thumbnails.md#tiles-decoding-and-the-picture-cache)). A 404 with `c=1` is only a cache miss.
 - **Oracle:** Cite the log lines with timestamps. Count of 503 lines, and whether any tile in the final screenshot is blank. `sqlite3 -readonly <app-data>/media.db 'select count(*) from assets where thumb_path is not null'` rises over time; `select count(*) from thumbnail_failures` stays explained.
 
 **QA-01.5 Console and process log after the scan**
@@ -224,7 +233,7 @@ Destructive: no. Session: shared S1 session
 
 **QA-05.1 Open, wraparound at the 30k boundaries**
 - **Steps:** `ctl keys <id> Home`, open tile 0 (`ctl click <id> 'button[data-asset-index="0"]'`), `ctl keys <id> ArrowLeft`, `inspect '[role="dialog"]'`. Close; `End`, open the last tile, `ctl keys <id> ArrowRight`.
-- **Expected:** Left from the first goes to the last and Right from the last to the first (`(i +/- 1 + count) % count`); a transient `Finding this photo in the results...` may show ([navigation](../../subsystems/lightbox.md#global-navigation-and-library-synchronization)). Dialog title is `Preview <file name>`.
+- **Expected:** Left from the first goes to the last and Right from the last to the first (`(i +/- 1 + count) % count`); a transient `Finding this photo in the results...` may show ([navigation](../../subsystems/lightbox.md#the-lightbox-model)). Dialog title is `Preview <file name>`.
 - **Oracle:** Dialog `aria-label` / `data-lightbox-kind`; the file name equals the DB row at the expected index (`order by` per [database](../../subsystems/database.md#gallery-and-media-group-ordering)); screenshot.
 
 **QA-05.2 Hundreds of fast navigation steps**
@@ -239,7 +248,7 @@ Destructive: no. Session: shared S1 session
 
 **QA-05.4 Zoom: click, wheel, keys, limits**
 - **Steps:** Click the image (`ctl click <id> '[data-testid="lightbox-image"]'`) -> x1.25. `ctl wheel <id> '[data-testid="lightbox-image"]' -300` repeatedly to the maximum, then positive to 1. Keys: `ctl keys <id> =`, `+`, `-`, `0`.
-- **Expected:** Zoom range x1-x12, discrete step x1.25; wheel zoom is anchored on the cursor and cannot scroll the page; `0` resets zoom and pan ([zoom](../../subsystems/lightbox.md#image-fit-zoom-and-pan)). Zoom below 1 is impossible.
+- **Expected:** Zoom range x1-x12, discrete step x1.25; wheel zoom is anchored on the cursor and cannot scroll the page; `0` resets zoom and pan ([zoom](../../subsystems/lightbox.md#the-lightbox-view)). Zoom below 1 is impossible.
 - **Oracle:** `--lightbox-image-zoom` custom property and image size via `inspect '[data-testid="lightbox-image"]'`; the Reset button `button[aria-label="Reset zoom"]` appears when zoomed.
 
 **QA-05.5 Pan and reset**
@@ -249,7 +258,7 @@ Destructive: no. Session: shared S1 session
 
 **QA-05.6 Fullscreen F and the Escape queue**
 - **Steps:** `ctl keys <id> f`, `inspect`, `ctl keys <id> Escape` (leaves fullscreen only), `Escape` again (closes). Then open the delete confirmation (`ctl click <id> '#lightbox-delete-button'`), press `Escape` (closes only the confirm), `Escape` (closes the lightbox). In a window narrower than 768 px (`ctl resize <id> 700 800`) open the drawer (`button[aria-label="Open asset panel"]`) and `Escape`.
-- **Expected:** Escape order: delete confirm -> speed menu -> fullscreen -> drawer -> close. Nothing is deleted. Fullscreen toggles via F and the button `button[aria-label="Toggle fullscreen"]` ([keyboard](../../subsystems/lightbox.md#fullscreen-and-keyboard-behavior)). Under Xvfb the fullscreen state may not be provable; record a gap in that case.
+- **Expected:** Escape order: delete confirm -> speed menu -> fullscreen -> drawer -> close. Nothing is deleted. Fullscreen toggles via F and the button `button[aria-label="Toggle fullscreen"]` ([keyboard](../../subsystems/lightbox.md#the-lightbox-view)). Under Xvfb the fullscreen state may not be provable; record a gap in that case.
 - **Oracle:** Dialog presence after each Escape (`inspect '[role="dialog"]'`); `select count(*) from assets` unchanged. Restore the window with `ctl resize <id> 1440 900`.
 
 **QA-05.7 Info panel**
@@ -390,7 +399,7 @@ Destructive: no. Session: shared S1 session
 - **Oracle:** Screenshots; `inspect html` theme attribute.
 
 **QA-08.3 Eleven languages**
-- **Steps:** For each of the 11 codes in `src/i18n/locales/*.json` (list the file names): `ctl select <id> '#settings-language-select' value=<code>`, screenshot Settings and the gallery, open the lightbox and the delete confirmation (read the word in `#lightbox-delete-confirm-input`'s label, then Escape), open the timeline and read `aria-valuetext`. Finish with `value=en`.
+- **Steps:** For each of the 11 codes in `src-gpui/crates/media_tagger_client/locales/*.json` (list the file names): `ctl select <id> '#settings-language-select' value=<code>`, screenshot Settings and the gallery, open the lightbox and the delete confirmation (read the word in `#lightbox-delete-confirm-input`'s label, then Escape), open the timeline and read `aria-valuetext`. Finish with `value=en`.
 - **Expected:** No raw keys (strings such as `settings.scan.rescanAll`), no `undefined`, no `{{placeholder}}`; no text overflow or clipped buttons; the delete confirmation word is localized; month names in the timeline are in the language; `Intl` number format in the footer follows the language ([localization](../../development/localization.md)).
 - **Oracle:** `ctl inspect <id>` text searched for `.` key patterns and `{{`; screenshots reviewed per language; overflow reported with the language code.
 
@@ -536,7 +545,7 @@ Destructive: yes.
 
 **QA-11.8 Dialog keyboard and focus**
 - **Steps:** with the resolver open press Tab repeatedly (focus must wrap inside); press Escape; reopen via Start; open the nested delete dialog and press Escape.
-- **Expected:** Tab wraps within the top modal; Escape closes only the top layer; focus returns to the trigger (`docs/frontend/architecture-and-ui-conventions.md#modal-and-overlay-conventions`).
+- **Expected:** Tab wraps within the top modal; Escape closes only the top layer; focus returns to the trigger (`docs/frontend/gpui-architecture.md`).
 - **Oracle:** `inspect` of `document.activeElement` is not available, so use screenshots plus `keys Tab` loops and `inspect '[role="dialog"]'` (there is no active-element query; the focus ring needs a native click first).
 
 ### QA-12 External changes and rescan
@@ -689,17 +698,17 @@ Destructive: no.
 
 **QA-15.2 Click pauses**
 - **Steps:** `click '[data-lightbox-video-player]'`, then again.
-- **Expected:** the first click pauses and focuses the container, the second resumes (`docs/subsystems/lightbox.md#fullscreen-and-keyboard-behavior`).
+- **Expected:** the first click pauses and focuses the container, the second resumes (`docs/subsystems/lightbox.md#the-lightbox-view`).
 - **Oracle:** `data-native-paused` true/false.
 
 **QA-15.3 Space and Enter**
 - **Steps:** with the player focused (after a click and a resume) `keys Space`, `keys Enter`; then move focus elsewhere (click the sidebar) and press them again.
-- **Expected:** with focus on the picture, Space/Enter toggle pause; elsewhere they do not toggle the video (`docs/subsystems/lightbox.md#fullscreen-and-keyboard-behavior`).
+- **Expected:** with focus on the picture, Space/Enter toggle pause; elsewhere they do not toggle the video (`docs/subsystems/lightbox.md#the-lightbox-view`).
 - **Oracle:** `data-native-paused`.
 
 **QA-15.4 Arrow keys: seek or navigate**
 - **Steps:** pause, note `data-native-time`; focus the picture and `keys ArrowRight` (expect +5 s), `keys ArrowLeft` (-5 s) and at the start (clamped to 0); then focus the sidebar or `body` and press `ArrowRight`.
-- **Expected:** with player focus the arrows seek by 5 s preserving pause state; without focus they navigate to the next/previous global result with wrap (`docs/subsystems/lightbox.md#fullscreen-and-keyboard-behavior`).
+- **Expected:** with player focus the arrows seek by 5 s preserving pause state; without focus they navigate to the next/previous global result with wrap (`docs/subsystems/lightbox.md#the-lightbox-view`).
 - **Oracle:** `data-native-time` deltas, `inspect '[role="dialog"]'` (aria-label changes on navigation).
 
 **QA-15.5 Native play/pause and seek bar**
@@ -714,22 +723,22 @@ Destructive: no.
 
 **QA-15.7 Speed popover**
 - **Steps:** `native click` the speed button, screenshot, choose 0.5x, 1x, 1.5x, 2x in turn; open it again and press `keys Escape`.
-- **Expected:** `data-native-rate` matches the choice; Escape closes only the popover while the lightbox stays open (`docs/subsystems/lightbox.md#fullscreen-and-keyboard-behavior`).
+- **Expected:** `data-native-rate` matches the choice; Escape closes only the popover while the lightbox stays open (`docs/subsystems/lightbox.md#the-lightbox-view`).
 - **Oracle:** `data-native-rate`, `inspect '[role="dialog"]'`.
 
 **QA-15.8 Fullscreen and the Esc queue**
 - **Steps:** `keys f`; check `data-native-fullscreen`; `keys Escape` (exits fullscreen, lightbox stays); `native click` the fullscreen GTK button; in fullscreen open the speed popover and press `keys Escape` three times, noting the effect of each; finally `keys Escape` closes the lightbox.
-- **Expected:** Esc order: speed menu, then fullscreen, then (confirm delete / drawer) then the lightbox; `F` toggles fullscreen from WebView and GTK controls; playback position survives fullscreen (`docs/subsystems/lightbox.md#fullscreen-and-keyboard-behavior`).
+- **Expected:** Esc order: speed menu, then fullscreen, then (confirm delete / drawer) then the lightbox; `F` toggles fullscreen from WebView and GTK controls; playback position survives fullscreen (`docs/subsystems/lightbox.md#the-lightbox-view`).
 - **Oracle:** `data-native-fullscreen`, `data-native-time`, `inspect '[role="dialog"]'` after each Escape, screenshots.
 
 **QA-15.9 Image fullscreen and zoom on mixed media**
 - **Steps:** open an image from the copy, `keys f`, `keys Escape`, `keys +`, `keys 0`.
-- **Expected:** image fullscreen targets the lightbox shell and keeps the sidebar; zoom keys do nothing on a video (`docs/subsystems/lightbox.md#image-fit-zoom-and-pan`).
+- **Expected:** image fullscreen targets the lightbox shell and keeps the sidebar; zoom keys do nothing on a video (`docs/subsystems/lightbox.md#the-lightbox-view`).
 - **Oracle:** `inspect '[data-testid="lightbox-image"]'`, screenshot.
 
 **QA-15.10 Mixed navigation image, GIF, video**
 - **Steps:** with the "All" filter open an image and press `keys ArrowRight` repeatedly across an image, the GIF fixture and a video; then back with `ArrowLeft`; read `data-lightbox-kind` each time.
-- **Expected:** the kind changes among `image`, `gif` and `video`; native video sessions start and stop cleanly with no leftover GTK surface over an image; wrap-around works (`docs/subsystems/lightbox.md#global-navigation-and-library-synchronization`).
+- **Expected:** the kind changes among `image`, `gif` and `video`; native video sessions start and stop cleanly with no leftover GTK surface over an image; wrap-around works (`docs/subsystems/lightbox.md#the-lightbox-model`).
 - **Oracle:** `inspect '[role="dialog"]'` (`data-lightbox-kind`), screenshots, `console.jsonl`.
 
 **QA-15.11 GIF behavior**
@@ -766,7 +775,7 @@ Destructive: no.
 
 **QA-16.1 Focus trap and Tab order in every modal**
 - **Steps:** for each modal (tag list `[data-testid="tag-list-modal"]` via `button[aria-label="Open tag list"]`; group order `[data-testid="bulk-order-modal"]` via `[data-testid="bulk-open-order-modal"]` after selecting 2+ tiles, opening the Group & order tab (`[data-testid="bulk-tab-group"]`) and filling `#bulk-group-key-input`; remove-root; clear-library; duplicate resolver and its nested delete confirmation; DB import overwrite) press `keys Tab` 15 times and `keys Shift Tab`, taking a screenshot every few presses, then `keys Escape`.
-- **Expected:** initial focus is `[data-initial-focus]` or the first tabbable; Tab and Shift+Tab wrap inside the top modal; `#root` is inert; Escape closes the top layer and focus returns to the trigger (`docs/frontend/architecture-and-ui-conventions.md#modal-and-overlay-conventions`).
+- **Expected:** initial focus is `[data-initial-focus]` or the first tabbable; Tab and Shift+Tab wrap inside the top modal; `#root` is inert; Escape closes the top layer and focus returns to the trigger (`docs/frontend/gpui-architecture.md`).
 - **Oracle:** screenshots of the focus ring (focus-visible needs a native click first: `native click` inside the modal), `inspect '[role="dialog"][aria-modal="true"]'`, `inspect '#root'` for `inert`.
 
 **QA-16.2 Dialog names**
@@ -776,7 +785,7 @@ Destructive: no.
 
 **QA-16.3 Escape in every context**
 - **Steps:** exercise Escape with: search suggestions open (`.filter-input` focused with text), bulk mode with a selection, rectangle drag in progress (`drag` with a hold under 500 ms, or with `ctrl`, so it is not a long press), lightbox, lightbox with the delete confirmation, lightbox with the drawer open (QA-16.7), tag list, Settings page, a Settings dialog, and the nested duplicate delete dialog.
-- **Expected:** only the top layer reacts per press: confirmation, then drawer/fullscreen, then lightbox; Settings Esc returns to the gallery only when no dialog is open; bulk Esc clears the selection when no modal is on top (`docs/frontend/architecture-and-ui-conventions.md#modal-and-overlay-conventions`).
+- **Expected:** only the top layer reacts per press: confirmation, then drawer/fullscreen, then lightbox; Settings Esc returns to the gallery only when no dialog is open; bulk Esc clears the selection when no modal is on top (`docs/frontend/gpui-architecture.md`).
 - **Oracle:** `inspect` of `[role="dialog"]`, bulk panel `[data-testid="bulk-action-panel"]`, `.filter-input` listbox state, screenshots.
 
 **QA-16.4 Search combobox keyboard**

@@ -1,4 +1,4 @@
-FROM ghcr.io/flathub-infra/flatpak-github-actions:gnome-50@sha256:1fb2df10a57276f90806e1f35454048e30bf1855b7b4ff4808c9ee55887bd852 AS runtimes
+FROM ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08@sha256:8847f8c477db83c5015a7e9215adcd130e269c2b8964683ffe1becd928ccff9f AS runtimes
 FROM debian:12-slim
 RUN printf 'deb http://deb.debian.org/debian bookworm-backports main\n' > /etc/apt/sources.list.d/backports.list \
     && apt-get update && apt-get install -y --no-install-recommends \
@@ -9,6 +9,5 @@ RUN printf 'deb http://deb.debian.org/debian bookworm-backports main\n' > /etc/a
     && rm -rf /var/lib/apt/lists/*
 COPY --from=runtimes /var/lib/flatpak /var/lib/flatpak
 COPY packaging/tests /inputs/packaging/tests
-COPY src-tauri/tauri.conf.json /inputs/src-tauri/tauri.conf.json
 RUN dbus-uuidgen --ensure=/etc/machine-id
 ENTRYPOINT ["dbus-run-session", "--", "bash", "/inputs/packaging/tests/flatpak-lifecycle.sh"]

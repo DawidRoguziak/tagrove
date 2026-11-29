@@ -1,20 +1,18 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-export const LOCALES_DIR = "src/i18n/locales";
-const LANGUAGES_PATH = "src/i18n/languages.ts";
+export const LOCALES_DIR = "src-gpui/crates/media_tagger_client/locales";
+// The one list of interface languages, in the order the language setting shows them; the
+// client crate checks `Language::ALL` against it.
+export const LANGUAGES_FILE = "languages.json";
 // "??" or "?" between two letters: the mark of a lost non-ASCII character.
 const CORRUPTED_QUESTION_MARK = /\?\?|[\p{L}]\?[\p{L}]/u;
 const PLACEHOLDER_PATTERN = /\{\{\s*[\w.]+\s*\}\}/g;
 
 export async function loadAppLanguageCodes(rootDir = process.cwd()) {
-  const source = await readFile(path.join(rootDir, LANGUAGES_PATH), "utf8");
-  const match = source.match(/export const APP_LANGUAGES = (\[[\s\S]*?\]) as const;/);
-  if (!match) {
-    throw new Error(`Cannot read APP_LANGUAGES from ${LANGUAGES_PATH}`);
-  }
-
-  const codes = JSON.parse(match[1]);
+  const languagesPath = path.join(LOCALES_DIR, LANGUAGES_FILE);
+  const list = JSON.parse(await readFile(path.join(rootDir, languagesPath), "utf8"));
+  const codes = Array.isArray(list?.languages) ? list.languages.map((entry) => entry?.code) : [];
   if (
     !Array.isArray(codes) ||
     codes.length === 0 ||
@@ -22,7 +20,9 @@ export async function loadAppLanguageCodes(rootDir = process.cwd()) {
     new Set(codes).size !== codes.length ||
     codes[0] !== "en"
   ) {
-    throw new Error("APP_LANGUAGES must be a non-empty, unique string array starting with en");
+    throw new Error(
+      `${languagesPath}: languages must be a non-empty list of unique codes starting with en`
+    );
   }
   return codes;
 }
@@ -107,7 +107,9 @@ export function validateLocaleTree(canonical, locale, code) {
 export async function validateAllLocales(rootDir = process.cwd()) {
   const codes = await loadAppLanguageCodes(rootDir);
   const localeDir = path.join(rootDir, LOCALES_DIR);
-  const files = (await readdir(localeDir)).filter((file) => file.endsWith(".json")).sort();
+  const files = (await readdir(localeDir))
+    .filter((file) => file.endsWith(".json") && file !== LANGUAGES_FILE)
+    .sort();
   const expectedFiles = codes.map((code) => `${code}.json`).sort();
   const errors = [];
 

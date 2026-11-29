@@ -38,16 +38,16 @@ class ReleaseArchiveTests(unittest.TestCase):
                                     publisher['releaseSha256'] = 'a' * 64
                                 data = json.dumps(publisher).encode()
                             member = tarfile.TarInfo('release/' + name)
-                            if name == 'package.json' and fault == 'changed':
+                            if name == 'src-gpui/Cargo.lock' and fault == 'changed':
                                 data += b'changed'
-                            if name == 'package.json' and fault == 'symlink':
+                            if name == 'src-gpui/Cargo.lock' and fault == 'symlink':
                                 member.type = tarfile.SYMTYPE
-                                member.linkname = '../package.json'
+                                member.linkname = '../Cargo.lock'
                                 archive.addfile(member)
                                 continue
                             member.size = len(data)
                             archive.addfile(member, io.BytesIO(data))
-                            if name == 'package.json' and fault == 'duplicate':
+                            if name == 'src-gpui/Cargo.lock' and fault == 'duplicate':
                                 archive.addfile(member, io.BytesIO(data))
                         if fault == 'extra-root':
                             archive.addfile(tarfile.TarInfo('elsewhere/input'))
@@ -62,47 +62,98 @@ class ManifestTests(unittest.TestCase):
     def setUp(self):
         self.publisher = json.loads((ROOT / 'packaging/flatpak/publisher.json').read_text())
 
-    def test_prerelease_cache_destinations_install_offline_with_pinned_bun(self):
-        self.assertEqual(subprocess.check_output(['bun', '--version'], text=True).strip(),
-                         json.loads((ROOT / 'package.json').read_text())['packageManager'].split('@')[1])
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / 'src-tauri').mkdir()
-            (root / 'src-tauri/Cargo.lock').write_text('version = 4\npackage = []\n')
-            versions = ['2.0.0-rc.13', '3.0.0-next.47', '1.0.0-beta.3', '1.0.0-beta.2']
-            dependencies = {f'@fixture/pre{index}': version for index, version in enumerate(versions)}
-            (root / 'package.json').write_text(json.dumps({'dependencies': dependencies}))
-            packages = {name: [f'{name}@{version}', '', {}, 'sha512-' + 'AA==' ]
-                        for name, version in dependencies.items()}
-            (root / 'bun.lock').write_text(json.dumps({'lockfileVersion': 1,
-                'workspaces': {'': {'dependencies': dependencies}}, 'packages': packages}))
-            for source in generate.dependency_sources(root):
-                if source['type'] != 'archive':
-                    continue
-                folder = root / source['dest']
-                folder.mkdir(parents=True)
-                name = source['url'].split('/-/')[0].removeprefix('https://registry.npmjs.org/')
-                (folder / 'package.json').write_text(json.dumps({'name': name, 'version': dependencies[name]}))
-            subprocess.run(['bun', 'install', '--offline', '--frozen-lockfile', '--ignore-scripts',
-                            '--cache-dir', str(root / 'bun-cache')], cwd=root, check=True,
-                           capture_output=True, text=True)
-            for name, version in dependencies.items():
-                self.assertEqual(json.loads((root / 'node_modules' / name / 'package.json').read_text())['version'], version)
-
     def test_sources_match_lockfile_integrity_and_offline_build(self):
         manifest = generate.generate(ROOT, self.publisher)
         sources = manifest['modules'][-1]['sources']
         archives = {source['url']: source for source in sources if source['type'] == 'archive'}
         self.assertGreater(len(archives), 500)
-        cargo = generate.tomllib.loads((ROOT / 'src-tauri/Cargo.lock').read_text())
+        cargo = generate.tomllib.loads((ROOT / 'src-gpui/Cargo.lock').read_text())
+        git_commits = {}
         for package in cargo['package']:
-            if 'source' in package:
+            source = package.get('source', '')
+            if source == generate.CRATES_IO:
                 url = f"https://static.crates.io/crates/{package['name']}/{package['name']}-{package['version']}.crate"
                 self.assertEqual(archives[url]['sha256'], package['checksum'])
+            elif source.startswith('git+'):
+                url, commit = source[4:].split('?rev=')[0], source.split('#')[1]
+                git_commits[url] = commit
+        git = {source['url']: source for source in sources if source['type'] == 'git'}
+        self.assertEqual({url: source['commit'] for url, source in git.items()}, git_commits)
+        self.assertIn('https://github.com/zed-industries/zed', git)
+        for source in git.values():
+            self.assertRegex(source['commit'], r'^[0-9a-f]{40}$')
+            self.assertNotIn('branch', source)
+            self.assertNotIn('tag', source)
+        config = next(source for source in sources if source.get('dest-filename') == 'config.toml')
+        self.assertEqual(config['dest'], 'src-gpui/.cargo')
+        replaced = generate.tomllib.loads(config['contents'])['source']
+        self.assertEqual(replaced['crates-io']['replace-with'], 'vendored-sources')
+        for url, commit in git_commits.items():
+            self.assertEqual(replaced[f'git+{url}?rev={commit}'],
+                             {'git': url, 'rev': commit, 'replace-with': 'vendored-sources'})
         self.assertNotIn('--share=network', manifest['finish-args'])
-        self.assertEqual(manifest['runtime-version'], '50')
+        # The GPUI binary needs no GTK or WebKitGTK, so no GNOME runtime (ADR 0062).
+        self.assertEqual((manifest['runtime'], manifest['sdk'], manifest['runtime-version']),
+                         ('org.freedesktop.Platform', 'org.freedesktop.Sdk', '25.08'))
         self.assertIn('--unshare=network', manifest['build-options']['build-args'])
         self.assertEqual(manifest['build-options']['env']['CARGO_NET_OFFLINE'], 'true')
+
+    def test_cargo_runs_where_it_reads_the_generated_source_replacement(self):
+        # Cargo reads .cargo/config.toml from its working directory and the ones above it,
+        # never from beside --manifest-path: the build must run inside the directory that
+        # holds the generated config, or the offline build resolves nothing.
+        manifest = generate.generate(ROOT, self.publisher)
+        config = next(source for source in manifest['modules'][-1]['sources']
+                      if source.get('dest-filename') == 'config.toml')
+        self.assertEqual(Path(config['dest']).name, '.cargo')
+        install = (ROOT / 'packaging/flatpak/install.sh').read_text()
+        builds = [line for line in install.splitlines() if re.search(r'\bcargo build\b', line)]
+        self.assertEqual(len(builds), 1, builds)
+        match = re.match(r'\s*\(cd (\S+) && .*\bcargo build\b(?!.*--manifest-path)', builds[0])
+        self.assertIsNotNone(match, builds[0])
+        self.assertEqual(Path(match.group(1)), Path(config['dest']).parent)
+        vendor = generate.tomllib.loads(config['contents'])['source']['vendored-sources']['directory']
+        self.assertEqual(Path(config['dest']).parent / vendor, Path('src-gpui/../cargo-vendor'))
+
+    def test_the_build_installs_rust_only(self):
+        manifest = generate.generate(ROOT, self.publisher)
+        tools = manifest['modules'][0]
+        self.assertEqual([source['dest'] for source in tools['sources']], ['toolchain-rust'])
+        text = json.dumps(manifest)
+        for word in ('bun', 'node', 'npm', 'BUN_'):
+            self.assertNotIn(f'toolchain-{word}', text)
+        self.assertFalse(any('registry.npmjs.org' in source.get('url', '')
+                             for source in manifest['modules'][-1]['sources']))
+        install = (ROOT / 'packaging/flatpak/install.sh').read_text()
+        self.assertNotIn('bun ', install)
+        self.assertIn('vendor_git.py', install)
+        self.assertIn('MEDIATAGGER_GPUI_IDENTIFIER="$app_id"', install)
+        self.assertEqual(set(json.loads((ROOT / 'packaging/linux/toolchains.json').read_text())), {'rust'})
+
+    def test_an_unreviewed_git_source_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'scripts').mkdir()
+            shutil.copy(ROOT / 'scripts/lock-sources.py', root / 'scripts/lock-sources.py')
+            (root / 'src-gpui').mkdir()
+            shutil.copy(ROOT / 'src-gpui/Cargo.toml', root / 'src-gpui/Cargo.toml')
+            zed = generate.reviewed_git_sources(ROOT)['https://github.com/zed-industries/zed']
+            for source, message in (
+                    (f'git+https://github.com/someone/fork?rev={"b" * 40}#{"b" * 40}', 'Unreviewed Git source'),
+                    (f'git+https://github.com/zed-industries/zed?rev={"c" * 40}#{"c" * 40}', 'Unreviewed Git source'),
+                    (f'git+https://github.com/zed-industries/zed?branch=main#{zed}', 'full rev'),
+                    ('registry+https://example.invalid/index', 'Unsupported Cargo source')):
+                with self.subTest(source=source):
+                    (root / 'src-gpui/Cargo.lock').write_text(
+                        f'version = 4\n\n[[package]]\nname = "x"\nversion = "1.0.0"\nsource = "{source}"\n')
+                    with self.assertRaisesRegex(ValueError, message):
+                        generate.dependency_sources(root)
+            (root / 'src-gpui/Cargo.lock').write_text(
+                f'version = 4\n\n[[package]]\nname = "gpui"\nversion = "0.2.2"\n'
+                f'source = "git+https://github.com/zed-industries/zed?rev={zed}#{zed}"\n')
+            git = [source for source in generate.dependency_sources(root) if source['type'] == 'git']
+            self.assertEqual(git, [{'type': 'git', 'url': 'https://github.com/zed-industries/zed', 'commit': zed,
+                                    'dest': 'cargo-git/github.com-zed-industries-zed'}])
 
     def test_publication_rejects_local_and_profile_identities(self):
         with self.assertRaisesRegex(ValueError, 'placeholder'):
@@ -128,35 +179,35 @@ class ManifestTests(unittest.TestCase):
         complete = dict(publisher, releaseUrl=publisher['repository'] + '/archive/refs/tags/v0.1.1.tar.gz',
                         releaseRef='v0.1.1', releaseDate='2026-09-13', releaseSha256='a'*64,
                         screenshots=[publisher['repository'] + '/raw/v0.1.1/gallery.png'])
-        local_id = json.loads((ROOT / 'src-tauri/tauri.conf.json').read_text())['identifier']
+        identity = (ROOT / 'src-gpui/crates/media_tagger_gpui/src/identity.rs').read_text()
+        local_id = re.search(r'pub const RELEASE_IDENTIFIER: &str = "([^"]+)";', identity)[1]
+        self.assertEqual(local_id, generate.LOCAL_APP_ID)
         for publication, expected_id in ((False, local_id), (True, publisher['appId'])):
             manifest = generate.generate(ROOT, complete, publication)
             self.assertEqual(manifest['app-id'], expected_id)
             sources = {s['dest-filename']: s['contents'] for s in manifest['modules'][-1]['sources']
                        if s['type'] == 'inline'}
-            self.assertEqual(json.loads(sources['tauri.flatpak.generated.json'])['identifier'], expected_id)
             self.assertEqual(json.loads(sources['publisher.json'])['appId'], expected_id)
             self.assertIn('Icon=' + expected_id, sources['tagrove.desktop'])
+            self.assertIn('StartupWMClass=' + expected_id + '\n', sources['tagrove.desktop'])
+            self.assertIn('Exec=media_tagger\n', sources['tagrove.desktop'])
             metadata = generate.ET.fromstring(sources['tagrove.metainfo.xml'])
             self.assertEqual(metadata.findtext('id'), expected_id)
             self.assertEqual(metadata.findtext('launchable'), expected_id + '.desktop')
             self.assertEqual(metadata.findtext('developer/name'), publisher['developerName'])
             self.assertEqual(metadata.find('developer').attrib['id'], publisher['developerId'])
             self.assertEqual(metadata.findtext('url'), publisher['repository'])
-            self.assertEqual(metadata.find('releases/release').attrib['version'],
-                             json.loads((ROOT / 'package.json').read_text())['version'])
+            self.assertEqual(metadata.find('releases/release').attrib['version'], generate.app_version(ROOT))
             self.assertNotIn('--share=network', manifest['finish-args'])
         generate.validate_publisher(dict(complete, repository=publisher['repository'].upper().replace('HTTPS', 'https')), True)
         with self.assertRaisesRegex(ValueError, 'requires repository'):
             generate.validate_publisher(dict(complete, repository='https://github.com/another/tagrove'), True)
         self.assertEqual(self.publisher['appId'], publisher['appId'])
 
-    def test_opener_is_scoped_to_the_shared_repository(self):
-        capability = json.loads((ROOT / 'src-tauri/capabilities/default.json').read_text())
-        permissions = [p for p in capability['permissions']
-                       if (p if isinstance(p, str) else p['identifier']).startswith('opener:')]
-        self.assertEqual(permissions, [{'identifier': 'opener:allow-open-url', 'allow': [
-            {'url': self.publisher['repository']}, {'url': self.publisher['repository'] + '/*'}]}])
+    def test_the_about_links_come_from_the_shared_publisher_file(self):
+        about = (ROOT / 'src-gpui/crates/media_tagger_client/src/settings/about.rs').read_text()
+        self.assertIn('include_str!("../../../../../packaging/flatpak/publisher.json")', about)
+        self.assertTrue(self.publisher['repository'].startswith('https://'))
 
     def test_publication_shares_modules_and_uses_checksummed_release(self):
         publisher = dict(self.publisher, appId='org.tagrove.Tagrove', repository='https://github.com/tagrove/tagrove',
@@ -175,11 +226,224 @@ class ManifestTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 generate.generate(ROOT, dict(publisher, releaseUrl=url), True)
 
-    def test_jsonc_parser_preserves_strings(self):
+
+
+spec = importlib.util.spec_from_file_location('vendor_git', ROOT / 'packaging/flatpak/vendor_git.py')
+vendor_git = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vendor_git)
+spec = importlib.util.spec_from_file_location('notices', ROOT / 'packaging/linux/notices.py')
+notices = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(notices)
+
+
+class VendorGitTests(unittest.TestCase):
+    """vendor_git.py on a synthetic Git workspace: the forms of workspace inheritance the
+    pinned Zed commit uses (package fields, dependency tables, path dependencies, lints)."""
+
+    def workspace(self, root):
+        checkout = root / 'cargo-git' / 'github.com-example-tool'
+        (checkout / 'crates/widget/src').mkdir(parents=True)
+        (checkout / 'crates/helper/src').mkdir(parents=True)
+        (checkout / 'LICENSE-APACHE').write_text('Apache License\n')
+        (checkout / 'Cargo.toml').write_text('''[workspace]
+members = ["crates/widget", "crates/helper"]
+
+[workspace.package]
+version = "0.2.2"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+helper = { path = "crates/helper" }
+gfx = { git = "https://github.com/example/gfx", rev = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" }
+serde = { version = "1.0", features = ["derive"] }
+anyhow = "1.0"
+
+[workspace.lints.clippy]
+all = "allow"
+''')
+        (checkout / 'crates/helper/Cargo.toml').write_text('''[package]
+name = "helper"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+''')
+        (checkout / 'crates/widget/Cargo.toml').write_text('''[package]
+name = "widget"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+readme.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+helper.workspace = true
+serde = { workspace = true, features = ["rc"], optional = true }
+anyhow.workspace = true
+gfx = { workspace = true, features = ["wgsl"] }
+local = { path = "../helper", package = "helper" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+anyhow = { workspace = true }
+
+[dev-dependencies]
+serde.workspace = true
+
+[features]
+default = []
+rc = ["dep:serde"]
+''')
+        (checkout / 'crates/widget/src/lib.rs').write_text('')
+        (checkout / 'crates/widget/LICENSE-APACHE').write_text('Apache License\n')
+        rev = 'd' * 40
+        lock = root / 'Cargo.lock'
+        lock.write_text(f'''version = 4
+
+[[package]]
+name = "widget"
+version = "0.2.2"
+source = "git+https://github.com/example/tool?rev={rev}#{rev}"
+
+[[package]]
+name = "helper"
+version = "0.1.0"
+source = "git+https://github.com/example/tool?rev={rev}#{rev}"
+
+[[package]]
+name = "anyhow"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "gfx"
+version = "30.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+''')
+        return lock
+
+    def test_a_git_package_is_vendored_with_a_standalone_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / 'bun.lock'
-            path.write_text('{"string": ", }", "array": [1,],}')
-            self.assertEqual(generate.read_bun_lock(path), {'string': ', }', 'array': [1]})
+            root = Path(temporary)
+            lock = self.workspace(root)
+            written = vendor_git.vendor(lock, root / 'cargo-git', root / 'cargo-vendor')
+            self.assertEqual(sorted(path.name for path in written), ['helper-0.1.0', 'widget-0.2.2'])
+            widget = root / 'cargo-vendor/widget-0.2.2'
+            manifest = generate.tomllib.loads((widget / 'Cargo.toml').read_text())
+            self.assertEqual(manifest['package'], {'name': 'widget', 'version': '0.2.2', 'edition': '2021',
+                                                   'license': 'Apache-2.0', 'publish': False})
+            self.assertNotIn('lints', manifest)
+            dependencies = manifest['dependencies']
+            # A path dependency of a Git checkout is that repository at that rev, as the lock names it.
+            self.assertEqual(dependencies['helper'], {'version': '=0.1.0', 'git': 'https://github.com/example/tool', 'rev': 'dddddddddddddddddddddddddddddddddddddddd'})
+            self.assertEqual(dependencies['serde'], {'version': '1.0', 'features': ['derive', 'rc'], 'optional': True})
+            self.assertEqual(dependencies['anyhow'], {'version': '1.0'})
+            # A Git dependency keeps its source, which the lock names and the vendor directory replaces.
+            self.assertEqual(dependencies['gfx'], {'git': 'https://github.com/example/gfx', 'rev': 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'features': ['wgsl']})
+            self.assertEqual(dependencies['local'], {'package': 'helper', 'version': '=0.1.0', 'git': 'https://github.com/example/tool', 'rev': 'dddddddddddddddddddddddddddddddddddddddd'})
+            self.assertEqual(manifest['target']['cfg(target_os = "linux")']['dependencies']['anyhow'], {'version': '1.0'})
+            self.assertEqual(manifest['dev-dependencies']['serde'], {'version': '1.0', 'features': ['derive']})
+            self.assertEqual(manifest['features'], {'default': [], 'rc': ['dep:serde']})
+            self.assertEqual(json.loads((widget / '.cargo-checksum.json').read_text()), {'package': None, 'files': {}})
+            self.assertTrue((widget / 'src/lib.rs').is_file())
+            self.assertTrue((widget / 'LICENSE-APACHE').is_file())
+            self.assertFalse((root / 'cargo-vendor/anyhow-1.0.0').exists(), 'crates.io packages come as archives')
+
+    def test_a_package_missing_from_its_checkout_fails(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lock = self.workspace(root)
+            lock.write_text(lock.read_text().replace('version = "0.2.2"', 'version = "0.9.0"'))
+            with self.assertRaisesRegex(ValueError, 'widget 0.9.0 is not in the checkout'):
+                vendor_git.vendor(lock, root / 'cargo-git', root / 'cargo-vendor')
+
+    def test_the_generator_and_the_vendoring_agree_on_checkout_directories(self):
+        for url in ('https://github.com/zed-industries/zed', 'https://github.com/zed-industries/xim-rs.git'):
+            self.assertEqual(generate.git_checkout_dir(url), vendor_git.git_checkout_dir(url))
+
+
+class NoticeTests(unittest.TestCase):
+    def test_the_notices_carry_apache_2_and_both_font_licences(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / 'notices'
+            cwd = os.getcwd()
+            os.chdir(ROOT)
+            try:
+                notices.collect(destination, [])
+            finally:
+                os.chdir(cwd)
+            self.assertIn('Apache License', (destination / 'Apache-2.0.txt').read_text())
+            for font in ('Inter', 'JetBrainsMono'):
+                self.assertIn('SIL OPEN FONT LICENSE Version 1.1', (destination / f'fonts/{font}-OFL.txt').read_text())
+            self.assertEqual(len(json.loads((destination / 'fonts/instances.json').read_text())['instances']), 6)
+            for name in ('Cargo.toml', 'Cargo.lock', 'media_tagger_core.Cargo.toml',
+                         'media_tagger_client.Cargo.toml', 'media_tagger_gpui.Cargo.toml'):
+                self.assertTrue((destination / name).is_file(), name)
+            self.assertFalse((destination / 'bun.lock').exists())
+
+
+class PackageInputTests(unittest.TestCase):
+    def test_the_desktop_entry_starts_the_installed_binary_in_the_release_window_class(self):
+        desktop = (ROOT / 'packaging/linux/com.example.mediatagger.desktop').read_text()
+        self.assertIn('\nExec=media_tagger\n', desktop)
+        self.assertIn('\nStartupWMClass=com.example.mediatagger', desktop)
+        self.assertIn('\nIcon=tagrove\n', desktop)
+        icons = sorted(path.name for path in (ROOT / 'packaging/linux/icons').glob('*.png'))
+        self.assertEqual(icons, ['128x128.png', '16x16.png', '256x256.png', '32x32.png', '512x512.png', '64x64.png'])
+
+    def test_the_appimage_tools_hold_no_tauri_download(self):
+        tools = json.loads((ROOT / 'packaging/linux/appimage-tools.json').read_text())
+        self.assertFalse([name for name, tool in tools.items() if 'tauri-apps' in tool['url']])
+        self.assertEqual(set(tools), {'linuxdeploy-x86_64.AppImage', 'linuxdeploy-plugin-appimage.AppImage',
+                                      'runtime-x86_64'})
+
+    def test_the_release_inputs_are_the_gpui_workspace(self):
+        for name in ('src-gpui/Cargo.toml', 'src-gpui/Cargo.lock', 'src-gpui/crates/media_tagger_core/Cargo.toml',
+                     'src-gpui/crates/media_tagger_client/Cargo.toml', 'src-gpui/crates/media_tagger_gpui/Cargo.toml'):
+            self.assertIn(name, verify_release.REQUIRED_INPUTS)
+        self.assertFalse([name for name in verify_release.REQUIRED_INPUTS
+                          if name.startswith('src-tauri') or name in ('bun.lock', 'package.json', 'bunfig.toml')])
+
+    def run_runtime_check(self, linked):
+        with tempfile.TemporaryDirectory() as temporary:
+            bin_dir = Path(temporary)
+            scripts = {
+                'file': 'echo "$1: ELF 64-bit LSB pie executable, x86-64"',
+                'ldd': 'echo "libmpv.so.2 => /lib/libmpv.so.2"\n'
+                       'if [[ "$1" == */app ]]; then printf "%s\\n" "$LINKED"; fi',
+                'app': 'exit 0', 'ffmpeg': 'exit 0', 'ffprobe': 'exit 0',
+            }
+            for name, body in scripts.items():
+                path = bin_dir / name
+                path.write_text(f'#!/usr/bin/env bash\n{body}\n')
+                path.chmod(0o755)
+            return subprocess.run(
+                ['bash', str(ROOT / 'packaging/linux/check-runtime.sh'),
+                 str(bin_dir / 'app'), str(bin_dir / 'ffmpeg'), str(bin_dir / 'ffprobe')],
+                env={**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'LINKED': linked},
+                capture_output=True, text=True)
+
+    def test_the_runtime_check_refuses_a_binary_that_links_gtk_or_webkitgtk(self):
+        self.assertEqual(self.run_runtime_check('libc.so.6 => /lib/libc.so.6').returncode, 0)
+        for library in ('libgtk-3.so.0', 'libwebkit2gtk-4.1.so.0'):
+            result = self.run_runtime_check(f'{library} => /lib/{library}')
+            self.assertNotEqual(result.returncode, 0, library)
+            self.assertIn('GTK or WebKitGTK', result.stderr)
+
+    def test_no_packaging_script_negates_a_check_that_set_e_would_ignore(self):
+        # `set -e` does not stop on a pipeline negated with `!`, so such a line checks nothing.
+        scripts = sorted((ROOT / 'packaging').rglob('*.sh')) + sorted((ROOT / 'scripts').glob('*.sh'))
+        self.assertTrue(scripts)
+        negated = [f'{path.relative_to(ROOT)}:{number}' for path in scripts
+                   for number, line in enumerate(path.read_text().splitlines(), 1)
+                   if re.match(r'\s*!\s', line)]
+        self.assertEqual(negated, [])
+
+    def test_the_package_version_is_the_workspace_version(self):
+        self.assertEqual(json.loads((ROOT / 'package.json').read_text())['version'], generate.app_version(ROOT))
 
 
 class FlatpakSmokeImageTests(unittest.TestCase):
@@ -193,6 +457,31 @@ class FlatpakSmokeImageTests(unittest.TestCase):
         for read in re.findall(r'/inputs/[\w./-]*\.json', script):
             self.assertIn(read, copied)
             self.assertTrue((ROOT / copied[read]).is_file(), copied[read])
+
+
+class PackageUiSmokeTests(unittest.TestCase):
+    """The UI smoke drives the GPUI binary, whose folder dialog is the XDG portal's."""
+
+    def test_the_folder_step_waits_for_the_title_the_gpui_dialog_has(self):
+        script = (ROOT / 'packaging/tests/media-ui.py').read_text()
+        self.assertIn("FOLDER_DIALOG_TITLE = 'Open Folder'", script)
+        self.assertIn("input('focus-name', FOLDER_DIALOG_TITLE)", script)
+        self.assertNotIn('Select media folder', script)
+        adr = (ROOT / 'docs/adr/0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md').read_text()
+        self.assertIn('"Open Folder"', adr)
+
+    def test_every_image_that_runs_the_ui_smoke_has_a_portal(self):
+        for name in ('Dockerfile.appimage-smoke', 'Dockerfile.appimage-arch', 'Dockerfile.flatpak-smoke'):
+            dockerfile = (ROOT / 'packaging/tests' / name).read_text()
+            self.assertIn('media-ui.py' if 'appimage' in name else 'packaging/tests', dockerfile, name)
+            self.assertIn('xdg-desktop-portal', dockerfile, name)
+            self.assertIn('xdg-desktop-portal-gtk', dockerfile, name)
+            self.assertIn('dbus-run-session', dockerfile, name)
+        for name in ('smoke-appimage.sh', 'flatpak-lifecycle.sh'):
+            script = (ROOT / 'packaging/tests' / name).read_text()
+            self.assertIn('media-ui.py', script, name)
+            self.assertIn('XDG_CURRENT_DESKTOP=GNOME', script, name)
+            self.assertIn('dbus-update-activation-environment DISPLAY GDK_BACKEND XDG_CURRENT_DESKTOP', script, name)
 
 
 class ExportTests(unittest.TestCase):
@@ -286,8 +575,8 @@ class ExportTests(unittest.TestCase):
                             member.type = tarfile.SYMTYPE
                             member.linkname = '/usr/bin/true'
                         archive.addfile(member, io.BytesIO(binary))
-                        archive.add(ROOT / 'src-tauri/icons/512x512.png', './tagrove.png')
-                        archive.add(ROOT / 'src-tauri/linux/com.example.mediatagger.desktop', './com.example.mediatagger.desktop')
+                        archive.add(ROOT / 'packaging/linux/icons/512x512.png', './tagrove.png')
+                        archive.add(ROOT / 'packaging/linux/com.example.mediatagger.desktop', './com.example.mediatagger.desktop')
                         if fault == 'extra-file':
                             archive.addfile(tarfile.TarInfo('../unexpected'))
                     self.checksums(root)

@@ -2,7 +2,7 @@
 //! the binary so the GPUI interface draws the same faces without relying on the system's
 //! fonts.
 //!
-//! The variable files of `public/fonts` are the ones the Tauri build bundles. The pinned
+//! The variable files in `assets/fonts/` are the ones the Tauri build bundled. The pinned
 //! GPUI never sets a variation axis, so it draws them in their default instance, weight
 //! 400. Every other weight the interface uses is a static instance of the same font in
 //! `assets/fonts/`, cut by `scripts/gpui-font-instances.py`; GPUI picks the face of a
@@ -21,8 +21,8 @@ pub const MONO: &str = TYPOGRAPHY.mono[0];
 /// The weight GPUI draws a variable font at: its default instance.
 pub const VARIABLE_WEIGHT: f32 = 400.0;
 
-const INTER: &[u8] = include_bytes!("../../../../../public/fonts/Inter.ttf");
-const JETBRAINS_MONO: &[u8] = include_bytes!("../../../../../public/fonts/JetBrainsMono.ttf");
+const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter.ttf");
+const JETBRAINS_MONO: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono.ttf");
 
 /// A static instance of one of the two fonts: the face GPUI draws `weight` of
 /// `family` with.
@@ -143,13 +143,11 @@ mod tests {
             .collect()
     }
 
+    /// The Solid stylesheet declared `@font-face { font-family: "Inter"; src:
+    /// url("/fonts/Inter.ttf") … }` and the same for `"JetBrains Mono"` with
+    /// `JetBrainsMono.ttf`, as it stood at the cutover (E22).
     #[test]
     fn the_families_are_the_first_of_the_stylesheet() {
-        let stylesheet = include_str!("../../../../../src/styles.css");
-        assert!(stylesheet.contains(r#"font-family: "Inter";"#));
-        assert!(stylesheet.contains(r#"src: url("/fonts/Inter.ttf")"#));
-        assert!(stylesheet.contains(r#"font-family: "JetBrains Mono";"#));
-        assert!(stylesheet.contains(r#"src: url("/fonts/JetBrainsMono.ttf")"#));
         assert_eq!((SANS, MONO), ("Inter", "JetBrains Mono"));
     }
 

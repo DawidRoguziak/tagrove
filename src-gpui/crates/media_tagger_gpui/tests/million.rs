@@ -4,7 +4,7 @@
 //!
 //! The main window runs on GPUI's test platform (no display, no GPU) against the real
 //! core on a temporary profile whose library is seeded by SQL with the statements of
-//! `src-tauri/tests/grid_baseline.rs` (`TempCore::seed_synthetic_library`), so the
+//! `media_tagger_core/tests/grid_baseline.rs` (`TempCore::seed_synthetic_library`), so the
 //! numbers stand next to that baseline's on the same data. The query calls of the
 //! gallery go to the core; every thumbnail is answered with one real 390 px JPEG the
 //! core rendered, because no file exists behind the synthetic rows.

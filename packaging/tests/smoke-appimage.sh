@@ -15,7 +15,9 @@ if grep 'not found' /evidence/linkage.txt; then exit 1; fi
 LD_LIBRARY_PATH="$package_libraries" "$appdir/usr/bin/ffmpeg" -v error -f lavfi -i color=c=red:s=64x64 -frames:v 1 -y /evidence/frame.png
 LD_LIBRARY_PATH="$package_libraries" "$appdir/usr/bin/ffprobe" -v error -show_entries stream=width,height /evidence/frame.png > /evidence/probe.txt
 bash /tests/media-fixtures.sh env "LD_LIBRARY_PATH=$package_libraries" "$appdir/usr/bin/ffmpeg"
-export DISPLAY=:97 GDK_BACKEND=x11
+# XDG_CURRENT_DESKTOP picks xdg-desktop-portal-gtk for the folder dialog: the GPUI binary
+# opens it through the XDG desktop portal (ADR 0054), as in flatpak-lifecycle.sh.
+export DISPLAY=:97 GDK_BACKEND=x11 XDG_CURRENT_DESKTOP=GNOME
 export XDG_DATA_HOME=/tmp/tagrove-data XDG_CONFIG_HOME=/tmp/tagrove-config XDG_CACHE_HOME=/tmp/tagrove-cache
 export XDG_RUNTIME_DIR=/tmp/tagrove-runtime
 mkdir -p "$XDG_RUNTIME_DIR"
@@ -32,6 +34,8 @@ cleanup() {
 }
 trap cleanup EXIT
 sleep 1
+dbus-update-activation-environment DISPLAY GDK_BACKEND XDG_CURRENT_DESKTOP XDG_RUNTIME_DIR \
+  XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME
 "$appdir/AppRun" > /evidence/application.log 2>&1 &
 app_pid=$!
 for attempt in $(seq 1 120); do

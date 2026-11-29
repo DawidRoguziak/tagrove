@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-11
 - Areas: data safety (deletion), locking, IPC (`delete_asset`), lightbox
-- Related: [system overview, in-process locking](../architecture/system-overview.md#in-process-locking-policy), [lightbox](../subsystems/lightbox.md#persistent-edits-and-refresh-rules), [data safety](../subsystems/data-safety-and-portability.md), [IPC contract](../architecture/ipc-contract.md), [ADR 0014](0014-single-asset-file-mutations-guarded-by-row-cas.md)
+- Related: [system overview, in-process locking](../architecture/system-overview.md#in-process-locking-policy), [lightbox](../subsystems/lightbox.md), [data safety](../subsystems/data-safety-and-portability.md), [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), [ADR 0014](0014-single-asset-file-mutations-guarded-by-row-cas.md)
 
 ## Context
 

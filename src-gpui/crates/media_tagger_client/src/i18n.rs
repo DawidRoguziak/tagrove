@@ -1,7 +1,7 @@
-//! User-visible text comes from `src/i18n/locales/*.json`, the files the Solid
-//! frontend ships (decision D7 of the GPUI port): all eleven are embedded with
-//! `include_str!` and resolved by an engine that follows the part of i18next Tagrove
-//! uses (`src/i18n/core.ts`):
+//! User-visible text comes from `locales/*.json` of this crate, the files the Solid
+//! frontend shipped until the cutover (decision D7 of the GPUI port, epic E22): all
+//! eleven are embedded with `include_str!` and resolved by an engine that follows the
+//! part of i18next the Solid frontend used:
 //!
 //! - nested JSON resources addressed by dotted keys (`common.loading`);
 //! - fallback to English for a key the active language lacks, and the key itself
@@ -46,7 +46,7 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    /// The embedded canonical catalogue (`src/i18n/locales/en.json`).
+    /// The embedded canonical catalogue (`locales/en.json` of this crate).
     pub fn english() -> Result<Self, serde_json::Error> {
         Self::from_json(locale_source(Language::En))
     }
@@ -93,7 +93,7 @@ impl Catalog {
 fn locale_source(language: Language) -> &'static str {
     macro_rules! locale {
         ($code:literal) => {
-            include_str!(concat!("../../../../src/i18n/locales/", $code, ".json"))
+            include_str!(concat!("../locales/", $code, ".json"))
         };
     }
     match language {

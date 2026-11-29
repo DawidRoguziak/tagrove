@@ -75,13 +75,3 @@ pub use timeline::{
 pub use virtual_grid::{
     GridEffect, GridGeometry, GridInput, ScrollEdge, VirtualGrid, IDLE_DELAY, MOTION_WINDOW,
 };
-
-/// Reads a Solid gallery source; tests check the classes copied from it are still
-/// there.
-#[cfg(test)]
-pub(crate) fn gallery_source(file: &str) -> String {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../src/features/gallery")
-        .join(file);
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
-}

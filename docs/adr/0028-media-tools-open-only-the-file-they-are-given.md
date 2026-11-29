@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-11
 - Areas: lightbox, native video, thumbnails, scanning, security
-- Related: [lightbox](../subsystems/lightbox.md#media-presentation), [thumbnails](../subsystems/thumbnails.md#video-probing-and-rendering), [security surface](../architecture/system-overview.md#tauri-security-surface-and-linux-packaging), [`PRIVACY.md`](../../PRIVACY.md), [ADR 0012](0012-non-blocking-native-video-render.md)
+- Related: [lightbox](../subsystems/lightbox.md), [thumbnails](../subsystems/thumbnails.md#video-probing-and-rendering), [security surface](../architecture/system-overview.md#security-surface-and-linux-packaging), [`PRIVACY.md`](../../PRIVACY.md), [ADR 0012](0012-non-blocking-native-video-render.md)
 
 ## Context
 

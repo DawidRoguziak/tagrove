@@ -1,9 +1,9 @@
 # 0035: Bulk actions in a floating dock, and no startup popular tags
 
-- Status: Accepted
+- Status: Accepted; the Solid `BulkDock` and `GroupOrderBoard` superseded by [0044](0044-gpui-bulk-model-reads-its-neighbours-and-the-dock-state-belongs-to-the-view.md) (the dock is a GPUI view over the client's `bulk/` model)
 - Date: 2026-11-15
 - Areas: frontend, gallery, IPC, startup
-- Related: [search, tags, and media groups](../subsystems/search-tags-and-media-groups.md#workspace-presentation), [frontend conventions](../frontend/architecture-and-ui-conventions.md), [IPC contract](../architecture/ipc-contract.md), [system overview](../architecture/system-overview.md)
+- Related: [search, tags, and media groups](../subsystems/search-tags-and-media-groups.md), [frontend conventions](../frontend/gpui-architecture.md), [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), [system overview](../architecture/system-overview.md)
 
 ## Context
 

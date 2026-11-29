@@ -89,15 +89,8 @@ mod tests {
     use super::*;
     use crate::theme::{ThemeName, DARK};
 
-    #[test]
-    fn the_settings_page_still_uses_these_classes() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../src/features/settings/sections/ScanSettingsSection.tsx");
-        let source = std::fs::read_to_string(&path).expect("read ScanSettingsSection.tsx");
-        assert!(source.contains(r#"class="toggle toggle-sm toggle-primary""#));
-        assert!(super::super::STYLESHEET.contains(r#"@plugin "daisyui" { themes: false; }"#));
-    }
-
+    /// The Solid settings page drew the switch with DaisyUI, as it stood at the cutover (E22):
+    /// `class="toggle toggle-sm toggle-primary"` and `@plugin "daisyui" { themes: false; }`.
     #[test]
     fn the_small_toggle_measures() {
         let visuals = switch_visuals(&DARK, SwitchState::default());

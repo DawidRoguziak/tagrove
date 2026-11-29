@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-28
 - Areas: GPUI port, testing, desktop E2E, security surface, profiles
-- Related: [testing](../development/testing.md#gpui-window-driver-and-session-test), [GPUI interface](../frontend/gpui-architecture.md#what-is-missing), [system overview](../architecture/system-overview.md#tauri-security-surface-and-linux-packaging), [setup and build](../development/setup-and-build.md#gpui-adapter), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md) (profiles of the GPUI binary), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md) (executor port), [GPUI port plan](../plans/gpui-port/README.md) (notes of E22)
+- Related: [testing](../development/testing.md#gpui-window-driver-and-session-test), [GPUI interface](../frontend/gpui-architecture.md#open-items), [system overview](../architecture/system-overview.md#security-surface-and-linux-packaging), [setup and build](../development/setup-and-build.md#the-gpui-adapter), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md) (profiles of the GPUI binary), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md) (executor port), [GPUI port plan](../plans/gpui-port/README.md) (notes of E22), supersedes [ADR 0023](0023-app-control-unresponsive-state-and-out-of-queue-stop.md) and the `app:control` part of [ADR 0011](0011-audit-qa-data-safety.md)
 
 ## Context
 

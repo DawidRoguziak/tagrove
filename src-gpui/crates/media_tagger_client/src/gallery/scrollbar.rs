@@ -130,10 +130,15 @@ pub mod visuals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gallery::gallery_source;
 
+    /// What the Solid `GalleryScrollbar.tsx` declared, as it stood at the cutover (E22):
+    /// `const MIN_THUMB = 32;`, `const INSET = 4;`, the track
+    /// `absolute right-1 w-2.5 touch-none rounded-full bg-base-content/5 outline-offset-2
+    /// hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-primary` and the
+    /// thumb `absolute inset-x-0 top-0 rounded-full bg-[var(--border-strong)]`.
     #[test]
     fn the_thumb_is_proportional_with_a_minimum_and_follows_the_offset() {
+        assert_eq!((SCROLLBAR_MIN_THUMB, SCROLLBAR_INSET), (32.0, 4.0));
         // 600 px viewport over a million pixels: the minimum thumb.
         let bar = ScrollbarMetrics::new(600.0, 0.0, 0.0, 1_000_000.0);
         assert_eq!((bar.track, bar.thumb, bar.travel), (592.0, 32.0, 560.0));
@@ -157,18 +162,5 @@ mod tests {
         assert_eq!(scrollbar_value_now(0, 25_000), 1);
         assert_eq!(scrollbar_value_now(12_500, 25_000), 12_501);
         assert_eq!(scrollbar_value_now(25_000, 25_000), 25_000);
-    }
-
-    #[test]
-    fn the_solid_bar_still_has_the_classes_copied_here() {
-        let source = gallery_source("GalleryScrollbar.tsx");
-        for class in [
-            "const MIN_THUMB = 32;",
-            "const INSET = 4;",
-            "absolute right-1 w-2.5 touch-none rounded-full bg-base-content/5 outline-offset-2 hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-primary",
-            "absolute inset-x-0 top-0 rounded-full bg-[var(--border-strong)]",
-        ] {
-            assert!(source.contains(class), "{class}");
-        }
     }
 }

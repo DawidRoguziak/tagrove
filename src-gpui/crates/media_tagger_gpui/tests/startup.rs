@@ -12,6 +12,12 @@ use std::{
     process::{Command, Stdio},
 };
 
+use media_tagger_client::{
+    i18n::Language,
+    prefs::{FilePrefsStore, PrefsStore, PREFS_FILE_NAME},
+    theme::ThemeName,
+};
+use media_tagger_core::{db, models::NewAsset};
 use media_tagger_gpui::{boot, profile, run_with};
 use tempfile::{tempdir, TempDir};
 
@@ -73,13 +79,14 @@ fn an_identifier_off_the_allowlist_is_refused_before_anything_touches_the_disk()
     let data_home = OsString::from(tmp.path().join("data"));
     let home = OsString::from(tmp.path().join("home"));
 
-    for identifier in [
-        "com.example.mediatagger",
+    // The release identifier runs only in a release build (ADR 0059).
+    let release = cfg!(debug_assertions).then_some("com.example.mediatagger");
+    for identifier in release.into_iter().chain([
         "com.example.mediatagger.dev",
         "com.example.mediatagger.e2e",
         "com.example.mediatagger.gpui",
         "",
-    ] {
+    ]) {
         // No display either: the refusal must come from the identifier guard, which
         // runs before the display check.
         let env = env_of(&[("XDG_DATA_HOME", &data_home), ("HOME", &home)]);
@@ -261,4 +268,148 @@ fn the_binary_exits_with_failure_and_no_app_data_when_its_display_does_not_answe
         is_empty_dir(tmp.path()),
         "an unreachable display must not open the profile"
     );
+}
+
+/// Rows, tags and media groups of a library, one line per asset, for comparing a
+/// library before and after a start.
+fn library_rows(db_path: &Path) -> String {
+    let conn = db::open_connection(db_path).expect("open media.db");
+    conn.query_row(
+        "SELECT group_concat(line, char(10)) FROM (
+           SELECT a.path || '|' || a.kind || '|' || ifnull(a.thumb_path, '') || '|'
+             || a.is_favorite || '|' || ifnull(a.media_group_key, '') || '|'
+             || ifnull(a.media_group_order, '') || '|'
+             || ifnull((SELECT group_concat(name, ',') FROM (
+                  SELECT t.name AS name FROM asset_tags at JOIN tags t ON t.id = at.tag_id
+                  WHERE at.asset_id = a.id ORDER BY t.name)), '') AS line
+           FROM assets a ORDER BY a.id)",
+        [],
+        |row| row.get::<_, String>(0),
+    )
+    .expect("read the library")
+}
+
+/// Every file below `dir` with its bytes, sorted by path.
+fn files_below(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in std::fs::read_dir(&next).expect("read a directory") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let relative = path
+                    .strip_prefix(dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                found.push((relative, std::fs::read(&path).expect("read a file")));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The release profile opens the library the Tauri release left behind as it is (ADR
+/// 0059): the same directory, `media.db` in the current schema and `thumbs/`, read
+/// without a migration. What WebKitGTK kept in the profile directory stays untouched, and
+/// the preferences file appears only when a preference is first saved. The library is
+/// prepared by the core, as the Tauri application did, in a temporary directory.
+#[test]
+fn a_library_of_the_tauri_release_opens_unchanged() {
+    let tmp = tempdir().expect("tempdir");
+    let data_dir = profile::data_dir(profile::RELEASE, Some(tmp.path().as_os_str()), None)
+        .expect("the release data directory");
+    assert_eq!(data_dir, tmp.path().join("com.example.mediatagger"));
+
+    // The library of the Tauri release: assets with tags, favourites and a media group,
+    // thumbnails, and what the web view kept next to them.
+    std::fs::create_dir_all(data_dir.join("thumbs/ab")).expect("thumbs");
+    std::fs::write(data_dir.join("thumbs/ab/1.jpg"), b"synthetic thumbnail 1").unwrap();
+    std::fs::write(data_dir.join("thumbs/ab/2.jpg"), b"synthetic thumbnail 2").unwrap();
+    std::fs::create_dir_all(data_dir.join("localstorage")).expect("localstorage");
+    std::fs::write(
+        data_dir.join("localstorage/file__0.localstorage"),
+        b"web view data",
+    )
+    .unwrap();
+    std::fs::write(data_dir.join("foreign-file"), b"left by another program").unwrap();
+    let media = tmp.path().join("media");
+    std::fs::create_dir_all(&media).expect("media");
+    {
+        let conn = db::open_connection(&data_dir.join("media.db")).expect("open");
+        db::init_schema(&conn).expect("schema");
+        for (index, name) in ["a.jpg", "b.png", "c.gif"].into_iter().enumerate() {
+            let path = media.join(name);
+            std::fs::write(&path, name.as_bytes()).unwrap();
+            db::upsert_asset(
+                &conn,
+                &NewAsset {
+                    path: path.to_string_lossy().into_owned(),
+                    kind: if name.ends_with(".gif") {
+                        "gif"
+                    } else {
+                        "image"
+                    }
+                    .to_owned(),
+                    size_bytes: 10,
+                    modified_at: 100 + index as i64,
+                    width: Some(8),
+                    height: Some(8),
+                    duration_ms: None,
+                    thumb_path: Some(format!("ab/{}.jpg", index + 1)),
+                },
+            )
+            .expect("an asset");
+        }
+        db::set_asset_tags(&conn, 1, &["cat".to_owned(), "holiday".to_owned()]).unwrap();
+        db::set_asset_tags(&conn, 2, &["cat".to_owned()]).unwrap();
+        db::set_asset_media_group(&conn, 1, Some("trip"), Some(1.0)).unwrap();
+        db::set_asset_media_group(&conn, 3, Some("trip"), Some(2.0)).unwrap();
+    }
+    let rows = library_rows(&data_dir.join("media.db"));
+    assert_eq!(rows.lines().count(), 3, "{rows}");
+    assert!(rows.contains("|trip|1.0|cat,holiday"), "{rows}");
+    let thumbs = files_below(&data_dir.join("thumbs"));
+    let web_view = files_below(&data_dir.join("localstorage"));
+
+    // A start of the release binary, as `run` composes it before the window: the
+    // profile's startup phases, then the stored preferences.
+    let running = boot::start(&data_dir, tmp.path()).expect("the release profile opens");
+    let prefs = FilePrefsStore::new(&data_dir);
+    let stored = prefs.load();
+    assert_eq!(stored.theme_or_default(), ThemeName::Dark);
+    assert_eq!(
+        stored.language_or_system(&media_tagger_client::i18n::LocaleEnvironment::read(
+            &|name| (name == "LANG").then(|| "pl_PL.UTF-8".into())
+        )),
+        Language::Pl,
+        "nothing stored: the system's language"
+    );
+    assert!(
+        !data_dir.join(PREFS_FILE_NAME).exists(),
+        "a start writes no preferences"
+    );
+
+    // A second instance of the same profile is refused while the first one runs.
+    let second = boot::start(&data_dir, tmp.path());
+    assert!(second.is_err(), "a second instance opened the profile");
+    drop(running);
+
+    assert_eq!(library_rows(&data_dir.join("media.db")), rows);
+    assert_eq!(files_below(&data_dir.join("thumbs")), thumbs);
+    assert_eq!(files_below(&data_dir.join("localstorage")), web_view);
+    assert_eq!(
+        std::fs::read(data_dir.join("foreign-file")).unwrap(),
+        b"left by another program"
+    );
+
+    // The first saved preference creates the file next to the library.
+    prefs
+        .save(&stored.with_theme(ThemeName::Light))
+        .expect("save the preferences");
+    assert!(data_dir.join(PREFS_FILE_NAME).is_file());
+    assert_eq!(prefs.load().theme_or_default(), ThemeName::Light);
 }

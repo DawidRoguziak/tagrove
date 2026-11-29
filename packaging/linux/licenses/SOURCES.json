@@ -2,10 +2,5 @@
   "AppImage-runtime.txt": {
     "source": "https://github.com/AppImage/type2-runtime/tree/fedfad51acc2860b2916a1eef32ba4a500ff31ef",
     "note": "The runtime LICENSE also identifies its statically linked third-party libraries and their terms."
-  },
-  "AppImageKit.txt": {
-    "source": "https://github.com/AppImage/AppImageKit",
-    "binary": "https://github.com/tauri-apps/binary-releases/releases/tag/apprun-old",
-    "note": "Tauri publishes this launcher as a mirror of the older AppImageKit continuous build. The binary checksum is in appimage-tools.json."
   }
 }

@@ -11,6 +11,15 @@ The audit looks for bugs, performance problems, and stability problems in the wh
 
 A third pass assembles a report with coverage and gaps.
 
+## Status after the cutover
+
+The audit was built for the Tauri application, which epic E22 removed ([ADR 0059](../../adr/0059-release-profile-opens-the-tauri-library-without-migration.md)). Its configuration and scripts have not moved to the GPUI build yet:
+
+- **Static stage: partial.** In `batches.json`, B1 to B12, B14a to B15b and B17e still name paths of the removed application (`src-tauri/`, the Solid `src/`, `e2e/specs/`, `e2e/compare/`) and match no file, so the core (`src-gpui/crates/media_tagger_core`) is in no batch. Only B13a to B13c (harness, packaging, scripts) and B16a to B17d, B17f (the two GPUI crates and their tests) have files to read. `test_audit_scripts.py` fails on this until the batches are re-pointed.
+- **QA stages: unavailable.** `qa_session.py` starts `bun run app:control`, and the qa-prep sweep (`run_e2e_sweep.py`) runs the desktop E2E specs of `e2e/specs/` and Rust diagnostics from `src-tauri/Cargo.toml`; all of these left with the Tauri application. The [scenario catalog](qa-scenarios.md) is written in the DOM selectors of the Tauri window. QA needs a port to `gpui:control` ([testing](../testing.md#bun-run-gpuicontrol)) before it can run.
+
+The rest of this page describes the process as designed.
+
 Results live in `docs/review/<run>/`, which is git-ignored (`/docs/review/`). Run directories can contain a private dataset path, logs, and screenshots, so never commit them. The process itself (skill, scripts, agents, workflows, these docs) is tracked. The audit is separate from `/review-changes` and `/deep-review`, which review a diff; the audit reviews the whole tree and drives the app. It reuses the `review-rust`, `review-frontend`, `review-performance`, `review-conventions`, `review-gpui`, and `review-verifier` agents and adds `review-stability`, `review-tooling`, `audit-judge`, `audit-clerk`, `qa-tester`, and `qa-refuter`.
 
 Each stage runs one saved workflow (`.claude/workflows/audit-<stage>.js`); `/audit` chains all of them. The coordinator runs scripts and the workflow and reads only counters and `STATUS.md`; agents do the reading and clicking. State is on disk, so every stage is resumable.
@@ -22,7 +31,7 @@ Each stage runs one saved workflow (`.claude/workflows/audit-<stage>.js`); `/aud
 | init | `/audit init --dataset <path>` | Script only (`audit_init.py`): run directory, baseline HEAD and dirty-state hashes, tool inventory, dataset manifest, hook-layer check, smoke tests (bwrap plus GTK file dialog on a private Xvfb, reflink across the sandbox binds) | `run.json`, `STATUS.md`, `context/` (copies of batches, models, QA blocks, recon candidates; tool inventory; `dataset-manifest.json`), `guard/` |
 | static | `/audit static [--include-optional]` | `run_tools.sh` through a clerk (`bg.py`), in parallel one finder agent per batch and lens, then per-batch dedup by a clerk. Followed by `assign-ids --kind static` (adds the recon candidates once every required finder is stored) and `dup-index` | `tools/`, `raw/`, `records/S-*.json` (state `candidate`), `dup-index.json`, `static-findings.md` |
 | static-verify | `/audit static-verify` | Per record: one refuter (`review-verifier`), then one judge (`audit-judge`). Followed by `dup-index` | `records/S-*.json` (state `judged`), `static-findings.md` |
-| qa-prep | `/audit qa-prep` | In parallel: E2E sweep (`run_e2e_sweep.py` through a clerk, serial, one fresh display and XDG root per spec; each spec item also gets a private GTK `settings.ini` and GSettings keyfile in that root, animations off for `+reduced-motion` and on otherwise, plus `MEDIATAGGER_NATIVE_DISPLAY` from the `xvfb-run -a` display, as in testing.md) and the QA planner (read-only) | `qa/sweep/`, `qa/plan.json`; failed sweep items become QA records in `qa-verify` |
+| qa-prep | `/audit qa-prep` | In parallel: E2E sweep (`run_e2e_sweep.py` through a clerk, serial, one fresh display and XDG root per spec; it still lists the removed Tauri specs, see [status](#status-after-the-cutover)) and the QA planner (read-only) | `qa/sweep/`, `qa/plan.json`; failed sweep items become QA records in `qa-verify` |
 | qa-run | `/audit qa-run [S1\|S2\|S3\|S4]` | Per block, in order: reap, prebuild, session start and wait, dataset copy and guard (clerk), one `qa-tester` per suite, guard after every destructive suite, triage; `stop` and guard always run. Followed by `qa_session.py reap` | `qa/runs/<block>/<suite>.json`, `triage.json`, `qa/sessions/`, `qa/fs-log.jsonl`, `guard/`; screenshots and logs in `artifacts/app-control/<session>/` |
 | qa-verify | `/audit qa-verify` | Narrative dedup first (a dedup-only pass, then `assign-ids --kind qa`, which creates `records/Q-*.json` from suite bugs, triage candidates and failed sweep items, and a second pass), then one `qa-refuter` per bug (reproduction is serialized through sessions, destructive ones in a fresh session on a subset), then one judge | `records/Q-*.json` (judged), `qa-findings.md` |
 | report | `/audit report` | `coverage.py` and `dup-index` first, then the report editor | `coverage.json`, `coverage.md`, `report.md` |
@@ -36,7 +45,7 @@ Rules that hold for the verification stages:
 - The judge's static verdicts are `confirmed`, `rejected`, `duplicate`, `known`, and `unproven`. `known` needs a `known_source` (see known-sources.md). `unproven` needs a `missing_fact`: it means a runtime fact is missing, it is final for statics, and it **feeds the QA planner**, which turns such records (and confirmed findings visible in the UI) into targeted `QA-T*` suites. QA verdicts are `confirmed`, `rejected`, `not-reproducible`, `duplicate`, and `known`.
 - A **dispute** is a record where the refuter answered `uncertain`, or `rejected` a P0/P1 finding, or proposed a priority at least two levels away from the finder's (`is_dispute` in `audit_state.py`). Disputes and P0/P1 records get the strongest judge (`judge_high`).
 - Judges open the decisive evidence of both sides themselves and do not run a new investigation. Neither refuter nor judge sees the finder's notes beyond the record.
-- Static batches are in `batches.json` (39 batches; the optional test batches B15a, B15b and B17f run only with `--include-optional`). B1 to B15b cover the Tauri application, its core and its tooling; B16a to B16g cover the GPUI client crate `media_tagger_client`, B17a to B17d the GPUI adapter `media_tagger_gpui`, B17e the comparison harness and B17f the test targets of the GPUI workspace. The `gpui` lens (the `review-gpui` agent) runs on B16a and on B17a to B17d; the other client batches get the Rust, performance, stability and conventions lenses. `test_audit_scripts.py` fails when a Rust source of the Tauri adapter, the core or either GPUI crate is in no batch. Test files are excluded unless a batch sets `tests`.
+- Static batches are in `batches.json` (39 batches; the optional test batches B15a, B15b and B17f run only with `--include-optional`). B1 to B15b were written for the Tauri application, its core and its tooling (most of their paths are gone, see [status](#status-after-the-cutover)); B16a to B16g cover the client crate `media_tagger_client`, B17a to B17d the adapter `media_tagger_gpui`, B17e the removed comparison harness and B17f the test targets of the workspace. The `gpui` lens (the `review-gpui` agent) runs on B16a and on B17a to B17d; the other client batches get the Rust, performance, stability and conventions lenses. `test_audit_scripts.py` fails when a glob matches no file or a Rust source of the directories it lists (still the Tauri adapter and core under `src-tauri/`, and both GPUI crates) is in no batch. Test files are excluded unless a batch sets `tests`.
 - QA blocks are in `qa-blocks.json` and run strictly one after another: S1 scale (QA-01..09, QA-09 needs a separate `VITE_MEDIATAGGER_PERF=1` build), S2 mutations and data safety (QA-10..14, all destructive, edge-file creation allowed), S3 media (QA-15), S4 keyboard, accessibility, window (QA-16), plus targeted `QA-T*` suites from the plan. A tool-runner failure or failing test is itself a candidate finding.
 
 ## Roles and models
@@ -112,9 +121,9 @@ writes `report.md`, without asking anything. The dataset path is stored only in 
   static stage). Raising "Dynamic workflow size" in `/config` is optional; per-workflow
   concurrency is `min(16, CPUs - 2)`, 14 on a 16-CPU host.
 - **Single stages** stay available for debugging: `/audit init|static|static-verify|qa-prep|qa-run [S1-S4]|qa-verify|report|status`.
-- **Exclusive checkout.** QA stages share `dist/`, `src-tauri/target-e2e` and ports
-  4444/4446/4447 with desktop E2E and `app:control`; do not run either in parallel
-  ([testing.md](../testing.md)).
+- **QA stages unavailable.** The QA stages drive the Tauri E2E build through `app:control`,
+  which was removed with the Tauri application in epic E22; they are unavailable until they move
+  to `gpui:control` ([status](#status-after-the-cutover)).
 - **Halted run — the only stop.** If a guard finds a change in the dataset, a session does not
   stop cleanly, or a process writes outside the copy, the run halts and the coordinator stops.
   Inspect the dataset and the session leftovers, then run yourself:
@@ -159,10 +168,8 @@ Screenshots, `actions.jsonl`, `console.jsonl` and `process.log` of each session 
 
 ## Limits and known gaps
 
-- **Windowed gallery mode is unreachable at 30k items** (it starts beyond a 16,000,000 px scroll height), and so is the position scrollbar. QA records this as a gap; the behavior is covered by the `gallery-100k` sweep item and `e2e/gallery-scale`. Controls reachable only at that scale are flagged `scale_only` in the coverage report.
-- **No window manager on Xvfb:** maximize, minimize, and minimum window size cannot be proven. `:focus-visible` needs a native click.
-- **MP4 picture areas may be black** under Xvfb, so video checks rely on state, logs, and metadata rather than pixels.
-- **Alert handling is not smoke-tested at init.** The `window.alert` path needs an app session, so it is recorded as deferred to the first QA session.
+- **No window manager on Xvfb:** maximize, minimize, and minimum window size cannot be proven.
+- **Tauri-era assumptions in the scripts.** `coverage.py` flags controls reachable only beyond the Tauri gallery's 16,000,000 px windowed threshold as `scale_only`, and `audit_init.py` records the `window.alert` path as deferred to the first QA session; both follow the removed build.
 - **Frontmatter hooks for workflow agents are unverified.** It is undocumented whether `hooks:` in agent frontmatter fire for `agent({agentType})` calls inside a workflow. That is why the second layer in `.claude/settings.local.json` exists.
 - **Workflow summaries are logs.** Each workflow logs its summary (the scripts keep no top-level `return`, so `node --check` can parse them), but the authoritative counters are in `STATUS.md`, regenerated by `audit_state.py status`.
 - **The Bash tool has a 10-minute limit per call.** Long waits go through `qa_session.py wait` and `bg.py wait` (at most 540 s per call, repeated until done); sessions, the tool runner and the E2E sweep are started detached and return at once.

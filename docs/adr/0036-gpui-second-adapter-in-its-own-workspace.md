@@ -1,9 +1,9 @@
 # 0036: GPUI is a second UI adapter in its own Cargo workspace, taken from the Zed repository
 
-- Status: Accepted
+- Status: Accepted; its two workspaces and the core in `src-tauri` superseded by [0060](0060-one-cargo-workspace-with-the-core-in-src-gpui.md)
 - Date: 2026-11-20
 - Areas: architecture, dependencies, profiles, packaging, testing
-- Related: [system overview](../architecture/system-overview.md#gpui-port-a-second-adapter-in-its-own-workspace), [setup and build](../development/setup-and-build.md#gpui-adapter), [testing](../development/testing.md#gpui-workspace), [GPUI port plan](../plans/gpui-port/README.md) (decisions D1, D2, D5), [ADR 0034](0034-tauri-independent-backend-core.md), [ADR 0032](0032-rusqlite-0-41-for-bundled-sqlite-3-54.md)
+- Related: [system overview](../architecture/system-overview.md#interface-the-gpui-adapter), [setup and build](../development/setup-and-build.md#the-gpui-adapter), [testing](../development/testing.md#gpui-workspace), [GPUI port plan](../plans/gpui-port/README.md) (decisions D1, D2, D5), [ADR 0034](0034-tauri-independent-backend-core.md), [ADR 0032](0032-rusqlite-0-41-for-bundled-sqlite-3-54.md)
 
 ## Context
 

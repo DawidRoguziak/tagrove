@@ -359,23 +359,15 @@ mod tests {
         assert_eq!(snapshot.update(true, || "new"), &"new");
     }
 
+    /// The classes of the Solid `UiModal.tsx`, as they stood at the cutover (E22):
+    /// - `small: "w-[90vw] max-w-[clamp(20rem,88vw,28.75rem)]"`
+    /// - `medium: "w-[90vw] max-w-[clamp(24rem,90vw,32.5rem)]"`
+    /// - `large: "w-[90vw] max-w-[clamp(28rem,92vw,68rem)]"`
+    /// - `xlarge: "w-[96vw] max-w-[clamp(34rem,96vw,88rem)]"`
+    /// - `fixed inset-0 z-[60] grid place-items-center bg-neutral/58 p-3 sm:p-5`
+    /// - `rounded-[var(--radius-panel)] border border-[var(--border-soft)] bg-[var(--surface-solid)] p-5 shadow-[var(--shadow-modal)] sm:p-6`
     #[test]
     fn sizes_follow_the_clamped_widths_of_ui_modal() {
-        let source = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../../src/ui/overlays/UiModal.tsx"),
-        )
-        .expect("read UiModal.tsx");
-        for class in [
-            r#"small: "w-[90vw] max-w-[clamp(20rem,88vw,28.75rem)]""#,
-            r#"medium: "w-[90vw] max-w-[clamp(24rem,90vw,32.5rem)]""#,
-            r#"large: "w-[90vw] max-w-[clamp(28rem,92vw,68rem)]""#,
-            r#"xlarge: "w-[96vw] max-w-[clamp(34rem,96vw,88rem)]""#,
-            "fixed inset-0 z-[60] grid place-items-center bg-neutral/58 p-3 sm:p-5",
-            "rounded-[var(--radius-panel)] border border-[var(--border-soft)] bg-[var(--surface-solid)] p-5 shadow-[var(--shadow-modal)] sm:p-6",
-        ] {
-            assert!(source.contains(class), "UiModal.tsx lost: {class}");
-        }
         assert_eq!(ModalSize::Small.width(1440.0), 460.0);
         assert_eq!(ModalSize::Medium.width(1440.0), 520.0);
         assert_eq!(ModalSize::Large.width(1440.0), 1088.0);

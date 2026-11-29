@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-11
 - Areas: data safety (bundle export, inspection, restore), startup order, profiles
-- Related: [data safety](../subsystems/data-safety-and-portability.md#restore-rollback-and-recovery), [system overview](../architecture/system-overview.md#executable-bootstrap-and-runtime-lifecycle), [ADR 0015](0015-restore-tolerates-unresolved-thumbnails-and-nullable-file-name.md)
+- Related: [data safety](../subsystems/data-safety-and-portability.md#restore-rollback-and-recovery), [system overview](../architecture/system-overview.md), [ADR 0015](0015-restore-tolerates-unresolved-thumbnails-and-nullable-file-name.md)
 
 ## Context
 

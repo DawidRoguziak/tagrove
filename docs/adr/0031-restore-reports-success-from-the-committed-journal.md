@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-11
 - Areas: data safety (bundle restore, restore journal, startup recovery), IPC (`import_db_bundle` result)
-- Related: [data safety](../subsystems/data-safety-and-portability.md#restore-rollback-and-recovery), [IPC contract](../architecture/ipc-contract.md), [ADR 0016](0016-startup-sweep-of-abandoned-backup-temporaries.md), [ADR 0030](0030-restore-carries-the-live-file-mutation-journal.md)
+- Related: [data safety](../subsystems/data-safety-and-portability.md#restore-rollback-and-recovery), [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), [ADR 0016](0016-startup-sweep-of-abandoned-backup-temporaries.md), [ADR 0030](0030-restore-carries-the-live-file-mutation-journal.md)
 
 ## Context
 

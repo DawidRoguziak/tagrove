@@ -283,7 +283,7 @@ Każdy etap jest osobnym, działającym commitem. Plan można zatrzymać po etap
 
 ## Zasady dla agentów
 
-- Przed startem przeczytaj ten README, plik swojego etapu, [NOTES.md](NOTES.md), [system-overview.md](../../architecture/system-overview.md), [ipc-contract.md](../../architecture/ipc-contract.md) i reguły `.claude/rules/backend-core.md`, `database.md`, `ipc-contract.md`.
+- Przed startem przeczytaj ten README, plik swojego etapu, [NOTES.md](NOTES.md), [system-overview.md](../../architecture/system-overview.md), [ipc-contract.md](../../architecture/system-overview.md#the-backend-port-and-the-model-convention) i reguły `.claude/rules/backend-core.md`, `database.md`, `ipc-contract.md`.
 - **Kontrakt wire nie zmienia się:** te same komendy w `generate_handler!`, klucze argumentów, pola odpowiedzi, eventy i teksty błędów. Błędy zostają `String` przez istniejące `map_err`.
 - **Przenoś kod dosłownie.** Refaktor logiki to osobna zmiana z osobnym uzasadnieniem.
 - **Allowlistę** w `architecture_boundaries.rs` zmienia tylko orkiestrator, po akceptacji etapu.

@@ -3,7 +3,7 @@
 //! synthetic data (`bun run compare:ui`, plan decision D10).
 //!
 //! The catalogue of all scenarios is `scenarios` in `docs/plans/gpui-port/epics.json`.
-//! Each scenario this crate knows has a counterpart `e2e/compare/scenarios/<id>.js`,
+//! Each scenario this crate knows has a counterpart `e2e/gpui/scenarios/<id>.js`,
 //! which holds the steps that bring the Tauri application into the same state; the
 //! tests below keep the three in step. A UI epic adds its scenarios here together with
 //! the state they need.
@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// The synthetic media a scenario starts with (`seed` of its file in
-/// `e2e/compare/scenarios`, `e2e/compare/seed.js`).
+/// `e2e/gpui/scenarios`, `e2e/gpui/seed.js`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Seed {
     /// No scan root and no asset.
@@ -34,11 +34,11 @@ pub enum Seed {
     Control,
     /// [`Control`](Self::Control) and one more file in a subfolder of the root, with
     /// the name of the first PNG: one duplicate group of two files
-    /// (`addControlDuplicate` of `e2e/compare/seed.js`).
+    /// (`addControlDuplicate` of `e2e/gpui/seed.js`).
     Duplicates,
     /// 120 plain-colour PNGs with modification times in 30 months of three years and
     /// five times before the Unix epoch (`timelineSeedFiles` of
-    /// `e2e/compare/seed.js`), and one media group ([`TIMELINE_GROUP`]): the gallery
+    /// `e2e/gpui/seed.js`), and one media group ([`TIMELINE_GROUP`]): the gallery
     /// scrolls and shows its position bar and its month timeline.
     Timeline,
 }
@@ -66,7 +66,7 @@ impl Seed {
 /// A media group of a seed: tiles of the unfiltered library, by their index there, in
 /// the order of the group, and the group's key. The Tauri steps make it through the
 /// bulk dock (a click on the first tile, a Control-click on each further one, the key,
-/// Apply; `tauriSteps` of `e2e/compare/scenarios.js`).
+/// Apply; `tauriSteps` of `e2e/gpui/scenarios.js`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScenarioGroup {
     pub tiles: &'static [usize],
@@ -74,7 +74,7 @@ pub struct ScenarioGroup {
 }
 
 /// The group of [`Seed::Timeline`] (`TIMELINE_GROUP_TILES` and `TIMELINE_GROUP_KEY` of
-/// `e2e/compare/seed.js`): the second and the third tile, the older file of the newest
+/// `e2e/gpui/seed.js`): the second and the third tile, the older file of the newest
 /// month and the newest file of the month before it. A group stands at the time of its
 /// newest member, so the tiles keep their places and the older file counts into the
 /// newer month's section of the timeline (ADR 0007).
@@ -84,7 +84,7 @@ pub const TIMELINE_GROUP: ScenarioGroup = ScenarioGroup {
 };
 
 /// The environment variable that names the seeded media directory of the running
-/// scenario (`SCENARIO_MEDIA_VARIABLE` of `e2e/compare/gpui-control-support.js`).
+/// scenario (`SCENARIO_MEDIA_VARIABLE` of `e2e/gpui/gpui-control-support.js`).
 pub const SCENARIO_MEDIA_VARIABLE: &str = "MEDIATAGGER_GPUI_SCENARIO_MEDIA";
 
 /// One click on a tile in selection mode, as a scenario's Tauri steps make it
@@ -248,7 +248,7 @@ impl ScenarioLightbox {
 }
 
 /// The tiles of the control seed the lightbox scenarios open
-/// (`CONTROL_SEED_ORDER` of `e2e/compare/seed.js`): the GIF comes first, then the four
+/// (`CONTROL_SEED_ORDER` of `e2e/gpui/seed.js`): the GIF comes first, then the four
 /// PNGs, then the two MP4s.
 pub const CONTROL_GIF_TILE: usize = 0;
 pub const CONTROL_IMAGE_TILE: usize = 1;
@@ -726,7 +726,7 @@ pub const SCENARIOS: [Scenario; 29] = [
     },
     // The six timeline scenarios start in the same state, one for each theme: the
     // hover and the keyboard focus of the rail are real input the harness sends to the
-    // window after the start (`gpui` steps of their files in `e2e/compare/scenarios`).
+    // window after the start (`gpui` steps of their files in `e2e/gpui/scenarios`).
     Scenario {
         id: "gallery-timeline",
         theme: ThemeName::Dark,
@@ -814,7 +814,7 @@ pub fn find(id: &str) -> Option<Scenario> {
 
 /// The board of every shared control in both themes (epic E05, [`crate::kit`]). It
 /// has no Tauri counterpart, so it is no comparison scenario: it is not in
-/// [`SCENARIOS`], the catalogue of `epics.json` or `e2e/compare/scenarios`. The E2E
+/// [`SCENARIOS`], the catalogue of `epics.json` or `e2e/gpui/scenarios`. The E2E
 /// build starts on it with `--scenario kit` for review.
 pub const KIT: &str = "kit";
 
@@ -830,6 +830,12 @@ mod tests {
 
     fn repository_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
+    }
+
+    /// The scenario files with their Tauri steps, frozen when the Tauri application was
+    /// removed (epic E22): the tests below check the GPUI start states against them.
+    fn frozen_tauri_steps() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tauri-scenario-steps")
     }
 
     #[test]
@@ -886,7 +892,7 @@ mod tests {
 
     #[test]
     fn every_scenario_has_its_tauri_steps() {
-        let steps = repository_root().join("e2e/compare/scenarios");
+        let steps = repository_root().join("e2e/gpui/scenarios");
 
         for scenario in SCENARIOS {
             let file = steps.join(format!("{}.js", scenario.id));
@@ -894,7 +900,7 @@ mod tests {
         }
     }
 
-    /// The value of `field: "value"` in a scenario file of `e2e/compare/scenarios`.
+    /// The value of `field: "value"` in a scenario file of `e2e/gpui/scenarios`.
     fn js_string_field(source: &str, field: &str) -> Option<String> {
         source.lines().find_map(|line| {
             let rest = line
@@ -909,7 +915,7 @@ mod tests {
 
     #[test]
     fn every_scenario_starts_in_the_theme_of_its_tauri_steps() {
-        let steps = repository_root().join("e2e/compare/scenarios");
+        let steps = repository_root().join("e2e/gpui/scenarios");
 
         for scenario in SCENARIOS {
             let file = steps.join(format!("{}.js", scenario.id));
@@ -995,7 +1001,7 @@ mod tests {
 
     /// Every step is in the Tauri steps of scenario `id`, in this order.
     fn assert_steps_in_order(id: &str, steps: &[String]) {
-        let file = repository_root().join(format!("e2e/compare/scenarios/{id}.js"));
+        let file = frozen_tauri_steps().join(format!("{id}.js"));
         let source = std::fs::read_to_string(&file).expect("read the Tauri steps");
         let mut from = 0;
         for step in steps {
@@ -1173,7 +1179,7 @@ mod tests {
             ]
         );
 
-        let steps = repository_root().join("e2e/compare/scenarios");
+        let steps = frozen_tauri_steps();
         let source = std::fs::read_to_string(steps.join("search-suggestions.js"))
             .expect("read the Tauri steps");
         for tag in super::SEARCH_SUGGESTION_TAGS[0].tags {
@@ -1221,10 +1227,8 @@ mod tests {
         // The double click on cat is the last step: its button has the focus.
         assert_eq!(tag_list.focused(), Some("cat"));
 
-        let source = std::fs::read_to_string(
-            repository_root().join("e2e/compare/scenarios/tag-list-modal.js"),
-        )
-        .expect("read the Tauri steps");
+        let source = std::fs::read_to_string(frozen_tauri_steps().join("tag-list-modal.js"))
+            .expect("read the Tauri steps");
         for tag in super::SEARCH_SUGGESTION_TAGS[0].tags {
             assert!(
                 source.contains(&format!(r##"["fill", "#bulk-tag-draft-input", "{tag}"]"##)),
@@ -1318,7 +1322,7 @@ mod tests {
         let i18n = crate::i18n::I18n::new(crate::i18n::Language::En);
         assert_eq!(i18n.t("lightbox.deleteConfirm.confirmWord"), "Yes");
         // The tiles are the control seed's first GIF, PNG and MP4.
-        let seed = std::fs::read_to_string(repository_root().join("e2e/compare/seed.js"))
+        let seed = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
             .expect("read the seed");
         let order = seed
             .find("CONTROL_SEED_ORDER = Object.freeze([")
@@ -1424,7 +1428,7 @@ mod tests {
             assert_steps_in_order(id, &steps);
         }
         // Only the two duplicate scenarios need the seed with a duplicate group.
-        let seed = std::fs::read_to_string(repository_root().join("e2e/compare/seed.js"))
+        let seed = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
             .expect("read the seed");
         assert!(seed.contains(r#"CONTROL_DUPLICATE_NAME = `${CONTROL_PNG_PREFIX}-1.png`"#));
         for scenario in SCENARIOS {
@@ -1501,10 +1505,8 @@ mod tests {
                     && scenario.settings.is_none(),
                 "{id}"
             );
-            let source = std::fs::read_to_string(
-                repository_root().join(format!("e2e/compare/scenarios/{id}.js")),
-            )
-            .expect("read the scenario");
+            let source = std::fs::read_to_string(frozen_tauri_steps().join(format!("{id}.js")))
+                .expect("read the scenario");
             assert!(source.contains(&format!("tauri: [...{tauri}]")), "{id}");
             assert!(source.contains(&format!("gpui: [...{gpui}]")), "{id}");
         }
@@ -1522,7 +1524,7 @@ mod tests {
         for seed in [Seed::Empty, Seed::Control, Seed::Duplicates] {
             assert_eq!(seed.group(), None, "{seed:?}");
         }
-        let seed = std::fs::read_to_string(repository_root().join("e2e/compare/seed.js"))
+        let seed = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
             .expect("read the seed");
         assert!(seed.contains(&format!(
             r#"export const TIMELINE_GROUP_KEY = "{}";"#,
@@ -1538,8 +1540,9 @@ mod tests {
             .tiles
             .windows(2)
             .all(|pair| pair[1] == pair[0] + 1));
-        // The Tauri steps group them with the dock of the harness, not of a scenario file.
-        let harness = std::fs::read_to_string(repository_root().join("e2e/compare/scenarios.js"))
+        // The Tauri steps grouped them with the dock of the harness, not of a scenario file
+        // (the harness as frozen with the Tauri steps).
+        let harness = std::fs::read_to_string(frozen_tauri_steps().join("scenarios.js.txt"))
             .expect("read the harness");
         assert!(harness.contains(r##"["fill", "#bulk-group-key-input", TIMELINE_GROUP_KEY]"##));
         assert!(harness.contains(r#"["click", '[data-testid="bulk-apply-group"]']"#));
@@ -1547,7 +1550,7 @@ mod tests {
 
     #[test]
     fn every_seed_has_the_name_the_harness_knows() {
-        let seed = std::fs::read_to_string(repository_root().join("e2e/compare/seed.js"))
+        let seed = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
             .expect("read the seed");
         let names: Vec<_> = [Seed::Empty, Seed::Control, Seed::Duplicates, Seed::Timeline]
             .iter()
@@ -1564,10 +1567,10 @@ mod tests {
 
     #[test]
     fn every_tauri_scenario_has_a_gpui_start_state() {
-        let steps = repository_root().join("e2e/compare/scenarios");
+        let steps = repository_root().join("e2e/gpui/scenarios");
         let mut seen = 0;
 
-        for entry in std::fs::read_dir(&steps).expect("read e2e/compare/scenarios") {
+        for entry in std::fs::read_dir(&steps).expect("read e2e/gpui/scenarios") {
             let path = entry.expect("directory entry").path();
             if path.extension().and_then(|extension| extension.to_str()) != Some("js") {
                 continue;
@@ -1589,7 +1592,7 @@ mod tests {
     #[test]
     fn the_kit_board_is_no_comparison_scenario() {
         assert_eq!(find(super::KIT), None);
-        let steps = repository_root().join("e2e/compare/scenarios");
+        let steps = repository_root().join("e2e/gpui/scenarios");
         assert!(!steps.join(format!("{}.js", super::KIT)).exists());
         let manifest = repository_root().join("docs/plans/gpui-port/epics.json");
         let text = std::fs::read_to_string(&manifest).expect("read epics.json");

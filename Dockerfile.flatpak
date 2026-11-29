@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM --platform=linux/amd64 ghcr.io/flathub-infra/flatpak-github-actions:gnome-50@sha256:1fb2df10a57276f90806e1f35454048e30bf1855b7b4ff4808c9ee55887bd852 AS builder
+FROM --platform=linux/amd64 ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08@sha256:8847f8c477db83c5015a7e9215adcd130e269c2b8964683ffe1becd928ccff9f AS builder
 WORKDIR /inputs
 RUN dbus-uuidgen --ensure=/etc/machine-id
 COPY . .

@@ -1,9 +1,9 @@
 # 0021: A tile that scrolls into view before its prefetched thumbnail arrives drops `p=1`, and High stays FIFO
 
-- Status: Accepted
+- Status: Accepted; the Solid `GalleryTile` and `ThumbnailImage` part superseded by [0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md) (the promotion lives in the client's `gallery/thumbnail_demand.rs`)
 - Date: 2026-11-11
 - Areas: thumbnails (scheduler order, `thumb://` demand), gallery tiles
-- Related: [thumbnails](../subsystems/thumbnails.md#frontend-tiles), [library query and gallery](../subsystems/library-query-and-gallery.md#virtual-range-loading-and-thumbnail-prefetch), [ADR 0003](0003-custom-gallery-virtualizer.md), [ADR 0006](0006-thumb-uri-scheme.md)
+- Related: [thumbnails](../subsystems/thumbnails.md), [library query and gallery](../subsystems/library-query-and-gallery.md#virtual-range-loading-and-thumbnail-prefetch), [ADR 0003](0003-custom-gallery-virtualizer.md), [ADR 0006](0006-thumb-uri-scheme.md)
 
 ## Context
 

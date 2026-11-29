@@ -11,6 +11,7 @@ assert Path('/.dockerenv').exists()
 database = Path(sys.argv[1])
 assert str(database).startswith(('/tmp/tagrove-data/', '/root/.var/app/com.example.mediatagger/'))
 helper = Path(__file__).with_name('x11-input.py')
+FOLDER_DIALOG_TITLE = 'Open Folder'
 
 
 def input(*arguments):
@@ -56,15 +57,20 @@ def await_pixels(name, predicate):
 
 
 # Every pointer coordinate below is a pixel position on the fixed 1440x900 X11 display, read
-# from screenshots of the current UI (empty-library "Add first folder" button, Settings
+# from screenshots of the Tauri UI (empty-library "Add first folder" button, Settings
 # "Choose folder" and per-root "Rescan" buttons, GTK file chooser, gallery tiles, lightbox
-# tag field and close button, libmpv player controls). They are not derived at runtime, so
-# re-check them with a screenshot of each step whenever the layout of those screens changes.
+# tag field and close button, libmpv player controls). The GPUI window kept that layout
+# (epic E19), but this script has not yet run against a GPUI package, and the folder chooser
+# is now the XDG portal's dialog (xdg-desktop-portal-gtk), whose coordinates were not
+# re-checked. They are not derived at runtime, so re-check them with a screenshot of each
+# step whenever the layout of those screens changes.
 input('focus-name', 'Tagrove')
 input('click', 713, 553)  # "Add first folder" in the empty gallery -> settings.
 input('click', 1342, 130)  # Settings -> "Choose folder".
 time.sleep(2)
-input('focus-name', 'Select media folder')
+# The pinned GPUI titles its folder dialog itself and cannot carry the application's title
+# (ADR 0054); the portal backend shows that title.
+input('focus-name', FOLDER_DIALOG_TITLE)
 input('click', 58, 59)  # Container home contains only the fixture directory.
 time.sleep(1)
 screenshot('folder-dialog')

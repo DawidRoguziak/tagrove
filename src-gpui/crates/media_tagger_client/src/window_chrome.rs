@@ -403,40 +403,61 @@ mod tests {
         );
     }
 
+    /// The grip rules of the Solid stylesheet, as they stood at the cutover (E22):
+    /// `.window-resize-edges [data-resize-direction="<name>"] { … }` with these lengths
+    /// (`top, right, bottom, left, width, height`; `None`: not declared).
     #[test]
     fn grips_match_the_stylesheet_rules() {
-        let css = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/styles.css"),
-        )
-        .expect("read styles.css");
-        for direction in ResizeDirection::ALL {
-            let selector = format!(
-                ".window-resize-edges [data-resize-direction=\"{}\"] {{",
-                direction.name()
-            );
-            let start = css.find(&selector).expect("a rule per direction") + selector.len();
-            let rule = &css[start..start + css[start..].find('}').expect("rule end")];
+        type Lengths = [Option<f32>; 6];
+        const RULES: [(&str, Lengths); 8] = [
+            (
+                "North",
+                [Some(0.0), Some(8.0), None, Some(8.0), None, Some(4.0)],
+            ),
+            (
+                "South",
+                [None, Some(8.0), Some(0.0), Some(8.0), None, Some(4.0)],
+            ),
+            (
+                "East",
+                [Some(8.0), Some(0.0), Some(8.0), None, Some(4.0), None],
+            ),
+            (
+                "West",
+                [Some(8.0), None, Some(8.0), Some(0.0), Some(4.0), None],
+            ),
+            (
+                "NorthEast",
+                [Some(0.0), Some(0.0), None, None, Some(8.0), Some(8.0)],
+            ),
+            (
+                "NorthWest",
+                [Some(0.0), None, None, Some(0.0), Some(8.0), Some(8.0)],
+            ),
+            (
+                "SouthEast",
+                [None, Some(0.0), Some(0.0), None, Some(8.0), Some(8.0)],
+            ),
+            (
+                "SouthWest",
+                [None, None, Some(0.0), Some(0.0), Some(8.0), Some(8.0)],
+            ),
+        ];
+        for (direction, (name, lengths)) in ResizeDirection::ALL.into_iter().zip(RULES) {
+            assert_eq!(direction.name(), name);
             let rect = direction.rect();
-            for (property, value) in [
-                ("top", rect.top),
-                ("right", rect.right),
-                ("bottom", rect.bottom),
-                ("left", rect.left),
-                ("width", rect.width),
-                ("height", rect.height),
-            ] {
-                let declared = rule.split(';').find_map(|declaration| {
-                    let (name, value) = declaration.split_once(':')?;
-                    (name.trim() == property)
-                        .then(|| value.trim().trim_end_matches("px").to_owned())
-                });
-                assert_eq!(
-                    declared.map(|text| text.parse::<f32>().expect("a length")),
-                    value,
-                    "{} {property}",
-                    direction.name()
-                );
-            }
+            assert_eq!(
+                [
+                    rect.top,
+                    rect.right,
+                    rect.bottom,
+                    rect.left,
+                    rect.width,
+                    rect.height
+                ],
+                lengths,
+                "{name}"
+            );
         }
     }
 

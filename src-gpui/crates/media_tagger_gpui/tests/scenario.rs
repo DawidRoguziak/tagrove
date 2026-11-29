@@ -65,7 +65,9 @@ fn the_dev_profile_refuses_a_scenario_before_the_display_check() {
 fn an_identifier_off_the_allowlist_is_refused_before_its_scenario_is_looked_at() {
     let env = env_of(&[]);
 
-    for identifier in ["com.example.mediatagger", "com.example.mediatagger.e2e"] {
+    // The release identifier runs only in a release build (ADR 0059).
+    let release = cfg!(debug_assertions).then_some("com.example.mediatagger");
+    for identifier in release.into_iter().chain(["com.example.mediatagger.e2e"]) {
         let error = error_of(run_scenario_with(identifier, Some("shell-empty"), &env));
 
         assert!(

@@ -62,3 +62,5 @@ Format: `YYYY-MM-DD | epik | rola | status | jedno zdanie | link do epiku`
 2026-11-29 | E20 | orkiestrator | todo | Plan epiku zatwierdzony 2026-11-29: animacja GIF/WebP/APNG w lightboxie i siatce, bez zamrażania, budżet klatek, cel 120 animacji naraz. | [E20](E20-gif-animation.md)
 2026-11-29 | E20 | orkiestrator | in progress | workflow start od kroku implement | [E20](E20-gif-animation.md)
 2026-11-29 | E20 | workflow | done | E20 zakończony: GIF, WebP i APNG animują się w lightboxie i na kafelkach, przegląd bez otwartych ustaleń, bramka przeszła. | [E20](E20-gif-animation.md)
+2026-11-29 | E22 | orkiestrator | in progress | workflow start od kroku implement | [E22](E22-cutover.md)
+2026-11-29 | E22 | workflow | done | E22 zakończony: profil wydania, jeden workspace, usunięcie Tauri i pakowanie GPUI; review czyste, brama zaliczona. | [E22](E22-cutover.md)

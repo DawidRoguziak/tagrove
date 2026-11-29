@@ -2,8 +2,8 @@
 //! beyond `models` and `error` (`architecture_boundaries`, ADR 0036).
 //!
 //! It runs the framework-free phases of `media_tagger_core::app::bootstrap` in the
-//! order of the Tauri adapter (`src-tauri/src/lib.rs`), without the phases that only
-//! exist there (managed state): app-data directory → `InstanceLock` →
+//! order the Tauri adapter used until the cutover (epic E22), without the phases that
+//! only existed there (managed state): app-data directory → `InstanceLock` →
 //! `open_storage` → `resolve_ffmpeg_path` → `start_workers`. The video player, which
 //! needs no core, is made next to it in `lib.rs` (`video::start`, epic E21).
 
@@ -51,8 +51,10 @@ pub fn start(data_dir: &Path, resource_dir: &Path) -> BootstrapResult<Boot> {
     })
 }
 
-/// Where bundled resources such as `ffmpeg` would live: the directory of the
-/// executable. Packaging (epic E22) decides the final layout.
+/// Where bundled resources such as `ffmpeg` live: the directory of the executable.
+/// The packages put `ffmpeg` and `ffprobe` next to the binary (`/app/bin` of the
+/// Flatpak, `usr/bin` of the AppImage); the native build uses the system's
+/// `/usr/bin/ffmpeg`, which `bootstrap::resolve_ffmpeg_path` falls back to (ADR 0061).
 pub fn resource_dir() -> BootstrapResult<PathBuf> {
     let executable = std::env::current_exe()?;
     Ok(executable

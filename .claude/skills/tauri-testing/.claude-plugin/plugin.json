@@ -1,16 +1,13 @@
 {
   "name": "tauri-testing",
-  "displayName": "Tagrove testing (Rust + Solid 2)",
-  "version": "1.0.0-tagrove.1",
-  "description": "Tagrove-specific testing skills: layer choice, Rust unit/integration and serde IPC contract tests, Vitest + Solid 2 tests with vi.mock'ed platform wrappers, and the guarded WebdriverIO desktop E2E harness.",
+  "displayName": "Tagrove testing (Rust core, client and GPUI window)",
+  "version": "1.0.0-tagrove.2",
+  "description": "Tagrove-specific testing skills: layer choice, Rust unit and integration tests of the core, port and model tests of the client, window tests of the GPUI adapter, and the guarded gpui:control window session.",
   "keywords": [
-    "tauri",
     "rust",
-    "solidjs",
+    "gpui",
     "testing",
-    "vitest",
-    "playwright",
-    "webdriverio",
+    "sqlite",
     "e2e"
   ]
 }

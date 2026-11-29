@@ -652,12 +652,15 @@ mod tests {
         }
     }
 
+    /// The Solid stylesheet gave the scrollers `scrollbar-color: var(--border-strong)
+    /// transparent;` at the cutover (E22).
     #[test]
-    fn the_stylesheet_still_gives_the_scrollers_the_colour_copied_here() {
-        let css = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/styles.css"),
-        )
-        .expect("src/styles.css");
-        assert!(css.contains("scrollbar-color: var(--border-strong) transparent;"));
+    fn the_scrollers_take_the_colour_copied_from_the_stylesheet() {
+        for theme in ThemeName::ALL {
+            assert_eq!(
+                overlay_scrollbar_visuals(theme).thumb,
+                theme.tokens().colors.border_strong
+            );
+        }
     }
 }

@@ -8,14 +8,15 @@ import { fileURLToPath } from "node:url";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const profileFile = "src-gpui/crates/media_tagger_gpui/src/profile.rs";
+const identityFile = "src-gpui/crates/media_tagger_gpui/src/identity.rs";
 const e2eIdentifier = "com.example.mediatagger.gpui.e2e";
 
-// A copy of the build script and profile.rs in a scratch root, with a fake `cargo` that
+// A copy of the build script, profile.rs and identity.rs in a scratch root, with a fake `cargo` that
 // records its call and writes a binary answering `--identifier`.
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mediatagger-gpui-build-test-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const file of ["scripts/gpui-build-e2e.mjs", profileFile]) {
+  for (const file of ["scripts/gpui-build-e2e.mjs", profileFile, identityFile]) {
     const target = path.join(root, file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(path.join(repositoryRoot, file), target);
@@ -120,8 +121,10 @@ test("any other argument is refused before cargo runs", (t) => {
 test("a profile list without the E2E profile is rejected before cargo runs", (t) => {
   for (const removed of [e2eIdentifier, "Tagrove GPUI E2E"]) {
     const { root, run, read } = fixture(t);
-    const profile = path.join(root, profileFile);
-    fs.writeFileSync(profile, fs.readFileSync(profile, "utf8").replaceAll(removed, "removed"));
+    for (const file of [profileFile, identityFile]) {
+      const source = path.join(root, file);
+      fs.writeFileSync(source, fs.readFileSync(source, "utf8").replaceAll(removed, "removed"));
+    }
 
     const result = run();
 

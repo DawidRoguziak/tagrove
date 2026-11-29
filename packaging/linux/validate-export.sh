@@ -7,7 +7,7 @@ test -s LICENSE
 test -s application-source.tar.gz
 test -s SOURCE-NOTICE.txt
 test -s source-commit.txt
-grep -Ex '[0-9a-f]{40}' source-commit.txt >/dev/null
+grep -Ex '[0-9a-f]{40}(-dirty)?' source-commit.txt >/dev/null
 grep -qx "source-commit=$(cat source-commit.txt)" build-manifest.txt
 # Only release files and dependency notices may be exported or uploaded.
 while IFS= read -r -d '' entry; do

@@ -145,7 +145,7 @@ fn a_language_without_a_key_shows_english_never_blank_text() {
 #[test]
 fn only_the_missing_keys_fall_back_to_english() {
     let polish_source: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../src/i18n/locales/pl.json")).unwrap();
+        serde_json::from_str(include_str!("../locales/pl.json")).unwrap();
     let mut trimmed = polish_source.clone();
     trimmed["common"]
         .as_object_mut()

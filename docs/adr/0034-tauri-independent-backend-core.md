@@ -1,9 +1,9 @@
 # 0034: The backend core does not depend on Tauri; Tauri is an adapter
 
-- Status: Accepted
+- Status: Accepted; its Tauri adapter part superseded by [0060](0060-one-cargo-workspace-with-the-core-in-src-gpui.md)
 - Date: 2026-11-14
 - Areas: backend architecture, module boundaries, IPC, build
-- Related: [system overview](../architecture/system-overview.md#backend-module-boundaries), [IPC contract](../architecture/ipc-contract.md), plan [hexagonal-backend](../plans/hexagonal-backend/README.md), [ADR 0006](0006-thumb-uri-scheme.md), [ADR 0012](0012-non-blocking-native-video-render.md)
+- Related: [system overview](../architecture/system-overview.md#backend-module-boundaries), [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), plan [hexagonal-backend](../plans/hexagonal-backend/README.md), [ADR 0006](0006-thumb-uri-scheme.md), [ADR 0012](0012-non-blocking-native-video-render.md)
 
 ## Context
 

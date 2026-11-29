@@ -30,7 +30,7 @@ pub enum BackendErrorKind {
 /// Backend display text, split the way the interface shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendText<'a> {
-    /// `i18n:<key>`: a key of `src/i18n/locales`.
+    /// `i18n:<key>`: a key of the locale files (`locales/` of this crate).
     Key(&'a str),
     /// Free-form text, shown as it is.
     Plain(&'a str),

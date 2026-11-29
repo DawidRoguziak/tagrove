@@ -132,7 +132,8 @@ def validate(root: Path, manifest: dict) -> list[str]:
                 errors.append(f"{tag}: unknown dependency {dep}")
         if not (root / PLAN / epic["file"]).is_file():
             errors.append(f"{tag}: missing epic file {epic['file']}")
-        for key in ("sources", "tests_sources", "docs"):
+        # A finished epic's paths are a record: the cutover (E22) removes the Solid and Tauri sources they name.
+        for key in ("sources", "tests_sources", "docs") if epic["status"] != "done" else ():
             for path in epic[key]:
                 if not (root / path).exists():
                     errors.append(f"{tag}: {key} path does not exist: {path}")

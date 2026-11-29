@@ -1,6 +1,7 @@
 FROM archlinux:base
 RUN pacman -Syu --noconfirm --needed python file xorg-server-xvfb xorg-xwininfo \
     libxtst libglvnd mesa dbus fontconfig ttf-dejavu ca-certificates \
+    xdg-desktop-portal xdg-desktop-portal-gtk \
     && pacman -Scc --noconfirm
 RUN mkdir /bundle
 COPY packaging/tests/smoke-appimage.sh packaging/tests/media-fixtures.sh packaging/tests/media-ui.py packaging/tests/x11-input.py /tests/

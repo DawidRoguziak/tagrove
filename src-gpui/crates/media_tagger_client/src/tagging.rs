@@ -217,30 +217,16 @@ mod tests {
     use super::*;
     use crate::theme::ThemeName;
 
-    fn source() -> String {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../src/features/tagging/TagEditor.tsx");
-        std::fs::read_to_string(path).expect("read TagEditor.tsx")
-    }
-
-    #[test]
-    fn the_solid_editor_still_has_the_classes_copied_here() {
-        let source = source();
-        for class in [
-            "flex max-h-[200px] min-h-[48px] flex-wrap items-start gap-1.5 overflow-auto rounded-[var(--radius-control)] border border-[var(--border-soft)] bg-base-200/38 p-2",
-            "flex min-h-0 max-h-36 flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain rounded-[var(--radius-control)] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-2",
-            "px-2 py-1 font-mono text-xs font-medium leading-4 text-primary-text shadow-[var(--shadow-chip)]",
-            "inline-flex h-5 w-5 shrink-0",
-            "h-3 w-3",
-            "flex-[1_1_9rem] max-w-full",
-            "h-8 w-full min-w-0 border-0 bg-transparent px-1",
-            "keepSuggestionsOpenOnPick",
-            "autoSelectFirstSuggestion={false}",
-        ] {
-            assert!(source.contains(class), "TagEditor.tsx lost: {class}");
-        }
-    }
-
+    /// The classes of the Solid `TagEditor.tsx` this module copies, as they stood at the cutover (E22):
+    /// - `flex max-h-[200px] min-h-[48px] flex-wrap items-start gap-1.5 overflow-auto rounded-[var(--radius-control)] border border-[var(--border-soft)] bg-base-200/38 p-2`
+    /// - `flex min-h-0 max-h-36 flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain rounded-[var(--radius-control)] border border-[var(--border-soft)] bg-[var(--surface-muted)] p-2`
+    /// - `px-2 py-1 font-mono text-xs font-medium leading-4 text-primary-text shadow-[var(--shadow-chip)]`
+    /// - `inline-flex h-5 w-5 shrink-0`
+    /// - `h-3 w-3`
+    /// - `flex-[1_1_9rem] max-w-full`
+    /// - `h-8 w-full min-w-0 border-0 bg-transparent px-1`
+    /// - `keepSuggestionsOpenOnPick`
+    /// - `autoSelectFirstSuggestion={false}`
     #[test]
     fn the_content_prefers_loading_then_tags_then_the_empty_text() {
         assert_eq!(editor_content(true, 3, true), EditorContent::Loading);

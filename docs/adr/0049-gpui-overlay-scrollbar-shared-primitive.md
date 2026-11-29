@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Areas: GPUI port, frontend conventions, settings, search, lightbox, bulk dock
-- Related: [frontend conventions](../frontend/architecture-and-ui-conventions.md#gpui-port-theme-controls-and-overlays), [GPUI interface](../frontend/gpui-architecture.md#parity-with-the-tauri-interface), [testing](../development/testing.md#gpui-workspace), [ADR 0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md) (the gallery keeps its own position bar; nothing of it changes here), [ADR 0039](0039-gpui-overlay-layers-and-controls.md), [GPUI port plan](../plans/gpui-port/README.md) (notes of E22)
+- Related: [frontend conventions](../frontend/gpui-architecture.md), [GPUI interface](../frontend/gpui-architecture.md#differences-from-the-former-interface), [testing](../development/testing.md#gpui-workspace), [ADR 0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md) (the gallery keeps its own position bar; nothing of it changes here), [ADR 0039](0039-gpui-overlay-layers-and-controls.md), [GPUI port plan](../plans/gpui-port/README.md) (notes of E22)
 
 ## Context
 
@@ -59,9 +59,9 @@ Constraints of the pinned GPUI:
 
 ## Consequences
 
-- Every scroller below `views/` has a bar; a unit test of `ui::scrollbar` counts scrollers and bars per file and fails for a new scroller without one. The inventory and what each stands for in the Solid sources is in [frontend conventions](../frontend/architecture-and-ui-conventions.md#gpui-port-theme-controls-and-overlays).
+- Every scroller below `views/` has a bar; a unit test of `ui::scrollbar` counts scrollers and bars per file and fails for a new scroller without one. The inventory and what each stands for in the Solid sources is in [frontend conventions](../frontend/gpui-architecture.md).
 - The right 21 px of a scroller whose content scrolls take no press and show no hover or tooltip of what lies there, as in the webview. Content that fits has no strip.
 - A pointer that moves over a scroller costs up to a second of frames while the bar appears and about two and a half while it fades. The tag list's frame keeps its time: redraw 0.94 ms, scroll 2.05 ms, hover 1.61 ms on average before and after (release build, 1,000 to 20,000 tags, `tests/tag_list_window.rs`, `frame_time`).
-- Known differences from the webview, listed in [parity](../frontend/gpui-architecture.md#parity-with-the-tauri-interface): the settings page's bar spans the scrolling body, not the sticky header above it; the tag list's thumb has the colour of the other bars; the resolver's thumb is as exact as the list's estimate of unmeasured rows; the user's GTK settings (`gtk-overlay-scrolling`, `gtk-primary-button-warps-slider`) are not read; a middle or secondary press on the track does nothing (WebKit's theme code swaps the jump and the page step for them; not observed).
+- Known differences from the webview, listed in [parity](../frontend/gpui-architecture.md#differences-from-the-former-interface): the settings page's bar spans the scrolling body, not the sticky header above it; the tag list's thumb has the colour of the other bars; the resolver's thumb is as exact as the list's estimate of unmeasured rows; the user's GTK settings (`gtk-overlay-scrolling`, `gtk-primary-button-warps-slider`) are not read; a middle or secondary press on the track does nothing (WebKit's theme code swaps the jump and the page step for them; not observed).
 - The lightened thumb is hard to see in the light theme (near white on a near-white surface). It is what the webview draws and was kept.
 - Follow-up for E22: look at the bar on a real display with a real pointer (the fade, the strip under a touchpad), and decide whether the GTK settings are to be read.

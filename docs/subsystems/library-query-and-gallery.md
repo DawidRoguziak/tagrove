@@ -1,74 +1,30 @@
 # Library query and gallery
 
-Implementation entry points: [query manager](../../src-tauri/crates/media_tagger_core/src/services/asset_query_service.rs), [query use cases](../../src-tauri/crates/media_tagger_core/src/usecases/assets.rs), [page cache](../../src/library/query/createAssetQuery.ts), [range loading](../../src/library/createLibrary.ts), [virtual grid](../../src/features/gallery/GalleryGrid.tsx).
+Implementation entry points: [query manager](../../src-gpui/crates/media_tagger_core/src/services/asset_query_service.rs), [query use cases](../../src-gpui/crates/media_tagger_core/src/usecases/assets.rs), [query model](../../src-gpui/crates/media_tagger_client/src/library/query.rs), [page cache](../../src-gpui/crates/media_tagger_client/src/library/page_cache.rs), [library model](../../src-gpui/crates/media_tagger_client/src/library/library_model.rs), [scroll state of the grid](../../src-gpui/crates/media_tagger_client/src/gallery/virtual_grid.rs), [gallery view](../../src-gpui/crates/media_tagger_gpui/src/views/gallery.rs).
 
-This page owns query-session caching, frontend page loading/invalidation, and virtual gallery behavior. It explains how applied search state becomes a revision-bound query and a bounded sparse page cache.
+This page owns query-session caching, page loading and invalidation in the client, and the virtual gallery. It explains how applied search state becomes a revision-bound query and a bounded sparse page cache, and how the grid draws a result of any size from it.
 
-The transport shapes and command-registration rules are in the [IPC contract](../architecture/ipc-contract.md). SQL filters, grouped ordering, and the library revision are described in [database](database.md). Related user workflows belong in [search, tags, and media groups](search-tags-and-media-groups.md), [thumbnails](thumbnails.md), and [lightbox](lightbox.md).
+The `Backend` port and the model convention are described in the [system overview](../architecture/system-overview.md#the-backend-port-and-the-model-convention). SQL filters, grouped ordering, and the library revision are described in [database](database.md). Related user workflows belong in [search, tags, and media groups](search-tags-and-media-groups.md), [thumbnails](thumbnails.md), and [lightbox](lightbox.md).
 
-## Frontend ownership
+## Ownership
 
-`src/library/createLibrary.ts` composes the shared models under
-`createAppRuntime`; feature views do not construct separate library owners.
-`query/createAssetQuery.ts` preserves 128-item pages, sparse positions, a 24-page in-place cache,
-render-only refresh fallback, debounced stale recovery, failed offsets, explicit retry, patch-counter rereads and stale-session recovery.
-Operational state changes synchronously, while getters publish through Solid. Separate
-memos prevent loading-only changes from republishing the cached asset array. Lightbox commands
-use `navigationSnapshot()` for the synchronous epoch, pending state and total, so a key press
-in the same batch as refresh cannot use the previous session.
+The query model `AssetQuery` (`media_tagger_client::library::query`) owns one backend query session at a time and its sparse page cache (`library::page_cache::PageCache`). It is embedded in the library model (`library::Library`, [metadata, mutations and the vocabulary](search-tags-and-media-groups.md#metadata-coordination)), which also owns the canonical tags, the shared details cache (`library::details::DetailsCache`, at most 256 complete details) and the known tags. The library model lives in the application runtime (`runtime::AppRuntime`) for the application's whole lifetime: the query's inputs travel as `RuntimeInput::Query` and its effects as `RuntimeEffect::Query`, and `RuntimeInput::RefreshLibrary` is the query's refresh together with a pass over the known tags ([ADR 0037](../adr/0037-gpui-client-backend-port-and-model-convention.md), [ADR 0040](../adr/0040-gpui-query-model-tickets-and-timer-throttle.md), [ADR 0041](../adr/0041-gpui-library-model-queued-writes-as-data.md)). Feature models (lightbox, bulk dock, selection) read through the runtime and never construct a query of their own.
 
-Viewport or query-epoch changes request pages. Page arrivals publish the viewport's rows,
-whose tiles then request their `thumb://` thumbnails, without requesting evicted pages again. This keeps oversized ranges
-from continuously reloading pages beyond the cache bound. Metadata patches preserve page
-positions, including holes after deletion, until a new query replaces the snapshot.
-
-`metadata/createDetailsCache.ts` shares at most 256 complete details across Solid
-consumers. It deduplicates reads, pins pending identities, validates metadata generations,
-and discards replies after query changes, identity resets or disposal. Query changes clear
-details without resetting canonical tags. Restore and clear invalidate both. The gallery
-consumes these models through `app/AppGalleryView.tsx`.
-The application-owned lightbox also consumes the details cache, canonical tags and mutations.
-Mutation writes capture the details-cache generation before IPC. A successful save can
-restore its captured complete record only if that generation still matches. A query refresh
-or explicit clear therefore prevents a delayed save from restoring old path/size fields;
-accepted canonical metadata still publishes to tags, summaries and the current selection.
-
-`features/gallery/createVirtualGrid.ts` is the gallery's own virtualizer over the pure
-geometry in `gridGeometry.ts` ([ADR 0003](../adr/0003-custom-gallery-virtualizer.md)). It waits for
-measured grid width before publishing nonempty ranges, owns observers under the mounted view
-and preserves global-index resize anchors. The empty-result state unmounts the grid content
-and clears its element, so the virtual grid and the selection handlers drop their observers
-instead of measuring a detached node. Geometry is published from inside a ResizeObserver
-callback, so no observer is created in response to it: the selection handlers' observer
-follows only the grid and scroller elements, and a new one in that delivery would raise
-WebKit's "ResizeObserver loop" error. `GalleryGrid` renders a fixed pool of row slots;
-crossing a row re-indexes one slot, so thumbnail loads, page arrivals and scrolling
-create no tile components. Each loaded tile points its image at its current asset's `thumb://` URL.
-A tile reads its slot's last shown asset rather than the narrowed `<Show>` accessor, because
-WebKit still answers a recycled tile's detached image after the slot moved to an unloaded
-index, and reading the accessor then would throw "Stale read from <Show>".
-The image element keeps its identity and resets load and failure state when its source changes.
-Gallery images have no entrance animation.
-
-The current tests cover the geometry and model at 10,000, 26,000 and 1,000,000 slots, drive
-sparse replacement, explicit page retry and eviction/reload across the 24-page bound, and
-exercise the native WebView with synthetic collections. See the
-[browsing desktop recipe](../development/testing.md#solid-feature-verification).
+The gallery view (`media_tagger_gpui::views::gallery`) is dropped when the settings page opens and made anew when it closes; it keeps only its scroll state and gestures and reads everything else from the runtime. Its viewport is the only page demand of the query; when the view goes away it publishes `SetViewport(None)` and the query, its cache and its session stay with the runtime.
 
 ## From applied filters to a session
 
-The top bar has editable filter state and separate applied filter state. A valid submit copies the input, media kind, and favorites flag into the applied state. `createSearch.submit` passes the normalized descriptor to `createLibrary.applyFilters`, which refreshes the query. Every valid submission refreshes, including one whose descriptor is unchanged. Invalid search metatags do not change the applied state or start a query.
+The search model has editable draft filters and separate applied filters. A valid submit copies the input, media kind, and favorites flag into the applied state, and the runtime hands them to the query as `QueryInput::ApplyFilters` in the same turn. `ApplyFilters` refreshes even when the filters equal the old ones. Invalid search metatags do not change the applied state or start a query ([search](search-tags-and-media-groups.md#draft-filters-applied-filters-and-refreshes)).
 
-Production uses a page size of 128. `createAssetQuery.refresh`:
+The page size is 128 (`DEFAULT_QUERY_PAGE_SIZE`; a configured size is kept within the backend's 1–256). A refresh:
 
-1. cancels any pending stale-driven refresh, increments its local generation and query epoch, marks the query pending, and invalidates navigation positions;
-2. clears the active session reference and in-flight offset set;
-3. enters loading state; thumbnails are unaffected, because every summary carries its own `thumb_version`;
-4. calls `startAssetQuery` with the applied filters, owner ID, generation, page size, and `anchorOffset` = the latest gallery range's first visible index (`createLibrary` supplies it), so the `ready` result already carries the viewport's page;
-5. accepts only a `ready` response for the still-current local generation; and
-6. advances the query epoch again and replaces the frontend page cache with the returned page at its returned offset. Rows of the previous viewport's other pages stay visible as [render-only fallback](#frontend-sparse-page-cache) until those pages reload.
+1. cancels any pending stale-driven refresh, starts a new generation and answers the ticketed reads it overtakes, and advances the query epoch;
+2. releases the demanded range's protection in the cache, without dropping any row yet; thumbnails are unaffected, because every summary carries its own `thumb_version`;
+3. emits `QueryEffect::Start` with the applied filters, owner ID, generation, page size, and `anchor_offset` = the first visible index of the latest viewport (also a paused one), so the `Ready` result already carries the viewport's page;
+4. accepts only a `Ready` start of the still-current generation; and
+5. replaces the page cache with the returned page at its returned offset. Rows of the previous viewport's other pages stay visible as [render-only fallback](#page-cache) until those pages reload.
 
-Each query model creates a random owner ID for its lifetime. The local generation rejects late frontend responses. Native async admission can run out of call order, so the backend retains the highest admitted generation per owner for the process lifetime. An equal or lower generation gets an obsolete token without replacing the current request. A new owner starts with an independent generation counter. Accepted registrations still share one process-wide request token. Filter normalization, the owner-ID check (1–128 bytes) and this registration run in `usecases::assets::begin_asset_query_service` before the `start_asset_query` command spawns its blocking task, so they keep the order in which commands are admitted; the session start then runs on the blocking pool. Input normalization belongs to [IPC validation](../architecture/ipc-contract.md#boundary-validation-and-normalization-summary), SQL membership to [database filters](database.md#filter-semantics), and user syntax to [search grammar](search-tags-and-media-groups.md#search-grammar-and-filter-semantics).
+Each query model has an owner ID for its lifetime, from a process-wide counter (`gpui-asset-query-<n>`). The local generation rejects late replies. The runner calls the port on the executor, where calls of one owner can run out of order, so the backend retains the highest admitted generation per owner for the process lifetime. An equal or lower generation gets `Superseded` without replacing the current request. A new owner starts with an independent generation counter. Accepted registrations still share one process-wide request token. Filter normalization, the owner-ID check (1–128 bytes) and this registration run in `usecases::assets::begin_asset_query_service`, which `CoreBackend::start_asset_query` calls before `start_asset_query_service` builds the session. SQL membership belongs to [database filters](database.md#filter-semantics), and user syntax to [search grammar](search-tags-and-media-groups.md#search-grammar-and-filter-semantics).
 
 ## Backend session and page contract
 
@@ -83,105 +39,107 @@ The application-owned cache has these bounds:
 - most-recently-accessed promotion for lookup by key or session ID; and
 - reuse of an equal normalized-filter/dependency-revision key, including reuse of its session ID.
 
-A separate cache epoch changes on clear. Insertion checks both the request token and epoch under the cache mutex, preventing an in-flight build from repopulating a cleared cache. SQLite progress callbacks are removed before connection reuse. An authoritative session larger than the retained-ID budget rejects with a text error asking the user to narrow the search. It does not return `superseded`, evict existing sessions, or retry automatically. Empty and populated frontend views expose the query error and Retry; a new filter submission can recover with a fitting query. The retained-ID budget excludes transient SQLite allocations and vectors still held by in-flight readers.
+A separate cache epoch changes on clear. Insertion checks both the request token and epoch under the cache mutex, preventing an in-flight build from repopulating a cleared cache. SQLite progress callbacks are removed before connection reuse. An authoritative session larger than the retained-ID budget rejects with a text error asking the user to narrow the search. It does not return `superseded`, evict existing sessions, or retry automatically. The gallery shows the query error with Retry, also over an empty result; a new filter submission can recover with a fitting query. The retained-ID budget excludes transient SQLite allocations and vectors still held by in-flight readers.
 
-The [IPC query states](../architecture/ipc-contract.md#query-session-states) define `ready`, `superseded`, and `stale`. The frontend stores or merges a current `ready` page, discards an obsolete local response, reports a still-current `superseded` start as a retryable query error while retaining the old cache, and starts a new query for a `stale` page.
-
-The initial page size and later page limit are clamped by Rust to 1–256. Page offsets use unsigned transport values; an offset past the snapshot end is clamped to `total`. Summary lookup pads each chunk to a cached 16-, 64-, or 256-ID statement and reconstructs the snapshot order after SQLite returns rows. The registered legacy `list_assets` command is not the production gallery path; it returns full `Asset` rows, clamps its limit to 1–500, and does not provide a stable session.
+The initial page size and later page limit are clamped by the core to 1–256. An offset past the snapshot end is clamped to `total`. Summary lookup pads each chunk to a cached 16-, 64-, or 256-ID statement and reconstructs the snapshot order after SQLite returns rows.
 
 A filtered build also produces the session's [timeline sections](#timeline-sections-and-scrubber) in the same pass; an unfiltered session reads them on the first sections request, so the rebuild stays an ID-only index scan.
 
-Query start, page reads, position lookups, section reads, and detail reads run as blocking work outside the async runtime. Command failures reject with a string as described in the [IPC contract](../architecture/ipc-contract.md).
+Query start, page reads, position lookups, ID-range reads, section reads, and detail reads are synchronous `Backend` port methods. The query model never calls them itself: its runner (`run_query_effect`) calls them on the executor, and the reply comes back as an input (`Started`, `PageLoaded`, `PositionLoaded`, `IdRangeLoaded`, `SectionsLoaded`). A failure is a `BackendError` carrying the core's text.
+
+### Results through the Backend port
+
+The method names and result shapes follow the core use cases:
+
+- `start_asset_query` answers `Ready { session_id, revision, total, offset, items }` (`offset`: the page that holds the anchor, 0 without one) or `Superseded`. Sessions bind an ordered asset-ID snapshot to normalized filters and their dependency revision; `revision` is the global revision of the read snapshot. `Superseded` is a result, not an error: an equal or lower owner generation, or a request whose registration token is no longer the latest, gets it, on the cache-hit path too. The query model ignores answers of obsolete generations; when its current start is superseded it publishes a query error with an explicit Retry and keeps the old rows without an active session.
+- `Stale` answers a page, position, sections or ID-range request whose session is missing, expired, evicted or bound to an older dependency revision; a revision mismatch also removes the session. The model schedules a debounced fresh query.
+- `Ready` pages keep the session order and report the effective (possibly end-clamped) offset. Relevant dependency changes make later pages stale; unrelated metadata edits keep the session usable and appear in newly materialized summaries.
+- `get_asset_query_id_range` answers `AssetIdRange::Ready(Vec<i64>)` or `Stale`. The core use case returns the binary form of [ADR 0005](../adr/0005-binary-id-ranges-and-anchored-refresh.md), which `CoreBackend` decodes. A held range selection reads `0..=0` of its session once a minute as a keepalive, which restarts the five-minute idle expiry ([ADR 0029](../adr/0029-range-selection-keeps-its-session-alive.md)).
+- An authoritative query over the 64 MiB retained-ID budget fails with a text error asking for a narrower search; it is not `Superseded`, and a fitting query can succeed later. Supersession and the cache are process-wide. Pooled connections are acquired with a five-second bounded wait; exhaustion fails the call with `database pool is busy` instead of blocking.
 
 ## Mutation refresh and overlapping reads
 
-`createMutations` uses `queryImpact.ts` to evaluate accepted tag results against the latest applied filter and refresh function. `none` preserves the query; `all` refreshes; `tags` refreshes for an include/exclude intersection or an actual count change under an exact-count filter. Lightbox and both bulk editing modes share this predicate. Missing-ID recovery and Favorites rules also use current query state.
+The library model decides after every accepted write whether the query restarts (`library::query_impact`). `tag_mutation_requires_refresh` reads the backend's `TagQueryImpact` against the applied filters: `None` keeps the query, `All` restarts it, and `Tags` restarts it when a changed tag is an applied include or exclude tag, or when a tag count changed under an exact-count filter. `favorite_mutation_requires_refresh` restarts only when a favorite is removed from a favorites-only result. Lightbox and both bulk editing modes go through the same rule; a merge that processed fewer assets than requested also refreshes.
 
-`query.patchAssets` increments a local patch counter synchronously. Start/page calls capture it before IPC. If a ready response crosses a patch, the model rereads that page from the returned session before merging or returning rows to asynchronous callers. It repeats when another patch overlaps, retaining generation checks and request deduplication. These rereads preserve the query; unavailable sessions keep ordinary stale recovery. Query reads do not wait for metadata ownership. Favorite saves publish backend success and start any required refresh independently; refresh failure belongs to query recovery and does not reject the saved mutation.
+`QueryInput::PatchAssets` changes cached rows after the backend accepted a write and counts patches. A start or page reply that a patch crossed may hold rows from before the write, so the model reads that page again from the returned session before it merges it, and again while patches keep crossing, keeping the generation checks and the one-request-per-page rule. These rereads preserve the query; an unavailable session falls back to ordinary stale recovery. Query reads do not wait for the write queue. A favorite save publishes the backend's success and starts any required refresh independently; a refresh failure belongs to query recovery and does not fail the saved write.
 
-## Frontend sparse page cache
+## The query model
 
-The cache in `createAssetQuery` has three coordinated structures, mutated in place:
+`AssetQuery` is a state machine: a command or a backend reply is an input, a backend call or a timer is an effect, and nothing waits ([ADR 0040](../adr/0040-gpui-query-model-tickets-and-timer-throttle.md)). Its constants: pages of 128, at most 24 cached pages (`MAX_CACHED_PAGES`), a 250 ms stale debounce and a 1 s minimum interval (`STALE_REFRESH_DELAY`, `STALE_REFRESH_MIN_INTERVAL`), ID-range chunks of 1,000,000 (`ID_RANGE_CHUNK`).
 
-- `pages: Map<pageOffset, assetId[]>` records which IDs occupy each loaded page;
-- `assetsById: Map<assetId, AssetSummary>` stores the summaries verbatim; and
-- `lru: pageOffset[]` records the eviction order from the last merge; a bounded access-order array records subsequent explicit reads.
+- **Generation and owner.** Every refresh, reset and disposal starts a new generation; only a `Ready` start of the current generation replaces the cache, and a still-current `Superseded` is a load error with Retry that keeps the rows on screen. Page, section, position and range replies carry a request token that a generation change forgets.
+- **Viewport.** `SetViewport` carries the gallery's range (`start_index`..`end_index` with overscan, the visible indexes, and `paused`), or `None` when the gallery is gone. The model demands the range's pages when the range changes and when the query epoch changes, unless it is paused. A paused viewport is remembered and requests nothing. A page that arrives never restarts demand.
+- **Ticketed reads.** Reads on behalf of other models are the inputs `ReadAsset` (the row at a global index, from the cache or by loading its page), `RetryAsset` (the same after unblocking the failed page of that index only), `ResolvePosition` (the session position of an asset, cached or not: `Resolved`, `Missing` or `Stale`), `ReadIdRange` (every ID of an inclusive index range in session order) and `KeepSessionAlive` (one `0..=0` range read of a session, skipped when it is no longer current). Each carries a `Ticket` chosen by the caller and is answered exactly once by a `QueryEvent` (`take_events`). A read overtaken by a refresh, a reset or the disposal is answered at that moment instead of when the backend replies: a page read with no row, a position with `Stale`, an ID range with `QueryError::Cancelled`, a keepalive with `Skipped`.
+- **One request per page offset.** Readers of a page that is on its way share its request. No page is requested without a session or outside the current `total`. A `Ready` page is trusted for its session because the backend reads are keyed by the session ID.
+- **ID ranges** come from the backend session vector in chunks of `ID_RANGE_CHUNK`, never from pages; they load no page and do not touch the cache or its access order. A range is answered whole or not at all: a stale or replaced session, a failed chunk or fewer IDs than requested (`QueryError::IncompleteRange`) fail the whole read, so a caller never applies a partial selection.
+- **Sections.** Read once per session after a `Ready` start (a cache hit with the same session ID keeps them); `Ready` without sections keeps the session ([ADR 0027](../adr/0027-unfiltered-sections-unavailable-instead-of-stale.md)); a failed read hides the timeline, and only a stale read schedules a refresh.
+- **No clock.** The stale debounce is one timer effect; the minimum interval is a second timer started when a stale-driven refresh runs. A scheduled refresh runs once both have fired, which is the same moment as `max(250 ms, last + 1 s - now)`.
+- **Errors are values.** `QueryError` (`Superseded`, `Unavailable`, `Cancelled`, `IncompleteRange`, `Backend`). The model keeps a failed start or page read in `load_error()` (`Superseded` or `Backend`), and the gallery shows `gallery.loadError` with Retry for it.
+- **Query changes.** A model that keeps data per query compares `query_epoch()`. The library model does so after every input it hands to the query and empties its details cache when the epoch moved. `navigation_snapshot()` gives a command the epoch, the pending state and the total in the same turn as a refresh, so a key press cannot use the previous session.
 
-A merge replaces or adds the page in place, upserts its assets, and evicts the least recently accessed unprotected page until no more than `MAX_CACHED_PAGES` (24) pages remain. It never copies the maps. Every cache change bumps one `version` signal; render-time readers (`getAssetAt`, the `assets` memo, and through them the `assetAt` memo of each pooled grid cell) read `version` so they rerun after an in-place change. Range access and async page/asset reads promote pages through a bounded local array without publishing reactive state. Render-time `getAssetAt` stays read-only. The latest gallery range protects up to 24 intersecting pages; if an oversized range needs more, the exact cache bound still wins. Eviction deletes the page and its asset objects; thumbnails need no retention because tiles address them by ID and version.
+### Page cache
 
-When a refresh replaces the cache, the rows of the latest gallery range's other cached pages move into a render-only fallback map. Only `getAssetAt` reads it: `getAssetIndex`, `getAssetAtAsync`, `getIdsRangeAsync`, `loadPage`, and `assets` see only the current query. A fallback page disappears when the new query loads that offset, when the gallery range no longer includes it, on the next refresh or reset, or when it starts at or beyond the new `total`. A refresh deep in the list therefore never blanks its viewport. A fallback tile can briefly show an old row at an index whose new row differs; clicking it resolves the asset through `getAssetPosition`, because `getAssetIndex` does not know it.
+`PageCache` addresses rows by their global index in the session. A page is the run of `page_size` indexes that starts at a multiple of `page_size` (its offset).
 
-`total` is the session's global match count and is the virtualizer count. By contrast, the returned `assets` array is only `Array.from(assetsById.values())`: it contains cached assets, is not padded to `total`, and must not be indexed as the global result list.
+- **Positions.** A page remembers the IDs at its positions; the summaries live in one map by ID, stored exactly as the backend returned them. A patch that removes an asset leaves a hole at its position instead of shifting the rows after it, until the next query replaces the snapshot.
+- **Eviction.** A merge beyond 24 pages evicts the least recently accessed page that the latest demanded range does not protect. The range protects its first 24 pages; when everything left is protected the bound still wins. Eviction drops the page and its summaries; thumbnails need no retention because tiles address them by asset ID and version.
+- **Fallback.** When a refresh replaces the cache, the other cached pages of the latest demanded range stay readable through `asset_at` only, until their offset loads again, leaves the range, the next refresh or reset, or lies beyond the new total. `asset_index`, ticketed reads and `assets()` see only the current query. A refresh deep in the list therefore never blanks its viewport. A fallback tile can briefly show an old row at an index whose new row differs; opening it checks that the row at that index still holds the asset.
+- **Version.** Every change of what a reader can see bumps `version()`.
 
-Global-index access goes through these methods:
-
-- `getAssetAt(index)` computes the aligned page offset, finds the ID at the local page position, and returns the cached asset, a refresh fallback row for that position, or `undefined` for a hole.
-- `getAssetAtAsync(index)` returns a cached asset or loads the aligned page, then returns that local position. Concurrent lookups for the same missing page await the same in-flight Promise and receive the same page result. Page-load failures reject; an unavailable position can resolve as `undefined`.
-- `retryAssetAt(index)` explicitly clears only the aligned target page's failure and performs the same asynchronous lookup. Lightbox Retry uses it for offscreen or prefetched failures without restarting the query or unblocking other failed gallery pages. Ordinary demand remains blocked until explicit recovery.
-- `getAssetIndex(assetId)` scans cached page ID arrays and returns the snapshot index only if that asset's page is loaded and a session is active; otherwise it returns `null`.
-- `getAssetPosition(assetId)` uses the backend session's ordered ID vector to return `resolved` with an index, `missing` for an absent ID, or `stale` for an unavailable session. It neither loads pages nor transfers the ID vector. A stale backend response schedules a [debounced refresh](#refresh-and-invalidation-paths); a response from a superseded local generation is discarded. An unavailable current query rejects, leaving explicit retry to the caller.
-- `getIdsRangeAsync(from, to)` returns the inclusive global ID range as a `Float64Array` read from the backend session vector through the binary [`get_asset_query_id_range`](../architecture/ipc-contract.md#binary-id-ranges) command, one IPC per ≤ 1,000,000 IDs (`ID_RANGE_CHUNK`). It loads no pages and never touches the page cache or its LRU. It rejects the whole request when the session is stale (also scheduling the debounced refresh), replaced, or the read fails or returns fewer IDs than requested; callers never receive a silently truncated range.
-
-Only one request per page offset is started at a time. A local Promise map deduplicates callers, while a separate in-flight counter keeps `loading` true until all tracked query/page requests finish. Refresh clears the Promise map; an older request's `finally` removes its entry only if that exact Promise is still registered, so it cannot erase a newer-generation request for the same offset. A page response is discarded when its captured local generation is obsolete. The active session ID is captured before the request; no page is requested without a session or outside the current `total`. The frontend trusts a backend `ready` page's returned session and revision rather than comparing them again, because the backend page command is keyed by the supplied session ID.
+`total()` is the session's global match count and the count the grid lays out. `assets()` lists cached rows only (in index order), is not padded to `total`, and must never be indexed as the global result list. `asset_index(asset_id)` finds an asset only when its page is loaded and a session is active; `ResolvePosition` asks the backend's ordered ID vector without loading pages.
 
 ## Summary rows and the details boundary
 
-Sessions materialize `AssetSummary`, which carries display/order metadata and thumbnail/group fields but no byte size or tags. `preview_path` is populated for GIF/video summaries. Gallery tiles do not load original GIFs. The lightbox presents media only from a verified path, including a GIF/video summary preview path. Ordinary image summaries have no path and wait for complete details.
+Sessions materialize `AssetSummary`, which carries display/order metadata and thumbnail/group fields but no byte size or tags. `preview_path` is populated for GIF/video summaries. The lightbox presents media only from a verified path, including a GIF/video summary preview path. Ordinary image summaries have no path and wait for complete details.
 
-The page cache stores `AssetSummary` objects verbatim: nothing fabricates a path, byte size, or tag list, so a cache entry can never masquerade as a complete record. Gallery tiles read only summary fields (`file_name`, thumbnail state, kind, media-group fields). A tile image's text alternative is the `file_name`, never the full `preview_path` of a GIF or video.
+The page cache stores `AssetSummary` objects verbatim: nothing fabricates a path, byte size, or tag list, so a cache entry can never masquerade as a complete record. Gallery tiles read only summary fields (`file_name`, `thumb_version`, kind, media-group fields; a GIF tile also its `preview_path` for the animation).
 
-Selecting a tile opens the lightbox with a `SelectedAsset` view built from the summary: `path` starts as the summary's `preview_path` (a valid source for GIF/video; null for ordinary images), and `size_bytes` starts as null. When that path is null, the media stage renders a loading placeholder until details arrive, or a failure notice when the detail read fails. Existing GIF/video preview paths remain usable while complete details and tags load. `createLightbox` then loads through the shared details cache, which calls `getAssetDetails`; a successful `AssetDetails` replaces the view with the full path, size, and tags. Selection-request IDs prevent a late detail response from replacing a newer selection. Details for the previous and next global indices are also prefetched, using `getAssetAtAsync` when their pages are absent. A missing detail row or failed detail request leaves the summary view usable. See [lightbox](lightbox.md) for the editing and navigation behavior built on this boundary.
+Opening a tile selects the asset in the lightbox model with a view built from the summary (its path is the summary's `preview_path`, its size unknown). The lightbox then asks the library model for complete details (`LibraryInput::LoadDetails`), which answers from the details cache or reads `get_asset_details` once for all readers. A cached detail is stored with the asset's tag token and dropped on the first read after a write on the asset, its deletion or an identity reset; a new query epoch empties the cache, and a reply requested under an older generation is not stored. A missing detail row or failed detail request leaves the summary view usable. See [lightbox](lightbox.md#the-lightbox-model) for selection requests, prefetch and editing built on this boundary.
 
-## Virtual range loading and thumbnail prefetch
+## The gallery grid
 
-Square tiles make every position arithmetic. `gridLayout` derives columns, tile size, stride
-and `ceil(assetCount / columnCount)` rows from the measured width; `rowRange` maps an offset to
-visible rows plus four rows of overscan on either side, all in O(1). `GalleryGrid` renders
-`ceil(viewport / stride) + 1 + 8` row slots. Slot `s` shows the row congruent to `s` modulo the
-pool, positioned by one 2D `translate` per row (`contain: strict`, a box padded by half a gap so
-backplates and selection rings are not clipped); a CSS grid places the cells inside it. Slots
-are ordered by row, so DOM order follows visual order for focus and screen readers; crossing a
-row moves two offscreen row nodes. A cell reads `getAssetAt(index)`: a loaded asset renders a
-tile, an uncached one a placeholder, and a changed asset updates that tile and its thumbnail
-URL without remounting it.
+The gallery draws a grid of square tiles over the query's global indexes with one logical scroll offset ([ADR 0042](../adr/0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md); the custom virtualizer of [ADR 0003](../adr/0003-custom-gallery-virtualizer.md)).
 
-The grid measures its content width and its origin inside the actual scroll container only
-from resize observers; the scroll path reads nothing but `scrollTop`, and the row range signal
-changes only when the first, last or visible rows change. Tiles remain square with a 12-pixel gap. The full-width search/tools header sits outside the gallery scroll container, which fills the remaining window height and owns the scrollbar below both header rows. Header wrapping adjusts that viewport through CSS layout. Bulk mode adds a dock floating over the bottom of the viewport instead of a column, so the grid keeps its width; `.workspace-body--bulk` adds 88px of bottom padding after the grid so the last row can scroll out from under the collapsed chip. Changes to tile size or column count invalidate row measurements and keep the previous first visible asset in view. The scroll container, gallery, and grid have resize observation; listeners are removed on unmount.
+| Part | Where |
+| --- | --- |
+| Geometry | `media_tagger_client::gallery::geometry` (`grid_layout`, `row_range`, `to_library_range`, `pool_rows`, `anchor_for_resize`), in `f64` |
+| Scroll state, range and pause | `gallery::virtual_grid::VirtualGrid`: a model with `GridInput` and `GridEffect` |
+| What a tile asks for | `gallery::thumbnail_demand::ThumbnailDemand` ([thumbnails](thumbnails.md#tiles-decoding-and-the-picture-cache)) |
+| Measures of tile, footer and banner | `gallery::layout` |
+| Position bar | `gallery::scrollbar` (`scrollbar_key_target`, the bar's inset and minimum thumb) over `ScrollbarMetrics` and `ScrollbarDrag` of `controls::scrollbar`, the mapping the overlay scrollbar of the other scrollers uses too ([ADR 0049](../adr/0049-gpui-overlay-scrollbar-shared-primitive.md)) |
+| Timeline | `gallery::timeline` (`timeline_months`, `month_at`, `index_at_fraction`, `timeline_key_target`, `timeline_ticks`, `TimelineScrubber`: a model with `TimelineInput` and `TimelineEffect`); month labels from `i18n::format_year_month` |
+| View | `media_tagger_gpui::views::gallery` (`gallery.rs`, `gallery/grid.rs`, `gallery/position.rs`, `gallery/selection.rs`) |
 
-The physical grid spacer is capped at `MAX_GRID_HEIGHT` = 16,000,000 pixels. WebKitGTK 2.54
-keeps layout, scroll offsets, transforms, hit testing and painting exact only below 2^24 CSS
-pixels at device scales 1 and 2; above it odd offsets round and translated rows stop painting
-(measured by `e2e/gallery-scale/height-probe.tsx`). Content up to that height scrolls natively
-with the spacer as its full height and a window base of zero. Taller content scrolls natively
-inside a physical window that starts at the logical offset `base`; rows render at
-`rowTop - base`, and `scrollShift` exposes `base` to rectangle selection. Wheel, touchpad
-inertia, PageUp/PageDown and the arrow keys stay native and one-to-one. The base moves, with
-one `scrollTop` write in the same frame as the row positions, after 150 ms without motion
-when the viewport is outside the middle half of the window, or immediately when native
-scrolling comes within two viewports of a window edge the base could still move past.
-Home/End reach the ends of the whole result: in this mode the window listener handles them
-for the gallery, the scroller and the body (a recycled row can drop focus to the body), but
-not for text controls or the bulk dock.
+- **Layout.** Square tiles fill the width: as many columns as fit at the tile size, then stretched; a 12 px gap; four overscan rows on each side. The tile area is the viewport minus 20 px on the left and 34 px on the right (the timeline rail's clearance), so a 1440 px window shows six columns of 221 px at the default size of 188. The tile size is the runtime's (140 to 340 in steps of 8, the slider and Ctrl with the wheel).
+- **Range and demand.** The rows in view plus overscan become the `Viewport` the query model is told (`QueryInput::SetViewport`), again when `page_failure_epoch` changes, and `None` when the gallery view goes away. Only that range is ever demanded.
+- **Fast-scroll pause.** One step of half a viewport, or a whole viewport within 100 ms, pauses demand; every further step keeps it paused, and 150 ms without a step ends it. A paused viewport requests no page; slots without a row are still (no pulse), and assets first shown then ask for cached thumbnails only.
+- **Resize anchor.** A change of columns or tile size keeps the first visible index at the top; a change of the margin above the grid alone (the load error banner) keeps the scroll position; above the grid top the position stays as it is.
+- **What is drawn.** A tile per loaded row with its thumbnail, a delayed loader and the chip of a video or a GIF; a pulsing slot for a row that is not loaded; a backplate behind adjacent tiles of one media group; the status footer after the last row, at the bottom of the viewport when the result is shorter than it; the empty state without results; the `gallery.loadError` banner with Retry (`QueryInput::RetryLoad`). Retry is a tab stop that Enter and Space press; pressing it puts the focus on the grid, since the banner and its button leave while the load runs.
+- **Animated tiles** ([ADR 0058](../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md)). A GIF tile in the visible range plays its animation from the summary's `preview_path` in place of its thumbnail, cut to the tile as the thumbnail is, at the tile's size in device pixels; the thumbnail shows until the first frame and after a failure (it is the first frame flattened to opaque pixels, so it is not drawn under a transparent frame), and the GIF chip stays. An animated WebP or APNG (kind `image`, no path in its summary) is recognised by its header (`ANIM`, `acTL`) when the lightbox first reads its original, and its tile plays from then on in the session; the schema does not change. Animations start once scrolling has stopped (`ScrollIdle`, 150 ms after the last step that moved the grid): a paused viewport asks for no decode and every tile's clock stops, and while a slower scroll goes on, the tiles that play go on while they stay in view but none that came into view starts. The tiles' decoders hold their canvases outside the frame budget, together at most 128 MiB (`TILE_DECODER_BUDGET`); a tile whose decoder finds no room shows its thumbnail until it leaves the view and comes back (a GIF's canvas is weighed from its first bytes, before the file is read further or a frame decoded). A tile that grows (the tile size, the scale factor) starts its animation again at the new size; one that shrinks keeps its frames. A tile that leaves the view pauses and keeps its frames in the frame budget's LRU until another animation needs the room; every tile pauses while the lightbox is open. `gallery::grid::animation_selector` names the drawn frame.
+- **Position bar.** `GalleryScrollbar`: a `ScrollBar` named `gallery.scrollbarLabel`, 10 px wide and 4 px from the right edge, 4 px from the top and the bottom of the viewport, with a thumb of at least 32 px; its value is the first visible item (1 to the count). A press beside the thumb moves the thumb's centre to the pointer and the drag goes on from there, a press on the thumb drags it from where it was grabbed, both clamped to the ends and counted as the user's scrolling (`GridInput::ScrollTo`, so a fast drag pauses demand). A press does not move the focus. Focused, Up and Down scroll by one row (tile plus gap), Page Up and Page Down by one viewport, Home and End to the ends. It is a tab stop.
+- **Timeline.** `GalleryTimelineScrubber`: a vertical `Slider` named `gallery.timelineLabel`, 10 px wide and 24 px from the right edge, beside the bar, drawn when the result spans at least two months. Months come from the session's sections (split months merged), read once per session by the query model; an empty list (still loading, failed, stale, or unavailable for the snapshot, ADR 0027) hides the rail, and a new session drops the old months with its sections. Its value is the month of the first visible item, its value text the month label in the UI language and UTC (`i18n::format_year_month` for the eleven languages, `gallery.timelineNoDate` for `t = 0`). The rail maps `index / total`; a jump shows the row of that index at the top (`GridInput::JumpToIndex`). After a jump the rail reports and steps from its own target until the grid moves for another reason, so a jump the end of the result clamps still names the month it went to. A press focuses the rail; a drag holds page and thumbnail demand (`HoldDemand`) at every pointer event, applies only the latest target once per frame, and resumes demand on release (or 150 ms at rest). Up and Down step a month, Page Up and Page Down a year (the start of the current month or year first), Home and End go to the ends. Year ticks are thinned to 14 px; their years show while the pointer is over the rail; the month label shows beside the rail while the pointer hovers or drags, or while the rail has the focus.
 
-In the windowed mode the scroller carries `data-gallery-windowed`; `styles.css` hides its
-native bar, which would span only the window, and `createVirtualGrid` pads the removed gutter
-back so the column count does not change. `GalleryScrollbar` replaces it: a sticky
-`role="scrollbar"` named “Gallery position” with `aria-valuenow` set to the first visible
-item, thumb drag, a track press that jumps to the pointer, and Arrow/Page/Home/End keys.
-Grid width, viewport height and tile-size changes preserve the first visible global index;
-the spacer height is written before that anchor, so the old spacer cannot clamp it. While the
-viewport top is still above the grid (including the first width measurement after a mount),
-column changes keep the physical position instead, so the margin stays visible. A
-margin-only change, such as the error banner, keeps `scrollTop` and moves the grid. Column
-count, tile size, margin, pool size and spacer height are memos, so effects keyed on them
-(such as the rectangle-selection handlers, which cancel a drag on layout changes) do not
-rerun when only the rendered rows change. Writes are
-clamped in JavaScript because WebKitGTK resets `scrollTop = Number.MAX_SAFE_INTEGER` to zero.
+- **One logical offset.** The scroll position is a single `f64` relative to the grid top; there is no physical scroll height to cap, so a million results need no windowing. GPUI's `Pixels` is `f32`, so the view converts only `row top - offset` of the rows in range.
+- **Wheel and keys.** The grid is not a GPUI scroll container. The view handles the wheel (a line is 20 px; Ctrl with the wheel changes the tile size) and binds the scroll keys: Home, End, Page Up and Page Down (7/8 of the viewport), Up and Down (40 px), in the `Gallery` key context (`media_tagger_client::shortcuts`). There is no smoothing or momentum beyond what the platform reports.
+- **No row pool.** The rows in range are built every frame; nothing is recycled, and `pool_rows` is only the bound of how many there can be.
+- **Measured after layout.** The viewport's size is read in the frame's prepaint and applied after it, so a resize takes effect one frame later and the first frame of a gallery view draws no tile. Rendering never changes state: a scroll step, a measurement, the runtime's news and the idle timer all go through `GalleryView::refresh`.
+- **The bar's range.** `GalleryScrollbar` is drawn whenever the content scrolls. The bar maps the whole scroll range, from the top of the margin above the grid to the footer's end (`VirtualGrid::min_offset`..`max_offset`).
+- **Keys of the bar and the rail.** They bind nothing of their own: focused, they handle the gallery's scroll actions (Home, End, Page Up, Page Down, Up, Down in the `Gallery` context), which GPUI gives to the deepest listener on the focus path. Shift with an arrow does nothing.
+- **Frames and drags.** A drag's moves and its release are followed by window-wide listeners (pointer capture) that the bar and the rail register in every frame and that do nothing while no drag lasts. GPUI hands a mouse event to the listeners of the last drawn frame, so listeners added only once a drag began would miss a release that arrives before the next frame (a synthetic click), and the drag would outlive the button. The rail's once-per-frame jump uses `Context::on_next_frame`. The bar and the rail are the first children of the viewport, so the tab order is bar, rail, then the banner's Retry; what reaches over the tiles (the month label, the year labels, the focus rings) is `deferred`, painted above them. The rail's own layer (the years, the month label, its ring) is cut at the viewport: a deferred element is painted without its ancestors' clip, so the layer is a box with the viewport's bounds and `overflow_hidden` of its own (`rail_layer`; the offsets are `visuals::rail_clip` of `gallery::timeline`). The label of the first month is centred on the rail's top, 4 px below the viewport's, and shows its lower 17 px; nothing of it lies over the tools row.
+- **Activation.** A click on a tile outside selection mode, and a long press on one in it, emit `GalleryEvent::OpenAsset { asset_id, index }`. The shell (`views/shell.rs`) answers it by sending `LightboxCommand::Select` with the row at that global index, or nothing when the row no longer holds that asset ([lightbox](lightbox.md#the-lightbox-view)). Tiles are not tab stops yet.
+- **Selection.** In selection mode a click toggles the tile, and a held press that moves draws a rectangle; the ring, the check mark, the rectangle and the gestures are described in [search, tags and media groups](search-tags-and-media-groups.md#bulk-selection). The rectangle's edge scrolling is a `GridInput::ScrollBy` per animation frame.
+
+### Virtual range loading and thumbnail prefetch
+
+Square tiles make every position arithmetic: `grid_layout` derives columns, tile size, stride and rows from the measured width, and `row_range` maps an offset to the visible rows plus four rows of overscan on either side, in O(1). `VirtualGrid` turns them into the `Viewport` of the query (`to_library_range`: inclusive overscan and visible indexes, and `paused`). It is republished only when the range or the pause changes, and again when `page_failure_epoch` changes, so pixel movement within unchanged rows demands nothing. Sparse viewport demand is the only page loader: there is no sequential "load more", so a jump anywhere, including the end, loads only the pages that intersect the range.
+
+Fast scrolling pauses demand, not drawing. The model measures absolute distance in logical pixels, including direction reversals, rectangle edge scrolling and drags of the position bar. A single step of at least half the viewport, or a whole viewport within 100 ms (`MOTION_WINDOW`), starts the pause; every further step keeps it, and 150 ms without a step (`IDLE_DELAY`) ends it, republishing the same range with `paused: false`. Programmatic jumps and layout anchors are not motion. During the pause the query remembers the latest range but reads no page, also on a query-epoch change; replies already on their way still merge, and ticketed reads of the lightbox and the selection go on.
+
+Thumbnails are not demanded by the query. `ThumbnailDemand` gets the tiles the grid renders, in view or in the overscan, and asks the client's thumbnail pipeline (`media_tagger_client::thumbs`) for each asset version (`ThumbnailKey`: asset ID and `thumb_version`) without a picture in the picture cache. An asset first shown during a pause asks for a cached file only; one first shown in the overscan asks at prefetch priority; any other at once. A cached-only miss asks for a render once the pause ends, and a prefetch whose picture has not arrived when its tile comes into view outside a pause is asked for again as visible, which moves its queued render ahead of every prefetch ([ADR 0021](../adr/0021-visible-tiles-drop-a-pending-prefetch.md)). A tile that leaves the range cancels its request. The rules and the pipeline are described in [thumbnails](thumbnails.md#tiles-decoding-and-the-picture-cache).
 
 ### Timeline sections and scrubber
 
-Each session has timeline sections `{ t, start, count }` (`src-tauri/crates/media_tagger_core/src/db/query_sections.rs`,
+Each session has timeline sections `{ t, start, count }` (`src-gpui/crates/media_tagger_core/src/db/query_sections.rs`,
 [ADR 0007](../adr/0007-session-timeline-sections.md)). A filtered build produces them with its
 IDs. An unfiltered build reads only IDs (reading the bucket columns per row doubled the 1M
 rebuild); its sections are read once, on the first `get_asset_query_sections` call, from the
@@ -201,400 +159,89 @@ by ([database ordering](database.md#gallery-and-media-group-ordering)): a media 
 the month of its newest (matching) member, so a group is never split and a month is one
 contiguous run. Times at or before the Unix epoch form a final "no date" section (`t = 0`).
 A month larger than 5,000 rows is split between buckets (unfiltered: where the bucket time
-changes) into further sections with the same `t`. `get_asset_query_sections` returns them for a session, or `stale` like a page read.
+changes) into further sections with the same `t`. `get_asset_query_sections` returns them for a session, or `Stale` like a page read.
 
-`createAssetQuery` loads sections once per session after a `ready` start (a cache hit with the
-same session ID keeps them) and exposes `sections`; a failed or stale read, or a `ready` read
-with no sections, leaves the timeline hidden. Only a stale read schedules a refresh. `GalleryTimelineScrubber` appears when the result spans at least two months. It is a
-sticky `role="slider"` named “Timeline”, 10 px wide and 24 px from the right edge, beside the
-position bar: GTK's overlay scrollbar (native mode) and `GalleryScrollbar` (windowed mode) take the
-pointer hits of the right 14 to 21 px (the native one measures 21 px in the WebKitGTK E2E build;
-a rail at 16 px lost its right half to it, so a click on its centre scrolled the page instead).
-The gallery section reserves the rail (offset plus width, 34 px) as its right padding, so no tile
-column lies under it and a click or rectangle start at a last-column tile's right edge reaches the
-tile; the grid width, and so the column count, is measured after that padding.
-It does not replace `GalleryScrollbar`
-(that bar is the only position control for results with one month or no dates). Its
-`aria-valuetext` is the month of the first visible item, formatted with `Intl.DateTimeFormat`
-in the UI language and UTC. The track position of an index is `index / total`; a jump calls
-`scrollToIndex`, whose row offset is O(1) with fixed row heights. A mouse press focuses the slider explicitly (`focus({ preventScroll: true })`), because its
-`pointerdown` calls `preventDefault` and WebKitGTK then skips the default focus change; the keys
-below therefore act on the rail after a click. Arrow keys step one month,
-PageUp/PageDown one year (to the start of the current month or year first), Home/End the ends.
-A drag applies at most one jump per animation frame and holds page and thumbnail demand
-(`holdDemand`) until pointer release or 150 ms without movement (`resumeDemand`). Year ticks
-are thinned so labels never overlap; hovering shows the month under the pointer. The grid has
-no section headers, so row heights stay fixed.
-Ctrl-wheel remains tile zoom; the gallery never intercepts plain wheel input. Subpixel
-logical offsets survive WebKit rounding of physical `scrollTop`, and rectangle edge
-scrolling uses the same logical scroll command. Listeners, observers, timers and the
-windowed attribute are removed with the gallery.
-
-The gallery requires a scroll-container accessor. The virtualizer uses only that element and waits while the ref is null. An owned compute/apply effect starts observation after all required elements exist. A second effect sets the spacer height, restores the global-index anchor when columns or tile size change, and moves the window when the result shrinks below its base. This also applies when Back from Settings remounts the gallery. Using the gallery as a temporary fallback would mistake its full content height for the viewport, mount every slot, and demand pages across the entire library.
-
-The range callback reports `{ startIndex, endIndex, visibleStartIndex, visibleEndIndex, paused }`, with inclusive indices, or `null` when the gallery unmounts. Pixel movement within unchanged row ranges updates tile placement without republishing page demand, unless the pause state changes. `createLibrary` loads pages intersecting the overscan range. Thumbnail demand is not tracked there: each mounted tile requests its own `thumb://` URL, and the backend renders newest requests first ([thumbnails](thumbnails.md#the-thumb-protocol)). Range/query-epoch changes request pages. The grid also reports its range when its failure/reset key changes. Failed offsets remain blocked in that generation until explicit Retry.
-
-Fast scrolling pauses automatic gallery loading, not rendering. The model measures absolute
-distance in logical gallery pixels, including direction reversals, rectangle edge scrolling
-and drags of the windowed scrollbar. A single move of at least half the viewport height, or a full viewport within
-100 ms, starts the pause. Every position change extends it; duplicate scroll notifications
-do not. After 150 ms without movement the same range is republished with `paused: false`,
-even if its indices have not changed. Geometry changes and tile-size anchor writes reset
-the motion history without starting a pause. Unmount cancels the timer.
-
-During the pause, `createLibrary` remembers the latest range but skips automatic page
-reads, including on query-epoch changes. Page arrivals can populate the cache but cannot
-restart page demand while paused. Tiles that receive a new asset during the pause request a
-cached thumbnail only (`c=1`): an existing file shows at once, a missing one is rendered only
-after the pause ends. A tile whose overscan prefetch (`p=1`) is still pending when it reaches
-the view keeps that URL during the pause and drops `p=1` once it ends, which moves its queued
-render ahead of every prefetch ([thumbnails](thumbnails.md#frontend-tiles)). Resume loads only the latest range, retaining the four-row overscan.
-Already dispatched reads can finish; caches remain intact. Explicit lightbox/selection reads
-continue. Unmount publishes
-`null` to release gallery demand while the application-owned library stays alive.
-
-Sparse viewport demand is the only production loader: there is no sequential
-"load more" or near-end callback, so jumping anywhere, including the end, loads only the
-pages that intersect the range. The footer below the rows shows only the end-of-results
-state; there is no thumbnail progress counter.
+The query model loads sections once per session after a `Ready` start (a cache hit with the same session ID keeps them); a failed or stale read, or a `Ready` read with no sections, leaves the timeline hidden. The rail is described under [the gallery grid](#the-gallery-grid) ("Timeline"): it sits beside the position bar and never replaces it (that bar is the only position control for results with one month or no dates). The track position of an index is `index / total`, and a jump's row offset is O(1) with fixed row heights; the grid has no section headers. The tile area keeps the rail's clearance (34 px) as its right padding, so no tile column lies under the rail.
 
 ## Gallery presentation states
 
-- If `assetCount` is zero, the grid shows an empty state. It distinguishes “no folders” from “no results” using the scan-root list and offers the add-folder action only for the former.
-- During fast scrolling, tiles whose summaries are cached stay mounted with their thumbnails and backplates; page demand pauses and newly shown assets ask for cached thumbnails only. Placeholders for uncached slots stop pulsing while paused.
-- If a virtual slot's page is not cached, the grid renders a square placeholder (`div[data-asset-index]`, pulsing outside the pause). Once the summary arrives, the slot becomes an interactive tile.
-- Images and videos load their `thumb://` thumbnail. A load error is retried twice with backoff and then falls back to a transparent one-pixel placeholder; while the tile stays mounted with the same asset it keeps retrying with a backoff capped at 30 s, and an asset that comes back to a recycled tile is requested again ([thumbnails](thumbnails.md#frontend-tiles)). The per-tile spinner is CSS only: it appears 300 ms after a tile starts waiting for its image and disappears when the image loads or fails.
-- Mounted virtual tiles load their previews eagerly with `decoding="async"`. The row pool already bounds the mounted range, and native image lazy loading is avoided because WebKitGTK can fail to schedule translated virtual items.
-- Gallery thumbnails display at full opacity as soon as the browser loads them, including cached images and tiles remounted after scrolling. There is no entrance fade. A 300 ms fade previously left newly arriving rows dim during moderately fast scrolling and delayed visibility after the fast-scroll pause. A source change keeps the image element, resets load and failure handling, and hides the previous picture until the new source has loaded (or is already complete), so a recycled tile never shows another asset's thumbnail. The shared `ThumbnailImage` retains its opt-in fade for other consumers; the gallery does not request it.
-- GIFs always use a static JPEG thumbnail or the placeholder, including while idle, scrolling, and after a preview error. Gallery tiles never request original GIF sources. Opening a GIF in the lightbox retains animation. Neutral, opaque corner chips identify videos and GIFs with readable text in both themes. Photos have no media-kind chip; tile borders use the shared theme border color.
-- A nonblank media-group key marks the tile as grouped. Each row computes its own backplates: they join consecutive loaded cells only when they share the exact key and sit in adjacent lanes; a group that crosses a row or unloaded gap is drawn as separate pieces. Different group keys also start separate pieces. Each decorative backing extends 4px around its tiles, with rounded corners behind the images and no pointer handling. The theme tokens `--gallery-group-bg` and `--gallery-group-edge` give dark mode a solid `#20382b` fill and a 1px inset `#52735c` edge. The inset preserves the gap between neighboring groups without changing tile geometry. Light mode keeps the primary color at 16% opacity with a transparent edge. Selection outlines and checkmarks retain the brighter primary color.
-- The status footer always reports “End of results” with a locale-formatted, pluralized result count. It does not represent asset-page loading. Because it follows the last row, the end state is only visible at the bottom of the result. `GalleryGrid` passes its required `assetCount`, the query total from `AppGalleryView`, as the footer's required `resultCount`; there is no cached-array-length fallback. The centered footer follows the grid in normal document flow, with roughly 136px of vertical space, flexible dividers, a decorative success checkmark, and wrapping text. It scrolls with the gallery without covering the last row; empty collections retain their empty state and have no footer.
+- A loaded row is a tile with its thumbnail; a row whose page is not loaded is a pulsing placeholder (still during a pause). A tile shows a delayed loader while its picture is on its way and an empty tile after a failure or a cached-only miss; the thumbnail pipeline keeps retrying a failure while the tile is in range ([thumbnails](thumbnails.md#tiles-decoding-and-the-picture-cache)).
+- Videos and GIFs carry a corner chip; photos have none. GIF, animated WebP and APNG tiles play as described under "Animated tiles" above; their thumbnail stays the static first frame.
+- A nonblank media-group key marks the tile as grouped. Each row computes its own backplates (`gallery::layout::group_plates`): they join consecutive loaded lanes only when they share the exact key, so a group that crosses a row or an unloaded gap is drawn as separate pieces, and different keys start separate pieces. Each backplate extends 4 px around its tiles. The theme tokens `gallery_group_bg` and `gallery_group_edge` give dark mode an opaque `#20382b` fill with a `#52735c` edge; light mode uses the primary color at 16% opacity with a transparent edge.
+- The status footer after the last row always reports `gallery.endOfResults` with the locale-formatted, pluralized `total` of the query; it does not represent page loading or thumbnail generation. It is 137 px high and scrolls with the grid; when the result is shorter than the viewport it sits at the viewport's bottom. In selection mode 88 px of padding after the grid let the last row scroll out from under the bulk dock.
+- With `total` 0 the gallery shows the empty state instead of the grid (`shell::empty_state`): "no results" when scan roots exist, otherwise "no folders". A failed load shows the `gallery.loadError` banner with Retry above the grid or the empty state.
 
-The focused gallery and App tests cover totals, sparse caches, footer visibility, and locale changes. The desktop case in `e2e/specs/ui.redesign.e2e.js` selected by `--mochaOpts.grep 'footer'` checks scroll geometry, the final row, typography, narrow windows, and bulk mode in English and Polish under both themes. Run it with `MEDIATAGGER_UI_REDESIGN=1` and the [isolated desktop setup](../development/testing.md#animation-geometry). It saves synthetic screenshots and measurements under `artifacts/ui-redesign/`.
+`tests/gallery_grid.rs` of the adapter covers where tiles, footer and banner are drawn and the total the footer reports.
 
 ## Bulk rectangle selection
 
-`createGridHandlers` owns the pointer gesture, capture, animation frame, and temporary highlights. `selectionGeometry` computes inclusive global-index ranges from the virtual grid's columns, square tile size, gap, and scroll position. Pointer coordinates add the current logical-minus-physical scroll offset before range
-intersection; the screen rectangle subtracts it again. That offset changes while
-scrolling and does not cancel the gesture as a layout change. It does not inspect
-mounted tiles or summaries. Unloaded placeholders receive the same preview highlight as loaded tiles. The gallery interaction section fills its available height, including padding and unused space below the last row; the status footer does not intercept pointer input.
-
-Holding the primary pointer for at least 150 ms and moving at least five pixels draws a translucent primary-color rectangle clipped to the visible gallery. An animation frame updates overlap and scrolls near the viewport's vertical edges. On release, the complete ranges go to `createSelection`. Ranges covering at most 10,000 positions are resolved with one binary ID-range read of their envelope (`getIdsRangeAsync`) and committed as IDs; larger ones are stored as ranges of the session without any read ([selection spec](search-tags-and-media-groups.md#bulk-selection), [ADR 0008](../adr/0008-selection-spec-resolved-in-rust.md)). The preview remains while resolution is pending unless geometry changes make its position obsolete; bulk writes stay disabled until the read settles. Failure restores the previous visual selection and offers Retry. Layout changes cancel a held pointer gesture and remove its preview. Once the pointer is released, its global-index read and any failed Retry intent survive geometry changes, including error-banner insertion and listener re-registration. New input, query changes, disabled selection, cancellation, and unmount discard stale selection work, and lost capture or window blur cancel a held gesture; a released read and its failed Retry intent survive blur. Escape clears selection and cancels pending gesture work without leaving bulk mode. The gallery registers a nonmodal UI layer so an open modal receives Escape first. See [bulk selection](search-tags-and-media-groups.md#bulk-selection) for click and modifier behavior.
+In selection mode a held press that moves draws a rectangle over global indexes, computed from the grid's columns, tile size, gap and logical offset (`gallery::selection_geometry`), not from drawn tiles or loaded summaries; unloaded placeholders are selected like loaded tiles. Near the viewport's edges it scrolls by `GridInput::ScrollBy` once per animation frame. Ranges up to 10,000 positions are resolved with one ID-range read and committed as IDs; larger ones are stored as ranges of the session ([ADR 0008](../adr/0008-selection-spec-resolved-in-rust.md)). The gesture thresholds, modifiers, cancellation and Retry are described in [search, tags and media groups](search-tags-and-media-groups.md#bulk-selection) ([ADR 0043](../adr/0043-gpui-selection-synced-by-the-runtime-and-gestures-as-a-state-machine.md)).
 
 ## Refresh and invalidation paths
 
-The dependency revision is authoritative for session invalidation. General changes and changes to a query's dependencies make its later reads `stale`, according to [database](database.md). The global revision alone does not invalidate a session. The frontend also refreshes eagerly on these paths:
+The dependency revision is authoritative for session invalidation. General changes and changes to a query's dependencies make its later reads `Stale`, according to [database](database.md). The global revision alone does not invalidate a session. The client also refreshes eagerly on these paths:
 
-| Trigger | Frontend behavior |
+| Trigger | Client behavior |
 | --- | --- |
-| Applied filters change | The search command calls `applyFilters`, which refreshes even for an identical descriptor. A ready first page replaces the old cache. |
-| Scan/rescan, scan-root removal, CSV import, duplicate rename/delete | The settings workflow calls `refreshLibrary`, which refreshes assets and known tags together. |
-| Database restore | The backend closes admission, drains admitted operations, closes idle pooled connections, and clears query sessions before replacement. The frontend invalidates tag/details identity state inside its mutation barrier, refreshes roots, then refreshes assets and known tags. Restored rows carry their own `thumb_version`. |
-| Clear library | After backend success, the frontend immediately resets cached assets and refresh fallback, total, and known tags. It does not need to query the now-empty library. |
-| Lightbox delete | Removes the loaded object and selection locally, refreshes known tags, then starts a fresh asset query. |
-| Bulk favorite toggle | Uses all selected IDs, patches loaded summaries and the shared details cache, and refreshes after either toggle direction in a favorites-only query or after missing IDs. Existing selected IDs survive the refresh. A range selection (spec) always refreshes, because the affected rows are unknown to the frontend; an unchanged session keeps its ID and the ranges. |
-| Favorite toggle | Patches loaded state. Removing an item while favorites-only is applied also refreshes; other favorite changes do not. |
-| Single/bulk tag edit | Patches loaded objects locally. Tag operations also refresh known tags. The returned impact restarts the query for repairs, changed names in the current include/exclude filter, or actual count changes under an exact-count filter. Unrelated edits preserve the session even when pages have been evicted. |
-| Single/bulk media-group edit | Patches loaded objects locally and then always restarts the asset query, because group changes alter ordering and adjacency of the active view. A range selection is then cleared with a notice, because its session changed. |
-| Selection spec write `stale` | Nothing was written; the query refreshes, and the new session clears the range selection with a notice. If that refresh fails, the range selection is cleared with the "expired" notice instead ([bulk selection](search-tags-and-media-groups.md#bulk-selection)). |
-| Thumbnail generation or cleanup | Updates thumbnail files and paths without changing query membership/order and does not bump the library revision. Tiles do not need a refresh: their URLs are stable per source version. |
+| Applied filters change | The runtime sends `ApplyFilters`, which refreshes even for identical filters. A `Ready` start replaces the old cache. |
+| Scan/rescan, scan-root removal, duplicate rename/delete | The settings model sends `LibraryInput::Refresh`, which refreshes the query and the known tags together. |
+| CSV import | Runs behind the library's mutation barrier; the barrier ends with `LibraryReset::Identity` (tag state and cached details thrown away), then the library is refreshed. |
+| Database restore | The backend closes admission, drains admitted operations, closes idle pooled connections, and clears query sessions before replacement. The settings model ends the barrier with `LibraryReset::Restored` (tag state, details, and the query reset to no rows and no session), whether the restore succeeded or not, then reads the roots and the library again. Restored rows carry their own `thumb_version`. |
+| Clear library | Ends the barrier with `LibraryReset::Cleared`: the query is reset (no rows, no session, total 0), the known tags reset, and the viewport released. The now-empty library is not queried. |
+| Lightbox delete | Removes the asset's tag state and details, patches the row out (a hole), then refreshes the query and the known tags. |
+| Bulk favorite toggle | Patches loaded summaries and details, and refreshes in a favorites-only query or when fewer assets were processed than requested. A range-selection write always refreshes, because the affected rows are not known to the client; an unchanged session keeps its ID and the ranges. |
+| Favorite toggle | Patches loaded state. Removing a favorite while favorites-only is applied also refreshes; other favorite changes do not. |
+| Single/bulk tag edit | Patches loaded rows (summaries never carry tags). The query-impact rule restarts the query for changed names in the current include/exclude filter, a count change under an exact-count filter, or missing assets; the known tags are refreshed when the write changed them. Unrelated edits preserve the session even when pages have been evicted. |
+| Single/bulk media-group edit | Patches loaded rows and always restarts the query, because group changes alter ordering and adjacency. A range selection is then cleared with a notice, because its session changed. |
+| Selection spec write `Stale` | Nothing was written; the query refreshes, and the new session clears the range selection with a notice. If that refresh fails, the range selection is cleared with the "expired" notice instead ([bulk selection](search-tags-and-media-groups.md#bulk-selection)). |
+| Thumbnail generation or cleanup | Updates thumbnail files and paths without changing query membership/order and does not bump the library revision. Tiles need no refresh: they address pictures by asset ID and source version. |
 
-Starting a refresh keeps the old asset cache and `total` visible until a current `ready` page replaces them. Replacement clears both page IDs and `assetsById`, so rows retained only by an older session cannot leak into the new compact cache; the old viewport's other pages survive only as render-only fallback. Old start and page responses cannot merge after the local generation changes.
+Starting a refresh keeps the old rows and `total` visible until a current `Ready` start replaces them. Replacement clears the page IDs and summaries, so rows retained only by an older session cannot leak into the new cache; the old viewport's other pages survive only as render-only fallback. Old start and page replies cannot merge after the generation changed.
 
-A `stale` page, position, or reread response does not refresh immediately. It schedules one refresh `STALE_REFRESH_DELAY_MS` (250 ms) later; further stale responses join that pending refresh, and two stale-driven refreshes are at least `STALE_REFRESH_MIN_INTERVAL_MS` (1 s) apart. Any explicit refresh (filters, settings workflows, mutations, lightbox delete) runs at once and cancels the pending one. The backend already limits scan revision bumps to about one per second ([ADR 0002](../adr/0002-backend-write-priority-and-scan-revisions.md)); the debounce protects the frontend against bursts from any source.
+A `Stale` page, position, section or range reply does not refresh immediately. It schedules one refresh 250 ms later; further stale replies join it, and two stale-driven refreshes are at least 1 s apart. Any explicit refresh (filters, settings workflows, mutations, lightbox delete) runs at once and cancels the scheduled one. The backend already limits scan revision bumps to about one per second ([ADR 0002](../adr/0002-backend-write-priority-and-scan-revisions.md)); the debounce protects the client against bursts from any source.
 
 ## Error behavior
 
-An invoke or database error rejects the corresponding promise and records `loadError`. Failed page offsets are remembered per generation, so repeated renders, viewport demand, and direct reads cannot retry them automatically. Explicit Retry unblocks all failed pages in the current generation and reissues failed demanded pages within the same session. Selection range failures are not page failures: they stay in the selection's own error state, and its retry repeats the original ID-range read. A failed initial query restarts. A failed refresh leaves the query without a session (`sessionId()` is `null`) and advances `pageFailureEpoch`; a range selection reads that pair as a lost session and is cleared with its "expired" notice, while a failed page read keeps the session. A successful unrelated page cannot clear another page's failure. `stale` pages still restart the query automatically, after the stale debounce.
+A backend error of a start or page read is kept in `load_error()`, and the gallery shows the `gallery.loadError` banner with Retry. Failed page offsets are remembered per generation, so viewport demand and ticketed reads do not retry them automatically. Retry (`QueryInput::RetryLoad`) restarts a query without a session; otherwise it unblocks every failed page and requests the failed pages of the demanded range again within the same session. `RetryAsset` unblocks only the page of one index (the lightbox's Retry). The banner's Retry also repeats the selection's failed ID-range read (`SelectionInput::Retry`); selection range failures are not page failures and stay in the selection's own error state. A failed start leaves the query without a session (`session_id()` is `None`) and advances `page_failure_epoch`; a range selection reads that pair as a lost session and is cleared with its "expired" notice, while a failed page read keeps the session. A successful unrelated page cannot clear another page's failure. `Stale` pages still restart the query automatically, after the stale debounce.
 
-Inclusive range reads capture one session and generation, checking them after every awaited range chunk. Refresh, library reset, and unmount invalidate pending reads. A changed session rejects the entire range before callers can apply a partial selection. `keepSessionAlive(sessionId)` is the selection's keepalive: one `0..=0` range read of that session, skipped when it is no longer the current one (resolves `"skipped"`); a `stale` reply schedules the debounced refresh and resolves `"stale"`, so the selection can drop ranges whose first read found the session already gone, and its errors stay with the caller ([ADR 0029](../adr/0029-range-selection-keeps-its-session-alive.md)). Query loading counts are separate from settings-operation loading.
-
-## GPUI port: the query model
-
-The GPUI port has the same query behaviour in its client crate, without a GUI
-([ADR 0037](../adr/0037-gpui-client-backend-port-and-model-convention.md),
-[ADR 0040](../adr/0040-gpui-query-model-tickets-and-timer-throttle.md)). The Tauri path
-above is unchanged.
-
-| Solid | GPUI client (`src-gpui/crates/media_tagger_client/src/library/`) |
-| --- | --- |
-| `createAssetQuery`, and the range and filter handling of `createLibrary` | `query.rs`: the model `AssetQuery` with `QueryInput`, `QueryEffect`, `QueryEvent` and `QueryRunner` |
-| `pages`, `assetsById`, `lru`, the refresh fallback | `page_cache.rs`: `PageCache` |
-| `LibraryFilters` | `filters.rs` |
-| `metadata/queryImpact.ts` | `query_impact.rs` |
-
-`AssetQuery` is a state machine: a command or a backend reply is an input, a backend call
-or a timer is an effect, and nothing waits. It is owned by the library model
-(`library::Library`,
-[metadata, mutations and the vocabulary](search-tags-and-media-groups.md#gpui-port-metadata-mutations-and-the-vocabulary)),
-which is embedded in the application runtime (`runtime::AppRuntime`): the query's inputs
-travel as `RuntimeInput::Query` and its effects as `RuntimeEffect::Query`, and
-`RuntimeInput::RefreshLibrary` is the query's refresh together with a pass over the known
-tags ([ADR 0041](../adr/0041-gpui-library-model-queued-writes-as-data.md)). The
-constants are the same: pages of 128 (`DEFAULT_QUERY_PAGE_SIZE`; a configured size is kept
-within the backend's 1–256), at most 24 cached pages (`MAX_CACHED_PAGES`), a 250 ms stale
-debounce and a 1 s minimum interval (`STALE_REFRESH_DELAY`, `STALE_REFRESH_MIN_INTERVAL`),
-ID-range chunks of 1,000,000 (`ID_RANGE_CHUNK`).
-
-What is the same as described above:
-
-- **Generation and owner.** Every refresh, reset and disposal starts a new generation; only a
-  `Ready` start of the current generation replaces the cache, and a still-current
-  `Superseded` is a load error with Retry that keeps the rows on screen. Page, section,
-  position and range replies carry a request token that a generation change forgets.
-- **Cache.** Summaries are stored as they came. `total()` is the result count and the count a
-  grid lays out; `assets()` lists cached rows only. The demanded range protects its first 24
-  pages from eviction, the exact bound wins, and a page that arrives never restarts demand.
-  `version()` counts every change of what a reader can see.
-- **Refresh.** The first visible index of the latest viewport (also a paused one) is the
-  `anchor_offset`; the other cached pages of the demanded range stay as render-only fallback
-  (`asset_at` only). A paused viewport is remembered and requests nothing.
-- **Failures.** A failed page is not requested again until `RetryLoad` (failed pages of the
-  demanded range) or `RetryAsset` (one page). A failed start leaves no session and advances
-  `page_failure_epoch`.
-- **Patches.** `PatchAssets` keeps positions (a removal leaves a hole), and a start or page
-  reply that a patch crossed is read again from the returned session before it is merged.
-- **Sections.** Read once per session; `Ready` without sections keeps the session
-  ([ADR 0027](../adr/0027-unfiltered-sections-unavailable-instead-of-stale.md)); a failed read
-  hides the timeline.
-
-What differs, because there are no promises and no reactive owner:
-
-- **Ticketed reads.** `getAssetAtAsync`, `retryAssetAt`, `getAssetPosition`,
-  `getIdsRangeAsync` and `keepSessionAlive` are the inputs `ReadAsset`, `RetryAsset`,
-  `ResolvePosition`, `ReadIdRange` and `KeepSessionAlive`. Each carries a `Ticket` chosen by
-  the caller and is answered exactly once by a `QueryEvent` (`take_events`). A read overtaken
-  by a refresh, a reset or the disposal is answered at that moment instead of when the
-  backend replies: a page read with no row, a position with `Stale`, an ID range with
-  `QueryError::Cancelled`, a keepalive with `Skipped`.
-- **Viewport inside the model.** `SetViewport` is `handleVirtualRangeChange`; the model
-  demands the range when it changes and when the query epoch changes, as the effect in
-  `createLibrary` does. `ApplyFilters` stores the filters and refreshes.
-- **No clock.** The stale debounce is one timer effect; the minimum interval is a second
-  timer started when a stale-driven refresh runs. A scheduled refresh runs once both have
-  fired, which is the same moment as `max(250 ms, last + 1 s - now)`.
-- **Owner ID.** A process-wide counter (`gpui-asset-query-<n>`) instead of a random UUID:
-  the backend that compares the generations of an owner lives in the same process.
-- **Order of `assets()`.** Index order (page offset, then position) instead of insertion
-  order.
-- **Errors are values.** `QueryError` (`Superseded`, `Unavailable`, `Cancelled`,
-  `IncompleteRange`, `Backend`). The model keeps a failed start or page read in
-  `load_error()` (`Superseded` or `Backend`). The [gallery grid](#gpui-port-the-gallery-grid)
-  shows `gallery.loadError` with Retry for it.
-- **Query changes.** There is no `onQueryChanged` callback: a model that keeps data per
-  query compares `query_epoch()`. The library model does so after every input it hands to
-  the query, and empties its details cache when the epoch moved.
-
-Tests: `library/query/tests.rs`, `library/page_cache.rs`, `library/query_impact.rs` and
-`library/filters.rs`, on `FakeBackend` and `ManualExecutor` with replies run in a chosen
-order, and in three cases on `ThreadExecutor` against the real core through `TempCore`
-(background reads, a session made stale by a scan, an anchored refresh;
-[testing](../development/testing.md#gpui-workspace)).
-
-## GPUI port: the gallery grid
-
-The GPUI gallery draws the same grid with the same demand rules
-([ADR 0042](../adr/0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md)). The
-Tauri path above is unchanged.
-
-| Solid | GPUI |
-| --- | --- |
-| `gridGeometry.ts` | `media_tagger_client::gallery::geometry` (`grid_layout`, `row_range`, `to_library_range`, `pool_rows`, `anchor_for_resize`), in `f64` |
-| `createVirtualGrid.ts` | `gallery::virtual_grid::VirtualGrid`: a model with `GridInput` and `GridEffect` |
-| `GalleryTile.tsx` (what a tile asks for) | `gallery::thumbnail_demand::ThumbnailDemand` ([thumbnails](thumbnails.md#gpui-port-tiles-decoding-and-the-picture-cache)) |
-| measures of `GalleryGrid.tsx`, `GalleryTile.tsx`, `GalleryStatusFooter.tsx` | `gallery::layout` |
-| `GalleryScrollbar.tsx` | `gallery::scrollbar` (`scrollbar_key_target`, the bar's inset and minimum thumb) over `ScrollbarMetrics` and `ScrollbarDrag` of `controls::scrollbar`, the mapping the overlay scrollbar of the other scrollers uses too ([ADR 0049](../adr/0049-gpui-overlay-scrollbar-shared-primitive.md)); the gallery's bar itself is unchanged |
-| `timeline.ts`, `GalleryTimelineScrubber.tsx` | `gallery::timeline` (`timeline_months`, `month_at`, `index_at_fraction`, `timeline_key_target`, `timeline_ticks`, `TimelineScrubber`: a model with `TimelineInput` and `TimelineEffect`); month labels from `i18n::format_year_month` |
-| `GalleryGrid.tsx`, `GalleryTile.tsx`, `GalleryStatusFooter.tsx`, `GalleryScrollbar.tsx`, `GalleryTimelineScrubber.tsx`, the gallery part of `AppGalleryView.tsx` | `media_tagger_gpui::views::gallery` (`gallery.rs`, `gallery/grid.rs`, `gallery/position.rs`) |
-
-What is the same:
-
-- **Layout.** Square tiles fill the width: as many columns as fit at the tile size, then
-  stretched; a 12 px gap; four overscan rows on each side. The tile area is the viewport
-  minus 20 px on the left and 34 px on the right (the timeline rail's clearance), so a
-  1440 px window shows six columns of 221 px at the default size of 188. The tile size is
-  the runtime's (140 to 340 in steps of 8, the slider and Ctrl with the wheel).
-- **Range and demand.** The rows in view plus overscan become the `Viewport` the query
-  model is told (`QueryInput::SetViewport`), again when `page_failure_epoch` changes, and
-  `None` when the gallery view goes away. Only that range is ever demanded.
-- **Fast-scroll pause.** One step of half a viewport, or a whole viewport within 100 ms,
-  pauses demand; every further step keeps it paused, and 150 ms without a step ends it.
-  A paused viewport requests no page; slots without a row are still (no pulse), and
-  assets first shown then ask for cached thumbnails only.
-- **Resize anchor.** A change of columns or tile size keeps the first visible index at
-  the top; a change of the margin above the grid alone (the load error banner) keeps the
-  scroll position; above the grid top the position stays as it is.
-- **What is drawn.** A tile per loaded row with its thumbnail, a delayed loader and the
-  chip of a video or a GIF; a pulsing slot for a row that is not loaded; a backplate
-  behind adjacent tiles of one media group; the status footer after the last row, at the
-  bottom of the viewport when the result is shorter than it; the empty state without
-  results; the `gallery.loadError` banner with Retry (`QueryInput::RetryLoad`). Retry is
-  a tab stop that Enter and Space press; pressing it puts the focus on the grid, since
-  the banner and its button leave while the load runs.
-- **Animated tiles** (epic E20, a deliberate difference from the Tauri tile, which is a
-  static thumbnail; [ADR 0058](../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md)).
-  A GIF tile in the visible range plays its animation from the summary's `preview_path`
-  in place of its thumbnail, cut to the tile as the thumbnail is, at the tile's size in
-  device pixels; the thumbnail shows until the first frame and after a failure (it is the
-  first frame flattened to opaque pixels, so it is not drawn under a transparent frame),
-  and the GIF chip stays. An animated WebP or APNG (kind `image`, no path in its summary) is recognised by
-  its header (`ANIM`, `acTL`) when the lightbox first reads its original, and its tile plays
-  from then on in the session; the schema does not change. Animations start once scrolling
-  has stopped (`ScrollIdle`, 150 ms after the last step that moved the grid): a paused
-  viewport asks for no decode and every tile's clock stops, and while a slower scroll goes
-  on, the tiles that play go on while they stay in view but none that came into view
-  starts. The tiles' decoders hold their canvases outside the frame budget, together at
-  most 128 MiB (`TILE_DECODER_BUDGET`); a tile whose decoder finds no room shows its
-  thumbnail until it leaves the view and comes back (a GIF's canvas is weighed from its
-  first bytes, before the file is read further or a frame decoded). A tile that grows (the
-  tile size, the scale factor) starts its animation again at the new size; one that
-  shrinks keeps its frames. A tile that leaves the view pauses and keeps its frames in the frame budget's LRU
-  until another animation needs the room; every tile pauses while the lightbox is open.
-  `gallery::grid::animation_selector` names the drawn frame.
-- **Position bar.** `GalleryScrollbar`: a `ScrollBar` named `gallery.scrollbarLabel`,
-  10 px wide and 4 px from the right edge, 4 px from the top and the bottom of the
-  viewport, with a thumb of at least 32 px; its value is the first visible item (1 to the
-  count). A press beside the thumb moves the thumb's centre to the pointer and the drag
-  goes on from there, a press on the thumb drags it from where it was grabbed, both
-  clamped to the ends and counted as the user's scrolling (`GridInput::ScrollTo`, so a
-  fast drag pauses demand). A press does not move the focus. Focused, Up and Down
-  scroll by one row (tile plus gap), Page Up and Page Down by one viewport, Home and End
-  to the ends. It is a tab stop.
-- **Timeline.** `GalleryTimelineScrubber`: a vertical `Slider` named
-  `gallery.timelineLabel`, 10 px wide and 24 px from the right edge, beside the bar,
-  drawn when the result spans at least two months. Months come from the session's
-  sections (split months merged), read once per session by the query model; an empty
-  list (still loading, failed, stale, or unavailable for the snapshot, ADR 0027) hides
-  the rail, and a new session drops the old months with its sections. Its value is the
-  month of the first visible item, its value text the month label in the UI language
-  and UTC (`Intl.DateTimeFormat` reproduced for the eleven languages, `gallery.timelineNoDate`
-  for `t = 0`). The rail maps `index / total`; a jump shows the row of that index at
-  the top (`GridInput::JumpToIndex`). After a jump the rail reports and steps from its
-  own target until the grid moves for another reason, so a jump the end of the result
-  clamps still names the month it went to. A press focuses the rail; a drag holds page
-  and thumbnail demand (`HoldDemand`) at every pointer event, applies only the latest
-  target once per frame, and resumes demand on release (or 150 ms at rest). Up and Down
-  step a month, Page Up and Page Down a year (the start of the current month or year
-  first), Home and End go to the ends. Year ticks are thinned to 14 px; their years show
-  while the pointer is over the rail; the month label shows beside the rail while the
-  pointer hovers or drags, or while the rail has the focus.
-
-What differs:
-
-- **One logical offset, no physical window.** The scroll position is a single `f64`
-  relative to the grid top. `MAX_GRID_HEIGHT`, `windowHeight`, the base and its rebase
-  exist for WebKit's 2^24 px limit and have no counterpart. GPUI's `Pixels` is `f32`, so
-  the view converts only `row top - offset` of the rows in range.
-- **No native scroller.** The view handles the wheel (a line is 20 px) and binds the keys
-  a webview scrolls with: Home, End, Page Up and Page Down (7/8 of the viewport), Up and
-  Down (40 px), in the `Gallery` key context (`media_tagger_client::shortcuts`). There
-  is no smoothing or momentum beyond what the platform reports.
-- **No row pool.** The rows in range are built every frame; nothing is recycled, and
-  `pool_rows` is only the bound of how many there can be.
-- **Measured after layout.** The viewport's size is read in the frame's prepaint and
-  applied after it, so a resize takes effect one frame later and the first frame of a
-  gallery view draws no tile. Rendering never changes state: a scroll step, a
-  measurement, the runtime's news and the idle timer all go through
-  `GalleryView::refresh`.
-- **The bar is always the custom one.** Without a native scroller the GPUI gallery
-  draws `GalleryScrollbar` whenever the content scrolls, where the Tauri gallery shows
-  WebKitGTK's thin overlay bar until the grid outgrows its physical window. The bar
-  maps the whole scroll range, from the top of the margin above the grid to the footer's
-  end (`VirtualGrid::min_offset`..`max_offset`), not `offset / maxOffset` of the
-  rows alone.
-- **Keys of the bar and the rail.** They bind nothing of their own: focused, they
-  handle the gallery's scroll actions (Home, End, Page Up, Page Down, Up, Down in the
-  `Gallery` context), which GPUI gives to the deepest listener on the focus path.
-  Shift with an arrow, which the Solid rail also takes, does nothing. There is no
-  `aria-controls`: GPUI has no such relation.
-- **Frames and drags.** A drag's moves and its release are followed by window-wide
-  listeners (pointer capture) that the bar and the rail register in every frame and
-  that do nothing while no drag lasts. GPUI hands a mouse event to the listeners of the
-  last drawn frame, so listeners added only once a drag began would miss a release
-  that arrives before the next frame (a synthetic click), and the drag would outlive
-  the button. The rail's once-per-frame jump uses `Context::on_next_frame`. The bar and the rail are the
-  first children of the viewport, so the tab order is bar, rail, then the banner's
-  Retry as in the Solid DOM; what reaches over the tiles (the month label, the year
-  labels, the focus rings) is `deferred`, painted above them like the Solid `z-10`.
-  The rail's own layer (the years, the month label, its ring) is cut at the viewport,
-  as the Solid scroller cuts the rail's: a deferred element is painted without its
-  ancestors' clip, so the layer is a box with the viewport's bounds and
-  `overflow_hidden` of its own (`rail_layer`; the offsets are `visuals::rail_clip` of
-  `gallery::timeline`). The label of the first month is centred on the rail's top, 4 px
-  below the viewport's, and shows its lower 17 px; nothing of it lies over the tools row.
-- **Activation.** A click on a tile outside selection mode, and a long press on one in it, emit
-  `GalleryEvent::OpenAsset { asset_id, index }`. The shell (`views/shell.rs`) answers it by
-  sending `LightboxCommand::Select` with the row at that global index, or nothing when the
-  row no longer holds that asset
-  ([lightbox](lightbox.md#gpui-port-the-lightbox-view)). Tiles are not tab stops yet.
-- **Selection.** In selection mode a click toggles the tile, and a held press that moves draws a
-  rectangle; the ring, the check mark, the rectangle and the gestures are described in
-  [search, tags and media groups](search-tags-and-media-groups.md#gpui-port-selection-and-gestures).
-  The rectangle's edge scrolling is a `GridInput::ScrollBy` per animation frame.
-- **Not there yet.** The scroll keys and Ctrl+A while the focus is on the window root (epic
-  E19).
-
-Tests: `gallery/geometry.rs`, `gallery/virtual_grid.rs` (including the range-to-pages
-mapping at 1,000,000 results and a quarter-pixel step at 600,000,000 px),
-`gallery/layout.rs`, `gallery/scrollbar.rs` and `gallery/timeline.rs` (months, keys, ticks,
-the rail's state; `i18n/date.rs` holds the month labels to `Intl`'s output) in the client
-crate; `tests/gallery_grid.rs` and `tests/gallery_position.rs` (bar and rail: placement,
-press, drag, keys, hidden timeline) in the adapter, on GPUI's test platform with
-`FakeBackend` and `ManualExecutor`
-([testing](../development/testing.md#gpui-workspace)); `tests/gallery_position_render.rs`
-draws the bar and the rail through the headless renderer in both themes and checks their
-colours, the 26 px month label, the year labels on hover, the focus rings and the label
-of the first month cut at the viewport as pixels. The comparison harness captures the
-rail beside the running Tauri window in six scenarios on a seed of 120 files in 30 months
-(`gallery-timeline` and its hover, focus and light forms,
-[comparison harness](../development/testing.md#comparison-harness-tauri-and-gpui)). A frame while scrolling through
-100,000 synthetic results is measured by the ignored case
-`frame_time_while_scrolling_a_large_library` of `tests/gallery_grid.rs`.
+An ID-range read captures one session and generation and checks them after every chunk; a refresh, reset or disposal answers it with `Cancelled`, and a changed session fails the entire range. `KeepSessionAlive` answers `Skipped` when the session is no longer current; a `Stale` reply schedules the debounced refresh and answers `Stale`, so the selection can drop ranges whose first read found the session already gone ([ADR 0029](../adr/0029-range-selection-keeps-its-session-alive.md)). Query loading is separate from settings-operation progress.
 
 ## Known limitations
 
-- Backend supersession, TTL, and the four-session LRU are process-wide. Another window or independent caller can supersede an uncached start or evict this window's session. Without a range selection nothing keeps the current session alive: the first page read after more than five idle minutes is `stale` and rebuilds it (the old rows stay visible as fallback until the new pages arrive).
-- `assets` covers loaded pages only; bulk operations use authoritative selected IDs (or a selection spec for large ranges) and a separate selection metadata cache.
-- Timeline months are UTC; an asset modified near midnight at a month boundary can appear under the neighbouring local month. `getAssetIndex` cannot locate an unloaded asset or a refresh fallback row. The 24-page bound takes precedence if an unusually large requested viewport intersects more than 24 pages.
-- Lightbox and bulk use one shared 256-entry details cache, stamped with metadata tokens and cleared whenever the query epoch changes. Reselecting an asset after a restore, identity reset, or session restart re-reads details instead of trusting stale path/size/tags. Lightbox details carry metadata-generation stamps; complete snapshots from before or during a write are rejected, and current details are re-read after mutations drain. A range-selection write drops every cached tag list when it ends, so an open lightbox re-reads its asset's details then ([lightbox](lightbox.md#summary-to-details-selection-lifecycle)).
-- Refresh does not cancel in-flight backend page work; the generation guard only discards late responses after they finish. A `superseded` result is not retried automatically.
-- The empty state depends only on `assetCount`, so it can appear during the initial load while `total` is still zero. Conversely, an in-progress refresh keeps the old nonempty grid visible. The footer does not expose asset-page loading or thumbnail generation.
-- Global-index slot identity survives page changes; each slot still has to update its current asset and, with it, its image `src`. Group backplates are presentation-only fragments for loaded entries in one row; they do not visually span row boundaries or holes.
+- Backend supersession, TTL, and the four-session LRU are process-wide. Another independent caller can supersede an uncached start or evict this window's session. Without a range selection nothing keeps the current session alive: the first page read after more than five idle minutes is `Stale` and rebuilds it (the old rows stay visible as fallback until the new pages arrive).
+- `assets()` covers loaded pages only; bulk operations use authoritative selected IDs (or a selection spec for large ranges) and read the summaries of the selection in bounded batches of their own.
+- Timeline months are UTC; an asset modified near midnight at a month boundary can appear under the neighbouring local month. `asset_index` cannot locate an unloaded asset or a refresh fallback row. The 24-page bound takes precedence if an unusually large viewport intersects more than 24 pages.
+- Lightbox and bulk share one 256-entry details cache, stamped with tag tokens and emptied whenever the query epoch changes. A range-selection write drops every cached tag list and detail when it starts and when it ends, so an open lightbox re-reads its asset's details then ([lightbox](lightbox.md#the-lightbox-model)).
+- A refresh does not cancel backend work already running; the generation guard only discards late replies after they finish. A `Superseded` result is not retried automatically.
+- The empty state depends only on `total`, so it can appear during the initial load while `total` is still zero. Conversely, an in-progress refresh keeps the old nonempty grid visible. The footer does not expose page loading or thumbnail generation.
+- Group backplates are presentation-only pieces for loaded entries in one row; they do not span row boundaries or holes.
+- With the focus on the window root, outside the `Gallery` key context, the scroll keys and Ctrl+A do nothing; a press on the grid gives it the focus ([keyboard and focus](../frontend/gpui-architecture.md#keyboard-and-focus)). Tiles are not tab stops.
 - The connection pool bounds each acquisition at five seconds but aggregate retry loops can still wait longer; `db_pool.rs` tests that ordinary checkouts leave the user-write reserve free, but not the five-second timeout failure itself.
 
 ## Safe change checklist
 
-1. Keep the Rust response enums, serialized snake-case fields, TypeScript unions, wrappers, and registered commands synchronized. Update the [IPC contract](../architecture/ipc-contract.md) for any transport or state change.
+1. Keep the core's response enums and fields, the `Backend` port's types (`media_tagger_client::backend`), `CoreBackend` and the `fake_backend!` macro synchronized, with a port test in `backend/core_tests.rs` ([the Backend port](../architecture/system-overview.md#the-backend-port-and-the-model-convention)).
 2. Preserve one canonical filter normalization and the complete SQL ordering tuple. Check tag AND/NOT, favorite, kind, exact tag-count, exact normalized group-name, group bucket, null group order, modification time, and ID tie-break behavior in [database](database.md).
 3. Decide whether every write changes query membership or order. Bump the library revision on the backend and either refresh immediately or deliberately document a local patch that preserves all relevant membership and ordering invariants.
-4. If page size or cache limits change, validate a positive frontend page size, keep backend clamps explicit, test boundary offsets, and prove the frontend never retains more than the intended exact page limit.
-5. Treat `total` and cached `assets` as different quantities. Use global-index accessors for virtualized navigation and selection; do not index the loaded-assets array as though it were the session snapshot.
+4. If page size or cache limits change, keep the client's page size within the core's clamps, test boundary offsets, and prove the cache never retains more than the intended exact page limit.
+5. Treat `total` and cached `assets()` as different quantities. Use global-index reads for virtualized navigation and selection; never index the cached rows as though they were the session snapshot.
 6. Keep `AssetSummary` lean. If a gallery feature needs full path, size, or tags, either justify adding that cost to every summary or cross the `AssetDetails` boundary and define cache invalidation for the added data.
-7. Preserve generation checks, per-offset request de-duplication, loading-counter balance, and stale recovery. Add explicit cancellation or error state before relying on either behavior in the UI.
-8. Test virtual holes, cache eviction and reload, resize/overscan ranges, placeholder-to-tile transitions, overscan thumbnails requested with `p=1` and the one-way drop of `p=1` when a pending overscan tile scrolls into view, zero-result loading, group backplates, and static GIF previews with missing, ready, and failed thumbnails.
+7. Preserve generation checks, per-offset request sharing, the exactly-once answer of every ticket, and stale recovery.
+8. Test holes, cache eviction and reload, resize/overscan ranges, placeholder-to-tile transitions, the thumbnail modes of overscan and paused tiles with the one-way promotion of a pending prefetch, zero-result loading, group backplates, and GIF tiles with missing, ready, and failed thumbnails.
 9. Add backend tests for equal-key reuse, supersession, revision mismatch, missing/expired/evicted sessions, LRU promotion, TTL, page clamps, and cross-session isolation. Use a controllable clock or cache constructor rather than sleeping for the TTL.
-10. Run Rust formatting and the relevant backend query/database tests, then run the focused Solid model, gallery, selection, search-filter, lightbox, and thumbnail tests. For cache or virtualizer changes, also exercise a library larger than 24 pages and scroll backward into evicted ranges.
+10. Run Rust formatting and the relevant backend query/database tests, then the focused client tests (`library/`, `gallery/`, `search/`, `lightbox/`, `thumbs.rs`; `bun run test:client`) and the adapter's gallery window tests (`tests/gallery_grid.rs`, `tests/gallery_selection.rs`, `tests/gallery_position.rs`). For cache or virtualizer changes, also exercise a library larger than 24 pages and scroll backward into evicted ranges.
 
 ### Relevant existing tests
 
-- `src-tauri/crates/media_tagger_core/src/db.rs` tests cover filter composition, grouped ordering, summary-supporting data invariants, cooperative ID-build cancellation, and related mutations including same-transaction revision bumps.
-- `src-tauri/crates/media_tagger_core/src/services/asset_query_service.rs` has a focused unit-test module covering equal-key session reuse, inverted admission, independent owner generations, capacity rejection/recovery, revision-stale pages, LRU/TTL eviction, the TTL restart by one-ID keepalive reads of a selected session, clear semantics, and snapshot starts.
-- `src/library/query/__tests__/createAssetQuery.test.ts` covers first-page replacement, current supersession error/retry and obsolete-response rejection, start/page failure error state with retry recovery, debounced stale-triggered restarts, page-failure epoch signaling, late-generation response rejection, `version` notification of in-place merges, the page bound, render-only refresh fallback, and the session keepalive read (current session only, `stale` → debounced refresh).
-- `src-tauri/tests/backend_integration.rs` covers file-backed asset/tag/query flows, selection specs resolved on a session (`selection_spec`), and in `sections_during_a_scan` the session policy of timeline sections across a real scan: a session kept through an unbumped batch commit, then stale after the scan's final bump and replaced by one with sections.
-- `src-gpui/crates/media_tagger_client/src/library/` (`query/tests.rs`, `page_cache.rs`, `query_impact.rs`, `filters.rs`) covers the same model behaviour for the [GPUI port](#gpui-port-the-query-model) on a deterministic executor, and in three cases on the real core.
-- `src-gpui/crates/media_tagger_client/src/gallery/` (`geometry.rs`, `virtual_grid.rs`, `layout.rs`) and `src-gpui/crates/media_tagger_gpui/tests/gallery_grid.rs` cover the [GPUI gallery grid](#gpui-port-the-gallery-grid): layout at 10k, 26k and 1M slots, the range and the pages it names, the pause, the resize anchor, where tiles, footer and banner are drawn, wheel and keys, and the viewport given up when the view goes away.
-- `src/library/__tests__/createLibrary.test.ts` covers first-page replacement, filter forwarding, duplicate range-demand suppression, shared in-flight indexed page lookup, the paused-range hold, and clear-library reset.
-- `src/features/gallery/__tests__/GalleryGrid.test.tsx` covers sparse-slot replacement, bounded DOM across cache eviction/reload, explicit page retry, static GIF previews, per-asset thumbnail DOM isolation, loaded tiles kept through a fast jump and through a refresh deep in the list, one-slot recycling with constant DOM and row order, per-row backplates and the windowed scrollbar. `gridGeometry.test.ts` covers layout, ranges, anchors and window bases at 10k/26k/1M slots; `createVirtualGrid.test.tsx` covers ranges, anchors, the windowed mode, the pause and disposal; `GalleryScrollbar.test.tsx` covers its accessibility, pointer and keyboard input. `timeline.test.ts` and `GalleryTimelineScrubber.test.tsx` cover month merging, position mapping, keys, ARIA, the focus taken on a press and the per-frame drag with held demand; `GalleryGrid.test.tsx` covers the timeline beside the windowed bar and the right padding that clears its rail; `query_sections.rs` and `asset_query_service.rs` tests cover section boundaries, groups, no-date rows, splits, filters and staleness, and that an unbumped scan commit keeps the session without sections until the next bump (also `backend_integration`, `sections_during_a_scan`, with a real scan). `createGridHandlers.test.tsx` covers pointer/modifier and cancellation behavior, including a released read and its Retry surviving window blur.
-- `src/ui/controls/__tests__/ThumbnailImage.test.tsx` covers one element across source changes, hiding until the current source loads, async decoding, fade readiness for delayed/cached loads, failures, unchanged-source rerenders, and previews with fading disabled. The opt-in [desktop thumbnail checks](../development/testing.md#gallery-thumbnail-fade) require immediate full opacity during filtering and scrolling in both themes and with reduced motion.
-- `src/features/lightbox/__tests__/createLightbox.test.ts` covers detail/mutation races, identity-reset ID reuse, deletion tombstones, query-session cache invalidation, rapid navigation, and query-position recomputation. See [lightbox tests](lightbox.md#tests) for remaining navigation/prefetch scenarios.
-- `src/features/search/__tests__/createSearch.test.ts` covers applied-state transitions, meta-filter validation, and explicit refresh when filters are unchanged.
+- `src-gpui/crates/media_tagger_core/src/db.rs` tests cover filter composition, grouped ordering, summary-supporting data invariants, cooperative ID-build cancellation, and related mutations including same-transaction revision bumps.
+- `src-gpui/crates/media_tagger_core/src/services/asset_query_service.rs` has a focused unit-test module covering equal-key session reuse, inverted admission, independent owner generations, capacity rejection/recovery, revision-stale pages, LRU/TTL eviction, the TTL restart by one-ID keepalive reads of a selected session, clear semantics, and snapshot starts.
+- `src-gpui/crates/media_tagger_core/tests/backend_integration.rs` covers file-backed asset/tag/query flows, selection specs resolved on a session (`selection_spec`), and in `sections_during_a_scan` the session policy of timeline sections across a real scan: a session kept through an unbumped batch commit, then stale after the scan's final bump and replaced by one with sections.
+- `src-gpui/crates/media_tagger_client/src/backend/core_tests.rs` runs every query method of the port against the real core (first page, filters and anchor, supersession, validation errors, stale pages, positions, typed ID ranges, sections, details).
+- `src-gpui/crates/media_tagger_client/src/library/` (`query/tests.rs`, `page_cache.rs`, `query_impact.rs`, `filters.rs`, `library_model/tests.rs`) covers the [query model](#the-query-model) on `FakeBackend` and `ManualExecutor` with replies run in a chosen order, and in three cases on `ThreadExecutor` against the real core through `TempCore` (background reads, a session made stale by a scan, an anchored refresh).
+- `src-gpui/crates/media_tagger_client/src/gallery/` (`geometry.rs`, `virtual_grid.rs` including the range-to-pages mapping at 1,000,000 results and a quarter-pixel step at 600,000,000 px, `layout.rs`, `scrollbar.rs`, `timeline.rs` for months, keys, ticks and the rail's state, `thumbnail_demand.rs`; `i18n/date.rs` holds the month labels) covers the [gallery grid](#the-gallery-grid) without a GUI: layout at 10k, 26k and 1M slots, the range and the pages it names, the pause, the resize anchor.
+- `src-gpui/crates/media_tagger_gpui/tests/gallery_grid.rs` and `tests/gallery_position.rs` (bar and rail: placement, press, drag, keys, hidden timeline) run the view on GPUI's test platform with `FakeBackend` and `ManualExecutor`: where tiles, footer and banner are drawn, wheel and keys, and the viewport given up when the view goes away ([testing](../development/testing.md#gpui-workspace)). `tests/gallery_position_render.rs` draws the bar and the rail through the headless renderer in both themes and checks their colours, the 26 px month label, the year labels on hover, the focus rings and the label of the first month cut at the viewport as pixels. The `gallery-timeline` start states of `gpui:control` (a seed of 120 files in 30 months, with hover, focus and light forms) show the rail in a real window ([scenarios](../development/testing.md#scenarios)).
+- `src-gpui/crates/media_tagger_core/src/db/query_sections.rs` and `services/asset_query_service.rs` tests cover section boundaries, groups, no-date rows, splits, filters and staleness, and that an unbumped scan commit keeps the session without sections until the next bump (also `backend_integration`, `sections_during_a_scan`, with a real scan).
 
 ### Gallery performance verification
 
-`src/features/gallery/__tests__/createVirtualGrid.test.tsx` mounts 10,000 and 26,000 slots with initially null parent refs, bounds every range callback on cold mount and remount, and checks that demand is republished only when rows change, resize and margin anchoring, partial rows, observer and timer cleanup, and the one-million-slot window (End/Home, edge and idle rebasing, subpixel edge scrolling, return to native mode). These tests simulate DOM geometry in jsdom; they do not measure Linux desktop latency. `GalleryGrid.test.tsx` checks the `thumb://` URL per slot, `p=1` on overscan tiles and its one-way drop when a pending overscan tile scrolls into view (kept for a loaded picture and during a pause), and `ThumbnailImage.test.tsx` covers per-source load state and retry backoff; page-cache tests cross the 24-page bound and reload evicted pages.
-
-The opt-in desktop spec uses 3,584 copied PNGs (28 pages), 12 GIFs, and two videos in a temporary root. Its first case samples an image-only route before metadata traversal, then revisits the identical route without clearing caches. The starting target at index zero, the initially mounted area, and the final return legs are excluded from timing. Each sample records the final JPEG filenames present before scrolling and the visible thumbnail filenames after decoding. Only samples with no pre-existing visible previews enter the first-use summary; mixed samples stay in the raw record. Every revisit sample must find all visible previews already on disk. These labels describe preview-file reuse, not an OS-cold cache or a fully resident frontend page cache.
-
-The suite crosses the 24-page cache bound (28 pages), asserts that a revisited page is fetched again after eviction, returns to evicted ranges, bounds mounted tiles, and compares decoded pixels from native-display captures of lightbox GIF frames. Run the entire suite with `MEDIATAGGER_GALLERY_PERF=1` in the [isolated desktop environment](../development/testing.md#gallery-performance-measurements), on a private Xvfb display exported as `MEDIATAGGER_NATIVE_DISPLAY` (the capture guard refuses any other display). The pixel check requires ImageMagick `import` and `magick`. Raw route samples, frame intervals, cache preparation and summaries go to `artifacts/gallery-performance/timings.json`. Timings include WebDriver overhead and exclude the opacity fade; they are observations, not portable frame-rate thresholds. The [native scale fixture](../development/testing.md#million-result-gallery-layout) verifies million-result layout separately with lazy synthetic summaries. Neither suite generates a million-file SQLite dataset.
-
-The stable-metadata regressions cover unread pages, cached starts, position lookup, dependency changes, and file-backed WAL snapshots. Database tests cover marker-write rollback, initialization without markers, namespace rebuilding, exact batched keys, canonical no-ops, and shared-tag repairs. Backup tests restore both missing and obsolete marker namespaces. Frontend tests use pending saves and reads to check current-filter decisions, ownership rejection, and repeated page rereads after favorite saves. The opt-in `gallery.performance.e2e.js` case uses 3,584 temporary PNGs with a common tag, observes real IPC transport, and checks unchanged session IDs and scroll anchors across 28 pages and eviction. It also verifies reopened/reloaded edits and relevant tag/Favorites refreshes.
+The gallery is measured, not checked, by ignored cases run alone in release mode: `tests/million.rs` of the adapter (one million results), `frame_time_while_scrolling_a_large_library` of `tests/gallery_grid.rs` (a frame while scrolling through 100,000 synthetic results) and `frame_and_raster_time_on_the_headless_renderer` of `tests/gallery_position_render.rs` ([testing](../development/testing.md#gpui-workspace), [performance on one million results](../frontend/gpui-architecture.md#performance-on-one-million-results)). The core's `grid_baseline` target measures the query side ([grid-performance baseline](../development/testing.md#grid-performance-baseline)).

@@ -20,6 +20,10 @@ HOME_PATH = re.compile(rb"""(?<![A-Za-z0-9_-])(?:/(?:home|Users)/[^/\s<>"'\x00]+
 # Exact illustrative paths in retained documentation/tests, not machine identities.
 EXAMPLES = {
     '.agents/skills/recall/SKILL.md': {b'/Users/' + b'you/'},
+    'src-gpui/crates/media_tagger_core/src/services/backup_service.rs': {
+        b'C:/Users/' + b'Example/', b'C:\\Users\\' + b'Example\\'},
+    # The same file at its earlier places, removed or moved at the cutover (epic E22): the
+    # check scans the whole history, where these blobs keep their paths.
     'src-tauri/src/services/backup_service.rs': {b'C:/Users/' + b'Example/', b'C:\\Users\\' + b'Example\\'},
     'src-tauri/crates/media_tagger_core/src/services/backup_service.rs': {
         b'C:/Users/' + b'Example/', b'C:\\Users\\' + b'Example\\'},

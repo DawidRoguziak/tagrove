@@ -4,7 +4,7 @@ Tagrove is a desktop application published by Tagrove for browsing and tagging l
 
 ## Data on your device
 
-Tagrove stores its library in a local SQLite database in its application data directory. The library includes media paths, file metadata, tags, favorites, media groups and scan folders. Generated thumbnails are stored locally. Language and appearance preferences are kept in the local WebView storage. Development, E2E and release builds use separate data profiles; Flatpak also uses its own application directory.
+Tagrove stores its library in a local SQLite database in its application data directory. The library includes media paths, file metadata, tags, favorites, media groups and scan folders. Generated thumbnails are stored locally. Language and appearance preferences are kept in a small file (`ui-preferences.json`) in the same application data directory. Development, E2E and release builds use separate data profiles; Flatpak also uses its own application directory.
 
 Media stays in the folders you select. Tagrove reads these files to index, display and play them. Some actions can rename or permanently delete source files. Keep backups of both your media and library before making changes.
 

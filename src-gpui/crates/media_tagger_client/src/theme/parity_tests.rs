@@ -1,19 +1,401 @@
-//! The token constants against `src/styles.css`: a value changed on one side only, or
-//! a token the stylesheet gains without a Rust counterpart, fails here.
+//! The token constants against the Solid stylesheet (`src/styles.css`), as its values
+//! stood when the Solid interface was removed (epic E22). Until then this module parsed
+//! the stylesheet and failed when a value differed on either side; the tables below are
+//! what that parse gave on its last green run (resolved `var()`, `color-mix()` and
+//! `rgb()`), so a token changed in Rust alone still fails here.
 
-use std::{collections::BTreeSet, path::Path, time::Duration};
+use std::{collections::BTreeSet, time::Duration};
 
 use super::{
-    css::{self, Rule, Scope},
-    Rgba, ThemeName, ThemeTokens, Typography, DARK, LIGHT, MOTION, RADII, TYPOGRAPHY,
+    CubicBezier, Rgba, Shadow, ThemeName, ThemeTokens, DARK, LIGHT, MOTION, RADII, TYPOGRAPHY,
 };
 
-const STYLES_CSS: &str = include_str!("../../../../../src/styles.css");
+const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Rgba {
+    Rgba { r, g, b, a }
+}
 
-const THEME_PLUGIN: &str = "@plugin \"daisyui/theme\"";
+const LIGHT_COLORS: [(&str, Rgba); 40] = [
+    ("--color-favorite", rgba(198, 75, 87, 255)),
+    ("--color-primary", rgba(8, 127, 91, 255)),
+    ("--color-primary-text", rgba(7, 108, 77, 255)),
+    ("--color-primary-content", rgba(255, 255, 255, 255)),
+    ("--color-secondary", rgba(8, 127, 91, 255)),
+    ("--color-secondary-content", rgba(255, 255, 255, 255)),
+    ("--color-accent", rgba(8, 127, 91, 255)),
+    ("--color-accent-content", rgba(255, 255, 255, 255)),
+    ("--color-neutral", rgba(23, 36, 30, 255)),
+    ("--color-neutral-content", rgba(255, 255, 255, 255)),
+    ("--color-base-100", rgba(255, 255, 255, 255)),
+    ("--color-base-200", rgba(244, 246, 245, 255)),
+    ("--color-base-300", rgba(232, 238, 235, 255)),
+    ("--color-base-content", rgba(23, 36, 30, 255)),
+    ("--color-info", rgba(40, 98, 126, 255)),
+    ("--color-info-content", rgba(255, 255, 255, 255)),
+    ("--color-success", rgba(40, 98, 59, 255)),
+    ("--color-success-content", rgba(255, 255, 255, 255)),
+    ("--color-warning", rgba(128, 90, 18, 255)),
+    ("--color-warning-content", rgba(255, 255, 255, 255)),
+    ("--color-error", rgba(177, 60, 56, 255)),
+    ("--color-error-content", rgba(255, 255, 255, 255)),
+    ("--media-gif-bg", rgba(29, 78, 216, 255)),
+    ("--media-gif-content", rgba(255, 255, 255, 255)),
+    ("--media-video-bg", rgba(109, 40, 217, 255)),
+    ("--media-video-content", rgba(255, 255, 255, 255)),
+    ("--text-muted", rgba(82, 99, 90, 255)),
+    ("--border-soft", rgba(204, 215, 208, 255)),
+    ("--border-strong", rgba(204, 215, 208, 255)),
+    ("--gallery-group-bg", rgba(8, 127, 91, 41)),
+    ("--gallery-group-edge", rgba(0, 0, 0, 0)),
+    ("--bg-0", rgba(244, 246, 245, 255)),
+    ("--bg-1", rgba(244, 246, 245, 255)),
+    ("--bg-2", rgba(255, 255, 255, 255)),
+    ("--surface-solid", rgba(255, 255, 255, 255)),
+    ("--surface-muted", rgba(244, 246, 245, 255)),
+    ("--surface-raised", rgba(232, 238, 235, 255)),
+    ("--window-chrome-bg", rgba(255, 255, 255, 255)),
+    ("--tagator-suggestion-active-bg", rgba(220, 237, 232, 255)),
+    ("--tagator-suggestion-active-ring", rgba(8, 127, 91, 255)),
+];
+const LIGHT_SHADOWS: [(&str, &[Shadow]); 11] = [
+    (
+        "--field-shadow",
+        &[Shadow {
+            inset: true,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            blur: 0.0,
+            spread: 1.0,
+            color: rgba(204, 215, 208, 255),
+        }],
+    ),
+    (
+        "--field-shadow-focus",
+        &[
+            Shadow {
+                inset: true,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                blur: 0.0,
+                spread: 1.0,
+                color: rgba(8, 127, 91, 255),
+            },
+            Shadow {
+                inset: false,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                blur: 0.0,
+                spread: 2.0,
+                color: rgba(8, 127, 91, 64),
+            },
+        ],
+    ),
+    (
+        "--shadow-topbar",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 1.0,
+            blur: 0.0,
+            spread: 0.0,
+            color: rgba(204, 215, 208, 255),
+        }],
+    ),
+    ("--shadow-surface", &[]),
+    (
+        "--shadow-floating",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 4.0,
+            blur: 16.0,
+            spread: 0.0,
+            color: rgba(0, 0, 0, 31),
+        }],
+    ),
+    (
+        "--shadow-popover",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 8.0,
+            blur: 24.0,
+            spread: 0.0,
+            color: rgba(0, 0, 0, 51),
+        }],
+    ),
+    (
+        "--shadow-modal",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 16.0,
+            blur: 48.0,
+            spread: 0.0,
+            color: rgba(0, 0, 0, 71),
+        }],
+    ),
+    (
+        "--shadow-control",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 1.0,
+            blur: 2.0,
+            spread: 0.0,
+            color: rgba(0, 0, 0, 20),
+        }],
+    ),
+    ("--shadow-tile", &[]),
+    (
+        "--shadow-tile-hover",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            blur: 0.0,
+            spread: 1.0,
+            color: rgba(204, 215, 208, 255),
+        }],
+    ),
+    ("--shadow-chip", &[]),
+];
+const DARK_COLORS: [(&str, Rgba); 40] = [
+    ("--color-favorite", rgba(217, 93, 103, 255)),
+    ("--color-primary", rgba(16, 185, 129, 255)),
+    ("--color-primary-text", rgba(16, 185, 129, 255)),
+    ("--color-primary-content", rgba(6, 37, 27, 255)),
+    ("--color-secondary", rgba(52, 211, 153, 255)),
+    ("--color-secondary-content", rgba(16, 24, 18, 255)),
+    ("--color-accent", rgba(16, 185, 129, 255)),
+    ("--color-accent-content", rgba(6, 37, 27, 255)),
+    ("--color-neutral", rgba(16, 18, 20, 255)),
+    ("--color-neutral-content", rgba(244, 246, 245, 255)),
+    ("--color-base-100", rgba(32, 34, 36, 255)),
+    ("--color-base-200", rgba(20, 22, 24, 255)),
+    ("--color-base-300", rgba(35, 37, 40, 255)),
+    ("--color-base-content", rgba(244, 246, 245, 255)),
+    ("--color-info", rgba(137, 190, 215, 255)),
+    ("--color-info-content", rgba(16, 32, 43, 255)),
+    ("--color-success", rgba(131, 201, 148, 255)),
+    ("--color-success-content", rgba(16, 32, 23, 255)),
+    ("--color-warning", rgba(224, 184, 108, 255)),
+    ("--color-warning-content", rgba(36, 27, 12, 255)),
+    ("--color-error", rgba(238, 151, 144, 255)),
+    ("--color-error-content", rgba(43, 17, 16, 255)),
+    ("--media-gif-bg", rgba(29, 78, 216, 255)),
+    ("--media-gif-content", rgba(255, 255, 255, 255)),
+    ("--media-video-bg", rgba(109, 40, 217, 255)),
+    ("--media-video-content", rgba(255, 255, 255, 255)),
+    ("--text-muted", rgba(165, 176, 170, 255)),
+    ("--border-soft", rgba(44, 46, 49, 255)),
+    ("--border-strong", rgba(44, 46, 49, 255)),
+    ("--gallery-group-bg", rgba(32, 56, 43, 255)),
+    ("--gallery-group-edge", rgba(82, 115, 92, 255)),
+    ("--bg-0", rgba(20, 22, 24, 255)),
+    ("--bg-1", rgba(20, 22, 24, 255)),
+    ("--bg-2", rgba(32, 34, 36, 255)),
+    ("--surface-solid", rgba(32, 34, 36, 255)),
+    ("--surface-muted", rgba(20, 22, 24, 255)),
+    ("--surface-raised", rgba(35, 37, 40, 255)),
+    ("--window-chrome-bg", rgba(32, 34, 36, 255)),
+    ("--tagator-suggestion-active-bg", rgba(30, 55, 49, 255)),
+    ("--tagator-suggestion-active-ring", rgba(16, 185, 129, 255)),
+];
+const DARK_SHADOWS: [(&str, &[Shadow]); 11] = [
+    (
+        "--field-shadow",
+        &[Shadow {
+            inset: true,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            blur: 0.0,
+            spread: 1.0,
+            color: rgba(44, 46, 49, 255),
+        }],
+    ),
+    (
+        "--field-shadow-focus",
+        &[
+            Shadow {
+                inset: true,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                blur: 0.0,
+                spread: 1.0,
+                color: rgba(16, 185, 129, 255),
+            },
+            Shadow {
+                inset: false,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                blur: 0.0,
+                spread: 2.0,
+                color: rgba(16, 185, 129, 64),
+            },
+        ],
+    ),
+    (
+        "--shadow-topbar",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 1.0,
+            blur: 0.0,
+            spread: 0.0,
+            color: rgba(44, 46, 49, 255),
+        }],
+    ),
+    ("--shadow-surface", &[]),
+    (
+        "--shadow-floating",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 4.0,
+            blur: 16.0,
+            spread: 0.0,
+            color: rgba(0, 0, 0, 31),
+        }],
+    ),
+    (
+        "--shadow-popover",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 8.0,
+            blur: 24.0,
+            spread: 0.0,
+            color: rgba(0, 0, 0, 51),
+        }],
+    ),
+    (
+        "--shadow-modal",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 16.0,
+            blur: 48.0,
+            spread: 0.0,
+            color: rgba(0, 0, 0, 71),
+        }],
+    ),
+    (
+        "--shadow-control",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 1.0,
+            blur: 2.0,
+            spread: 0.0,
+            color: rgba(0, 0, 0, 20),
+        }],
+    ),
+    ("--shadow-tile", &[]),
+    (
+        "--shadow-tile-hover",
+        &[Shadow {
+            inset: false,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            blur: 0.0,
+            spread: 1.0,
+            color: rgba(44, 46, 49, 255),
+        }],
+    ),
+    ("--shadow-chip", &[]),
+];
 
-/// Custom properties of the theme blocks and `:root` that are not tokens of this
-/// module, and why.
+/// `--radius-*`, the same in both themes.
+const RADII_PX: [(&str, f32); 7] = [
+    ("--radius-selector", 6.0),
+    ("--radius-field", 6.0),
+    ("--radius-box", 8.0),
+    ("--radius-tile", 4.0),
+    ("--radius-control", 6.0),
+    ("--radius-surface", 8.0),
+    ("--radius-panel", 8.0),
+];
+
+/// Every custom property the theme blocks, `:root` and `[data-theme]` declared, the same
+/// names in both themes.
+const DECLARED: [&str; 74] = [
+    "--color-favorite",
+    "--color-primary",
+    "--color-primary-text",
+    "--color-primary-content",
+    "--color-secondary",
+    "--color-secondary-content",
+    "--color-accent",
+    "--color-accent-content",
+    "--color-neutral",
+    "--color-neutral-content",
+    "--color-base-100",
+    "--color-base-200",
+    "--color-base-300",
+    "--color-base-content",
+    "--color-info",
+    "--color-info-content",
+    "--color-success",
+    "--color-success-content",
+    "--color-warning",
+    "--color-warning-content",
+    "--color-error",
+    "--color-error-content",
+    "--media-gif-bg",
+    "--media-gif-content",
+    "--media-video-bg",
+    "--media-video-content",
+    "--radius-selector",
+    "--radius-field",
+    "--radius-box",
+    "--depth",
+    "--noise",
+    "--p",
+    "--pc",
+    "--s",
+    "--bc",
+    "--b1",
+    "--b2",
+    "--b3",
+    "--su",
+    "--radius-tile",
+    "--radius-control",
+    "--radius-surface",
+    "--radius-panel",
+    "--motion-feedback",
+    "--motion-entrance",
+    "--motion-exit",
+    "--motion-ease",
+    "--bg-0",
+    "--bg-1",
+    "--bg-2",
+    "--surface-solid",
+    "--surface-muted",
+    "--surface-raised",
+    "--window-chrome-bg",
+    "--field-shadow",
+    "--field-shadow-focus",
+    "--tagator-suggestion-active-bg",
+    "--tagator-suggestion-active-ring",
+    "--shadow-topbar",
+    "--shadow-surface",
+    "--shadow-floating",
+    "--shadow-popover",
+    "--shadow-modal",
+    "--shadow-control",
+    "--shadow-tile",
+    "--shadow-tile-hover",
+    "--shadow-chip",
+    "--text-muted",
+    "--color-primary-text",
+    "--gallery-group-bg",
+    "--gallery-group-edge",
+    "--border-soft",
+    "--border-strong",
+    "--select-chevron",
+];
+
+/// Custom properties of the stylesheet that are not tokens of this module, and why.
 const NOT_CARRIED: [(&str, &str); 11] = [
     (
         "--p",
@@ -51,138 +433,9 @@ const NOT_CARRIED: [(&str, &str); 11] = [
         "--select-chevron",
         "an icon, drawn by the select control (E05)",
     ),
-    ("--depth", "DaisyUI depth effect, off (checked to be 0)"),
-    ("--noise", "DaisyUI noise effect, off (checked to be 0)"),
+    ("--depth", "DaisyUI depth effect, off (it was 0)"),
+    ("--noise", "DaisyUI noise effect, off (it was 0)"),
 ];
-
-fn find<'a>(rules: &'a [Rule], prelude: &str) -> Result<&'a Rule, String> {
-    rules
-        .iter()
-        .find(|rule| rule.prelude == prelude)
-        .ok_or_else(|| format!("styles.css has no rule {prelude}"))
-}
-
-fn theme_block(rules: &[Rule], theme: ThemeName) -> Result<&Rule, String> {
-    let name = format!("\"{}\"", theme.css_name());
-    rules
-        .iter()
-        .find(|rule| rule.prelude == THEME_PLUGIN && rule.get("name") == Some(name.as_str()))
-        .ok_or_else(|| format!("styles.css has no DaisyUI theme {name}"))
-}
-
-fn data_theme_selector(theme: ThemeName) -> String {
-    format!("[data-theme=\"{}\"]", theme.css_name())
-}
-
-/// The custom properties of `theme` in cascade order: `@theme`, the DaisyUI theme,
-/// `:root`, `[data-theme]`.
-fn scope(rules: &[Rule], theme: ThemeName) -> Result<Scope, String> {
-    let sources = [
-        find(rules, "@theme")?,
-        theme_block(rules, theme)?,
-        find(rules, ":root")?,
-        find(rules, &data_theme_selector(theme))?,
-    ];
-    Ok(sources
-        .into_iter()
-        .flat_map(|rule| rule.declarations.iter())
-        .filter(|(name, _)| name.starts_with("--"))
-        .cloned()
-        .collect())
-}
-
-fn value<'a>(scope: &'a Scope, name: &str) -> Result<&'a str, String> {
-    scope
-        .get(name)
-        .map(String::as_str)
-        .ok_or_else(|| format!("{name} is not defined"))
-}
-
-/// Every difference between `css` and the constants `themes`, `RADII` and `MOTION`.
-fn parity_problems(css: &str, themes: [&ThemeTokens; 2]) -> Vec<String> {
-    let rules = css::rules(css);
-    let mut problems = Vec::new();
-    for tokens in themes {
-        let theme = tokens.name.css_name();
-        if let Err(problem) = theme_problems(&rules, tokens, &mut problems) {
-            problems.push(format!("{theme}: {problem}"));
-        }
-    }
-    if let Err(problem) = motion_problems(&rules, &mut problems) {
-        problems.push(problem);
-    }
-    problems
-}
-
-fn theme_problems(
-    rules: &[Rule],
-    tokens: &ThemeTokens,
-    problems: &mut Vec<String>,
-) -> Result<(), String> {
-    let theme = tokens.name.css_name();
-    let scope = scope(rules, tokens.name)?;
-    let mut carried = BTreeSet::new();
-
-    for (name, expected) in tokens.colors.css_entries() {
-        carried.insert(name);
-        match value(&scope, name).and_then(|css| css::color(&scope, css)) {
-            Ok(actual) if actual == expected => {}
-            Ok(actual) => problems.push(format!(
-                "{theme} {name}: styles.css {actual:?}, Rust {expected:?}"
-            )),
-            Err(error) => problems.push(format!("{theme} {name}: {error}")),
-        }
-    }
-    for (name, expected) in tokens.shadows.css_entries() {
-        carried.insert(name);
-        match value(&scope, name).and_then(|css| css::shadows(&scope, css)) {
-            Ok(actual) if actual == expected => {}
-            Ok(actual) => problems.push(format!(
-                "{theme} {name}: styles.css {actual:?}, Rust {expected:?}"
-            )),
-            Err(error) => problems.push(format!("{theme} {name}: {error}")),
-        }
-    }
-    for (name, expected) in RADII.css_entries() {
-        carried.insert(name);
-        match value(&scope, name).and_then(|css| css::px(&scope, css)) {
-            Ok(actual) if actual == expected => {}
-            Ok(actual) => problems.push(format!(
-                "{theme} {name}: styles.css {actual}px, Rust {expected}px"
-            )),
-            Err(error) => problems.push(format!("{theme} {name}: {error}")),
-        }
-    }
-    carried.extend(MOTION_TOKENS);
-
-    let block = theme_block(rules, tokens.name)?;
-    for (name, expected) in [("--depth", "0"), ("--noise", "0"), ("color-scheme", theme)] {
-        if block.get(name) != Some(expected) {
-            problems.push(format!(
-                "{theme} {name} is {:?}, expected {expected}",
-                block.get(name)
-            ));
-        }
-    }
-
-    let ignored: BTreeSet<&str> = NOT_CARRIED.iter().map(|(name, _)| *name).collect();
-    let declared = [
-        block,
-        find(rules, ":root")?,
-        find(rules, &data_theme_selector(tokens.name))?,
-    ];
-    for (name, _) in declared.iter().flat_map(|rule| rule.declarations.iter()) {
-        if name.starts_with("--")
-            && !carried.contains(name.as_str())
-            && !ignored.contains(name.as_str())
-        {
-            problems.push(format!(
-                "{theme} {name} is in styles.css but not in media_tagger_client::theme"
-            ));
-        }
-    }
-    Ok(())
-}
 
 const MOTION_TOKENS: [&str; 4] = [
     "--motion-feedback",
@@ -191,74 +444,123 @@ const MOTION_TOKENS: [&str; 4] = [
     "--motion-ease",
 ];
 
-fn motion_problems(rules: &[Rule], problems: &mut Vec<String>) -> Result<(), String> {
-    let root: Scope = find(rules, ":root")?.declarations.iter().cloned().collect();
-    let lightbox: Scope = find(rules, "[data-lightbox-backdrop]")?
-        .declarations
-        .iter()
-        .cloned()
-        .collect();
-    let durations: [(&Scope, &str, Duration); 5] = [
-        (&root, "--motion-feedback", MOTION.feedback),
-        (&root, "--motion-entrance", MOTION.entrance),
-        (&root, "--motion-exit", MOTION.exit),
-        (&lightbox, "--modal-entrance", MOTION.lightbox_entrance),
-        (&lightbox, "--modal-exit", MOTION.lightbox_exit),
-    ];
-    for (scope, name, expected) in durations {
-        match value(scope, name).and_then(|css| css::duration(scope, css)) {
-            Ok(actual) if actual == expected => {}
-            Ok(actual) => {
-                problems.push(format!("{name}: styles.css {actual:?}, Rust {expected:?}"))
+/// The colours and the shadows of one theme, by custom property.
+type Frozen = (
+    &'static [(&'static str, Rgba)],
+    &'static [(&'static str, &'static [Shadow])],
+);
+
+fn frozen(theme: ThemeName) -> Frozen {
+    match theme {
+        ThemeName::Light => (&LIGHT_COLORS, &LIGHT_SHADOWS),
+        ThemeName::Dark => (&DARK_COLORS, &DARK_SHADOWS),
+    }
+}
+
+/// Every difference between the frozen tables and the constants `themes`, `RADII` and
+/// `MOTION`.
+fn parity_problems(themes: [&ThemeTokens; 2]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for tokens in themes {
+        let theme = tokens.name.css_name();
+        let (colors, shadows) = frozen(tokens.name);
+        let mut carried = BTreeSet::new();
+        let colour_entries = tokens.colors.css_entries();
+        if colour_entries.len() != colors.len() {
+            problems.push(format!(
+                "{theme}: {} colours, the stylesheet had {}",
+                colour_entries.len(),
+                colors.len()
+            ));
+        }
+        for (name, expected) in colour_entries {
+            carried.insert(name);
+            match colors.iter().find(|(css, _)| *css == name) {
+                Some((_, actual)) if *actual == expected => {}
+                Some((_, actual)) => problems.push(format!(
+                    "{theme} {name}: styles.css {actual:?}, Rust {expected:?}"
+                )),
+                None => problems.push(format!("{theme} {name}: not in the stylesheet")),
             }
-            Err(error) => problems.push(format!("{name}: {error}")),
+        }
+        for (name, expected) in tokens.shadows.css_entries() {
+            carried.insert(name);
+            match shadows.iter().find(|(css, _)| *css == name) {
+                Some((_, actual)) if *actual == expected => {}
+                Some((_, actual)) => problems.push(format!(
+                    "{theme} {name}: styles.css {actual:?}, Rust {expected:?}"
+                )),
+                None => problems.push(format!("{theme} {name}: not in the stylesheet")),
+            }
+        }
+        for (name, expected) in RADII.css_entries() {
+            carried.insert(name);
+            match RADII_PX.iter().find(|(css, _)| *css == name) {
+                Some((_, actual)) if *actual == expected => {}
+                Some((_, actual)) => problems.push(format!(
+                    "{theme} {name}: styles.css {actual}px, Rust {expected}px"
+                )),
+                None => problems.push(format!("{theme} {name}: not in the stylesheet")),
+            }
+        }
+        carried.extend(MOTION_TOKENS);
+        let ignored: BTreeSet<&str> = NOT_CARRIED.iter().map(|(name, _)| *name).collect();
+        for name in DECLARED {
+            if !carried.contains(name) && !ignored.contains(name) {
+                problems.push(format!(
+                    "{theme} {name} is in styles.css but not in media_tagger_client::theme"
+                ));
+            }
         }
     }
-    match value(&root, "--motion-ease").and_then(|css| css::cubic_bezier(&root, css)) {
-        Ok(actual) if actual == MOTION.ease => {}
-        Ok(actual) => problems.push(format!(
-            "--motion-ease: styles.css {actual:?}, Rust {:?}",
-            MOTION.ease
-        )),
-        Err(error) => problems.push(format!("--motion-ease: {error}")),
+    let durations: [(&str, Duration, Duration); 5] = [
+        (
+            "--motion-feedback",
+            Duration::from_millis(100),
+            MOTION.feedback,
+        ),
+        (
+            "--motion-entrance",
+            Duration::from_millis(150),
+            MOTION.entrance,
+        ),
+        ("--motion-exit", Duration::from_millis(100), MOTION.exit),
+        (
+            "--modal-entrance",
+            Duration::from_millis(75),
+            MOTION.lightbox_entrance,
+        ),
+        (
+            "--modal-exit",
+            Duration::from_millis(50),
+            MOTION.lightbox_exit,
+        ),
+    ];
+    for (name, actual, expected) in durations {
+        if actual != expected {
+            problems.push(format!("{name}: styles.css {actual:?}, Rust {expected:?}"));
+        }
     }
-    Ok(())
+    let ease = CubicBezier {
+        x1: 0.2,
+        y1: 0.0,
+        x2: 0.0,
+        y2: 1.0,
+    };
+    if MOTION.ease != ease {
+        problems.push(format!(
+            "--motion-ease: styles.css {ease:?}, Rust {:?}",
+            MOTION.ease
+        ));
+    }
+    problems
 }
 
 #[test]
-fn the_constants_match_styles_css() {
-    let problems = parity_problems(STYLES_CSS, [&LIGHT, &DARK]);
+fn the_constants_match_the_frozen_stylesheet() {
+    let problems = parity_problems([&LIGHT, &DARK]);
 
     assert!(problems.is_empty(), "{problems:#?}");
-}
-
-#[test]
-fn a_colour_changed_only_in_styles_css_fails() {
-    let changed = STYLES_CSS.replacen(
-        "--color-base-200: #141618;",
-        "--color-base-200: #151618;",
-        1,
-    );
-    assert_ne!(changed, STYLES_CSS, "the dark base-200 declaration exists");
-
-    let problems = parity_problems(&changed, [&LIGHT, &DARK]);
-
-    assert!(
-        problems
-            .iter()
-            .any(|problem| problem.starts_with("dark --color-base-200:")),
-        "{problems:#?}"
-    );
-    assert!(
-        problems
-            .iter()
-            .any(|problem| problem.starts_with("dark --bg-0:")),
-        "the aliases follow: {problems:#?}"
-    );
-    assert!(
-        problems.iter().all(|problem| problem.starts_with("dark ")),
-        "{problems:#?}"
-    );
 }
 
 #[test]
@@ -266,7 +568,7 @@ fn a_colour_changed_only_in_rust_fails() {
     let mut light = LIGHT;
     light.colors.error = Rgba::hex(0xb13c39);
 
-    let problems = parity_problems(STYLES_CSS, [&light, &DARK]);
+    let problems = parity_problems([&light, &DARK]);
 
     assert_eq!(problems.len(), 1, "{problems:#?}");
     assert!(
@@ -276,45 +578,21 @@ fn a_colour_changed_only_in_rust_fails() {
 }
 
 #[test]
-fn a_shadow_or_motion_change_on_one_side_fails() {
-    let changed = STYLES_CSS
-        .replacen(
-            "--shadow-modal: 0 16px 48px rgb(0 0 0 / 28%);",
-            "--shadow-modal: 0 16px 48px rgb(0 0 0 / 30%);",
-            1,
-        )
-        .replacen("--motion-entrance: 150ms;", "--motion-entrance: 160ms;", 1);
-    assert_ne!(changed, STYLES_CSS);
-
-    let problems = parity_problems(&changed, [&LIGHT, &DARK]);
-
-    for expected in [
-        "light --shadow-modal:",
-        "dark --shadow-modal:",
-        "--motion-entrance:",
-    ] {
-        assert!(
-            problems.iter().any(|problem| problem.starts_with(expected)),
-            "{expected} in {problems:#?}"
-        );
-    }
-}
-
-#[test]
-fn a_new_token_in_styles_css_must_be_carried() {
-    let changed = STYLES_CSS.replacen(
-        "[data-theme=\"dark\"] {",
-        "[data-theme=\"dark\"] {\n  --color-new-token: #123456;",
-        1,
-    );
-    assert_ne!(changed, STYLES_CSS);
-
-    let problems = parity_problems(&changed, [&LIGHT, &DARK]);
-
-    assert_eq!(
-        problems,
-        ["dark --color-new-token is in styles.css but not in media_tagger_client::theme"]
-    );
+fn every_declared_token_is_carried_or_named_as_not_carried() {
+    let carried: BTreeSet<&str> = LIGHT
+        .colors
+        .css_entries()
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(LIGHT.shadows.css_entries().iter().map(|(name, _)| *name))
+        .chain(RADII.css_entries().iter().map(|(name, _)| *name))
+        .chain(MOTION_TOKENS)
+        .chain(NOT_CARRIED.iter().map(|(name, _)| *name))
+        .collect();
+    // `--color-primary-text` is declared by the theme block and again by `[data-theme]`.
+    let declared: BTreeSet<&str> = DECLARED.into_iter().collect();
+    let missing: Vec<_> = declared.difference(&carried).collect();
+    assert!(missing.is_empty(), "{missing:?}");
 }
 
 #[test]
@@ -329,178 +607,78 @@ fn the_light_and_dark_themes_differ_where_the_stylesheet_does() {
     assert!(DARK.colors.gallery_group_bg.is_opaque());
 }
 
-fn font_list(value: &str) -> Vec<String> {
-    css::split_top_level(value, ',')
-        .into_iter()
-        .map(|family| {
-            family
-                .trim()
-                .trim_matches(|c| c == '"' || c == '\'')
-                .to_owned()
-        })
-        .collect()
+/// The type scale of the stylesheet: `@theme` (`--text-sm: 13px`, `--text-base: 13px`,
+/// `--text-lg: 18px`, `--text-2xl: 24px`, `--font-mono`), `:root` (`font-family`,
+/// `font-size: 16px`, `line-height: 1.5`), `body { font-size: 13px }`, `h1 { font-size:
+/// 24px }`, `h2, h3 { font-size: 18px }` and `h1, h2, h3 { font-weight: 650; letter-spacing:
+/// -0.025em }`.
+#[test]
+fn the_type_scale_matches_the_frozen_stylesheet() {
+    assert_eq!(
+        (
+            TYPOGRAPHY.sm.size,
+            TYPOGRAPHY.base.size,
+            TYPOGRAPHY.lg.size,
+            TYPOGRAPHY.xxl.size
+        ),
+        (13.0, 13.0, 18.0, 24.0)
+    );
+    assert_eq!(
+        TYPOGRAPHY.mono,
+        ["JetBrains Mono", "Noto Sans Mono", "monospace"]
+    );
+    assert_eq!(
+        TYPOGRAPHY.sans,
+        [
+            "Inter",
+            "-apple-system",
+            "BlinkMacSystemFont",
+            "SF Pro Text",
+            "Segoe UI Variable Text",
+            "Segoe UI",
+            "Noto Sans",
+            "sans-serif",
+        ]
+    );
+    assert_eq!(
+        (TYPOGRAPHY.root_size, TYPOGRAPHY.root_line_height),
+        (16.0, 1.5)
+    );
+    assert_eq!(TYPOGRAPHY.body_size, 13.0);
+    assert_eq!((TYPOGRAPHY.h1_size, TYPOGRAPHY.h2_size), (24.0, 18.0));
+    assert_eq!(TYPOGRAPHY.heading_weight, 650.0);
+    assert_eq!(TYPOGRAPHY.heading_letter_spacing, -0.025);
 }
 
-fn typography_problems(css: &str, typography: &Typography) -> Vec<String> {
-    let rules = css::rules(css);
-    let mut problems = Vec::new();
-    let mut check = |what: &str, actual: Result<String, String>, expected: String| match actual {
-        Ok(actual) if actual == expected => {}
-        Ok(actual) => problems.push(format!("{what}: styles.css {actual}, Rust {expected}")),
-        Err(error) => problems.push(format!("{what}: {error}")),
-    };
-    let declaration = |prelude: &str, property: &str| -> Result<String, String> {
-        find(&rules, prelude)?
-            .get(property)
-            .map(str::to_owned)
-            .ok_or_else(|| format!("{prelude} has no {property}"))
-    };
-    let px = |size: f32| format!("{size}px");
-
-    for (property, step) in [
-        ("--text-sm", typography.sm),
-        ("--text-base", typography.base),
-        ("--text-lg", typography.lg),
-        ("--text-2xl", typography.xxl),
+/// `text-xs`, `text-xl`, every line height and the font weights are Tailwind's defaults
+/// (`node_modules/tailwindcss/theme.css`, as installed when the Solid interface was
+/// removed): `--text-xs: 0.75rem`, `--text-xl: 1.25rem`, line heights `calc(1 / 0.75)`,
+/// `calc(1.25 / 0.875)`, `calc(1.5 / 1)`, `calc(1.75 / 1.125)`, `calc(1.75 / 1.25)`,
+/// `calc(2 / 1.5)` and weights 500, 600 and 700.
+#[test]
+fn tailwind_defaults_match_the_frozen_tailwind_theme() {
+    assert_eq!(TYPOGRAPHY.xs.size, 0.75 * TYPOGRAPHY.root_size);
+    assert_eq!(TYPOGRAPHY.xl.size, 1.25 * TYPOGRAPHY.root_size);
+    for (name, step, line_height) in [
+        ("--text-xs", TYPOGRAPHY.xs, 1.0 / 0.75),
+        ("--text-sm", TYPOGRAPHY.sm, 1.25 / 0.875),
+        ("--text-base", TYPOGRAPHY.base, 1.5 / 1.0),
+        ("--text-lg", TYPOGRAPHY.lg, 1.75 / 1.125),
+        ("--text-xl", TYPOGRAPHY.xl, 1.75 / 1.25),
+        ("--text-2xl", TYPOGRAPHY.xxl, 2.0 / 1.5),
     ] {
-        check(property, declaration("@theme", property), px(step.size));
-    }
-    check(
-        "--font-mono",
-        declaration("@theme", "--font-mono").map(|value| font_list(&value).join(",")),
-        typography.mono.join(","),
-    );
-    check(
-        ":root font-family",
-        declaration(":root", "font-family").map(|value| font_list(&value).join(",")),
-        typography.sans.join(","),
-    );
-    check(
-        ":root font-size",
-        declaration(":root", "font-size"),
-        px(typography.root_size),
-    );
-    check(
-        ":root line-height",
-        declaration(":root", "line-height"),
-        typography.root_line_height.to_string(),
-    );
-    check(
-        "body font-size",
-        declaration("body", "font-size"),
-        px(typography.body_size),
-    );
-    check(
-        "h1 font-size",
-        declaration("h1", "font-size"),
-        px(typography.h1_size),
-    );
-    check(
-        "h2 font-size",
-        declaration("h2, h3", "font-size"),
-        px(typography.h2_size),
-    );
-    check(
-        "heading font-weight",
-        declaration("h1, h2, h3", "font-weight"),
-        typography.heading_weight.to_string(),
-    );
-    check(
-        "heading letter-spacing",
-        declaration("h1, h2, h3", "letter-spacing"),
-        format!("{}em", typography.heading_letter_spacing),
-    );
-
-    // The steps and line heights styles.css leaves to Tailwind.
-    for rule in &rules {
-        for (name, _) in &rule.declarations {
-            if name == "--text-xs" || name == "--text-xl" || name.ends_with("--line-height") {
-                problems.push(format!(
-                    "{} sets {name}, which the constants take from Tailwind's defaults",
-                    rule.prelude
-                ));
-            }
-        }
-    }
-    problems
-}
-
-#[test]
-fn the_type_scale_matches_styles_css() {
-    let problems = typography_problems(STYLES_CSS, &TYPOGRAPHY);
-
-    assert!(problems.is_empty(), "{problems:#?}");
-}
-
-#[test]
-fn a_type_scale_change_on_one_side_fails() {
-    let changed = STYLES_CSS.replacen("--text-lg: 18px;", "--text-lg: 17px;", 1);
-    let problems = typography_problems(&changed, &TYPOGRAPHY);
-    assert!(
-        problems.iter().any(|p| p.starts_with("--text-lg:")),
-        "{problems:#?}"
-    );
-
-    let mut typography = TYPOGRAPHY;
-    typography.body_size = 14.0;
-    let problems = typography_problems(STYLES_CSS, &typography);
-    assert_eq!(problems.len(), 1, "{problems:#?}");
-    assert!(problems[0].starts_with("body font-size:"), "{problems:#?}");
-}
-
-/// `text-xs`, `text-xl`, every line height and the font weights are Tailwind's
-/// defaults. Checked against `node_modules/tailwindcss/theme.css` when the frontend
-/// dependencies are installed (`bun install`), skipped otherwise.
-#[test]
-fn tailwind_defaults_match_the_installed_tailwind() {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/tailwindcss/theme.css");
-    let Ok(theme_css) = std::fs::read_to_string(&path) else {
-        eprintln!("skipped: node_modules/tailwindcss/theme.css is not installed");
-        return;
-    };
-    let rules = css::rules(&theme_css);
-    let defaults = find(&rules, "@theme default").expect("Tailwind's default theme");
-    let get = |name: &str| defaults.get(name).unwrap_or_else(|| panic!("{name}"));
-    let rem = |value: &str| -> f32 {
-        value
-            .strip_suffix("rem")
-            .and_then(|number| number.parse::<f32>().ok())
-            .map(|rem| rem * TYPOGRAPHY.root_size)
-            .unwrap_or_else(|| panic!("not rem: {value}"))
-    };
-    // `calc(a / b)`
-    let ratio = |value: &str| -> f32 {
-        let inner = value
-            .strip_prefix("calc(")
-            .and_then(|rest| rest.strip_suffix(')'))
-            .unwrap_or_else(|| panic!("not calc(): {value}"));
-        let (a, b) = inner.split_once('/').expect("a division");
-        a.trim().parse::<f32>().unwrap() / b.trim().parse::<f32>().unwrap()
-    };
-
-    assert_eq!(rem(get("--text-xs")), TYPOGRAPHY.xs.size);
-    assert_eq!(rem(get("--text-xl")), TYPOGRAPHY.xl.size);
-    for (name, step) in [
-        ("--text-xs", TYPOGRAPHY.xs),
-        ("--text-sm", TYPOGRAPHY.sm),
-        ("--text-base", TYPOGRAPHY.base),
-        ("--text-lg", TYPOGRAPHY.lg),
-        ("--text-xl", TYPOGRAPHY.xl),
-        ("--text-2xl", TYPOGRAPHY.xxl),
-    ] {
-        let line_height = ratio(get(&format!("{name}--line-height")));
         assert!(
-            (line_height - step.line_height).abs() < 1e-6,
+            (step.line_height - line_height).abs() < 1e-6,
             "{name}: Tailwind {line_height}, Rust {}",
             step.line_height
         );
     }
-    for (name, weight) in [
-        ("--font-weight-medium", TYPOGRAPHY.weight_medium),
-        ("--font-weight-semibold", TYPOGRAPHY.weight_semibold),
-        ("--font-weight-bold", TYPOGRAPHY.weight_bold),
-    ] {
-        assert_eq!(get(name).parse::<f32>().ok(), Some(weight), "{name}");
-    }
+    assert_eq!(
+        (
+            TYPOGRAPHY.weight_medium,
+            TYPOGRAPHY.weight_semibold,
+            TYPOGRAPHY.weight_bold
+        ),
+        (500.0, 600.0, 700.0)
+    );
 }

@@ -60,22 +60,14 @@ pub fn chip_visuals(tokens: &ThemeTokens, tone: ChipTone) -> ChipVisuals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{controls::control_source, theme::ThemeName};
+    use crate::theme::ThemeName;
 
-    #[test]
-    fn the_solid_chip_still_has_the_classes_copied_here() {
-        let source = control_source("UiChip.tsx");
-        for class in [
-            "inline-flex items-center border px-2 py-1 font-mono text-xs font-medium leading-none",
-            "rounded-[var(--radius-tile)]",
-            "border-white/20 bg-[var(--media-video-bg)] text-[var(--media-video-content)]",
-            "border-white/20 bg-[var(--media-gif-bg)] text-[var(--media-gif-content)]",
-            "border-[var(--border-soft)] bg-[var(--surface-raised)] text-base-content",
-        ] {
-            assert!(source.contains(class), "UiChip.tsx lost: {class}");
-        }
-    }
-
+    /// The classes of the Solid `UiChip.tsx` this control copies, as they stood at the cutover (E22):
+    /// - `inline-flex items-center border px-2 py-1 font-mono text-xs font-medium leading-none`
+    /// - `rounded-[var(--radius-tile)]`
+    /// - `border-white/20 bg-[var(--media-video-bg)] text-[var(--media-video-content)]`
+    /// - `border-white/20 bg-[var(--media-gif-bg)] text-[var(--media-gif-content)]`
+    /// - `border-[var(--border-soft)] bg-[var(--surface-raised)] text-base-content`
     #[test]
     fn each_tone_uses_its_tokens() {
         for theme in ThemeName::ALL {

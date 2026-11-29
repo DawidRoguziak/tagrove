@@ -928,19 +928,46 @@
         "E19",
         "E21"
       ],
-      "status": "deferred",
-      "updated": null,
+      "status": "done",
+      "updated": "2026-11-29",
       "sources": [
         "packaging",
-        "src-tauri/tauri.conf.json"
+        "package.json",
+        "src-gpui/Cargo.toml",
+        "src-gpui/crates/media_tagger_gpui/src/profile.rs",
+        "src-gpui/crates/media_tagger_gpui/build.rs",
+        "scripts/gpui-build-e2e.mjs"
       ],
-      "tests_sources": [],
+      "tests_sources": [
+        "packaging/tests"
+      ],
       "docs": [
-        "docs/development/linux-packaging.md"
+        "docs/development/linux-packaging.md",
+        "docs/architecture/system-overview.md",
+        "docs/development/setup-and-build.md",
+        "docs/development/testing.md",
+        "docs/development/localization.md",
+        "docs/adr/README.md",
+        "docs/adr/0036-gpui-second-adapter-in-its-own-workspace.md"
       ],
-      "allowed_deps": [],
+      "allowed_deps": [
+        "brak nowego crate'a; src-gpui/Cargo.lock może zyskać tylko pakiety z src-tauri/Cargo.lock w tych samych wersjach i sumach (zależności dev rdzenia i jego celów integracyjnych), bez cargo update",
+        "package.json i bun.lock: tylko usunięcia (zostaje @biomejs/biome 2.3.13)",
+        "packaging/linux/appimage-tools.json: tylko usunięcia pinów tauri-apps; źródła git Flatpaka tylko z repozytoriów i commitów już obecnych w src-gpui/Cargo.lock"
+      ],
       "checks": [
-        "base"
+        "cargo fmt --manifest-path src-gpui/Cargo.toml --all -- --check",
+        "cargo clippy --manifest-path src-gpui/Cargo.toml --all-targets --all-features --locked -- -D warnings",
+        "cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core",
+        "cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client",
+        "cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui",
+        "bun run locale:check",
+        "bun run lint",
+        "bun run lock:sources",
+        "bun run test:gpui-tools",
+        "bun run test:packaging",
+        "node --test e2e/gpui",
+        "python3 -m unittest discover -s .claude/skills/gpui-port/scripts"
       ],
       "parity": []
     }

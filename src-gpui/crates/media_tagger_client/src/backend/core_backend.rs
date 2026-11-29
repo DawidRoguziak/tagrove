@@ -834,7 +834,7 @@ pub mod test_support {
 
         /// Fills the library with `rows` synthetic assets by SQL, for measurements on
         /// a large library: the statements of `seed_library` in
-        /// `src-tauri/tests/grid_baseline.rs`, so that a measurement made here and one
+        /// `media_tagger_core/tests/grid_baseline.rs`, so that a measurement made here and one
         /// made there are on the same data. The rows have kinds (one video in 20, one
         /// GIF in 50), favourites, four-item media groups, 2,000 vocabulary tags plus
         /// `common` (every fifth asset) and `rare` (every 200th), pseudo-random

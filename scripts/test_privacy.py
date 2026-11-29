@@ -133,8 +133,12 @@ class PrivacyTests(unittest.TestCase):
                 self.assertEqual(archive.extractfile(member).read(), (self.root / member.name).read_bytes())
         self.assertEqual((destination / '.release-source/source-commit.txt').read_text().strip(), commit)
         self.write('readme.txt', 'dirty')
-        with self.assertRaisesRegex(ValueError, 'clean checkout'):
-            source.prepare(self.root, Path(self.temp.name) / 'dirty', commit)
+        dirty = Path(self.temp.name) / 'dirty'
+        source.prepare(self.root, dirty, commit)
+        self.assertEqual((dirty / '.release-source/source-commit.txt').read_text().strip(), commit + '-dirty')
+        with tarfile.open(dirty / '.release-source/application-source.tar.gz') as archive:
+            self.assertEqual(archive.extractfile('readme.txt').read(), b'dirty')
+            self.assertNotIn('media.db', archive.getnames())
         self.commit()
         with self.assertRaisesRegex(ValueError, 'requested commit'):
             source.prepare(self.root, Path(self.temp.name) / 'old', commit)

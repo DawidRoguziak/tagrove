@@ -108,7 +108,7 @@ impl Opened {
 /// or the start of the E2E control surface (`crate::control::compose`).
 pub type AfterOpen = Box<dyn FnOnce(Opened, &mut App)>;
 
-/// Initial and minimum size of the main window, as in `src-tauri/tauri.conf.json`.
+/// Initial and minimum size of the main window, as the Tauri window had them (`tauri.conf.json` until the cutover, epic E22).
 pub const WINDOW_SIZE: (f32, f32) = (1440.0, 900.0);
 pub const WINDOW_MIN_SIZE: (f32, f32) = (1000.0, 720.0);
 

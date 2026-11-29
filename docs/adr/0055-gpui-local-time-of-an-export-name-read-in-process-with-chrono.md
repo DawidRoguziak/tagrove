@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-28
 - Areas: GPUI port, settings, dependencies, security surface
-- Related: [settings operations](../subsystems/settings-operations.md#gpui-port-settings), [setup and build](../development/setup-and-build.md#gpui-adapter), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0052](0052-gpui-about-links-open-through-an-opener-that-answers.md) (decided in the same change)
+- Related: [settings operations](../subsystems/settings-operations.md), [setup and build](../development/setup-and-build.md#the-gpui-adapter), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0052](0052-gpui-about-links-open-through-an-opener-that-answers.md) (decided in the same change)
 
 ## Context
 

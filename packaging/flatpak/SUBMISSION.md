@@ -4,13 +4,15 @@ These are generated technical notes for the maintainer, not a submission PR
 description. Flathub currently requires the human maintainer to author and open
 submission interactions and disclose generated application or packaging material.
 
-Tagrove browses and tags local image, GIF and video collections. It uses a Solid
-frontend with Tauri, GTK/WebKit and libmpv. Application code is GPL-3.0-or-later.
+Tagrove browses and tags local image, GIF and video collections. Its interface is
+drawn with GPUI (the Zed editor's UI framework, Apache-2.0) and plays video with
+libmpv. Application code is GPL-3.0-or-later.
 
-The manifest targets x86_64 and GNOME 50. Frontend and Rust dependencies come
-from the release lockfiles and compile without network access. libmpv, ffmpeg
-and ffprobe are built from pinned sources. GTK, WebKit and graphics support
-come from the runtime.
+The manifest targets x86_64 and the Freedesktop 25.08 runtime. Rust dependencies come from the release
+lock file: crates.io archives and Git sources of the Zed repository and the
+repositories its pinned commit pins, each at a full commit; they compile without
+network access. libmpv, ffmpeg and ffprobe are built from pinned sources. Graphics
+support (Vulkan, EGL) comes from the runtime and the host's drivers.
 
 Home and removable-media access support scanning collections in place.
 Writable access supports user-requested rename/delete operations. Wayland,

@@ -54,6 +54,7 @@ use super::{
     SettingsView,
 };
 use crate::{
+    control::hooks::{self, Target},
     thumbs::TilePicture,
     ui::{
         button::Button,
@@ -557,7 +558,8 @@ impl SettingsView {
                         .flex_wrap()
                         .items_center()
                         .gap(px(layout::data::START_GAP))
-                        .child(
+                        .child(hooks::target(
+                            Target::Button("settings.duplicates.start"),
                             Button::new(START_DUPLICATES_ID, i18n.t("settings.duplicates.start"))
                                 .debug_selector(START_DUPLICATES_ID)
                                 .variant(ButtonVariant::Primary)
@@ -565,7 +567,7 @@ impl SettingsView {
                                 .on_click(self.send_on_click(|| {
                                     RuntimeInput::settings(SettingsCommand::StartDuplicates)
                                 })),
-                        )
+                        ))
                         .children(last_result),
                 ),
             )
@@ -623,8 +625,19 @@ impl SettingsView {
 
         let assets: Vec<AnyElement> = shown_assets
             .iter()
-            .map(|asset| {
-                self.duplicate_asset_card(asset, locked, two_columns, &i18n, theme, window, cx)
+            .enumerate()
+            .map(|(position, asset)| {
+                let slot = row.first + position;
+                self.duplicate_asset_card(
+                    asset,
+                    slot,
+                    locked,
+                    two_columns,
+                    &i18n,
+                    theme,
+                    window,
+                    cx,
+                )
             })
             .collect();
 
@@ -724,6 +737,7 @@ impl SettingsView {
     fn duplicate_asset_card(
         &mut self,
         asset: &DuplicateAsset,
+        slot: usize,
         locked: bool,
         two_columns: bool,
         i18n: &I18n<'_>,
@@ -783,15 +797,17 @@ impl SettingsView {
                     view.generate_duplicate_name(asset_id, &current_name, cx)
                 })),
             )
-            .child(
+            .child(hooks::target(
+                Target::Button(&format!("settings.duplicates.queueRename.{slot}")),
                 button(AssetControl::QueueRename, "settings.duplicates.queueRename")
                     .disabled(locked || draft_empty)
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.resolver.form.queue_rename(asset_id);
                         cx.notify();
                     })),
-            )
-            .child(
+            ))
+            .child(hooks::target(
+                Target::Button(&format!("settings.duplicates.queueDelete.{slot}")),
                 button(
                     AssetControl::Delete,
                     if deleting {
@@ -809,7 +825,7 @@ impl SettingsView {
                     view.resolver.form.toggle_delete(asset_id);
                     cx.notify();
                 })),
-            )
+            ))
             .when(staged.is_some(), |buttons| {
                 buttons.child(
                     button(AssetControl::ClearAction, "settings.duplicates.clearAction").on_click(
@@ -859,7 +875,10 @@ impl SettingsView {
                     .debug_selector(move || id(AssetControl::Pending).to_string())
                     .child(pending),
             )
-            .child(self.rename_field(asset_id, input, theme, window, cx))
+            .child(hooks::target(
+                Target::Field(&format!("duplicate-rename-{slot}")),
+                self.rename_field(asset_id, input, theme, window, cx),
+            ))
             .child(buttons);
         div()
             .debug_selector(move || id(AssetControl::Card).to_string())
@@ -937,12 +956,13 @@ impl SettingsView {
             .flex_wrap()
             .items_center()
             .gap(px(measures::ACTIONS_GAP))
-            .child(
+            .child(hooks::target(
+                Target::Button("settings.duplicates.saveAll"),
                 Button::new(RESOLVER_SAVE_ID, i18n.t("settings.duplicates.saveAll"))
                     .debug_selector(RESOLVER_SAVE_ID)
                     .disabled(!can_save)
                     .on_click(cx.listener(|view, _, _, cx| view.save_duplicate_changes(cx))),
-            )
+            ))
             .child(
                 Button::new(
                     RESOLVER_DISCARD_ID,
@@ -1118,15 +1138,17 @@ impl SettingsView {
                 )
                 .child(
                     confirm_buttons()
-                        .child(
+                        .child(hooks::target(
+                            Target::Button("common.cancel"),
                             Button::new(DUPLICATE_DELETE_CANCEL_ID, i18n.t("common.cancel"))
                                 .debug_selector(DUPLICATE_DELETE_CANCEL_ID)
                                 .disabled(locked)
                                 .on_click(self.send_on_click(|| {
                                     RuntimeInput::settings(SettingsCommand::CancelDuplicateDelete)
                                 })),
-                        )
-                        .child(
+                        ))
+                        .child(hooks::target(
+                            Target::Button("common.confirm"),
                             Button::new(DUPLICATE_DELETE_CONFIRM_ID, i18n.t("common.confirm"))
                                 .debug_selector(DUPLICATE_DELETE_CONFIRM_ID)
                                 .variant(ButtonVariant::Danger)
@@ -1134,7 +1156,7 @@ impl SettingsView {
                                 .on_click(self.send_on_click(|| {
                                     RuntimeInput::settings(SettingsCommand::ConfirmDuplicateDelete)
                                 })),
-                        ),
+                        )),
                 ),
         )
         .into_any_element()

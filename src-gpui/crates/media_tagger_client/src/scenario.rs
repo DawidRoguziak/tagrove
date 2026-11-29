@@ -1,11 +1,12 @@
-//! Comparison scenarios: named, deterministic start states of the application, so that
-//! the Tauri and the GPUI interface can be captured in the same state on the same
-//! synthetic data (`bun run compare:ui`, plan decision D10).
+//! Scenarios: named, deterministic start states of the application, so that the interface
+//! can be captured in the same state on the same synthetic data (`bun run gpui:control
+//! start --scenario`, plan decision D10).
 //!
 //! The catalogue of all scenarios is `scenarios` in `docs/plans/gpui-port/epics.json`.
 //! Each scenario this crate knows has a counterpart `e2e/gpui/scenarios/<id>.js`,
-//! which holds the steps that bring the Tauri application into the same state; the
-//! tests below keep the three in step. A UI epic adds its scenarios here together with
+//! which holds the window steps of the scenario (the Tauri steps of the removed comparison
+//! harness are frozen in `tests/fixtures/tauri-scenario-steps/`); the tests below keep the
+//! three in step. A UI epic adds its scenarios here together with
 //! the state they need.
 //!
 //! This module only describes the states. Whether a process may start in one is decided
@@ -28,7 +29,7 @@ use crate::{
 pub enum Seed {
     /// No scan root and no asset.
     Empty,
-    /// The media `app:control` indexes for the Tauri application: four PNGs, one GIF
+    /// The control media: four PNGs, one GIF
     /// and two MP4s in one scan root. The harness writes them into a fresh directory
     /// and names it in [`SCENARIO_MEDIA_VARIABLE`].
     Control,
@@ -41,7 +42,20 @@ pub enum Seed {
     /// `e2e/gpui/seed.js`), and one media group ([`TIMELINE_GROUP`]): the gallery
     /// scrolls and shows its position bar and its month timeline.
     Timeline,
+    /// Two scan roots, `root-a` (three PNGs) and `root-b` (two PNGs), below the
+    /// seeded directory; only `root-a` is marked for the scan at startup
+    /// (`startupRootsSeedDirectories` of `e2e/gpui/seed.js`).
+    StartupRoots,
+    /// [`Control`](Self::Control) and two files older than all of it: a PNG that is not a
+    /// picture and a valid MP4 a test can corrupt later (`addBrokenFiles`).
+    Broken,
 }
+
+/// The two roots of [`Seed::StartupRoots`] below the seeded directory, and the one
+/// marked for the scan at startup (`STARTUP_ROOT_MARKED` and `STARTUP_ROOT_UNMARKED` of
+/// `e2e/gpui/seed.js`).
+pub const STARTUP_ROOT_MARKED: &str = "root-a";
+pub const STARTUP_ROOT_UNMARKED: &str = "root-b";
 
 impl Seed {
     /// The name in the scenario files.
@@ -51,6 +65,8 @@ impl Seed {
             Self::Control => "control",
             Self::Duplicates => "duplicates",
             Self::Timeline => "timeline",
+            Self::StartupRoots => "startup-roots",
+            Self::Broken => "broken",
         }
     }
 
@@ -58,7 +74,9 @@ impl Seed {
     pub const fn group(self) -> Option<ScenarioGroup> {
         match self {
             Self::Timeline => Some(TIMELINE_GROUP),
-            Self::Empty | Self::Control | Self::Duplicates => None,
+            Self::Empty | Self::Control | Self::Duplicates | Self::StartupRoots | Self::Broken => {
+                None
+            }
         }
     }
 }
@@ -416,7 +434,7 @@ pub fn selection_inputs(
 }
 
 /// Every scenario the GPUI interface can start in, on a fresh profile.
-pub const SCENARIOS: [Scenario; 29] = [
+pub const SCENARIOS: [Scenario; 31] = [
     Scenario {
         id: "shell-empty",
         theme: ThemeName::Dark,
@@ -805,6 +823,34 @@ pub const SCENARIOS: [Scenario; 29] = [
         lightbox: None,
         settings: None,
     },
+    // Start states of the E2E coverage plan (docs/plans/e2e-coverage): no comparison
+    // counterpart, only the seed matters.
+    Scenario {
+        id: "startup-roots",
+        theme: ThemeName::Dark,
+        seed: Seed::StartupRoots,
+        tile_size: DEFAULT_TILE_SIZE,
+        selection: &[],
+        tags: &[],
+        search: None,
+        tag_list: None,
+        dock: None,
+        lightbox: None,
+        settings: None,
+    },
+    Scenario {
+        id: "broken",
+        theme: ThemeName::Dark,
+        seed: Seed::Broken,
+        tile_size: DEFAULT_TILE_SIZE,
+        selection: &[],
+        tags: &[],
+        search: None,
+        tag_list: None,
+        dock: None,
+        lightbox: None,
+        settings: None,
+    },
 ];
 
 /// The scenario with this id. Ids are matched whole and case-sensitively.
@@ -813,7 +859,7 @@ pub fn find(id: &str) -> Option<Scenario> {
 }
 
 /// The board of every shared control in both themes (epic E05, [`crate::kit`]). It
-/// has no Tauri counterpart, so it is no comparison scenario: it is not in
+/// has no Tauri counterpart, so it is no catalogue scenario: it is not in
 /// [`SCENARIOS`], the catalogue of `epics.json` or `e2e/gpui/scenarios`. The E2E
 /// build starts on it with `--scenario kit` for review.
 pub const KIT: &str = "kit";
@@ -1550,16 +1596,26 @@ mod tests {
 
     #[test]
     fn every_seed_has_the_name_the_harness_knows() {
-        let seed = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
-            .expect("read the seed");
-        let names: Vec<_> = [Seed::Empty, Seed::Control, Seed::Duplicates, Seed::Timeline]
-            .iter()
-            .map(|seed| format!("{:?}", seed.name()))
+        // The list may be formatted over several lines: compare without whitespace.
+        let seed: String = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
+            .expect("read the seed")
+            .split_whitespace()
             .collect();
+        let names: Vec<_> = [
+            Seed::Empty,
+            Seed::Control,
+            Seed::Duplicates,
+            Seed::Timeline,
+            Seed::StartupRoots,
+            Seed::Broken,
+        ]
+        .iter()
+        .map(|seed| format!("{:?}", seed.name()))
+        .collect();
         assert!(
             seed.contains(&format!(
-                "export const SEEDS = Object.freeze([{}]);",
-                names.join(", ")
+                "exportconstSEEDS=Object.freeze([{}]);",
+                names.join(",")
             )),
             "SEEDS of seed.js is not {names:?}"
         );

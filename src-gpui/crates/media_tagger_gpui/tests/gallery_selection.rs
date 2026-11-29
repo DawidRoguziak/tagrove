@@ -555,6 +555,66 @@ fn dragging_near_the_bottom_edge_scrolls_the_gallery_and_the_rectangle_grows_wit
     assert_eq!(scroll_top(&cx), scrolled);
 }
 
+/// A rectangle held still away from the edges asks for no animation frame, so the
+/// window has nothing to draw while the button is held (the E2E idle rule saw a
+/// window that never rested). A move into an edge zone starts the frames again,
+/// and a move back out stops them.
+#[gpui::test]
+fn a_rectangle_held_still_away_from_the_edges_asks_for_no_frames(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(10_000);
+    let (window, mut cx) = open(&fixture, cx);
+    toggle_mode(&fixture, &mut cx);
+    let gallery = gallery_view(&window, &cx);
+    let viewport = cx
+        .debug_bounds(gallery::VIEWPORT_SELECTOR)
+        .expect("the gallery viewport");
+    let (first, eighth) = (tile(0, &mut cx), tile(7, &mut cx));
+    let requested = |cx: &VisualTestContext| {
+        gallery.read_with(cx, |gallery, _| gallery.gesture_frame_requested())
+    };
+    let scroll_top =
+        |cx: &VisualTestContext| gallery.read_with(cx, |gallery, _| gallery.grid().scroll_top());
+    let frame = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+    };
+
+    drag(first.center(), eighth.center(), Modifiers::none(), &mut cx);
+    assert!(gallery.read_with(&cx, |gallery, _| gallery.gesture().dragging()));
+    assert!(
+        !requested(&cx),
+        "a rectangle away from the edges asks for no frame"
+    );
+    frame(&mut cx);
+    assert!(!requested(&cx));
+    assert_eq!(scroll_top(&cx), 0.0);
+
+    // Into the bottom edge zone: frames are asked for, one after the other, and
+    // scroll.
+    let near_bottom = point(eighth.center().x, viewport.bottom() - px(10.0));
+    cx.simulate_mouse_move(near_bottom, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(requested(&cx));
+    for _ in 0..5 {
+        frame(&mut cx);
+        assert!(requested(&cx));
+    }
+    let scrolled = scroll_top(&cx);
+    assert!(scrolled > 0.0);
+
+    // Back out of the zone: the next frame is the last one.
+    cx.simulate_mouse_move(eighth.center(), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    frame(&mut cx);
+    assert!(!requested(&cx), "the frames stop out of the edge zones");
+    frame(&mut cx);
+    assert!(!requested(&cx));
+
+    cx.simulate_mouse_up(eighth.center(), MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+}
+
 #[gpui::test]
 fn a_long_press_opens_the_tile_and_leaves_the_selection_alone(cx: &mut TestAppContext) {
     let fixture = Fixture::library(40);

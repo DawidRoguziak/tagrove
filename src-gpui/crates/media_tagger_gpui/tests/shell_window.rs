@@ -417,6 +417,102 @@ fn the_window_buttons_are_reached_with_tab_and_pressed_with_enter(cx: &mut TestA
 }
 
 /// Where the headless test leaves its PNGs when `MEDIATAGGER_GPUI_SCREENSHOT_DIR` is set.
+/// gallery-browsing (T-GAL-2; T-GAL-7 is its theme repeat): the header, the search slot
+/// and the tiles keep inside the window in English and Polish, in both themes, at 1440,
+/// 600 and 320 px. Below the window's 1000 px minimum the layout is checked as the
+/// window draws it.
+#[gpui::test]
+fn the_gallery_header_and_tiles_fit_every_width_language_and_theme(cx: &mut TestAppContext) {
+    use media_tagger_core::models::{AssetQueryPageResult, AssetQuerySectionsResult, AssetSummary};
+
+    const TOTAL: usize = 12;
+    let rows = || {
+        (0..TOTAL)
+            .map(|index| AssetSummary {
+                id: index as i64 + 1,
+                file_name: format!("asset-{index}.png"),
+                preview_path: None,
+                kind: "image".to_owned(),
+                modified_at: 0,
+                width: Some(8),
+                height: Some(8),
+                duration_ms: None,
+                thumb_version: format!("{index:016x}"),
+                is_favorite: false,
+                media_group_key: None,
+                media_group_order: None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let fixture = Fixture::empty();
+    fixture
+        .backend
+        .on_start_asset_query(move |_| {
+            Ok(StartAssetQueryResult::Ready {
+                session_id: 1,
+                revision: 1,
+                total: TOTAL,
+                offset: 0,
+                items: rows(),
+            })
+        })
+        .on_get_asset_query_page(move |_, offset, _| {
+            Ok(AssetQueryPageResult::Ready {
+                session_id: 1,
+                revision: 1,
+                total: TOTAL,
+                offset,
+                items: rows().split_off(offset.min(TOTAL)),
+            })
+        })
+        .on_get_asset_query_sections(|_| {
+            Ok(AssetQuerySectionsResult::Ready {
+                session_id: 1,
+                total: TOTAL,
+                sections: Vec::new(),
+            })
+        });
+    let (window, mut cx) = open(&fixture, ThemeName::Dark, cx);
+    settle(&fixture, &mut cx);
+    for theme in [ThemeName::Light, ThemeName::Dark] {
+        send(&window, RuntimeInput::SetTheme(theme), &mut cx);
+        for language in [Language::En, Language::Pl] {
+            send(&window, RuntimeInput::SetLanguage(language), &mut cx);
+            for width in [1440.0_f32, 600.0, 320.0] {
+                cx.simulate_resize(gpui::size(px(width), px(900.0)));
+                settle(&fixture, &mut cx);
+                let label = format!("{theme:?} {language:?} at {width}");
+                let viewport = f32::from(cx.update(|window, _| window.viewport_size()).width);
+                assert!((viewport - width).abs() <= 1.0, "{label}: {viewport}");
+                assert_eq!(cx.update(|_, cx| ui::theme::active(cx)), theme, "{label}");
+                let mut drawn = vec![
+                    cx.debug_bounds(gallery::HEADER_SELECTOR)
+                        .expect("the header"),
+                    cx.debug_bounds(gallery::SEARCH_SLOT_SELECTOR)
+                        .expect("the search slot"),
+                    cx.debug_bounds(gallery::COUNT_SELECTOR).expect("the count"),
+                ];
+                let mut tiles = 0;
+                for index in 0..TOTAL {
+                    let selector: &'static str =
+                        Box::leak(gallery::tile_selector(index).into_boxed_str());
+                    if let Some(tile) = cx.debug_bounds(selector) {
+                        tiles += 1;
+                        drawn.push(tile);
+                    }
+                }
+                assert!(tiles > 0, "{label}: tiles are drawn");
+                for rect in drawn {
+                    assert!(
+                        f32::from(rect.left()) >= -1.0 && f32::from(rect.right()) <= viewport + 1.0,
+                        "{label}: {rect:?} leaves the window"
+                    );
+                }
+            }
+        }
+    }
+}
+
 fn screenshot_target(name: &str) -> Option<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("MEDIATAGGER_GPUI_SCREENSHOT_DIR")?);
     Some(dir.join(name))

@@ -36,6 +36,7 @@ use media_tagger_client::{
 };
 
 use super::tag_list::TagListModal;
+use crate::control::hooks::{self, Target};
 use crate::{
     runtime::Runtime,
     ui::{
@@ -387,21 +388,24 @@ impl SearchBar {
             ("search.favoritesOnly.enable", "search.favoritesOnly.label")
         };
         vec![
-            self.kind.clone().into_any_element(),
-            Button::icon(FAVORITES_ID, IconName::Heart, i18n.t(label))
-                .size(tools::FAVORITES_SIZE)
-                .tooltip(i18n.t(title))
-                .active(favorites)
-                .pressed(favorites)
-                .debug_selector(FAVORITES_ID)
-                .on_click(move |_, _, cx| {
-                    crate::runtime::send(
-                        &runtime,
-                        RuntimeInput::Search(SearchCommand::ApplyFavorites(!favorites)),
-                        cx,
-                    )
-                })
-                .into_any_element(),
+            hooks::target(Target::Button("search.mediaKind"), self.kind.clone()).into_any_element(),
+            hooks::target(
+                Target::Button(label),
+                Button::icon(FAVORITES_ID, IconName::Heart, i18n.t(label))
+                    .size(tools::FAVORITES_SIZE)
+                    .tooltip(i18n.t(title))
+                    .active(favorites)
+                    .pressed(favorites)
+                    .debug_selector(FAVORITES_ID)
+                    .on_click(move |_, _, cx| {
+                        crate::runtime::send(
+                            &runtime,
+                            RuntimeInput::Search(SearchCommand::ApplyFavorites(!favorites)),
+                            cx,
+                        )
+                    }),
+            )
+            .into_any_element(),
             div()
                 .debug_selector(|| DIVIDER_SELECTOR.to_owned())
                 .flex_none()
@@ -705,11 +709,11 @@ impl Render for SearchBar {
                     .size(field::ICON_SIZE)
                     .color(color(colors.text_muted)),
             )
-            .child(input)
+            .child(hooks::target(Target::SearchField, input))
             .children(retry)
             .child(hint)
             .child(clear)
-            .child(submit);
+            .child(hooks::target(Target::Button("workspace.search"), submit));
 
         div()
             .id("search-field-slot")

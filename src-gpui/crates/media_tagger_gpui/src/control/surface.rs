@@ -25,6 +25,7 @@ use std::{
     cell::{Cell, RefCell},
     future::Future,
     io::{BufRead, Read as _, Write},
+    path::PathBuf,
     pin::Pin,
     rc::Rc,
     sync::mpsc,
@@ -39,7 +40,7 @@ use media_tagger_client::{
     probe::{self, busy_names, Busy, IdleStep, IdleWatch, Outcome, Request, MAX_REQUEST_BYTES},
 };
 
-use super::facts;
+use super::{dialogs, facts};
 use crate::{profile, runtime::WakeSignal, window::Opened};
 
 /// How long after an `idle` request's timeout the answer is made without a frame: a
@@ -52,6 +53,9 @@ pub struct Streams {
     /// Raised by whoever queues a line.
     pub arrived: WakeSignal,
     pub replies: mpsc::Sender<String>,
+    /// The resolved directory a `dialog` answer's paths must lie in
+    /// (`control::dialogs`); `None` refuses every `dialog` request.
+    pub dialog_root: Option<PathBuf>,
 }
 
 /// Starts the surface on the process's standard streams for the window that was
@@ -85,6 +89,7 @@ pub fn start(opened: Opened, activity: Activity, cx: &mut App) {
             requests,
             arrived,
             replies,
+            dialog_root: dialogs::root().map(ToOwned::to_owned),
         },
         cx,
     );
@@ -157,6 +162,7 @@ struct Server {
     window: AnyWindowHandle,
     activity: Activity,
     replies: mpsc::Sender<String>,
+    dialog_root: Option<Rc<PathBuf>>,
 }
 
 impl Server {
@@ -194,11 +200,13 @@ pub fn serve(window: AnyWindowHandle, activity: Activity, streams: Streams, cx: 
         requests,
         arrived,
         replies,
+        dialog_root,
     } = streams;
     let server = Server {
         window,
         activity,
         replies,
+        dialog_root: dialog_root.map(Rc::new),
     };
     cx.spawn(async move |cx| loop {
         arrived.wait().await;
@@ -221,6 +229,21 @@ async fn serve_one(request: Request, server: &Server, cx: &mut AsyncApp) {
     let id = request.id();
     let gone = || server.send(probe::failure_line(id, "the main window is closed"));
     match request {
+        Request::Dialog { answer, .. } => {
+            let root = server.dialog_root.as_deref().map(PathBuf::as_path);
+            server.send(match dialogs::queue(root, answer) {
+                Ok(queued) => probe::dialog_line(id, queued),
+                Err(reason) => probe::failure_line(id, reason),
+            });
+        }
+        Request::Locate { name, .. } => {
+            // From the frame the window drew last: the driver asks once the
+            // application is idle, so that frame shows what the input led to.
+            server.send(match super::state::located(&name) {
+                Ok(located) => probe::locate_line(id, &name, &located),
+                Err(reason) => probe::failure_line(id, reason),
+            });
+        }
         Request::Probe { .. } => {
             let answered = cx.update_window(server.window, |_, window, cx| {
                 let look = facts::look(window, &server.activity, cx);
@@ -338,10 +361,12 @@ mod tests {
         controls::TOOLTIP_SHOW_DELAY,
         exec::{Activity, Executor, ManualExecutor, Watched},
         i18n::Language,
+        lightbox::LightboxCommand,
         prefs::MemoryPrefsStore,
         probe::{line_body, Json, MAX_REQUEST_BYTES},
         runtime::{RuntimeConfig, RuntimeInput},
         search::SearchCommand,
+        settings::SettingsCommand,
         theme::ThemeName,
     };
     use media_tagger_core::models::{AssetSummary, StartAssetQueryResult};
@@ -396,6 +421,16 @@ mod tests {
         script: impl FnOnce(&FakeBackend),
         cx: &mut TestAppContext,
     ) -> (Session, VisualTestContext) {
+        open_in(rows, script, None, cx)
+    }
+
+    /// [`open_with`], with the root of the dialog answers.
+    fn open_in(
+        rows: Vec<AssetSummary>,
+        script: impl FnOnce(&FakeBackend),
+        dialog_root: Option<std::path::PathBuf>,
+        cx: &mut TestAppContext,
+    ) -> (Session, VisualTestContext) {
         super::super::state::reset();
         let backend = Arc::new(FakeBackend::new());
         backend
@@ -440,6 +475,7 @@ mod tests {
                     requests,
                     arrived: arrived.clone(),
                     replies: replies_tx,
+                    dialog_root: dialog_root.clone(),
                 },
                 cx,
             )
@@ -604,6 +640,69 @@ mod tests {
         assert_eq!(snapshot["window"]["width"], 1440);
         assert!(snapshot["frames"].as_u64().expect("a count") >= 1);
         assert_eq!(snapshot["focus"][0], "UiLayers Shell");
+    }
+
+    /// ADR 0063: `locate` answers where the last frame drew a named target, in window
+    /// pixels, and refuses a target it did not draw.
+    #[gpui::test]
+    fn a_locate_request_answers_where_the_last_frame_drew_the_target(cx: &mut TestAppContext) {
+        let (session, mut cx) = open(7, cx);
+        session.frame(&mut cx);
+        // Window pixels: logical pixels times the window's scale.
+        let scale = f64::from(cx.update(|window, _| window.scale_factor()));
+        let mut locate = |id: u64, name: &str| {
+            session.request(
+                &format!(r#"{{"id":{id},"request":"locate","name":"{name}"}}"#),
+                &mut cx,
+            );
+            session.reply().expect("answered at once")
+        };
+        let bounds = |reply: &Json| {
+            assert_eq!(reply["ok"], true, "{reply}");
+            let field = |key: &str| reply["bounds"][key].as_f64().expect("a number");
+            (field("x"), field("y"), field("width"), field("height"))
+        };
+
+        let search = locate(30, "search-field");
+        assert_eq!(
+            (search["id"].clone(), search["name"].clone()),
+            (30.into(), "search-field".into())
+        );
+        let (x, y, width, height) = bounds(&search);
+        assert!(
+            x >= 0.0 && y >= 0.0 && width > 100.0 * scale && height > 10.0 * scale,
+            "{search}"
+        );
+        assert!(
+            x + width <= 1440.0 * scale && y + height <= 900.0 * scale,
+            "{search}"
+        );
+
+        let first = bounds(&locate(31, "tile:0"));
+        let second = bounds(&locate(32, "tile:1"));
+        assert_eq!(first.2, first.3, "a tile is square");
+        assert!(first.2 > 100.0 * scale, "a tile is about the tile size");
+        assert_eq!(first.1, second.1, "one row");
+        assert!(
+            second.0 > first.0 + first.2,
+            "the second tile right of the first"
+        );
+        for name in ["tile:6", "settings-button", "bulk-toggle"] {
+            bounds(&locate(33, name));
+        }
+
+        for (id, name) in [
+            (34, "tile:7"),
+            (35, "theme-card:dark"),
+            (36, "timeline-rail"),
+        ] {
+            let refused = locate(id, name);
+            assert_eq!(
+                (refused["id"].clone(), refused["ok"].clone()),
+                (id.into(), false.into()),
+                "{refused}"
+            );
+        }
     }
 
     #[gpui::test]
@@ -863,6 +962,139 @@ mod tests {
         );
         let reply = session.idle_after_a_move_onto(CLEAR_ID, 13, &mut cx);
         assert_eq!(reply["snapshot"]["tooltip"], clear.as_str());
+    }
+
+    fn runtime_of(
+        session: &Session,
+        cx: &mut VisualTestContext,
+    ) -> gpui::Entity<crate::runtime::Runtime> {
+        session
+            .window
+            .read_with(cx, |shell, _| shell.runtime().clone())
+            .expect("the window is open")
+    }
+
+    /// ADR 0063: an answer queued by a dialog request is what the next folder picker
+    /// takes, without a dialog of the platform; a path outside the root is refused.
+    #[gpui::test]
+    fn a_queued_dialog_answer_is_taken_by_the_next_folder_picker(cx: &mut TestAppContext) {
+        let scratch = tempfile::tempdir().expect("a scratch root");
+        let root = scratch.path().canonicalize().expect("resolved");
+        std::fs::create_dir(root.join("media")).expect("media");
+        let added = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = added.clone();
+        let (session, mut cx) = open_in(
+            Vec::new(),
+            move |backend| {
+                backend.on_add_scan_root(move |path| {
+                    seen.lock().expect("the list").push(path);
+                    Ok(())
+                });
+            },
+            Some(root.clone()),
+            cx,
+        );
+        let media = root.join("media").display().to_string();
+
+        session.request(r#"{"id":20,"request":"dialog","paths":["/etc"]}"#, &mut cx);
+        let refused = session.reply().expect("the refusal");
+        assert_eq!(
+            (refused["id"].clone(), refused["ok"].clone()),
+            (20.into(), false.into())
+        );
+        session.request(
+            &format!(r#"{{"id":21,"request":"dialog","paths":["{media}"]}}"#),
+            &mut cx,
+        );
+        let queued = session.reply().expect("queued");
+        assert_eq!(
+            (
+                queued["id"].clone(),
+                queued["ok"].clone(),
+                queued["queued"].clone()
+            ),
+            (21.into(), true.into(), 1.into())
+        );
+        assert_eq!(session.probe(&mut cx)["snapshot"]["dialogAnswers"], 1);
+
+        let runtime = runtime_of(&session, &mut cx);
+        runtime.update(&mut cx, |runtime, cx| {
+            runtime.send(RuntimeInput::settings(SettingsCommand::PickFolder), cx)
+        });
+        session.settle(&mut cx);
+
+        assert!(!cx.did_prompt_for_paths(), "no dialog of the platform");
+        assert_eq!(*added.lock().expect("the list"), [media]);
+        let snapshot = &session.probe(&mut cx)["snapshot"];
+        assert_eq!(snapshot["dialogAnswers"], 0);
+        assert_eq!(snapshot["operation"]["name"], "add-folder", "{snapshot}");
+        assert_eq!(snapshot["operation"]["running"], false, "{snapshot}");
+    }
+
+    #[gpui::test]
+    fn without_a_root_every_dialog_answer_is_refused(cx: &mut TestAppContext) {
+        let (session, mut cx) = open(0, cx);
+        session.request(r#"{"id":22,"request":"dialog","cancel":true}"#, &mut cx);
+        let reply = session.reply().expect("the refusal");
+        assert_eq!(reply["ok"], false);
+        assert_eq!(session.probe(&mut cx)["snapshot"]["dialogAnswers"], 0);
+    }
+
+    /// The lightbox's facts come from its model and its view: the asset as published,
+    /// the panel, the zoom and the closed confirmation, and the notices of details
+    /// that could not be read.
+    #[gpui::test]
+    fn an_open_lightbox_reports_its_asset_panel_zoom_and_confirmation(cx: &mut TestAppContext) {
+        let mut row = asset(1);
+        row.is_favorite = true;
+        row.media_group_key = Some("trip".to_owned());
+        row.media_group_order = Some(2.0);
+        let (session, mut cx) = open_with(vec![row.clone()], |_| {}, cx);
+        let runtime = runtime_of(&session, &mut cx);
+        runtime.update(&mut cx, |runtime, cx| {
+            runtime.send(
+                RuntimeInput::lightbox(LightboxCommand::Select {
+                    asset: Box::new(row),
+                    index: Some(0),
+                }),
+                cx,
+            )
+        });
+        session.settle(&mut cx);
+        session.frame(&mut cx);
+
+        let snapshot = &session.probe(&mut cx)["snapshot"];
+        let lightbox = &snapshot["lightbox"];
+        assert_eq!(lightbox["asset"]["favorite"], true, "{snapshot}");
+        assert_eq!(lightbox["asset"]["group"]["key"], "trip");
+        assert_eq!(lightbox["asset"]["group"]["order"], 2.0);
+        assert_eq!(
+            (
+                lightbox["panel"]["open"].clone(),
+                lightbox["panel"]["drawer"].clone()
+            ),
+            (true.into(), false.into())
+        );
+        assert_eq!(lightbox["zoom"]["factor"], 1.0, "{snapshot}");
+        assert_eq!(
+            (
+                lightbox["confirm"]["open"].clone(),
+                lightbox["confirm"]["typedOk"].clone()
+            ),
+            (false.into(), false.into())
+        );
+        assert_eq!(snapshot["dialogs"].to_string(), r#"["lightbox"]"#);
+        // Nothing answers the details here: the panel says so.
+        let keys: Vec<_> = snapshot["notices"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|notice| notice["key"].as_str().expect("a key").to_owned())
+            .collect();
+        assert!(
+            keys.contains(&"lightbox.tagDetailsLoadFailed".to_owned()),
+            "{keys:?}"
+        );
     }
 
     #[test]

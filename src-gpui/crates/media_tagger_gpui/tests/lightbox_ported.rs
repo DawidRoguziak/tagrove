@@ -141,6 +141,8 @@ struct Fixture {
     kinds: [&'static str; TOTAL],
     /// The details fail while set.
     details_fail: Arc<AtomicBool>,
+    /// The tags of the details by asset ID; an asset without an entry has "cat".
+    tags: Arc<Mutex<HashMap<i64, Vec<String>>>>,
     /// Holds the synthetic media files.
     media: TempDir,
 }
@@ -270,6 +272,7 @@ impl Fixture {
             executor: Arc::new(ManualExecutor::new()),
             kinds,
             details_fail,
+            tags,
             media,
         }
     }
@@ -1908,6 +1911,164 @@ fn a_press_on_a_faded_floating_button_shows_it_without_clicking_it(cx: &mut Test
     assert_eq!(selected_id(&window, &cx), Some(1), "nothing closes");
     click(&fixture, lightbox::FLOATING_CLOSE_ID, &mut cx);
     assert_eq!(selected_id(&window, &cx), None);
+}
+
+/// lightbox-activity (T-LB-6), "keeps the bottom box hovered": a pointer resting on the
+/// action rail's island keeps the rail shown past the three seconds of inactivity,
+/// while the floating buttons fade; leaving it keeps the rail one more moment and then
+/// lets it fade, and a pointer resting elsewhere on the stage does not hold it.
+#[gpui::test]
+fn a_pointer_resting_on_the_action_row_keeps_it_shown_and_leaving_lets_it_fade(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+    let rail_visible = |cx: &VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            let now = view.now(cx);
+            view.session()
+                .is_some_and(|session| session.rail_visible(now))
+        })
+    };
+    idle(&fixture, &mut cx);
+    assert!(!controls_visible(&view, &cx));
+    assert!(!rail_visible(&cx), "faded after three idle seconds");
+
+    // Resting on the metadata holds the whole box open, and only the box.
+    let summary = cx
+        .debug_bounds(lightbox::SUMMARY_SELECTOR)
+        .expect("the summary is drawn");
+    cx.simulate_mouse_move(summary.center(), None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(3500));
+    settle(&fixture, &mut cx);
+    assert!(rail_visible(&cx), "the hovered rail stays shown");
+    assert!(!controls_visible(&view, &cx), "the floating buttons fade");
+    // The row stays clickable: a press on the heart reaches it.
+    assert!(drawn(lightbox::FAVORITE_ID, &mut cx));
+
+    // The island's padding holds it as well.
+    let rail = cx
+        .debug_bounds(lightbox::RAIL_SELECTOR)
+        .expect("the island is drawn");
+    cx.simulate_mouse_move(
+        rail.origin + point(px(2.0), rail.size.height / 2.0),
+        None,
+        Modifiers::none(),
+    );
+    settle(&fixture, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(3500));
+    settle(&fixture, &mut cx);
+    assert!(rail_visible(&cx), "the padding holds it too");
+
+    // Leaving shows it for the rest of the inactivity interval, then it fades.
+    let stage = cx
+        .debug_bounds(lightbox::STAGE_SELECTOR)
+        .expect("the stage is drawn");
+    cx.simulate_mouse_move(
+        stage.origin + point(px(6.0), px(6.0)),
+        None,
+        Modifiers::none(),
+    );
+    settle(&fixture, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(500));
+    settle(&fixture, &mut cx);
+    assert!(rail_visible(&cx), "still shown 500 ms after leaving");
+    cx.executor().advance_clock(Duration::from_millis(3000));
+    settle(&fixture, &mut cx);
+    assert!(!rail_visible(&cx), "faded once the pointer stays away");
+}
+
+/// Fails the editor's suggestion search by dropping its queued task, as the Tauri spec
+/// failed the suggestion worker, after typing "ca" in the editor of the side panel.
+fn fail_the_lightbox_suggestions(fixture: &Fixture, cx: &mut VisualTestContext) {
+    click(fixture, tag_editor::INPUT_SELECTOR, cx);
+    cx.simulate_input("ca");
+    cx.run_until_parked();
+    assert_eq!(fixture.executor.pending(), 1, "the suggestion search waits");
+    assert!(fixture.executor.drop_nth(0));
+    settle(fixture, cx);
+    assert!(
+        drawn(tag_editor::RETRY_ID, cx),
+        "the editor offers Retry after the failed search"
+    );
+}
+
+/// What the Tauri spec asserted after a retry: the worker's suggestion renders, the
+/// field keeps the focus, and Escape closes the list and keeps the draft.
+fn assert_lightbox_recovered(
+    fixture: &Fixture,
+    view: &Entity<LightboxView>,
+    cx: &mut VisualTestContext,
+) {
+    let suggestions = view.read_with(cx, |view, cx| {
+        let combobox = view.editor().read(cx).combobox();
+        combobox
+            .items()
+            .iter()
+            .map(|item| item.value.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(suggestions, ["cat"]);
+    assert!(!drawn(tag_editor::RETRY_ID, cx));
+    let handle = view.read_with(cx, |view, cx| {
+        view.focus_handle_of(FocusTarget::TagInput, cx)
+    });
+    assert!(
+        cx.update(|window, _| handle.is_focused(window)),
+        "the field keeps the focus"
+    );
+    cx.simulate_keystrokes("escape");
+    settle(fixture, cx);
+    assert_eq!(draft(view, cx), "ca");
+    assert!(view.read_with(cx, |view, _| view.is_open()));
+}
+
+/// search-recovery (T-SRCH-6): "lightbox retries through pointer focus transfer and
+/// renders worker results".
+#[gpui::test]
+fn lightbox_suggestions_recover_after_a_failure_by_pointer(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    // An untagged asset, as in the Tauri spec: an assigned "cat" is never suggested.
+    fixture.tags.lock().unwrap().insert(1, Vec::new());
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    fail_the_lightbox_suggestions(&fixture, &mut cx);
+    click(&fixture, tag_editor::RETRY_ID, &mut cx);
+    assert_lightbox_recovered(&fixture, &view, &mut cx);
+}
+
+/// search-recovery (T-SRCH-7): "lightbox retries through keyboard focus transfer and
+/// renders worker results".
+#[gpui::test]
+fn lightbox_suggestions_recover_after_a_failure_by_keyboard(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    // An untagged asset, as in the Tauri spec: an assigned "cat" is never suggested.
+    fixture.tags.lock().unwrap().insert(1, Vec::new());
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    fail_the_lightbox_suggestions(&fixture, &mut cx);
+    cx.simulate_keystrokes("tab");
+    settle(&fixture, &mut cx);
+    assert!(
+        !focused(&view, FocusTarget::TagInput, &mut cx),
+        "Tab leaves the field"
+    );
+    assert!(
+        drawn(tag_editor::RETRY_ID, &mut cx),
+        "Retry stays while it has the focus"
+    );
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").expect("a key"),
+    });
+    settle(&fixture, &mut cx);
+    assert_lightbox_recovered(&fixture, &view, &mut cx);
 }
 
 /// Zooms the picture in until it lies under the centre of `selector`.

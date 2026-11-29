@@ -12,13 +12,10 @@ import {
 } from "../../scripts/gpui-build-e2e.mjs";
 import {
   acquireLock,
-  APP_CONTROL_LOCK,
   assertBakedIdentifier,
   assertWindowIdentity,
   createSettleTracker,
-  desktopConflict,
   displayEnvironment,
-  findDesktopE2eRunner,
   FRAME_LOG_VARIABLE,
   launchTimes,
   parseImageInfo,
@@ -33,6 +30,9 @@ import {
   SCENARIO_MEDIA_VARIABLE,
   SCRATCH_PREFIX,
   sessionEnvironment,
+  DIALOG_ROOT_VARIABLE,
+  dialogAnswer,
+  parseDialog,
   validateGpuiIdentity,
   validateRequest,
   validateScenarioId
@@ -59,6 +59,7 @@ test("accepts only the documented commands and scenario ids", () => {
     { command: "scenario", args: ["shell-empty"] },
     { command: "screenshot", args: [] },
     { command: "logs", args: [] },
+    { command: "halt", args: [] },
     { command: "stop", args: [] }
   ])
     assert.equal(validateRequest(request), request);
@@ -320,7 +321,8 @@ test("the application environment stays inside the session", () => {
     LANGUAGE: "en",
     LC_ALL: "C.UTF-8",
     LANG: "C.UTF-8",
-    [SCENARIO_MEDIA_VARIABLE]: `${scratch}/media`
+    [SCENARIO_MEDIA_VARIABLE]: `${scratch}/media`,
+    [DIALOG_ROOT_VARIABLE]: scratch
   });
   // The frame log is on only when the session names its file; a variable of the caller's
   // own environment is dropped.
@@ -489,83 +491,6 @@ test("reads the window identity from xprop output", () => {
   );
 });
 
-async function fakeProc(t, processes) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "mediatagger-gpui-control-test-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
-  for (const [pid, argv, cwd] of processes) {
-    await fs.mkdir(path.join(root, pid));
-    await fs.writeFile(path.join(root, pid, "cmdline"), `${argv.join("\0")}\0`);
-    if (cwd) await fs.symlink(cwd, path.join(root, pid, "cwd"));
-  }
-  await fs.mkdir(path.join(root, "self"));
-  return root;
-}
-
-test("finds the desktop E2E launcher of this checkout only", async (t) => {
-  const checkout = "/synthetic/checkout";
-  const launcher = [
-    "node",
-    "/synthetic/checkout/node_modules/.bin/wdio",
-    "run",
-    "./e2e/wdio.conf.js"
-  ];
-  const find = async (processes) =>
-    findDesktopE2eRunner(checkout, { procRoot: await fakeProc(t, processes) });
-
-  assert.equal(await find([["41", launcher, checkout]]), 41);
-  assert.equal(
-    await find([["42", ["node", "wdio", "run", "/synthetic/checkout/e2e/wdio.conf.js"], "/"]]),
-    42
-  );
-  assert.equal(await find([["43", ["node", "wdio", "run", "e2e/wdio.conf.js"], checkout]]), 43);
-  assert.equal(
-    await find([
-      ["49", ["node", "node_modules/@wdio/cli/bin/wdio.js", "run", "e2e/wdio.conf.js"], checkout]
-    ]),
-    49
-  );
-  // Another checkout, another config, an editor on the config, a process without a cwd.
-  assert.equal(await find([["44", launcher, "/synthetic/other"]]), null);
-  assert.equal(
-    await find([["45", ["node", "wdio", "run", "./e2e/other.conf.js"], checkout]]),
-    null
-  );
-  assert.equal(await find([["46", ["vim", "./e2e/wdio.conf.js"], checkout]]), null);
-  assert.equal(await find([["47", launcher]]), null);
-  assert.equal(await find([]), null);
-  assert.equal(findDesktopE2eRunner(checkout, { procRoot: "/synthetic/missing-proc" }), null);
-  // A process of another user is not this checkout's run.
-  assert.equal(
-    findDesktopE2eRunner(checkout, {
-      procRoot: await fakeProc(t, [["48", launcher, checkout]]),
-      uid: (process.getuid?.() ?? 0) + 1
-    }),
-    null
-  );
-});
-
-test("a session does not start next to app:control or desktop E2E", async (t) => {
-  const checkout = await fs.mkdtemp(path.join(os.tmpdir(), "mediatagger-gpui-conflict-test-"));
-  t.after(() => fs.rm(checkout, { recursive: true, force: true }));
-  const idle = await fakeProc(t, [["50", ["node", "server.js"], checkout]]);
-  const running = await fakeProc(t, [
-    ["51", ["node", "wdio", "run", "./e2e/wdio.conf.js"], checkout]
-  ]);
-
-  assert.equal(desktopConflict(checkout, { procRoot: idle }), null);
-  assert.match(
-    desktopConflict(checkout, { procRoot: running }),
-    /test:e2e:tauri is running.*process 51/
-  );
-
-  const lock = path.join(checkout, APP_CONTROL_LOCK);
-  await fs.mkdir(path.dirname(lock), { recursive: true });
-  await fs.writeFile(lock, JSON.stringify({ id, pid: 1 }));
-  assert.match(desktopConflict(checkout, { procRoot: idle }), /app-control\/active\.lock exists/);
-  // The check only reads: the foreign lock is still there.
-  assert.equal(await fs.readFile(lock, "utf8"), JSON.stringify({ id, pid: 1 }));
-});
-
 test("the checkout lock is exclusive and only its owner removes it", async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "mediatagger-gpui-lock-test-"));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
@@ -605,6 +530,23 @@ test("the display has settled after two equal captures that differ from the empt
   );
 });
 
+test("while animations play, two captures of the drawn window settle without being equal", () => {
+  const settled = createSettleTracker("empty");
+  const animated = { animated: true };
+  assert.deepEqual(
+    ["empty", "frame-1", "frame-2", "frame-3"].map((signature) => settled(signature, animated)),
+    [false, false, true, true]
+  );
+  // The display before the window opened never counts, also not as the capture before.
+  const fresh = createSettleTracker("empty");
+  assert.equal(fresh("empty", animated), false);
+  assert.equal(fresh("frame-1", animated), false);
+  assert.equal(fresh("empty", animated), false);
+  assert.equal(fresh("frame-2", animated), false);
+  // Animations that ended fall back to two equal captures.
+  assert.equal(fresh("frame-2"), true);
+});
+
 test("reads signature and size of a capture", () => {
   const signature = "0123456789abcdef".repeat(4);
   assert.deepEqual(parseImageInfo(`${signature} 1440 900\n`), {
@@ -620,4 +562,31 @@ test("reads signature and size of a capture", () => {
     undefined
   ])
     assert.throws(() => parseImageInfo(text), /Unexpected image description/, String(text));
+});
+
+test("a dialog command answers with cancel or paths inside the session scratch only", () => {
+  const scratch = `/tmp/${SCRATCH_PREFIX}abc`;
+  assert.deepEqual(parseDialog(["cancel"]), { cancel: true });
+  assert.deepEqual(parseDialog(["media/a.csv", "media/b"]), { paths: ["media/a.csv", "media/b"] });
+  assert.deepEqual(dialogAnswer(scratch, parseDialog(["media/backup.zip"])), {
+    paths: [`${scratch}/media/backup.zip`]
+  });
+  assert.deepEqual(dialogAnswer(scratch, { cancel: true }), { cancel: true });
+  for (const args of [
+    [],
+    ["cancel", "media/a"],
+    ["/etc/passwd"],
+    ["../outside"],
+    ["media/../../outside"],
+    ["./media"],
+    [""],
+    Array(9).fill("media/a")
+  ])
+    assert.throws(() => parseDialog(args), /Invalid control command/, JSON.stringify(args));
+  assert.throws(
+    () => dialogAnswer("/srv/someone", { paths: ["a"] }),
+    /Refusing: the session scratch path/
+  );
+  assert.equal(validateRequest({ command: "dialog", args: ["media/a.csv"] }).command, "dialog");
+  assert.throws(() => validateRequest({ command: "dialog", args: ["/etc"] }), /Invalid/);
 });

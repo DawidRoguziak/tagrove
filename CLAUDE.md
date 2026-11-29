@@ -104,9 +104,10 @@ bun run test:gpui-tools && bun run test:e2e-tools && bun run test:packaging && b
 # Window driver (display-bound and serial; needs Xvfb, xauth, xprop, ImageMagick, ffmpeg, xdotool; testing.md "GPUI window driver and session test")
 bun run gpui:control start [--scenario <id>]   # E2E binary on a private Xvfb; prints READY with the session ID
 bun run gpui:control scenario|restart|screenshot|doctor|logs|stop <session>
-bun run gpui:control move|click|dblclick|modclick|press|release|drag|wheel|keys|type <session> ...   # xdotool input; answers once the app is idle
+bun run gpui:control move|click|dblclick|modclick|press|release|drag|wheel|keys|type <session> ...   # xdotool input; answers once the app is idle; click/drag take @name targets
+bun run gpui:control halt|locate|dialog <session> ...   # halt: stop the app, keep the profile (readDb); locate <name>; dialog cancel|<path>
 bun run gpui:control probe|wait <session> ...   # state probe; wait idle or for a fact
-bun run test:e2e:gpui             # smoke through the real window (one gpui:control session)
+bun run test:e2e:gpui             # specs through the real window (one gpui:control session); -- --tier core|video|scale|all, -- --spec <name>, -- --list
 bun run measure fingerprint|frames|memory ...   # read-only tools of a measurement session (gpui:control start --release --frame-log)
 
 # Packages (Docker; testing.md "Manual checks on a real desktop")

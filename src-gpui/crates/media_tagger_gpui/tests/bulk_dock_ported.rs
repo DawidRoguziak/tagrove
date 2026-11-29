@@ -399,6 +399,100 @@ fn the_tag_field_gets_the_focus_back_once_its_save_ended_even_after_the_focus_mo
 }
 
 /// The tag lists of every `set_asset_tags` call so far.
+/// Opens the library with one asset selected, "cat" known, and fails the tag field's
+/// suggestion search for "ca" by dropping its queued task.
+fn fail_the_dock_suggestions(fixture: &Fixture, cx: &mut VisualTestContext) {
+    select(&[0], fixture, cx);
+    let field = shown(tag_editor::INPUT_SELECTOR, cx);
+    cx.simulate_click(field.center(), Modifiers::none());
+    park(cx);
+    cx.simulate_input("ca");
+    cx.run_until_parked();
+    assert_eq!(fixture.executor.pending(), 1, "the suggestion search waits");
+    assert!(fixture.executor.drop_nth(0));
+    settle(fixture, cx);
+    assert!(
+        cx.debug_bounds(tag_editor::RETRY_ID).is_some(),
+        "the editor offers Retry after the failed search"
+    );
+}
+
+fn assert_dock_recovered(
+    fixture: &Fixture,
+    window: &WindowHandle<ShellView>,
+    cx: &mut VisualTestContext,
+) {
+    let editor = dock(window, cx).read_with(cx, |dock, _| dock.editor().clone());
+    let suggestions = editor.read_with(cx, |editor, _| {
+        editor
+            .combobox()
+            .items()
+            .iter()
+            .map(|item| item.value.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(suggestions, ["cat"]);
+    assert!(cx.debug_bounds(tag_editor::RETRY_ID).is_none());
+    assert!(editor_focused(window, cx), "the field keeps the focus");
+    cx.simulate_keystrokes("escape");
+    settle(fixture, cx);
+    assert_eq!(draft(window, cx), "ca");
+}
+
+fn dock_fixture() -> Fixture {
+    let fixture = Fixture::library(7);
+    fixture.backend.on_list_tags(|_, _, _| {
+        Ok(TagListPage {
+            items: vec!["cat".to_owned()],
+            total: 1,
+        })
+    });
+    // An untagged asset, as in the Tauri spec: an assigned "cat" is never suggested.
+    fixture.backend.on_get_asset_details(|asset_id| {
+        Ok(Some(AssetDetails {
+            summary: asset(asset_id),
+            path: String::new(),
+            size_bytes: 1,
+            thumb_path: None,
+            tags: Vec::new(),
+        }))
+    });
+    fixture
+}
+
+/// search-recovery (T-SRCH-8): "bulk retries through pointer focus transfer and renders
+/// worker results".
+#[gpui::test]
+fn dock_suggestions_recover_after_a_failure_by_pointer(cx: &mut TestAppContext) {
+    let fixture = dock_fixture();
+    let (window, mut cx) = open(&fixture, cx);
+    fail_the_dock_suggestions(&fixture, &mut cx);
+    click(tag_editor::RETRY_ID, &fixture, &mut cx);
+    assert_dock_recovered(&fixture, &window, &mut cx);
+}
+
+/// search-recovery (T-SRCH-9): "bulk retries through keyboard focus transfer and renders
+/// worker results".
+#[gpui::test]
+fn dock_suggestions_recover_after_a_failure_by_keyboard(cx: &mut TestAppContext) {
+    let fixture = dock_fixture();
+    let (window, mut cx) = open(&fixture, cx);
+    fail_the_dock_suggestions(&fixture, &mut cx);
+    cx.simulate_keystrokes("tab");
+    settle(&fixture, &mut cx);
+    assert!(!editor_focused(&window, &mut cx), "Tab leaves the field");
+    assert!(
+        cx.debug_bounds(tag_editor::RETRY_ID).is_some(),
+        "Retry stays while it has the focus"
+    );
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").expect("a key"),
+    });
+    settle(&fixture, &mut cx);
+    assert_dock_recovered(&fixture, &window, &mut cx);
+}
+
 fn tag_writes(fixture: &Fixture) -> Vec<Vec<String>> {
     fixture
         .backend

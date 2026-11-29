@@ -37,6 +37,7 @@ use media_tagger_client::{
 
 use super::{Frame, LightboxView, MEDIA_ERROR_SELECTOR, VIDEO_POSTER_SELECTOR};
 use crate::{
+    control::hooks::{self, Target},
     thumbs::TilePicture,
     ui::{
         button::Button,
@@ -518,7 +519,8 @@ impl LightboxView {
                             .font_weight(weight(TYPOGRAPHY.weight_semibold))
                             .text_color(color(colors.base_content))
                             .child(i18n.t("lightbox.mediaError.video"))
-                            .child(
+                            .child(hooks::target(
+                                Target::Button("gallery.retry"),
                                 Button::new(VIDEO_RETRY_ID, i18n.t("gallery.retry"))
                                     .debug_selector(VIDEO_RETRY_ID)
                                     .theme(frame.theme)
@@ -527,7 +529,7 @@ impl LightboxView {
                                             playback.send(VideoInput::Retry, cx)
                                         })
                                     })),
-                            ),
+                            )),
                     ),
             );
         }
@@ -1044,17 +1046,40 @@ impl LightboxView {
             )
             .on_click(cx.listener(|this, _, window, cx| this.video_fullscreen_clicked(window, cx)));
 
+        // The E2E control surface names each button by the locale key of the label it
+        // shows now (ADR 0063): `button:lightbox.videoControls.pause` while it plays.
+        let play_key = if paused {
+            "lightbox.videoControls.play"
+        } else {
+            "lightbox.videoControls.pause"
+        };
+        let mute_key = if sounds_muted {
+            "lightbox.videoControls.unmute"
+        } else {
+            "lightbox.videoControls.mute"
+        };
+        let fullscreen_key = if fullscreen {
+            "lightbox.exitFullscreen"
+        } else {
+            "lightbox.fullscreen"
+        };
         let row = div()
             .flex()
             .items_center()
             .gap(px(style::ROW_GAP))
-            .child(play)
-            .child(mute)
+            .child(hooks::target(Target::Button(play_key), play))
+            .child(hooks::target(Target::Button(mute_key), mute))
             .child(volume_slider)
             .child(time)
             .child(div().flex_1())
-            .child(rate_button)
-            .child(fullscreen_button);
+            .child(hooks::target(
+                Target::Button("lightbox.videoControls.playbackRate"),
+                rate_button,
+            ))
+            .child(hooks::target(
+                Target::Button(fullscreen_key),
+                fullscreen_button,
+            ));
         let controls = div()
             .id(VIDEO_CONTROLS_SELECTOR)
             .debug_selector(|| VIDEO_CONTROLS_SELECTOR.to_owned())

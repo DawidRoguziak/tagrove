@@ -121,8 +121,8 @@ def validate(root: Path, manifest: dict) -> list[str]:
                 errors.append(f"checkSets.{name}: '{command}': {problem}")
     for epic in manifest["epics"]:
         tag = epic["id"]
-        if not re.fullmatch(r"E\d\d", tag):
-            errors.append(f"{tag}: id must look like E07")
+        if not re.fullmatch(r"E\d\d[a-z]?", tag):
+            errors.append(f"{tag}: id must look like E07 or E20b")
         if epic["status"] not in manifest["statuses"]:
             errors.append(f"{tag}: unknown status {epic['status']}")
         if epic["tier"] not in ("hard", "standard"):

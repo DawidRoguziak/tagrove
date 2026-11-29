@@ -55,7 +55,7 @@ src-gpui/                               NOWY, osobny workspace: własny Cargo.to
     thumbs.rs                           ładowanie i cache miniatur dla elementów obrazu
     scenario.rs                         deterministyczne stany startowe (tylko profil .gpui.e2e)
 src/                                    frontend Solid: bez zmian; locale i styles.css są wspólnym źródłem
-e2e/compare/                            harness porównawczy (E01)
+e2e/gpui/                              sterownik okna i scenariusze (po E22; dawniej e2e/compare)
 ```
 
 Kierunek zależności: `media_tagger_gpui` → `media_tagger_client` → `media_tagger_core`. Klient nie zna GPUI; rdzeń nie zna klienta.
@@ -137,6 +137,7 @@ Od E00 pilnują jej kompilator i `src-tauri/tests/architecture_boundaries.rs`:
 | E18 | [Ustawienia: import/eksport, przywracanie i duplikaty](E18-settings-data.md) | L | trudny | E17 | done 2026-11-24 |
 | E19 | [Domknięcie: parytet, wydajność, klawiatura, dokumentacja](E19-acceptance.md) | L | trudny | E10, E14, E16, E18 | done 2026-11-24 |
 | E20 | [Animacja GIF, WebP i APNG (lightbox i siatka)](E20-gif-animation.md) | L | trudny | E16 | done 2026-11-29 |
+| E20b | [Wykrywanie animacji przy skanie i limit dekoderów kafelków](E20b-animation-detection-and-tile-decoder-budget.md) | L | trudny | E20 | todo 2026-11-29 |
 | E21 | [Natywne wideo (libmpv) w oknie GPUI](E21-native-video.md) | L | trudny | E16 | done 2026-11-29 |
 | E22 | [Przełączenie: identyfikator wydania, pakowanie, usunięcie Tauri](E22-cutover.md) | L | trudny | E19, E21 | done 2026-11-29 |
 <!-- epics:end -->
@@ -179,9 +180,9 @@ Katalog jest w [epics.json](epics.json) (`scenarios`). Scenariusz to nazwany, de
 Dodanie scenariusza (harness z E01, opis w [testing.md](../../development/testing.md)):
 
 1. wpis w `scenarios` w [epics.json](epics.json) (jeśli go jeszcze nie ma) i w `parity` epiku;
-2. plik `e2e/compare/scenarios/<id>.js` z polami `id`, `theme`, `seed` (`empty`, `control`, `duplicates` albo `timeline`) i `tauri` (komendy `app:control`, które doprowadzają aplikację Tauri do tego stanu po zastosowaniu motywu i seeda) oraz, gdy scenariusz dotyczy wejścia (najechanie, Tab), z polem `gpui` (polecenia wejścia i `wait` z `gpui:control`, wysyłane do okna GPUI po starcie i przed zrzutem; strona Tauri musi wtedy aktywować swoje okno natywnym klikiem);
+2. plik `e2e/gpui/scenarios/<id>.js` z polami `id`, `theme`, `seed` (jeden z `SEEDS` w `e2e/gpui/seed.js`: `empty`, `control`, `duplicates`, `timeline`, `startup-roots` albo `broken`) oraz, gdy scenariusz dotyczy wejścia (najechanie, Tab), z polem `gpui` (polecenia wejścia i `wait` z `gpui:control`, wysyłane do okna po starcie); pola `tauri` już nie ma;
 3. wpis w `SCENARIOS` w `src-gpui/crates/media_tagger_client/src/scenario.rs` ze stanem startowym GPUI (`media_tagger_gpui --scenario <id>`, tylko profil `.gpui.e2e`);
-4. `bun run test:compare` i `bun run test:client` pilnują zgodności tych trzech miejsc; `bun run compare:ui <id>` robi zrzuty do `artifacts/gpui-compare/<id>/`.
+4. `bun run test:e2e-tools` i `bun run test:client` pilnują zgodności tych trzech miejsc; `bun run gpui:control start --scenario <id>` pokazuje stan startowy (harness porównania i `compare:ui` usunięto w E22).
 
 Agent parytetu traktuje zrzut Tauri jako wzorzec i zgłasza różnice widoczne dla użytkownika: brakujące albo nadmiarowe elementy, kolejność, wyrównanie, token koloru, odstępy, tekst, stan. Pomija rasteryzację fontów, przesunięcia subpikselowe i zaślepki z D8.
 

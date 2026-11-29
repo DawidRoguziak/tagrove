@@ -18,7 +18,10 @@ use super::{
     card, confirm_buttons, confirm_text, dialog_heading, heading, operation_row, status_block,
     SettingsView,
 };
-use crate::ui::{button::Button, modal::Modal, theme::color};
+use crate::{
+    control::hooks::{self, Target},
+    ui::{button::Button, modal::Modal, theme::color},
+};
 
 /// The import/export card.
 pub const IMPORT_EXPORT_SECTION_SELECTOR: &str = "import-export-settings-section";
@@ -43,10 +46,13 @@ impl SettingsView {
         let settings = self.runtime.read(cx).model().settings();
         let locked = settings.is_locked();
         let action = |id: &'static str, label: &str, command: SettingsCommand| {
-            Button::new(id, i18n.t(label))
-                .debug_selector(id)
-                .disabled(locked)
-                .on_click(self.send_on_click(move || RuntimeInput::settings(command.clone())))
+            hooks::target(
+                Target::Button(label),
+                Button::new(id, i18n.t(label))
+                    .debug_selector(id)
+                    .disabled(locked)
+                    .on_click(self.send_on_click(move || RuntimeInput::settings(command.clone()))),
+            )
         };
         let actions = || {
             div()
@@ -141,7 +147,8 @@ impl SettingsView {
                                     RuntimeInput::settings(SettingsCommand::CancelImportDbOverwrite)
                                 })),
                         )
-                        .child(
+                        .child(hooks::target(
+                            Target::Button("common.confirm"),
                             Button::new(IMPORT_OVERWRITE_CONFIRM_ID, i18n.t("common.confirm"))
                                 .debug_selector(IMPORT_OVERWRITE_CONFIRM_ID)
                                 .variant(ButtonVariant::Danger)
@@ -151,7 +158,7 @@ impl SettingsView {
                                         SettingsCommand::ConfirmImportDbOverwrite,
                                     )
                                 })),
-                        ),
+                        )),
                 ),
         )
         .into_any_element()

@@ -17,6 +17,7 @@ use gpui::{
     FocusHandle, Focusable, MouseButton, Pixels, ScrollHandle, SharedString, Subscription, Window,
 };
 use media_tagger_client::{
+    controls::ButtonVariant,
     icons::IconName,
     runtime::RuntimeInput,
     search::{Combobox, ComboboxEffect, ComboboxKey, EditorId},
@@ -29,6 +30,7 @@ use media_tagger_client::{
 };
 
 use super::search::{suggestion_list_body, SuggestionListIds};
+use crate::control::hooks::{self, Target};
 use crate::{
     runtime::Runtime,
     ui::{
@@ -80,6 +82,10 @@ pub enum TagEditorEvent {
 /// The debug selector of the field's box and of the suggestion list.
 pub const INPUT_SELECTOR: &str = "tag-editor-input";
 pub const LIST_SELECTOR: &str = "tag-editor-suggestions";
+
+/// The id and debug selector of the Retry button shown after a failed suggestion
+/// search (`SearchTagator`'s button after the input).
+pub const RETRY_ID: &str = "tag-editor-suggestions-retry";
 
 /// The debug selector of the suggestion at `index`.
 pub fn option_selector(index: usize) -> String {
@@ -275,7 +281,12 @@ impl TagEditor {
         if !self.input.focus_handle(cx).is_focused(window) {
             return;
         }
-        let before = match editor_content(
+        self.scroll.scroll_to_item(self.field_index());
+    }
+
+    /// The field's place among the frame's children: after the chips or the status.
+    fn field_index(&self) -> usize {
+        match editor_content(
             self.props.loading_text.is_some(),
             self.props.tags.len(),
             self.props.empty_text.is_some(),
@@ -283,8 +294,7 @@ impl TagEditor {
             EditorContent::Tags => self.props.tags.len(),
             EditorContent::Loading | EditorContent::Empty => 1,
             EditorContent::Nothing => 0,
-        };
-        self.scroll.scroll_to_item(before);
+        }
     }
 
     fn send(&self, input: RuntimeInput, cx: &mut Context<Self>) {
@@ -491,8 +501,19 @@ impl Render for TagEditor {
             EditorContent::Nothing => Vec::new(),
         };
         let anchor = self.anchor.clone();
+        // `TagEditor.tsx` also revealed the field from a `ResizeObserver`: when the
+        // field's box changes size (the window or the panel narrowed or widened and the
+        // chips wrapped anew), a focused field is brought back into view.
+        let reveal = focused.then(|| (self.scroll.clone(), self.field_index()));
         let measure = canvas(
-            move |bounds, _, _| anchor.set(Some(bounds)),
+            move |bounds, window, _| {
+                let resized = anchor.get().is_some_and(|last| last.size != bounds.size);
+                anchor.set(Some(bounds));
+                if let (true, Some((scroll, index))) = (resized, reveal) {
+                    scroll.scroll_to_item(index);
+                    window.refresh();
+                }
+            },
             |_, _, _, _| {},
         )
         .absolute()
@@ -539,9 +560,31 @@ impl Render for TagEditor {
             )
             .child(self.input.clone())
             .child(measure)
-            .children(self.suggestion_list(window, cx))
-            .into_any_element();
-        children.push(field);
+            .children(self.suggestion_list(window, cx));
+        let field_target = match self.props.variant {
+            TagEditorVariant::Lightbox => "lightbox-tag",
+            TagEditorVariant::Bulk => "dock-tag",
+        };
+        children.push(hooks::target(Target::Field(field_target), field).into_any_element());
+        // After a failed suggestion search, until the context changes: focuses the
+        // field, opens its session and searches again (`search.suggestionsRetry`).
+        if self.combobox.failed() {
+            let this = cx.entity().downgrade();
+            let label = self.runtime.read(cx).i18n().t("search.suggestionsRetry");
+            children.push(
+                Button::new(RETRY_ID, label)
+                    .variant(ButtonVariant::Ghost)
+                    .debug_selector(RETRY_ID)
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| {
+                            let effects = this.combobox.retry();
+                            this.run(effects, window, cx);
+                        })
+                        .ok();
+                    })
+                    .into_any_element(),
+            );
+        }
         let variant = self.props.variant;
         div()
             .id("tag-editor")

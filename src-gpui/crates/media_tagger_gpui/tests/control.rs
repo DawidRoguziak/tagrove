@@ -204,7 +204,7 @@ fn the_surface_modules_are_declared_under_the_e2e_configuration_only() {
             gated.push(module);
         }
     }
-    assert_eq!(gated, ["facts", "frames", "state", "surface"]);
+    assert_eq!(gated, ["dialogs", "facts", "frames", "state", "surface"]);
     // The hooks the views call are in every build, and do nothing without the surface.
     let hooks = std::fs::read_to_string(crate_dir.join("src/control/hooks.rs")).expect("hooks.rs");
     let bodies = hooks.matches("#[cfg(any(e2e_profile, test))]").count();

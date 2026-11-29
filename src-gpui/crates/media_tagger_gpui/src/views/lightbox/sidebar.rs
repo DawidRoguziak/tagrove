@@ -34,6 +34,7 @@ use super::{
     TAG_DETAILS_LOADING_SELECTOR, TAG_FAILED_SELECTOR, TAG_INVALID_SELECTOR, TAG_PANEL_SELECTOR,
     TAG_SAVING_SELECTOR,
 };
+use crate::control::hooks::{self, Target};
 use crate::ui::focus_visible;
 use crate::ui::{
     alert::Alert,
@@ -225,7 +226,10 @@ impl LightboxView {
                             .debug_selector(|| GROUP_KEY_SELECTOR.to_owned())
                             .flex_1()
                             .min_w_0()
-                            .child(self.group_key.clone()),
+                            .child(hooks::target(
+                                Target::Field("lightbox-group-key"),
+                                self.group_key.clone(),
+                            )),
                     )
                     .child(
                         Button::icon(
@@ -266,9 +270,13 @@ impl LightboxView {
             .child(
                 div()
                     .debug_selector(|| GROUP_ORDER_SELECTOR.to_owned())
-                    .child(self.group_order.clone()),
+                    .child(hooks::target(
+                        Target::Field("lightbox-group-order"),
+                        self.group_order.clone(),
+                    )),
             )
-            .child(
+            .child(hooks::target(
+                Target::Button("common.apply"),
                 Button::new(APPLY_GROUP_ID, i18n.t("common.apply"))
                     .variant(ButtonVariant::Primary)
                     .height(sidebar::FIELD_HEIGHT)
@@ -280,7 +288,7 @@ impl LightboxView {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.command(LightboxCommand::SaveMediaGroup, cx)
                     })),
-            );
+            ));
 
         let status = |selector: &'static str, text: String| {
             div()
@@ -574,7 +582,8 @@ impl LightboxView {
                                     })
                                 })),
                         )
-                        .child(
+                        .child(hooks::target(
+                            Target::Button("lightbox.deleteConfirm.confirm"),
                             Button::new(
                                 CONFIRM_SUBMIT_ID,
                                 i18n.t("lightbox.deleteConfirm.confirm"),
@@ -586,7 +595,7 @@ impl LightboxView {
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.submit_delete(window, cx)),
                             ),
-                        ),
+                        )),
                 );
             panel = panel.child(section.child(self.confirm_scroll.bar_element()));
         }

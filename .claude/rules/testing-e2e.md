@@ -10,7 +10,7 @@ paths:
 
 Read `docs/development/testing.md` (layer matrix, the window driver, manual checks on a real desktop, troubleshooting).
 
-- Never weaken the guards in `scripts/gpui-build-e2e.mjs` and `scripts/build-release.mjs` (identifier, title, target directory) or `e2e/gpui/gpui-control-support.js` (GPUI identity, lock, owned scratch root, desktop-conflict checks).
+- Never weaken the guards in `scripts/gpui-build-e2e.mjs` and `scripts/build-release.mjs` (identifier, title, target directory) or `e2e/gpui/gpui-control-support.js` (GPUI identity, Tauri identifier refusal, lock, owned scratch root; the Tauri-era desktop-conflict checks were removed by ADR 0064).
 - One `gpui:control` session or `test:e2e:gpui` run at a time per checkout (`src-gpui/target-e2e`, lock `artifacts/gpui-control/active.lock`). Never start one while that lock exists, and never delete a lock you did not create.
 - Destructive tests index only fresh temporary roots. Scenarios start in English in their own theme.
 - Core and client tests use `tempfile` or in-memory SQLite; window tests use GPUI's test platform and the headless renderer, never a real display.

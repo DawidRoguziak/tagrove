@@ -189,6 +189,23 @@ mod tests {
         assert!(!PRIVACY_TEXT.is_empty());
     }
 
+    // about.e2e "shows the build version, exact offline documents": the texts shown are
+    // the files of the repository byte for byte, and the version is the package's.
+    #[test]
+    fn the_legal_texts_are_the_bundled_license_and_privacy_files() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let license = std::fs::read_to_string(root.join("LICENSE")).expect("read LICENSE");
+        let privacy = std::fs::read_to_string(root.join("PRIVACY.md")).expect("read PRIVACY.md");
+        assert_eq!(LICENSE_TEXT, license);
+        assert_eq!(PRIVACY_TEXT, privacy);
+        assert!(!license.is_empty() && !privacy.is_empty());
+        let package: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("package.json")).expect("read package.json"),
+        )
+        .expect("parse package.json");
+        assert_eq!(package["version"].as_str(), Some(info().version.as_str()));
+    }
+
     // AboutSection.test.tsx, "uses the system opener only after a click and shows a
     // selectable address on failure": the failed address shows until the next link is
     // asked for, and a link that opens leaves none.

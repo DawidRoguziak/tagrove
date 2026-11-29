@@ -134,9 +134,9 @@ class ReviewLenses(unittest.TestCase):
         call = f"betterScope({json.dumps(first)}, {json.dumps(again)})"
         self.assertEqual(run_in_node(call)["suggested_lenses"], first["suggested_lenses"])
         full = {"ok": True, "empty": False, "file_count": 2, "untracked": ["src-gpui/a.rs"],
-                "files": [{"path": "src-gpui/a.rs"}, {"path": "e2e/compare/b.js"}]}
+                "files": [{"path": "src-gpui/a.rs"}, {"path": "e2e/gpui/b.js"}]}
         merged = run_in_node(f"betterScope({json.dumps(first)}, {json.dumps(full)})")
-        self.assertEqual([entry["path"] for entry in merged["files"]], ["src-gpui/a.rs", "e2e/compare/b.js"])
+        self.assertEqual([entry["path"] for entry in merged["files"]], ["src-gpui/a.rs", "e2e/gpui/b.js"])
         self.assertEqual(merged["suggested_lenses"], first["suggested_lenses"])
         self.assertEqual(merged["untracked"], ["src-gpui/a.rs"])
         self.assertEqual(run_in_node(f"scopeProblem(betterScope({json.dumps(first)}, {json.dumps(full)}))"), "")
@@ -210,8 +210,8 @@ class ReviewScopeRelay(unittest.TestCase):
 class ScreenshotComparison(unittest.TestCase):
     """The parity step: a comparison that gives no screenshots is repaired or reported, never passed over."""
 
-    FAILED = {"ok": False, "available": True, "error": "compare:ui failed for search-applied", "pairs": [],
-              "failures": [{"command": "bun run compare:ui search-applied", "summary": "timed out"}]}
+    FAILED = {"ok": False, "available": True, "error": "parity comparison failed for search-applied", "pairs": [],
+              "failures": [{"command": "bun run gpui:control scenario search-applied", "summary": "timed out"}]}
     PAIRS = {"ok": True, "available": True,
              "pairs": [{"scenario": "search-applied", "tauri": "t.png", "gpui": "g.png"}]}
     FIXED = {"ok": True, "summary": "fixed the scenario"}
@@ -250,7 +250,7 @@ class ScreenshotComparison(unittest.TestCase):
         self.assertEqual(result["calls"], ["clerk: compare #1", "fixer: fix compare #1", "clerk: compare #2",
                                            "fixer: fix compare #2", "clerk: compare #3"])
         self.assertEqual(result["parity"]["rounds"], 0)
-        self.assertEqual(result["parity"]["error"], "compare:ui failed for search-applied")
+        self.assertEqual(result["parity"]["error"], "parity comparison failed for search-applied")
         self.assertTrue(result["go_on"])
 
     def test_a_missing_harness_and_a_silent_clerk_are_told_apart(self):
@@ -283,15 +283,15 @@ class ScreenshotComparison(unittest.TestCase):
 
 class Commands(unittest.TestCase):
     def test_allowed(self):
-        for command in ("cargo test --manifest-path src-tauri/Cargo.toml --locked -p media_tagger_client",
-                        "cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check", "bun run rust:clippy",
-                        "node --test e2e/compare", "python3 -m unittest discover -s scripts"):
+        for command in ("cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client",
+                        "cargo fmt --manifest-path src-gpui/Cargo.toml --all -- --check", "bun run rust:clippy",
+                        "node --test e2e/gpui", "python3 -m unittest discover -s scripts"):
             self.assertIsNone(port.command_problem(command), command)
 
     def test_refused(self):
         for command in ("cargo test -p media_tagger_client", "cargo install foo --locked", "bun run test:all",
                         "bun run test:e2e:tauri", "bun install", "rm -rf x", "cargo test --locked && rm x",
-                        "python3 script.py", "node script.js", "sh -c 'cargo test --locked'", "bun run app:control stop",
+                        "python3 script.py", "node script.js", "sh -c 'cargo test --locked'", "bun run gpui:dev",
                         "cargo test --locked $(id)", ""):
             self.assertIsNotNone(port.command_problem(command), command)
 

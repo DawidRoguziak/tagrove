@@ -1,179 +1,229 @@
-import assert from "node:assert/strict";
-import { SCREEN } from "./gpui-control-support.js";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { validateScenarioId } from "./gpui-control-support.js";
 
-// The steps and pure parts of `bun run test:e2e:gpui` (gpui-e2e.js): a short smoke through the
-// real GPUI window, driven with the input commands of gpui:control and checked against the
-// application's own snapshot (ADR 0053). Nothing here starts a process.
+// The pure parts of `bun run test:e2e:gpui` (gpui-e2e.js): the command line, the specs of
+// e2e/gpui/specs and their selection by tier, and running their steps through one gpui:control
+// session. Nothing here starts a session.
 
-// The start state of the session: the control seed (seven synthetic files) in a fresh
-// temporary media root, the dark theme, English.
-export const E2E_SCENARIO = "gallery-default";
-export const SEEDED_FILES = 7;
+// A spec is a module of e2e/gpui/specs that exports `name` (its file name), `tier`, the
+// `scenario` it starts from and its `steps` ({name, run(command, context)}).
+export const TIERS = Object.freeze(["core", "video", "scale"]);
+export const TIER_CHOICES = Object.freeze([...TIERS, "all"]);
+// Without --tier or --spec: the core tier, and the video tier when libmpv is found.
+export const DEFAULT_TIERS = Object.freeze(["core", "video"]);
+// The scale tier runs only with this variable set to 1.
+export const SCALE_VARIABLE = "MEDIATAGGER_E2E_SCALE";
+// The spec run first within its tier, so a broken window shows before the longer specs.
+export const FIRST_SPEC = "smoke";
+export const specsDirectory = fileURLToPath(new URL("./specs", import.meta.url));
 
-// Where the smoke points, in pixels of the 1440x900 window of that start state. The window has
-// no DOM to look a control up in; these places are fixed by the layout the comparison
-// scenarios capture.
-export const TARGETS = Object.freeze({
-  searchField: Object.freeze({ x: 600, y: 26 }),
-  settingsButton: Object.freeze({ x: 1284, y: 26 }),
-  // The first window control, beside the settings button.
-  minimizeButton: Object.freeze({ x: 1340, y: 26 }),
-  bulkActionsButton: Object.freeze({ x: 1158, y: 74 }),
-  // The second tile of the control seed's pinned order: control-1.png.
-  secondTile: Object.freeze({ x: 363, y: 227 }),
-  // Below the tiles: nothing to press and no tooltip.
-  blankGallery: Object.freeze({ x: 720, y: 680 }),
-  settingsPage: Object.freeze({ x: 720, y: 500 })
-});
-export const SECOND_TILE_FILE = "control-1.png";
-export const SETTINGS_TOOLTIP = "Open settings";
-export const MINIMIZE_TOOLTIP = "Minimize window";
-
-const usage = "Usage: bun run test:e2e:gpui [--list]";
+const usage =
+  "Usage: bun run test:e2e:gpui [--tier core|video|scale|all | --spec <name> ...] [--list]";
 
 export function parseE2eArguments(args) {
-  if (args.length === 0) return { list: false };
-  if (args.length === 1 && args[0] === "--list") return { list: true };
-  throw new Error(`Unknown arguments ${JSON.stringify(args)}. ${usage}`);
+  const options = { list: false, tier: null, specs: [] };
+  const unknown = () => new Error(`Unknown arguments ${JSON.stringify(args)}. ${usage}`);
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === "--list" && !options.list) options.list = true;
+    else if (argument === "--tier" && options.tier === null) {
+      const value = args[++index];
+      if (!TIER_CHOICES.includes(value)) throw unknown();
+      options.tier = value;
+    } else if (argument === "--spec") {
+      const value = args[++index];
+      if (typeof value !== "string" || value.startsWith("--")) throw unknown();
+      validateSpecName(value);
+      if (!options.specs.includes(value)) options.specs.push(value);
+    } else throw unknown();
+  }
+  if (options.tier !== null && options.specs.length)
+    throw new Error(`--tier and --spec do not go together. ${usage}`);
+  return options;
 }
 
-// The file name stem of a failed step's evidence: failed-03-a-search-changes-the-result-count.
-export function evidenceStem(index, name) {
+const SPEC_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+function validateSpecName(name) {
+  if (typeof name !== "string" || name.length > 64 || !SPEC_NAME.test(name))
+    throw new Error(
+      `Invalid spec name ${JSON.stringify(name)}: lower-case words joined by hyphens.`
+    );
+  return name;
+}
+
+// The checked, frozen form of a spec module; `expectedName` is its file name without .js.
+export function validateSpec(value, expectedName) {
+  const where = `spec ${expectedName}`;
+  if (validateSpecName(value?.name) !== expectedName)
+    throw new Error(`${where}: its name must be its file name, not ${JSON.stringify(value?.name)}`);
+  if (!TIERS.includes(value.tier))
+    throw new Error(`${where}: the tier must be one of ${TIERS.join(", ")}`);
+  validateScenarioId(value.scenario);
+  if (!Array.isArray(value.steps) || value.steps.length === 0)
+    throw new Error(`${where}: steps must be a non-empty array`);
+  const names = new Set();
+  for (const step of value.steps) {
+    if (typeof step?.name !== "string" || step.name.trim() === "" || typeof step.run !== "function")
+      throw new Error(`${where}: every step has a name and a run function`);
+    if (names.has(step.name)) throw new Error(`${where}: the step "${step.name}" is there twice`);
+    names.add(step.name);
+  }
+  return Object.freeze({
+    name: value.name,
+    tier: value.tier,
+    scenario: value.scenario,
+    steps: Object.freeze([...value.steps])
+  });
+}
+
+// Tier order, the first spec, then the name.
+export function orderSpecs(specs) {
+  const rank = (spec) => (spec.name === FIRST_SPEC ? 0 : 1);
+  return [...specs].sort(
+    (a, b) =>
+      TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier) ||
+      rank(a) - rank(b) ||
+      a.name.localeCompare(b.name)
+  );
+}
+
+// Every spec of the directory, checked and ordered.
+export async function loadSpecs(directory = specsDirectory) {
+  const files = (await fs.readdir(directory)).filter((file) => file.endsWith(".js")).sort();
+  const specs = [];
+  for (const file of files)
+    specs.push(
+      validateSpec(await import(pathToFileURL(path.join(directory, file)).href), file.slice(0, -3))
+    );
+  return orderSpecs(specs);
+}
+
+// What a run does with the specs: `run` in order, `skipped` with the reason of each (printed,
+// never silent). `refused` is set when an explicit choice (--tier or --spec) cannot run at all.
+export function selectSpecs(specs, { tier = null, specs: names = [] } = {}, gates = null) {
+  let chosen;
+  if (names.length) {
+    chosen = names.map((name) => {
+      const spec = specs.find((candidate) => candidate.name === name);
+      if (!spec)
+        throw new Error(
+          `Unknown spec ${JSON.stringify(name)}; the specs are ${specs.map((s) => s.name).join(", ")}`
+        );
+      return spec;
+    });
+    chosen = orderSpecs(chosen);
+  } else {
+    const tiers = tier === null ? DEFAULT_TIERS : tier === "all" ? TIERS : [tier];
+    chosen = specs.filter((spec) => tiers.includes(spec.tier));
+  }
+  if (gates === null) return { run: chosen, skipped: [], refused: null };
+  const run = [];
+  const skipped = [];
+  for (const spec of chosen) {
+    const reason = gateReason(spec.tier, gates);
+    if (reason) skipped.push({ spec, reason });
+    else run.push(spec);
+  }
+  const explicit = names.length > 0 || tier !== null;
+  const refused =
+    explicit && run.length === 0 && skipped.length > 0
+      ? `nothing of the chosen specs can run here: ${[...new Set(skipped.map((s) => s.reason))].join("; ")}`
+      : null;
+  return { run, skipped, refused };
+}
+
+// Why specs of a tier cannot run here, or null. `gates` = {libmpv, env}.
+export function gateReason(tier, { libmpv, env }) {
+  if (tier === "video" && !libmpv) return "libmpv was not found (ldconfig -p, /usr/lib*)";
+  if (tier === "scale" && env?.[SCALE_VARIABLE] !== "1") return `${SCALE_VARIABLE}=1 is not set`;
+  return null;
+}
+
+// True when ldconfig's cache lists a libmpv shared object.
+export function libmpvListed(text) {
+  return /^\s*libmpv\.so(\.\d+)*\s/m.test(String(text));
+}
+
+export const LIBMPV_FILES = Object.freeze(
+  ["/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/local/lib"].flatMap((dir) =>
+    ["libmpv.so.2", "libmpv.so.1"].map((name) => path.join(dir, name))
+  )
+);
+
+const execFileAsync = promisify(execFile);
+const ldconfig = async (command) =>
+  (await execFileAsync(command, ["-p"], { encoding: "utf8", timeout: 10_000 })).stdout;
+
+// Whether the video tier can run: libmpv in ldconfig's cache, or one of the usual files.
+export async function findLibmpv({ list = ldconfig, exists = existsSync } = {}) {
+  for (const command of ["ldconfig", "/sbin/ldconfig", "/usr/sbin/ldconfig"]) {
+    try {
+      if (libmpvListed(await list(command))) return true;
+      break;
+    } catch {
+      // Not on this path; try the next one.
+    }
+  }
+  return LIBMPV_FILES.some((file) => exists(file));
+}
+
+// The options of the run's one gpui:control start: the first spec's scenario and, when every
+// spec of the run is of the scale tier, a measurement session (docs/development/testing.md,
+// "Measurement sessions"): the release build, a frame log for `bun run measure frames`, and a
+// longer wait for a launch on an indexed large library. A run that mixes tiers keeps the
+// debug build of the other specs.
+export const SCALE_START_OPTIONS = Object.freeze([
+  "--release",
+  "--frame-log",
+  "--launch-timeout",
+  "120000"
+]);
+
+export function sessionStartArguments(specs) {
+  if (!specs.length) throw new Error("A run without specs starts no session");
+  const measured = specs.every((spec) => spec.tier === "scale");
+  return ["--scenario", specs[0].scenario, ...(measured ? SCALE_START_OPTIONS : [])];
+}
+
+// The lines of --list: each spec with its tier and scenario, then its numbered steps.
+export function listLines(specs) {
+  return specs.flatMap((spec) => [
+    `${spec.name} ${spec.tier} ${spec.scenario}`,
+    ...spec.steps.map((step, index) => `  ${index + 1} ${step.name}`)
+  ]);
+}
+
+// The file name stem of a failed step's evidence: failed-smoke-03-a-search-changes-the-result-count.
+export function evidenceStem(index, name, spec = null) {
   const slug = String(name)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
-  return `failed-${String(index + 1).padStart(2, "0")}-${slug || "step"}`;
+  const prefix = spec === null ? "failed" : `failed-${validateSpecName(spec)}`;
+  return `${prefix}-${String(index + 1).padStart(2, "0")}-${slug || "step"}`;
 }
 
-const at = ({ x, y }) => [String(x), String(y)];
-const scrollbar = (snapshot, name) => snapshot.scrollbars.find((bar) => bar.name === name);
-
-// The smoke. Each step gets `run(command, ...args)`, which performs one gpui:control command of
-// the session and resolves to its value; an input command's value carries the snapshot taken
-// once the application was idle again, so no step sleeps.
-export const SMOKE_STEPS = Object.freeze([
-  {
-    name: "the gallery shows the seeded tiles",
-    async run(command) {
-      const { idle, snapshot } = await command("probe");
-      assert.equal(idle, true, "the session starts idle");
-      assert.equal(snapshot.view, "gallery");
-      assert.deepEqual(
-        { width: snapshot.window.width, height: snapshot.window.height },
-        { width: SCREEN.width, height: SCREEN.height }
-      );
-      assert.equal(snapshot.library.results, SEEDED_FILES);
-      assert.equal(snapshot.library.scanRoots, 1);
-      assert.equal(snapshot.gallery.tiles, SEEDED_FILES);
-      assert.equal(snapshot.gallery.thumbnailsPending, 0);
-      assert.deepEqual(snapshot.dialogs, []);
-      assert.equal(snapshot.lightbox, null);
-    }
-  },
-  {
-    name: "a tooltip appears on hover and goes when the pointer leaves",
-    async run(command) {
-      const over = (await command("move", ...at(TARGETS.settingsButton))).snapshot;
-      assert.equal(over.window.active, true, "the first input activates the window");
-      assert.equal(over.tooltip, SETTINGS_TOOLTIP);
-      // Straight from a shown tooltip to the next control: the application is idle only once
-      // that control's own tooltip shows, a whole delay later.
-      const next = (await command("move", ...at(TARGETS.minimizeButton))).snapshot;
-      assert.equal(next.tooltip, MINIMIZE_TOOLTIP);
-      const away = (await command("move", ...at(TARGETS.blankGallery))).snapshot;
-      assert.equal(away.tooltip, null);
-    }
-  },
-  {
-    name: "a search changes the result count",
-    async run(command) {
-      const focused = (await command("click", ...at(TARGETS.searchField))).snapshot;
-      assert.ok(
-        focused.focus.includes("TextInput"),
-        `the search field has the focus: ${focused.focus}`
-      );
-      const typed = (await command("type", "zzz")).snapshot;
-      assert.equal(typed.search.text, "zzz");
-      assert.equal(typed.library.results, SEEDED_FILES, "typing alone applies nothing");
-      const applied = (await command("keys", "Enter")).snapshot;
-      assert.equal(applied.library.results, 0);
-      assert.equal(applied.gallery.tiles, 0);
-      await command("keys", "Control", "a");
-      const cleared = (await command("keys", "Backspace")).snapshot;
-      assert.equal(cleared.search.text, "");
-      const restored = (await command("keys", "Enter")).snapshot;
-      assert.equal(restored.library.results, SEEDED_FILES);
-      assert.equal(restored.gallery.thumbnailsPending, 0);
-    }
-  },
-  {
-    name: "a tile opens in the lightbox and Escape leaves it",
-    async run(command) {
-      const open = (await command("click", ...at(TARGETS.secondTile))).snapshot;
-      assert.deepEqual(open.dialogs, ["lightbox"]);
-      assert.equal(open.lightbox?.fileName, SECOND_TILE_FILE);
-      assert.equal(open.lightbox.index, 1);
-      assert.equal(open.lightbox.media, "ready", "idle means the original is decoded");
-      assert.equal(open.layers.modal, true);
-      assert.ok(
-        open.focus.some((context) => context.includes("Lightbox")),
-        `${open.focus}`
-      );
-      const closed = (await command("keys", "Escape")).snapshot;
-      assert.equal(closed.lightbox, null);
-      assert.deepEqual(closed.dialogs, []);
-      assert.equal(closed.layers.open, 0);
-    }
-  },
-  {
-    name: "Ctrl+A selects every result in selection mode",
-    async run(command) {
-      const mode = (await command("click", ...at(TARGETS.bulkActionsButton))).snapshot;
-      assert.deepEqual(mode.selection, { mode: true, count: 0 });
-      const all = (await command("keys", "Control", "a")).snapshot;
-      assert.deepEqual(all.selection, { mode: true, count: SEEDED_FILES });
-      const off = (await command("click", ...at(TARGETS.bulkActionsButton))).snapshot;
-      assert.deepEqual(off.selection, { mode: false, count: 0 });
-    }
-  },
-  {
-    name: "settings open, the page's overlay scrollbar reacts to the wheel, and Escape returns",
-    async run(command) {
-      const page = (await command("click", ...at(TARGETS.settingsButton))).snapshot;
-      assert.equal(page.view, "settings");
-      assert.equal(page.gallery, null);
-      assert.equal(page.settings.scrollTop, 0);
-      const rest = scrollbar(page, "settings-page");
-      assert.equal(rest?.visible, false, "no bar before the page is scrolled");
-      assert.ok(rest.maxOffset > 0, "the page is longer than the window");
-      const scrolled = (await command("wheel", ...at(TARGETS.settingsPage), "3")).snapshot;
-      assert.ok(scrolled.settings.scrollTop > 0, `scrolled: ${scrolled.settings.scrollTop}`);
-      const bar = scrollbar(scrolled, "settings-page");
-      assert.equal(bar?.visible, true, "the bar shows after a wheel turn");
-      assert.equal(bar.offset, scrolled.settings.scrollTop);
-      const back = (await command("keys", "Escape")).snapshot;
-      assert.equal(back.view, "gallery");
-      assert.equal(back.settings, null);
-      assert.equal(back.library.results, SEEDED_FILES);
-    }
-  }
-]);
-
-// Runs the steps in order and stops at the first that fails. `evidence(index, step, error)` is
-// called for the failed step before anything else happens to the session; what it throws is
-// noted and never hides the step's own error. `now` is the clock.
+// Runs the steps of one spec in order and stops at the first that fails: the later steps build
+// on the state the earlier ones left. `evidence(index, step, error)` is called for the failed
+// step before anything else happens to the session; what it throws is noted and never hides the
+// step's own error. Each step gets `run(command, context)`. `now` is the clock.
 export async function runSteps(
   steps,
   command,
-  { evidence = async () => {}, report = () => {}, now = Date.now } = {}
+  { evidence = async () => {}, report = () => {}, now = Date.now, context = {} } = {}
 ) {
   const results = [];
   for (const [index, step] of steps.entries()) {
     const started = now();
     try {
-      await step.run(command);
+      await step.run(command, context);
       results.push({ name: step.name, ok: true, ms: now() - started });
     } catch (error) {
       const result = {
@@ -200,10 +250,81 @@ export async function runSteps(
   };
 }
 
+// Runs the specs through one session. The session was started in `startedScenario`; every
+// other spec, and every spec after the first, begins with `scenario <id>` (a fresh profile and
+// seed). A failed step ends its spec, and the run goes on with the next one. `report(result,
+// number)` gets one result a step with its number in the whole run; `context(spec)` is what
+// the steps of a spec get besides `command`.
+export async function runSpecs(
+  specs,
+  command,
+  {
+    startedScenario = null,
+    evidence = async () => {},
+    report = () => {},
+    announce = () => {},
+    context = () => ({}),
+    now = Date.now
+  } = {}
+) {
+  const outcomes = [];
+  let offset = 0;
+  for (const [position, spec] of specs.entries()) {
+    announce(spec);
+    const first = offset;
+    offset += spec.steps.length;
+    if (position > 0 || spec.scenario !== startedScenario) {
+      const started = now();
+      try {
+        await command("scenario", spec.scenario);
+      } catch (error) {
+        const step = { name: `scenario ${spec.scenario}` };
+        const result = {
+          name: step.name,
+          ok: false,
+          ms: now() - started,
+          error: String(error?.message ?? error)
+        };
+        try {
+          result.evidence = await evidence(spec, -1, step, error);
+        } catch (evidenceError) {
+          result.evidenceError = String(evidenceError?.message ?? evidenceError);
+        }
+        report({ ...result, spec: spec.name }, first);
+        outcomes.push({
+          spec: spec.name,
+          ok: false,
+          results: [result],
+          skipped: spec.steps.map((s) => s.name)
+        });
+        continue;
+      }
+    }
+    const outcome = await runSteps(spec.steps, command, {
+      evidence: (index, step, error) => evidence(spec, index, step, error),
+      report: (result, index) => report({ ...result, spec: spec.name }, first + index),
+      context: context(spec),
+      now
+    });
+    outcomes.push({ spec: spec.name, ...outcome });
+  }
+  const passed = outcomes
+    .flatMap((outcome) => outcome.results)
+    .filter((result) => result.ok).length;
+  return {
+    ok: outcomes.every((outcome) => outcome.ok),
+    outcomes,
+    passed,
+    total: offset,
+    failed: outcomes.filter((outcome) => !outcome.ok).map((outcome) => outcome.spec)
+  };
+}
+
 // One line a step, in the form of the Test Anything Protocol.
 export function formatResult(result, index) {
   const status = result.ok ? "ok" : "not ok";
-  const lines = [`${status} ${index + 1} - ${result.name} (${result.ms} ms)`];
+  const label = result.spec ? `${result.spec}: ${result.name}` : result.name;
+  const lines = [`${status} ${index + 1} - ${label} (${result.ms} ms)`];
   if (!result.ok) {
     for (const line of result.error.split("\n")) lines.push(`  # ${line}`);
     if (result.evidence) lines.push(`  # evidence: ${result.evidence}`);

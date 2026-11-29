@@ -1,12 +1,12 @@
-diff --git a/src-tauri/crates/media_tagger_core/src/usecases/assets.rs b/src-tauri/crates/media_tagger_core/src/usecases/assets.rs
+diff --git a/src-gpui/crates/media_tagger_core/src/usecases/assets.rs b/src-gpui/crates/media_tagger_core/src/usecases/assets.rs
 index 5534205..5adc2e5 100644
---- a/src-tauri/crates/media_tagger_core/src/usecases/assets.rs
-+++ b/src-tauri/crates/media_tagger_core/src/usecases/assets.rs
+--- a/src-gpui/crates/media_tagger_core/src/usecases/assets.rs
++++ b/src-gpui/crates/media_tagger_core/src/usecases/assets.rs
 @@ -131,9 +131,12 @@ pub fn get_asset_query_sections_service(
      database.queries.sections(&database.admit()?, session_id)
  }
  
-+/// Upper bound for one summary lookup; the frontend hydrates larger selections in batches.
++/// Upper bound for one summary lookup; callers hydrate larger selections in batches.
 +const MAX_SUMMARY_BATCH: usize = 256;
 +
  pub fn validate_summary_batch(asset_ids: &[i64]) -> Result<(), String> {

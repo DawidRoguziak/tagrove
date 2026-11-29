@@ -64,6 +64,7 @@ use media_tagger_client::{
 };
 
 use super::chrome::{self, drag_surface, no_drag};
+use crate::control::hooks::{self, Target};
 use crate::ui::focus_visible;
 use crate::{
     opener,
@@ -1159,7 +1160,12 @@ impl SettingsView {
             .border_color(color(colors.border_soft))
             .rounded(px(RADII.panel))
             .bg(color(colors.surface_solid))
-            .children(links)
+            .children(
+                links
+                    .into_iter()
+                    .zip(SettingsSection::ALL)
+                    .map(|(link, section)| hooks::target(Target::SettingsNav(section.id()), link)),
+            )
             .into_any_element()
     }
 
@@ -1189,7 +1195,8 @@ impl SettingsView {
                     .child(heading(i18n.t("settings.scan.heading")))
                     .child(description(theme, i18n.t("settings.scan.description"))),
             )
-            .child(
+            .child(hooks::target(
+                Target::Button("settings.scan.chooseFolder"),
                 Button::new(CHOOSE_FOLDER_ID, i18n.t("settings.scan.chooseFolder"))
                     .debug_selector(CHOOSE_FOLDER_ID)
                     .variant(ButtonVariant::Primary)
@@ -1197,7 +1204,7 @@ impl SettingsView {
                     .on_click(
                         self.send_on_click(|| RuntimeInput::settings(SettingsCommand::PickFolder)),
                     ),
-            );
+            ));
 
         let rows: Vec<AnyElement> = visible_roots(roots, self.roots_expanded)
             .iter()
@@ -1262,7 +1269,8 @@ impl SettingsView {
                             .items_center()
                             .justify_end()
                             .gap(px(layout::roots::ACTIONS_GAP))
-                            .child(
+                            .child(hooks::target(
+                                Target::Button(&format!("settings.scan.autoScan.{index}")),
                                 Switch::new(
                                     root_switch_id(index),
                                     enabled,
@@ -1288,7 +1296,7 @@ impl SettingsView {
                                         )
                                     },
                                 ),
-                            )
+                            ))
                             .child(
                                 Button::new(root_rescan_id(index), i18n.t("settings.scan.rescan"))
                                     .debug_selector(root_rescan_id(index))
@@ -1300,7 +1308,8 @@ impl SettingsView {
                                         ))
                                     })),
                             )
-                            .child(
+                            .child(hooks::target(
+                                Target::Button(&format!("settings.scan.remove.{index}")),
                                 Button::new(root_remove_id(index), i18n.t("settings.scan.remove"))
                                     .debug_selector(root_remove_id(index))
                                     .variant(ButtonVariant::Danger)
@@ -1310,7 +1319,7 @@ impl SettingsView {
                                             remove_path.clone(),
                                         ))
                                     })),
-                            ),
+                            )),
                     )
                     .into_any_element()
             })
@@ -1363,7 +1372,8 @@ impl SettingsView {
             });
 
         let operation = |text: String| operation_row(theme, text);
-        let rescan = operation(i18n.t("settings.scan.rescanDescription")).child(
+        let rescan = operation(i18n.t("settings.scan.rescanDescription")).child(hooks::target(
+            Target::Button("settings.scan.rescanAll"),
             Button::new(RESCAN_ALL_ID, i18n.t("settings.scan.rescanAll"))
                 .debug_selector(RESCAN_ALL_ID)
                 .variant(ButtonVariant::Secondary)
@@ -1371,21 +1381,22 @@ impl SettingsView {
                 .on_click(
                     self.send_on_click(|| RuntimeInput::settings(SettingsCommand::RescanAll)),
                 ),
-        );
+        ));
         let thumbnails = operation(i18n.t("settings.scan.thumbnailsDescription")).child(
             div()
                 .flex()
                 .flex_none()
                 .flex_wrap()
                 .gap(px(layout::operation::ACTIONS_GAP))
-                .child(
+                .child(hooks::target(
+                    Target::Button("settings.scan.renderAllThumbnails"),
                     Button::new(RENDER_ALL_ID, i18n.t("settings.scan.renderAllThumbnails"))
                         .debug_selector(RENDER_ALL_ID)
                         .disabled(locked)
                         .on_click(self.send_on_click(|| {
                             RuntimeInput::settings(SettingsCommand::RenderAllThumbnails)
                         })),
-                )
+                ))
                 .child(
                     Button::new(
                         RENDER_FAILED_ID,
@@ -1628,12 +1639,11 @@ impl SettingsView {
                             .text_color(color(colors.text_muted))
                             .child(i18n.t("settings.appearance.theme.label")),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(layout::theme_choice::GAP))
-                            .children(cards),
-                    ),
+                    .child(div().flex().gap(px(layout::theme_choice::GAP)).children(
+                        cards.into_iter().zip(THEME_CHOICES).map(|(card, choice)| {
+                            hooks::target(Target::ThemeCard(choice.css_name()), card)
+                        }),
+                    )),
             )
             .into_any_element()
     }
@@ -1770,7 +1780,7 @@ impl SettingsView {
             .child(
                 div()
                     .max_w(px(layout::select::MAX_WIDTH))
-                    .child(field)
+                    .child(hooks::target(Target::LanguageField, field))
                     .children(list),
             )
             .into_any_element()
@@ -1829,7 +1839,8 @@ impl SettingsView {
                                     .child(i18n.t("settings.danger.hint")),
                             ),
                     )
-                    .child(
+                    .child(hooks::target(
+                        Target::Button("settings.danger.clearLibrary"),
                         Button::new(CLEAR_LIBRARY_ID, i18n.t("settings.danger.clearLibrary"))
                             .debug_selector(CLEAR_LIBRARY_ID)
                             .variant(ButtonVariant::Danger)
@@ -1837,7 +1848,7 @@ impl SettingsView {
                             .on_click(self.send_on_click(|| {
                                 RuntimeInput::settings(SettingsCommand::OpenClearConfirm)
                             })),
-                    ),
+                    )),
             )
             .child(status_block(
                 "settings-danger-status",
@@ -2074,7 +2085,8 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap(px(layout::confirm::BUTTONS_GAP))
-                            .child(
+                            .child(hooks::target(
+                                Target::Button("common.remove"),
                                 Button::new(REMOVE_CONFIRM_ID, i18n.t("common.remove"))
                                     .debug_selector(REMOVE_CONFIRM_ID)
                                     .variant(ButtonVariant::Danger)
@@ -2082,15 +2094,16 @@ impl SettingsView {
                                     .on_click(self.send_on_click(|| {
                                         RuntimeInput::settings(SettingsCommand::ConfirmRemoveRoot)
                                     })),
-                            )
-                            .child(
+                            ))
+                            .child(hooks::target(
+                                Target::Button("common.cancel"),
                                 Button::new(REMOVE_CANCEL_ID, i18n.t("common.cancel"))
                                     .debug_selector(REMOVE_CANCEL_ID)
                                     .disabled(locked)
                                     .on_click(self.send_on_click(|| {
                                         RuntimeInput::settings(SettingsCommand::CancelRemoveRoot)
                                     })),
-                            ),
+                            )),
                     ),
             );
         let clear = Modal::new("settings-clear-library-dialog", &self.clear_modal)
@@ -2109,7 +2122,8 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .gap(px(layout::confirm::BUTTONS_GAP))
-                            .child(
+                            .child(hooks::target(
+                                Target::Button("common.yes"),
                                 Button::new(CLEAR_CONFIRM_ID, i18n.t("common.yes"))
                                     .debug_selector(CLEAR_CONFIRM_ID)
                                     .variant(ButtonVariant::Danger)
@@ -2117,15 +2131,16 @@ impl SettingsView {
                                     .on_click(self.send_on_click(|| {
                                         RuntimeInput::settings(SettingsCommand::ConfirmClear)
                                     })),
-                            )
-                            .child(
+                            ))
+                            .child(hooks::target(
+                                Target::Button("common.no"),
                                 Button::new(CLEAR_CANCEL_ID, i18n.t("common.no"))
                                     .debug_selector(CLEAR_CANCEL_ID)
                                     .disabled(locked)
                                     .on_click(self.send_on_click(|| {
                                         RuntimeInput::settings(SettingsCommand::CloseClearConfirm)
                                     })),
-                            ),
+                            )),
                     ),
             );
         [remove.into_any_element(), clear.into_any_element()]

@@ -1,132 +1,140 @@
-diff --git a/src/features/gallery/GalleryStatusFooter.tsx b/src/features/gallery/GalleryStatusFooter.tsx
-index db538d1..ff6c2f9 100644
---- a/src/features/gallery/GalleryStatusFooter.tsx
-+++ b/src/features/gallery/GalleryStatusFooter.tsx
-@@ -20,6 +20,7 @@ export function GalleryStatusFooter(props: GalleryStatusFooterProps) {
-       <h2 class="max-w-full text-xl font-semibold text-base-content">
-         {t("gallery.endOfResults")}
-       </h2>
-+      <p class="text-sm text-[var(--text-muted)]">{t("gallery.endOfResultsHint")}</p>
-       <p class="flex max-w-full items-center justify-center gap-2 font-mono text-[14px] text-[var(--text-muted)]">
-         <span class="size-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
-         <span class="min-w-0 [overflow-wrap:anywhere]">
-diff --git a/src/i18n/locales/cs.json b/src/i18n/locales/cs.json
-index 2c03ca3..b7a602e 100644
---- a/src/i18n/locales/cs.json
-+++ b/src/i18n/locales/cs.json
-@@ -83,6 +83,7 @@
-     "suggestionsRetry": "Návrhy nejsou dostupné. Zkusit znovu"
+diff --git a/src-gpui/crates/media_tagger_client/locales/cs.json b/src-gpui/crates/media_tagger_client/locales/cs.json
+index f2e6a7b..3b2005f 100644
+--- a/src-gpui/crates/media_tagger_client/locales/cs.json
++++ b/src-gpui/crates/media_tagger_client/locales/cs.json
+@@ -17,7 +17,8 @@
+     "loading": "Načítání...",
+     "yes": "ANO",
+     "no": "Ne",
+-    "libraryBusy": "Probíhá skenování nebo jiná operace s knihovnou. Zkuste to znovu, až skončí."
++    "libraryBusy": "Probíhá skenování nebo jiná operace s knihovnou. Zkuste to znovu, až skončí.",
++    "endOfResultsHint": "Posuňte se nahoru a pokračujte"
    },
-   "gallery": {
-+    "endOfResultsHint": "Posuňte se nahoru a pokračujte",
-     "noFoldersTitle": "Nejsou připojené žádné složky",
-     "noFoldersDescription": "Přidejte první složku, abyste mohli začít procházet a označovat média.",
-     "addFirstFolder": "Přidat první složku",
-diff --git a/src/i18n/locales/de.json b/src/i18n/locales/de.json
-index 34858c5..b741465 100644
---- a/src/i18n/locales/de.json
-+++ b/src/i18n/locales/de.json
-@@ -83,6 +83,7 @@
-     "suggestionsRetry": "Vorschläge nicht verfügbar. Erneut versuchen"
+   "lazyLoad": {
+     "settingsFailed": "Nastavení se nepodařilo načíst",
+diff --git a/src-gpui/crates/media_tagger_client/locales/de.json b/src-gpui/crates/media_tagger_client/locales/de.json
+index 2944300..519beef 100644
+--- a/src-gpui/crates/media_tagger_client/locales/de.json
++++ b/src-gpui/crates/media_tagger_client/locales/de.json
+@@ -17,7 +17,8 @@
+     "loading": "Laden...",
+     "yes": "JA",
+     "no": "Nein",
+-    "libraryBusy": "Ein Scan oder ein anderer Bibliotheksvorgang läuft. Nach dessen Abschluss erneut versuchen."
++    "libraryBusy": "Ein Scan oder ein anderer Bibliotheksvorgang läuft. Nach dessen Abschluss erneut versuchen.",
++    "endOfResultsHint": "Nach oben scrollen, um weiter zu stöbern"
    },
-   "gallery": {
-+    "endOfResultsHint": "Nach oben scrollen, um weiter zu stöbern",
-     "noFoldersTitle": "Keine Ordner verbunden",
-     "noFoldersDescription": "Fügen Sie Ihren ersten Ordner hinzu, um Medien zu durchsuchen und zu taggen.",
-     "addFirstFolder": "Ersten Ordner hinzufügen",
-diff --git a/src/i18n/locales/en.json b/src/i18n/locales/en.json
-index 2a8e949..af9d633 100644
---- a/src/i18n/locales/en.json
-+++ b/src/i18n/locales/en.json
-@@ -83,6 +83,7 @@
-     "suggestionsRetry": "Suggestions unavailable. Retry"
+   "lazyLoad": {
+     "settingsFailed": "Einstellungen konnten nicht geladen werden",
+diff --git a/src-gpui/crates/media_tagger_client/locales/en.json b/src-gpui/crates/media_tagger_client/locales/en.json
+index db77f41..b81cbee 100644
+--- a/src-gpui/crates/media_tagger_client/locales/en.json
++++ b/src-gpui/crates/media_tagger_client/locales/en.json
+@@ -17,7 +17,8 @@
+     "loading": "Loading...",
+     "yes": "YES",
+     "no": "No",
+-    "libraryBusy": "A scan or another library operation is running. Try again when it finishes."
++    "libraryBusy": "A scan or another library operation is running. Try again when it finishes.",
++    "endOfResultsHint": "Scroll up to keep browsing"
    },
-   "gallery": {
-+    "endOfResultsHint": "Scroll up to keep browsing",
-     "noFoldersTitle": "No folders attached",
-     "noFoldersDescription": "Add your first folder to start browsing and tagging media.",
-     "addFirstFolder": "Add first folder",
-diff --git a/src/i18n/locales/es.json b/src/i18n/locales/es.json
-index e6ea374..5024840 100644
---- a/src/i18n/locales/es.json
-+++ b/src/i18n/locales/es.json
-@@ -83,6 +83,7 @@
-     "suggestionsRetry": "Sugerencias no disponibles. Reintentar"
+   "lazyLoad": {
+     "settingsFailed": "Settings could not be loaded",
+diff --git a/src-gpui/crates/media_tagger_client/locales/es.json b/src-gpui/crates/media_tagger_client/locales/es.json
+index bf2e97f..d9b0924 100644
+--- a/src-gpui/crates/media_tagger_client/locales/es.json
++++ b/src-gpui/crates/media_tagger_client/locales/es.json
+@@ -17,7 +17,8 @@
+     "loading": "Cargando...",
+     "yes": "SÍ",
+     "no": "No",
+-    "libraryBusy": "Hay un escaneo u otra operación de la biblioteca en curso. Vuelve a intentarlo cuando termine."
++    "libraryBusy": "Hay un escaneo u otra operación de la biblioteca en curso. Vuelve a intentarlo cuando termine.",
++    "endOfResultsHint": "Desplázate hacia arriba para seguir"
    },
-   "gallery": {
-+    "endOfResultsHint": "Desplázate hacia arriba para seguir",
-     "noFoldersTitle": "No hay carpetas adjuntas",
-     "noFoldersDescription": "Añade tu primera carpeta para empezar a explorar y etiquetar contenido multimedia.",
-     "addFirstFolder": "Añadir primera carpeta",
-diff --git a/src/i18n/locales/fr.json b/src/i18n/locales/fr.json
-index 16a0357..74b041a 100644
---- a/src/i18n/locales/fr.json
-+++ b/src/i18n/locales/fr.json
-@@ -83,6 +83,7 @@
-     "suggestionsRetry": "Suggestions indisponibles. Réessayer"
+   "lazyLoad": {
+     "settingsFailed": "No se pudo cargar la configuración",
+diff --git a/src-gpui/crates/media_tagger_client/locales/fr.json b/src-gpui/crates/media_tagger_client/locales/fr.json
+index 827aa6a..212f2d7 100644
+--- a/src-gpui/crates/media_tagger_client/locales/fr.json
++++ b/src-gpui/crates/media_tagger_client/locales/fr.json
+@@ -17,7 +17,8 @@
+     "loading": "Chargement...",
+     "yes": "OUI",
+     "no": "Non",
+-    "libraryBusy": "Une analyse ou une autre opération sur la bibliothèque est en cours. Réessayez une fois terminée."
++    "libraryBusy": "Une analyse ou une autre opération sur la bibliothèque est en cours. Réessayez une fois terminée.",
++    "endOfResultsHint": "Faites défiler vers le haut pour continuer"
    },
-   "gallery": {
-+    "endOfResultsHint": "Faites défiler vers le haut pour continuer",
-     "noFoldersTitle": "Aucun dossier attaché",
-     "noFoldersDescription": "Ajoutez votre premier dossier pour commencer à parcourir et taguer les médias.",
-     "addFirstFolder": "Ajouter le premier dossier",
-diff --git a/src/i18n/locales/it.json b/src/i18n/locales/it.json
-index 7bc662a..cb50f44 100644
---- a/src/i18n/locales/it.json
-+++ b/src/i18n/locales/it.json
-@@ -83,6 +83,7 @@
-     "suggestionsRetry": "Suggerimenti non disponibili. Riprova"
+   "lazyLoad": {
+     "settingsFailed": "Impossible de charger les paramètres",
+diff --git a/src-gpui/crates/media_tagger_client/locales/it.json b/src-gpui/crates/media_tagger_client/locales/it.json
+index e435171..3ca8dce 100644
+--- a/src-gpui/crates/media_tagger_client/locales/it.json
++++ b/src-gpui/crates/media_tagger_client/locales/it.json
+@@ -17,7 +17,8 @@
+     "loading": "Caricamento...",
+     "yes": "SÌ",
+     "no": "No",
+-    "libraryBusy": "È in corso una scansione o un'altra operazione sulla libreria. Riprova al termine."
++    "libraryBusy": "È in corso una scansione o un'altra operazione sulla libreria. Riprova al termine.",
++    "endOfResultsHint": "Scorri verso l'alto per continuare"
    },
-   "gallery": {
-+    "endOfResultsHint": "Scorri verso l'alto per continuare",
-     "noFoldersTitle": "Nessuna cartella collegata",
-     "noFoldersDescription": "Aggiungi la prima cartella per iniziare a sfogliare e taggare i media.",
-     "addFirstFolder": "Aggiungi prima cartella",
-diff --git a/src/i18n/locales/ja.json b/src/i18n/locales/ja.json
-index 5444a67..4fc808d 100644
---- a/src/i18n/locales/ja.json
-+++ b/src/i18n/locales/ja.json
-@@ -83,6 +83,7 @@
-     "suggestionsRetry": "候補を表示できません。再試行"
+   "lazyLoad": {
+     "settingsFailed": "Impossibile caricare le impostazioni",
+diff --git a/src-gpui/crates/media_tagger_client/locales/ja.json b/src-gpui/crates/media_tagger_client/locales/ja.json
+index bb1a6b0..d8dce0f 100644
+--- a/src-gpui/crates/media_tagger_client/locales/ja.json
++++ b/src-gpui/crates/media_tagger_client/locales/ja.json
+@@ -17,7 +17,8 @@
+     "loading": "読み込み中...",
+     "yes": "はい",
+     "no": "いいえ",
+-    "libraryBusy": "スキャンまたは別のライブラリ操作を実行中です。完了してからもう一度お試しください。"
++    "libraryBusy": "スキャンまたは別のライブラリ操作を実行中です。完了してからもう一度お試しください。",
++    "endOfResultsHint": "上にスクロールして閲覧を続けます"
    },
-   "gallery": {
-+    "endOfResultsHint": "上にスクロールして閲覧を続けます",
-     "noFoldersTitle": "フォルダーが接続されていません",
-     "noFoldersDescription": "最初のフォルダーを追加して、メディアの閲覧とタグ付けを開始しましょう。",
-     "addFirstFolder": "最初のフォルダーを追加",
-diff --git a/src/i18n/locales/ko.json b/src/i18n/locales/ko.json
-index 5dd135a..80ad05b 100644
---- a/src/i18n/locales/ko.json
-+++ b/src/i18n/locales/ko.json
-@@ -83,6 +83,7 @@
-     "suggestionsRetry": "추천을 사용할 수 없습니다. 다시 시도"
+   "lazyLoad": {
+     "settingsFailed": "設定を読み込めませんでした",
+diff --git a/src-gpui/crates/media_tagger_client/locales/ko.json b/src-gpui/crates/media_tagger_client/locales/ko.json
+index 3b88e3d..1d2f02e 100644
+--- a/src-gpui/crates/media_tagger_client/locales/ko.json
++++ b/src-gpui/crates/media_tagger_client/locales/ko.json
+@@ -17,7 +17,8 @@
+     "loading": "로딩 중...",
+     "yes": "예",
+     "no": "아니요",
+-    "libraryBusy": "스캔 또는 다른 라이브러리 작업이 진행 중입니다. 완료된 후 다시 시도하세요."
++    "libraryBusy": "스캔 또는 다른 라이브러리 작업이 진행 중입니다. 완료된 후 다시 시도하세요.",
++    "endOfResultsHint": "위로 스크롤하여 계속 둘러보세요"
    },
-   "gallery": {
-+    "endOfResultsHint": "위로 스크롤하여 계속 둘러보세요",
-     "noFoldersTitle": "연결된 폴더가 없습니다",
-     "noFoldersDescription": "첫 번째 폴더를 추가하여 미디어를 둘러보고 태그를 지정하세요.",
-     "addFirstFolder": "첫 번째 폴더 추가",
-diff --git a/src/i18n/locales/ru.json b/src/i18n/locales/ru.json
-index 33e7c88..70e58d1 100644
---- a/src/i18n/locales/ru.json
-+++ b/src/i18n/locales/ru.json
-@@ -83,6 +83,7 @@
-     "suggestionsRetry": "Подсказки недоступны. Повторить"
+   "lazyLoad": {
+     "settingsFailed": "설정을 불러오지 못했습니다",
+diff --git a/src-gpui/crates/media_tagger_client/locales/ru.json b/src-gpui/crates/media_tagger_client/locales/ru.json
+index e11e25e..08492dd 100644
+--- a/src-gpui/crates/media_tagger_client/locales/ru.json
++++ b/src-gpui/crates/media_tagger_client/locales/ru.json
+@@ -17,7 +17,8 @@
+     "loading": "Загрузка...",
+     "yes": "ДА",
+     "no": "Нет",
+-    "libraryBusy": "Идёт сканирование или другая операция с библиотекой. Повторите попытку после её завершения."
++    "libraryBusy": "Идёт сканирование или другая операция с библиотекой. Повторите попытку после её завершения.",
++    "endOfResultsHint": "Прокрутите вверх, чтобы продолжить"
    },
-   "gallery": {
-+    "endOfResultsHint": "Прокрутите вверх, чтобы продолжить",
-     "noFoldersTitle": "Папки не подключены",
-     "noFoldersDescription": "Добавьте первую папку, чтобы начать просмотр и добавление тегов к медиа.",
-     "addFirstFolder": "Добавить первую папку",
-diff --git a/src/i18n/locales/zh.json b/src/i18n/locales/zh.json
-index da79868..000e7ca 100644
---- a/src/i18n/locales/zh.json
-+++ b/src/i18n/locales/zh.json
-@@ -83,6 +83,7 @@
-     "suggestionsRetry": "建议不可用。重试"
+   "lazyLoad": {
+     "settingsFailed": "Не удалось загрузить настройки",
+diff --git a/src-gpui/crates/media_tagger_client/locales/zh.json b/src-gpui/crates/media_tagger_client/locales/zh.json
+index 04058f6..063a9bb 100644
+--- a/src-gpui/crates/media_tagger_client/locales/zh.json
++++ b/src-gpui/crates/media_tagger_client/locales/zh.json
+@@ -17,7 +17,8 @@
+     "loading": "加载中...",
+     "yes": "是",
+     "no": "否",
+-    "libraryBusy": "正在扫描或执行其他媒体库操作。请在完成后重试。"
++    "libraryBusy": "正在扫描或执行其他媒体库操作。请在完成后重试。",
++    "endOfResultsHint": "向上滚动以继续浏览"
    },
-   "gallery": {
-+    "endOfResultsHint": "向上滚动以继续浏览",
-     "noFoldersTitle": "未添加任何文件夹",
-     "noFoldersDescription": "添加第一个文件夹以开始浏览和标记媒体。",
-     "addFirstFolder": "添加第一个文件夹",
+   "lazyLoad": {
+     "settingsFailed": "无法加载设置",

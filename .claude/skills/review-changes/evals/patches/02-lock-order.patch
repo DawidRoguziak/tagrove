@@ -1,7 +1,7 @@
-diff --git a/src-tauri/crates/media_tagger_core/src/usecases/assets.rs b/src-tauri/crates/media_tagger_core/src/usecases/assets.rs
+diff --git a/src-gpui/crates/media_tagger_core/src/usecases/assets.rs b/src-gpui/crates/media_tagger_core/src/usecases/assets.rs
 index 5534205..d6c92b9 100644
---- a/src-tauri/crates/media_tagger_core/src/usecases/assets.rs
-+++ b/src-tauri/crates/media_tagger_core/src/usecases/assets.rs
+--- a/src-gpui/crates/media_tagger_core/src/usecases/assets.rs
++++ b/src-gpui/crates/media_tagger_core/src/usecases/assets.rs
 @@ -3,7 +3,7 @@
  
  use std::{

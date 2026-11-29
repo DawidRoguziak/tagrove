@@ -1,6 +1,4 @@
-import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import fs from "node:fs/promises";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -9,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 // window driver of the GPUI adapter. Nothing here starts a process, except the owned process
 // group that stopOwnedGroup stops.
 
-// The private display is fixed by `start`, the same screen app:control gives the Tauri window.
+// The private display is fixed by `start`, a fixed screen size.
 export const SCREEN = Object.freeze({ width: 1440, height: 900, depth: 24 });
 export const SCRATCH_PREFIX = "media-tagger-gpui-control-";
 // The seeded media directory of the running scenario, exported to the application.
@@ -17,9 +15,11 @@ export const SCENARIO_MEDIA_VARIABLE = "MEDIATAGGER_GPUI_SCENARIO_MEDIA";
 // Names the file of the application's frame log (media_tagger_client::probe); set only for a
 // session started with --frame-log.
 export const FRAME_LOG_VARIABLE = "MEDIATAGGER_GPUI_FRAME_LOG";
-// Driver ports of desktop E2E (wdio) and app:control. A busy one means a desktop run is live.
-export const DESKTOP_E2E_PORTS = Object.freeze([4444, 4446, 4447]);
-export const APP_CONTROL_LOCK = path.join("artifacts", "app-control", "active.lock");
+// The directory every path of a dialog answer must lie in: the session's scratch root
+// (media_tagger_client::probe, ADR 0063). The application refuses every answer without it.
+export const DIALOG_ROOT_VARIABLE = "MEDIATAGGER_E2E_DIALOG_ROOT";
+// The most paths one dialog answer carries (MAX_DIALOG_PATHS of the application).
+export const DIALOG_PATHS_MAX = 8;
 export const GPUI_CONTROL_LOCK = path.join("artifacts", "gpui-control", "active.lock");
 export const TAURI_IDENTIFIERS = Object.freeze([
   "com.example.mediatagger",
@@ -38,17 +38,23 @@ export const COMMAND_ARITIES = Object.freeze({
   stop: [0, 0],
   probe: [0, 0],
   wait: [1, 3],
-  move: [2, 2],
-  click: [2, 5],
-  dblclick: [2, 3],
+  dialog: [1, 8],
+  locate: [1, 1],
+  halt: [0, 0],
+  move: [1, 2],
+  click: [1, 5],
+  dblclick: [1, 3],
   modclick: [3, 4],
   press: [2, 3],
   release: [0, 1],
-  drag: [4, 7],
+  drag: [2, 7],
   wheel: [3, 4],
   keys: [1, 6],
   type: [1, 1]
 });
+
+// The arities of the pointer commands that may name targets, with their points as pixels.
+const POINT_ARITIES = Object.freeze({ move: [2, 2], click: [2, 5], dblclick: [2, 3], drag: [4, 7] });
 
 // The commands that send input to the window. Each one goes through xdotool on the session's
 // private display and returns once the application says it is idle again.
@@ -94,7 +100,16 @@ export function validateRequest(value) {
   if (value.command === "scenario") validateScenarioId(value.args[0]);
   if (value.command === "restart") parseLaunchTimeout(value.args[0]);
   if (value.command === "wait") parseWait(value.args);
-  if (INPUT_COMMANDS.includes(value.command)) parseInput(value.command, value.args);
+  if (value.command === "dialog") parseDialog(value.args);
+  if (value.command === "locate") parseTargetName(value.args[0]);
+  // A named target stands for a point of the window until the application says where it is;
+  // with its points written out the command has the arity of one written with pixels.
+  if (INPUT_COMMANDS.includes(value.command)) {
+    const expanded = expandTargets(value.command, value.args, () => ({ x: 0, y: 0 }));
+    const pixels = POINT_ARITIES[value.command];
+    if (pixels && (expanded.length < pixels[0] || expanded.length > pixels[1])) throw invalid();
+    parseInput(value.command, expanded);
+  }
   return value;
 }
 
@@ -250,7 +265,8 @@ export function sessionEnvironment(base, manifest, { frameLog = null } = {}) {
     LANGUAGE: "en",
     LC_ALL: "C.UTF-8",
     LANG: "C.UTF-8",
-    [SCENARIO_MEDIA_VARIABLE]: path.join(scratch, "media")
+    [SCENARIO_MEDIA_VARIABLE]: path.join(scratch, "media"),
+    [DIALOG_ROOT_VARIABLE]: scratch
   };
   // GPUI prefers Wayland whenever a compositor answers; the session has only its Xvfb.
   delete env.WAYLAND_DISPLAY;
@@ -291,7 +307,7 @@ export async function removeOwnedScratch(root, id) {
 }
 
 // The profile directory of the GPUI E2E identifier inside the session scratch, the only app
-// data the controller ever removes (the guard of clearE2eAppDataDir in e2e/wdio.conf.js).
+// data the controller ever removes.
 export function profileDirectory(scratch, identifier) {
   const dataHome = path.join(path.resolve(assertScratchPath(scratch)), "data");
   const directory = path.resolve(dataHome, String(identifier));
@@ -346,55 +362,6 @@ export function assertWindowIdentity(properties, { pid }) {
   return properties;
 }
 
-// The launcher of `bun run test:e2e:tauri` in this checkout: a process of this user that runs
-// the wdio CLI with this checkout's e2e/wdio.conf.js. It is only looked up, never signalled.
-export function findDesktopE2eRunner(root, { procRoot = "/proc", uid = process.getuid?.() } = {}) {
-  const config = path.resolve(root, "e2e", "wdio.conf.js");
-  let entries;
-  try {
-    entries = readdirSync(procRoot);
-  } catch {
-    return null;
-  }
-  for (const pid of entries) {
-    if (!/^\d+$/.test(pid)) continue;
-    try {
-      const dir = path.join(procRoot, pid);
-      if (uid !== undefined && statSync(dir).uid !== uid) continue;
-      const argv = readFileSync(path.join(dir, "cmdline"), "utf8").split("\0");
-      if (!argv.some((argument) => ["wdio", "wdio.js"].includes(path.basename(argument)))) continue;
-      const cwd = readlinkSync(path.join(dir, "cwd"));
-      if (argv.some((argument) => argument && path.resolve(cwd, argument) === config))
-        return Number(pid);
-    } catch {
-      // The process exited while scanning, or is not readable; keep looking.
-    }
-  }
-  return null;
-}
-
-// Why a GPUI session must not start now, or null. Desktop E2E, app:control and this controller
-// are display-bound and run one at a time per checkout.
-export function desktopConflict(root, { exists, procRoot, uid } = {}) {
-  const present =
-    exists ??
-    ((file) => {
-      try {
-        statSync(file);
-        return true;
-      } catch {
-        return false;
-      }
-    });
-  const appControlLock = path.join(root, APP_CONTROL_LOCK);
-  if (present(appControlLock))
-    return `${APP_CONTROL_LOCK} exists: an app:control session owns this checkout. Stop it first; never delete a live lock.`;
-  const runner = findDesktopE2eRunner(root, { procRoot, uid });
-  if (runner !== null)
-    return `bun run test:e2e:tauri is running in this checkout (process ${runner}); wait until it has finished.`;
-  return null;
-}
-
 export async function acquireLock(lockPath, owner) {
   let handle;
   try {
@@ -426,10 +393,18 @@ export async function releaseLock(lockPath, handle, id) {
 
 // Two captures in a row with the same pixels, different from the display before the window
 // opened, mean the window has drawn and stopped changing.
+//
+// A window whose animated pictures play (the probe's `animations`, epic E20) never stops
+// changing, and the application already counts a frame that only advanced an animation as rest
+// (the idle rule, ADR 0058). For a capture taken while animations play, two captures in a row
+// that both differ from the display before the window opened are enough: the window has drawn
+// and the display shows it. The application's own idle answer comes first in either case.
 export function createSettleTracker(baseline) {
   let previous = null;
-  return (signature) => {
-    const settled = signature !== baseline && signature === previous;
+  return (signature, { animated = false } = {}) => {
+    const drawn = signature !== baseline;
+    const settled =
+      drawn && (animated ? previous !== null && previous !== baseline : signature === previous);
     previous = signature;
     return settled;
   };
@@ -451,7 +426,7 @@ export function parseImageInfo(text) {
 // answer.
 
 export const POINTER_BUTTONS = Object.freeze({ left: 1, middle: 2, right: 3 });
-// Modifier names as app:control spells them, and what xdotool calls the keys.
+// Modifier names as the driver spells them, and what xdotool calls the keys.
 export const INPUT_MODIFIERS = Object.freeze({ Shift: "shift", Control: "ctrl", Alt: "alt" });
 // Names a script may use for a key, next to X keysym names (Return, Escape, a, F5, ...).
 export const KEY_ALIASES = Object.freeze({
@@ -524,6 +499,68 @@ function key(name) {
   if (!/^[A-Za-z0-9_]{1,32}$/.test(resolved ?? ""))
     throw invalid("a key is an X keysym name such as Return, Escape or a");
   return resolved;
+}
+
+// The targets the views name for `locate` (ADR 0063); the grammar is the one of
+// `media_tagger_client::probe::Target::parse`.
+export const TARGET_NAME_MAX = 160;
+const TARGET_NAME =
+  /^(search-field|settings-button|bulk-toggle|language-field|timeline-rail|tile:(0|[1-9]\d{0,8})|theme-card:[a-z0-9-]+|settings-nav:[a-z0-9-]+|button:[A-Za-z0-9._-]+|field:[a-z0-9-]+)$/;
+// The pointer commands whose points may be named targets: `click @search-field`, `drag @a @b`.
+export const TARGET_COMMANDS = Object.freeze(["move", "click", "dblclick", "drag"]);
+
+// A target's name, with or without the @ of a pointer command.
+export function parseTargetName(text) {
+  const name = typeof text === "string" && text.startsWith("@") ? text.slice(1) : text;
+  if (typeof name !== "string" || name.length > TARGET_NAME_MAX || !TARGET_NAME.test(name))
+    throw invalid(
+      "a target is tile:<index>, search-field, settings-button, bulk-toggle, theme-card:<id>, language-field, settings-nav:<section>, button:<i18n-key>, field:<id> or timeline-rail"
+    );
+  return name;
+}
+
+// The names of the targets a pointer command points at (its @name arguments), in order.
+export function targetNames(command, args) {
+  if (!TARGET_COMMANDS.includes(command)) return [];
+  const names = [];
+  let index = 0;
+  for (let point = 0; point < (command === "drag" ? 2 : 1); point++) {
+    if (args[index]?.startsWith?.("@")) {
+      names.push(parseTargetName(args[index]));
+      index += 1;
+    } else index += 2;
+  }
+  return names;
+}
+
+// The arguments with each @name replaced by the x and y of `at(name)`.
+export function expandTargets(command, args, at) {
+  if (!TARGET_COMMANDS.includes(command)) return args;
+  const expanded = [];
+  let index = 0;
+  for (let point = 0; point < (command === "drag" ? 2 : 1); point++) {
+    if (args[index]?.startsWith?.("@")) {
+      const { x, y } = at(parseTargetName(args[index]));
+      expanded.push(String(x), String(y));
+      index += 1;
+    } else {
+      expanded.push(...args.slice(index, index + 2));
+      index += 2;
+    }
+  }
+  return [...expanded, ...args.slice(index)];
+}
+
+// The point a pointer command aims at in a located target: the middle of what the last frame
+// showed of it, as a whole pixel of the window.
+export function targetCenter(located) {
+  const { x, y, width, height } = located?.bounds ?? {};
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0)
+    throw new Error(`The application located ${located?.name ?? "a target"} without bounds.`);
+  return {
+    x: Math.min(SCREEN.width - 1, Math.max(0, Math.floor(x + width / 2))),
+    y: Math.min(SCREEN.height - 1, Math.max(0, Math.floor(y + height / 2)))
+  };
 }
 
 // Optional arguments of a pointer command, in any order: a button, a count, modifiers, a hold.
@@ -818,7 +855,7 @@ export function assertInputDisplay(manifest, invoking = process.env) {
 
 // Runs the X tools of a session (xprop, import, xdotool). Display and authority come from the
 // session manifest only, and `prove` (assertPrivateDisplay of e2e/display.js, the proof the
-// Tauri specs use before a native capture) sees that environment before `execute` starts the
+// the specs use before a native capture) sees that environment before `execute` starts the
 // tool; when it throws, nothing runs. Both are parameters, so a test needs neither a display
 // nor a process.
 export function createXTool({ manifest, searchPath, prove, execute, timeoutMs }) {
@@ -979,11 +1016,33 @@ export function createProbeChannel({
         );
       return true;
     },
-    // kind is "probe" or "idle"; an idle request carries the time the application may wait.
-    request(kind, { timeoutMs = IDLE_TIMEOUT_MS } = {}) {
+    // kind is "probe", "idle", "dialog" or "locate"; an idle request carries the time the
+    // application may wait, a dialog request its answer ({cancel: true} or
+    // {paths: [absolute...]}), a locate request the target's name.
+    request(kind, { timeoutMs = IDLE_TIMEOUT_MS, answer, name } = {}) {
       if (closed) return Promise.reject(new Error(closed));
-      if (kind !== "probe" && kind !== "idle")
+      if (!["probe", "idle", "dialog", "locate"].includes(kind))
         return Promise.reject(invalid("unknown probe request"));
+      if (kind === "locate") {
+        try {
+          parseTargetName(name);
+        } catch (error) {
+          return Promise.reject(error);
+        }
+        if (name.startsWith("@")) return Promise.reject(invalid("a located name has no @"));
+      }
+      if (
+        kind === "dialog" &&
+        !(answer?.cancel === true && Object.keys(answer).length === 1) &&
+        !(
+          Array.isArray(answer?.paths) &&
+          Object.keys(answer).length === 1 &&
+          answer.paths.length >= 1 &&
+          answer.paths.length <= DIALOG_PATHS_MAX &&
+          answer.paths.every((entry) => typeof entry === "string" && path.isAbsolute(entry))
+        )
+      )
+        return Promise.reject(invalid("a dialog answer is cancel or absolute paths"));
       if (
         kind === "idle" &&
         (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > IDLE_TIMEOUT_MAX_MS)
@@ -991,7 +1050,14 @@ export function createProbeChannel({
         return Promise.reject(invalid(`an idle timeout is from 1 to ${IDLE_TIMEOUT_MAX_MS} ms`));
       nextId += 1;
       const id = nextId;
-      const body = kind === "idle" ? { id, request: kind, timeoutMs } : { id, request: kind };
+      const body =
+        kind === "idle"
+          ? { id, request: kind, timeoutMs }
+          : kind === "dialog"
+            ? { id, request: kind, ...answer }
+            : kind === "locate"
+              ? { id, request: kind, name }
+              : { id, request: kind };
       const budget = (kind === "idle" ? timeoutMs : 0) + marginMs;
       return new Promise((resolve, reject) => {
         const timer = setTimer(() => {
@@ -1018,6 +1084,43 @@ export function createProbeChannel({
     get pending() {
       return pending.size;
     }
+  };
+}
+
+// "dialog cancel" or "dialog <path> [path...]": what the next file or folder dialog of the
+// application answers instead of opening (ADR 0063). A path is relative to the session's
+// scratch root, without "." or ".." segments; the application checks the resolved path again.
+export function parseDialog(args) {
+  if (!Array.isArray(args) || args.length < 1 || args.length > DIALOG_PATHS_MAX)
+    throw invalid(`dialog takes cancel, or 1 to ${DIALOG_PATHS_MAX} paths`);
+  if (args[0] === "cancel") {
+    if (args.length !== 1) throw invalid("dialog cancel takes nothing else");
+    return { cancel: true };
+  }
+  for (const arg of args) {
+    if (
+      typeof arg !== "string" ||
+      arg === "" ||
+      arg.includes("\0") ||
+      path.isAbsolute(arg) ||
+      arg.split(/[\\/]/).some((part) => part === "." || part === "..")
+    )
+      throw invalid("a dialog path is relative to the session scratch, without . or ..");
+  }
+  return { paths: [...args] };
+}
+
+// The answer of parseDialog with its paths made absolute inside the session's scratch root.
+export function dialogAnswer(scratch, parsed) {
+  const root = assertScratchPath(scratch);
+  if (parsed.cancel) return { cancel: true };
+  return {
+    paths: parsed.paths.map((relative) => {
+      const absolute = path.resolve(root, relative);
+      if (!absolute.startsWith(`${root}${path.sep}`))
+        throw new Error("Refusing: a dialog path is outside the session scratch.");
+      return absolute;
+    })
   };
 }
 
@@ -1168,26 +1271,7 @@ export function validateSocketPath(socketPath) {
   return socketPath;
 }
 
-export async function requireFreePort(port) {
-  const server = net.createServer();
-  await new Promise((resolve, reject) => {
-    server.once("error", (error) =>
-      reject(
-        new Error(
-          error.code === "EADDRINUSE"
-            ? `Port ${port} is occupied; refusing to attach.`
-            : `Cannot check local port ${port}: ${error.code}. Local socket access is required.`
-        )
-      )
-    );
-    server.listen(port, "127.0.0.1", resolve);
-  });
-  await new Promise((resolve, reject) =>
-    server.close((error) => (error ? reject(error) : resolve()))
-  );
-}
-
-// Linux process groups let us stop native WebDriver/WebKit descendants as well as the driver.
+// Linux process groups let us stop the application and its helpers as well as the driver.
 // Exclude zombies: they cannot touch files and their reaping belongs to their parent.
 export async function liveGroupMembers(group) {
   const entries = await fs.readdir("/proc");

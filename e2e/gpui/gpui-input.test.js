@@ -7,6 +7,7 @@ import {
   createProbeChannel,
   dragPath,
   EXPECTED_IDENTIFIER,
+  expandTargets,
   factAt,
   factEquals,
   IDLE_TIMEOUT_MS,
@@ -14,6 +15,7 @@ import {
   inputBudgetMs,
   parseInput,
   parseProbeLine,
+  parseTargetName,
   parseWait,
   parseWindowId,
   parseXdotoolVersion,
@@ -22,6 +24,9 @@ import {
   releaseArguments,
   requireIdle,
   SCREEN,
+  TARGET_COMMANDS,
+  targetCenter,
+  targetNames,
   validateRequest,
   waitForFact,
   windowFocusArguments,
@@ -461,6 +466,144 @@ test("requests are numbered, sent as one line and answered by their own ID", asy
   const defaulted = surface.request("idle");
   defaulted.catch(() => {});
   assert.equal(JSON.parse(sent.at(-1)).timeoutMs, IDLE_TIMEOUT_MS);
+  surface.close();
+});
+
+test("a dialog answer is sent with its paths or as cancelled, and nothing else", async () => {
+  const { sent, surface, answer } = channel();
+
+  const paths = surface.request("dialog", { answer: { paths: ["/tmp/s/media/a.csv"] } });
+  const cancel = surface.request("dialog", { answer: { cancel: true } });
+  assert.deepEqual(sent, [
+    '{"id":1,"request":"dialog","paths":["/tmp/s/media/a.csv"]}\n',
+    '{"id":2,"request":"dialog","cancel":true}\n'
+  ]);
+  answer({ id: 1, ok: true, queued: 1 });
+  answer({ id: 2, ok: true, queued: 2 });
+  assert.equal((await paths).queued, 1);
+  assert.equal((await cancel).queued, 2);
+  for (const odd of [
+    undefined,
+    {},
+    { cancel: false },
+    { paths: [] },
+    { paths: ["relative/a.csv"] },
+    { paths: ["/a"], cancel: true },
+    { paths: Array(9).fill("/a") }
+  ])
+    await assert.rejects(
+      surface.request("dialog", { answer: odd }),
+      /a dialog answer is cancel or absolute paths/,
+      JSON.stringify(odd)
+    );
+  assert.equal(sent.length, 2, "nothing invalid was sent");
+  surface.close();
+});
+
+test("a pointer command may name a target instead of a point (ADR 0063)", () => {
+  for (const name of [
+    "tile:0",
+    "tile:120000",
+    "search-field",
+    "settings-button",
+    "bulk-toggle",
+    "theme-card:light",
+    "language-field",
+    "settings-nav:import-export",
+    "button:settings.scan.rescanAll",
+    "field:lightbox-tag",
+    "timeline-rail"
+  ]) {
+    assert.equal(parseTargetName(name), name);
+    assert.equal(parseTargetName(`@${name}`), name);
+  }
+  for (const odd of [
+    "",
+    "@",
+    "tile:",
+    "tile:01",
+    "tile:-1",
+    "Search-field",
+    "theme-card:Dark",
+    "settings-nav:../x",
+    "button:a b",
+    "field:Lightbox",
+    "lightbox:close",
+    `button:${"a".repeat(160)}`,
+    7
+  ])
+    assert.throws(() => parseTargetName(odd), /a target is tile:<index>/, String(odd));
+
+  assert.deepEqual(TARGET_COMMANDS, ["move", "click", "dblclick", "drag"]);
+  const at = (name) => ({ "search-field": { x: 700, y: 40 }, "tile:0": { x: 100, y: 200 } })[name];
+  assert.deepEqual(targetNames("click", ["@search-field", "right"]), ["search-field"]);
+  assert.deepEqual(expandTargets("click", ["@search-field", "right", "2"], at), [
+    "700",
+    "40",
+    "right",
+    "2"
+  ]);
+  assert.deepEqual(expandTargets("move", ["@tile:0"], at), ["100", "200"]);
+  assert.deepEqual(targetNames("drag", ["@tile:0", "@search-field", "0"]), [
+    "tile:0",
+    "search-field"
+  ]);
+  assert.deepEqual(expandTargets("drag", ["@tile:0", "5", "6", "Control"], at), [
+    "100",
+    "200",
+    "5",
+    "6",
+    "Control"
+  ]);
+  assert.deepEqual(expandTargets("drag", ["1", "2", "@tile:0"], at), ["1", "2", "100", "200"]);
+  assert.deepEqual(targetNames("keys", ["@tile:0"]), []);
+  assert.deepEqual(targetNames("click", ["10", "20"]), []);
+
+  for (const [command, args] of [
+    ["click", ["@search-field"]],
+    ["click", ["@tile:3", "right", "2", "Shift"]],
+    ["dblclick", ["@tile:3"]],
+    ["move", ["@settings-button"]],
+    ["drag", ["@tile:0", "@tile:5"]],
+    ["drag", ["@tile:0", "300", "400", "Control", "0"]],
+    ["locate", ["search-field"]],
+    ["locate", ["@button:common.yes"]]
+  ])
+    assert.equal(validateRequest({ command, args }).command, command, args.join(" "));
+  refused("click", ["@nope"], /a target is/);
+  refused("click", ["@search-field", "@tile:0"]);
+  refused("drag", ["@tile:0"]);
+  refused("move", ["@tile:0", "5"]);
+  refused("locate", []);
+  refused("locate", ["tile:01"], /a target is/);
+  refused("press", ["@tile:0"]);
+});
+
+test("a located target is aimed at in its middle, inside the window", () => {
+  assert.deepEqual(
+    targetCenter({ name: "tile:0", bounds: { x: 10, y: 20, width: 41, height: 10.5 } }),
+    { x: 30, y: 25 }
+  );
+  assert.deepEqual(
+    targetCenter({ bounds: { x: 1400, y: 880, width: 200, height: 100 } }),
+    { x: SCREEN.width - 1, y: SCREEN.height - 1 }
+  );
+  for (const odd of [{}, { bounds: { x: 1, y: 2, width: 0, height: 3 } }, { bounds: { x: "1" } }])
+    assert.throws(() => targetCenter(odd), /without bounds/);
+});
+
+test("a locate request names its target and nothing else", async () => {
+  const { sent, surface, answer } = channel();
+  const located = surface.request("locate", { name: "tile:4" });
+  assert.deepEqual(sent, ['{"id":1,"request":"locate","name":"tile:4"}\n']);
+  answer({ id: 1, ok: true, name: "tile:4", bounds: { x: 1, y: 2, width: 3, height: 4 } });
+  assert.deepEqual((await located).bounds, { x: 1, y: 2, width: 3, height: 4 });
+  const missing = surface.request("locate", { name: "tile:9" });
+  answer({ id: 2, ok: false, error: "the last frame did not draw that target" });
+  await assert.rejects(missing, /refused the request: the last frame did not draw/);
+  for (const name of [undefined, "", "@tile:1", "tile:01", "nope"])
+    await assert.rejects(surface.request("locate", { name }), /target|@/, String(name));
+  assert.equal(sent.length, 2, "nothing invalid was sent");
   surface.close();
 });
 

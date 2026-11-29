@@ -35,6 +35,7 @@ use media_tagger_client::{
 use super::{measure, BulkDock, MoveDown, MoveLeft, MoveRight, MoveUp, HANDLE_KEY_CONTEXT};
 use crate::ui::focus_visible;
 use crate::{
+    control::hooks::{self, Target},
     thumbs::TilePicture,
     ui::{
         fonts,
@@ -597,7 +598,14 @@ impl BulkDock {
                         .text_tooltip(tile.name.clone(), cx)
                         .child(tile.name),
                 )
-                .child(grip);
+                .child(hooks::target(
+                    Target::Button(&format!(
+                        "bulk.order.{}grip.{}",
+                        if larger { "larger." } else { "" },
+                        tile.index
+                    )),
+                    grip,
+                ));
             content.push(
                 div()
                     .id(ElementId::NamedInteger(

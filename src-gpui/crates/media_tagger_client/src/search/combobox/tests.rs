@@ -341,3 +341,42 @@ fn a_new_vocabulary_hides_the_old_results_and_resets_the_active_item() {
     assert_eq!(h.values(), ["camera", "cat"]);
     assert_eq!(h.combobox.active(), Some(0));
 }
+
+/// The tag editors (lightbox side panel, bulk dock) offer the same Retry as the search
+/// field (`SearchTagator` was shared): a failed search shows it across a blur, it is
+/// hidden while editing is disabled, and Retry focuses the field and shows the answer
+/// without making an item active or picking one.
+#[test]
+fn a_tag_editor_recovers_from_a_failed_search_through_retry() {
+    let mut h = Harness::new(&["cat", "dog"], crate::tagging::TAG_EDITOR_COMBOBOX);
+    let effects = h.combobox.set_excluded(vec!["dog".to_owned()]);
+    h.apply(effects);
+    h.focus();
+    h.fail_next = true;
+    h.type_text("ca");
+    h.settle();
+    assert!(h.combobox.failed());
+    assert!(h.combobox.items().is_empty());
+    let effects = h.combobox.focus_out();
+    h.apply(effects);
+    assert!(h.combobox.failed(), "Tab to the Retry keeps it");
+
+    let effects = h.combobox.set_disabled(true);
+    h.apply(effects);
+    assert!(!h.combobox.failed(), "a disabled editor shows no Retry");
+    let effects = h.combobox.set_disabled(false);
+    h.apply(effects);
+    assert!(h.combobox.failed());
+
+    let effects = h.combobox.retry();
+    h.apply(effects);
+    assert_eq!(h.focus_requests, 1, "Retry gives the field the focus");
+    h.focus();
+    h.settle();
+    assert!(!h.combobox.failed());
+    assert_eq!(h.values(), ["cat"]);
+    assert!(h.combobox.popup());
+    assert_eq!(h.combobox.active(), None);
+    assert!(h.picks.is_empty());
+    assert_eq!(h.combobox.value(), "ca");
+}

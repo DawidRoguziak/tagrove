@@ -270,3 +270,81 @@ fn a_page_of_an_earlier_opening_is_dropped() {
     assert_eq!(fx.items(), ["fresh"]);
     assert!(!fx.runtime().tag_list().loading());
 }
+
+/// Review-fixes "applies literal tags from Tag list, including exclusions, and preserves
+/// typed operators" (TAG-1), on SQLite: one of three images carries tags that look like
+/// search operators. The list's Apply quotes them, and the quoted and negated forms find
+/// exactly that image or exactly the others, while the bare words keep their operator
+/// meaning.
+#[test]
+fn literal_operator_like_tag_names_round_trip_through_the_list_and_search_on_the_real_core() {
+    const NAMES: [&str; 6] = [
+        "tags",
+        "tags:3",
+        "gn:trip",
+        "-holiday",
+        "say\"hello",
+        "path\\photo",
+    ];
+    let core = TempCore::start();
+    for index in 0..3 {
+        core.write_image(&format!("literal-{index:02}.png"));
+    }
+    let backend = core.backend();
+    backend
+        .scan_folder(TempCore::text(&core.media_dir()))
+        .expect("scan the media directory");
+    let ids = asset_ids(backend);
+    assert_eq!(ids.len(), 3);
+    backend
+        .set_asset_tags(
+            ids[0],
+            NAMES.iter().map(|name| (*name).to_owned()).collect(),
+        )
+        .expect("tag the first image");
+
+    let mut fx = Fixture::new(core.shared());
+    fx.send(RuntimeInput::Start);
+    fx.settle();
+    assert_eq!(fx.runtime().query().total(), 3);
+
+    // Apply of a single click includes the tag as a quoted literal.
+    fx.tag_list(TagListInput::Open);
+    fx.settle();
+    fx.tag_list(TagListInput::Click {
+        tag: "tags".into(),
+        count: 1,
+    });
+    fx.settle();
+    fx.executor.advance_and_run(SINGLE_CLICK_DELAY);
+    fx.settle();
+    fx.tag_list(TagListInput::Apply);
+    fx.settle();
+    assert_eq!(fx.runtime().search().filter_input(), "\"tags\"");
+    assert_eq!(fx.runtime().query().total(), 1);
+
+    // A double click excludes it.
+    fx.tag_list(TagListInput::Open);
+    fx.settle();
+    fx.tag_list(TagListInput::DoubleClick { tag: "tags".into() });
+    fx.tag_list(TagListInput::Apply);
+    fx.settle();
+    assert_eq!(fx.runtime().search().filter_input(), "-\"tags\"");
+    assert_eq!(fx.runtime().query().total(), 2);
+
+    let search = |fx: &mut Fixture, text: &str, total: usize| {
+        fx.send(RuntimeInput::Search(
+            media_tagger_client::search::SearchCommand::ApplyInput(text.into()),
+        ));
+        fx.settle();
+        assert_eq!(fx.runtime().query().total(), total, "search {text:?}");
+    };
+    for name in NAMES {
+        let quoted = format!("{name:?}");
+        search(&mut fx, &quoted, 1);
+        search(&mut fx, &format!("-{quoted}"), 2);
+    }
+    // Typed operators keep their meaning: the bare word is not the tag, `tags:6` counts tags.
+    search(&mut fx, "tags", 2);
+    search(&mut fx, "tags:6", 1);
+}

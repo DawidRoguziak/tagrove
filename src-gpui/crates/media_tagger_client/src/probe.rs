@@ -11,15 +11,24 @@
 //! knows (`media_tagger_gpui::control`, compiled into the E2E profile only).
 //!
 //! The surface reads and never writes: a request cannot click, type or change a
-//! model. Input goes through the display server, as a user's does.
+//! model. Input goes through the display server, as a user's does. The one exception
+//! is `dialog` (ADR 0063): it queues the answer the next file or folder dialog gets,
+//! because no input on the private display can answer the desktop portal's dialog.
+//! The adapter takes only paths inside the root that [`DIALOG_ROOT_VARIABLE`] names.
+//! `locate` reads where the last frame drew a named element ([`Target`]).
 
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
 use crate::{
+    backend::MetaFilter,
+    bulk::Dock,
     i18n::Language,
+    lightbox::{NavigationStatus, Shown},
     runtime::{AppRuntime, View},
+    search::{media_kind_value, FilterDescriptor},
+    settings::Settings,
     theme::ThemeName,
 };
 
@@ -28,8 +37,19 @@ use crate::{
 pub const REPLY_PREFIX: &str = "@tagrove-e2e ";
 /// The version of this grammar, sent in the first line.
 pub const PROTOCOL_VERSION: u64 = 1;
-/// A request line longer than this is refused unread.
-pub const MAX_REQUEST_BYTES: usize = 512;
+/// A request line longer than this is refused unread: room for a `dialog` request with
+/// a few absolute paths.
+pub const MAX_REQUEST_BYTES: usize = 4096;
+/// The most paths one `dialog` answer carries, and the longest a path may be.
+pub const MAX_DIALOG_PATHS: usize = 8;
+pub const MAX_DIALOG_PATH_BYTES: usize = 1024;
+/// The most dialog answers that may wait for their dialogs at once.
+pub const MAX_DIALOG_ANSWERS: usize = 4;
+/// The environment variable that names the directory a `dialog` answer's paths must
+/// lie in: the scratch root of the driver's session (`e2e/gpui/gpui-control.js` sets
+/// it). Without it every `dialog` request is refused. Read by the adapter's E2E build
+/// only (`media_tagger_gpui::control`).
+pub const DIALOG_ROOT_VARIABLE: &str = "MEDIATAGGER_E2E_DIALOG_ROOT";
 /// The longest an `idle` request may ask to wait.
 pub const MAX_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 /// A timer of a model counts as work while it is due within this time: the click
@@ -53,20 +73,37 @@ pub fn frame_log_line(frame: u64, started: Duration, took: Duration) -> String {
 }
 
 /// One request of the driver.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     /// Answer at once with the facts as they are.
     Probe { id: u64 },
     /// Answer once the application is idle, or when `timeout` has passed.
     Idle { id: u64, timeout: Duration },
+    /// Queue the answer of the next file or folder dialog (ADR 0063).
+    Dialog { id: u64, answer: DialogAnswer },
+    /// Answer where the last frame drew the target `name` (ADR 0063): a name of
+    /// [`Target`]'s allowlist, as [`Target::name`] writes it.
+    Locate { id: u64, name: String },
 }
 
 impl Request {
-    pub fn id(self) -> u64 {
+    pub fn id(&self) -> u64 {
         match self {
-            Self::Probe { id } | Self::Idle { id, .. } => id,
+            Self::Probe { id }
+            | Self::Idle { id, .. }
+            | Self::Dialog { id, .. }
+            | Self::Locate { id, .. } => *id,
         }
     }
+}
+
+/// What the next file or folder dialog answers instead of opening.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DialogAnswer {
+    /// The dialog was closed without a choice.
+    Cancel,
+    /// These absolute paths were chosen. A dialog that takes one path takes the first.
+    Paths(Vec<String>),
 }
 
 /// Why a request line was refused. `id` is the request's own id when the line had a
@@ -109,8 +146,56 @@ pub fn parse_request(line: &str) -> Result<Request, RequestError> {
                 .ok_or_else(|| refused("idle needs timeoutMs from 1 to 120000"))?;
             Ok(Request::Idle { id, timeout })
         }
-        Some("probe" | "idle") => Err(refused("the request has a member it does not take")),
-        _ => Err(refused("unknown request; expected probe or idle")),
+        Some("dialog") if only(&["id", "request", "cancel"]) => {
+            if members.get("cancel") == Some(&Value::Bool(true)) {
+                Ok(Request::Dialog {
+                    id,
+                    answer: DialogAnswer::Cancel,
+                })
+            } else {
+                Err(refused("dialog takes cancel: true, or paths"))
+            }
+        }
+        Some("dialog") if only(&["id", "request", "paths"]) => {
+            let paths = members
+                .get("paths")
+                .and_then(Value::as_array)
+                .filter(|paths| (1..=MAX_DIALOG_PATHS).contains(&paths.len()))
+                .and_then(|paths| {
+                    paths
+                        .iter()
+                        .map(|path| {
+                            path.as_str()
+                                .filter(|path| {
+                                    path.starts_with('/')
+                                        && path.len() <= MAX_DIALOG_PATH_BYTES
+                                        && !path.contains('\0')
+                                })
+                                .map(str::to_owned)
+                        })
+                        .collect::<Option<Vec<_>>>()
+                })
+                .ok_or_else(|| refused("dialog paths are 1 to 8 absolute paths"))?;
+            Ok(Request::Dialog {
+                id,
+                answer: DialogAnswer::Paths(paths),
+            })
+        }
+        Some("locate") if only(&["id", "request", "name"]) => members
+            .get("name")
+            .and_then(Value::as_str)
+            .and_then(Target::parse)
+            .map(|target| Request::Locate {
+                id,
+                name: target.name(),
+            })
+            .ok_or_else(|| refused(LOCATE_GRAMMAR)),
+        Some("probe" | "idle" | "dialog" | "locate") => {
+            Err(refused("the request has a member it does not take"))
+        }
+        _ => Err(refused(
+            "unknown request; expected probe, idle, dialog or locate",
+        )),
     }
 }
 
@@ -140,6 +225,138 @@ pub fn error_line(error: &RequestError) -> String {
 /// The answer to a request the surface could not serve (the window is gone).
 pub fn failure_line(id: u64, reason: &str) -> String {
     line(json!({ "id": id, "ok": false, "error": reason }))
+}
+
+/// The answer to a `dialog` request the surface queued: how many answers wait for
+/// their dialogs now.
+pub fn dialog_line(id: u64, queued: usize) -> String {
+    line(json!({ "id": id, "ok": true, "queued": queued }))
+}
+
+/// What a refused `locate` request is told.
+const LOCATE_GRAMMAR: &str = "locate takes the name of a target: tile:<index>, search-field, \
+     settings-button, bulk-toggle, theme-card:<id>, language-field, settings-nav:<section>, \
+     button:<i18n-key>, field:<id> or timeline-rail";
+
+/// The longest name a target may have.
+pub const MAX_TARGET_NAME_BYTES: usize = 160;
+
+/// An element the views name for the E2E control surface (ADR 0063): the allowlist of
+/// what a `locate` request may ask for. A view hands one to
+/// `media_tagger_gpui::control::hooks::target` around the element it names; the
+/// E2E build notes where the element was drawn, every other build nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target<'a> {
+    /// The gallery tile of the result at this index.
+    Tile(usize),
+    /// The text field of the search row.
+    SearchField,
+    /// The settings button of the top bar.
+    SettingsButton,
+    /// The bulk-actions toggle of the tools row.
+    BulkToggle,
+    /// A theme card of the settings page, by the theme's stored name (`light`, `dark`).
+    ThemeCard(&'a str),
+    /// The language field of the settings page.
+    LanguageField,
+    /// A navigation link of the settings page, by its section's id (`scan`, `about`).
+    SettingsNav(&'a str),
+    /// A button, by the locale key of its label (`settings.scan.rescanAll`).
+    Button(&'a str),
+    /// A text field without a label key of its own, by an id: `lightbox-tag`,
+    /// `dock-tag` (the tag editors' fields), `lightbox-group-key`, `lightbox-group-order`.
+    Field(&'a str),
+    /// The gallery's timeline rail.
+    TimelineRail,
+}
+
+impl<'a> Target<'a> {
+    /// The name a `locate` request gives: `tile:3`, `search-field`, `button:common.yes`.
+    pub fn name(&self) -> String {
+        match self {
+            Self::Tile(index) => format!("tile:{index}"),
+            Self::SearchField => "search-field".to_owned(),
+            Self::SettingsButton => "settings-button".to_owned(),
+            Self::BulkToggle => "bulk-toggle".to_owned(),
+            Self::ThemeCard(id) => format!("theme-card:{id}"),
+            Self::LanguageField => "language-field".to_owned(),
+            Self::SettingsNav(section) => format!("settings-nav:{section}"),
+            Self::Button(key) => format!("button:{key}"),
+            Self::Field(id) => format!("field:{id}"),
+            Self::TimelineRail => "timeline-rail".to_owned(),
+        }
+    }
+
+    /// The target `name` names, if it is one of the allowlist: a fixed name, or a
+    /// prefix and a suffix of its own grammar (a decimal index without leading zeros,
+    /// an id of lowercase letters, digits and dashes, a locale key of letters, digits,
+    /// dots, dashes and underscores).
+    pub fn parse(name: &'a str) -> Option<Self> {
+        if name.is_empty() || name.len() > MAX_TARGET_NAME_BYTES {
+            return None;
+        }
+        let id = |text: &str| {
+            !text.is_empty()
+                && text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        };
+        let key = |text: &str| {
+            !text.is_empty()
+                && text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+        };
+        match name {
+            "search-field" => return Some(Self::SearchField),
+            "settings-button" => return Some(Self::SettingsButton),
+            "bulk-toggle" => return Some(Self::BulkToggle),
+            "language-field" => return Some(Self::LanguageField),
+            "timeline-rail" => return Some(Self::TimelineRail),
+            _ => {}
+        }
+        let (prefix, rest) = name.split_once(':')?;
+        match prefix {
+            "tile"
+                if rest.bytes().all(|byte| byte.is_ascii_digit())
+                    && !rest.is_empty()
+                    && (rest == "0" || !rest.starts_with('0')) =>
+            {
+                rest.parse().ok().map(Self::Tile)
+            }
+            "theme-card" if id(rest) => Some(Self::ThemeCard(rest)),
+            "settings-nav" if id(rest) => Some(Self::SettingsNav(rest)),
+            "button" if key(rest) => Some(Self::Button(rest)),
+            "field" if id(rest) => Some(Self::Field(rest)),
+            _ => None,
+        }
+    }
+}
+
+/// Where the last frame drew a target, in pixels of the window (device pixels, the
+/// ones the driver's input takes), cut to what its scrollers and clips let show.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Located {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// The answer to a `locate` request whose target the last frame drew.
+pub fn locate_line(id: u64, name: &str, located: &Located) -> String {
+    let round = |value: f64| (value * 100.0).round() / 100.0;
+    line(json!({
+        "id": id,
+        "ok": true,
+        "name": name,
+        "bounds": {
+            "x": round(located.x),
+            "y": round(located.y),
+            "width": round(located.width),
+            "height": round(located.height),
+        },
+    }))
 }
 
 /// How a request ended.
@@ -370,6 +587,10 @@ pub struct ModelFacts {
     pub scan_roots: usize,
     /// The text of the search field (the draft).
     pub search_text: String,
+    /// The media kind the segmented control shows (`media_kind_value`).
+    pub search_kind: &'static str,
+    /// The filters the last valid submit applied.
+    pub search_applied: FilterDescriptor,
     pub favorites_only: bool,
     /// The last submit was refused.
     pub search_invalid: bool,
@@ -381,6 +602,88 @@ pub struct ModelFacts {
     pub dialogs: Vec<&'static str>,
     /// A settings operation runs.
     pub settings_locked: bool,
+    /// The operation that runs or ran last.
+    pub operation: Option<OperationFacts>,
+    /// The scan roots: path and startup scan.
+    pub roots: Vec<(String, bool)>,
+    /// What a root's `name` is relative to: the session's scratch root, which the
+    /// adapter sets from [`DIALOG_ROOT_VARIABLE`]. A root outside it, or every root
+    /// without it, is named by its last component, so a snapshot never carries an
+    /// absolute path.
+    pub roots_base: Option<String>,
+    /// The notices the models hold ([`Notice`]).
+    pub notices: Vec<Notice>,
+}
+
+/// A notice, alert or error line the window shows, by its locale key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    /// Where it shows ([`notice_source`]).
+    pub source: &'static str,
+    /// `info`, `warning` or `error`.
+    pub level: &'static str,
+    pub key: &'static str,
+}
+
+impl Notice {
+    pub const fn new(source: &'static str, level: &'static str, key: &'static str) -> Self {
+        Self { source, level, key }
+    }
+}
+
+/// The sources a notice can name.
+pub mod notice_source {
+    pub const GALLERY: &str = "gallery";
+    pub const SEARCH: &str = "search";
+    pub const SELECTION: &str = "selection";
+    pub const DOCK: &str = "dock";
+    pub const LIGHTBOX: &str = "lightbox";
+    pub const VIDEO: &str = "video";
+    pub const ALL: [&str; 6] = [GALLERY, SEARCH, SELECTION, DOCK, LIGHTBOX, VIDEO];
+}
+
+/// A settings operation (`operation` of a snapshot).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationFacts {
+    /// The operation's name (`Settings::last_operation`).
+    pub name: &'static str,
+    pub running: bool,
+    /// The progress its section shows, while it shows one.
+    pub processed: Option<usize>,
+    pub total: Option<usize>,
+    /// The locale key of the section's line, unless it is an error
+    /// (`StatusMessage::summary_key`).
+    pub summary_key: Option<&'static str>,
+    /// The locale key of the section's error line (`StatusMessage::error_key`).
+    pub error_key: Option<&'static str>,
+}
+
+impl OperationFacts {
+    fn of(settings: &Settings) -> Option<Self> {
+        let (name, section) = settings.last_operation()?;
+        let status = settings.status(section);
+        Some(Self {
+            name,
+            running: settings.is_locked(),
+            processed: status.progress.as_ref().map(|progress| progress.processed),
+            total: status.progress.as_ref().map(|progress| progress.total),
+            summary_key: status.message.summary_key(),
+            error_key: status.message.error_key(),
+        })
+    }
+}
+
+/// The name of a scan root in a snapshot: relative to `base` when it lies inside it,
+/// else its last component.
+pub fn root_name(path: &str, base: Option<&str>) -> String {
+    let path = std::path::Path::new(path);
+    if let Some(relative) = base.and_then(|base| path.strip_prefix(base).ok()) {
+        if !relative.as_os_str().is_empty() {
+            return relative.to_string_lossy().into_owned();
+        }
+    }
+    path.file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
 /// The names of the dialogs a snapshot can list.
@@ -391,23 +694,41 @@ pub mod dialog {
     pub const CLEAR_LIBRARY: &str = "clear-library";
     pub const DUPLICATES: &str = "duplicates";
     pub const DUPLICATE_DELETE: &str = "duplicate-delete";
-    pub const ALL: [&str; 6] = [
+    pub const RESTORE_CONFIRM: &str = "restore-confirm";
+    /// The window's: the delete confirmation of the lightbox, the dock's larger
+    /// order view, and the lightbox's notice after a deletion whose file was missing
+    /// or whose staged file could not be cleaned up.
+    pub const DELETE_ASSET: &str = "delete-asset";
+    pub const ORDER_MODAL: &str = "order-modal";
+    pub const MISSING_SOURCE: &str = "missing-source";
+    pub const RECOVERY: &str = "recovery";
+    pub const ALL: [&str; 11] = [
         TAG_LIST,
         LIGHTBOX,
         REMOVE_ROOT,
         CLEAR_LIBRARY,
         DUPLICATES,
         DUPLICATE_DELETE,
+        RESTORE_CONFIRM,
+        DELETE_ASSET,
+        ORDER_MODAL,
+        MISSING_SOURCE,
+        RECOVERY,
     ];
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LightboxFacts {
     pub asset_id: i64,
     /// The place of the asset in the result, once it is known.
     pub index: Option<usize>,
     pub file_name: String,
     pub kind: String,
+    /// The tags as last published (`lightbox.asset` of a snapshot).
+    pub tags: Vec<String>,
+    pub favorite: bool,
+    /// The media group's key and order.
+    pub group: Option<(String, Option<f64>)>,
 }
 
 impl ModelFacts {
@@ -434,6 +755,9 @@ impl ModelFacts {
         if settings.pending_duplicate_delete().is_some() {
             dialogs.push(dialog::DUPLICATE_DELETE);
         }
+        if settings.pending_import_db_source().is_some() {
+            dialogs.push(dialog::RESTORE_CONFIRM);
+        }
         if lightbox.is_open() {
             dialogs.push(dialog::LIGHTBOX);
         }
@@ -446,6 +770,8 @@ impl ModelFacts {
             results_failed: runtime.gallery_load_failed(),
             scan_roots: runtime.scan_roots().len(),
             search_text: search.filter_input().to_owned(),
+            search_kind: media_kind_value(search.media_kind()),
+            search_applied: search.applied().clone(),
             favorites_only: search.favorites_only(),
             search_invalid: search.validation_error().is_some(),
             selection_mode: selection.enabled(),
@@ -456,11 +782,127 @@ impl ModelFacts {
                 index: lightbox.selected_index(),
                 file_name: selected.summary.file_name.clone(),
                 kind: selected.summary.kind.clone(),
+                tags: lightbox.tag_editor().to_vec(),
+                favorite: selected.summary.is_favorite,
+                group: selected
+                    .summary
+                    .media_group_key
+                    .clone()
+                    .map(|key| (key, selected.summary.media_group_order)),
             }),
             dialogs,
             settings_locked: settings.is_locked(),
+            operation: OperationFacts::of(settings),
+            roots: runtime
+                .scan_roots()
+                .iter()
+                .map(|root| (root.path.clone(), root.auto_scan_on_startup))
+                .collect(),
+            roots_base: None,
+            notices: model_notices(runtime),
         }
     }
+}
+
+/// The notices the models hold, in the order the window shows them.
+fn model_notices(runtime: &AppRuntime) -> Vec<Notice> {
+    use notice_source::{DOCK, GALLERY, LIGHTBOX, SEARCH, SELECTION};
+    let mut notices = Vec::new();
+    let mut add = |on: bool, source, level, key| {
+        if on {
+            notices.push(Notice::new(source, level, key));
+        }
+    };
+    add(
+        runtime.gallery_load_failed(),
+        GALLERY,
+        "error",
+        "gallery.loadError",
+    );
+    if let Some(error) = runtime.search().validation_error() {
+        add(true, SEARCH, "error", error.i18n_key());
+    }
+    let bulk = runtime.bulk();
+    if let Some(notice) = bulk.selection_notice() {
+        add(
+            true,
+            SELECTION,
+            "warning",
+            Dock::notice_description_key(notice),
+        );
+    }
+    add(
+        bulk.favorite_failed(),
+        DOCK,
+        "error",
+        "bulk.favorite.failed",
+    );
+    add(
+        bulk.tag_details_failed(),
+        DOCK,
+        "error",
+        "bulk.panel.tagLoadFailed",
+    );
+    add(
+        bulk.tag_save_failed(),
+        DOCK,
+        "error",
+        "bulk.panel.tagSaveFailed",
+    );
+    add(
+        bulk.group_failed(),
+        DOCK,
+        "error",
+        "bulk.panel.groupSaveFailed",
+    );
+    add(
+        bulk.metadata_failed(),
+        DOCK,
+        "error",
+        "bulk.panel.metadataFailed",
+    );
+    let lightbox = runtime.lightbox();
+    if let Some(shown) = Shown::of(&lightbox) {
+        if let Some(key) = shown.navigation.notice_key() {
+            let level = match shown.navigation {
+                NavigationStatus::Failed => "error",
+                NavigationStatus::Missing => "warning",
+                _ => "info",
+            };
+            add(true, LIGHTBOX, level, key);
+        }
+        add(
+            shown.asset_details_failed,
+            LIGHTBOX,
+            "warning",
+            "lightbox.assetDetailsLoadFailed",
+        );
+        add(
+            shown.tag_details_failed,
+            LIGHTBOX,
+            "error",
+            "lightbox.tagDetailsLoadFailed",
+        );
+        add(
+            shown.tag_failed,
+            LIGHTBOX,
+            "error",
+            "bulk.panel.tagSaveFailed",
+        );
+        add(
+            shown.favorite_failed,
+            LIGHTBOX,
+            "error",
+            "lightbox.favoriteSaveFailed",
+        );
+        add(
+            shown.group_failed,
+            LIGHTBOX,
+            "error",
+            "lightbox.mediaGroupSaveFailed",
+        );
+    }
+    notices
 }
 
 /// What only the window knows.
@@ -497,6 +939,66 @@ pub struct WindowFacts {
     pub frames: u64,
     /// What rasterizes the window's frames, when the platform says.
     pub renderer: Option<RendererFacts>,
+    /// The lightbox's side panel, zoom and delete confirmation, while it is open.
+    pub lightbox_panel: Option<PanelFacts>,
+    pub lightbox_zoom: Option<ZoomFacts>,
+    pub lightbox_confirm: Option<ConfirmFacts>,
+    /// The bulk dock, while the gallery shows it.
+    pub dock: Option<DockFacts>,
+    /// The selection rectangle being dragged or waiting for its commit, in the
+    /// gallery's pixels.
+    pub rectangle: Option<RectangleFacts>,
+    /// The notices only the views hold; the snapshot lists them after the models'.
+    pub notices: Vec<Notice>,
+    /// The dialogs only the views hold ([`dialog`]); listed after the models'.
+    pub dialogs: Vec<&'static str>,
+    /// Dialog answers that still wait for their dialogs (`dialog` requests).
+    pub dialog_answers: usize,
+}
+
+/// The side panel of the lightbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanelFacts {
+    /// Drawn in place and taking input.
+    pub open: bool,
+    /// The panel is a drawer over the media (a narrow window).
+    pub drawer: bool,
+}
+
+/// The zoom of the lightbox's picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ZoomFacts {
+    pub factor: f64,
+    pub pan_x: f64,
+    pub pan_y: f64,
+}
+
+/// The delete confirmation of the lightbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConfirmFacts {
+    pub open: bool,
+    /// The typed text is the confirmation word of the language.
+    pub typed_ok: bool,
+}
+
+/// The bulk dock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DockFacts {
+    /// `tags` or `group`.
+    pub tab: &'static str,
+    pub tag_draft: String,
+    pub group_key: String,
+    /// The file names of the order board (the larger view's while it is open), in
+    /// their order; names not loaded yet are empty.
+    pub board: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RectangleFacts {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// The graphics adapter of the window, as its renderer names it.
@@ -528,6 +1030,8 @@ pub struct VideoFacts {
     pub fullscreen: bool,
     /// A frame of the session was drawn (else the poster is shown).
     pub first_frame: bool,
+    /// The playback-rate menu is open.
+    pub speed_menu: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -595,6 +1099,20 @@ fn number(value: f64) -> Value {
     json!(value.round())
 }
 
+/// The applied filters of the search (`search.applied`).
+fn applied_json(applied: &FilterDescriptor) -> Value {
+    json!({
+        "include": applied.include,
+        "exclude": applied.exclude,
+        "meta": applied.meta_filter.as_ref().map_or(Value::Null, |meta| match meta {
+            MetaFilter::HasNoTags { tag_count } => json!({ "tags": tag_count }),
+            MetaFilter::GroupName { group_name } => json!({ "group": group_name }),
+        }),
+        "kind": media_kind_value(applied.media_kind),
+        "favoritesOnly": applied.favorites_only,
+    })
+}
+
 impl Snapshot {
     pub fn to_json(&self) -> Value {
         let window = &self.window;
@@ -638,6 +1156,7 @@ impl Snapshot {
                 })
             }),
         );
+        root.insert("dialogAnswers".into(), json!(window.dialog_answers));
         if let Some(model) = &self.model {
             root.insert("theme".into(), json!(model.theme.css_name()));
             root.insert("language".into(), json!(model.language.code()));
@@ -654,15 +1173,69 @@ impl Snapshot {
                 "search".into(),
                 json!({
                     "text": model.search_text,
+                    "kind": model.search_kind,
                     "favoritesOnly": model.favorites_only,
                     "invalid": model.search_invalid,
+                    "applied": applied_json(&model.search_applied),
                 }),
             );
             root.insert(
                 "selection".into(),
-                json!({ "mode": model.selection_mode, "count": model.selected }),
+                json!({
+                    "mode": model.selection_mode,
+                    "count": model.selected,
+                    "rectangle": window.rectangle.map_or(Value::Null, |rectangle| {
+                        json!({
+                            "left": number(rectangle.left),
+                            "top": number(rectangle.top),
+                            "width": number(rectangle.width),
+                            "height": number(rectangle.height),
+                        })
+                    }),
+                }),
             );
-            root.insert("dialogs".into(), json!(model.dialogs));
+            let dialogs: Vec<&str> = model
+                .dialogs
+                .iter()
+                .chain(&window.dialogs)
+                .copied()
+                .collect();
+            root.insert("dialogs".into(), json!(dialogs));
+            root.insert(
+                "notices".into(),
+                model
+                    .notices
+                    .iter()
+                    .chain(&window.notices)
+                    .map(|notice| {
+                        json!({ "source": notice.source, "level": notice.level, "key": notice.key })
+                    })
+                    .collect(),
+            );
+            root.insert(
+                "operation".into(),
+                model.operation.as_ref().map_or(Value::Null, |operation| {
+                    json!({
+                        "name": operation.name,
+                        "running": operation.running,
+                        "processed": operation.processed,
+                        "total": operation.total,
+                        "summaryKey": operation.summary_key,
+                        "errorKey": operation.error_key,
+                    })
+                }),
+            );
+            root.insert(
+                "dock".into(),
+                window.dock.as_ref().map_or(Value::Null, |dock| {
+                    json!({
+                        "tab": dock.tab,
+                        "tagDraft": dock.tag_draft,
+                        "groupKey": dock.group_key,
+                        "board": dock.board,
+                    })
+                }),
+            );
             root.insert(
                 "gallery".into(),
                 window.gallery.as_ref().map_or(Value::Null, |gallery| {
@@ -691,6 +1264,14 @@ impl Snapshot {
                         "section": settings.section,
                         "scrollTop": number(f64::from(settings.scroll_top)),
                         "locked": model.settings_locked,
+                        "roots": model
+                            .roots
+                            .iter()
+                            .map(|(path, auto_scan)| json!({
+                                "name": root_name(path, model.roots_base.as_deref()),
+                                "autoScan": auto_scan,
+                            }))
+                            .collect::<Vec<_>>(),
                     })
                 }),
             );
@@ -702,6 +1283,27 @@ impl Snapshot {
                         "index": lightbox.index,
                         "fileName": lightbox.file_name,
                         "kind": lightbox.kind,
+                        "asset": {
+                            "tags": lightbox.tags,
+                            "favorite": lightbox.favorite,
+                            "group": lightbox.group.as_ref().map_or(Value::Null, |(key, order)| {
+                                json!({ "key": key, "order": order })
+                            }),
+                        },
+                        "panel": window.lightbox_panel.map_or(Value::Null, |panel| {
+                            json!({ "open": panel.open, "drawer": panel.drawer })
+                        }),
+                        "zoom": window.lightbox_zoom.map_or(Value::Null, |zoom| {
+                            json!({
+                                // Hundredths of the factor, whole pixels of the pan.
+                                "factor": (zoom.factor * 100.0).round() / 100.0,
+                                "panX": number(zoom.pan_x),
+                                "panY": number(zoom.pan_y),
+                            })
+                        }),
+                        "confirm": window.lightbox_confirm.map_or(Value::Null, |confirm| {
+                            json!({ "open": confirm.open, "typedOk": confirm.typed_ok })
+                        }),
                         "media": window.lightbox_media,
                         "frame": window.lightbox_frame,
                         "video": window.video.as_ref().map_or(Value::Null, |video| {
@@ -716,6 +1318,7 @@ impl Snapshot {
                                 "rate": video.rate,
                                 "fullscreen": video.fullscreen,
                                 "firstFrame": video.first_frame,
+                                "speedMenu": video.speed_menu,
                             })
                         }),
                     })
@@ -733,11 +1336,12 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::{
-        busy_names, error_line, failure_line, frame_log_line, hello_line, parse_request,
-        reply_line, Busy, GalleryFacts, IdleStep, IdleWatch, LightboxFacts, Look, ModelFacts,
-        Outcome, RendererFacts, Request, RequestError, Screen, ScrollbarFacts, SettingsFacts,
-        Snapshot, TimelineFacts, VideoFacts, WindowFacts, MAX_REQUEST_BYTES, MAX_REQUEST_ID,
-        REPLY_PREFIX,
+        busy_names, dialog_line, error_line, failure_line, frame_log_line, hello_line, locate_line,
+        parse_request, reply_line, root_name, Busy, ConfirmFacts, DialogAnswer, DockFacts,
+        GalleryFacts, IdleStep, IdleWatch, LightboxFacts, Located, Look, ModelFacts, Notice,
+        OperationFacts, Outcome, PanelFacts, RectangleFacts, RendererFacts, Request, RequestError,
+        Screen, ScrollbarFacts, SettingsFacts, Snapshot, Target, TimelineFacts, VideoFacts,
+        WindowFacts, ZoomFacts, MAX_DIALOG_PATHS, MAX_REQUEST_BYTES, MAX_REQUEST_ID, REPLY_PREFIX,
     };
     use crate::{
         backend::FakeBackend,
@@ -747,6 +1351,7 @@ mod tests {
         prefs::MemoryPrefsStore,
         runtime::{AppRuntime, RuntimeConfig, RuntimeInput, RuntimeRunner},
         search::SearchCommand,
+        settings::SettingsCommand,
         theme::ThemeName,
     };
 
@@ -769,7 +1374,7 @@ mod tests {
         );
         assert_eq!(
             parse_request(&format!(r#"{{"id":{MAX_REQUEST_ID},"request":"probe"}}"#))
-                .map(Request::id),
+                .map(|request| request.id()),
             Ok(MAX_REQUEST_ID)
         );
     }
@@ -810,6 +1415,147 @@ mod tests {
         assert_eq!(refusal(&long).reason, "the request line is too long");
     }
 
+    /// ADR 0063: the one request that changes something, and only what the next file
+    /// or folder dialog answers.
+    #[test]
+    fn a_dialog_answer_is_parsed_and_everything_odd_about_it_refused() {
+        assert_eq!(
+            parse_request(r#"{"id":2,"request":"dialog","cancel":true}"#),
+            Ok(Request::Dialog {
+                id: 2,
+                answer: DialogAnswer::Cancel
+            })
+        );
+        assert_eq!(
+            parse_request(r#"{"id":3,"request":"dialog","paths":["/s/media/a.csv","/s/b"]}"#),
+            Ok(Request::Dialog {
+                id: 3,
+                answer: DialogAnswer::Paths(vec!["/s/media/a.csv".to_owned(), "/s/b".to_owned()])
+            })
+        );
+        let many = format!(
+            r#"{{"id":4,"request":"dialog","paths":[{}]}}"#,
+            [r#""/s/x""#; MAX_DIALOG_PATHS + 1].join(",")
+        );
+        for line in [
+            r#"{"id":4,"request":"dialog"}"#,
+            r#"{"id":4,"request":"dialog","cancel":false}"#,
+            r#"{"id":4,"request":"dialog","cancel":"yes"}"#,
+            r#"{"id":4,"request":"dialog","paths":[]}"#,
+            r#"{"id":4,"request":"dialog","paths":"/s/a"}"#,
+            r#"{"id":4,"request":"dialog","paths":["relative/a"]}"#,
+            r#"{"id":4,"request":"dialog","paths":[7]}"#,
+            r#"{"id":4,"request":"dialog","paths":["/s/a"],"cancel":true}"#,
+            r#"{"id":4,"request":"dialog","paths":["/s/a"],"kind":"save"}"#,
+            many.as_str(),
+        ] {
+            assert_eq!(refusal(line).id, Some(4), "{line}");
+        }
+        assert_eq!(
+            body(&dialog_line(5, 2)),
+            json!({ "id": 5, "ok": true, "queued": 2 })
+        );
+    }
+
+    /// ADR 0063: `locate` takes a name of the allowlist only, written as the views
+    /// write it, and its answer is the bounds in window pixels.
+    #[test]
+    fn a_locate_request_takes_the_allowlist_and_nothing_else() {
+        for (name, target) in [
+            ("tile:0", Target::Tile(0)),
+            ("tile:1204", Target::Tile(1204)),
+            ("search-field", Target::SearchField),
+            ("settings-button", Target::SettingsButton),
+            ("bulk-toggle", Target::BulkToggle),
+            ("theme-card:light", Target::ThemeCard("light")),
+            ("language-field", Target::LanguageField),
+            (
+                "settings-nav:import-export",
+                Target::SettingsNav("import-export"),
+            ),
+            (
+                "button:settings.scan.rescanAll",
+                Target::Button("settings.scan.rescanAll"),
+            ),
+            ("timeline-rail", Target::TimelineRail),
+            ("field:lightbox-tag", Target::Field("lightbox-tag")),
+        ] {
+            assert_eq!(Target::parse(name), Some(target), "{name}");
+            assert_eq!(target.name(), name);
+            assert_eq!(
+                parse_request(&format!(r#"{{"id":6,"request":"locate","name":"{name}"}}"#)),
+                Ok(Request::Locate {
+                    id: 6,
+                    name: name.to_owned()
+                })
+            );
+        }
+        let long = format!("button:{}", "a".repeat(super::MAX_TARGET_NAME_BYTES));
+        for name in [
+            "",
+            "tile",
+            "tile:",
+            "tile:01",
+            "tile:-1",
+            "tile:1.5",
+            "tile:99999999999999999999999",
+            "search-field:1",
+            "Search-field",
+            "theme-card:",
+            "theme-card:Dark",
+            "settings-nav:../x",
+            "button:",
+            "button:a b",
+            "button:a/b",
+            "field:",
+            "field:Lightbox",
+            "lightbox:close",
+            long.as_str(),
+        ] {
+            assert_eq!(Target::parse(name), None, "{name:?}");
+            let line = format!(r#"{{"id":7,"request":"locate","name":{}}}"#, json!(name));
+            assert_eq!(refusal(&line).id, Some(7), "{line}");
+        }
+        for line in [
+            r#"{"id":8,"request":"locate"}"#,
+            r#"{"id":8,"request":"locate","name":3}"#,
+            r#"{"id":8,"request":"locate","name":"tile:0","timeoutMs":5}"#,
+        ] {
+            assert_eq!(refusal(line).id, Some(8), "{line}");
+        }
+        assert_eq!(
+            body(&locate_line(
+                9,
+                "tile:2",
+                &Located {
+                    x: 10.0,
+                    y: 20.004,
+                    width: 30.5,
+                    height: 1.0 / 3.0
+                }
+            )),
+            json!({
+                "id": 9,
+                "ok": true,
+                "name": "tile:2",
+                "bounds": { "x": 10.0, "y": 20.0, "width": 30.5, "height": 0.33 }
+            })
+        );
+    }
+
+    #[test]
+    fn a_root_is_named_relative_to_the_scratch_root_or_by_its_last_component() {
+        let base = Some("/tmp/scratch");
+        assert_eq!(root_name("/tmp/scratch/media/a", base), "media/a");
+        assert_eq!(root_name("/srv/library/Pictures", base), "Pictures");
+        assert_eq!(
+            root_name("/tmp/scratchy/x", base),
+            "x",
+            "a component, not a prefix"
+        );
+        assert_eq!(root_name("/tmp/scratch/media", None), "media");
+    }
+
     fn body(line: &str) -> Value {
         assert!(!line.contains('\n'), "one line");
         super::line_body(line).expect("the prefix and JSON after it")
@@ -834,7 +1580,11 @@ mod tests {
         );
         assert_eq!(
             body(&error_line(&refusal(r#"{"id":4,"request":"type"}"#))),
-            json!({ "id": 4, "ok": false, "error": "unknown request; expected probe or idle" })
+            json!({
+                "id": 4,
+                "ok": false,
+                "error": "unknown request; expected probe, idle, dialog or locate"
+            })
         );
         assert_eq!(
             body(&error_line(&refusal("x")))["id"],
@@ -1024,6 +1774,34 @@ mod tests {
         let facts = ModelFacts::of(driver.model());
         assert_eq!(facts.search_text, "cat -dog");
         assert_eq!(facts.view, Screen::Settings);
+        assert_eq!((facts.operation, facts.notices), (None, Vec::new()));
+        assert_eq!(facts.search_kind, "all");
+        assert!(
+            facts.search_applied.include.is_empty(),
+            "typed, not applied"
+        );
+
+        // A refused submit is a notice of the search, by its key.
+        driver.handle(RuntimeInput::Search(SearchCommand::ApplyInput(
+            "tags cat".to_owned(),
+        )));
+        let facts = ModelFacts::of(driver.model());
+        assert_eq!(
+            facts.notices,
+            [Notice::new(
+                "search",
+                "error",
+                "search.errors.metaTagRequiresSolo"
+            )]
+        );
+
+        // An operation that runs is named, with its section's line.
+        driver.handle(RuntimeInput::settings(SettingsCommand::RescanAll));
+        let operation = ModelFacts::of(driver.model())
+            .operation
+            .expect("the rescan runs");
+        assert_eq!((operation.name, operation.running), ("rescan", true));
+        assert_eq!(operation.error_key, None);
     }
 
     /// The names a test of a session asserts on. A change here is a change of the
@@ -1037,7 +1815,25 @@ mod tests {
             index: Some(3),
             file_name: "clip.mp4".to_owned(),
             kind: "video".to_owned(),
+            tags: vec!["beach".to_owned(), "sunset".to_owned()],
+            favorite: true,
+            group: Some(("trip".to_owned(), Some(2.0))),
         });
+        model.operation = Some(OperationFacts {
+            name: "rescan",
+            running: true,
+            processed: Some(3),
+            total: Some(9),
+            summary_key: Some("settings.progress.scanning"),
+            error_key: None,
+        });
+        model.roots = vec![
+            ("/scratch/session/media/holiday".to_owned(), true),
+            ("/elsewhere/archive".to_owned(), false),
+        ];
+        model.roots_base = Some("/scratch/session".to_owned());
+        model.notices = vec![Notice::new("gallery", "error", "gallery.loadError")];
+        model.dialogs = vec![super::dialog::LIGHTBOX];
         let snapshot = Snapshot {
             model: Some(model),
             window: WindowFacts {
@@ -1075,6 +1871,7 @@ mod tests {
                     rate: 1.5,
                     fullscreen: false,
                     first_frame: true,
+                    speed_menu: true,
                 }),
                 lightbox_frame: Some(2),
                 animations: 3,
@@ -1091,6 +1888,38 @@ mod tests {
                     driver: "llvmpipe".to_owned(),
                     software: true,
                 }),
+                lightbox_panel: Some(PanelFacts {
+                    open: true,
+                    drawer: false,
+                }),
+                lightbox_zoom: Some(ZoomFacts {
+                    factor: 1.256,
+                    pan_x: -12.4,
+                    pan_y: 30.6,
+                }),
+                lightbox_confirm: Some(ConfirmFacts {
+                    open: true,
+                    typed_ok: false,
+                }),
+                dock: Some(DockFacts {
+                    tab: "group",
+                    tag_draft: "sea".to_owned(),
+                    group_key: "trip".to_owned(),
+                    board: vec!["a.png".to_owned(), "b.png".to_owned()],
+                }),
+                rectangle: Some(RectangleFacts {
+                    left: 10.2,
+                    top: 20.0,
+                    width: 100.6,
+                    height: 50.0,
+                }),
+                notices: vec![Notice::new(
+                    "lightbox",
+                    "error",
+                    "lightbox.favoriteSaveFailed",
+                )],
+                dialogs: vec![super::dialog::DELETE_ASSET],
+                dialog_answers: 1,
             },
         };
 
@@ -1103,10 +1932,40 @@ mod tests {
                 "window": { "width": 1440, "height": 900, "active": true },
                 "focus": ["UiLayers Shell", "Gallery"],
                 "layers": { "open": 1, "modal": false },
-                "dialogs": [],
+                "dialogs": ["lightbox", "delete-asset"],
+                "dialogAnswers": 1,
+                "notices": [
+                    { "source": "gallery", "level": "error", "key": "gallery.loadError" },
+                    { "source": "lightbox", "level": "error", "key": "lightbox.favoriteSaveFailed" }
+                ],
+                "operation": {
+                    "name": "rescan",
+                    "running": true,
+                    "processed": 3,
+                    "total": 9,
+                    "summaryKey": "settings.progress.scanning",
+                    "errorKey": null
+                },
                 "library": { "results": 0, "loading": false, "failed": false, "scanRoots": 0 },
-                "search": { "text": "", "favoritesOnly": false, "invalid": false },
-                "selection": { "mode": false, "count": 0 },
+                "search": {
+                    "text": "",
+                    "kind": "all",
+                    "favoritesOnly": false,
+                    "invalid": false,
+                    "applied": {
+                        "include": [],
+                        "exclude": [],
+                        "meta": null,
+                        "kind": "all",
+                        "favoritesOnly": false
+                    }
+                },
+                "selection": {
+                    "mode": false,
+                    "count": 0,
+                    "rectangle": { "left": 10.0, "top": 20.0, "width": 101.0, "height": 50.0 }
+                },
+                "dock": { "tab": "group", "tagDraft": "sea", "groupKey": "trip", "board": ["a.png", "b.png"] },
                 "gallery": {
                     "tileSize": 188,
                     "scrollTop": 12.0,
@@ -1117,12 +1976,28 @@ mod tests {
                     "pictureBytes": 3_041_280,
                     "timeline": { "months": 31, "label": "August 2022", "focused": false }
                 },
-                "settings": { "section": "scan", "scrollTop": 4.0, "locked": false },
+                "settings": {
+                    "section": "scan",
+                    "scrollTop": 4.0,
+                    "locked": false,
+                    "roots": [
+                        { "name": "media/holiday", "autoScan": true },
+                        { "name": "archive", "autoScan": false }
+                    ]
+                },
                 "lightbox": {
                     "assetId": 4,
                     "index": 3,
                     "fileName": "clip.mp4",
                     "kind": "video",
+                    "asset": {
+                        "tags": ["beach", "sunset"],
+                        "favorite": true,
+                        "group": { "key": "trip", "order": 2.0 }
+                    },
+                    "panel": { "open": true, "drawer": false },
+                    "zoom": { "factor": 1.26, "panX": -12.0, "panY": 31.0 },
+                    "confirm": { "open": true, "typedOk": false },
                     "media": "loading",
                     "frame": 2,
                     "video": {
@@ -1134,7 +2009,8 @@ mod tests {
                         "volume": 0.4,
                         "rate": 1.5,
                         "fullscreen": false,
-                        "firstFrame": true
+                        "firstFrame": true,
+                        "speedMenu": true
                     }
                 },
                 "tooltip": "Open settings",
@@ -1201,7 +2077,8 @@ mod tests {
                 "scrollbars": [],
                 "frames": 0,
                 "animations": 0,
-                "renderer": null
+                "renderer": null,
+                "dialogAnswers": 0
             })
         );
     }

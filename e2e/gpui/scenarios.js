@@ -17,8 +17,7 @@ import { validateSeed } from "./seed.js";
 // window after it started in its state (gpuiSteps): real pointer and keyboard input, for a
 // scenario that is about an input (a hover, a Tab). The catalogue with the descriptions is
 // `scenarios` in docs/plans/gpui-port/epics.json. Until the cutover (epic E22) every scenario also
-// held the app:control steps that brought the Tauri application to the same state, for the
-// comparison harness; both left with the Tauri application.
+// held steps for the Tauri application; they left with it.
 //
 // Activation. The private display has no window manager, so a window is inactive until it is
 // given the input focus. A scenario without `gpui` steps shows an inactive window: no caret, no

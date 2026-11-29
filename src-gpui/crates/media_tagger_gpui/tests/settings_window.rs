@@ -9,7 +9,7 @@ use media_tagger_client::{
     backend::FakeBackend,
     exec::{Executor, ManualExecutor},
     i18n::Language,
-    prefs::MemoryPrefsStore,
+    prefs::{MemoryPrefsStore, Prefs, PrefsStore},
     runtime::{RuntimeConfig, RuntimeInput},
     settings::{about::LegalText, layout, navigation, OperationSection, SettingsSection},
     theme::ThemeName,
@@ -25,6 +25,7 @@ use media_tagger_gpui::{
 struct Fixture {
     backend: Arc<FakeBackend>,
     executor: Arc<ManualExecutor>,
+    prefs: Arc<MemoryPrefsStore>,
 }
 
 impl Fixture {
@@ -63,6 +64,7 @@ impl Fixture {
         Self {
             backend,
             executor: Arc::new(ManualExecutor::new()),
+            prefs: Arc::new(MemoryPrefsStore::default()),
         }
     }
 
@@ -73,7 +75,7 @@ impl Fixture {
                 language: Language::En,
             },
             backend: self.backend.clone(),
-            prefs: Arc::new(MemoryPrefsStore::default()),
+            prefs: self.prefs.clone(),
             executor: self.executor.clone() as Arc<dyn Executor>,
         }
     }
@@ -189,6 +191,111 @@ fn bounds(selector: &str, cx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixe
     let selector: &'static str = Box::leak(selector.to_owned().into_boxed_str());
     cx.debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} is drawn"))
+}
+
+/// `settings-language` (T-LANG-2, 3, 5, 6; the 1440 px sample of T-LANG-1/4 rides along):
+/// the Appearance and Language cards follow each other, the language field sits below
+/// its card's heading, and cards, field and window buttons stay inside the window at
+/// 1440 and 600 px in English and in Polish; the chosen language is stored.
+#[gpui::test]
+fn the_appearance_and_language_cards_fit_1440_and_600_in_english_and_polish(
+    cx: &mut TestAppContext,
+) {
+    cards_fit_the_window(&[1440.0, 600.0], cx);
+}
+
+/// T-LANG-3 and T-LANG-6 at the narrowest window a user can have: the Tauri spec's
+/// 320 px sample is below the window's minimum width (`WINDOW_MIN_SIZE`, 1000 px), so
+/// the narrow end is checked at that minimum instead (600 px, the other sample, is
+/// checked above as a stricter layout bound).
+#[gpui::test]
+fn the_appearance_and_language_cards_fit_the_minimum_width_in_english_and_polish(
+    cx: &mut TestAppContext,
+) {
+    cards_fit_the_window(&[media_tagger_gpui::window::WINDOW_MIN_SIZE.0], cx);
+}
+
+fn cards_fit_the_window(widths: &[f32], cx: &mut TestAppContext) {
+    use media_tagger_client::window_chrome::WindowControl;
+    use media_tagger_gpui::views::chrome;
+
+    let fixture = Fixture::with_root();
+    let (window, mut cx) = open_settings(&fixture, cx);
+    let view = settings_view(&window, &cx);
+    for language in [Language::En, Language::Pl] {
+        let current = window
+            .read_with(&cx, |shell, cx| shell.runtime().read(cx).model().language())
+            .unwrap();
+        if current != language {
+            cx.simulate_resize(gpui::size(gpui::px(1440.0), gpui::px(900.0)));
+            view.update(&mut cx, |view, cx| {
+                view.navigate(SettingsSection::Language, cx)
+            });
+            settle(&fixture, &mut cx);
+            click(settings::LANGUAGE_SELECT_ID, &fixture, &mut cx);
+            click(&settings::language_option_id(language), &fixture, &mut cx);
+        }
+        settle(&fixture, &mut cx);
+        let stored = fixture.prefs.load();
+        assert_eq!(
+            stored,
+            Prefs::default()
+                .with_theme(ThemeName::Dark)
+                .with_language(language)
+        );
+        assert!(!view.read_with(&cx, |view, _| view.language_list_open()));
+
+        for &width in widths {
+            cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.0)));
+            settle(&fixture, &mut cx);
+            let label = format!("{language:?} at {width}");
+            let appearance = bounds(&settings::section_id(SettingsSection::Appearance), &mut cx);
+            let language_card = bounds(&settings::section_id(SettingsSection::Language), &mut cx);
+            let field = bounds(settings::LANGUAGE_SELECT_ID, &mut cx);
+            assert!(
+                language_card.top() >= appearance.bottom(),
+                "the language card follows the appearance card: {label}"
+            );
+            assert!(
+                field.top() > language_card.top() && field.bottom() <= language_card.bottom(),
+                "the field lies inside its card, below the heading: {label}"
+            );
+            let mut inside = vec![appearance, language_card, field];
+            let mut previews = Vec::new();
+            for theme in [ThemeName::Light, ThemeName::Dark] {
+                let card = bounds(&settings::theme_choice_id(theme), &mut cx);
+                assert!(card.size.width > gpui::px(0.0), "{label}");
+                // Below 600 px the window is far under its 1000 px minimum: the page keeps
+                // its 240 px navigation column and the section shrinks to a sliver, so
+                // only the window bounds are checked there.
+                assert!(
+                    width < 600.0
+                        || (card.left() >= appearance.left() && card.right() <= appearance.right()),
+                    "the theme card stays in its section: {label}: {card:?} in {appearance:?}"
+                );
+                previews.push(card.size.width);
+                inside.push(card);
+            }
+            for control in WindowControl::ALL {
+                inside.push(bounds(chrome::control_selector(control), &mut cx));
+            }
+            let viewport = f32::from(cx.update(|window, _| window.viewport_size()).width);
+            assert!(
+                (viewport - width).abs() <= 1.0,
+                "{label}: viewport {viewport}"
+            );
+            for rect in inside {
+                assert!(
+                    f32::from(rect.left()) >= -1.0 && f32::from(rect.right()) <= viewport + 1.0,
+                    "{label}: {rect:?} leaves the window"
+                );
+            }
+            assert!(
+                width < 600.0 || (f32::from(previews[0]) - f32::from(previews[1])).abs() <= 1.0,
+                "both theme cards are as wide as each other: {label}"
+            );
+        }
+    }
 }
 
 /// `scrollIntoView({ block: "start" })` on a `.settings-section` (`scroll-margin-top:

@@ -5,13 +5,22 @@ import path from "node:path";
 import { test } from "node:test";
 import zlib from "node:zlib";
 import {
+  addBrokenFiles,
   addControlDuplicate,
+  BROKEN_MP4_NAME,
+  BROKEN_PNG_NAME,
   CONTROL_DUPLICATE_DIRECTORY,
   CONTROL_DUPLICATE_NAME,
   CONTROL_DUPLICATE_SECONDS,
   CONTROL_SEED_BASE_SECONDS,
   CONTROL_SEED_ORDER,
   controlSeedModifiedSeconds,
+  LARGE_SEED_MAX,
+  largeSeedCount,
+  largeSeedFile,
+  STARTUP_ROOT_MARKED,
+  STARTUP_ROOT_PNG_COUNTS,
+  STARTUP_ROOT_UNMARKED,
   pinControlSeedOrder,
   plainPng,
   replaceControlSeedWithTimeline,
@@ -41,10 +50,18 @@ async function freshRoot(t) {
   return root;
 }
 
-test("knows the empty, the control, the duplicates and the timeline seed", () => {
-  assert.deepEqual(SEEDS, ["empty", "control", "duplicates", "timeline"]);
+test("knows the named seeds and the large generator", () => {
+  assert.deepEqual(SEEDS, [
+    "empty",
+    "control",
+    "duplicates",
+    "timeline",
+    "startup-roots",
+    "broken"
+  ]);
   for (const seed of SEEDS) assert.equal(validateSeed(seed), seed);
-  for (const seed of ["", "personal", undefined, "Empty"])
+  for (const seed of ["large:1", "large:100000"]) assert.equal(validateSeed(seed), seed);
+  for (const seed of ["", "personal", undefined, "Empty", "large:", "large:0", "large:007", "large:x"])
     assert.throws(() => validateSeed(seed), /Unknown seed/, String(seed));
 });
 
@@ -54,7 +71,7 @@ test("the empty seed leaves the directory empty", async (t) => {
   assert.deepEqual(await fs.readdir(root), []);
 });
 
-// Needs ffmpeg, as the fixture tests of app:control do.
+// Needs ffmpeg for the playable fixtures.
 test("the control seed is the media a control session indexes", async (t) => {
   const root = await freshRoot(t);
   const files = await seedMedia(root, "control");
@@ -374,4 +391,50 @@ test("the timeline seed replaces only a directory that holds exactly the control
   // A second call finds no control seed and touches nothing.
   await assert.rejects(replaceControlSeedWithTimeline(root), /exactly the control seed/);
   assert.deepEqual((await fs.readdir(root)).sort(), names);
+});
+
+test("the startup-roots seed is two roots with their own PNGs", async (t) => {
+  const root = await freshRoot(t);
+  assert.deepEqual(await seedMedia(root, "startup-roots"), [
+    STARTUP_ROOT_MARKED,
+    STARTUP_ROOT_UNMARKED
+  ]);
+  for (const [name, count] of Object.entries(STARTUP_ROOT_PNG_COUNTS)) {
+    const files = await fs.readdir(path.join(root, name));
+    assert.equal(files.length, count, name);
+    for (const file of files) assert.match(file, /\.png$/);
+  }
+});
+
+test("the broken seed is the control seed, a corrupt PNG and a valid MP4", async (t) => {
+  const root = await freshRoot(t);
+  const files = await seedMedia(root, "broken");
+  assert.deepEqual(files, [...CONTROL_SEED_ORDER, BROKEN_PNG_NAME, BROKEN_MP4_NAME].sort());
+  const png = await fs.readFile(path.join(root, BROKEN_PNG_NAME));
+  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.throws(() => zlib.inflateSync(png.subarray(8)));
+  const mp4 = await fs.readFile(path.join(root, BROKEN_MP4_NAME));
+  assert.equal(mp4.subarray(4, 8).toString("latin1"), "ftyp");
+  // The control tiles keep their places: both extra files are older than all of them.
+  const oldest = controlSeedModifiedSeconds(CONTROL_SEED_ORDER.at(-1));
+  for (const name of [BROKEN_PNG_NAME, BROKEN_MP4_NAME])
+    assert.ok((await fs.stat(path.join(root, name))).mtimeMs / 1000 < oldest, name);
+  await assert.rejects(addBrokenFiles(root), /exactly the control seed/);
+});
+
+test("the large seed writes n distinct files with distinct times", async (t) => {
+  const root = await freshRoot(t);
+  assert.equal(largeSeedCount("control"), null);
+  assert.equal(largeSeedCount("large:12"), 12);
+  assert.throws(() => largeSeedCount(`large:${LARGE_SEED_MAX + 1}`), /at most/);
+  await seedMedia(root, "large:12");
+  const seen = new Set();
+  for (let index = 0; index < 12; index++) {
+    const { path: relative, seconds } = largeSeedFile(index);
+    const file = path.join(root, relative);
+    seen.add((await fs.readFile(file)).toString("hex"));
+    assert.equal((await fs.stat(file)).mtimeMs / 1000, seconds);
+  }
+  assert.equal(seen.size, 12);
+  assert.equal(largeSeedFile(5000).path.split(path.sep)[0], "part-01");
 });

@@ -44,6 +44,7 @@ use super::{
     gallery::{LineDown, LineUp, PageDown, PageUp, ScrollEnd, ScrollStart},
     tag_editor::{TagEditor, TagEditorEvent, TagEditorProps},
 };
+use crate::control::hooks::{self, Target};
 use crate::ui::focus_visible;
 use crate::{
     runtime::Runtime,
@@ -717,54 +718,59 @@ impl BulkDock {
             let focus = &self.tab_focus[tab.index()];
             let focus_visible = keyboard && focus.is_focused(window);
             let base_content = colors.base_content;
-            div()
-                .id(tab.test_id())
-                .debug_selector(move || tab.test_id().to_owned())
-                .role(Role::Tab)
-                .aria_selected(is_selected)
-                .key_context(TAB_KEY_CONTEXT)
-                .track_focus(focus)
-                .relative()
-                .flex_none()
-                .px(px(tabs::PADDING_X))
-                .py(px(tabs::PADDING_Y))
-                .border_b_2()
-                .border_color(if is_selected {
-                    color(colors.primary)
-                } else {
-                    gpui::transparent_black()
-                })
-                .text_color(color(if is_selected {
-                    colors.primary_text
-                } else {
-                    colors.text_muted
-                }))
-                .text_size(px(tabs::FONT_SIZE))
-                .cursor_pointer()
-                .when(!is_selected, |button| {
-                    button.hover(move |style| style.text_color(color(base_content)))
-                })
-                .when(focus_visible, |button| {
-                    // `.bulk-dock-tab` has no radius and a border under it only.
-                    button.child(square_focus_ring(
-                        FocusRing::base(theme.tokens()),
-                        RingBorder::bottom(tabs::INDICATOR),
-                    ))
-                })
-                .on_click(cx.listener(move |this, _, window, cx| this.select_tab(tab, window, cx)))
-                .on_action(cx.listener(move |this, _: &TabNext, window, cx| {
-                    this.tab_key(tab, TabKey::Right, window, cx)
-                }))
-                .on_action(cx.listener(move |this, _: &TabPrevious, window, cx| {
-                    this.tab_key(tab, TabKey::Left, window, cx)
-                }))
-                .on_action(cx.listener(move |this, _: &TabFirst, window, cx| {
-                    this.tab_key(tab, TabKey::Home, window, cx)
-                }))
-                .on_action(cx.listener(move |this, _: &TabLast, window, cx| {
-                    this.tab_key(tab, TabKey::End, window, cx)
-                }))
-                .child(i18n.t(tab.label_key()))
+            hooks::target(
+                Target::Button(tab.label_key()),
+                div()
+                    .id(tab.test_id())
+                    .debug_selector(move || tab.test_id().to_owned())
+                    .role(Role::Tab)
+                    .aria_selected(is_selected)
+                    .key_context(TAB_KEY_CONTEXT)
+                    .track_focus(focus)
+                    .relative()
+                    .flex_none()
+                    .px(px(tabs::PADDING_X))
+                    .py(px(tabs::PADDING_Y))
+                    .border_b_2()
+                    .border_color(if is_selected {
+                        color(colors.primary)
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .text_color(color(if is_selected {
+                        colors.primary_text
+                    } else {
+                        colors.text_muted
+                    }))
+                    .text_size(px(tabs::FONT_SIZE))
+                    .cursor_pointer()
+                    .when(!is_selected, |button| {
+                        button.hover(move |style| style.text_color(color(base_content)))
+                    })
+                    .when(focus_visible, |button| {
+                        // `.bulk-dock-tab` has no radius and a border under it only.
+                        button.child(square_focus_ring(
+                            FocusRing::base(theme.tokens()),
+                            RingBorder::bottom(tabs::INDICATOR),
+                        ))
+                    })
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.select_tab(tab, window, cx)),
+                    )
+                    .on_action(cx.listener(move |this, _: &TabNext, window, cx| {
+                        this.tab_key(tab, TabKey::Right, window, cx)
+                    }))
+                    .on_action(cx.listener(move |this, _: &TabPrevious, window, cx| {
+                        this.tab_key(tab, TabKey::Left, window, cx)
+                    }))
+                    .on_action(cx.listener(move |this, _: &TabFirst, window, cx| {
+                        this.tab_key(tab, TabKey::Home, window, cx)
+                    }))
+                    .on_action(cx.listener(move |this, _: &TabLast, window, cx| {
+                        this.tab_key(tab, TabKey::End, window, cx)
+                    }))
+                    .child(i18n.t(tab.label_key())),
+            )
         });
         div()
             .id("bulk-dock-tabs")
@@ -936,7 +942,10 @@ impl BulkDock {
                     .debug_selector(|| GROUP_KEY_SELECTOR.to_owned())
                     .flex_1()
                     .min_w_0()
-                    .child(self.group_key.clone()),
+                    .child(hooks::target(
+                        Target::Field("group-key"),
+                        self.group_key.clone(),
+                    )),
             )
             // The button's fixed track of the Solid grid; the button sits at its start.
             .child(
@@ -959,7 +968,8 @@ impl BulkDock {
                         })),
                     ),
             )
-            .child(
+            .child(hooks::target(
+                Target::Button(shown.apply_label),
                 Button::new(APPLY_GROUP_ID, i18n.t(shown.apply_label))
                     .variant(shown.apply_variant)
                     .debug_selector(APPLY_GROUP_ID)
@@ -968,7 +978,7 @@ impl BulkDock {
                         let effects = this.with_view(cx, |dock, view| dock.apply_group(view));
                         this.run(effects, window, cx);
                     })),
-            );
+            ));
 
         let mut panel = div()
             .id(GROUP_PANEL_SELECTOR)

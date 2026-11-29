@@ -34,6 +34,7 @@ use super::{
     RAIL_SELECTOR, RESET_ZOOM_ID, RETRY_DETAILS_ID, STAGE_SELECTOR, SUMMARY_SELECTOR, TRIGGER_ID,
 };
 use crate::animations::Owner;
+use crate::control::hooks::{self, Target};
 use crate::ui::{
     alert::Alert,
     button::Button,
@@ -652,27 +653,26 @@ impl LightboxView {
                     }),
             );
 
-        let heart = Button::icon(
-            FAVORITE_ID,
-            IconName::Heart,
-            i18n.t(if favorite {
-                "lightbox.favorite.remove"
-            } else {
-                "lightbox.favorite.add"
-            }),
-        )
-        .size(rail::BUTTON_SIZE)
-        .tooltip(i18n.t(if favorite {
-            "lightbox.favorite.on"
+        let heart_label = if favorite {
+            "lightbox.favorite.remove"
         } else {
-            "lightbox.favorite.off"
-        }))
-        .active(favorite)
-        .inert(frame.media_inert)
-        .debug_selector(FAVORITE_ID)
-        .theme(frame.theme)
-        .disabled(shown.favorite_pending)
-        .on_click(cx.listener(|this, _, _, cx| this.command(LightboxCommand::ToggleFavorite, cx)));
+            "lightbox.favorite.add"
+        };
+        let heart = Button::icon(FAVORITE_ID, IconName::Heart, i18n.t(heart_label))
+            .size(rail::BUTTON_SIZE)
+            .tooltip(i18n.t(if favorite {
+                "lightbox.favorite.on"
+            } else {
+                "lightbox.favorite.off"
+            }))
+            .active(favorite)
+            .inert(frame.media_inert)
+            .debug_selector(FAVORITE_ID)
+            .theme(frame.theme)
+            .disabled(shown.favorite_pending)
+            .on_click(
+                cx.listener(|this, _, _, cx| this.command(LightboxCommand::ToggleFavorite, cx)),
+            );
         let reset = Button::icon(RESET_ZOOM_ID, IconName::Reset, i18n.t("lightbox.resetZoom"))
             .size(rail::BUTTON_SIZE)
             .tooltip(i18n.t("lightbox.reset"))
@@ -743,6 +743,8 @@ impl LightboxView {
             .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
                 this.rail_hover(*hovered, window, cx)
             }));
+        let heart = hooks::target(Target::Button(heart_label), heart);
+        let delete = hooks::target(Target::Button("lightbox.deleteMedia"), delete);
         // In a compact rail the summary takes the first row (`order: -1`).
         let island = if compact {
             island

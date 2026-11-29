@@ -24,6 +24,7 @@ use media_tagger_client::{
     i18n::I18n,
     model::Driver,
     prefs::PrefsStore,
+    probe::DialogAnswer,
     runtime::{AppRuntime, RuntimeConfig, RuntimeInput, RuntimeRunner},
     scenario::{
         self, ScenarioClick, ScenarioDock, ScenarioDuplicates, ScenarioLightbox, ScenarioSearch,
@@ -368,14 +369,34 @@ impl Runtime {
     /// as cancelled. The title the model asks for (`FolderPickerRequest::title_key`)
     /// stops here, as in [`Self::open_path_dialog`]; `prompt` would name the accept
     /// button, which the Tauri dialog leaves to the toolkit.
+    ///
+    /// In the E2E build a `dialog` request of the control surface may have queued the
+    /// answer: the dialog then does not open and the answer is handed over as the
+    /// dialog's would be, on a turn of its own (ADR 0063).
     fn open_folder_picker(&mut self, request: FolderPickerRequest, cx: &mut Context<Self>) {
+        let op = request.op;
+        if let Some(answer) = crate::control::hooks::dialog_answer() {
+            let result = Ok(match answer {
+                DialogAnswer::Cancel => None,
+                DialogAnswer::Paths(paths) => Some(paths),
+            });
+            self._folder_picker = Some(cx.spawn(async move |this, cx| {
+                this.update(cx, |runtime, cx| {
+                    runtime.send(
+                        RuntimeInput::Settings(SettingsInput::FoldersPicked { op, result }),
+                        cx,
+                    )
+                })
+                .ok();
+            }));
+            return;
+        }
         let answer = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: false,
             directories: true,
             multiple: true,
             prompt: None,
         });
-        let op = request.op;
         self._folder_picker = Some(cx.spawn(async move |this, cx| {
             let result = match answer.await {
                 Ok(Ok(paths)) => Ok(paths.map(|paths| {
@@ -404,10 +425,24 @@ impl Runtime {
     /// File", "Save File") and gives the portal no filter, and `PathPromptOptions` has
     /// no field for either (ADR 0054). A save dialog starts in the home folder with the
     /// export's default name, which carries the local time.
+    ///
+    /// A queued answer of the E2E build is taken as in [`Self::open_folder_picker`]; a
+    /// dialog that takes one path takes its first.
     fn open_path_dialog(&mut self, request: PathDialogRequest, cx: &mut Context<Self>) {
         let op = request.op;
         let answered =
             move |result| RuntimeInput::Settings(SettingsInput::PathPicked { op, result });
+        if let Some(answer) = crate::control::hooks::dialog_answer() {
+            let result = Ok(match answer {
+                DialogAnswer::Cancel => None,
+                DialogAnswer::Paths(paths) => paths.into_iter().next(),
+            });
+            self._path_dialog = Some(cx.spawn(async move |this, cx| {
+                this.update(cx, |runtime, cx| runtime.send(answered(result), cx))
+                    .ok();
+            }));
+            return;
+        }
         let task = match request.kind {
             PathDialogKind::SaveFile { prefix, extension } => {
                 // The clock is read off the UI thread.

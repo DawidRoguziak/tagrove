@@ -53,6 +53,7 @@ use super::{
     grid::{LineDown, LineUp, PageDown, PageUp, ScrollEnd, ScrollStart},
     GalleryView,
 };
+use crate::control::hooks::{self, Target};
 use crate::ui::focus_visible;
 use crate::ui::{
     fonts,
@@ -552,6 +553,6 @@ impl GalleryView {
                 Self::timeline_drag_move,
                 Self::timeline_release,
             ));
-        Some(rail.into_any_element())
+        Some(hooks::target(Target::TimelineRail, rail).into_any_element())
     }
 }

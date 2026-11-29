@@ -1,4 +1,4 @@
-//! Deterministic start states for the comparison harness (`bun run compare:ui`).
+//! Deterministic start states for the window driver (`bun run gpui:control start --scenario`).
 //!
 //! `--scenario <id>` starts the application in a state of
 //! `media_tagger_client::scenario`. Only the isolated E2E profile accepts it: a scenario
@@ -7,10 +7,11 @@
 //! scratch app data. The guard runs before the display check, so a refused scenario
 //! touches neither a display nor the disk.
 //!
-//! A scenario with media ([`Seed::Control`], [`Seed::Duplicates`], [`Seed::Timeline`])
+//! A scenario with media ([`Seed::Control`], [`Seed::Duplicates`], [`Seed::Timeline`],
+//! [`Seed::Broken`]; [`Seed::StartupRoots`] adds its two subfolders as two roots, one with the
+//! startup scan on)
 //! indexes the directory the harness seeded and named in
-//! `MEDIATAGGER_GPUI_SCENARIO_MEDIA`, as `app:control start` indexes the same files for
-//! the Tauri application: [`seed_library`] adds it as the one scan root and scans it
+//! `MEDIATAGGER_GPUI_SCENARIO_MEDIA`: [`seed_library`] adds it as the one scan root and scans it
 //! before the window opens, so the first query already lists the assets. The media
 //! group of [`Seed::Timeline`] is written there as well.
 
@@ -27,6 +28,7 @@ use media_tagger_client::{
     scenario::{
         self, Scenario, ScenarioClick, ScenarioDock, ScenarioLightbox, ScenarioSearch,
         ScenarioSettings, ScenarioTagList, ScenarioTags, Seed, SCENARIO_MEDIA_VARIABLE,
+        STARTUP_ROOT_MARKED, STARTUP_ROOT_UNMARKED,
     },
     theme::ThemeName,
 };
@@ -182,12 +184,10 @@ pub fn start_state(profile: Profile, scenario: Option<&str>) -> Result<StartStat
 
 /// Gives the library the media of `seed` before the window opens. `media` is the
 /// value of [`SCENARIO_MEDIA_VARIABLE`]: the directory the harness seeded. It becomes
-/// the library's one scan root and is scanned, as `app:control start` does for the
-/// Tauri application. [`Seed::Empty`] touches nothing.
+/// the library's one scan root and is scanned. [`Seed::Empty`] touches nothing.
 ///
 /// Then `tags` are set on their tiles: the unfiltered library is read once and each
-/// entry's tile, by its index there, gets its tags (the Tauri steps add the same tags
-/// through the bulk dock). The media group of the seed ([`Seed::group`]) is written
+/// entry's tile, by its index there, gets its tags. The media group of the seed ([`Seed::group`]) is written
 /// from the same read, with the orders 1 to n the bulk dock gives its board.
 ///
 /// Only a start state of the E2E profile carries a seed ([`start_state`]), and this
@@ -243,6 +243,17 @@ pub fn seed_library(
     Ok(())
 }
 
+/// The directory the harness seeded: set, a directory, and UTF-8.
+fn seeded_directory(media: Option<OsString>) -> Result<String, ScenarioError> {
+    let media = media
+        .filter(|media| !media.is_empty())
+        .ok_or(ScenarioError::MediaUnset)?;
+    if !Path::new(&media).is_dir() {
+        return Err(ScenarioError::MediaInvalid);
+    }
+    media.into_string().map_err(|_| ScenarioError::MediaInvalid)
+}
+
 fn seed_media(
     seed: Seed,
     media: Option<OsString>,
@@ -251,20 +262,36 @@ fn seed_media(
     match seed {
         Seed::Empty => Ok(()),
         // The harness wrote the seed's files, the duplicate in its subfolder included.
-        Seed::Control | Seed::Duplicates | Seed::Timeline => {
-            let media = media
-                .filter(|media| !media.is_empty())
-                .ok_or(ScenarioError::MediaUnset)?;
-            if !Path::new(&media).is_dir() {
-                return Err(ScenarioError::MediaInvalid);
-            }
-            let media = media
-                .into_string()
-                .map_err(|_| ScenarioError::MediaInvalid)?;
+        Seed::Control | Seed::Duplicates | Seed::Timeline | Seed::Broken => {
+            let media = seeded_directory(media)?;
             backend
                 .scan_folder(media)
                 .map(|_| ())
                 .map_err(|error| ScenarioError::SeedFailed(error.text().to_owned()))
+        }
+        // Two roots below the directory; scanning a folder adds it as a root. Only the
+        // first starts with its startup scan on (a new root starts with it off).
+        Seed::StartupRoots => {
+            let media = seeded_directory(media)?;
+            let failed = |error: media_tagger_client::backend::BackendError| {
+                ScenarioError::SeedFailed(error.text().to_owned())
+            };
+            let mut roots = Vec::new();
+            for name in [STARTUP_ROOT_MARKED, STARTUP_ROOT_UNMARKED] {
+                let root = Path::new(&media).join(name);
+                if !root.is_dir() {
+                    return Err(ScenarioError::MediaInvalid);
+                }
+                let root = root
+                    .into_os_string()
+                    .into_string()
+                    .map_err(|_| ScenarioError::MediaInvalid)?;
+                backend.scan_folder(root.clone()).map_err(failed)?;
+                roots.push(root);
+            }
+            backend
+                .set_scan_root_auto_scan(roots.remove(0), true)
+                .map_err(failed)
         }
     }
 }
@@ -429,6 +456,58 @@ mod tests {
                 path: media.path().to_str().expect("UTF-8").to_owned()
             }]
         );
+    }
+
+    #[test]
+    fn the_startup_roots_seed_adds_two_roots_and_marks_only_the_first() {
+        let media = tempfile::tempdir().expect("tempdir");
+        for name in ["root-a", "root-b"] {
+            std::fs::create_dir(media.path().join(name)).expect("root");
+        }
+        let backend = FakeBackend::new();
+        backend.on_scan_folder(|_| Ok(scanned()));
+        backend.on_set_scan_root_auto_scan(|_, _| Ok(()));
+
+        seed_library(
+            Seed::StartupRoots,
+            Some(OsString::from(media.path())),
+            &[],
+            &backend,
+        )
+        .expect("seeded");
+
+        let root = |name: &str| media.path().join(name).to_str().expect("UTF-8").to_owned();
+        assert_eq!(
+            backend.calls(),
+            [
+                Call::ScanFolder {
+                    path: root("root-a")
+                },
+                Call::ScanFolder {
+                    path: root("root-b")
+                },
+                Call::SetScanRootAutoScan {
+                    path: root("root-a"),
+                    enabled: true
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn the_startup_roots_seed_without_its_subfolders_is_refused() {
+        let media = tempfile::tempdir().expect("tempdir");
+        let backend = FakeBackend::new();
+        assert_eq!(
+            seed_library(
+                Seed::StartupRoots,
+                Some(OsString::from(media.path())),
+                &[],
+                &backend
+            ),
+            Err(ScenarioError::MediaInvalid)
+        );
+        assert!(backend.calls().is_empty());
     }
 
     #[test]

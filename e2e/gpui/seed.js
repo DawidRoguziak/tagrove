@@ -1,19 +1,32 @@
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 import { copyPngFixtures, createPlayableFixtures } from "../fixtures.js";
 
-// Synthetic media of a comparison scenario. `control` is exactly what `app:control start`
-// indexes for the Tauri application (e2e/control.js): four PNGs, one GIF and two MP4s with the
-// same file names, so both applications see the same library. `empty` is a library with no
-// scan root; the Tauri side reaches it by removing the seeded root through the UI. `duplicates`
-// is `control` and one more file with the name of the first PNG in a subfolder of the root, so
-// the library holds one duplicate group of two files (`addControlDuplicate`); the Tauri side
-// gets that file added to the root `app:control start` indexed and rescans through the UI.
+// Synthetic media of a scenario. `control` is four PNGs, one GIF and two MP4s with fixed file
+// names. `empty` is a library with no scan root. `duplicates` is `control` and one more file with
+// the name of the first PNG in a subfolder of the root, so the library holds one duplicate group
+// of two files (`addControlDuplicate`).
 // `timeline` is 120 plain-colour PNGs made here, with modification times in 30 months of three
 // years and five times before the Unix epoch, so the gallery scrolls and shows its month timeline
-// (`timelineSeedFiles`); on the Tauri side they replace the control seed in the root
-// `app:control start` indexed (`replaceControlSeedWithTimeline`) before a rescan through the UI.
-export const SEEDS = Object.freeze(["empty", "control", "duplicates", "timeline"]);
+// (`timelineSeedFiles`).
+// `startup-roots` is two media roots in the session's media directory, `root-a` and `root-b`
+// (`startupRootsSeedDirectories`); the application adds both and marks only `root-a` for the scan
+// at startup (`seed_media`, src-gpui/crates/media_tagger_gpui/src/scenario.rs).
+// `broken` is `control` and two more files (`addBrokenFiles`): a PNG that is not a picture and a
+// small valid MP4 that a test can corrupt later.
+// `large:<n>` (`LARGE_SEED`, 1 to `LARGE_SEED_MAX`) is a generator for the scale tier, no scenario
+// seed: it is not in SEEDS, but `validateSeed` and `seedMedia` accept it.
+export const SEEDS = Object.freeze([
+  "empty",
+  "control",
+  "duplicates",
+  "timeline",
+  "startup-roots",
+  "broken"
+]);
+const execFileAsync = promisify(execFile);
 export const CONTROL_PNG_PREFIX = "control";
 export const CONTROL_PNG_COUNT = 4;
 export const CONTROL_PLAYABLE_PREFIX = "control-playable";
@@ -119,8 +132,7 @@ export const TIMELINE_IMAGE_SIZE = 64;
 // The seed's one media group: the second and the third tile, which are the older file of the
 // newest month (December 2023) and the newest file of the month before it. A group stands in the
 // gallery at the time of its newest member (ADR 0004), so the tiles keep their places and the
-// November file counts into December's section of the timeline. The Tauri side makes the group
-// through the bulk dock (`tauriSteps` of scenarios.js); the GPUI side before its window opens
+// November file counts into December's section of the timeline. The group is made before the window opens
 // (`seed_library`, src-gpui/crates/media_tagger_gpui/src/scenario.rs).
 export const TIMELINE_GROUP_KEY = "trip";
 export const TIMELINE_GROUP_TILES = Object.freeze([1, 2]);
@@ -247,7 +259,7 @@ async function writeTimelineSeed(root) {
   }
 }
 
-// Turns the root `app:control start` seeded into the timeline seed: removes the seven control
+// Turns a root holding the control seed into the timeline seed: removes the seven control
 // files by name and writes the timeline files. `root` must hold exactly the control seed, so
 // nothing is ever removed from, or written into, another directory. The session's rescan then
 // drops the control assets from the library and indexes the new files.
@@ -261,9 +273,123 @@ export async function replaceControlSeedWithTimeline(root) {
   return (await fs.readdir(root)).sort();
 }
 
+// The `startup-roots` seed: two roots below the media directory, three and two PNGs. Only the
+// first is marked for the scan at startup (constants of the same names in scenario.rs).
+export const STARTUP_ROOT_MARKED = "root-a";
+export const STARTUP_ROOT_UNMARKED = "root-b";
+export const STARTUP_ROOT_PNG_COUNTS = Object.freeze({
+  [STARTUP_ROOT_MARKED]: 3,
+  [STARTUP_ROOT_UNMARKED]: 2
+});
+
+export function startupRootsSeedDirectories(media) {
+  return [STARTUP_ROOT_MARKED, STARTUP_ROOT_UNMARKED].map((name) => path.join(media, name));
+}
+
+async function writeStartupRootsSeed(media) {
+  for (const [name, count] of Object.entries(STARTUP_ROOT_PNG_COUNTS)) {
+    const root = path.join(media, name);
+    await fs.mkdir(root);
+    await copyPngFixtures(root, name, count);
+  }
+}
+
+// The `broken` seed: the control seed and, older than every control file, a PNG that is not a
+// picture (the PNG signature and then bytes no decoder accepts) and a valid MP4 of one second.
+export const BROKEN_PNG_NAME = "broken-image.png";
+export const BROKEN_MP4_NAME = "broken-later.mp4";
+export const BROKEN_PNG_SECONDS = CONTROL_DUPLICATE_SECONDS - CONTROL_SEED_STEP_SECONDS;
+export const BROKEN_MP4_SECONDS = BROKEN_PNG_SECONDS - CONTROL_SEED_STEP_SECONDS;
+
+// Adds the two files to `root`, which must hold exactly the control seed. Returns their names.
+export async function addBrokenFiles(root) {
+  if (!(await holdsExactlyTheControlSeed(root)))
+    throw new Error(
+      `Refusing to add broken files to a directory that does not hold exactly the control seed: ${root}`
+    );
+  const png = path.join(root, BROKEN_PNG_NAME);
+  await fs.writeFile(
+    png,
+    Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.from("this is not a picture ".repeat(8), "latin1")
+    ])
+  );
+  const mp4 = path.join(root, BROKEN_MP4_NAME);
+  await execFileAsync(process.env.FFMPEG_PATH ?? "ffmpeg", [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=size=64x48:rate=8",
+    "-t",
+    "1",
+    "-c:v",
+    "mpeg4",
+    "-q:v",
+    "8",
+    "-an",
+    "-y",
+    mp4
+  ]);
+  await fs.utimes(png, BROKEN_PNG_SECONDS, BROKEN_PNG_SECONDS);
+  await fs.utimes(mp4, BROKEN_MP4_SECONDS, BROKEN_MP4_SECONDS);
+  return [BROKEN_PNG_NAME, BROKEN_MP4_NAME];
+}
+
+// `large:<n>`: n distinct 8x8 PNGs `large-000001.png` ... in subfolders of 5,000 files, one
+// second apart in modification time from 2020-01-01T12:30:00Z back, so the gallery order is
+// the order of the numbers. Each file has its own colour (the number as red, green and blue
+// bytes), so no two files are duplicates and a scan indexes n assets. Nothing is checked in.
+export const LARGE_SEED_MAX = 100_000;
+export const LARGE_SEED_FILES_PER_DIRECTORY = 5_000;
+const LARGE_PATTERN = /^large:([1-9][0-9]{0,5})$/;
+
+export function largeSeedCount(seed) {
+  const match = typeof seed === "string" ? LARGE_PATTERN.exec(seed) : null;
+  if (!match) return null;
+  const count = Number(match[1]);
+  if (count > LARGE_SEED_MAX)
+    throw new Error(`The large seed holds at most ${LARGE_SEED_MAX} files: ${seed}`);
+  return count;
+}
+
+export function largeSeedFile(index) {
+  const directory = `part-${String(Math.floor(index / LARGE_SEED_FILES_PER_DIRECTORY)).padStart(2, "0")}`;
+  return {
+    path: path.join(directory, `large-${String(index + 1).padStart(6, "0")}.png`),
+    seconds: CONTROL_SEED_BASE_SECONDS - index,
+    color: [index & 0xff, (index >> 8) & 0xff, (index >> 16) & 0xff]
+  };
+}
+
+async function writeLargeSeed(root, count) {
+  const batch = 64;
+  for (let start = 0; start < count; start += batch) {
+    const writes = [];
+    for (let index = start; index < Math.min(count, start + batch); index++) {
+      const { path: relative, seconds, color } = largeSeedFile(index);
+      const file = path.join(root, relative);
+      if (index % LARGE_SEED_FILES_PER_DIRECTORY === 0)
+        await fs.mkdir(path.dirname(file), { recursive: true });
+      writes.push(
+        (async () => {
+          await fs.writeFile(file, plainPng(8, color));
+          await fs.utimes(file, seconds, seconds);
+        })()
+      );
+    }
+    await Promise.all(writes);
+  }
+}
+
 export function validateSeed(seed) {
-  if (!SEEDS.includes(seed))
-    throw new Error(`Unknown seed ${JSON.stringify(seed)}; expected one of ${SEEDS.join(", ")}`);
+  if (!SEEDS.includes(seed) && largeSeedCount(seed) === null)
+    throw new Error(
+      `Unknown seed ${JSON.stringify(seed)}; expected one of ${SEEDS.join(", ")} or large:<n>`
+    );
   return seed;
 }
 
@@ -273,6 +399,15 @@ export async function seedMedia(root, seed) {
   if ((await fs.readdir(root)).length)
     throw new Error(`Refusing to seed a directory that is not empty: ${root}`);
   if (seed === "empty") return [];
+  const large = largeSeedCount(seed);
+  if (large !== null) {
+    await writeLargeSeed(root, large);
+    return (await fs.readdir(root)).sort();
+  }
+  if (seed === "startup-roots") {
+    await writeStartupRootsSeed(root);
+    return (await fs.readdir(root)).sort();
+  }
   if (seed === "timeline") {
     await writeTimelineSeed(root);
     return (await fs.readdir(root)).sort();
@@ -281,5 +416,6 @@ export async function seedMedia(root, seed) {
   await createPlayableFixtures(root, CONTROL_PLAYABLE_PREFIX);
   await pinControlSeedOrder(root);
   if (seed === "duplicates") await addControlDuplicate(root);
+  if (seed === "broken") await addBrokenFiles(root);
   return (await fs.readdir(root)).sort();
 }

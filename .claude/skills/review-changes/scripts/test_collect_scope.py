@@ -9,8 +9,8 @@ from collect_scope import HOT_PATHS, ScopeError, collect, glob_regex, load_rules
 
 RULE = """---
 paths:
-  - "src-tauri/crates/media_tagger_core/src/db/**"
-  - "src/library/**"
+  - "src-gpui/crates/media_tagger_core/src/db/**"
+  - "src-gpui/crates/media_tagger_client/src/library/**"
 ---
 
 # Database
@@ -28,7 +28,7 @@ class ScopeTests(unittest.TestCase):
         self.git("config", "user.email", "synthetic@example.invalid")
         self.git("config", "user.name", "Synthetic fixture")
         self.write(".claude/rules/database.md", RULE)
-        self.write("src-tauri/crates/media_tagger_core/src/db/query.rs", "fn query() {}\n")
+        self.write("src-gpui/crates/media_tagger_core/src/db/query.rs", "fn query() {}\n")
         self.write("docs/readme.md", "# Synthetic\n")
         self.git("add", ".")
         self.git("commit", "-qm", "fixture")
@@ -50,12 +50,12 @@ class ScopeTests(unittest.TestCase):
         return {f["path"]: f for f in scope["files"]}
 
     def test_glob_regex(self):
-        self.assertTrue(glob_regex("src/library/**").match("src/library/a/b.ts"))
-        self.assertTrue(glob_regex("src/**/*worker*").match("src/x/search.worker.ts"))
-        self.assertTrue(glob_regex("src/**/*worker*").match("src/worker.ts"))
-        self.assertTrue(glob_regex("src-tauri/tauri*.conf.json").match("src-tauri/tauri.conf.json"))
-        self.assertFalse(glob_regex("src-tauri/tauri*.conf.json").match("src-tauri/tauri.conf.dev.json"))
-        self.assertFalse(glob_regex("src/*.ts").match("src/a/b.ts"))
+        self.assertTrue(glob_regex("src-gpui/crates/*/src/library/**").match("src-gpui/crates/c/src/library/a/b.rs"))
+        self.assertTrue(glob_regex("src-gpui/**/*worker*").match("src-gpui/x/search_worker.rs"))
+        self.assertTrue(glob_regex("src-gpui/**/*worker*").match("src-gpui/worker.rs"))
+        self.assertTrue(glob_regex("src-gpui/Cargo*.toml").match("src-gpui/Cargo.toml"))
+        self.assertFalse(glob_regex("src-gpui/Cargo*.toml").match("src-gpui/crates/Cargo.toml"))
+        self.assertFalse(glob_regex("src-gpui/*.rs").match("src-gpui/a/b.rs"))
 
     def test_empty_on_clean_main(self):
         scope = collect(self.root)
@@ -66,22 +66,22 @@ class ScopeTests(unittest.TestCase):
     def test_branch_includes_committed_and_uncommitted_work(self):
         base = self.git("rev-parse", "HEAD").strip()
         self.git("checkout", "-qb", "feature")
-        self.write("src-tauri/crates/media_tagger_core/src/db/query.rs", "fn query() { let _ = 1; }\n")
+        self.write("src-gpui/crates/media_tagger_core/src/db/query.rs", "fn query() { let _ = 1; }\n")
         self.commit("change query")
-        self.write("src/library/cache.ts", "export const cache = 1;\n")  # untracked
+        self.write("src-gpui/crates/media_tagger_client/src/library/cache.rs", "pub const CACHE: u8 = 1;\n")  # untracked
         self.write("docs/readme.md", "# Changed\n")  # unstaged
         scope = collect(self.root)
         files = self.paths(scope)
         self.assertEqual(scope["base"], base)
-        self.assertEqual(set(files), {"src-tauri/crates/media_tagger_core/src/db/query.rs", "src/library/cache.ts", "docs/readme.md"})
-        self.assertEqual(files["src/library/cache.ts"]["status"], "A?")
-        self.assertEqual(files["src-tauri/crates/media_tagger_core/src/db/query.rs"]["category"], "rust")
-        self.assertTrue(files["src/library/cache.ts"]["hot_path"])
-        self.assertTrue(files["src-tauri/crates/media_tagger_core/src/db/query.rs"]["hot_path"])
+        self.assertEqual(set(files), {"src-gpui/crates/media_tagger_core/src/db/query.rs", "src-gpui/crates/media_tagger_client/src/library/cache.rs", "docs/readme.md"})
+        self.assertEqual(files["src-gpui/crates/media_tagger_client/src/library/cache.rs"]["status"], "A?")
+        self.assertEqual(files["src-gpui/crates/media_tagger_core/src/db/query.rs"]["category"], "rust")
+        self.assertTrue(files["src-gpui/crates/media_tagger_client/src/library/cache.rs"]["hot_path"])
+        self.assertTrue(files["src-gpui/crates/media_tagger_core/src/db/query.rs"]["hot_path"])
         self.assertEqual([c["subject"] for c in scope["commits"]], ["change query"])
         self.assertEqual(scope["docs"], ["docs/subsystems/database.md"])
         self.assertEqual(scope["suggested_lenses"],
-                         ["review-conventions", "review-rust", "review-frontend", "review-performance"])
+                         ["review-conventions", "review-rust", "review-gpui", "review-performance"])
 
     def test_gpui_workspace_is_rust_and_gets_the_gpui_lens(self):
         self.git("checkout", "-qb", "feature")
@@ -127,13 +127,30 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse(self.paths(scope)["src-gpui/crates/media_tagger_gpui/src/views/settings.rs"]["hot_path"])
         self.assertNotIn("review-performance", scope["suggested_lenses"])
 
+    def test_categories_follow_the_gpui_layout(self):
+        self.git("checkout", "-qb", "feature")
+        for path in ("src-gpui/Cargo.lock", "src-gpui/crates/media_tagger_client/locales/pl.json",
+                     "e2e/gpui/specs/smoke.js", "src-gpui/crates/media_tagger_core/tests/backend_e2e.rs"):
+            self.write(path, "x\n")
+        files = self.paths(collect(self.root))
+        self.assertEqual(files["src-gpui/Cargo.lock"]["category"], "lockfile")
+        self.assertEqual(files["src-gpui/crates/media_tagger_client/locales/pl.json"]["category"], "locales")
+        self.assertEqual(files["e2e/gpui/specs/smoke.js"]["category"], "e2e")
+        self.assertEqual(files["src-gpui/crates/media_tagger_core/tests/backend_e2e.rs"]["category"], "tests")
+
+    def test_a_driver_change_gets_the_tooling_lens_and_no_frontend_lens(self):
+        self.git("checkout", "-qb", "feature")
+        self.write("e2e/gpui/specs/smoke.js", "x\n" * 60)
+        lenses = collect(self.root)["suggested_lenses"]
+        self.assertEqual(lenses, ["review-conventions", "review-tooling"])
+
     def test_rename_and_delete(self):
         self.git("checkout", "-qb", "feature")
-        self.git("mv", "src-tauri/crates/media_tagger_core/src/db/query.rs", "src-tauri/crates/media_tagger_core/src/db/queries.rs")
+        self.git("mv", "src-gpui/crates/media_tagger_core/src/db/query.rs", "src-gpui/crates/media_tagger_core/src/db/queries.rs")
         self.git("rm", "-q", "docs/readme.md")
         files = self.paths(collect(self.root))
-        self.assertEqual(files["src-tauri/crates/media_tagger_core/src/db/queries.rs"]["status"], "R")
-        self.assertEqual(files["src-tauri/crates/media_tagger_core/src/db/queries.rs"]["old_path"], "src-tauri/crates/media_tagger_core/src/db/query.rs")
+        self.assertEqual(files["src-gpui/crates/media_tagger_core/src/db/queries.rs"]["status"], "R")
+        self.assertEqual(files["src-gpui/crates/media_tagger_core/src/db/queries.rs"]["old_path"], "src-gpui/crates/media_tagger_core/src/db/query.rs")
         self.assertEqual(files["docs/readme.md"]["status"], "D")
 
     def test_small_docs_change_is_solo(self):
@@ -148,31 +165,31 @@ class ScopeTests(unittest.TestCase):
 
     def test_range_staged_and_path_filter(self):
         first = self.git("rev-parse", "HEAD").strip()
-        self.write("src/library/cache.ts", "export const cache = 1;\n")
+        self.write("src-gpui/crates/media_tagger_client/src/library/cache.rs", "pub const CACHE: u8 = 1;\n")
         self.commit("add cache")
-        self.write("src-tauri/crates/media_tagger_core/src/db/query.rs", "fn query() { let _ = 2; }\n")
-        self.git("add", "src-tauri/crates/media_tagger_core/src/db/query.rs")
+        self.write("src-gpui/crates/media_tagger_core/src/db/query.rs", "fn query() { let _ = 2; }\n")
+        self.git("add", "src-gpui/crates/media_tagger_core/src/db/query.rs")
         self.write("docs/readme.md", "# Unstaged\n")
 
         ranged = collect(self.root, [f"{first}..HEAD"])
         self.assertEqual(ranged["mode"], "range")
-        self.assertEqual(set(self.paths(ranged)), {"src/library/cache.ts"})
+        self.assertEqual(set(self.paths(ranged)), {"src-gpui/crates/media_tagger_client/src/library/cache.rs"})
 
         staged = collect(self.root, staged=True)
-        self.assertEqual(set(self.paths(staged)), {"src-tauri/crates/media_tagger_core/src/db/query.rs"})
+        self.assertEqual(set(self.paths(staged)), {"src-gpui/crates/media_tagger_core/src/db/query.rs"})
 
-        filtered = collect(self.root, ["src-tauri"], base=first)
-        self.assertEqual(set(self.paths(filtered)), {"src-tauri/crates/media_tagger_core/src/db/query.rs"})
-        self.assertIn("-- src-tauri", filtered["diff_command"])
+        filtered = collect(self.root, ["src-gpui/crates/media_tagger_core"], base=first)
+        self.assertEqual(set(self.paths(filtered)), {"src-gpui/crates/media_tagger_core/src/db/query.rs"})
+        self.assertIn("-- src-gpui/crates/media_tagger_core", filtered["diff_command"])
 
     def test_bare_revision_is_base(self):
         first = self.git("rev-parse", "HEAD").strip()
-        self.write("src/library/cache.ts", "export const cache = 1;\n")
+        self.write("src-gpui/crates/media_tagger_client/src/library/cache.rs", "pub const CACHE: u8 = 1;\n")
         self.commit("add cache")
         scope = collect(self.root, ["HEAD~1"])
         self.assertEqual(scope["base"], first)
         self.assertEqual(scope["path_filter"], [])
-        self.assertEqual(set(self.paths(scope)), {"src/library/cache.ts"})
+        self.assertEqual(set(self.paths(scope)), {"src-gpui/crates/media_tagger_client/src/library/cache.rs"})
 
     def test_rejects_bad_input(self):
         with self.assertRaises(ScopeError):

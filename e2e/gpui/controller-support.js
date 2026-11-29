@@ -1,5 +1,4 @@
-// Pure parts of the launcher's side of a control session (controller.js), which the comparison
-// harness shared until the cutover (epic E22).
+// Pure parts of the launcher's side of a control session (controller.js).
 
 // True once `promise` settles, false after `ms`. The timer is cleared as soon as the wait is
 // over, so a wait that the promise won never keeps the process alive for the rest of `ms`.

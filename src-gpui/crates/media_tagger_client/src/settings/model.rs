@@ -383,6 +383,28 @@ enum Kind {
     },
 }
 
+impl Kind {
+    /// The name of the operation in the E2E probe (`operation.name`).
+    const fn name(&self) -> &'static str {
+        match self {
+            Self::Startup => "startup-scan",
+            Self::PickFolder { .. } => "add-folder",
+            Self::AutoScan { .. } => "auto-scan",
+            Self::RemoveRoot => "remove-root",
+            Self::Rescan => "rescan",
+            Self::Thumbnails { .. } => "thumbnails",
+            Self::Clear { .. } => "clear-library",
+            Self::ExportCsv => "export-csv",
+            Self::ImportCsv { .. } => "import-csv",
+            Self::ExportBundle => "export-backup",
+            Self::PickBundle { .. } => "choose-backup",
+            Self::RestoreBundle { .. } => "restore-backup",
+            Self::DuplicateScan => "duplicate-scan",
+            Self::ApplyDuplicates { .. } => "apply-duplicates",
+        }
+    }
+}
+
 #[derive(Debug)]
 enum Stage {
     /// Waiting for the runtime's answer of the startup scan.
@@ -452,6 +474,9 @@ pub struct Settings {
     pending_duplicate_delete: Option<PendingDuplicateDelete>,
     duplicates: DuplicateScan,
     duplicate_scan_generation: u64,
+    /// The name and section of the operation that runs or ran last
+    /// ([`Self::last_operation`]).
+    last: Option<(&'static str, OperationSection)>,
 }
 
 /// The restore the overwrite confirmation asks about.
@@ -500,7 +525,15 @@ impl Settings {
             pending_duplicate_delete: None,
             duplicates: DuplicateScan::default(),
             duplicate_scan_generation: 0,
+            last: None,
         }
+    }
+
+    /// The operation that runs, or else the one that ran last: its name (as the E2E
+    /// probe names it, `operation.name`) and its section, whose status holds its line
+    /// and progress. `None` before the first operation.
+    pub fn last_operation(&self) -> Option<(&'static str, OperationSection)> {
+        self.last
     }
 
     /// Whether a ticket of the library belongs to this model.
@@ -698,6 +731,7 @@ impl Settings {
             message: start.pending,
             progress: None,
         };
+        self.last = Some((start.kind.name(), start.section));
         self.active = Some(Active {
             op,
             kind: start.kind,

@@ -603,6 +603,90 @@ mod tests {
         assert_eq!(ThemeName::default(), ThemeName::Dark);
     }
 
+    /// WCAG relative luminance of an opaque colour.
+    fn luminance(color: Rgba) -> f64 {
+        let linear = |channel: u8| {
+            let value = f64::from(channel) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    }
+
+    fn contrast(a: Rgba, b: Rgba) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// ui.redesign "keeps light controls usable" (ABOUT-6), for both themes: every text
+    /// token reaches 4.5:1 on the surfaces it is drawn on. The list of text-on-surface
+    /// pairs is the old sweep (base-content and primary-text over the three bases,
+    /// text-muted over the first two) plus every `*-content` over its own fill.
+    /// `KNOWN_BELOW` holds pairs that are below 4.5:1 today; theme colours are the
+    /// owner's decision, so they are listed instead of changed. A pair on the list that
+    /// starts to pass fails the test, so the list cannot go stale.
+    #[test]
+    fn every_text_token_meets_4_5_to_1_on_its_surfaces_in_both_themes() {
+        const KNOWN_BELOW: &[(&str, &str, &str)] = &[];
+        let mut pairs: Vec<(&str, &str)> = Vec::new();
+        for text in ["--color-base-content", "--color-primary-text"] {
+            for surface in ["--color-base-100", "--color-base-200", "--color-base-300"] {
+                pairs.push((text, surface));
+            }
+        }
+        for surface in ["--color-base-100", "--color-base-200"] {
+            pairs.push(("--text-muted", surface));
+        }
+        for (text, fill) in [
+            ("--color-primary-content", "--color-primary"),
+            ("--color-secondary-content", "--color-secondary"),
+            ("--color-accent-content", "--color-accent"),
+            ("--color-neutral-content", "--color-neutral"),
+            ("--color-info-content", "--color-info"),
+            ("--color-success-content", "--color-success"),
+            ("--color-warning-content", "--color-warning"),
+            ("--color-error-content", "--color-error"),
+            ("--media-gif-content", "--media-gif-bg"),
+            ("--media-video-content", "--media-video-bg"),
+        ] {
+            pairs.push((text, fill));
+        }
+
+        let mut failures = Vec::new();
+        for theme in ThemeName::ALL {
+            for &(text, surface) in &pairs {
+                let (fg, bg) = (
+                    color_token(theme, text).expect(text),
+                    color_token(theme, surface).expect(surface),
+                );
+                assert!(fg.is_opaque() && bg.is_opaque(), "{text} on {surface}");
+                let ratio = contrast(fg, bg);
+                let known = KNOWN_BELOW
+                    .iter()
+                    .any(|&(t, a, b)| t == theme.css_name() && a == text && b == surface);
+                match (ratio >= 4.5, known) {
+                    (true, false) | (false, true) => {}
+                    (false, false) => failures.push(format!(
+                        "{} {text} on {surface}: {ratio:.2}:1",
+                        theme.css_name()
+                    )),
+                    (true, true) => failures.push(format!(
+                        "{} {text} on {surface} passes now ({ratio:.2}:1): drop it from KNOWN_BELOW",
+                        theme.css_name()
+                    )),
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "contrast below 4.5:1:\n{}",
+            failures.join("\n")
+        );
+    }
+
     #[test]
     fn colour_tokens_are_found_by_their_css_name() {
         assert_eq!(

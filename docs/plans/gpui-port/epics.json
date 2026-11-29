@@ -64,7 +64,9 @@
     "gallery-timeline-focus": "Ten sam seed, szyna z fokusem z klawiatury (Tab): pierścień i etykieta miesiąca przy znaczniku.",
     "gallery-timeline-light": "Jak gallery-timeline, motyw jasny.",
     "gallery-timeline-light-hover": "Jak gallery-timeline-hover, motyw jasny.",
-    "gallery-timeline-light-focus": "Jak gallery-timeline-focus, motyw jasny."
+    "gallery-timeline-light-focus": "Jak gallery-timeline-focus, motyw jasny.",
+    "startup-roots": "Dwa rooty skanu (root-a, root-b), tylko root-a oznaczony do skanu przy starcie; galeria (plan e2e-coverage).",
+    "broken": "Seed control plus uszkodzony PNG i poprawny MP4, który test może później uszkodzić (plan e2e-coverage)."
   },
   "epics": [
     {
@@ -141,7 +143,7 @@
       "checks": [
         "base",
         "gpui",
-        "node --test e2e/compare"
+        "node --test e2e/gpui"
       ],
       "parity": [
         "shell-empty"
@@ -880,6 +882,57 @@
         "lightbox-gif",
         "gallery-default"
       ]
+    },
+    {
+      "id": "E20b",
+      "slug": "animation-detection-and-tile-decoder-budget",
+      "title": "Wykrywanie animacji przy skanie i limit dekoderów kafelków",
+      "file": "E20b-animation-detection-and-tile-decoder-budget.md",
+      "size": "L",
+      "tier": "hard",
+      "deps": [
+        "E20"
+      ],
+      "status": "todo",
+      "updated": "2026-11-29",
+      "sources": [
+        "src-gpui/crates/media_tagger_core/src/indexer.rs",
+        "src-gpui/crates/media_tagger_core/src/db/schema.rs",
+        "src-gpui/crates/media_tagger_core/src/db/queries.rs",
+        "src-gpui/crates/media_tagger_core/src/db/scan_membership.rs",
+        "src-gpui/crates/media_tagger_core/src/services/backup_service.rs",
+        "src-gpui/crates/media_tagger_core/src/usecases/assets.rs",
+        "src-gpui/crates/media_tagger_client/src/animation.rs",
+        "src-gpui/crates/media_tagger_client/src/backend.rs",
+        "src-gpui/crates/media_tagger_client/src/startup_scan.rs",
+        "src-gpui/crates/media_tagger_gpui/src/animations.rs",
+        "src-gpui/crates/media_tagger_gpui/src/views/gallery.rs"
+      ],
+      "tests_sources": [
+        "src-gpui/crates/media_tagger_core/tests/architecture_boundaries.rs",
+        "src-gpui/crates/media_tagger_core/tests/backend_integration.rs",
+        "src-gpui/crates/media_tagger_gpui/tests/animation_measure.rs",
+        "src-gpui/crates/media_tagger_gpui/tests/animation_window.rs"
+      ],
+      "docs": [
+        "docs/subsystems/database.md",
+        "docs/subsystems/scanning-and-indexing.md",
+        "docs/subsystems/data-safety-and-portability.md",
+        "docs/subsystems/library-query-and-gallery.md",
+        "docs/frontend/gpui-architecture.md",
+        "docs/development/testing.md",
+        "docs/adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md",
+        "docs/adr/README.md"
+      ],
+      "allowed_deps": [],
+      "checks": [
+        "cargo fmt --manifest-path src-gpui/Cargo.toml --all -- --check",
+        "cargo clippy --manifest-path src-gpui/Cargo.toml --all-targets --all-features --locked -- -D warnings",
+        "cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core",
+        "cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client",
+        "cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui"
+      ],
+      "parity": []
     },
     {
       "id": "E21",

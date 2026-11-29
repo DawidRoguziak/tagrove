@@ -99,7 +99,7 @@ fn the_e2e_profile_refuses_an_unknown_scenario_before_the_display_check() {
          settings-danger-about, settings-import-export, settings-duplicates, \
          duplicates-resolver, gallery-timeline, gallery-timeline-hover, \
          gallery-timeline-focus, gallery-timeline-light, gallery-timeline-light-hover, \
-         gallery-timeline-light-focus, kit"
+         gallery-timeline-light-focus, startup-roots, broken, kit"
     );
     assert!(
         is_empty_dir(tmp.path()),

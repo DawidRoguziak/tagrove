@@ -4,19 +4,17 @@ import { promisify } from "node:util";
 import { projectRoot } from "../../scripts/gpui-build-e2e.mjs";
 import { parseControllerLine, settlesWithin } from "./controller-support.js";
 
-// The launcher's side of a control session, shared by `bun run compare:ui` (compare.js) and
-// `bun run test:e2e:gpui` (gpui-e2e.js): it starts the `start` process of app:control or
-// gpui:control, reads its READY line, runs the session's client commands and always stops it.
+// The launcher's side of a control session, used by `bun run test:e2e:gpui` (gpui-e2e.js): it starts the
+// `start` process of gpui:control, reads its READY line, runs the session's client commands and always stops it.
 
 const execFileAsync = promisify(execFile);
-// A cold build of either application can take many minutes.
+// A cold build of the application can take many minutes.
 export const READY_TIMEOUT_MS = 45 * 60_000;
 export const COMMAND_TIMEOUT_MS = 200_000;
 export const STOP_TIMEOUT_MS = 90_000;
 export const signalExitCodes = Object.freeze({ SIGHUP: 129, SIGINT: 130, SIGTERM: 143 });
-const ALERT_PROBE_NOISE = /ERROR webdriver: WebDriverError: no such alert/;
 
-// One `start` process of app:control or gpui:control and the client commands of its session.
+// One `start` process of gpui:control and the client commands of its session.
 export function createController(label, script, { ipc = false, startArguments = [] } = {}) {
   let child;
   let id = null;
@@ -52,9 +50,6 @@ export function createController(label, script, { ipc = false, startArguments = 
       });
       const errors = [];
       readline.createInterface({ input: child.stderr }).on("line", (line) => {
-        // app:control probes for an open alert before every command; the WebDriver client
-        // logs each "no such alert" answer.
-        if (ALERT_PROBE_NOISE.test(line)) return;
         errors.push(line);
         log(line);
       });

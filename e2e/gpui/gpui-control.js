@@ -29,8 +29,8 @@ import {
   createProbeChannel,
   createSettleTracker,
   createXTool,
-  DESKTOP_E2E_PORTS,
-  desktopConflict,
+  dialogAnswer,
+  expandTargets,
   GPUI_CONTROL_LOCK,
   IDLE_TIMEOUT_MS,
   INPUT_COMMANDS,
@@ -38,9 +38,11 @@ import {
   launchTimes,
   liveGroupMembers,
   parseImageInfo,
+  parseDialog,
   parseInput,
   restartTimeout,
   parseStartArguments,
+  parseTargetName,
   parseWait,
   parseWindowId,
   parseWindowProperties,
@@ -51,7 +53,6 @@ import {
   releaseArguments,
   releaseLock,
   removeOwnedScratch,
-  requireFreePort,
   requireIdle,
   resetScenarioState,
   SCRATCH_PREFIX,
@@ -59,6 +60,8 @@ import {
   SESSION_STOPPING,
   sessionEnvironment,
   stopOwnedGroup,
+  targetCenter,
+  targetNames,
   validateGpuiIdentity,
   validateRequest,
   validateSessionId,
@@ -101,8 +104,18 @@ Observe:
   wait <fact> <value> [timeoutMs<=90000]
                     Poll the snapshot until a fact has a value, e.g. wait library.results 7,
                     wait tooltip "Open settings" (default 15000 ms)
-Act (x and y are pixels of the 1440x900 window; each command returns the snapshot once the
-application is idle again, and fails when it is not idle within 20000 ms):
+  dialog cancel | dialog <path> [path...]
+                    Queue the answer of the next file or folder dialog instead of opening
+                    it: cancelled, or up to 8 paths relative to the session scratch root
+                    (media/export.csv); the application refuses a path outside it (ADR 0063)
+  locate <name>     Where the last frame drew a named target, in window pixels, and its
+                    middle: tile:<index>, search-field, settings-button, bulk-toggle,
+                    theme-card:<id>, language-field, settings-nav:<section>,
+                    button:<i18n-key>, field:<id>, timeline-rail (ADR 0063)
+Act (x and y are pixels of the 1440x900 window, or @name for the middle of a named target
+in move, click, dblclick and drag: click @search-field, drag @tile:0 @tile:5; each command
+returns the snapshot once the application is idle again, and fails when it is not idle
+within 20000 ms):
   move <x> <y>                     Move the pointer
   click <x> <y> [left|middle|right] [count 1-3] [Shift|Control|Alt joined by +]
   dblclick <x> <y> [button]        click with count 2
@@ -122,9 +135,12 @@ Control:
                     (default: the session's --launch-timeout)
                     Restart the application on the profile and media directory it has, in
                     no scenario; the answer's launch member has the times of that launch
+  halt              Stop the application only: the display, the profile and the media stay,
+                    so media.db can be read (e2e/gpui/session-files.js) until restart or
+                    scenario starts it again
   stop              Stop owned processes and remove the scratch root; evidence is kept
 Scenarios are the files of e2e/gpui/scenarios. Only one GPUI control session per checkout,
-and never next to app:control or bun run test:e2e:tauri. Input is sent with xdotool to the
+and never next to bun run test:e2e:gpui. Input is sent with xdotool to the
 session's private display only; the first input command of a launch makes the window the
 active one of that display. There are no selectors: the window has no DOM, and a test reads
 the snapshot instead (docs/development/testing.md, "GPUI window driver").`;
@@ -199,18 +215,6 @@ async function start({ scenario: initialScenario, release, frameLog, launchTimeo
   );
   const catalog = await loadCatalog();
   if (initialScenario) requireScenario(catalog, initialScenario);
-  const refuseConflict = async () => {
-    const conflict = desktopConflict(projectRoot);
-    if (conflict) throw new Error(`Refusing to start a GPUI control session: ${conflict}`);
-    for (const port of DESKTOP_E2E_PORTS) {
-      await requireFreePort(port).catch((error) => {
-        throw new Error(
-          `Refusing to start a GPUI control session: ${error.message} A desktop E2E run or an app:control session may be active.`
-        );
-      });
-    }
-  };
-  await refuseConflict();
   await fs.mkdir(evidenceRoot, { recursive: true });
   const id = randomBytes(16).toString("hex");
   const lock = await acquireLock(lockPath, { id, pid: process.pid });
@@ -303,7 +307,7 @@ async function start({ scenario: initialScenario, release, frameLog, launchTimeo
     (await liveGroupMembers(child.pid)).length > 0;
 
   // X tools get the display and authority of the session manifest only, after the same
-  // private-display proof the Tauri specs use before a native capture.
+  // private-display proof the specs use before a native capture.
   const xTool = createXTool({
     manifest: () => manifest,
     searchPath: process.env.PATH,
@@ -385,7 +389,7 @@ async function start({ scenario: initialScenario, release, frameLog, launchTimeo
     if (!(await alive(app)))
       throw new Error(
         `The application is not running; see ${evidence}/process.log. ` +
-          "scenario <id> starts it again."
+          "restart or scenario <id> starts it again."
       );
     const properties = await windowProperties();
     if (!properties)
@@ -509,7 +513,11 @@ async function start({ scenario: initialScenario, release, frameLog, launchTimeo
     const settleDeadline = Date.now() + SETTLE_TIMEOUT_MS;
     for (;;) {
       failIfExited();
-      if (settled((await capture(settleFile)).signature)) break;
+      const { signature } = await capture(settleFile);
+      // Whether animated pictures play right now, by the application's own count; the window
+      // of a playing animation never draws two equal captures (createSettleTracker).
+      const { snapshot } = await surface.request("probe");
+      if (settled(signature, { animated: (snapshot?.animations ?? 0) > 0 })) break;
       if (Date.now() >= settleDeadline)
         throw new Error(`The window did not settle within ${SETTLE_TIMEOUT_MS} ms`);
       await delay(SETTLE_INTERVAL_MS);
@@ -566,6 +574,15 @@ async function start({ scenario: initialScenario, release, frameLog, launchTimeo
       await launch(scenario);
       return { command, status: "ok", ...(await doctor()) };
     }
+    if (command === "halt") {
+      // The application alone: its profile and media stay for a read of media.db
+      // (session-files.js refuses while appPid runs), and restart starts it on them again.
+      await doctor({ application: false });
+      await stopApplication();
+      manifest.appPid = null;
+      await saveManifest();
+      return { command, status: "halted", dataDir: profileDirectory(scratch, gpuiE2eIdentifier) };
+    }
     if (command === "restart") {
       await doctor({ application: false });
       await launch(null, { keep: true, idleTimeoutMs: restartTimeout(args[0], launchTimeoutMs) });
@@ -594,8 +611,32 @@ async function start({ scenario: initialScenario, release, frameLog, launchTimeo
         return requireIdle(await probe.request("idle", { timeoutMs: wait.timeoutMs }), "in time");
       return waitForFact(() => probe.request("probe"), wait, { sleep: delay });
     }
-    if (INPUT_COMMANDS.includes(command))
-      return { command, ...(await input(command, parseInput(command, args))) };
+    if (command === "dialog") {
+      const answer = dialogAnswer(manifest.scratch, parseDialog(args));
+      const { queued } = await probe.request("dialog", { answer });
+      return { command, queued };
+    }
+    if (command === "locate") {
+      const name = parseTargetName(args[0]);
+      const located = await probe.request("locate", { name });
+      return { command, name, bounds: located.bounds, center: targetCenter(located) };
+    }
+    if (INPUT_COMMANDS.includes(command)) {
+      // Each @name is the middle of where the last frame drew it: the frame the command before
+      // this one waited for.
+      const centers = new Map();
+      for (const name of targetNames(command, args))
+        centers.set(name, targetCenter(await probe.request("locate", { name })));
+      const action = parseInput(
+        command,
+        expandTargets(command, args, (name) => centers.get(name))
+      );
+      return {
+        command,
+        ...(centers.size ? { targets: Object.fromEntries(centers) } : {}),
+        ...(await input(command, action))
+      };
+    }
     // screenshot
     const file = path.join(evidence, `screen-${String(++sequence).padStart(4, "0")}.png`);
     const image = await capture(file);
@@ -613,7 +654,7 @@ async function start({ scenario: initialScenario, release, frameLog, launchTimeo
   // An interrupted session must not report success.
   for (const [signal, code] of Object.entries(signalExitCodes))
     process.once(signal, () => void exitAfterCleanup(code));
-  // Started by compare:ui over an IPC channel: when that launcher goes away, stop instead of
+  // Started by test:e2e:gpui over an IPC channel: when that launcher goes away, stop instead of
   // leaving the display, the application and the lock behind.
   if (typeof process.send === "function") {
     process.once("disconnect", () => void exitAfterCleanup(1));
@@ -622,8 +663,6 @@ async function start({ scenario: initialScenario, release, frameLog, launchTimeo
 
   try {
     await fs.mkdir(evidence, { mode: 0o700 });
-    // The lock is ours now; a desktop run that started in between still wins.
-    await refuseConflict();
     scratch = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), SCRATCH_PREFIX));
     await fs.writeFile(path.join(scratch, "owner"), id, { mode: 0o600 });
     manifest = {

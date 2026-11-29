@@ -378,6 +378,12 @@ impl GalleryView {
         &self.gesture
     }
 
+    /// The gesture asked for an animation frame that has not come yet (edge
+    /// scrolling of a held rectangle).
+    pub fn gesture_frame_requested(&self) -> bool {
+        self.gesture_frame_pending
+    }
+
     pub fn tile_size_slider(&self) -> &Entity<Slider> {
         &self.tile_size
     }
@@ -718,7 +724,7 @@ impl GalleryView {
                             .id("open-settings-slot")
                             .debug_selector(|| OPEN_SETTINGS_ID.to_owned()),
                     )
-                    .child(open_settings),
+                    .child(hooks::target(hooks::Target::SettingsButton, open_settings)),
                 )
                 .child(chrome::window_controls(
                     i18n,
@@ -790,7 +796,10 @@ impl GalleryView {
                     .flex()
                     .items_center()
                     .gap(px(tools_row::SIZING_GAP))
-                    .child(self.bulk_toggle(i18n, cx))
+                    .child(hooks::target(
+                        hooks::Target::BulkToggle,
+                        self.bulk_toggle(i18n, cx),
+                    ))
                     .child(tile_size),
             );
 
@@ -1004,21 +1013,24 @@ impl GalleryView {
                     tiles.push(match asset {
                         Some(asset) => {
                             let asset_id = asset.id;
-                            grid::tile(
-                                asset,
-                                index,
-                                size,
-                                thumbnails.picture(&thumbnail_key(asset)),
-                                animations.frame(Owner::Tile(asset_id)),
-                                selected(index, Some(asset_id)),
-                                i18n,
-                                theme,
-                                cx.listener(move |this, event: &ClickEvent, window, cx| {
-                                    this.tile_clicked(asset_id, index, event, window, cx)
-                                }),
+                            hooks::target(
+                                hooks::Target::Tile(index),
+                                grid::tile(
+                                    asset,
+                                    index,
+                                    size,
+                                    thumbnails.picture(&thumbnail_key(asset)),
+                                    animations.frame(Owner::Tile(asset_id)),
+                                    selected(index, Some(asset_id)),
+                                    i18n,
+                                    theme,
+                                    cx.listener(move |this, event: &ClickEvent, window, cx| {
+                                        this.tile_clicked(asset_id, index, event, window, cx)
+                                    }),
+                                )
+                                .left(px(x))
+                                .top(px(y)),
                             )
-                            .left(px(x))
-                            .top(px(y))
                             .into_any_element()
                         }
                         None => div()

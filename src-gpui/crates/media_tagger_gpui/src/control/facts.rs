@@ -6,15 +6,18 @@ use std::time::Instant;
 
 use gpui::{App, Entity, Window};
 use media_tagger_client::{
+    bulk::{Dock, DockTab},
     exec::Activity,
     lightbox::media::LoadState,
+    lightbox::DeleteNotice,
     probe::{
-        scroller, Busy, GalleryFacts, Look, ModelFacts, RendererFacts, ScrollbarFacts,
-        SettingsFacts, Snapshot, TimelineFacts, VideoFacts, WindowFacts, TIMER_HORIZON,
+        dialog, notice_source, scroller, Busy, ConfirmFacts, DockFacts, GalleryFacts, Look,
+        ModelFacts, Notice, PanelFacts, RectangleFacts, RendererFacts, ScrollbarFacts,
+        SettingsFacts, Snapshot, TimelineFacts, VideoFacts, WindowFacts, ZoomFacts, TIMER_HORIZON,
     },
 };
 
-use super::state;
+use super::{dialogs, state};
 use crate::{
     ui::{
         layers,
@@ -117,6 +120,7 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
             driver: specs.driver_name,
             software: specs.is_software_emulated,
         }),
+        dialog_answers: state::dialog_answers(),
         ..WindowFacts::default()
     };
     let Some(shell) = shell(window) else {
@@ -155,6 +159,50 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
                 }
             }),
         });
+        facts.rectangle = gallery.gesture().preview().map(|preview| RectangleFacts {
+            left: preview.rectangle.left,
+            top: preview.rectangle.top,
+            width: preview.rectangle.width,
+            height: preview.rectangle.height,
+        });
+        if let Some(dock) = gallery.dock() {
+            let dock = dock.read(cx).dock();
+            let view = runtime.model().bulk();
+            let larger = dock.order_modal_open(&view);
+            if larger {
+                facts.dialogs.push(dialog::ORDER_MODAL);
+            }
+            if dock.tag_invalid() {
+                facts.notices.push(Notice::new(
+                    notice_source::DOCK,
+                    "error",
+                    "search.errors.tagInvalidCharacters",
+                ));
+            }
+            let summaries = view.bulk.summaries();
+            let order = if larger {
+                dock.modal_order()
+            } else {
+                dock.inline_order()
+            };
+            facts.dock = Some(DockFacts {
+                tab: match dock.tab() {
+                    DockTab::Tags => "tags",
+                    DockTab::Group => "group",
+                },
+                tag_draft: dock.tag_draft().to_owned(),
+                group_key: Dock::normalized_group_key(&view).to_owned(),
+                board: order
+                    .iter()
+                    .map(|id| {
+                        summaries
+                            .record(*id)
+                            .map(|asset| asset.file_name.clone())
+                            .unwrap_or_default()
+                    })
+                    .collect(),
+            });
+        }
     }
     if let Some(settings) = shell.settings() {
         let settings = settings.read(cx);
@@ -170,6 +218,67 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
         ));
     }
     let lightbox = shell.lightbox().read(cx);
+    // The notice of an accepted deletion outlives the lightbox it closed.
+    if let Some(notice) = lightbox.notice(cx) {
+        let (name, level, key) = match notice {
+            DeleteNotice::SourceMissing => (
+                dialog::MISSING_SOURCE,
+                "info",
+                "lightbox.deleteConfirm.sourceMissing",
+            ),
+            DeleteNotice::CleanupPending { .. } => (
+                dialog::RECOVERY,
+                "warning",
+                "lightbox.deleteConfirm.cleanupPending",
+            ),
+        };
+        facts.dialogs.push(name);
+        facts
+            .notices
+            .push(Notice::new(notice_source::LIGHTBOX, level, key));
+    }
+    if let Some(session) = lightbox.session().filter(|_| lightbox.is_open()) {
+        let confirm = session.confirm();
+        let word = runtime.i18n().t("lightbox.deleteConfirm.confirmWord");
+        facts.lightbox_panel = Some(PanelFacts {
+            open: session.sidebar_visible(),
+            drawer: session.sidebar().narrow(),
+        });
+        let controls = session.controls();
+        facts.lightbox_zoom = controls.is_image().then(|| ZoomFacts {
+            factor: controls.zoom(),
+            pan_x: controls.pan().x,
+            pan_y: controls.pan().y,
+        });
+        facts.lightbox_confirm = Some(ConfirmFacts {
+            open: confirm.is_open(),
+            typed_ok: confirm.can_confirm(&word),
+        });
+        if confirm.is_open() {
+            facts.dialogs.push(dialog::DELETE_ASSET);
+        }
+        if session.tag_invalid() {
+            facts.notices.push(Notice::new(
+                notice_source::LIGHTBOX,
+                "error",
+                "search.errors.tagInvalidCharacters",
+            ));
+        }
+        if confirm.error().is_some() {
+            facts.notices.push(Notice::new(
+                notice_source::LIGHTBOX,
+                "error",
+                "lightbox.deleteConfirm.failedMetadataPreserved",
+            ));
+        }
+        if lightbox.video().read(cx).model().control_error().is_some() {
+            facts.notices.push(Notice::new(
+                notice_source::VIDEO,
+                "error",
+                "lightbox.videoControls.controlError",
+            ));
+        }
+    }
     if lightbox.is_open() {
         facts.lightbox_media = Some(load_state(lightbox.originals().read(cx).state()));
         facts.lightbox_frame = animations.frame_index(crate::animations::Owner::Lightbox);
@@ -191,6 +300,7 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
                     .session()
                     .is_some_and(|session| session.video_fullscreen()),
                 first_frame: video.first_frame_shown(),
+                speed_menu: lightbox.video_rate_menu_open(),
             });
         }
         let panel = lightbox.sidebar_scroll();
@@ -200,8 +310,10 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
             &panel.bar,
         ));
     }
+    let mut model = ModelFacts::of(runtime.model());
+    model.roots_base = dialogs::root().map(|root| root.to_string_lossy().into_owned());
     Snapshot {
-        model: Some(ModelFacts::of(runtime.model())),
+        model: Some(model),
         window: facts,
     }
 }

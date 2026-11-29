@@ -735,6 +735,375 @@ fn a_narrow_window_has_a_drawer_that_escape_closes_before_the_lightbox(cx: &mut 
     assert_eq!(selected_id(&window, &cx), None);
 }
 
+/// tag-editor (T-TAG-8): the side panel's tag editor with 24 chips and a long wrapped
+/// tag keeps its focused field in view inside the frame's 200 px at 1100 and at 600 px
+/// (the drawer) in the light theme, and a tag typed and entered is written and keeps the
+/// field in view.
+#[gpui::test]
+fn a_side_panel_editor_with_many_chips_keeps_its_focused_field_in_view_at_1100_and_600(
+    cx: &mut TestAppContext,
+) {
+    use media_tagger_client::runtime::RuntimeInput;
+    use media_tagger_core::models::{SetAssetTagsSummary, TagQueryImpact};
+
+    let fixture = Fixture::new();
+    let mut tags: Vec<String> = (0..24)
+        .map(|index| format!("synthetic-tag-{index:02}"))
+        .collect();
+    tags.push(format!("long-{}", "x".repeat(150)));
+    let root = fixture._media.path().to_path_buf();
+    let stored = tags.clone();
+    fixture.backend.on_get_asset_details(move |asset_id| {
+        let summary = asset(usize::try_from(asset_id - 1).expect("an asset of the library"));
+        let path = root.join(&summary.file_name);
+        Ok(Some(AssetDetails {
+            summary,
+            path: path.to_string_lossy().into_owned(),
+            size_bytes: JPEG.len() as i64,
+            thumb_path: None,
+            tags: stored.clone(),
+        }))
+    });
+    fixture.backend.on_set_asset_tags(|asset_id, tags| {
+        Ok(SetAssetTagsSummary {
+            vocabulary_changed: true,
+            query_impact: TagQueryImpact::None,
+            asset_id,
+            changed: true,
+            tags,
+            revision: 2,
+        })
+    });
+    let (window, mut cx) = open(&fixture, cx);
+    // A test window starts inactive and gets no focus events, which reveal the field.
+    cx.update(|window, _| window.activate_window());
+    window
+        .read_with(&cx, |shell, _| shell.runtime().clone())
+        .unwrap()
+        .update(&mut cx, |runtime, cx| {
+            runtime.send(RuntimeInput::SetTheme(ThemeName::Light), cx)
+        });
+    settle(&fixture, &mut cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+
+    for width in [1100.0_f32, 600.0] {
+        cx.simulate_resize(size(px(width), px(900.0)));
+        settle(&fixture, &mut cx);
+        rest(&fixture, &mut cx);
+        if cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none() {
+            click_selector(lightbox::TRIGGER_ID, &mut cx);
+            rest(&fixture, &mut cx);
+        }
+        assert!(
+            cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_some(),
+            "{width}: the panel is open"
+        );
+        let editor = view.read_with(&cx, |view, _| view.editor().clone());
+        assert!(editor.read_with(&cx, |editor, _| editor.props().tags.len()) >= 25);
+        let handle = view.read_with(&cx, |view, cx| {
+            view.focus_handle_of(FocusTarget::TagInput, cx)
+        });
+        cx.update(|window, cx| window.blur(cx));
+        settle(&fixture, &mut cx);
+        cx.update(|window, cx| window.focus(&handle, cx));
+        settle(&fixture, &mut cx);
+        cx.update(|window, cx| window.blur(cx));
+        settle(&fixture, &mut cx);
+        cx.update(|window, cx| editor.update(cx, |editor, cx| editor.focus(window, cx)));
+        settle(&fixture, &mut cx);
+        assert!(
+            cx.update(|window, _| handle.is_focused(window)),
+            "{width}: the field has the focus"
+        );
+
+        let in_view = |cx: &mut VisualTestContext| {
+            let frame = cx.debug_bounds("lightbox-tag-list").expect("the frame");
+            let input = cx.debug_bounds(tag_editor_input()).expect("the field");
+            assert!(
+                input.top() >= frame.top() - px(1.0) && input.bottom() <= frame.bottom() + px(1.0),
+                "{width}: the field {input:?} lies in the frame {frame:?}"
+            );
+            assert!(
+                input.left() >= frame.left() - px(1.0) && input.right() <= frame.right() + px(1.0),
+                "{width}: the field is inside the frame's width"
+            );
+            frame
+        };
+        let frame = in_view(&mut cx);
+        assert!(
+            frame.size.height <= px(201.0),
+            "{width}: at most 200 px high: {frame:?}"
+        );
+        let viewport = cx.update(|window, _| window.viewport_size());
+        assert!(
+            frame.right() <= viewport.width,
+            "{width}: no horizontal overflow"
+        );
+        let mut wrapped = false;
+        for index in 0..25 {
+            let selector: &'static str = Box::leak(
+                media_tagger_gpui::views::tag_editor::chip_selector(index).into_boxed_str(),
+            );
+            if let Some(chip) = cx.debug_bounds(selector) {
+                assert!(
+                    chip.left() >= frame.left() - px(1.0)
+                        && chip.right() <= frame.right() + px(1.0),
+                    "{width}: chip {index} {chip:?} stays inside the frame {frame:?}"
+                );
+                wrapped |= chip.size.height > px(40.0);
+            }
+        }
+        assert!(wrapped, "{width}: the long tag wraps to more than 40 px");
+
+        let added = format!("added-lightbox-light-{}", width as u32);
+        fixture.backend.take_calls();
+        cx.simulate_input(&added);
+        cx.simulate_keystrokes("enter");
+        settle(&fixture, &mut cx);
+        let writes: Vec<_> = fixture
+            .backend
+            .take_calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::SetAssetTags { tags, .. } => Some(tags),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(writes.len(), 1, "{width}: one write");
+        assert!(writes[0].contains(&added), "{width}: {:?}", writes[0]);
+        in_view(&mut cx);
+        assert!(
+            cx.update(|window, _| handle.is_focused(window)),
+            "{width}: focus kept after Enter"
+        );
+    }
+}
+
+fn tag_editor_input() -> &'static str {
+    media_tagger_gpui::views::tag_editor::INPUT_SELECTOR
+}
+
+/// ui.redesign (T-LB-14; T-LB-15 is its theme repeat): at 600x400 and 320x360 the drawer
+/// lies inside the window with the delete confirmation open on top of it, the
+/// confirmation's field has the focus, and Escape closes the confirmation, then the
+/// drawer, then the lightbox. The pointer cannot press the delete button of a covered
+/// rail (it is inert under the drawer), so the confirmation is opened by the scenario's
+/// start state, as the Tauri spec clicked the button through the DOM.
+#[gpui::test]
+fn a_narrow_drawer_with_the_delete_confirmation_closes_layer_by_layer_at_600_and_320(
+    cx: &mut TestAppContext,
+) {
+    for (width, height) in [(600.0_f32, 400.0_f32), (320.0, 360.0)] {
+        let fixture = Fixture::new();
+        let script = ScenarioLightbox {
+            index: 0,
+            ..LIGHTBOX_DELETE_CONFIRM
+        };
+        let (window, mut cx) = open_scripted(&fixture, script, cx);
+        let view = lightbox_view(&window, &cx);
+        cx.simulate_resize(size(px(width), px(height)));
+        settle(&fixture, &mut cx);
+        rest(&fixture, &mut cx);
+        let viewport = cx.update(|window, _| window.viewport_size());
+        let drawer = cx
+            .debug_bounds(lightbox::SIDEBAR_SELECTOR)
+            .expect("the drawer");
+        assert!(
+            drawer.left() >= px(0.0)
+                && drawer.right() <= viewport.width
+                && drawer.bottom() <= viewport.height,
+            "{width}: the drawer {drawer:?} lies in the window {viewport:?}"
+        );
+        let confirm = cx
+            .debug_bounds(lightbox::CONFIRM_SELECTOR)
+            .expect("the confirmation");
+        assert!(
+            confirm.left() >= px(0.0)
+                && confirm.right() <= viewport.width
+                && confirm.bottom() <= viewport.height,
+            "{width}: the confirmation {confirm:?} fits the window {viewport:?}"
+        );
+        // The scripted start leaves every field unfocused; a press on the field focuses it.
+        let field = cx
+            .debug_bounds("lightbox-delete-confirm-input")
+            .expect("the field");
+        cx.simulate_click(field.center(), Modifiers::none());
+        settle(&fixture, &mut cx);
+        let focus = view.read_with(&cx, |view, cx| {
+            view.focus_handle_of(FocusTarget::ConfirmInput, cx)
+        });
+        assert!(
+            cx.update(|window, _| focus.is_focused(window)),
+            "{width}: the field has the focus"
+        );
+
+        cx.simulate_keystrokes("escape");
+        rest(&fixture, &mut cx);
+        assert!(
+            cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_none(),
+            "{width}: confirmation closed"
+        );
+        assert!(
+            cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_some(),
+            "{width}: the drawer stays"
+        );
+        assert!(view.read_with(&cx, |view, _| view.is_open()));
+
+        cx.simulate_keystrokes("escape");
+        rest(&fixture, &mut cx);
+        assert!(
+            cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none(),
+            "{width}: drawer closed"
+        );
+        assert!(
+            view.read_with(&cx, |view, _| view.is_open()),
+            "{width}: the lightbox stays"
+        );
+
+        cx.simulate_keystrokes("escape");
+        settle(&fixture, &mut cx);
+        assert_eq!(
+            selected_id(&window, &cx),
+            None,
+            "{width}: the lightbox closed"
+        );
+    }
+}
+
+/// app.workflows and lightbox-images (T-LB-1, T-LB-8): the panels stay inside the window
+/// for a tall, a wide and an ordinary picture with a 270-character tag, at 1440, 1000,
+/// 600 and 320 px, in English and in Polish. A wide window has the side panel right of
+/// the stage; a narrow one has a drawer that opens by its trigger and closes with
+/// Escape.
+#[gpui::test]
+fn the_panels_stay_inside_the_window_for_every_size_language_and_odd_picture(
+    cx: &mut TestAppContext,
+) {
+    use media_tagger_client::{lightbox::LightboxCommand, runtime::RuntimeInput};
+
+    let fixture = Fixture::new();
+    let media = fixture._media.path().to_path_buf();
+    let tall = media.join("odd-tall.png");
+    let wide = media.join("odd-wide.png");
+    image::RgbImage::from_pixel(40, 400, image::Rgb([200, 40, 40]))
+        .save(&tall)
+        .expect("write a tall picture");
+    image::RgbImage::from_pixel(400, 40, image::Rgb([40, 40, 200]))
+        .save(&wide)
+        .expect("write a wide picture");
+    let long_tag = "l".repeat(270);
+    let files = [tall, wide, media.join(asset(2).file_name)];
+    let stored = files.clone();
+    let tags = vec!["synthetic-tag".to_owned(), long_tag];
+    fixture.backend.on_get_asset_details(move |asset_id| {
+        let index = usize::try_from(asset_id - 1).expect("an asset of the library");
+        Ok(Some(AssetDetails {
+            summary: asset(index),
+            path: stored[index.min(2)].to_string_lossy().into_owned(),
+            size_bytes: 1,
+            thumb_path: None,
+            tags: tags.clone(),
+        }))
+    });
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    let runtime = window
+        .read_with(&cx, |shell, _| shell.runtime().clone())
+        .unwrap();
+    for language in [Language::En, Language::Pl] {
+        runtime.update(&mut cx, |runtime, cx| {
+            runtime.send(RuntimeInput::SetLanguage(language), cx)
+        });
+        for (width, height) in [
+            (1440.0_f32, 900.0_f32),
+            (1000.0, 720.0),
+            (600.0, 400.0),
+            (320.0, 360.0),
+        ] {
+            cx.simulate_resize(size(px(width), px(height)));
+            settle(&fixture, &mut cx);
+            for index in 0..3 {
+                let label = format!("{language:?} {width}x{height} picture {index}");
+                runtime.update(&mut cx, |runtime, cx| {
+                    runtime.send(
+                        RuntimeInput::lightbox(LightboxCommand::Select {
+                            asset: Box::new(asset(index)),
+                            index: Some(index),
+                        }),
+                        cx,
+                    )
+                });
+                settle(&fixture, &mut cx);
+                rest(&fixture, &mut cx);
+                let narrow = width < 768.0;
+                // The collapse is remembered while browsing: a panel closed in a narrow
+                // window stays closed when the window grows.
+                if cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none() {
+                    click_selector(lightbox::TRIGGER_ID, &mut cx);
+                    rest(&fixture, &mut cx);
+                }
+                assert!(
+                    cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_some(),
+                    "{label}: panel"
+                );
+                let window_size = cx.update(|window, _| window.viewport_size());
+                let inside = |inner: gpui::Bounds<gpui::Pixels>,
+                              outer: gpui::Bounds<gpui::Pixels>| {
+                    inner.left() >= outer.left() - px(1.0)
+                        && inner.right() <= outer.right() + px(1.0)
+                        && inner.top() >= outer.top() - px(1.0)
+                        && inner.bottom() <= outer.bottom() + px(1.0)
+                };
+                let screen = gpui::Bounds::new(point(px(0.0), px(0.0)), window_size);
+                let dialog = cx.debug_bounds(lightbox::DIALOG_SELECTOR).expect("dialog");
+                assert!(inside(dialog, screen), "{label}: dialog {dialog:?}");
+                let sidebar = cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).expect("panel");
+                assert!(
+                    inside(sidebar, screen),
+                    "{label}: panel {sidebar:?} in {window_size:?}"
+                );
+                let stage = cx.debug_bounds(lightbox::STAGE_SELECTOR).expect("stage");
+                assert!(inside(stage, dialog), "{label}: stage {stage:?}");
+                if !narrow {
+                    assert!(
+                        sidebar.left() >= stage.right() - px(1.0),
+                        "{label}: panel right of the stage"
+                    );
+                }
+                let picture = cx.debug_bounds(lightbox::IMAGE_SELECTOR).expect("picture");
+                assert!(
+                    picture.size.width > px(0.0) && inside(picture, stage),
+                    "{label}: picture {picture:?} in {stage:?}"
+                );
+                if let Some(rail) = cx.debug_bounds(lightbox::RAIL_SELECTOR) {
+                    assert!(inside(rail, dialog), "{label}: rail {rail:?}");
+                }
+                if let Some(tags) = cx.debug_bounds(lightbox::TAG_PANEL_SELECTOR) {
+                    // The panel's upper part scrolls: only its width is bounded.
+                    assert!(
+                        tags.left() >= sidebar.left() - px(1.0)
+                            && tags.right() <= sidebar.right() + px(1.0),
+                        "{label}: tags {tags:?} in {sidebar:?}"
+                    );
+                }
+                if narrow {
+                    cx.simulate_keystrokes("escape");
+                    rest(&fixture, &mut cx);
+                    assert!(
+                        cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none(),
+                        "{label}: drawer closed"
+                    );
+                    assert!(
+                        view.read_with(&cx, |view, _| view.is_open()),
+                        "{label}: still open"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The control with the keyboard focus, by its debug selector: the one the focus ring
 /// is drawn around.
 fn ringed(stops: &[&'static str], cx: &mut VisualTestContext) -> Option<&'static str> {

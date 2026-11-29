@@ -2,7 +2,6 @@
 // e2e/control-support.js at the cutover (epic E22), with their tests.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import net from "node:net";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -12,7 +11,6 @@ import {
   DISPLAY_FIRST,
   DISPLAY_LAST,
   liveGroupMembers,
-  requireFreePort,
   SESSION_STOPPING,
   SOCKET_PATH_LIMIT,
   stopOwnedGroup,
@@ -43,22 +41,6 @@ test("rejects paths as session IDs", () => {
     assert.throws(() => validateSessionId(invalid));
   }
   assert.equal(validateSessionId(id), id);
-});
-
-test("occupied local port is refused without disturbing its owner", async () => {
-  const server = net.createServer((socket) => socket.end("unrelated"));
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const port = server.address().port;
-  try {
-    await assert.rejects(requireFreePort(port), /occupied/);
-    assert.equal(server.listening, true);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-  }
-  await requireFreePort(port);
 });
 
 test("stops an owned process tree, supports repeated cleanup, leaves unrelated process alive", async () => {

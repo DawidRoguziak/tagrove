@@ -74,6 +74,18 @@ pub fn folder_add_message(
     }
 }
 
+/// The locale key [`folder_add_message`] makes its line from.
+pub fn folder_add_key(added: usize, skipped: usize) -> &'static str {
+    match (added, skipped) {
+        (1, 0) => "settings.actions.summary.folderAdded",
+        (1, _) => "settings.actions.summary.folderAddedWithSkipped",
+        (n, 0) if n > 1 => "settings.actions.summary.foldersAdded",
+        (n, _) if n > 1 => "settings.actions.summary.foldersAddedWithSkipped",
+        (_, skipped) if skipped > 0 => "settings.actions.summary.noNewFoldersAddedWithSkipped",
+        _ => "settings.actions.summary.noNewFoldersAdded",
+    }
+}
+
 /// The roots the list shows: all of them when expanded, else the first three.
 pub fn visible_roots(roots: &[ScanRoot], expanded: bool) -> &[ScanRoot] {
     if expanded {
@@ -113,6 +125,26 @@ pub fn video_tool_line(i18n: &I18n<'_>, tool: &str, available: bool) -> String {
 mod tests {
     use super::*;
     use crate::i18n::Language;
+
+    /// The key the E2E probe reports is the one the line is made from.
+    #[test]
+    fn the_folder_add_key_is_the_key_of_the_line() {
+        let i18n = I18n::new(Language::En);
+        for (added, skipped) in [(0, 0), (0, 2), (1, 0), (1, 3), (2, 0), (4, 1)] {
+            let paths: Vec<String> = (0..added).map(|n| format!("/media/root-{n}")).collect();
+            let mut params = Params::new()
+                .with("skipped", skipped)
+                .with_count(i64::try_from(added).expect("small"));
+            if let Some(path) = paths.first() {
+                params = params.with("path", path);
+            }
+            assert_eq!(
+                folder_add_message(&i18n, &paths, &paths, skipped),
+                i18n.t_with(folder_add_key(added, skipped), &params),
+                "added {added}, skipped {skipped}"
+            );
+        }
+    }
 
     fn strings(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()

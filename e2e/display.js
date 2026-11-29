@@ -11,7 +11,7 @@ const execFileAsync = promisify(execFile);
 // - DISPLAY is a local `:N`, equal to MEDIATAGGER_NATIVE_DISPLAY, and not :0 or :1;
 // - XAUTHORITY is an absolute path;
 // - a live Xvfb owned by this user serves that display with exactly that authority file,
-//   either as `-auth` (app:control, older xvfb-run) or as XAUTHORITY in its environment
+//   either as `-auth` (older xvfb-run) or as XAUTHORITY in its environment
 //   (newer xvfb-run).
 // The checks run before any process touches the display and throw; they never skip.
 export function assertPrivateDisplay(env = process.env, { procRoot = "/proc", uid = process.getuid?.() } = {}) {

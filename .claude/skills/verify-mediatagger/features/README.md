@@ -9,7 +9,6 @@ scenario starts on the `control` seed (four PNGs, one GIF, two MP4s) in the gall
 
 Useful facts of the state probe (`docs/development/testing.md`, "State probe"): `view`, `theme`,
 `language`, `focus`, `layers`, `dialogs`, `library.results`, `search.text`, `selection.count`,
-`gallery.timeline`, `lightbox`, `tooltip`, `scrollbars`.
+`gallery.timeline`, `lightbox` (with `asset`, `panel`, `zoom`, `confirm`, `video`), `dock`, `notices`, `operation`, `settings.roots`, `search.applied`, `tooltip`, `scrollbars`.
 
-The Tauri-era recipes (CSS selectors through `app:control`) were removed with the Tauri
-application in epic E22.
+Recipes: aim with `@name` targets (`locate`), answer file dialogs with `dialog`, read the database after `halt`, and run the same flows as specs with `bun run test:e2e:gpui -- --spec <name>`; the specs are the working examples (`e2e/gpui/specs/`).

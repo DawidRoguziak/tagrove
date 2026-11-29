@@ -14,7 +14,6 @@ import { removeOwnedScratch } from "./gpui-control-support.js";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const id = "a".repeat(32);
-const appControlLock = "artifacts/app-control/active.lock";
 const gpuiControlLock = "artifacts/gpui-control/active.lock";
 
 function fixture(t) {
@@ -40,6 +39,7 @@ function fixture(t) {
     if (name.endsWith(".js") && !name.endsWith(".test.js")) copy(`e2e/gpui/${name}`);
   for (const name of fs.readdirSync(path.join(driver, "scenarios")))
     copy(`e2e/gpui/scenarios/${name}`);
+  for (const name of fs.readdirSync(path.join(driver, "specs"))) copy(`e2e/gpui/specs/${name}`);
   fs.mkdirSync(path.join(root, "bin"));
   fs.writeFileSync(
     path.join(root, "bin", "bun"),
@@ -130,59 +130,6 @@ function assertNothingStarted(f) {
   );
 }
 
-test("a GPUI session does not start while app:control owns the checkout", (t) => {
-  const f = fixture(t);
-  const lock = f.writeLock(appControlLock);
-
-  const result = f.control("start");
-
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(
-    result.stderr,
-    /Refusing to start a GPUI control session: artifacts\/app-control\/active\.lock exists/
-  );
-  assert.doesNotMatch(result.stdout, /BUILD|READY/);
-  assert.equal(f.read(appControlLock), lock, "the foreign lock was touched");
-  assert.equal(f.exists(gpuiControlLock), false);
-  assertNothingStarted(f);
-});
-
-test("a GPUI session does not start while desktop E2E runs in the checkout", async (t) => {
-  const f = fixture(t);
-  // Stands in for the wdio launcher: a script named wdio, the same arguments and the same
-  // working directory.
-  fs.writeFileSync(path.join(f.root, "bin", "wdio"), "setTimeout(() => {}, 60000);\n");
-  const launcher = spawn(process.execPath, ["bin/wdio", "run", "./e2e/wdio.conf.js"], {
-    cwd: f.root,
-    stdio: "ignore"
-  });
-  t.after(() => launcher.kill());
-  await new Promise((resolve, reject) => {
-    launcher.once("spawn", resolve);
-    launcher.once("error", reject);
-  });
-
-  const result = f.control("start");
-
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(
-    result.stderr,
-    new RegExp(`test:e2e:tauri is running in this checkout \\(process ${launcher.pid}\\)`)
-  );
-  assert.equal(launcher.exitCode, null, "the launcher was signalled");
-  assert.equal(f.exists(gpuiControlLock), false);
-  assertNothingStarted(f);
-
-  const tested = f.sessionTest();
-  assert.equal(tested.status, 1, tested.stderr);
-  assert.match(
-    tested.stderr,
-    /Refusing to run the GPUI session test: bun run test:e2e:tauri is running/
-  );
-  assert.equal(launcher.exitCode, null, "the launcher was signalled");
-  assertNothingStarted(f);
-});
-
 test("a second GPUI session is refused and the first one's lock stays", (t) => {
   const f = fixture(t);
   const lock = f.writeLock(gpuiControlLock, JSON.stringify({ id: "b".repeat(32), pid: 1 }));
@@ -192,12 +139,6 @@ test("a second GPUI session is refused and the first one's lock stays", (t) => {
   assert.equal(result.status, 1, result.stderr);
   assert.equal(f.read(gpuiControlLock), lock);
   assertNothingStarted(f);
-  // `start` probes the machine's desktop driver ports before it looks at its own lock. When
-  // another checkout or tool holds one, that refusal comes first and this case cannot be shown.
-  if (/Port \d+ is occupied/.test(result.stderr)) {
-    t.skip("a desktop driver port is taken on this machine, so the lock was not reached");
-    return;
-  }
   assert.match(result.stderr, /A GPUI controller may already own this checkout/);
 });
 
@@ -233,10 +174,6 @@ test("a start interrupted while its Xvfb comes up starts no second display", asy
   });
 
   await until(() => started().length > 0 || exited(), "the session's Xvfb");
-  if (exited() && /Port \d+ is occupied/.test(stderr)) {
-    t.skip("a desktop driver port is taken on this machine, so no session can start");
-    return;
-  }
   assert.equal(exited(), false, stderr);
   const [xvfb] = started();
   const { scratch } = manifest();
@@ -255,28 +192,20 @@ test("a start interrupted while its Xvfb comes up starts no second display", asy
   assert.equal(manifest().status, "stopped");
 });
 
-test("the GPUI session test does not start next to a control session of either application", (t) => {
-  for (const [lockFile, message] of [
-    [
-      appControlLock,
-      /Refusing to run the GPUI session test: artifacts\/app-control\/active\.lock exists/
-    ],
-    [
-      gpuiControlLock,
-      /Refusing to run the GPUI session test: artifacts\/gpui-control\/active\.lock exists/
-    ]
-  ]) {
-    const f = fixture(t);
-    const lock = f.writeLock(lockFile);
+test("the GPUI session test does not start next to a GPUI control session", (t) => {
+  const f = fixture(t);
+  const lock = f.writeLock(gpuiControlLock);
 
-    const result = f.sessionTest();
+  const result = f.sessionTest();
 
-    assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, message);
-    assert.doesNotMatch(result.stdout, /^ok |BUILD|READY/m);
-    assert.equal(f.read(lockFile), lock, "the foreign lock was touched");
-    assertNothingStarted(f);
-  }
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(
+    result.stderr,
+    /Refusing to run the GPUI session test: artifacts\/gpui-control\/active\.lock exists/
+  );
+  assert.doesNotMatch(result.stdout, /^ok |BUILD|READY/m);
+  assert.equal(f.read(gpuiControlLock), lock, "the foreign lock was touched");
+  assertNothingStarted(f);
 });
 
 test("the GPUI session test lists its steps and refuses other arguments without a session", (t) => {
@@ -284,8 +213,12 @@ test("the GPUI session test lists its steps and refuses other arguments without 
 
   const listed = f.sessionTest("--list");
   assert.equal(listed.status, 0, listed.stderr);
-  assert.match(listed.stdout, /^1 the gallery shows the seeded tiles$/m);
-  assert.equal(listed.stdout.trim().split("\n").length, 6);
+  assert.match(listed.stdout, /^smoke core gallery-default$/m);
+  assert.match(listed.stdout, /^ {2}1 the gallery shows the seeded tiles$/m);
+  // Other specs list their own steps; the smoke alone is its header and six steps.
+  const smoke = f.sessionTest("--list", "--spec", "smoke");
+  assert.equal(smoke.status, 0, smoke.stderr);
+  assert.equal(smoke.stdout.trim().split("\n").length, 7);
 
   const unknown = f.sessionTest("--headed");
   assert.equal(unknown.status, 1);

@@ -173,6 +173,10 @@ struct Held {
     frame: GestureFrame,
     additive: bool,
     dragging: bool,
+    /// Animation frames are asked for: the pointer is in an edge zone, or was at
+    /// the last frame. Away from the edges a held rectangle asks for none, so a
+    /// pointer held still draws nothing.
+    edge_frames: bool,
     last_frame: Duration,
     long_press: Option<(RequestToken, PressedTile)>,
 }
@@ -312,6 +316,7 @@ impl SelectionGesture {
             frame,
             additive,
             dragging: false,
+            edge_frames: false,
             last_frame: at,
             long_press,
         });
@@ -335,8 +340,16 @@ impl SelectionGesture {
         }
         if !held.dragging && moved && at.saturating_sub(held.pressed_at) >= DRAG_HOLD_DELAY {
             held.dragging = true;
-            held.last_frame = at;
             self.suppress_click = true;
+        }
+        // Edge scrolling runs on animation frames only while the pointer is in an
+        // edge zone; a move into one starts them again.
+        if held.dragging
+            && !held.edge_frames
+            && edge_scroll_speed(point.y, 0.0, held.frame.height) != 0.0
+        {
+            held.edge_frames = true;
+            held.last_frame = at;
             effects.push(GestureEffect::RequestFrame);
         }
         if self.dragging() {
@@ -373,8 +386,13 @@ impl SelectionGesture {
         };
         let elapsed = at.saturating_sub(held.last_frame).min(MAX_FRAME_STEP);
         held.last_frame = at;
-        let delta =
-            edge_scroll_speed(held.latest.y, 0.0, held.frame.height) * elapsed.as_secs_f64();
+        let speed = edge_scroll_speed(held.latest.y, 0.0, held.frame.height);
+        // Out of the edge zones the frames stop until a move goes back into one.
+        held.edge_frames = speed != 0.0;
+        if !held.edge_frames {
+            return;
+        }
+        let delta = speed * elapsed.as_secs_f64();
         if delta != 0.0 && delta.is_finite() {
             effects.push(GestureEffect::ScrollBy(delta));
         }
@@ -657,11 +675,9 @@ mod tests {
         press(&mut gesture, (50.0, 50.0));
         assert!(move_to(&mut gesture, 149, (200.0, 200.0)).is_empty());
         assert!(!gesture.dragging() && gesture.preview().is_none());
-        // The same pointer position after the hold starts it.
-        assert_eq!(
-            move_to(&mut gesture, 150, (200.0, 200.0)),
-            [GestureEffect::RequestFrame]
-        );
+        // The same pointer position after the hold starts it; away from the edges it
+        // asks for no animation frame.
+        assert!(move_to(&mut gesture, 150, (200.0, 200.0)).is_empty());
         assert!(gesture.dragging());
 
         // Held long enough, but moved less than five pixels.
@@ -669,7 +685,7 @@ mod tests {
         press(&mut gesture, (50.0, 50.0));
         assert!(move_to(&mut gesture, 400, (53.0, 53.0)).is_empty());
         assert!(!gesture.dragging());
-        assert_eq!(move_to(&mut gesture, 410, (53.0, 54.0)).len(), 1);
+        move_to(&mut gesture, 410, (53.0, 54.0));
         assert!(gesture.dragging());
         assert_eq!(DRAG_HOLD_DELAY, ms(150));
     }
@@ -935,12 +951,28 @@ mod tests {
             "clipped to the viewport"
         );
 
-        // In the middle nothing scrolls, and frames go on while the drag lasts.
-        move_to(&mut gesture, 1_300, (300.0, 300.0));
+        // In the middle nothing scrolls and the frames stop: a rectangle held still
+        // away from the edges asks for nothing.
+        assert!(move_to(&mut gesture, 1_300, (300.0, 300.0)).is_empty());
+        assert!(gesture
+            .handle(GestureInput::Frame { at: ms(1_316) })
+            .is_empty());
+        assert!(move_to(&mut gesture, 1_400, (310.0, 300.0)).is_empty());
+        // A move back into an edge zone starts them again, timed from that move.
         assert_eq!(
-            gesture.handle(GestureInput::Frame { at: ms(1_316) }),
+            move_to(&mut gesture, 1_500, (300.0, 10.0)),
             [GestureEffect::RequestFrame]
         );
+        match gesture
+            .handle(GestureInput::Frame { at: ms(1_516) })
+            .as_slice()
+        {
+            [GestureEffect::ScrollBy(delta), GestureEffect::RequestFrame] => {
+                let expected = -900.0 * ((48.0 - 10.0) / 48.0) * 0.016;
+                assert!((delta - expected).abs() < 1e-9, "{delta}");
+            }
+            other => panic!("{other:?}"),
+        }
         release(&mut gesture, (300.0, 300.0));
         assert!(gesture
             .handle(GestureInput::Frame { at: ms(1_332) })

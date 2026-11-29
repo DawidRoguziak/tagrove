@@ -4,17 +4,17 @@ These are development aids for tuning the skill and the `review-*` agents, and n
 them during a review. The patches were generated against `base_commit` in `expected.json`
 and apply to later commits as long as the touched files have not changed. Check with
 `git apply --check` for every patch before a run; regenerate a patch that no longer applies
-(see [Adding a case](#adding-a-case)) and move `base_commit` with it. Five patches
+(see [Adding a case](#adding-a-case)) and move `base_commit` with it. Two patches
 contain one seeded defect apiece. Patch `06` is a correct change used to measure false
-positives.
+positives. The former cases 01 (unregistered Tauri command), 04 (stale Solid reply) and 05 (Solid grid
+scan) targeted the removed Tauri application and were retired; add GPUI equivalents (a `Backend` port
+method without its `CoreBackend`/fake line, a model that drops its reply token, a per-tile scan in the
+virtual grid) when needed.
 
 | Patch | Seeded defect | Should be caught by |
 | --- | --- | --- |
-| `01-ipc-unregistered` | new command missing from `generate_handler!` and docs | conventions, rust |
 | `02-lock-order` | `thumb_lock` taken before `scan_lock` in `delete_asset_service` | rust |
-| `03-locale-missing` | key added to 10 of 11 locales | conventions, frontend |
-| `04-stale-details` | lightbox drops its request-ID check after `await` | frontend |
-| `05-selection-scan` | `isSelected(index, id)` (O(log r)) replaced by a per-tile scan of the rendered range | performance |
+| `03-locale-missing` | key added to 10 of 11 locales | conventions |
 | `06-clean-control` | none | must report 0 confirmed findings |
 
 ## Run one case
@@ -48,7 +48,7 @@ For each case, take the confirmed findings from the output and compare them with
   (triage) or ran and missed the defect (heuristics).
 - **False positive.** Any other confirmed finding. On `06`, every finding counts as one.
 
-Track hits/5 and false positives/6 for each change to the skill or agents. A change that
+Track hits/2 and false positives/3 for each change to the skill or agents. A change that
 raises hits but adds false positives on `06` is a regression. Results vary between runs, so
 run each case at least twice before you conclude anything.
 

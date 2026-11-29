@@ -6,10 +6,11 @@
 
 use std::{
     cell::RefCell,
+    collections::VecDeque,
     time::{Duration, Instant},
 };
 
-use media_tagger_client::probe::Busy;
+use media_tagger_client::probe::{Busy, DialogAnswer, Located};
 
 /// How much later than its delay a tooltip may show and still be waited for: GPUI
 /// starts the delay on the pointer move and shows the tooltip with a frame after it.
@@ -38,6 +39,19 @@ struct Notes {
     awaited: Option<usize>,
     /// Until when each reason holds; a reason is listed once.
     deadlines: Vec<(Busy, Instant)>,
+    /// What the next file or folder dialogs answer (`control::dialogs`), first first.
+    dialog_answers: VecDeque<DialogAnswer>,
+    /// Where the frame drew the named targets (`hooks::target`, ADR 0063); forgotten
+    /// when the next frame starts.
+    targets: Vec<DrawnTarget>,
+}
+
+/// A named target as a frame drew it.
+struct DrawnTarget {
+    name: String,
+    at: Located,
+    /// Drawn again in the same frame somewhere else: no place is the target's.
+    twice: bool,
 }
 
 /// Whether both name the same element. An element without a name is no other's equal:
@@ -58,6 +72,7 @@ pub fn frame_drawn() {
     with(|notes| {
         notes.draws += 1;
         notes.tooltip = None;
+        notes.targets.clear();
     });
 }
 
@@ -148,6 +163,49 @@ pub fn pending(now: Instant) -> Vec<Busy> {
     })
 }
 
+pub fn push_dialog_answer(answer: DialogAnswer) {
+    with(|notes| notes.dialog_answers.push_back(answer));
+}
+
+/// The answer the next dialog takes instead of opening, if one waits.
+pub fn take_dialog_answer() -> Option<DialogAnswer> {
+    with(|notes| notes.dialog_answers.pop_front())
+}
+
+/// The frame being drawn drew the target `name` at `at`. The same place again (a
+/// second prepaint of the same element) changes nothing; another place makes the
+/// name ambiguous for this frame.
+pub fn target_drawn(name: String, at: Located) {
+    with(
+        |notes| match notes.targets.iter_mut().find(|drawn| drawn.name == name) {
+            Some(drawn) => drawn.twice |= drawn.at != at,
+            None => notes.targets.push(DrawnTarget {
+                name,
+                at,
+                twice: false,
+            }),
+        },
+    );
+}
+
+/// Where the last frame drew the target `name`, or why there is no one place.
+pub fn located(name: &str) -> Result<Located, &'static str> {
+    with(
+        |notes| match notes.targets.iter().find(|drawn| drawn.name == name) {
+            None => Err("the last frame did not draw that target where it can be seen"),
+            Some(drawn) if drawn.twice => {
+                Err("the last frame drew that target in more than one place")
+            }
+            Some(drawn) => Ok(drawn.at),
+        },
+    )
+}
+
+/// How many dialog answers wait.
+pub fn dialog_answers() -> usize {
+    with(|notes| notes.dialog_answers.len())
+}
+
 #[cfg(test)]
 pub fn reset() {
     with(|notes| *notes = Notes::default());
@@ -159,9 +217,12 @@ mod tests {
 
     use media_tagger_client::probe::Busy;
 
+    use media_tagger_client::probe::Located;
+
     use super::{
-        busy_for, clear, draws, frame_drawn, media_draws, media_frame_drawn, pending, reset,
-        tooltip, tooltip_drawn, tooltip_may_show, TIMER_MARGIN, TOOLTIP_MARGIN,
+        busy_for, clear, draws, frame_drawn, located, media_draws, media_frame_drawn, pending,
+        reset, target_drawn, tooltip, tooltip_drawn, tooltip_may_show, TIMER_MARGIN,
+        TOOLTIP_MARGIN,
     };
 
     const DELAY: Duration = Duration::from_millis(500);
@@ -184,6 +245,32 @@ mod tests {
         frame_drawn();
         media_frame_drawn();
         assert_eq!((draws(), media_draws()), (3, 2));
+    }
+
+    /// ADR 0063: a target is where the last frame drew it; a frame that does not draw
+    /// it forgets it, and two places in one frame are no place.
+    #[test]
+    fn a_target_is_where_the_last_frame_drew_it_and_only_there() {
+        reset();
+        let at = |x: f64| Located {
+            x,
+            y: 4.0,
+            width: 20.0,
+            height: 10.0,
+        };
+        frame_drawn();
+        target_drawn("tile:0".to_owned(), at(1.0));
+        target_drawn("tile:0".to_owned(), at(1.0));
+        target_drawn("tile:1".to_owned(), at(30.0));
+        target_drawn("tile:1".to_owned(), at(31.0));
+        assert_eq!(located("tile:0"), Ok(at(1.0)), "the same place twice");
+        assert!(located("tile:1").is_err(), "two places");
+        assert!(located("tile:2").is_err(), "not drawn");
+
+        frame_drawn();
+        assert!(located("tile:0").is_err(), "the next frame did not draw it");
+        target_drawn("tile:1".to_owned(), at(31.0));
+        assert_eq!(located("tile:1"), Ok(at(31.0)));
     }
 
     #[test]

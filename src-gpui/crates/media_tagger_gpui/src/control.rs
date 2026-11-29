@@ -4,7 +4,9 @@
 //! `media_tagger_gpui --control` reads requests from standard input and answers them
 //! on standard output (the grammar: `media_tagger_client::probe`). The surface reads
 //! state and never changes it: a request cannot click, type or reach a model. Input
-//! comes through the display server, as a user's does.
+//! comes through the display server, as a user's does. The one exception is the
+//! answer of the next file or folder dialog ([`dialogs`], ADR 0063), restricted to
+//! paths inside the session's scratch root.
 //!
 //! It exists in a binary built for the E2E profile and in no other. `build.rs` sets
 //! the configuration `e2e_profile` exactly when the identifier it bakes in is the
@@ -32,6 +34,8 @@ use crate::{
     window::AfterOpen,
 };
 
+#[cfg(any(e2e_profile, test))]
+pub mod dialogs;
 #[cfg(any(e2e_profile, test))]
 pub mod facts;
 #[cfg(any(e2e_profile, test))]

@@ -46,9 +46,46 @@ bun run gpui:control scenario <session> <id>           # restart the app in anot
 bun run gpui:control stop <session>                    # always stop what you started
 ```
 
+Aim at named targets instead of pixels with `@name` (`click <session> @search-field`, `drag <session> @tile:0 @tile:5`);
+`locate <session> <name>` prints where a target is drawn. The names are the allowlist of
+`testing.md`, "Named targets" (`tile:<n>`, `search-field`, `settings-button`, `bulk-toggle`,
+`button:<i18n-key>`, `field:<id>`, `timeline-rail`, ...).
+
+```sh
+bun run gpui:control click <session> @settings-button
+bun run gpui:control click <session> @button:settings.scan.chooseFolder
+bun run gpui:control dialog <session> media/extra     # answer the next folder/file dialog (paths inside the scratch root); "cancel" cancels
+```
+
 Every input command returns once the application is idle again, with a snapshot; a script of
 commands needs no sleeps. The first input activates the window (focus rings and the caret need an
 active window). Find coordinates from a screenshot.
+
+## Check what was written
+
+`halt` stops only the application and keeps the profile, media and display, so the database can be read:
+
+```sh
+bun run gpui:control halt <session>
+node --input-type=module -e 'const m=await import("./e2e/gpui/session-files.js");const man=await m.readManifest("artifacts/gpui-control/<session>");console.log(await m.queryDb(man,"select count(*) n from assets"))'
+bun run gpui:control restart <session>               # the same profile and media again
+```
+
+`readDb` and `queryDb` in `e2e/gpui/session-files.js` open `media.db` read-only and only while the
+application is not running: after `halt` and before `restart` or `scenario`, never after `stop` (it removes the scratch root, so they refuse). While halted only `restart`, `scenario`,
+`halt`, `logs` and `stop` work. Files are changed only through `mediaPath`, `copyMedia`, `corruptMedia` and `touchMedia`.
+
+## The session test
+
+```sh
+bun run test:e2e:gpui -- --list                  # specs, tiers, scenarios and steps; no session
+bun run test:e2e:gpui -- --spec library-edits    # one spec (repeatable)
+bun run test:e2e:gpui -- --tier core|video|scale|all
+```
+
+Default is the `core` tier plus `video` when libmpv is found; `scale` needs `MEDIATAGGER_E2E_SCALE=1`.
+A failed step leaves `failed-<spec>-NN-<step>.png/.log/.json` in `artifacts/gpui-control/<session>/`.
+It is display-bound like `start`.
 
 ## Report
 

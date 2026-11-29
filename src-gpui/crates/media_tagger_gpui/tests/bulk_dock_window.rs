@@ -614,6 +614,169 @@ fn one_selected_asset_shows_its_tags_with_removal_and_the_heart_toggles_favorite
         .all_selected_favorites()));
 }
 
+/// tag-editor (T-TAG-10): the dock's tag editor with 24 chips and a long wrapped tag
+/// keeps its focused field in view inside the frame's 144 px at 1100 and at 600 px in
+/// the light theme, and a tag typed and entered is written and keeps the field in view.
+#[gpui::test]
+fn a_dock_editor_with_many_chips_keeps_its_focused_field_in_view_at_1100_and_600(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::library();
+    let mut tags: Vec<String> = (0..24)
+        .map(|index| format!("synthetic-tag-{index:02}"))
+        .collect();
+    tags.push(format!("long-{}", "x".repeat(150)));
+    let stored = tags.clone();
+    fixture.backend.on_get_asset_details(move |asset_id| {
+        Ok(Some(AssetDetails {
+            summary: asset(asset_id as usize - 1),
+            path: format!("/media/asset-{asset_id}.png"),
+            size_bytes: 1,
+            thumb_path: None,
+            tags: stored.clone(),
+        }))
+    });
+    let (window, mut cx) = open(&fixture, cx);
+    runtime(&window, &cx).update(&mut cx, |runtime, cx| {
+        runtime.send(RuntimeInput::SetTheme(ThemeName::Light), cx)
+    });
+    settle(&fixture, &mut cx);
+    select(&[0], &fixture, &mut cx);
+    let editor = dock(&window, &cx).read_with(&cx, |dock, _| dock.editor().clone());
+    assert_eq!(
+        editor.read_with(&cx, |editor, _| editor.props().tags.len()),
+        25
+    );
+
+    for width in [1100.0_f32, 600.0] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.0)));
+        settle(&fixture, &mut cx);
+        // The field of a long list lies below the frame's fold until it has the focus.
+        cx.update(|window, cx| window.blur(cx));
+        settle(&fixture, &mut cx);
+        cx.update(|window, cx| {
+            let handle = editor.focus_handle(cx);
+            window.focus(&handle, cx)
+        });
+        settle(&fixture, &mut cx);
+        assert!(
+            cx.update(|window, cx| editor.focus_handle(cx).is_focused(window)),
+            "{width}: the field has the focus"
+        );
+        let in_view = |cx: &mut VisualTestContext| {
+            let frame = shown("bulk-tag-list", cx);
+            let input = shown(tag_editor::INPUT_SELECTOR, cx);
+            assert!(
+                input.top() >= frame.top() - gpui::px(1.0)
+                    && input.bottom() <= frame.bottom() + gpui::px(1.0),
+                "{width}: the field {input:?} lies in the frame {frame:?}"
+            );
+            assert!(
+                input.left() >= frame.left() - gpui::px(1.0)
+                    && input.right() <= frame.right() + gpui::px(1.0),
+                "{width}: the field is inside the frame's width"
+            );
+            frame
+        };
+        let frame = in_view(&mut cx);
+        assert!(
+            frame.size.height <= gpui::px(145.0),
+            "{width}: the frame is at most 144 px high: {frame:?}"
+        );
+        let viewport = cx.update(|window, _| window.viewport_size());
+        assert!(
+            frame.right() <= viewport.width,
+            "{width}: no horizontal overflow"
+        );
+        let mut wrapped = false;
+        for index in 0..25 {
+            let chip = bounds(tag_editor::chip_selector(index), &mut cx);
+            if let Some(chip) = chip {
+                assert!(
+                    chip.left() >= frame.left() - gpui::px(1.0)
+                        && chip.right() <= frame.right() + gpui::px(1.0),
+                    "{width}: chip {index} {chip:?} stays inside the frame {frame:?}"
+                );
+                wrapped |= chip.size.height > gpui::px(40.0);
+            }
+        }
+        assert!(wrapped, "{width}: the long tag wraps to more than 40 px");
+
+        let before = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+        let added = format!("added-bulk-light-{}", width as u32);
+        fixture.backend.take_calls();
+        cx.simulate_input(&added);
+        cx.simulate_keystrokes("enter");
+        settle(&fixture, &mut cx);
+        let writes: Vec<_> = fixture
+            .backend
+            .take_calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::SetAssetTags { tags, .. } => Some(tags),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(writes.len(), 1, "{width}: one write");
+        assert!(writes[0].contains(&added), "{width}: {:?}", writes[0]);
+        in_view(&mut cx);
+        assert!(
+            cx.update(|window, cx| editor.focus_handle(cx).is_focused(window)),
+            "{width}: the field keeps the focus after Enter"
+        );
+        let after = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+        assert_eq!(
+            after.top(),
+            before.top(),
+            "{width}: typing and Enter moved the dock"
+        );
+    }
+}
+
+/// `TagEditor.tsx` revealed its field from a `ResizeObserver` as well: a field that
+/// keeps the focus while the window narrows (the chips wrap to more rows) stays in view
+/// without being focused again.
+#[gpui::test]
+fn a_focused_dock_field_stays_in_view_when_the_window_narrows(cx: &mut TestAppContext) {
+    let fixture = Fixture::library();
+    let mut tags: Vec<String> = (0..24)
+        .map(|index| format!("synthetic-tag-{index:02}"))
+        .collect();
+    tags.push(format!("long-{}", "x".repeat(150)));
+    fixture.backend.on_get_asset_details(move |asset_id| {
+        Ok(Some(AssetDetails {
+            summary: asset(asset_id as usize - 1),
+            path: format!("/media/asset-{asset_id}.png"),
+            size_bytes: 1,
+            thumb_path: None,
+            tags: tags.clone(),
+        }))
+    });
+    let (window, mut cx) = open(&fixture, cx);
+    cx.simulate_resize(gpui::size(gpui::px(1400.0), gpui::px(900.0)));
+    settle(&fixture, &mut cx);
+    select(&[0], &fixture, &mut cx);
+    let editor = dock(&window, &cx).read_with(&cx, |dock, _| dock.editor().clone());
+    cx.update(|window, cx| editor.update(cx, |editor, cx| editor.focus(window, cx)));
+    settle(&fixture, &mut cx);
+
+    for width in [1400.0_f32, 1000.0, 700.0, 600.0] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(900.0)));
+        settle(&fixture, &mut cx);
+        assert!(
+            cx.update(|window, cx| editor.focus_handle(cx).is_focused(window)),
+            "{width}: the field keeps the focus"
+        );
+        let frame = shown("bulk-tag-list", &mut cx);
+        let input = shown(tag_editor::INPUT_SELECTOR, &mut cx);
+        assert!(
+            input.top() >= frame.top() - gpui::px(1.0)
+                && input.bottom() <= frame.bottom() + gpui::px(1.0),
+            "{width}: the field {input:?} lies in the frame {frame:?}"
+        );
+    }
+}
+
 #[gpui::test]
 fn the_tabs_follow_clicks_and_keys_and_the_group_tab_is_tall(cx: &mut TestAppContext) {
     let fixture = Fixture::library();

@@ -22,35 +22,29 @@ import sys
 MAIN_CANDIDATES = ("main", "origin/main", "master", "origin/master")
 
 # Files that are only scanned for churn, never reviewed line by line.
-LOCKFILES = {"bun.lock", "src-tauri/Cargo.lock", "package-lock.json", "yarn.lock"}
+LOCKFILES = {"bun.lock", "src-gpui/Cargo.lock", "package-lock.json", "yarn.lock"}
 
 # Paths where cost scales with library size (up to 1M results). Changes here
 # always get the performance lens.
 HOT_PATHS = (
-    "src/library/**",
-    "src/features/gallery/**",
-    "src/app/AppGalleryView.tsx",
-    "src/ui/controls/ThumbnailImage.tsx",
-    "src/features/search/**",
-    "src/**/*worker*",
-    "src-tauri/crates/media_tagger_core/src/db.rs",
-    "src-tauri/crates/media_tagger_core/src/db/**",
-    "src-tauri/crates/media_tagger_core/src/services/asset_query_service.rs",
-    "src-tauri/crates/media_tagger_core/src/services/db_pool.rs",
-    "src-tauri/crates/media_tagger_core/src/services/thumb_*.rs",
-    "src-tauri/crates/media_tagger_core/src/services/scan_service.rs",
-    "src-tauri/crates/media_tagger_core/src/thumbs.rs",
-    "src-tauri/crates/media_tagger_core/src/indexer.rs",
-    "src-tauri/src/adapter/thumb_scheme.rs",
-    # GPUI port: the gallery grid and its thumbnails (epic E09).
+    # Core: SQL, the connection pool, query sessions, scan, thumbnails.
+    "src-gpui/crates/media_tagger_core/src/db.rs",
+    "src-gpui/crates/media_tagger_core/src/db/**",
+    "src-gpui/crates/media_tagger_core/src/services/asset_query_service.rs",
+    "src-gpui/crates/media_tagger_core/src/services/selection_service.rs",
+    "src-gpui/crates/media_tagger_core/src/services/db_pool.rs",
+    "src-gpui/crates/media_tagger_core/src/services/thumb_*.rs",
+    "src-gpui/crates/media_tagger_core/src/services/scan_service.rs",
+    "src-gpui/crates/media_tagger_core/src/thumbs.rs",
+    "src-gpui/crates/media_tagger_core/src/indexer.rs",
+    # Client and adapter: the gallery grid and its thumbnails.
     "src-gpui/crates/media_tagger_client/src/gallery.rs",
     "src-gpui/crates/media_tagger_client/src/gallery/**",
     "src-gpui/crates/media_tagger_client/src/thumbs.rs",
     "src-gpui/crates/media_tagger_gpui/src/thumbs.rs",
     "src-gpui/crates/media_tagger_gpui/src/views/gallery.rs",
     "src-gpui/crates/media_tagger_gpui/src/views/gallery/**",
-    # GPUI port: the query model with its page cache, and search with the tag list
-    # (the counterparts of src/library/** and src/features/search/**).
+    # The query model with its page cache, and search with the tag list.
     "src-gpui/crates/media_tagger_client/src/library.rs",
     "src-gpui/crates/media_tagger_client/src/library/**",
     "src-gpui/crates/media_tagger_client/src/search.rs",
@@ -59,7 +53,7 @@ HOT_PATHS = (
     "src-gpui/crates/media_tagger_gpui/src/views/tag_list.rs",
 )
 
-# A change larger than this (in Rust/frontend source lines) also gets the
+# A change larger than this (in Rust source lines) also gets the
 # performance lens, because big diffs rarely leave hot paths untouched.
 PERFORMANCE_LINE_THRESHOLD = 300
 
@@ -112,18 +106,16 @@ def matches(path, patterns):
 def category(path):
     if path in LOCKFILES:
         return "lockfile"
-    if path.startswith("src/i18n/locales/"):
+    if path.startswith("src-gpui/crates/media_tagger_client/locales/"):
         return "locales"
     if path.startswith("e2e/"):
         return "e2e"
-    if path.startswith("src-tauri/tests/") or "/__tests__/" in path or re.search(r"\.(test|spec)\.[tj]sx?$", path):
+    if re.search(r"\.(test|spec)\.[cm]?js$", path):
         return "tests"
     if re.match(r"src-gpui/crates/[^/]+/tests/", path):
         return "tests"
-    if path.startswith(("src-tauri/", "src-gpui/")) and path.endswith(".rs"):
+    if path.startswith("src-gpui/") and path.endswith(".rs"):
         return "rust"
-    if path.startswith("src/") or path == "index.html":
-        return "frontend"
     if path.endswith(".md") or path.startswith("docs/"):
         return "docs"
     if path.startswith(("scripts/", "packaging/", ".claude/", ".github/")) or path.endswith((".py", ".sh")):
@@ -280,7 +272,7 @@ def collect(root, targets=(), base=None, staged=False):
             "rules": hit,
         })
 
-    app_code = [f for f in files if f["category"] in ("rust", "frontend")]
+    app_code = [f for f in files if f["category"] == "rust"]
     source_lines = sum((f["added"] or 0) + (f["removed"] or 0) for f in app_code)
     total_lines = sum((f["added"] or 0) + (f["removed"] or 0) for f in files)
     cats = {f["category"] for f in files}
@@ -290,13 +282,12 @@ def collect(root, targets=(), base=None, staged=False):
             not any(f["rules"] for f in files) and "lockfile" not in cats
         if not solo:
             lenses.append("review-conventions")
-            if any(f["path"].startswith(("src-tauri/", "src-gpui/")) for f in files):
+            if any(f["path"].startswith("src-gpui/") for f in files):
                 lenses.append("review-rust")
             if any(f["path"].startswith("src-gpui/") for f in files):
                 lenses.append("review-gpui")
-            if cats & {"frontend", "locales", "e2e"} or any(
-                    f["path"].startswith("src/") for f in files):
-                lenses.append("review-frontend")
+            if "e2e" in cats:
+                lenses.append("review-tooling")
             if any(f["hot_path"] for f in files) or source_lines > PERFORMANCE_LINE_THRESHOLD:
                 lenses.append("review-performance")
 

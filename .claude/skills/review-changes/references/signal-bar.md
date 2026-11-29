@@ -65,7 +65,7 @@ Return `[]` when nothing qualifies; that is a normal, valuable result.
   {
     "id": "rust-1",
     "lens": "review-rust",
-    "path": "src-tauri/crates/media_tagger_core/src/services/scan_service.rs",
+    "path": "src-gpui/crates/media_tagger_core/src/services/scan_service.rs",
     "line": 142,
     "title": "Scan lock held across await while emitting progress",
     "priority": "P1",
@@ -76,7 +76,7 @@ Return `[]` when nothing qualifies; that is a normal, valuable result.
     "evidence": [
       "scan_service.rs:138-145 `let guard = scan_lock.lock(); ... emit(...).await`",
       "rules/backend-core.md: 'Take workflow locks inside spawn_blocking, never across an .await'",
-      "Callers checked: commands/scan.rs:57 (no other guard)"
+      "Callers checked: usecases/scan.rs:57 (no other guard)"
     ],
     "counterevidence": "None found; with_scan_and_thumb_lock is not used here",
     "fix": "Move the locked section into spawn_blocking and emit after the guard drops"
@@ -90,5 +90,5 @@ Return `[]` when nothing qualifies; that is a normal, valuable result.
 - `fix`: the smallest correction that removes the trigger. No rewrites.
 
 After the array, add 2–5 lines: what you inspected beyond the diff, what you could not check,
-and any cross-lens question for another specialist (for example, "frontend: does the caller
+and any cross-lens question for another specialist (for example, "gpui: does the caller
 discard stale results?").

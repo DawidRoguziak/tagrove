@@ -1,6 +1,6 @@
 ---
 name: review-changes
-description: High-signal, read-only review of Tagrove changes. Specialist agents (Rust, frontend, performance, project rules) review independently, a fresh verifier tries to falsify each finding, and only confirmed issues are reported. Use when the user asks to review changes, a branch, a commit range, staged work, or a path's changes. Reports in the terminal; writes a file only with --save.
+description: High-signal, read-only review of Tagrove changes. Specialist agents (Rust, GPUI, performance, project rules) review independently, a fresh verifier tries to falsify each finding, and only confirmed issues are reported. Use when the user asks to review changes, a branch, a commit range, staged work, or a path's changes. Reports in the terminal; writes a file only with --save.
 argument-hint: "[<base> | <A..B> | <path>...] [--staged] [--base <rev>] [--save]"
 ---
 
@@ -45,8 +45,8 @@ Use `suggested_lenses` from the scope JSON as the default:
 | Lens agent | Runs when |
 | --- | --- |
 | `review-conventions` | always (unless solo) |
-| `review-rust` | anything under `src-tauri/` or `src-gpui/` changed |
-| `review-frontend` | `src/` or `e2e/` changed |
+| `review-rust` | anything under `src-gpui/` changed |
+| `review-tooling` | `e2e/` changed (the window driver and its specs) |
 | `review-gpui` | anything under `src-gpui/` changed (the GPUI port workspace) |
 | `review-performance` | a hot path changed, or more than 300 app source lines |
 

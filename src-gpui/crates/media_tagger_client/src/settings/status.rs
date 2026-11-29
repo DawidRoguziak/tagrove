@@ -160,6 +160,46 @@ impl StatusMessage {
         }
     }
 
+    /// The locale key of a line that is not an error (`operation.summaryKey` of the
+    /// E2E probe): the key the line is made from, or the key of its main text. `None`
+    /// for literal text and for an error.
+    pub fn summary_key(&self) -> Option<&'static str> {
+        match self {
+            Self::Ready(section) => Some(section.ready_key()),
+            Self::Text(_) | Self::Failed { .. } | Self::FailedKey { .. } => None,
+            Self::Key { key, .. } => Some(key),
+            Self::Progress(progress) => super::progress::phase_key(&progress.phase),
+            Self::ScanSummary { partial, .. } => Some(if *partial {
+                "settings.actions.summary.doneIndexedPartial"
+            } else {
+                "settings.actions.summary.doneIndexed"
+            }),
+            Self::ThumbnailSummary { label_key, .. } => Some(label_key),
+            Self::FoldersAdded { added, skipped, .. } => {
+                Some(super::scan::folder_add_key(added.len(), *skipped))
+            }
+            Self::Dialog(title) => Some(match title {
+                DialogTitle::Key(key) => key,
+                DialogTitle::MapRoot(_) => "settings.scan.chooseFolder",
+            }),
+            Self::DuplicatesApplied { .. } => Some("settings.actions.summary.duplicateApplied"),
+            Self::DuplicateRecovery { .. } => {
+                Some("settings.actions.summary.duplicateRecoveryRequired")
+            }
+        }
+    }
+
+    /// The locale key of an error line (`operation.errorKey` of the E2E probe): the
+    /// prefix of an error whose detail is the backend's text, the key of an error the
+    /// interface found itself. `None` for every other line.
+    pub fn error_key(&self) -> Option<&'static str> {
+        match self {
+            Self::Failed { prefix, .. } => Some(prefix),
+            Self::FailedKey { key, .. } => Some(key),
+            _ => None,
+        }
+    }
+
     /// The line in the language of `i18n`.
     pub fn resolve(&self, i18n: &I18n<'_>) -> String {
         match self {

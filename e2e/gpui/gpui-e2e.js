@@ -5,43 +5,57 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectRoot } from "../../scripts/gpui-build-e2e.mjs";
 import { createController, signalExitCodes } from "./controller.js";
-import { desktopConflict, GPUI_CONTROL_LOCK } from "./gpui-control-support.js";
+import { GPUI_CONTROL_LOCK } from "./gpui-control-support.js";
 import {
-  E2E_SCENARIO,
   evidenceStem,
+  findLibmpv,
   formatResult,
+  listLines,
+  loadSpecs,
   parseE2eArguments,
-  runSteps,
-  SMOKE_STEPS
+  runSpecs,
+  selectSpecs,
+  sessionStartArguments
 } from "./gpui-e2e-support.js";
+import { readManifest, seedSessionMedia } from "./session-files.js";
 
-// `bun run test:e2e:gpui`: an automatic test of a real GPUI session. It starts one gpui:control
-// session (which builds the E2E binary behind its guards and seeds a fresh temporary media
-// root), drives the smoke of gpui-e2e-support.js through the real window with xdotool, and
-// always stops the session. A failed step leaves a screenshot, the application log and the
-// error in artifacts/gpui-control/<session>/.
+// `bun run test:e2e:gpui`: the specs of e2e/gpui/specs through one real GPUI session. It starts
+// one gpui:control session (which builds the E2E binary behind its guards and seeds a fresh
+// temporary media root) in the scenario of the first spec, switches the scenario between specs,
+// drives each spec's steps through the real window with xdotool, and always stops the session.
+// A failed step leaves a screenshot, the application log and the error in
+// artifacts/gpui-control/<session>/, ends its spec, and the run goes on with the next spec; the
+// exit status is 1 when anything failed.
 //
-// Display-bound and serial like desktop E2E, app:control and compare:ui: it refuses to start
-// beside any of them, and gpui:control start refuses again once it holds the lock.
+// Display-bound and serial: it refuses to start while the gpui:control lock exists, and
+// gpui:control start refuses again once it holds the lock.
 
 const gpuiControl = fileURLToPath(new URL("./gpui-control.js", import.meta.url));
 
 async function main() {
-  const { list } = parseE2eArguments(process.argv.slice(2));
-  if (list) {
-    for (const [index, step] of SMOKE_STEPS.entries()) console.log(`${index + 1} ${step.name}`);
+  const options = parseE2eArguments(process.argv.slice(2));
+  const specs = await loadSpecs();
+  if (options.list) {
+    for (const line of listLines(selectSpecs(specs, options).run)) console.log(line);
     return;
   }
-  const conflict =
-    desktopConflict(projectRoot) ??
-    (existsSync(path.join(projectRoot, GPUI_CONTROL_LOCK))
-      ? `${GPUI_CONTROL_LOCK} exists: a gpui:control session owns this checkout. Stop it first; never delete a live lock.`
-      : null);
-  if (conflict) throw new Error(`Refusing to run the GPUI session test: ${conflict}`);
+  if (existsSync(path.join(projectRoot, GPUI_CONTROL_LOCK)))
+    throw new Error(
+      `Refusing to run the GPUI session test: ${GPUI_CONTROL_LOCK} exists: a gpui:control session owns this checkout. Stop it first; never delete a live lock.`
+    );
+
+  const plan = selectSpecs(specs, options, { libmpv: await findLibmpv(), env: process.env });
+  for (const { spec, reason } of plan.skipped)
+    console.log(`# skipped spec ${spec.name} (${spec.tier}): ${reason}`);
+  if (plan.refused) throw new Error(`Refusing to run the GPUI session test: ${plan.refused}`);
+  if (plan.run.length === 0) {
+    console.log("# no spec to run");
+    return;
+  }
 
   const controller = createController("gpui", gpuiControl, {
     ipc: true,
-    startArguments: ["--scenario", E2E_SCENARIO]
+    startArguments: sessionStartArguments(plan.run)
   });
   let interrupted = false;
   for (const [signal, code] of Object.entries(signalExitCodes)) {
@@ -59,36 +73,54 @@ async function main() {
   try {
     const ready = await controller.start();
     const evidenceDirectory = ready.evidence;
+    const command = (name, ...args) => controller.command(name, ...args);
     // What the window showed and what the application logged when a step failed.
-    const evidence = async (index, step, error) => {
-      const stem = path.join(evidenceDirectory, evidenceStem(index, step.name));
-      const notes = { step: step.name, error: String(error?.stack ?? error) };
-      const shot = await controller.command("screenshot").catch((failure) => {
+    const evidence = async (spec, index, step, error) => {
+      const stem = path.join(evidenceDirectory, evidenceStem(index, step.name, spec.name));
+      const notes = { spec: spec.name, step: step.name, error: String(error?.stack ?? error) };
+      const shot = await command("screenshot").catch((failure) => {
         notes.screenshotError = String(failure.message);
         return null;
       });
       if (shot?.file) await fs.copyFile(shot.file, `${stem}.png`);
-      const logs = await controller.command("logs").catch((failure) => {
+      const logs = await command("logs").catch((failure) => {
         notes.logsError = String(failure.message);
         return null;
       });
       if (logs?.process !== undefined) await fs.writeFile(`${stem}.log`, logs.process);
-      notes.snapshot = await controller
-        .command("probe")
+      notes.snapshot = await command("probe")
         .then((value) => value.snapshot)
         .catch(() => null);
       await fs.writeFile(`${stem}.json`, `${JSON.stringify(notes, null, 2)}\n`);
       return path.relative(projectRoot, `${stem}.{png,log,json}`);
     };
-    const started = Date.now();
-    outcome = await runSteps(SMOKE_STEPS, (name, ...args) => controller.command(name, ...args), {
-      evidence,
-      report: (result, index) => console.log(formatResult(result, index))
+    // Besides `command`, a step gets the session's evidence folder, its manifest (read anew,
+    // for session-files.js), `halt`, which stops the application alone so that readDb may
+    // open media.db, and `restart`, which starts the application again on the same profile and
+    // media (persistence), and `seed`, which writes a generated `large:<n>` seed into the
+    // session's empty media directory (the scale tier; session-files.js seedSessionMedia).
+    const context = (spec) => ({
+      spec: spec.name,
+      evidence: evidenceDirectory,
+      manifest: () => readManifest(evidenceDirectory),
+      seed: async (seed) => seedSessionMedia(await readManifest(evidenceDirectory), seed),
+      halt: () => command("halt"),
+      restart: (timeoutMs) => command("restart", ...(timeoutMs ? [String(timeoutMs)] : []))
     });
-    for (const name of outcome.skipped) console.log(`# skipped: ${name}`);
-    const passed = outcome.results.filter((result) => result.ok).length;
+    const started = Date.now();
+    outcome = await runSpecs(plan.run, command, {
+      startedScenario: plan.run[0].scenario,
+      evidence,
+      context,
+      announce: (spec) =>
+        console.log(`# spec ${spec.name} (${spec.tier}, scenario ${spec.scenario})`),
+      report: (result, number) => console.log(formatResult(result, number))
+    });
+    for (const spec of outcome.outcomes)
+      for (const name of spec.skipped) console.log(`# skipped: ${spec.spec}: ${name}`);
+    const failed = outcome.failed.length ? `; failed specs: ${outcome.failed.join(", ")}` : "";
     console.log(
-      `# ${passed}/${SMOKE_STEPS.length} steps passed in ${Date.now() - started} ms; session ${path.relative(projectRoot, evidenceDirectory)}`
+      `# ${outcome.passed}/${outcome.total} steps of ${plan.run.length} specs passed in ${Date.now() - started} ms${failed}; session ${path.relative(projectRoot, evidenceDirectory)}`
     );
   } finally {
     // Also after a failed start or step: the session never outlives the test.

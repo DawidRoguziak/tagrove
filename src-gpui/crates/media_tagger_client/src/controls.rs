@@ -1,8 +1,11 @@
 //! What the shared controls of `src/ui/controls` look like and how they respond, from
 //! the theme tokens, without a GUI: buttons, icon buttons, chips, alerts, the progress
-//! bar, the slider, the segmented control, the switch and the loading spinner. The
-//! GPUI adapter (`media_tagger_gpui::ui`) draws these values and routes input to the
-//! state machines here.
+//! bar, the slider, the segmented control, the switch, the loading spinner, the
+//! tooltip (with the list of the Solid interface's `title` attributes and what a press
+//! does to it), the overlay scrollbar of the scrollers besides the gallery (with the
+//! geometry every bar shares) and when a focus ring shows (`FocusVisible`, WebKit's
+//! `:focus-visible`). The GPUI adapter (`media_tagger_gpui::ui`) draws these
+//! values and routes input to the state machines here.
 //!
 //! Each value names the Tailwind class or the stylesheet rule it comes from. The rules
 //! of DaisyUI that the Solid controls inherit (`btn`, `toggle`, `progress`,
@@ -12,11 +15,14 @@
 mod alert;
 mod button;
 mod chip;
+mod focus_visible;
 mod progress;
+pub mod scrollbar;
 mod segmented;
 mod slider;
 mod spinner;
 mod switch;
+mod tooltip;
 
 pub use alert::{alert_visuals, AlertTone, AlertVisuals};
 pub use button::{
@@ -24,13 +30,22 @@ pub use button::{
     ICON_BUTTON_ICON_SIZE, ICON_BUTTON_SIZE,
 };
 pub use chip::{chip_visuals, ChipTone, ChipVisuals};
+pub use focus_visible::{FocusKey, FocusVisible};
 pub use progress::{progress_visuals, ProgressValue, ProgressVisuals};
+pub use scrollbar::{
+    overlay_bar_layout, overlay_scrollbar_visuals, BarRect, OverlayBarLayout, OverlayScrollbar,
+    OverlayScrollbarVisuals, OverlayWake,
+};
 pub use segmented::{
     segmented_visuals, HighlightTrack, Measure, Rect, SegmentedKey, SegmentedVisuals,
 };
 pub use slider::{slider_visuals, SliderKey, SliderRange, SliderVisuals};
 pub use spinner::{spinner_visuals, DelayedReveal, SpinnerSize, SpinnerVisuals, THUMBNAIL_LOADER};
 pub use switch::{switch_visuals, SwitchState, SwitchVisuals};
+pub use tooltip::{
+    tooltip_text, tooltip_visuals, TooltipMark, TooltipPresses, TooltipSite, TooltipText,
+    TooltipVisuals, TITLE_PROPERTIES_THAT_ARE_NOT_TOOLTIPS, TOOLTIP_SHOW_DELAY, TOOLTIP_SITES,
+};
 
 use crate::theme::{Rgba, ThemeTokens};
 

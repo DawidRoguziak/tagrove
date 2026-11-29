@@ -47,14 +47,17 @@ use media_tagger_client::{
     theme::{RADII, TYPOGRAPHY},
 };
 
+use crate::ui::focus_visible;
 use crate::{
     runtime::Runtime,
     ui::{
         button::Button,
         fonts,
         modal::{Modal, ModalEvent, ModalState},
+        scrollbar::OverlayScrollbar,
         text_input::{outside_text_input, TextInput, TextInputEvent},
         theme::{self, color, weight},
+        tooltip::TooltipExt,
     },
     views::gallery::{LineDown, LineUp, PageDown, PageUp, ScrollEnd, ScrollStart},
 };
@@ -114,6 +117,8 @@ struct ChipRow {
     tag: SharedString,
     mode: Option<TagSelectionMode>,
     label: SharedString,
+    /// The tooltip: the tag with its state (`title`).
+    title: SharedString,
     /// The width of the tag's text on one line, as the text element measures it.
     text_width: f32,
 }
@@ -166,10 +171,19 @@ fn chip_text_height(
 }
 
 impl ChipRow {
-    fn label(i18n: &I18n<'_>, tag: &str, mode: Option<TagSelectionMode>) -> SharedString {
+    /// The accessible name and the tooltip of a tag button
+    /// (`getButtonAriaLabel`, `getButtonTitle`).
+    fn texts(
+        i18n: &I18n<'_>,
+        tag: &str,
+        mode: Option<TagSelectionMode>,
+    ) -> (SharedString, SharedString) {
         let state = i18n.t(state_key(mode));
         let params = Params::new().with("tag", tag).with("state", &state);
-        i18n.t_with("tagList.tagButtonAria", &params).into()
+        (
+            i18n.t_with("tagList.tagButtonAria", &params).into(),
+            i18n.t_with("tagList.tagButtonTitle", &params).into(),
+        )
     }
 }
 
@@ -180,6 +194,7 @@ pub struct TagListModal {
     /// The launcher's focus: the focus goes back to it when the dialog closes.
     launcher_focus: FocusHandle,
     scroll: ScrollHandle,
+    scroll_bar: OverlayScrollbar,
     /// The model's starts that were applied to the scroll position.
     seen_resets: u64,
     /// The focus handles of the tag buttons, by tag.
@@ -271,6 +286,7 @@ impl TagListModal {
             input,
             launcher_focus,
             scroll: ScrollHandle::new(),
+            scroll_bar: OverlayScrollbar::new(),
             seen_resets: resets,
             chip_focus: HashMap::new(),
             focused_chip: None,
@@ -310,6 +326,11 @@ impl TagListModal {
         &self.scroll
     }
 
+    /// The overlay bar of the list of tags.
+    pub fn scrollbar(&self) -> &OverlayScrollbar {
+        &self.scroll_bar
+    }
+
     /// The focus handle of the button of `tag`, once it has been drawn.
     pub fn chip_focus(&self, tag: &str) -> Option<&FocusHandle> {
         self.chip_focus.get(tag)
@@ -339,6 +360,7 @@ impl TagListModal {
         let runtime = self.runtime.downgrade();
         Button::icon(LAUNCHER_ID, IconName::Tag, i18n.t("tagList.open"))
             .size(tools::FAVORITES_SIZE)
+            .tooltip(i18n.t("tagList.open"))
             .track_focus(&self.launcher_focus)
             .debug_selector(LAUNCHER_ID)
             .on_click(move |_, _, cx| {
@@ -433,7 +455,7 @@ impl TagListModal {
                             let mode = selections.mode(tag);
                             if mode != row.mode {
                                 row.mode = mode;
-                                row.label = ChipRow::label(&i18n, tag, mode);
+                                (row.label, row.title) = ChipRow::texts(&i18n, tag, mode);
                                 builds += 1;
                             }
                         }
@@ -442,9 +464,11 @@ impl TagListModal {
                     let mode = selections.mode(tag);
                     builds += 1;
                     let tag = SharedString::from(tag.clone());
+                    let (label, title) = ChipRow::texts(&i18n, &tag, mode);
                     ChipRow {
                         text_width: chip_text_width(&tag, window),
-                        label: ChipRow::label(&i18n, &tag, mode),
+                        label,
+                        title,
                         tag,
                         mode,
                     }
@@ -464,7 +488,7 @@ impl TagListModal {
                 let mode = selections.mode(&row.tag);
                 if relabel || mode != row.mode {
                     row.mode = mode;
-                    row.label = ChipRow::label(&i18n, &row.tag, mode);
+                    (row.label, row.title) = ChipRow::texts(&i18n, &row.tag, mode);
                     self.label_builds += 1;
                 }
             }
@@ -496,7 +520,7 @@ impl TagListModal {
             }
         };
         let focused = !disabled && focus.is_focused(window);
-        let focus_visible = focused && window.last_input_was_keyboard();
+        let focus_visible = focused && focus_visible::is_visible(window, cx);
         if !disabled && self.scripted_focus.as_deref() == Some(tag) {
             self.scripted_focus = None;
             // After the dialog's own initial focus, which waits for the frame after
@@ -561,6 +585,8 @@ impl TagListModal {
                     inset: false,
                 }])
             })
+            // A disabled button shows its title as well.
+            .text_tooltip(row.title.clone(), cx)
             .child(row.tag.clone());
         if disabled {
             return chip.opacity(0.5).cursor_not_allowed().into_any_element();
@@ -752,6 +778,7 @@ impl Render for TagListModal {
             )
             .child(
                 Button::icon(CLOSE_ID, IconName::Close, i18n.t("tagList.closeModal"))
+                    .tooltip(i18n.t("tagList.closeModal"))
                     .disabled(applying)
                     .debug_selector(CLOSE_ID)
                     .on_click(close.clone()),
@@ -827,7 +854,7 @@ impl Render for TagListModal {
                 let focused = self.focused_index(&rows, window);
                 let focused_tag = focused.map(|index| rows[index].tag.clone());
                 let reveal = focused.filter(|_| {
-                    focused_tag != self.focused_chip && window.last_input_was_keyboard()
+                    focused_tag != self.focused_chip && focus_visible::is_visible(window, cx)
                 });
                 self.focused_chip = focused_tag;
                 let body = if packed {
@@ -951,7 +978,10 @@ impl Render for TagListModal {
                     LOADING_MORE_SELECTOR,
                 ))
             })
-            .child(self.measure(packed_width, cx));
+            .child(self.measure(packed_width, cx))
+            // The list's content is as high as all its rows, drawn or not, so the bar
+            // shows the whole list.
+            .child(self.scroll_bar.element(&self.scroll));
 
         let apply = {
             let this = cx.entity().downgrade();

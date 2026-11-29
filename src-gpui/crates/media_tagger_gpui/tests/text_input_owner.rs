@@ -3,7 +3,9 @@
 //! `src/features/tagging/__tests__/TagEditor.test.tsx` where a case is about the
 //! field: Enter submits the draft to the owner, the arrow keys reach the owner's list,
 //! Escape keeps the draft and the focus, Tab moves between the field and its
-//! neighbours, and a disabled field takes nothing and recovers. The other cases add
+//! neighbours (and selects the text of the field it arrives at, which a press or a
+//! focus from code does not), and a disabled field takes nothing and recovers. The
+//! other cases add
 //! what the acceptance criteria ask for: shortcuts on keys the field uses stay silent,
 //! a long line scrolls with the caret visible (also for the pointer and the input
 //! method), a composition does not outlive the focus, and the clipboard keeps clusters
@@ -94,6 +96,8 @@ struct Owner {
     arrows: Vec<&'static str>,
     changes: Vec<String>,
     shortcuts: Vec<&'static str>,
+    /// The chip and the button are not drawn: the field is the only tab stop.
+    only_the_field: bool,
     _subscription: Subscription,
 }
 
@@ -115,6 +119,7 @@ impl Owner {
             arrows: Vec::new(),
             changes: Vec::new(),
             shortcuts: Vec::new(),
+            only_the_field: false,
             _subscription: subscription,
         }
     }
@@ -136,8 +141,14 @@ impl Render for Owner {
         div()
             .key_context(SHELL)
             .size_full()
-            .on_action(cx.listener(|_, _: &FocusNextStop, window, cx| window.focus_next(cx)))
-            .on_action(cx.listener(|_, _: &FocusPreviousStop, window, cx| window.focus_prev(cx)))
+            // Tab as the application moves it: through the layer stack, which tells
+            // the element the focus arrived at.
+            .on_action(cx.listener(|_, _: &FocusNextStop, window, cx| {
+                ui::layers::move_focus(true, window, cx)
+            }))
+            .on_action(cx.listener(|_, _: &FocusPreviousStop, window, cx| {
+                ui::layers::move_focus(false, window, cx)
+            }))
             .on_action(shortcut!(cx, AppCopy, "copy"))
             .on_action(shortcut!(cx, AppCut, "cut"))
             .on_action(shortcut!(cx, AppPaste, "paste"))
@@ -156,7 +167,9 @@ impl Render for Owner {
             .on_action(shortcut!(cx, SelectAllTiles, "select-all"))
             .on_action(shortcut!(cx, OpenTile, "open"))
             .on_action(shortcut!(cx, CloseDialog, "close"))
-            .child(div().track_focus(&self.chip).h(px(20.)).child("remove cat"))
+            .when(!self.only_the_field, |shell| {
+                shell.child(div().track_focus(&self.chip).h(px(20.)).child("remove cat"))
+            })
             .child(
                 div()
                     .w(px(FIELD_WIDTH))
@@ -182,7 +195,9 @@ impl Render for Owner {
                     }))
                     .child(self.input.clone()),
             )
-            .child(div().track_focus(&self.after).h(px(20.)).child("after"))
+            .when(!self.only_the_field, |shell| {
+                shell.child(div().track_focus(&self.after).h(px(20.)).child("after"))
+            })
     }
 }
 
@@ -199,6 +214,9 @@ fn open(cx: &mut TestAppContext) -> Fixture<'_> {
     });
     let (owner, cx) = cx.add_window_view(Owner::new);
     let input = owner.read_with(cx, |owner, _| owner.input.clone());
+    // A window in use is the active one; a test window starts inactive, and GPUI
+    // reports focus changes in an active window only.
+    cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     Fixture { owner, input, cx }
 }
@@ -270,6 +288,11 @@ impl Fixture<'_> {
 
     fn clipboard(&self) -> Option<String> {
         self.cx.read_from_clipboard().and_then(|item| item.text())
+    }
+
+    fn primary(&mut self) -> Option<String> {
+        self.cx
+            .update(|_, cx| cx.read_from_primary().and_then(|item| item.text()))
     }
 
     fn assert_caret_visible(&self) {
@@ -352,6 +375,116 @@ fn tab_moves_between_chip_and_field_and_escape_keeps_the_draft(cx: &mut TestAppC
     assert_eq!(fixture.focus(), Focus::After);
     // Tab typed nothing on its way through the field.
     assert_eq!(fixture.text(), "ca");
+}
+
+// Focus by Tab (WebKit selects the text of an `input` the focus arrives at with Tab;
+// observed in the Tauri interface's search field)
+
+#[gpui::test]
+fn tab_and_shift_tab_into_the_field_select_its_whole_text(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture
+        .input
+        .update(fixture.cx, |input, cx| input.set_text("cat dog", cx));
+    fixture
+        .input
+        .update(fixture.cx, |input, cx| input.set_selection(2..2, cx));
+    fixture.focus_chip();
+
+    fixture.cx.simulate_keystrokes("tab");
+    assert_eq!(fixture.focus(), Focus::Field);
+    assert_eq!(fixture.selection(), Selection { anchor: 0, head: 7 });
+    // The selection is the user's: it is in the primary selection.
+    assert_eq!(fixture.primary().as_deref(), Some("cat dog"));
+    // Typing replaces what Tab selected.
+    fixture.cx.simulate_input("x");
+    assert_eq!(fixture.text(), "x");
+    fixture.cx.simulate_keystrokes("ctrl-z");
+    assert_eq!(fixture.text(), "cat dog");
+
+    // On through the field and back into it with Shift+Tab.
+    fixture.cx.simulate_keystrokes("left tab");
+    assert_eq!(fixture.focus(), Focus::After);
+    assert_eq!(
+        fixture.selection(),
+        Selection::caret(0),
+        "leaving selects nothing"
+    );
+    fixture.cx.simulate_keystrokes("shift-tab");
+    assert_eq!(fixture.focus(), Focus::Field);
+    assert_eq!(fixture.selection(), Selection { anchor: 0, head: 7 });
+
+    // Tab into an empty field selects nothing and types as before.
+    fixture.cx.simulate_keystrokes("backspace shift-tab tab");
+    assert_eq!(fixture.focus(), Focus::Field);
+    assert_eq!(fixture.selection(), Selection::caret(0));
+    fixture.cx.simulate_input("ca");
+    assert_eq!(fixture.text(), "ca");
+}
+
+#[gpui::test]
+fn a_press_or_a_focus_from_code_selects_nothing(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture
+        .input
+        .update(fixture.cx, |input, cx| input.set_text("cat dog", cx));
+    fixture
+        .input
+        .update(fixture.cx, |input, cx| input.set_selection(2..2, cx));
+    fixture.cx.run_until_parked();
+
+    // From code (Ctrl+K, the first focus of a dialog, a restored focus): the field
+    // keeps the caret it had.
+    fixture.focus_chip();
+    fixture.focus_field();
+    assert_eq!(fixture.focus(), Focus::Field);
+    assert_eq!(fixture.selection(), Selection::caret(2));
+    fixture.cx.simulate_input("x");
+    assert_eq!(fixture.text(), "caxt dog");
+
+    // A press puts the caret under the pointer.
+    fixture.focus_chip();
+    let center = fixture.field_center();
+    fixture.cx.simulate_click(center, Modifiers::none());
+    assert_eq!(fixture.focus(), Focus::Field);
+    assert!(fixture.selection().is_empty());
+
+    // Tab to somewhere else leaves a field that is focused later by code alone:
+    // the arrival at the other element is not its own.
+    fixture.cx.simulate_keystrokes("home tab");
+    assert_eq!(fixture.focus(), Focus::After);
+    fixture.focus_field();
+    assert_eq!(fixture.selection(), Selection::caret(0));
+    // And a Tab arrival it once had does not come back with a later focus.
+    fixture.cx.simulate_keystrokes("shift-tab tab");
+    assert_eq!(fixture.focus(), Focus::Field);
+    assert_eq!(fixture.selection(), Selection { anchor: 0, head: 8 });
+    fixture.cx.simulate_keystrokes("end");
+    fixture.focus_chip();
+    fixture.focus_field();
+    assert_eq!(fixture.selection(), Selection::caret(8));
+}
+
+/// A field that is the only tab stop keeps the focus on Tab; nothing arrived, so
+/// nothing is selected.
+#[gpui::test]
+fn tab_that_moves_nothing_selects_nothing(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture
+        .input
+        .update(fixture.cx, |input, cx| input.set_text("cat", cx));
+    fixture.owner.update(fixture.cx, |owner, cx| {
+        owner.only_the_field = true;
+        cx.notify();
+    });
+    fixture.focus_field();
+    assert_eq!(fixture.selection(), Selection::caret(3));
+
+    fixture.cx.simulate_keystrokes("tab");
+    assert_eq!(fixture.focus(), Focus::Field);
+    assert_eq!(fixture.selection(), Selection::caret(3));
+    fixture.cx.simulate_keystrokes("shift-tab");
+    assert_eq!(fixture.selection(), Selection::caret(3));
 }
 
 /// "guards disabled or loading editors" and "closes active suggestions and blocks

@@ -58,6 +58,7 @@ use media_tagger_client::{
     library::{QueryInput, Viewport},
     model::Model as _,
     overlay::LayerId,
+    probe::Busy,
     runtime::{RuntimeInput, TILE_SIZE_MAX, TILE_SIZE_MIN, TILE_SIZE_STEP},
     shell::{
         count_chip, empty_state, identity, item_count, search_row, tools_row, EmptyState,
@@ -75,8 +76,8 @@ pub use grid::{
     LOAD_RETRY_ID, SELECTION_RECTANGLE_SELECTOR, VIEWPORT_SELECTOR,
 };
 pub use position::{
-    timeline_tick_selector, SCROLLBAR_SELECTOR, SCROLLBAR_THUMB_SELECTOR, TIMELINE_LABEL_SELECTOR,
-    TIMELINE_MARKER_SELECTOR, TIMELINE_SELECTOR,
+    timeline_tick_selector, timeline_year_selector, SCROLLBAR_SELECTOR, SCROLLBAR_THUMB_SELECTOR,
+    TIMELINE_LABEL_SELECTOR, TIMELINE_LAYER_SELECTOR, TIMELINE_MARKER_SELECTOR, TIMELINE_SELECTOR,
 };
 pub use selection::BULK_TOGGLE_ID;
 
@@ -86,6 +87,7 @@ use super::{
     search::SearchBar,
 };
 use crate::{
+    control::hooks,
     runtime::{self, Runtime},
     thumbs::Thumbnails,
     ui::{
@@ -323,8 +325,10 @@ impl GalleryView {
             (true, false) => {
                 let runtime = self.runtime.clone();
                 let viewport = self.viewport_size;
+                // The grid stands for the page's body to the dock.
+                let grid_focus = self.grid_focus.clone();
                 self.dock = Some(cx.new(|cx| {
-                    let mut dock = BulkDock::new(runtime, window, cx);
+                    let mut dock = BulkDock::new(runtime, grid_focus, window, cx);
                     if let Some(size) = viewport {
                         dock.set_viewport(size, cx);
                     }
@@ -494,6 +498,7 @@ impl GalleryView {
     fn grid_input(&mut self, input: GridInput, cx: &mut Context<Self>) {
         for effect in self.grid.handle(input) {
             let GridEffect::IdleTimer { token, delay } = effect;
+            hooks::busy_for(Busy::ScrollIdle, delay);
             self.idle_timer = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(delay).await;
                 this.update(cx, |this, cx| {
@@ -573,6 +578,7 @@ impl GalleryView {
                 media_tagger_client::icons::IconName::Settings,
                 i18n.t("topBar.openSettings"),
             )
+            .tooltip(i18n.t("topBar.openSettings"))
             .track_focus(&self.settings_opener)
             .on_click(move |_, _, cx| runtime::send(&runtime, RuntimeInput::OpenSettings, cx))
         };

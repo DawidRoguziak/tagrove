@@ -1,0 +1,663 @@
+//! Scrollbars: the geometry every bar shares, and the overlay bar of the scrollers
+//! besides the gallery.
+//!
+//! [`ScrollbarMetrics`] and [`ScrollbarDrag`] map a scroll range onto a track: the length
+//! and place of the thumb, where a press on the track scrolls to and where a drag
+//! does. The gallery's position bar (`crate::gallery::scrollbar`, ADR 0042) and the
+//! overlay bar use the same mapping with their own track and minimum thumb.
+//!
+//! [`OverlayScrollbar`] is the bar WebKitGTK draws over a scroller of the Tauri
+//! interface (`overflow: auto`): it takes no layout space, shows when the content was
+//! scrolled or the pointer moved over the scroller, and fades out after a rest. GPUI
+//! ships no scrollbar, so the GPUI interface draws this one
+//! (`media_tagger_gpui::ui::scrollbar`, ADR 0049).
+//!
+//! The times, the measures and the colours were measured on the Tauri E2E build with
+//! WebKitGTK 2.54 (2026-11-27, both themes), on the settings page and on the licence
+//! text inside it; each value below says what was seen.
+
+use std::time::Duration;
+
+use crate::theme::{Rgba, ThemeName};
+
+/// The track and the thumb for one scroll position.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollbarMetrics {
+    /// The track's height.
+    pub track: f64,
+    /// The thumb's height.
+    pub thumb: f64,
+    /// How far the thumb's top can move; at least 1.
+    pub travel: f64,
+    /// Where the position is in the scroll range, 0..=1.
+    pub fraction: f64,
+    min_offset: f64,
+    span: f64,
+}
+
+impl ScrollbarMetrics {
+    /// The bar with a track `track` long for a viewport `viewport` high at `offset` in
+    /// `min_offset..=max_offset`. The thumb is as long as the viewport's share of the
+    /// content, never shorter than `min_thumb` and never longer than the track.
+    pub fn with_track(
+        track: f64,
+        min_thumb: f64,
+        viewport: f64,
+        offset: f64,
+        min_offset: f64,
+        max_offset: f64,
+    ) -> Self {
+        let track = if track.is_nan() { 0.0 } else { track.max(0.0) };
+        let span = (max_offset - min_offset).max(0.0);
+        let thumb = (track * viewport / (span + viewport))
+            .max(min_thumb)
+            .min(track);
+        let thumb = if thumb.is_nan() { track } else { thumb };
+        let travel = (track - thumb).max(1.0);
+        let fraction = if span > 0.0 {
+            ((offset - min_offset) / span).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let fraction = if fraction.is_nan() { 0.0 } else { fraction };
+        Self {
+            track,
+            thumb,
+            travel,
+            fraction,
+            min_offset,
+            span,
+        }
+    }
+
+    /// The thumb's top, below the track's top.
+    pub fn thumb_top(&self) -> f64 {
+        self.fraction * self.travel
+    }
+
+    /// The offset at `fraction` of the range (`scrollToFraction`).
+    pub fn offset_at(&self, fraction: f64) -> f64 {
+        let fraction = if fraction.is_nan() {
+            0.0
+        } else {
+            fraction.clamp(0.0, 1.0)
+        };
+        self.min_offset + fraction * self.span
+    }
+
+    /// Whether `y` below the track's top is on the thumb.
+    pub fn on_thumb(&self, y: f64) -> bool {
+        let top = self.thumb_top();
+        y >= top && y <= top + self.thumb
+    }
+
+    /// A primary press at `y` below the track's top. A press beside the thumb moves
+    /// the thumb's centre to the pointer (the returned offset); the drag that follows
+    /// starts from the fraction returned either way.
+    pub fn press(&self, y: f64) -> (Option<f64>, f64) {
+        if self.on_thumb(y) {
+            (None, self.fraction)
+        } else {
+            let fraction = ((y - self.thumb / 2.0) / self.travel).clamp(0.0, 1.0);
+            (Some(self.offset_at(fraction)), fraction)
+        }
+    }
+}
+
+/// A drag of the thumb: it moves with the pointer from where it was grabbed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrollbarDrag {
+    /// The pointer's position when the drag began, on any vertical axis the moves
+    /// use too.
+    pub start_y: f64,
+    /// The fraction the drag began at.
+    pub start_fraction: f64,
+}
+
+impl ScrollbarDrag {
+    /// The offset for the pointer at `y` (same axis as `start_y`).
+    pub fn offset_at(&self, metrics: &ScrollbarMetrics, y: f64) -> f64 {
+        metrics.offset_at(self.start_fraction + (y - self.start_y) / metrics.travel)
+    }
+}
+
+/// The strip at the scroller's right edge that belongs to the bar: a press there goes
+/// to the bar and to nothing under it, and the bar is drawn wide while the pointer is
+/// there. Seen: the bar widened with the pointer 18 px from the edge and not 22 px
+/// from it; `GalleryGrid.tsx` measured 21 px for the gallery's scroller.
+pub const OVERLAY_ZONE: f32 = 21.0;
+/// The track ends this far from the top and the bottom of the scroller. Seen: the
+/// track's outline from 6 px below the top to 6 px above the bottom of a 900 px scroller.
+pub const OVERLAY_TRACK_INSET: f32 = 6.0;
+/// The shortest thumb, its border included. Seen: 28 px on the licence text, whose
+/// share of the content is under 3% of its 320 px.
+pub const OVERLAY_MIN_THUMB: f32 = 28.0;
+/// The thumb's width while the pointer is elsewhere, without its border.
+pub const OVERLAY_THUMB_WIDTH: f32 = 3.0;
+/// The thumb's width while the pointer is in the strip, without its border.
+pub const OVERLAY_THUMB_WIDTH_WIDE: f32 = 8.0;
+/// From the scroller's right edge to the narrow thumb's right edge, border included.
+pub const OVERLAY_RIGHT: f32 = 2.0;
+/// The same for the wide thumb and the track's outline.
+pub const OVERLAY_RIGHT_WIDE: f32 = 5.0;
+/// The line around the thumb, and the track's outline.
+pub const OVERLAY_BORDER: f32 = 1.0;
+/// The corner radius of the track's outline.
+pub const OVERLAY_TRACK_RADIUS: f32 = 3.0;
+
+/// How long the bar takes to appear.
+pub const OVERLAY_APPEAR: Duration = Duration::from_secs(1);
+/// How long the bar stays after the last scroll or pointer move before it fades. Seen:
+/// full for 2.3 s after a wheel turn, the scroll animation included.
+pub const OVERLAY_HOLD: Duration = Duration::from_secs(2);
+/// How long the fade takes. Its curve falls fast (see [`OverlayScrollbar::opacity`]):
+/// seen 54% after 0.56 s, 18% after 1.3 s, 3% after 2.1 s, nothing after 2.5 s.
+pub const OVERLAY_FADE: Duration = Duration::from_secs(3);
+/// Below this the bar is not drawn.
+const INVISIBLE: f32 = 0.004;
+
+/// When an [`OverlayScrollbar`] changes next without any input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayWake {
+    /// It is appearing or fading: its opacity differs in the next frame.
+    NextFrame,
+    /// It is shown and at rest until this time, when the fade begins.
+    At(Duration),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Showing {
+    /// When the bar began to appear, and the opacity it began from.
+    since: Duration,
+    from: f32,
+    /// The last scroll, pointer move or drag.
+    active: Duration,
+}
+
+/// When the overlay bar of one scroller is visible, as a state machine over a clock the
+/// caller supplies (`now`, any monotonic time).
+///
+/// The bar shows only while the content can scroll. A scroll of the content, a pointer
+/// move over the scroller and a drag of the thumb are [`activity`](Self::activity): the
+/// bar appears and stays for [`OVERLAY_HOLD`] after the last one, then fades over
+/// [`OVERLAY_FADE`]. It stays while its thumb is dragged. Only the opacity changes; no
+/// length is animated.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OverlayScrollbar {
+    scrollable: bool,
+    dragging: bool,
+    showing: Option<Showing>,
+}
+
+fn ease_out_cubic(progress: f32) -> f32 {
+    let rest = 1.0 - progress.clamp(0.0, 1.0);
+    1.0 - rest * rest * rest
+}
+
+fn ratio(elapsed: Duration, whole: Duration) -> f32 {
+    (elapsed.as_secs_f32() / whole.as_secs_f32()).clamp(0.0, 1.0)
+}
+
+impl OverlayScrollbar {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether the content is longer than its viewport. Content that fits has no bar:
+    /// the bar is gone at once and a drag ends.
+    pub fn set_scrollable(&mut self, scrollable: bool) {
+        self.scrollable = scrollable;
+        if !scrollable {
+            self.dragging = false;
+            self.showing = None;
+        }
+    }
+
+    pub fn scrollable(&self) -> bool {
+        self.scrollable
+    }
+
+    pub fn dragging(&self) -> bool {
+        self.dragging
+    }
+
+    /// The content was scrolled, or the pointer moved over the scroller. Returns
+    /// whether the bar's look changes with it, so that a frame is due; a move while
+    /// the bar is shown at rest only postpones the fade.
+    pub fn activity(&mut self, now: Duration) -> bool {
+        if !self.scrollable {
+            return false;
+        }
+        match self.showing.as_mut() {
+            Some(showing)
+                if self.dragging || now.saturating_sub(showing.active) <= OVERLAY_HOLD =>
+            {
+                showing.active = showing.active.max(now);
+                false
+            }
+            _ => {
+                self.showing = Some(Showing {
+                    since: now,
+                    from: self.opacity(now),
+                    active: now,
+                });
+                true
+            }
+        }
+    }
+
+    /// The thumb was grabbed, or the track pressed: the bar stays until the release.
+    pub fn drag_started(&mut self, now: Duration) {
+        if self.scrollable {
+            self.activity(now);
+            self.dragging = true;
+        }
+    }
+
+    /// The button was released: the rest before the fade starts now.
+    pub fn drag_ended(&mut self, now: Duration) {
+        if self.dragging {
+            self.dragging = false;
+            if let Some(showing) = self.showing.as_mut() {
+                showing.active = showing.active.max(now);
+            }
+        }
+    }
+
+    /// The scroller is no longer drawn: nothing is shown when it comes back.
+    pub fn reset(&mut self) {
+        self.dragging = false;
+        self.showing = None;
+    }
+
+    /// How opaque the bar is, 0..=1. It appears and fades along an ease-out cubic, as
+    /// WebKitGTK's does: most of the change comes first.
+    pub fn opacity(&self, now: Duration) -> f32 {
+        let Some(showing) = self.showing.filter(|_| self.scrollable) else {
+            return 0.0;
+        };
+        let progress = ease_out_cubic(ratio(now.saturating_sub(showing.since), OVERLAY_APPEAR));
+        let appeared = if progress >= 1.0 {
+            1.0
+        } else {
+            showing.from + (1.0 - showing.from) * progress
+        };
+        let rest = now.saturating_sub(showing.active);
+        let opacity = if self.dragging || rest <= OVERLAY_HOLD {
+            appeared
+        } else {
+            appeared * (1.0 - ease_out_cubic(ratio(rest - OVERLAY_HOLD, OVERLAY_FADE)))
+        };
+        if opacity < INVISIBLE {
+            0.0
+        } else {
+            opacity.min(1.0)
+        }
+    }
+
+    /// Whether anything of the bar is drawn.
+    pub fn visible(&self, now: Duration) -> bool {
+        self.opacity(now) > 0.0
+    }
+
+    /// When the bar changes next by itself; `None` while it is hidden or its thumb is
+    /// held, when only an input changes it. A caller draws a frame for
+    /// [`OverlayWake::NextFrame`] and sets one timer for [`OverlayWake::At`]: a hidden
+    /// bar costs neither.
+    pub fn deadline(&self, now: Duration) -> Option<OverlayWake> {
+        let showing = self.showing.filter(|_| self.scrollable)?;
+        let appearing = showing.from < 1.0 && now.saturating_sub(showing.since) < OVERLAY_APPEAR;
+        let rest = now.saturating_sub(showing.active);
+        if self.dragging || rest < OVERLAY_HOLD {
+            return if appearing {
+                Some(OverlayWake::NextFrame)
+            } else if self.dragging {
+                None
+            } else {
+                Some(OverlayWake::At(showing.active + OVERLAY_HOLD))
+            };
+        }
+        self.visible(now).then_some(OverlayWake::NextFrame)
+    }
+}
+
+/// A rectangle of the bar, from the scroller's top left corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BarRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl BarRect {
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
+    }
+}
+
+/// Where the overlay bar of one scroller lies for one scroll position.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OverlayBarLayout {
+    /// The strip that belongs to the bar ([`OVERLAY_ZONE`]), the scroller's whole height.
+    pub zone: BarRect,
+    /// The track's outline, drawn only while the bar is wide.
+    pub track: BarRect,
+    /// The thumb with its border.
+    pub thumb: BarRect,
+    /// The mapping between the thumb and the scroll position; its `y` is measured from
+    /// [`Self::track_top`].
+    pub metrics: ScrollbarMetrics,
+}
+
+impl OverlayBarLayout {
+    /// The top of the track below the scroller's top.
+    pub fn track_top(&self) -> f32 {
+        self.track.y
+    }
+}
+
+/// The bar of a scroller `width` by `height` whose content is scrolled by `offset` of
+/// `max_offset`; `wide` while the pointer is in the strip or the thumb is held. `None`
+/// when the content fits or the scroller has no size: there is no bar then.
+pub fn overlay_bar_layout(
+    width: f32,
+    height: f32,
+    offset: f32,
+    max_offset: f32,
+    wide: bool,
+) -> Option<OverlayBarLayout> {
+    // A fraction of a pixel is a rounding difference of the layout, not content to scroll.
+    if !(max_offset >= 0.5 && width > 0.0 && height > 0.0) {
+        return None;
+    }
+    let track_height = (height - 2.0 * OVERLAY_TRACK_INSET).max(0.0);
+    let metrics = ScrollbarMetrics::with_track(
+        f64::from(track_height),
+        f64::from(OVERLAY_MIN_THUMB),
+        f64::from(height),
+        f64::from(offset),
+        0.0,
+        f64::from(max_offset),
+    );
+    let wide_width = OVERLAY_THUMB_WIDTH_WIDE + 2.0 * OVERLAY_BORDER;
+    let track = BarRect {
+        x: width - OVERLAY_RIGHT_WIDE - wide_width,
+        y: OVERLAY_TRACK_INSET,
+        width: wide_width,
+        height: track_height,
+    };
+    let (thumb_width, right) = if wide {
+        (wide_width, OVERLAY_RIGHT_WIDE)
+    } else {
+        (OVERLAY_THUMB_WIDTH + 2.0 * OVERLAY_BORDER, OVERLAY_RIGHT)
+    };
+    Some(OverlayBarLayout {
+        zone: BarRect {
+            x: (width - OVERLAY_ZONE).max(0.0),
+            y: 0.0,
+            width: OVERLAY_ZONE.min(width),
+            height,
+        },
+        track,
+        thumb: BarRect {
+            x: width - right - thumb_width,
+            y: OVERLAY_TRACK_INSET + metrics.thumb_top() as f32,
+            width: thumb_width,
+            height: metrics.thumb as f32,
+        },
+        metrics,
+    })
+}
+
+/// Colours of the overlay bar.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OverlayScrollbarVisuals {
+    /// `scrollbar-color: var(--border-strong) transparent`: the thumb. The gallery's
+    /// position bar has the same thumb.
+    pub thumb: Rgba,
+    /// The thumb under the pointer and while it is dragged: WebKit's lighter shade of
+    /// the thumb's colour ([`Rgba::lightened`]).
+    pub thumb_active: Rgba,
+    /// The line around the thumb and the track's outline: a shade darker than what is
+    /// under it in the dark theme, lighter in the light theme.
+    pub border: Rgba,
+}
+
+pub fn overlay_scrollbar_visuals(theme: ThemeName) -> OverlayScrollbarVisuals {
+    let thumb = theme.tokens().colors.border_strong;
+    OverlayScrollbarVisuals {
+        thumb,
+        thumb_active: thumb.lightened(),
+        border: match theme {
+            // Seen: #141618 became #101213 and #202224 became #1a1b1d.
+            ThemeName::Dark => Rgba::hex(0x000000).with_alpha_percent(20),
+            // Seen: #f4f6f5 became #f8faf9.
+            ThemeName::Light => Rgba::hex(0xffffff).with_alpha_percent(40),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MS: fn(u64) -> Duration = Duration::from_millis;
+
+    fn scrollable() -> OverlayScrollbar {
+        let mut bar = OverlayScrollbar::new();
+        bar.set_scrollable(true);
+        bar
+    }
+
+    #[test]
+    fn a_bar_is_hidden_until_something_happens_and_costs_nothing_meanwhile() {
+        let bar = scrollable();
+        assert_eq!(bar.opacity(MS(0)), 0.0);
+        assert_eq!(bar.opacity(MS(60_000)), 0.0);
+        assert_eq!(bar.deadline(MS(60_000)), None);
+        assert!(!bar.visible(MS(0)));
+    }
+
+    #[test]
+    fn content_that_fits_never_shows_a_bar() {
+        let mut bar = OverlayScrollbar::new();
+        assert!(!bar.activity(MS(10)));
+        bar.drag_started(MS(10));
+        assert!(!bar.dragging());
+        assert_eq!(bar.opacity(MS(500)), 0.0);
+        assert_eq!(bar.deadline(MS(500)), None);
+    }
+
+    #[test]
+    fn activity_shows_the_bar_which_rests_and_then_fades() {
+        let mut bar = scrollable();
+        assert!(bar.activity(MS(1_000)));
+        // Appearing: most of it at once.
+        assert_eq!(bar.deadline(MS(1_000)), Some(OverlayWake::NextFrame));
+        let early = bar.opacity(MS(1_200));
+        assert!((early - 0.488).abs() < 0.001, "{early}");
+        assert_eq!(bar.opacity(MS(2_000)), 1.0);
+        // Shown and at rest: one timer, no frames.
+        assert_eq!(bar.deadline(MS(2_000)), Some(OverlayWake::At(MS(3_000))));
+        assert_eq!(bar.opacity(MS(3_000)), 1.0);
+        // Fading, as measured: 54% after 0.56 s, 18% after 1.3 s.
+        assert_eq!(bar.deadline(MS(3_001)), Some(OverlayWake::NextFrame));
+        let fading = bar.opacity(MS(3_560));
+        assert!((fading - 0.54).abs() < 0.01, "{fading}");
+        let late = bar.opacity(MS(4_300));
+        assert!((late - 0.18).abs() < 0.01, "{late}");
+        // Gone before the curve's end, and then nothing is due.
+        assert_eq!(bar.opacity(MS(5_600)), 0.0);
+        assert_eq!(bar.deadline(MS(5_600)), None);
+        assert_eq!(bar.opacity(MS(6_000)), 0.0);
+        assert_eq!(bar.deadline(MS(6_000)), None);
+    }
+
+    #[test]
+    fn activity_at_rest_only_postpones_the_fade() {
+        let mut bar = scrollable();
+        bar.activity(MS(0));
+        assert!(!bar.activity(MS(1_500)));
+        assert_eq!(bar.opacity(MS(1_500)), 1.0);
+        assert_eq!(bar.deadline(MS(1_500)), Some(OverlayWake::At(MS(3_500))));
+        assert_eq!(bar.opacity(MS(3_400)), 1.0);
+        // While it still appears a move changes nothing either.
+        let mut bar = scrollable();
+        bar.activity(MS(0));
+        assert!(!bar.activity(MS(300)));
+        assert_eq!(bar.deadline(MS(300)), Some(OverlayWake::NextFrame));
+    }
+
+    #[test]
+    fn activity_during_the_fade_brings_the_bar_back_from_where_it_is() {
+        let mut bar = scrollable();
+        bar.activity(MS(0));
+        let faded = bar.opacity(MS(2_560));
+        assert!(faded > 0.5 && faded < 0.6);
+        assert!(bar.activity(MS(2_560)));
+        // No jump: it goes on from the opacity it had.
+        assert_eq!(bar.opacity(MS(2_560)), faded);
+        assert!(bar.opacity(MS(2_700)) > faded);
+        assert_eq!(bar.opacity(MS(3_560)), 1.0);
+        assert_eq!(bar.deadline(MS(3_560)), Some(OverlayWake::At(MS(4_560))));
+    }
+
+    #[test]
+    fn a_held_thumb_keeps_the_bar_and_the_release_starts_the_rest() {
+        let mut bar = scrollable();
+        bar.drag_started(MS(0));
+        assert!(bar.dragging());
+        assert_eq!(bar.deadline(MS(500)), Some(OverlayWake::NextFrame));
+        // Held for a minute without a move: still shown, nothing due.
+        assert_eq!(bar.opacity(MS(60_000)), 1.0);
+        assert_eq!(bar.deadline(MS(60_000)), None);
+        bar.drag_ended(MS(60_000));
+        assert!(!bar.dragging());
+        assert_eq!(bar.deadline(MS(60_000)), Some(OverlayWake::At(MS(62_000))));
+        assert_eq!(bar.opacity(MS(62_000)), 1.0);
+        assert!(bar.opacity(MS(63_000)) < 0.5);
+    }
+
+    #[test]
+    fn content_that_stops_scrolling_takes_the_bar_away_at_once() {
+        let mut bar = scrollable();
+        bar.drag_started(MS(0));
+        bar.set_scrollable(false);
+        assert!(!bar.dragging());
+        assert_eq!(bar.opacity(MS(100)), 0.0);
+        assert_eq!(bar.deadline(MS(100)), None);
+        // Scrollable again: hidden until the next activity.
+        bar.set_scrollable(true);
+        assert_eq!(bar.opacity(MS(200)), 0.0);
+        let mut bar = scrollable();
+        bar.activity(MS(0));
+        bar.reset();
+        assert_eq!(bar.opacity(MS(500)), 0.0);
+    }
+
+    #[test]
+    fn the_thumb_is_the_viewport_s_share_of_the_track_with_a_minimum() {
+        // The settings page as measured: a 900 px scroller, the thumb 368 px of an
+        // 888 px track, its top 118 px below the track's after three wheel turns.
+        let bar = overlay_bar_layout(1440.0, 900.0, 289.0, 1272.0, false).expect("a bar");
+        assert_eq!(bar.track.height, 888.0);
+        assert!((bar.thumb.height - 368.0).abs() < 1.0, "{:?}", bar.thumb);
+        assert!((bar.thumb.y - 124.0).abs() < 1.0, "{:?}", bar.thumb);
+        // Narrow: 3 px and its border, 2 px from the edge. Wide: 8 px, 5 px from it.
+        assert_eq!((bar.thumb.x, bar.thumb.width), (1433.0, 5.0));
+        let wide = overlay_bar_layout(1440.0, 900.0, 289.0, 1272.0, true).expect("a bar");
+        assert_eq!((wide.thumb.x, wide.thumb.width), (1425.0, 10.0));
+        assert_eq!(
+            wide.track,
+            BarRect {
+                x: 1425.0,
+                y: 6.0,
+                width: 10.0,
+                height: 888.0
+            }
+        );
+        assert_eq!(wide.thumb.y, bar.thumb.y);
+        assert_eq!(
+            bar.zone,
+            BarRect {
+                x: 1419.0,
+                y: 0.0,
+                width: 21.0,
+                height: 900.0
+            }
+        );
+        // The licence text: 320 px over far more content.
+        let long = overlay_bar_layout(1068.0, 320.0, 0.0, 14_000.0, false).expect("a bar");
+        assert_eq!((long.thumb.y, long.thumb.height), (6.0, 28.0));
+        let end = overlay_bar_layout(1068.0, 320.0, 14_000.0, 14_000.0, false).expect("a bar");
+        assert_eq!(end.thumb.y + end.thumb.height, 314.0);
+    }
+
+    #[test]
+    fn content_that_fits_has_no_bar() {
+        assert_eq!(overlay_bar_layout(400.0, 300.0, 0.0, 0.0, false), None);
+        assert_eq!(overlay_bar_layout(400.0, 300.0, 0.0, 0.2, false), None);
+        assert_eq!(overlay_bar_layout(0.0, 0.0, 0.0, 50.0, false), None);
+        assert_eq!(overlay_bar_layout(400.0, 300.0, 0.0, f32::NAN, false), None);
+        // A scroller lower than the two insets still gets a layout that draws nothing odd.
+        let tiny = overlay_bar_layout(400.0, 10.0, 0.0, 50.0, false).expect("a bar");
+        assert_eq!((tiny.track.height, tiny.thumb.height), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_press_beside_the_thumb_jumps_and_a_drag_moves_the_thumb_with_the_pointer() {
+        // Measured on the settings page: a press at 560 px put the thumb's middle
+        // there, and a drag of 100 px moved the thumb 100 px.
+        let bar = overlay_bar_layout(1440.0, 900.0, 289.0, 1272.0, true).expect("a bar");
+        let y = f64::from(560.0 - bar.track_top());
+        let (target, fraction) = bar.metrics.press(y);
+        let target = target.expect("a press beside the thumb scrolls");
+        let after = overlay_bar_layout(1440.0, 900.0, target as f32, 1272.0, true).expect("a bar");
+        let middle = after.thumb.y + after.thumb.height / 2.0;
+        assert!((middle - 560.0).abs() < 0.01, "{middle}");
+        let drag = ScrollbarDrag {
+            start_y: 560.0,
+            start_fraction: fraction,
+        };
+        let dragged = drag.offset_at(&after.metrics, 460.0);
+        let moved = overlay_bar_layout(1440.0, 900.0, dragged as f32, 1272.0, true).expect("a bar");
+        assert!((after.thumb.y - moved.thumb.y - 100.0).abs() < 0.01);
+        // A press on the thumb scrolls nothing.
+        assert_eq!(
+            after.metrics.press(f64::from(middle - after.track_top())).0,
+            None
+        );
+        // A drag past the ends stops at them.
+        assert_eq!(drag.offset_at(&after.metrics, -5_000.0), 0.0);
+        assert_eq!(drag.offset_at(&after.metrics, 5_000.0), 1272.0);
+    }
+
+    #[test]
+    fn the_thumb_is_the_border_token_and_lighter_under_the_pointer() {
+        // Measured in the Tauri E2E build: #2c2e31 and (120,125,133) in the dark theme,
+        // #ccd7d0 and (242,255,247) in the light theme.
+        let dark = overlay_scrollbar_visuals(ThemeName::Dark);
+        assert_eq!(dark.thumb, Rgba::hex(0x2c2e31));
+        assert_eq!(dark.thumb_active, Rgba::hex(0x787d85));
+        let light = overlay_scrollbar_visuals(ThemeName::Light);
+        assert_eq!(light.thumb, Rgba::hex(0xccd7d0));
+        assert_eq!(light.thumb_active, Rgba::hex(0xf2fff7));
+        // The gallery's position bar shares the thumb's colour.
+        for theme in ThemeName::ALL {
+            assert_eq!(
+                overlay_scrollbar_visuals(theme).thumb,
+                crate::gallery::scrollbar::visuals::scrollbar_visuals(theme.tokens()).thumb
+            );
+        }
+    }
+
+    #[test]
+    fn the_stylesheet_still_gives_the_scrollers_the_colour_copied_here() {
+        let css = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/styles.css"),
+        )
+        .expect("src/styles.css");
+        assert!(css.contains("scrollbar-color: var(--border-strong) transparent;"));
+    }
+}

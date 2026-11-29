@@ -20,13 +20,17 @@ import {
   desktopConflict,
   displayEnvironment,
   findDesktopE2eRunner,
+  FRAME_LOG_VARIABLE,
+  launchTimes,
   parseImageInfo,
+  parseLaunchTimeout,
   parseStartArguments,
   parseWindowProperties,
   profileDirectory,
   releaseLock,
   removeOwnedScratch,
   resetScenarioState,
+  restartTimeout,
   SCENARIO_MEDIA_VARIABLE,
   SCRATCH_PREFIX,
   sessionEnvironment,
@@ -70,20 +74,153 @@ test("accepts only the documented commands and scenario ids", () => {
     { command: "screenshot", args: ["file.png"] },
     { command: "stop" }
   ])
-    assert.throws(() => validateRequest(request), /Invalid control command/, JSON.stringify(request));
-  for (const invalid of ["", "../other", "Shell-Empty", "shell--empty", "-shell", "shell empty", "a".repeat(65), 7])
+    assert.throws(
+      () => validateRequest(request),
+      /Invalid control command/,
+      JSON.stringify(request)
+    );
+  for (const invalid of [
+    "",
+    "../other",
+    "Shell-Empty",
+    "shell--empty",
+    "-shell",
+    "shell empty",
+    "a".repeat(65),
+    7
+  ])
     assert.throws(() => validateScenarioId(invalid), /scenario id/, String(invalid));
 });
 
 test("start takes nothing or one scenario", () => {
-  assert.deepEqual(parseStartArguments([]), { scenario: null });
-  assert.deepEqual(parseStartArguments(["--scenario", "shell-empty"]), { scenario: "shell-empty" });
-  for (const args of [["shell-empty"], ["--scenario"], ["--scenario", "../x"], ["--scenario", "a", "b"]])
+  const defaults = { scenario: null, release: false, frameLog: false, launchTimeoutMs: 20000 };
+  assert.deepEqual(parseStartArguments([]), defaults);
+  assert.deepEqual(parseStartArguments(["--scenario", "shell-empty"]), {
+    ...defaults,
+    scenario: "shell-empty"
+  });
+  for (const args of [
+    ["shell-empty"],
+    ["--scenario"],
+    ["--scenario", "../x"],
+    ["--scenario", "a", "b"]
+  ])
     assert.throws(() => parseStartArguments(args), /Invalid control command/, args.join(" "));
+});
+
+test("a measurement session is asked for with explicit options and the defaults stay", () => {
+  assert.deepEqual(
+    parseStartArguments([
+      "--release",
+      "--frame-log",
+      "--launch-timeout",
+      "90000",
+      "--scenario",
+      "gallery-default"
+    ]),
+    { scenario: "gallery-default", release: true, frameLog: true, launchTimeoutMs: 90000 }
+  );
+  assert.deepEqual(parseStartArguments(["--frame-log"]), {
+    scenario: null,
+    release: false,
+    frameLog: true,
+    launchTimeoutMs: 20000
+  });
+  for (const args of [
+    ["--release", "--release"],
+    ["--frame-log", "frames.log"],
+    ["--launch-timeout"],
+    ["--launch-timeout", "19999"],
+    ["--launch-timeout", "120001"],
+    ["--launch-timeout", "soon"],
+    ["--scenario", "a", "--scenario", "b"],
+    ["--debug"]
+  ])
+    assert.throws(() => parseStartArguments(args), /Invalid control command/, args.join(" "));
+});
+
+test("a launch never waits shorter than the default or longer than an idle request may", () => {
+  assert.equal(parseLaunchTimeout(undefined), 20000);
+  assert.equal(parseLaunchTimeout("20000"), 20000);
+  assert.equal(parseLaunchTimeout("120000"), 120000);
+  for (const text of ["0", "5000", "120001", "1e5", "-1", ""])
+    assert.throws(() => parseLaunchTimeout(text), /Invalid control command/, text);
+  assert.doesNotThrow(() => validateRequest({ command: "restart", args: [] }));
+  assert.doesNotThrow(() => validateRequest({ command: "restart", args: ["60000"] }));
+  for (const args of [["1000"], ["60000", "x"], ["gallery-default"]])
+    assert.throws(() => validateRequest({ command: "restart", args }), /Invalid control command/);
+});
+
+test("a restart waits as long as its session was started to wait, unless it names its own time", () => {
+  assert.equal(restartTimeout(undefined, 20000), 20000);
+  assert.equal(restartTimeout(undefined, 90000), 90000);
+  assert.equal(restartTimeout("30000", 90000), 30000);
+  assert.equal(restartTimeout("120000", 20000), 120000);
+  for (const text of ["1000", "120001", "x", ""])
+    assert.throws(() => restartTimeout(text, 90000), /Invalid control command/, text);
+});
+
+test("the times of a launch count from the start of the process and need their order", () => {
+  assert.deepEqual(
+    launchTimes({ spawned: 1000, window: 1400, hello: 1400, idle: 1650, settled: 2100 }),
+    { windowMs: 400, helloMs: 400, idleMs: 650, settledMs: 1100 }
+  );
+  for (const marks of [
+    { spawned: 1000, window: 900, hello: 1400, idle: 1650, settled: 2100 },
+    { spawned: 1000, window: 1400, hello: 1400, idle: 1300, settled: 2100 },
+    { spawned: 1000, window: 1400, hello: 1400, idle: 1650 },
+    {}
+  ])
+    assert.throws(() => launchTimes(marks), /not in order/, JSON.stringify(marks));
 });
 
 test("the build script's E2E identity is the one the controller launches", () => {
   assert.doesNotThrow(() => validateGpuiIdentity(identity, projectRoot));
+});
+
+test("a release session launches the optimized binary of the same target and no other", () => {
+  const root = "/synthetic/checkout";
+  const good = {
+    identifier: "com.example.mediatagger.gpui.e2e",
+    windowTitle: "Tagrove GPUI E2E",
+    targetDir: "/synthetic/checkout/src-gpui/target-e2e",
+    binaryPath: "/synthetic/checkout/src-gpui/target-e2e/release/media_tagger_gpui"
+  };
+  assert.doesNotThrow(() => validateGpuiIdentity(good, root, { release: true }));
+  // Without the option that binary is refused, as before; with it the debug one is.
+  for (const options of [undefined, {}, { release: false }, { release: "yes" }])
+    assert.throws(() => validateGpuiIdentity(good, root, options), /binary outside the E2E target/);
+  for (const binaryPath of [
+    "/synthetic/checkout/src-gpui/target-e2e/debug/media_tagger_gpui",
+    "/synthetic/checkout/src-gpui/target/release/media_tagger_gpui",
+    "/synthetic/checkout/src-tauri/target-e2e/release/media_tagger",
+    undefined
+  ])
+    assert.throws(
+      () => validateGpuiIdentity({ ...good, binaryPath }, root, { release: true }),
+      /binary outside the E2E target/,
+      String(binaryPath)
+    );
+  // The other three guards are the same for both binaries.
+  assert.throws(
+    () =>
+      validateGpuiIdentity({ ...good, identifier: "com.example.mediatagger.gpui.dev" }, root, {
+        release: true
+      }),
+    /expected isolated identifier/
+  );
+  assert.throws(
+    () =>
+      validateGpuiIdentity({ ...good, windowTitle: "Tagrove GPUI Dev" }, root, { release: true }),
+    /expected isolated window title/
+  );
+  assert.throws(
+    () =>
+      validateGpuiIdentity({ ...good, targetDir: "/synthetic/checkout/src-gpui/target" }, root, {
+        release: true
+      }),
+    /unsafe target directory/
+  );
 });
 
 test("refuses another identifier, title, target directory or binary", () => {
@@ -142,8 +279,17 @@ test("refuses another identifier, title, target directory or binary", () => {
 
 test("a binary baked for another profile is not launched", () => {
   assert.equal(assertBakedIdentifier("com.example.mediatagger.gpui.e2e\n"), gpuiE2eIdentifier);
-  for (const output of ["com.example.mediatagger.gpui.dev\n", "com.example.mediatagger.e2e", "", undefined])
-    assert.throws(() => assertBakedIdentifier(output), /Refusing to launch a binary/, String(output));
+  for (const output of [
+    "com.example.mediatagger.gpui.dev\n",
+    "com.example.mediatagger.e2e",
+    "",
+    undefined
+  ])
+    assert.throws(
+      () => assertBakedIdentifier(output),
+      /Refusing to launch a binary/,
+      String(output)
+    );
 });
 
 test("the application environment stays inside the session", () => {
@@ -177,6 +323,27 @@ test("the application environment stays inside the session", () => {
     LANG: "C.UTF-8",
     [SCENARIO_MEDIA_VARIABLE]: `${scratch}/media`
   });
+  // The frame log is on only when the session names its file; a variable of the caller's
+  // own environment is dropped.
+  const stray = { PATH: "/usr/bin", [FRAME_LOG_VARIABLE]: "/synthetic/home/frames.log" };
+  assert.equal(
+    Object.hasOwn(sessionEnvironment(stray, { scratch, display: ":93" }), FRAME_LOG_VARIABLE),
+    false
+  );
+  assert.equal(
+    sessionEnvironment(
+      stray,
+      { scratch, display: ":93" },
+      { frameLog: "/synthetic/evidence/frames-01.log" }
+    )[FRAME_LOG_VARIABLE],
+    "/synthetic/evidence/frames-01.log"
+  );
+  for (const frameLog of ["frames.log", "", 7])
+    assert.throws(
+      () => sessionEnvironment({}, { scratch, display: ":93" }, { frameLog }),
+      /frame log path is not absolute/,
+      String(frameLog)
+    );
   for (const manifest of [
     { scratch, display: ":0" },
     { scratch, display: ":1" },
@@ -199,7 +366,11 @@ test("X tools get their display and authority from the manifest only", () => {
   });
   assert.equal(displayEnvironment({ scratch, display: ":93" }, "/opt/bin").PATH, "/opt/bin");
   for (const display of [":0", ":1", "", undefined, ":93.0"])
-    assert.throws(() => displayEnvironment({ scratch, display }), /private display/, String(display));
+    assert.throws(
+      () => displayEnvironment({ scratch, display }),
+      /private display/,
+      String(display)
+    );
 });
 
 test("removes only its own marked scratch root", async (t) => {
@@ -252,11 +423,26 @@ test("a scenario reset touches the profile and the media directory only", async 
   assert.equal(await fs.readFile(path.join(root, "config", "keep"), "utf8"), "x");
   assert.equal(await fs.readFile(path.join(root, "owner"), "utf8"), id);
 
-  for (const identifier of ["com.example.mediatagger", "com.example.mediatagger.e2e", "..", "", undefined]) {
-    assert.throws(() => profileDirectory(root, identifier), /Refusing unsafe GPUI app data cleanup/);
-    await assert.rejects(resetScenarioState(root, id, identifier), /Refusing unsafe GPUI app data cleanup/);
+  for (const identifier of [
+    "com.example.mediatagger",
+    "com.example.mediatagger.e2e",
+    "..",
+    "",
+    undefined
+  ]) {
+    assert.throws(
+      () => profileDirectory(root, identifier),
+      /Refusing unsafe GPUI app data cleanup/
+    );
+    await assert.rejects(
+      resetScenarioState(root, id, identifier),
+      /Refusing unsafe GPUI app data cleanup/
+    );
   }
-  await assert.rejects(resetScenarioState(root, "b".repeat(32), gpuiE2eIdentifier), /Refusing unsafe/);
+  await assert.rejects(
+    resetScenarioState(root, "b".repeat(32), gpuiE2eIdentifier),
+    /Refusing unsafe/
+  );
   assert.equal(await fs.readFile(path.join(neighbour, "media.db"), "utf8"), "x");
 });
 
@@ -296,7 +482,10 @@ test("reads the window identity from xprop output", () => {
   assert.throws(
     () =>
       assertWindowIdentity(
-        { ...properties, wmClass: ["com.example.mediatagger.gpui.dev", "com.example.mediatagger.gpui.dev"] },
+        {
+          ...properties,
+          wmClass: ["com.example.mediatagger.gpui.dev", "com.example.mediatagger.gpui.dev"]
+        },
         { pid: 4242 }
       ),
     /unexpected window class/
@@ -317,7 +506,12 @@ async function fakeProc(t, processes) {
 
 test("finds the desktop E2E launcher of this checkout only", async (t) => {
   const checkout = "/synthetic/checkout";
-  const launcher = ["node", "/synthetic/checkout/node_modules/.bin/wdio", "run", "./e2e/wdio.conf.js"];
+  const launcher = [
+    "node",
+    "/synthetic/checkout/node_modules/.bin/wdio",
+    "run",
+    "./e2e/wdio.conf.js"
+  ];
   const find = async (processes) =>
     findDesktopE2eRunner(checkout, { procRoot: await fakeProc(t, processes) });
 
@@ -328,12 +522,17 @@ test("finds the desktop E2E launcher of this checkout only", async (t) => {
   );
   assert.equal(await find([["43", ["node", "wdio", "run", "e2e/wdio.conf.js"], checkout]]), 43);
   assert.equal(
-    await find([["49", ["node", "node_modules/@wdio/cli/bin/wdio.js", "run", "e2e/wdio.conf.js"], checkout]]),
+    await find([
+      ["49", ["node", "node_modules/@wdio/cli/bin/wdio.js", "run", "e2e/wdio.conf.js"], checkout]
+    ]),
     49
   );
   // Another checkout, another config, an editor on the config, a process without a cwd.
   assert.equal(await find([["44", launcher, "/synthetic/other"]]), null);
-  assert.equal(await find([["45", ["node", "wdio", "run", "./e2e/other.conf.js"], checkout]]), null);
+  assert.equal(
+    await find([["45", ["node", "wdio", "run", "./e2e/other.conf.js"], checkout]]),
+    null
+  );
   assert.equal(await find([["46", ["vim", "./e2e/wdio.conf.js"], checkout]]), null);
   assert.equal(await find([["47", launcher]]), null);
   assert.equal(await find([]), null);
@@ -357,7 +556,10 @@ test("a session does not start next to app:control or desktop E2E", async (t) =>
   ]);
 
   assert.equal(desktopConflict(checkout, { procRoot: idle }), null);
-  assert.match(desktopConflict(checkout, { procRoot: running }), /test:e2e:tauri is running.*process 51/);
+  assert.match(
+    desktopConflict(checkout, { procRoot: running }),
+    /test:e2e:tauri is running.*process 51/
+  );
 
   const lock = path.join(checkout, APP_CONTROL_LOCK);
   await fs.mkdir(path.dirname(lock), { recursive: true });
@@ -374,7 +576,10 @@ test("the checkout lock is exclusive and only its owner removes it", async (t) =
 
   const first = await acquireLock(lockPath, { id, pid: 100 });
   assert.deepEqual(JSON.parse(await fs.readFile(lockPath, "utf8")), { id, pid: 100 });
-  await assert.rejects(acquireLock(lockPath, { id: "b".repeat(32), pid: 101 }), /may already own this checkout/);
+  await assert.rejects(
+    acquireLock(lockPath, { id: "b".repeat(32), pid: 101 }),
+    /may already own this checkout/
+  );
   assert.deepEqual(JSON.parse(await fs.readFile(lockPath, "utf8")), { id, pid: 100 });
   assert.equal(await releaseLock(lockPath, first, id), true);
   await assert.rejects(fs.stat(lockPath), { code: "ENOENT" });
@@ -383,7 +588,10 @@ test("the checkout lock is exclusive and only its owner removes it", async (t) =
   const second = await acquireLock(lockPath, { id, pid: 100 });
   await fs.writeFile(lockPath, JSON.stringify({ id: "b".repeat(32), pid: 101 }));
   assert.equal(await releaseLock(lockPath, second, id), false);
-  assert.deepEqual(JSON.parse(await fs.readFile(lockPath, "utf8")), { id: "b".repeat(32), pid: 101 });
+  assert.deepEqual(JSON.parse(await fs.readFile(lockPath, "utf8")), {
+    id: "b".repeat(32),
+    pid: 101
+  });
 
   // A lock that is already gone is not an error.
   await fs.rm(lockPath);
@@ -402,7 +610,17 @@ test("the display has settled after two equal captures that differ from the empt
 
 test("reads signature and size of a capture", () => {
   const signature = "0123456789abcdef".repeat(4);
-  assert.deepEqual(parseImageInfo(`${signature} 1440 900\n`), { signature, width: 1440, height: 900 });
-  for (const text of ["", "1440 900", `${signature} 1440`, `${signature.toUpperCase()} 1440 900`, undefined])
+  assert.deepEqual(parseImageInfo(`${signature} 1440 900\n`), {
+    signature,
+    width: 1440,
+    height: 900
+  });
+  for (const text of [
+    "",
+    "1440 900",
+    `${signature} 1440`,
+    `${signature.toUpperCase()} 1440 900`,
+    undefined
+  ])
     assert.throws(() => parseImageInfo(text), /Unexpected image description/, String(text));
 });

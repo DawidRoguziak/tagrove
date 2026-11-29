@@ -25,32 +25,34 @@ mod stage;
 
 use std::{
     cell::Cell,
+    collections::VecDeque,
     rc::Rc,
     time::{Duration, Instant},
 };
 
 use gpui::{
-    actions, anchored, canvas, deferred, div, point, prelude::*, px, AnyElement, App, Bounds,
-    ClickEvent, ClipboardItem, Context, DispatchPhase, Entity, FocusHandle, Focusable, KeyBinding,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, PromptLevel, Role,
-    SharedString, Subscription, Task, Window,
+    actions, anchored, canvas, deferred, div, point, prelude::*, px, relative, AnyElement, App,
+    Bounds, ClickEvent, ClipboardItem, Context, CursorStyle, DispatchPhase, Entity, FocusHandle,
+    Focusable, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role,
+    SharedString, Subscription, Task, WeakFocusHandle, Window,
 };
 use media_tagger_client::{
     bulk::{parse_media_group_order, GroupOrderDraft},
     gallery::{layout::thumbnail_key, TileRequest},
     i18n::{I18n, Language, Params},
     lightbox::{
-        is_narrow, layout, stored_dimensions, AddTag, DeleteNotice, Dismissal, FocusTarget,
-        ImageRect, KeyOutcome, LightboxCommand, LightboxEvent, LoadState, MediaSource, Session,
-        Shown, StageContent, StageKind, ViewerKey, Viewport, WindowFullscreen,
+        is_narrow, layout, AddTag, DeleteNotice, Dismissal, FocusTarget, ImageRect, KeyOutcome,
+        LightboxCommand, LightboxEvent, LoadState, MediaSource, Session, Shown, StageContent,
+        StageCursor, StageKind, ViewerKey, Viewport, WindowFullscreen,
     },
-    overlay::ModalMotion,
+    overlay::{ModalMotion, ModalSize},
     runtime::RuntimeInput,
     scenario::ScenarioLightbox,
+    shell::PRODUCT_NAME,
     shortcuts::{types_a_character, KeyContext, ShortcutCommand, SHORTCUTS},
     tagging::{SuggestionPlacement, TagEditorVariant},
     text::FieldChrome,
-    theme::{ThemeName, RADII},
+    theme::{ThemeName, RADII, TYPOGRAPHY},
 };
 
 use super::tag_editor::{RemoveLabel, TagEditor, TagEditorEvent, TagEditorProps};
@@ -59,10 +61,12 @@ use crate::{
     runtime::Runtime,
     thumbs::Thumbnails,
     ui::{
+        button::Button,
         layers,
-        modal::{self, ModalEvent, ModalState},
+        modal::{self, Modal, ModalEvent, ModalState},
+        scrollbar::ScrollArea,
         text_input::{outside_text_input, TextInput, TextInputEvent},
-        theme::{self, box_shadows, color},
+        theme::{self, box_shadows, color, weight},
     },
 };
 
@@ -112,6 +116,8 @@ pub const RESET_ZOOM_ID: &str = "lightbox-reset-zoom";
 pub const FULLSCREEN_ID: &str = "lightbox-fullscreen";
 pub const DELETE_ID: &str = "lightbox-delete-button";
 pub const SIDEBAR_SELECTOR: &str = "lightbox-sidebar";
+/// The file name in the side panel's header; its tooltip is the whole name.
+pub const FILE_NAME_SELECTOR: &str = "lightbox-file-name";
 pub const SIDEBAR_SCRIM_SELECTOR: &str = "lightbox-sidebar-scrim";
 pub const SIDEBAR_CLOSE_ID: &str = "lightbox-sidebar-close-button";
 pub const CLOSE_ID: &str = "lightbox-close";
@@ -137,6 +143,11 @@ pub const CONFIRM_INPUT_SELECTOR: &str = "lightbox-delete-confirm-input";
 pub const CONFIRM_ERROR_SELECTOR: &str = "lightbox-delete-confirm-error";
 pub const CONFIRM_CANCEL_ID: &str = "lightbox-delete-cancel";
 pub const CONFIRM_SUBMIT_ID: &str = "lightbox-delete-confirm";
+/// The dialog of an accepted deletion's notice, its title, its text and its button.
+pub const NOTICE_SELECTOR: &str = "lightbox-delete-notice";
+pub const NOTICE_TITLE_SELECTOR: &str = "lightbox-delete-notice-title";
+pub const NOTICE_TEXT_SELECTOR: &str = "lightbox-delete-notice-text";
+pub const NOTICE_OK_ID: &str = "lightbox-delete-notice-ok";
 
 /// The key context of the open dialog: a modal's and the lightbox's.
 pub fn key_context() -> String {
@@ -223,8 +234,10 @@ struct Frame {
     copy_title: String,
     content: StageContent,
     image_rect: Option<ImageRect>,
-    zoomed: bool,
-    dragging: bool,
+    stage_cursor: StageCursor,
+    picture_cursor: StageCursor,
+    /// The pointer of the whole window while the stage holds it (a drag).
+    window_cursor: Option<StageCursor>,
     viewport_width: f32,
     viewport_height: f32,
     shell_width: f32,
@@ -240,6 +253,13 @@ pub struct LightboxView {
     /// What was asked of the window's fullscreen. It outlives the session: the
     /// window may answer after the lightbox closed.
     window_fullscreen: WindowFullscreen,
+    /// Looks at the window again while it owes an answer
+    /// (`WindowFullscreen::look_again`).
+    window_watch: Option<Task<()>>,
+    /// Whether the window was fullscreen when the view last looked.
+    window_was_fullscreen: bool,
+    /// Asks the window for the other fullscreen state (`Window::toggle_fullscreen`).
+    toggle_window: Rc<dyn Fn(&mut Window)>,
     editor: Entity<TagEditor>,
     editor_stamp: EditorStamp,
     /// The tag draft the editor's field was last known to show.
@@ -252,6 +272,9 @@ pub struct LightboxView {
     delete_focus: FocusHandle,
     /// The side panel as a whole: what it contains has the focus or not. No tab stop.
     sidebar_focus: FocusHandle,
+    /// The scroll state of the side panel's upper part and of the delete confirmation.
+    sidebar_scroll: ScrollArea,
+    confirm_scroll: ScrollArea,
     /// When the view was made, on the executor's clock: the origin of every `now`.
     started: Instant,
     /// Draws again at the session's next deadline.
@@ -261,13 +284,24 @@ pub struct LightboxView {
     pressed_faded: bool,
     /// Where the stage was last laid out in the window.
     stage_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The cursor the frame last drawn asked the whole window for, if it asked.
+    window_cursor: Rc<Cell<Option<CursorStyle>>>,
     /// The steps of a comparison scenario that are still to be made.
     script: Option<ScenarioLightbox>,
     /// A comparison scenario opened this lightbox: its controls never fade and
     /// nothing takes the focus, as a capture of the Tauri window shows it.
     scripted: bool,
-    /// The notice of the last accepted deletion that had one.
-    last_notice: Option<DeleteNotice>,
+    /// The dialog that tells what an accepted deletion has to tell (`window.alert`
+    /// in the Solid lightbox). It is the view's, not the session's: the lightbox
+    /// closes with the deletion that the notice is about.
+    notice_modal: Entity<ModalState>,
+    /// The notices that wait to be read, the one the dialog shows first. The last
+    /// one stays while its dialog fades out.
+    notices: VecDeque<DeleteNotice>,
+    notice_ok_focus: FocusHandle,
+    /// What had the focus when the lightbox opened: where the focus goes when the
+    /// lightbox closes, and so where it goes after a notice that was open by then.
+    opener: Option<WeakFocusHandle>,
     language: Language,
     _subscriptions: Vec<Subscription>,
 }
@@ -314,6 +348,15 @@ impl LightboxView {
         confirm_input.update(cx, |input, cx| input.set_chrome(FieldChrome::Outlined, cx));
         let sidebar_focus = cx.focus_handle();
         let dialog_focus = modal.focus_handle(cx);
+        let notice_ok_focus = cx.focus_handle().tab_stop(true);
+        let notice_modal = cx.new(|cx| {
+            let mut modal = ModalState::new(cx);
+            // A message dialog goes with its button or Escape, not with a press
+            // beside it.
+            modal.set_close_on_overlay_click(false);
+            modal.set_initial_focus(Some(notice_ok_focus.clone()));
+            modal
+        });
 
         let subscriptions = vec![
             cx.on_focus_in(&sidebar_focus, window, |this, window, cx| {
@@ -340,6 +383,12 @@ impl LightboxView {
             cx.subscribe_in(&modal, window, |this, _, event, window, cx| {
                 if *event == ModalEvent::Dismiss {
                     this.escape(window, cx);
+                }
+            }),
+            cx.observe(&notice_modal, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&notice_modal, window, |this, _, event, window, cx| {
+                if *event == ModalEvent::Dismiss {
+                    this.close_notice(window, cx);
                 }
             }),
             cx.subscribe_in(&editor, window, |this, _, event, window, cx| {
@@ -415,6 +464,9 @@ impl LightboxView {
             session: None,
             shown: None,
             window_fullscreen: WindowFullscreen::new(),
+            window_watch: None,
+            window_was_fullscreen: window.is_fullscreen(),
+            toggle_window: Rc::new(|window| window.toggle_fullscreen()),
             editor,
             editor_stamp: EditorStamp::default(),
             seen_draft: String::new(),
@@ -425,14 +477,20 @@ impl LightboxView {
             trigger_focus: cx.focus_handle().tab_stop(true),
             delete_focus: cx.focus_handle().tab_stop(true),
             sidebar_focus,
+            sidebar_scroll: ScrollArea::new(),
+            confirm_scroll: ScrollArea::new(),
             started: cx.background_executor().now(),
             timer: None,
             timer_at: None,
             pressed_faded: false,
             stage_bounds: Rc::default(),
+            window_cursor: Rc::default(),
             script: None,
             scripted: false,
-            last_notice: None,
+            notice_modal,
+            notices: VecDeque::new(),
+            notice_ok_focus,
+            opener: None,
             language,
             _subscriptions: subscriptions,
         };
@@ -454,6 +512,14 @@ impl LightboxView {
     /// Whether an asset is selected and the lightbox takes input.
     pub fn is_open(&self) -> bool {
         self.session.as_ref().is_some_and(Session::is_active)
+    }
+
+    /// The cursor the frame last drawn asked the whole window for
+    /// (`Window::set_window_cursor_style`), which GPUI shows wherever the pointer is
+    /// and whatever lies under it: the stage's while the picture is dragged. `None`:
+    /// the frame asked for none, so what lies under the pointer decides.
+    pub fn window_cursor(&self) -> Option<CursorStyle> {
+        self.window_cursor.get()
     }
 
     /// The state of the dialog's layer and fade.
@@ -494,6 +560,17 @@ impl LightboxView {
             FocusTarget::DeleteButton => self.delete_focus.clone(),
             FocusTarget::TagInput => self.editor.focus_handle(cx),
         }
+    }
+
+    /// The scroll state of the side panel's upper part (group, tags, file details), with
+    /// its bar.
+    pub fn sidebar_scroll(&self) -> &ScrollArea {
+        &self.sidebar_scroll
+    }
+
+    /// The scroll state of the delete confirmation, with its bar.
+    pub fn confirm_scroll(&self) -> &ScrollArea {
+        &self.confirm_scroll
     }
 
     /// Whether the focus is on something inside the side panel.
@@ -544,10 +621,29 @@ impl LightboxView {
         }
     }
 
-    /// The notice of the last accepted deletion that had one (a missing source, a
-    /// pending cleanup), as it was announced.
-    pub fn last_notice(&self) -> Option<&DeleteNotice> {
-        self.last_notice.as_ref()
+    /// The notice the dialog shows: that of an accepted deletion that had one (a
+    /// missing source, a pending cleanup), until it is closed.
+    pub fn notice(&self, cx: &App) -> Option<&DeleteNotice> {
+        self.notices
+            .front()
+            .filter(|_| self.notice_modal.read(cx).is_open())
+    }
+
+    /// Replaces what asks the window for the other fullscreen state. GPUI's test
+    /// window turns fullscreen within the call; a test's stand-in can answer later
+    /// or never, as a window manager does.
+    pub fn set_window_toggle(&mut self, toggle: impl Fn(&mut Window) + 'static) {
+        self.toggle_window = Rc::new(toggle);
+    }
+
+    /// The state of the notice's dialog.
+    pub fn notice_modal(&self) -> &Entity<ModalState> {
+        &self.notice_modal
+    }
+
+    /// The focus handle of the notice's OK button.
+    pub fn notice_ok_focus(&self) -> &FocusHandle {
+        &self.notice_ok_focus
     }
 
     /// The clock every call of the session is made with: the time since the view was
@@ -651,6 +747,7 @@ impl LightboxView {
             session.pin_controls();
         }
         self.session = Some(session);
+        self.opener = window.focused(cx).map(|focused| focused.downgrade());
         // The new session's viewer knows no viewport: a lightbox reopened while the
         // old one still fades out has its stage where it was, so the stage reports
         // its bounds again.
@@ -693,18 +790,96 @@ impl LightboxView {
         self.timer_at = None;
         self.stage_bounds.set(None);
         self.originals
-            .update(cx, |originals, cx| originals.show(None, None, cx));
+            .update(cx, |originals, cx| originals.show(None, cx));
     }
 
-    /// Announces what an accepted deletion has to tell (`window.alert` in the Solid
-    /// lightbox): the window's own prompt with one button.
+    /// Announces what an accepted deletion has to tell. The Solid lightbox calls
+    /// `window.alert`, which Tauri's dialog plugin replaces by a message dialog of
+    /// the toolkit that does not wait for its answer (`tauri-plugin-dialog`,
+    /// `guest-js/init.ts`): a window above the application with the window's title
+    /// (the product's name in a release), the text and one OK button, while the
+    /// lightbox closes beneath it. Here it is a dialog of the layer stack with the
+    /// product's name, the same text and the same button: it lies above
+    /// whatever is open, OK has the focus, and Enter, Space and Escape close it. When
+    /// it is closed the focus goes where the closing lightbox would have put it.
     fn announce(&mut self, notice: DeleteNotice, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.notice_modal.read(cx).is_open() {
+            // The one that faded out last.
+            self.notices.clear();
+        }
+        self.notices.push_back(notice);
+        let restore = self.opener.as_ref().and_then(WeakFocusHandle::upgrade);
+        self.notice_modal.update(cx, |modal, cx| {
+            modal.set_restore_focus(restore);
+            modal.set_open(true, window, cx);
+        });
+        cx.notify();
+    }
+
+    /// OK or Escape in the notice: the next notice, if another deletion left one,
+    /// else the dialog closes.
+    fn close_notice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.notices.len() > 1 {
+            self.notices.pop_front();
+        } else {
+            self.notice_modal
+                .update(cx, |modal, cx| modal.set_open(false, window, cx));
+        }
+        cx.notify();
+    }
+
+    /// The dialog of the notice; nothing while there is none.
+    fn notice_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(notice) = self.notices.front() else {
+            return div().into_any_element();
+        };
         let i18n = self.runtime.read(cx).i18n();
+        let theme = theme::active(cx);
         let text = notice.text(&i18n);
-        let close = i18n.t("common.close");
-        self.last_notice = Some(notice);
-        // The answer is not needed: the prompt closes with its button.
-        drop(window.prompt(PromptLevel::Info, &text, None, &[close.as_str()], cx));
+        // The toolkit's dialog is titled with the window it belongs to, which in a
+        // release is the product's name. (GPUI tells a window's title on macOS only.)
+        let title = PRODUCT_NAME;
+        Modal::new(NOTICE_SELECTOR, &self.notice_modal)
+            .label(text.clone())
+            .size(ModalSize::Small)
+            .theme(theme)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(layout::confirm::GAP))
+                    .child(
+                        div()
+                            .debug_selector(|| NOTICE_TITLE_SELECTOR.to_owned())
+                            .text_size(px(TYPOGRAPHY.h2_size))
+                            .line_height(relative(TYPOGRAPHY.root_line_height))
+                            .font_weight(weight(TYPOGRAPHY.heading_weight))
+                            .text_color(color(theme.tokens().colors.base_content))
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| NOTICE_TEXT_SELECTOR.to_owned())
+                            .text_size(px(layout::confirm::DESCRIPTION_SIZE))
+                            .line_height(relative(layout::confirm::DESCRIPTION_LINE_HEIGHT))
+                            .text_color(color(theme.tokens().colors.base_content))
+                            .child(text),
+                    )
+                    .child(
+                        div().flex().justify_end().child(
+                            Button::new(NOTICE_OK_ID, i18n.t("common.ok"))
+                                .debug_selector(NOTICE_OK_ID)
+                                .theme(theme)
+                                .track_focus(&self.notice_ok_focus)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.close_notice(window, cx)
+                                    }),
+                                ),
+                        ),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// The fixed texts of the fields, in the runtime's language.
@@ -749,9 +924,8 @@ impl LightboxView {
 
         if active {
             let source = MediaSource::of(&shown.selected);
-            let stored = stored_dimensions(summary.width, summary.height);
             self.originals
-                .update(cx, |originals, cx| originals.show(source, stored, cx));
+                .update(cx, |originals, cx| originals.show(source, cx));
             let poster = kind.is_video().then(|| TileRequest {
                 key: thumbnail_key(summary),
                 visible: true,
@@ -951,15 +1125,50 @@ impl LightboxView {
     /// The session asked for the window to be toggled: the window is asked for what
     /// the lightbox shows now, unless it still owes the answer to an earlier request;
     /// then [`Self::settle_window_fullscreen`] asks once it has answered.
-    fn request_window_fullscreen(&mut self, window: &mut Window, cx: &App) {
+    fn request_window_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.now(cx);
         let wanted = self.session.as_ref().is_some_and(Session::is_fullscreen);
         if self
             .window_fullscreen
             .request(wanted, window.is_fullscreen(), now)
         {
-            window.toggle_fullscreen();
+            (self.toggle_window)(window);
         }
+        self.watch_window(window, cx);
+    }
+
+    /// Looks at the window again while it owes the answer to a request. Nothing
+    /// tells the view that the window's fullscreen state changed: on X11 GPUI
+    /// reads it when the window manager changes the property and calls no
+    /// callback, and the bounds observer belongs to another event, which may come
+    /// first or not at all; a refusal is no event on either platform
+    /// (`WINDOW_ANSWER_TIMEOUT`). Without this an answer would be seen when
+    /// something else next happens to the lightbox, which after it closed can be
+    /// later than the request is remembered.
+    fn watch_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.now(cx);
+        let Some(at) = self.window_fullscreen.look_again(now) else {
+            self.window_watch = None;
+            return;
+        };
+        if self.window_watch.is_some() {
+            return;
+        }
+        let wait = at.saturating_sub(now);
+        self.window_watch = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update_in(cx, |this, window, cx| {
+                this.window_watch = None;
+                if window.is_fullscreen() == this.window_was_fullscreen {
+                    // No answer yet: the request is kept or forgotten, and
+                    // nothing is drawn.
+                    this.settle_window_fullscreen(window, cx);
+                } else {
+                    this.window_changed(window, cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     /// The window answered a request the lightbox has left behind (it went
@@ -968,18 +1177,22 @@ impl LightboxView {
     /// Not for ever: a request the window has not answered within
     /// `WINDOW_ANSWER_TIMEOUT` is forgotten, so a window the user makes fullscreen
     /// later stays so.
-    fn settle_window_fullscreen(&mut self, window: &mut Window, cx: &App) {
+    fn settle_window_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.now(cx);
         if self
             .window_fullscreen
             .window_changed(window.is_fullscreen(), now)
         {
-            window.toggle_fullscreen();
+            (self.toggle_window)(window);
         }
+        self.watch_window(window, cx);
     }
 
+    /// The window's bounds changed, or it was found in another fullscreen state
+    /// than when the view last looked.
     fn window_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.now(cx);
+        self.window_was_fullscreen = window.is_fullscreen();
         self.settle_window_fullscreen(window, cx);
         let kind = self.shown.as_ref().map(Shown::kind);
         if let (Some(session), Some(kind)) = (&mut self.session, kind) {
@@ -1201,7 +1414,9 @@ impl LightboxView {
         };
         let before = session.controls_visible(now);
         self.pressed_faded = !before;
-        session.pointer_pressed(false, now);
+        // A press GPUI made of a touch (`pointerType === "touch"` in
+        // `createLightboxActivity`): the controls stay from then on.
+        session.pointer_pressed(window.last_input_was_touch(), now);
         if before != session.controls_visible(now) {
             cx.notify();
         }
@@ -1252,11 +1467,32 @@ impl LightboxView {
     /// Listens to the pointer of the whole window while the lightbox is drawn: its
     /// movement and presses show the controls, and a drag of the picture goes on and
     /// ends outside the stage.
-    fn pointer_listeners(&self, cx: &Context<Self>) -> impl IntoElement {
+    ///
+    /// While the stage holds the pointer (`cursor`, a drag) the window is asked for
+    /// the stage's cursor, as an element that captured the pointer keeps its own in
+    /// the webview. GPUI takes a cursor for the whole window with a frame and for
+    /// that frame only, and prefers it to the cursor of whatever lies under the
+    /// pointer (`Window::set_window_cursor_style`; `Frame::clear` and
+    /// `Frame::cursor_style` in `crates/gpui/src/window.rs` of the pinned commit,
+    /// lines 1134 and 1154 to 1167). So nothing is to be taken back: the frame after
+    /// the release, and every frame without the lightbox, asks for none. GPUI's own
+    /// pointer capture (`Window::capture_pointer`) keeps a hitbox hovered and does
+    /// not hide the cursors of the hitboxes drawn above it.
+    fn pointer_listeners(
+        &self,
+        cursor: Option<StageCursor>,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let view = cx.entity().downgrade();
+        let asked = self.window_cursor.clone();
+        let cursor = cursor.map(stage::window_cursor_style);
         canvas(
             |_, _, _| {},
             move |_, _, window, _| {
+                if let Some(cursor) = cursor {
+                    window.set_window_cursor_style(cursor);
+                    asked.set(Some(cursor));
+                }
                 let moved = view.clone();
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture {
@@ -1332,8 +1568,9 @@ impl LightboxView {
             copy_title: i18n.t(session.clipboard().title_key(now)),
             content,
             image_rect: session.controls().image_rect(),
-            zoomed: session.controls().is_zoomed(),
-            dragging: session.controls().is_dragging(),
+            stage_cursor: session.controls().stage_cursor(),
+            picture_cursor: session.controls().picture_cursor(),
+            window_cursor: session.controls().window_cursor(),
             viewport_width,
             viewport_height,
             shell_width,
@@ -1348,12 +1585,16 @@ impl Render for LightboxView {
         // Textures of pictures dropped since the last frame.
         self.originals
             .update(cx, |originals, cx| originals.release_textures(window, cx));
+        // Nothing is asked of the window's cursor until this frame's paint asks.
+        self.window_cursor.set(None);
+        // Drawn after the lightbox, which may still be there, and so above it.
+        let notice = self.notice_dialog(cx);
         if !self.modal.read(cx).is_present() {
             self.retire(cx);
-            return div().into_any_element();
+            return div().child(notice).into_any_element();
         }
         let Some(frame) = self.frame(window, cx) else {
-            return div().into_any_element();
+            return div().child(notice).into_any_element();
         };
         let tokens = frame.theme.tokens();
         let colors = &tokens.colors;
@@ -1447,7 +1688,7 @@ impl Render for LightboxView {
             })
             .child(layout_row)
             .when(frame.active, |dialog| {
-                dialog.child(self.pointer_listeners(cx))
+                dialog.child(self.pointer_listeners(frame.window_cursor, cx))
             })
             // Fading out: still drawn, no longer interactive (`inert`).
             .when(!frame.active, |dialog| {
@@ -1481,8 +1722,12 @@ impl Render for LightboxView {
                 )
             })
             .child(dialog);
-        deferred(anchored().position(point(px(0.), px(0.))).child(overlay))
-            .with_priority(1)
+        div()
+            .child(
+                deferred(anchored().position(point(px(0.), px(0.))).child(overlay))
+                    .with_priority(1),
+            )
+            .child(notice)
             .into_any_element()
     }
 }

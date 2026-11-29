@@ -8,7 +8,10 @@
 
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
@@ -32,6 +35,7 @@ use media_tagger_core::models::{
     StartAssetQueryResult, ThumbnailRenderSummary, VideoToolStatus,
 };
 use media_tagger_gpui::{
+    opener::{self, UrlOpener},
     profile,
     runtime::RuntimeParts,
     views::{settings, shell::ShellView},
@@ -635,34 +639,256 @@ fn the_confirmations_run_their_operations(cx: &mut TestAppContext) {
     assert!(!clear_open(&window, &cx));
 }
 
-/// AboutSection.test.tsx "shows build metadata ... without opening the browser" and
-/// "uses the system opener only after a click": nothing is opened until a link is
-/// clicked, then the repository and its issue tracker.
-#[gpui::test]
-fn the_about_links_open_the_browser_only_when_clicked(cx: &mut TestAppContext) {
-    let fixture = Fixture::with_roots(1);
-    let (window, mut cx) = open_settings(&fixture, cx);
+/// The opener a test installs in place of the system's launcher: it records what it
+/// is asked to open and answers as the test says (`vi.mock("@tauri-apps/plugin-opener")`
+/// of `AboutSection.test.tsx`).
+#[derive(Default)]
+struct ScriptedOpener {
+    asked: Mutex<Vec<String>>,
+    fails: AtomicBool,
+}
+
+impl ScriptedOpener {
+    fn install(cx: &mut VisualTestContext) -> Arc<Self> {
+        let scripted = Arc::new(Self::default());
+        let installed = scripted.clone();
+        cx.update(|_, cx| opener::install(installed, cx));
+        scripted
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+impl UrlOpener for ScriptedOpener {
+    fn open(&self, url: &str) -> Result<(), String> {
+        self.asked.lock().unwrap().push(url.to_owned());
+        if self.fails.load(Ordering::SeqCst) {
+            Err("No browser".into())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// The About section in view, with a scripted opener.
+fn open_about(
+    fixture: &Fixture,
+    cx: &mut TestAppContext,
+) -> (
+    WindowHandle<ShellView>,
+    VisualTestContext,
+    Arc<ScriptedOpener>,
+) {
+    let (window, mut cx) = open_settings(fixture, cx);
+    let scripted = ScriptedOpener::install(&mut cx);
     view(&window, &cx).update(&mut cx, |view, cx| {
         view.navigate(SettingsSection::About, cx)
     });
     cx.run_until_parked();
-    assert_eq!(cx.opened_url(), None);
+    (window, cx, scripted)
+}
+
+/// AboutSection.test.tsx "shows build metadata ... without opening the browser" and
+/// "uses the system opener only after a click": nothing is opened until a link is
+/// clicked, then the repository and its issue tracker. A link that opens leaves no
+/// address in the section.
+#[gpui::test]
+fn the_about_links_open_the_browser_only_when_clicked(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_roots(1);
+    let (window, mut cx, scripted) = open_about(&fixture, cx);
+    assert_eq!(scripted.asked(), Vec::<String>::new());
 
     click(
         settings::about_link_id(AboutLink::Source),
         &fixture,
         &mut cx,
     );
-    assert_eq!(cx.opened_url(), Some(info().repository.clone()));
+    assert_eq!(scripted.asked(), [info().repository.clone()]);
     click(
         settings::about_link_id(AboutLink::Contact),
         &fixture,
         &mut cx,
     );
     assert_eq!(
-        cx.opened_url(),
+        scripted.asked(),
+        [
+            info().repository.clone(),
+            format!("{}/issues", info().repository)
+        ]
+    );
+    assert!(!drawn(settings::ABOUT_OPEN_ERROR_SELECTOR, &mut cx));
+    let page = view(&window, &cx);
+    assert!(page.read_with(&cx, |view, _| view.link_opening().failed_url().is_none()));
+    // The opener of the application is the one that is asked, not GPUI's own, which
+    // answers nothing.
+    assert_eq!(cx.opened_url(), None);
+}
+
+/// AboutSection.test.tsx "... and shows a selectable address on failure": the alert
+/// with the address in a read-only field named "Link address", which takes the focus
+/// on a press, until the next link is opened.
+#[gpui::test]
+fn a_link_that_cannot_be_opened_shows_its_address_to_copy(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_roots(1);
+    let (window, mut cx, scripted) = open_about(&fixture, cx);
+    let page = view(&window, &cx);
+    let links_top = |cx: &mut VisualTestContext| {
+        cx.debug_bounds(leak(settings::about_link_id(AboutLink::Source).to_string()))
+            .expect("the link is drawn")
+            .top()
+    };
+    let links_at = links_top(&mut cx);
+    assert!(!drawn(settings::ABOUT_OPEN_ERROR_SELECTOR, &mut cx));
+
+    scripted.fails.store(true, Ordering::SeqCst);
+    click(
+        settings::about_link_id(AboutLink::Source),
+        &fixture,
+        &mut cx,
+    );
+    assert_eq!(scripted.asked(), [info().repository.clone()]);
+    let alert = cx
+        .debug_bounds(settings::ABOUT_OPEN_ERROR_SELECTOR)
+        .expect("the alert is drawn");
+    assert_eq!(links_top(&mut cx), links_at, "below the links");
+    assert!(alert.top() > links_at);
+    let address = page.read_with(&cx, |view, _| view.link_address().clone());
+    address.read_with(&cx, |input, _| {
+        assert_eq!(input.text(), info().repository);
+        assert!(input.is_read_only());
+        assert!(!input.is_disabled());
+        assert_eq!(
+            input.label().map(ToString::to_string).as_deref(),
+            Some("Link address")
+        );
+    });
+    let field = address
+        .read_with(&cx, |input, _| input.text_bounds())
+        .expect("the field is drawn");
+    assert!(alert.contains(&field.center()), "inside the alert");
+    assert!(
+        field.size.width > gpui::px(200.0),
+        "the field spans the card"
+    );
+
+    // `userEvent.click(address)`: the field takes the focus, and its text can be
+    // selected and copied but not typed over.
+    cx.simulate_click(field.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(address.update_in(&mut cx, |input, window, cx| {
+        use gpui::Focusable as _;
+        input.focus_handle(cx).is_focused(window)
+    }));
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("ctrl-a ctrl-c");
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some(info().repository.clone())
+    );
+    assert_eq!(
+        address.read_with(&cx, |input, _| input.text().to_owned()),
+        info().repository
+    );
+
+    // The name of the field follows the language.
+    send(&window, RuntimeInput::SetLanguage(Language::Pl), &mut cx);
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        address.read_with(&cx, |input, _| input.label().map(ToString::to_string)),
+        Some(I18n::new(Language::Pl).t("settings.about.linkAddress"))
+    );
+    send(&window, RuntimeInput::SetLanguage(Language::En), &mut cx);
+    settle(&fixture, &mut cx);
+
+    // The next link opens: the alert is gone.
+    scripted.fails.store(false, Ordering::SeqCst);
+    click(
+        settings::about_link_id(AboutLink::Contact),
+        &fixture,
+        &mut cx,
+    );
+    assert_eq!(
+        scripted.asked().last().cloned(),
         Some(format!("{}/issues", info().repository))
     );
+    assert!(!drawn(settings::ABOUT_OPEN_ERROR_SELECTOR, &mut cx));
+    assert!(page.read_with(&cx, |view, _| view.link_opening().failed_url().is_none()));
+}
+
+/// Without an opener nothing can be opened, so the address is shown: a test that
+/// installs none starts no launcher of the system.
+#[gpui::test]
+fn a_page_without_an_opener_shows_the_address(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_roots(1);
+    let (window, mut cx) = open_settings(&fixture, cx);
+    let page = view(&window, &cx);
+    page.update(&mut cx, |view, cx| {
+        view.navigate(SettingsSection::About, cx)
+    });
+    cx.run_until_parked();
+
+    click(
+        settings::about_link_id(AboutLink::Contact),
+        &fixture,
+        &mut cx,
+    );
+    assert!(drawn(settings::ABOUT_OPEN_ERROR_SELECTOR, &mut cx));
+    assert_eq!(
+        page.read_with(&cx, |view, _| view
+            .link_opening()
+            .failed_url()
+            .map(str::to_owned)),
+        Some(format!("{}/issues", info().repository))
+    );
+    assert_eq!(cx.opened_url(), None);
+}
+
+/// `disabled={opening()}` of `AboutSection.tsx`: while a link is being opened neither
+/// button asks for another, and the button that had the focus has it again once the
+/// opener answered, although a disabled button gives the focus up.
+#[gpui::test]
+fn the_links_are_disabled_while_one_is_opened_and_the_focus_comes_back(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_roots(1);
+    let (window, mut cx, scripted) = open_about(&fixture, cx);
+    let page = view(&window, &cx);
+    let source = page.read_with(&cx, |view, _| {
+        view.about_link_focus(AboutLink::Source).clone()
+    });
+    cx.update(|window, cx| window.focus(&source, cx));
+    cx.run_until_parked();
+
+    // The request is made; its answer waits on the background executor.
+    page.update_in(&mut cx, |view, window, cx| {
+        view.open_link(AboutLink::Source, window, cx);
+        assert!(view.link_opening().is_opening());
+        // A second click finds the buttons disabled.
+        view.open_link(AboutLink::Contact, window, cx);
+    });
+    // The frame with the disabled buttons: the focused one gives the focus up.
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        !cx.update(|window, _| source.is_focused(window)),
+        "a disabled button tracks no focus"
+    );
+
+    settle(&fixture, &mut cx);
+    assert_eq!(scripted.asked(), [info().repository.clone()]);
+    assert!(!page.read_with(&cx, |view, _| view.link_opening().is_opening()));
+    assert!(
+        cx.update(|window, _| source.is_focused(window)),
+        "the focus is back on the link"
+    );
+
+    // Enter on it opens the link again (GPUI's keyboard click fires on the release).
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").expect("a key"),
+    });
+    settle(&fixture, &mut cx);
+    assert_eq!(scripted.asked().len(), 2);
+    assert!(cx.update(|window, _| source.is_focused(window)));
 }
 
 /// AboutSection.test.tsx "places About last and moves navigation focus to its section":
@@ -753,6 +979,16 @@ fn the_settings_scenarios_reach_their_start_states(cx: &mut TestAppContext) {
             section,
             "{scenario:?}"
         );
+        // A scenario's start state is a state at rest: the scroll its click made shows
+        // no scrollbar in the capture, half a second later or at any time.
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(500));
+        vcx.update(|window, cx| window.simulate_next_frame(cx));
+        settle(&fixture, &mut vcx);
+        page.read_with(&vcx, |view, _| {
+            assert!(!view.scrollbar().is_visible(), "{scenario:?}");
+            assert!(!view.scrollbar().has_timer(), "{scenario:?}");
+        });
         // The click is made on the page the launch's work left, so the section lands
         // where a click on the settled Tauri page puts it.
         let section_bounds = |section: SettingsSection, cx: &mut VisualTestContext| {

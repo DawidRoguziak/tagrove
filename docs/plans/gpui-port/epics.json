@@ -58,7 +58,13 @@
     "settings-danger-about": "Strefa zagrożeń i „o programie”.",
     "settings-import-export": "Sekcja importu/eksportu.",
     "settings-duplicates": "Sekcja duplikatów po skanie z wynikami.",
-    "duplicates-resolver": "Dialog rozstrzygania duplikatów z jedną grupą."
+    "duplicates-resolver": "Dialog rozstrzygania duplikatów z jedną grupą.",
+    "gallery-timeline": "Seed osi czasu: 120 jednolitych PNG w 30 miesiącach trzech lat, 5 bez daty, jedna grupa mediów na granicy miesięcy; galeria w spoczynku z szyną osi czasu i paskiem pozycji, kursor poza kaflami; oba okna aktywne.",
+    "gallery-timeline-hover": "Ten sam seed, kursor nad szyną w 40% jej wysokości: etykieta miesiąca i lata przy znacznikach.",
+    "gallery-timeline-focus": "Ten sam seed, szyna z fokusem z klawiatury (Tab): pierścień i etykieta miesiąca przy znaczniku.",
+    "gallery-timeline-light": "Jak gallery-timeline, motyw jasny.",
+    "gallery-timeline-light-hover": "Jak gallery-timeline-hover, motyw jasny.",
+    "gallery-timeline-light-focus": "Jak gallery-timeline-focus, motyw jasny."
   },
   "epics": [
     {
@@ -472,7 +478,13 @@
         "gpui"
       ],
       "parity": [
-        "gallery-default"
+        "gallery-default",
+        "gallery-timeline",
+        "gallery-timeline-hover",
+        "gallery-timeline-focus",
+        "gallery-timeline-light",
+        "gallery-timeline-light-hover",
+        "gallery-timeline-light-focus"
       ]
     },
     {

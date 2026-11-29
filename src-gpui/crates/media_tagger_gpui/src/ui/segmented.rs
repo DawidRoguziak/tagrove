@@ -18,6 +18,7 @@ use media_tagger_client::{
     theme::{ThemeName, MOTION},
 };
 
+use super::focus_visible;
 use super::theme::{self, box_shadows, color, focus_ring, weight, RingBorder};
 
 /// The key context of the group.
@@ -260,7 +261,7 @@ impl Render for SegmentedControl {
         for (index, handle) in self.handles.iter_mut().enumerate() {
             *handle = handle.clone().tab_stop(index == tab_stop);
         }
-        let keyboard = window.last_input_was_keyboard();
+        let keyboard = focus_visible::is_visible(window, cx);
 
         let highlight_base = div()
             .debug_selector(|| "segmented-highlight".into())

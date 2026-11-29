@@ -277,6 +277,10 @@ pub mod about {
     pub const LIST_GAP_Y: f32 = 8.0;
     pub const TEXT_SIZE: f32 = 13.0;
     pub const LINKS_GAP: f32 = 8.0;
+    /// The address of a link that could not be opened: `grid gap-2 text-sm
+    /// text-error` with the message and a `w-full text-sm` `input`, which has the
+    /// frame of every `input` of the stylesheet.
+    pub const FALLBACK_GAP: f32 = 8.0;
     /// A folding text: `rounded border p-3`, its text `mt-3 max-h-80 text-xs`.
     pub const DETAILS_PADDING: f32 = 12.0;
     pub const DETAILS_TEXT_MARGIN_TOP: f32 = 12.0;

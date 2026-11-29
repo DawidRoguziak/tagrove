@@ -414,6 +414,8 @@ impl GalleryView {
             .leading_icon(IconName::BulkActions, tools_row::BULK_TOGGLE_ICON_SIZE)
             .gap(tools_row::BULK_TOGGLE_GAP)
             .aria_label(SharedString::from(i18n.t(name)))
+            // The title says what a click does, as the accessible name.
+            .tooltip(i18n.t(name))
             .pressed(enabled)
             .debug_selector(BULK_TOGGLE_ID)
             .on_click(move |_, _, cx| {

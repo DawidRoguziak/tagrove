@@ -210,7 +210,13 @@ lightbox: the confirmation's own handler takes it inside the section, and otherw
 lightbox layer's `onEscape` dismisses the open confirmation instead of the drawer or preview
 (the native GTK `escape` intent does the same). While a delete is pending, Escape is ignored. A
 committed delete closes the selection; a rejected pre-commit delete retains the confirmation and
-error. Tag saves, favorite toggles and other metadata writes on the same asset republish the
+error. A committed delete whose source file was missing already, or whose final cleanup
+failed, also calls `window.alert` with `lightbox.deleteConfirm.sourceMissing` or
+`lightbox.deleteConfirm.cleanupPending` (the recovery path). Tauri's dialog plugin replaces
+`window.alert` by a message dialog of the toolkit and does not wait for it
+(`tauri-plugin-dialog`, `guest-js/init.ts`): in the E2E build it was seen as a window of
+its own with the application window's title, the text and one OK button, while the lightbox
+had closed and the gallery showed the new result beneath it. It is not a WebDriver alert. Tag saves, favorite toggles and other metadata writes on the same asset republish the
 selection under a new object identity but keep the confirmation, its typed word and the
 Information panel open, because `LightboxContent` resets that state only when the selected ID
 changes.
@@ -441,7 +447,9 @@ The lightbox view, the image stage and the GIF and video placeholders are epic E
 
 Epic E16 draws the lightbox in the GPUI adapter and ports what the mounted Solid modal
 decides to the client crate
-([ADR 0046](../adr/0046-gpui-lightbox-reads-and-decodes-the-original-itself-within-a-budget.md)).
+([ADR 0046](../adr/0046-gpui-lightbox-reads-and-decodes-the-original-itself-within-a-budget.md);
+a picture over the decode budget is shown reduced since
+[ADR 0050](../adr/0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md)).
 GIFs are shown as their first frame and videos as a placeholder (plan decision D8; the
 animation is epic E20, native video epic E21). The Tauri path is unchanged.
 
@@ -450,7 +458,7 @@ animation is epic E20, native video epic E21). The Tauri path is unchanged.
 | `LightboxModal.tsx` (`LightboxContent`'s signals and effects) | client `lightbox/session.rs`: `Session`, `Shown`, `Dismissal`, `KeyOutcome`, `AddTag`, `FocusTarget` |
 | `image/lightboxPanZoomService.ts` | client `lightbox/pan_zoom.rs` |
 | `image/createImageControls.ts` | client `lightbox/image_controls.rs`: `ImageControls`, `Fullscreen` |
-| `LightboxMediaStage.tsx` (what the stage shows) | client `lightbox/media.rs`: `StageContent`, `MediaSource`, the decode budget, `gif_first_frame` |
+| `LightboxMediaStage.tsx` (what the stage shows) | client `lightbox/media.rs`: `StageContent`, `MediaSource`, the decode budget, `gif_first_frame`, the border of a small picture; `lightbox/reduce.rs`: what happens to a picture over the budget (`DecodeBudget`, `decode_plan`, `file_plan`, `AreaReducer`) |
 | `formatBytes`, `formatDuration`, the rail summary and the Information rows | client `lightbox/info.rs` |
 | The Tailwind classes and `.lightbox-*` rules | client `lightbox/layout.rs` |
 | `LightboxModal.tsx`, `LightboxMediaStage.tsx`, `LightboxActionRail.tsx` | adapter `views/lightbox.rs`, `views/lightbox/stage.rs` |
@@ -499,7 +507,12 @@ animation is epic E20, native video epic E21). The Tauri path is unchanged.
   seconds after the last pointer movement, press, wheel turn or key, and the rail stays
   while the pointer rests on it. A key counts whether or not a binding takes it: the view
   sees every keystroke of its window before it is dispatched (`intercept_keystrokes`).
-  Reduced motion makes all of it immediate. The faded floating buttons are out of the
+  Reduced motion makes all of it immediate. A press that GPUI made of a touch keeps the
+  controls shown until the lightbox closes, and a touch does not hold the rail as a hover
+  does (`Window::last_input_was_touch`; `pointerType === "touch"` in
+  `createLightboxActivity` and `LightboxActionRail.tsx`). The pinned GPUI reports a touch on
+  no Linux platform, and nothing stands for the media query; both are in
+  [Known limitations](#known-limitations-and-maintenance-hazards). The faded floating buttons are out of the
   pointer's reach, as with `pointer-events: none` in the Solid modal: a press that finds
   them faded shows them and its click is not theirs (what lies under them still gets it),
   while Enter and Space activate a focused one whether or not it is shown. The shown
@@ -516,7 +529,19 @@ animation is epic E20, native video epic E21). The Tauri path is unchanged.
   1.25 in at the pointer, a drag of a zoomed picture within its bounds, a re-clamped pan when
   the stage is resized. A click right after a drag that moved does not zoom. Zoom and pan
   reset for another asset or other stored dimensions; the decoded picture's own size replaces
-  the stored one. No double-click binding exists, as in the Solid modal.
+  the stored one. No double-click binding exists, as in the Solid modal. The pointer follows
+  the classes of `LightboxMediaStage.tsx` (`ImageControls::picture_cursor`,
+  `stage_cursor`): the open hand over a zoomed picture and the stage around it, the closed
+  hand while it is dragged, and over the fitted picture the pointing hand, which stands for
+  `cursor-zoom-in` (the pinned GPUI has no such cursor). A drag holds the pointer of the
+  whole window (`ImageControls::window_cursor`), as the stage does with
+  `setPointerCapture` in `createImageControls.ts`: the closed hand stays wherever the drag
+  goes, over the action rail, the floating buttons and the side panel too, and is the
+  window's arrow if `0` resets the zoom under the drag (the stage then asks for no cursor
+  of its own). The view asks the window for it in every frame of the drag
+  (`Window::set_window_cursor_style` in `pointer_listeners`); GPUI prefers such a request
+  to the cursor of what lies under the pointer and forgets it with the frame, so the frame
+  after the release, and a lightbox that closed under the drag, leave nothing behind.
 - **Keys.** `KeyContext::Lightbox` (inside the shell's, not the gallery's) binds Arrow left
   and right, `f` and `F`, `0`, `+`, `=` and `-`. All but the arrows are bound outside a text
   field only; a focused field binds the arrows itself. The keys are off while the
@@ -532,7 +557,19 @@ animation is epic E20, native video epic E21). The Tauri path is unchanged.
   window has answered and the other state is wanted by then, also after the lightbox closed.
   A request the window has not answered within three seconds (`WINDOW_ANSWER_TIMEOUT`) was
   not granted and is forgotten: a window the user makes fullscreen later is not taken for
-  its late answer and stays fullscreen.
+  its late answer and stays fullscreen. A time is all there is to go by: a refusal is no
+  event on either platform (an X11 window manager that ignores the `_NET_WM_STATE` message
+  sends nothing; a Wayland compositor answers with a configure that changes nothing, which
+  GPUI passes on to nobody), and a grant is one round trip to the window manager, seen
+  within milliseconds. Three seconds err on the long side on purpose: too short leaves a
+  late grant of an abandoned request fullscreen, too long takes a window out once that the
+  user made fullscreen right after a refusal. The time is that of the window's answer, so
+  the view looks at the window every 50 ms while an answer is due
+  (`WindowFullscreen::look_again`, `LightboxView::watch_window`), also after the lightbox
+  closed: on X11 GPUI reads the new state when the property changes and calls no callback,
+  and the bounds observer belongs to another event that can come first or not at all. GTK,
+  under the Tauri window, asks with `_NET_WM_STATE_ADD` and `_REMOVE`, which name the state
+  they want and need no such wait; GPUI has the toggle only.
 - **Picture.** `Originals` reads the file of `SelectedAsset::path` and decodes it on GPUI's
   background executor, and drops a late answer by its generation. One load runs at a time: a
   decode that has begun cannot be stopped, so a source shown meanwhile waits for it, the
@@ -544,18 +581,110 @@ animation is epic E20, native video epic E21). The Tauri path is unchanged.
   after `READ_DEADLINE` (10 s), so the next picture is loaded. The reads given up are
   bounded (`reads_allowed`: one background thread stays free, three reads at most); beyond
   that the shown source waits for one of them to return. The
-  format comes from the content. Only a regular file is read (a link is followed; a device,
-  a pipe or a directory under an indexed path is refused), and never more than 512 MiB of
-  it, whatever length it reports. A file over 512 MiB, a side over 16 384 px and more than
-  192 megapixels (over the frames the decoder keeps) are refused before decoding; a refusal,
-  an unreadable file and a failed decode show `lightbox.mediaError.image`. Without a verified
-  path the stage shows the spinner, or the details notice with Retry.
+  format comes from the content, and the size a picture is held against the budget by is
+  the one its decoder declares
+  ([ADR 0051](../adr/0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md)).
+  Only a regular file is opened (a link is followed; a device,
+  a pipe or a directory under an indexed path is refused). A file that is read into memory
+  has at most 512 MiB, whatever length it reports. An unreadable file, a failed decode and a
+  refusal show `lightbox.mediaError.image`. Without a verified path the stage shows the
+  spinner, or the details notice with Retry.
+- **A picture over the decode budget** (a side over 16,384 px, or more than 192 × 2²⁰ pixels
+  over the frames the decoder keeps) is shown reduced
+  ([ADR 0050](../adr/0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md)).
+  The rules are in `media_tagger_client::lightbox::reduce`; the adapter's
+  `media::reduce` drives the decoders. The picture is never held at its full size:
+
+  | Format | Shown reduced | Still the media error |
+  | --- | --- | --- |
+  | PNG | Row by row through an area filter to the largest size of its proportions the budget holds (20,000 × 20,000 becomes 14,188 × 14,188) | Adam7 interlacing |
+  | JPEG | Decoded at 1/2, 1/4 or 1/8, the smallest reduction that fits (20,000 × 20,000 becomes 10,000 × 10,000) | Progressive, lossless, CMYK, 16 bits |
+  | BMP | Row by row from the file, uncompressed 24 and 32 bits | A palette, bit fields, run-length coding, the OS/2 header |
+  | GIF | The first frame row by row on its logical screen; a frame that reaches past the screen is cut to it, as GPUI's decoder and the webview cut it, and one that lies beside or below it leaves an empty picture | An interlaced first frame; a first frame of no width or height, or one whose data end before its last row (also a row outside the screen) |
+  | WebP | An animation that is over the budget only for its number of frames: its first frame alone | A canvas over the budget |
+
+  Such a picture is decoded as its file is read, so the file is never in memory and may have
+  up to 4 GiB; the same holds for a picture within the budget whose file is over 512 MiB, if
+  its format has rows. No side over 65,535 px is decoded. The decode runs inside the one load
+  `Originals` allows and stops at its next read (64 KiB) or row once another asset is
+  selected or the lightbox closes, freeing what it held; the spinner shows meanwhile as for
+  any slow picture. The EXIF orientation of the file is applied, as for a picture within the
+  budget; a quarter turn copies the reduced picture once, so two copies of it are held for a
+  moment (about 1.5 GiB for a picture reduced to the full budget), as GPUI's decoder holds
+  two of a turned picture within the budget. A decoder that panics on what a file holds
+  does not take the application down: `Originals` catches the panic where it hands the
+  read and the decode to the background executor, and the stage shows the media error.
+- **The sizes a decode is planned by**
+  ([ADR 0051](../adr/0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md)).
+  GPUI's decoders allocate by their own reading of a file before they read a pixel. Bytes
+  that are about to be decoded are therefore planned by what that decoder declares
+  (`media::reduce::declared` builds it as GPUI does and asks it), not by a second reading:
+  a header reader of our own and a decoder can find two sizes in one file (GPUI's JPEG
+  decoder gives a restart marker a length and skips what follows; a frame header put there
+  is read by the one and not by the other). The first frame of a GIF counts with the size
+  its own descriptor declares (`gif_plan`): GPUI's decoder would allocate the frame at that
+  size, up to 65,535 a side, whatever the screen, so a frame the budget does not hold is
+  decoded row by row, cut to the screen, and a file that does not hold the rows it declares
+  is the media error. `probe_dimensions` only decides, from the first 64 KiB, whether a
+  file is read whole or decoded as it is read. The library's stored dimensions are not
+  consulted. The budget counts the pixels that are kept (768 MiB at most), not the bytes a
+  whole decode takes for a moment: beside the file's bytes GPUI's decoders take at most
+  3.0 GiB for a PNG (16 bits a channel with an EXIF quarter turn; 2.25 GiB without the turn),
+  2.44 GiB for a GIF (a first frame that is not exactly its screen), 2.25 GiB for a WebP (an
+  animation of one frame), 2.06 GiB for a JPEG (progressive, four components) and 1.5 GiB
+  for a BMP and at the end of every still, which GPUI copies once; a crafted WebP takes
+  about 0.4 GiB whatever its size. The sources and the measurement are in ADR 0051.
+- **The size the viewer uses** is the size of the picture in its file (`Originals::size`),
+  not the number of pixels decoded (`Originals::pixel_size`): the fit, the zoom factor (1 to
+  12 times the fitted size; no percentage is shown anywhere) and the pan are those of the real
+  picture, and the Information panel and the rail show the real dimensions and file size from
+  the library. A reduced picture is stretched into the rectangle of the real one, so it is
+  magnified past its own pixels at a lower zoom than the real picture would be (a picture of
+  20,000 px reduced to 14,188 px once it is drawn wider than 14,188 px). Nothing in the
+  interface says that a picture is reduced.
+- **The edge of a small picture.** A picture with a side under 1,024 px shares one of GPUI's
+  texture pages with thumbnails, and GPUI samples a page with linear filtering and no gap
+  between its textures. Such a picture becomes a texture with a border of its own edge
+  pixels (`edge_border`, `with_edge_border`), laid out so that the border falls outside the
+  picture's rectangle (`bordered_rect`): enlarged on the stage it has a sharp edge all
+  round, as in the webview, instead of an edge mixed with its neighbour on the page.
 - **GIF and video.** A GIF is cut down to its first frame before it is decoded and drawn with
   a chip (`gallery.gifChip`, described by `lightbox.placeholder.gifStill`). A video shows its
   thumbnail as a poster, the Video label, dimensions, duration and size, and
   `lightbox.placeholder.videoUnavailable`; nothing is opened or played.
-- **Deletion notice.** The notice of an accepted deletion (missing source, pending cleanup) is
-  the window's prompt with one Close button, in place of `window.alert`.
+- **Deletion notice.** `deleteMedia` of `LightboxModal.tsx` calls `window.alert` after an
+  accepted deletion whose source was missing already (`lightbox.deleteConfirm.sourceMissing`)
+  or whose cleanup is pending (`lightbox.deleteConfirm.cleanupPending` with the recovery
+  path); a refused deletion shows no alert but the error inside the confirmation, in both
+  interfaces. In the Tauri window that alert is a message dialog of the toolkit
+  ([the Solid flow](#toolbar-sidebar-confirmation-and-clipboard)): the window's title, the
+  text, one OK button, above the application while the lightbox closes beneath it. The GPUI
+  notice is a dialog of the layer stack (`ui::modal::Modal`, small) with the product's
+  name as its heading, that text and one OK button (`common.ok`), owned by `LightboxView`
+  and not by the session, because the lightbox closes with the deletion the notice is
+  about. It lies above the closing lightbox as the top layer, OK has the focus, Enter,
+  Space and Escape close it, a press beside it does not, and Tab stays on the button. When
+  it closes, the focus goes to what had it when the lightbox opened (the tile), which is
+  where the closing lightbox would have put it. A second notice that arrives while one is
+  shown is shown after it. The heading is the product's name where the toolkit shows the
+  window's title, which in a development or E2E build carries the profile's suffix: GPUI
+  tells a window's title on macOS only (`crates/gpui/src/platform.rs` of the pinned commit,
+  line 1363).
+- **Scrollbars.** The panel's upper part (group, tags, file details) and the delete confirmation
+  scroll when the window is too low for them and then show the
+  [overlay scrollbar](../frontend/architecture-and-ui-conventions.md#gpui-port-theme-controls-and-overlays);
+  a press on the bar leaves the focus in the field that has it. Both start at their top when
+  the panel is drawn again after it was gone.
+- **Tooltips.** The buttons show the texts of their Solid `title` attributes while the pointer
+  rests on them, which for several is not the accessible name: the heart
+  `lightbox.favorite.on` or `.off`, reset `lightbox.reset`, fullscreen `lightbox.fullscreen` or
+  `lightbox.exitFullscreen`, delete `lightbox.deleteMedia`, the panel's collapse and close
+  buttons `lightbox.closePanel` and `common.close`, the copy button the text of
+  `GroupClipboard::title_key`, the UUID button `bulk.groupModal.generateUuid`, and the
+  floating buttons `lightbox.openPanel` and `common.close`. The file name in the panel's
+  header shows the whole name. A faded floating button and the action rail under the drawer
+  show none, as they take no pointer
+  ([tooltips](../frontend/architecture-and-ui-conventions.md#gpui-port-theme-controls-and-overlays)).
 - **Scenarios.** `lightbox-image`, `lightbox-image-zoomed`, `lightbox-gif`, `lightbox-video`
   and `lightbox-delete-confirm` (`ScenarioLightbox`): the click on the tile is made once its
   row is loaded, the zoom steps and the drag once the picture is on the stage, the
@@ -574,7 +703,10 @@ animation is epic E20, native video epic E21). The Tauri path is unchanged.
 - Final staged-delete cleanup can fail after DB commit; the UI reports the recovery path and the durable journal retries cleanup at startup.
 - Details and media failures have localized error UI; details also has Retry. Clipboard failure clears feedback, and some fullscreen shortcut failures are caught without an alert.
 - A video whose audio track cannot be played because no audio device opens plays silently, with no indication in the UI.
-- GPUI port: a picture over the decode budget shows the media error instead of a reduced picture; a strongly reduced picture is drawn without mipmaps, and a small one enlarged many times has edges that fade over half a source pixel (the GPU sampler, where the webview draws a sharp edge); headings have no letter spacing, so a long heading can wrap where the webview's fits; a touch-only pointer is not detected, so the controls always fade; a window manager that grants a fullscreen request more than three seconds late, after the lightbox has left fullscreen, keeps the window fullscreen until the user takes it out.
+- GPUI port: a picture over the decode budget is shown reduced only where a decoder gives its rows or a scale ([ADR 0050](../adr/0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md)): an interlaced PNG or GIF, a progressive, lossless, CMYK or 16-bit JPEG, a BMP that is not plain 24 or 32 bits and a WebP whose canvas is over the budget still show the media error, where the webview shows them (WebKitGTK 2.54.2 was seen to show JPEG and PNG pictures of 400 megapixels and of 40,000 px a side). A reduced JPEG has up to half the side the budget would hold, because its decoder scales by powers of two. A GIF whose first frame is wider or taller than its logical screen is cut to the screen, over the budget and within it, where the webview was seen to make the picture as large as the frame; and a GIF whose first frame has no width or height, or whose data end early, shows the media error where the webview was seen to show an empty picture. Nothing says that a picture is reduced. A strongly reduced picture is drawn without mipmaps (the webview was seen to drop thin lines at such a reduction too); headings have no letter spacing, so a long heading can wrap where the webview's fits. A GIF whose first frame declares more than the budget and is interlaced shows the media error ([ADR 0051](../adr/0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md)).
+- GPUI port, the pointer: the fitted picture shows the pointing hand where the webview shows the magnifying glass. `CursorStyle` of the pinned GPUI has no zoom cursor (`crates/gpui/src/platform.rs`, lines 3041 to 3126) and neither Linux platform is given a name for one (`crates/gpui_linux/src/linux/platform.rs`, line 1364; `wayland.rs`, lines 18 to 41), although cursor themes and `wp_cursor_shape` have `zoom-in`. The closed hand of a drag is asked of the whole window for as long as the drag lasts, which is what pointer capture is expected to show in the webview; neither was looked at on a real display (what WebKitGTK shows over a button while the stage holds the pointer was not observed, and GPUI's test platform lets no test outside its crate read the cursor a window ends up with, so the window tests read the view's request).
+- GPUI port, touch: the rule is wired (a press made of a touch keeps the controls shown), and the pinned GPUI never reports a touch on Linux. Its X11 window asks for motion, button, enter and leave events only (`crates/gpui_linux/src/linux/x11/window.rs`, lines 719 to 723), so a touch arrives as the pointer events the X server makes of it and the controls fade as for a mouse; its Wayland client binds the keyboard and the pointer of a seat and not its touch (`wayland/client.rs`, lines 1963 to 1995), so a touch does not reach the window at all. `PlatformInput::Touch` is produced by GPUI's web and iOS platforms only. The media query `(hover: none) and (pointer: coarse)`, which keeps the controls shown on a touch-only device before anything is pressed, has no counterpart: GPUI does not tell which pointing devices a seat has.
+- GPUI port, fullscreen: a window manager that grants a fullscreen request more than three seconds late, after the lightbox has left fullscreen, keeps the window fullscreen until the user takes it out; a window the user makes fullscreen within three seconds of a refused request that the lightbox has left behind is taken out once. On X11, a user's own key that reaches the window manager just before the lightbox's toggle is undone by that toggle, because the message can only say "toggle". A fullscreen change the window manager makes on its own with no resize or move of the window (X11) is seen at the lightbox's next event, not at once. Not looked at on a real window manager or compositor (epic E22).
 
 ## Change checklist
 
@@ -679,11 +811,18 @@ When changing lightbox behavior:
   drag and its bounds, the click and close pauses after a gesture, another asset and a
   republished one, a resized stage, a video, an inactive and a disposed viewer,
   fullscreen that takes back only what it asked of the window, a window that is not
-  toggled again while its answer is due, and a request that is forgotten when the window
-  does not answer in time), `media.rs` (what the stage
+  toggled again while its answer is due, a request that is forgotten when the window
+  does not answer in time, when the window is looked at again, a late grant, a request that
+  is never answered and the user toggling the window meanwhile, and the pointer of the
+  stage), `media.rs` (what the stage
   shows, formats by content, header sizes of the five formats with both BMP header layouts,
   the decode budget with the
-  frames of an animated WebP, the first frame of a GIF and a broken GIF), `info.rs` (bytes,
+  frames of an animated WebP, the first frame of a GIF and a broken GIF, and the border of
+  a picture that may share a texture page), `reduce.rs` (the size a picture over the budget
+  is reduced to, the plan of a picture and of a file with both limits on a file's size, the plan of a
+  GIF by the size its first frame declares, the
+  codings without a bounded decode, and the area filter: whole and fractional reductions,
+  every sample layout, transparency, rows that arrive bottom up, the widest row), `info.rs` (bytes,
   durations, the rail summary and the Information rows), `layout.rs` and `session.rs`
   (selection-scoped state, adding and removing tags, Escape, a running deletion and a
   refusal, the backdrop, the viewer's keys, fullscreen, the focus after the panel and the
@@ -693,7 +832,12 @@ When changing lightbox behavior:
   temporary directory: the decoded picture fitted to the stage, the zoom and arrow keys, a
   zooming click, fullscreen and the two Escapes, the fade-out that keeps the last values,
   the confirmation with its focus, its Escape, the typed word and exactly one deletion
-  (answered by the fake), the drawer of a narrow window with its scrim, and the scripted
+  (answered by the fake), the notice of a deletion with a missing source or a pending
+  cleanup as a dialog with its focus, Escape, Enter and the focus afterwards, a tap that
+  keeps the controls shown, the closed hand a drag asks of the whole window over the
+  buttons and the side panel (and nothing asked after the release or under a lightbox that
+  closed meanwhile), a window that is looked at until it answers a fullscreen
+  request or is given up, the drawer of a narrow window with its scrim, and the scripted
   start of the `lightbox-` scenarios (the tile, the zoom and the drag, the confirmation
   with its word typed).
   The Solid suite's remaining cases are ported in two files, each test naming its TS case:
@@ -711,7 +855,29 @@ When changing lightbox behavior:
   picture and its texture are freed after navigation and after the fade-out
   (`Originals::retired_pictures`), that the arrows stay in the group fields, that a
   sliding drawer and a lightbox that fades out take no focus, and that the dialog keeps
-  the viewer's keys when its focused control is disabled.
+  the viewer's keys when its focused control is disabled, and that a picture over the
+  decode budget is on the stage, laid out at the size in its file.
+  `src-gpui/crates/media_tagger_gpui/tests/large_pictures.rs` decodes synthetic pictures
+  made in the test over the budget: every format that has rows or a scale against GPUI's
+  own decode (with room) and against the mean of each block (reduced), a size the budget
+  does not divide, the lightbox's own longest side for PNG and JPEG, a file read whole or
+  decoded as it is read under both limits, the codings that keep the media error, files
+  that end early or are corrupt, a GIF whose first frame lies beside, below, across the
+  edges of or all over its screen (cut to the screen as GPUI's decoder cuts one within the
+  budget, from memory and from the file) and every combination of limits in a frame's
+  descriptor, a BMP header at its limits, an animated WebP whose frames leave the canvas, a
+  decode that stops reading once it is no longer wanted, the EXIF orientation, bytes that
+  are reduced from memory, the first frame of an animated WebP, `Originals` with a picture
+  over the real budget, a read that panics, which is the media error of that picture
+  and leaves the next one loading, the sizes the decoders declare, a GIF whose first frame
+  declares more than the budget, and a JPEG that holds two sizes.
+  `tests/large_picture_memory.rs` counts the process's allocations: a reduced PNG decode
+  holds its result and under a mebibyte more, a reduced JPEG the scaled picture, a
+  decode that was given up nothing, and the decode of a GIF whose first frame declares
+  65,535 × 65,535 a row of it; its ignored measurement decodes 400 and 269 megapixels
+  with the lightbox's budget. `tests/lightbox_render.rs` draws a 4 × 4 picture beside
+  thumbnails of another colour with GPUI's renderer and checks that its colour reaches
+  every edge of its rectangle and that the stage beside it is the stage.
 
 Use deferred IPC for lifecycle changes and the shared query/details owners for cache and
 navigation changes. Desktop pixels, GTK focus and playback need the corresponding native

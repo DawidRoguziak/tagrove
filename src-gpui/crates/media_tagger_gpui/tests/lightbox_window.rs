@@ -5,14 +5,17 @@
 //! narrow window has a drawer. The picture files are synthetic and live in a
 //! temporary directory; deletions are answered by the fake and touch no file.
 
-use std::{sync::Arc, time::Duration};
+use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
 
-use gpui::{point, px, size, Entity, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{
+    point, px, size, CursorStyle, Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton,
+    TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext, WindowHandle,
+};
 use media_tagger_client::{
     backend::{fake::Call, FakeBackend, ThumbnailImage, ThumbnailReply},
     exec::{Executor, ManualExecutor},
     i18n::Language,
-    lightbox::{FocusTarget, LoadState},
+    lightbox::{DeleteNotice, FocusTarget, LoadState, WINDOW_ANSWER_POLL, WINDOW_ANSWER_TIMEOUT},
     prefs::MemoryPrefsStore,
     runtime::RuntimeConfig,
     scenario::{ScenarioLightbox, LIGHTBOX_DELETE_CONFIRM, LIGHTBOX_IMAGE_ZOOMED},
@@ -405,6 +408,287 @@ fn the_delete_confirmation_takes_the_typed_word_and_sends_one_deletion(cx: &mut 
     settle(&fixture, &mut cx);
     assert_eq!(fixture.deletions(), [1]);
     assert_eq!(selected_id(&window, &cx), None, "the deleted asset closes");
+    // A plain deletion has nothing more to tell.
+    assert!(view.read_with(&cx, |view, cx| view.notice(cx).is_none()));
+    assert!(cx.debug_bounds(lightbox::NOTICE_TEXT_SELECTOR).is_none());
+}
+
+/// Opens the lightbox on the first tile and has its deletion confirmed, answered by
+/// the backend with `status`. Returns what had the focus when the lightbox opened.
+fn delete_first(
+    fixture: &Fixture,
+    status: fn() -> DeleteSourceStatus,
+    recovery_path: Option<&'static str>,
+    cx: &mut VisualTestContext,
+) -> Option<gpui::FocusHandle> {
+    fixture.backend.on_delete_asset(move |_| {
+        Ok(DeleteAssetSummary {
+            removed_assets: 1,
+            removed_thumbnails: 0,
+            source_status: status(),
+            revision: 2,
+            recovery_path: recovery_path.map(str::to_owned),
+        })
+    });
+    let tile = cx
+        .debug_bounds(Box::leak(gallery::tile_selector(0).into_boxed_str()))
+        .expect("the tile is drawn");
+    cx.simulate_click(tile.center(), Modifiers::none());
+    // The lightbox takes the focus with the next frame.
+    let opener = cx.update(|window, cx| window.focused(cx));
+    settle(fixture, cx);
+    click_selector(lightbox::DELETE_ID, cx);
+    settle(fixture, cx);
+    cx.simulate_input("yes");
+    settle(fixture, cx);
+    click_selector(lightbox::CONFIRM_SUBMIT_ID, cx);
+    settle(fixture, cx);
+    opener
+}
+
+/// `deleteMedia` of `LightboxModal.tsx` shows `window.alert` with
+/// `lightbox.deleteConfirm.sourceMissing` when the deleted file was gone already:
+/// in the Tauri window a message dialog with the window's title, the text and OK,
+/// above the application, while the lightbox closes. Here it is a dialog of the
+/// layer stack above the closing lightbox: the product's name, the text and OK, OK with
+/// the focus, Escape closes it, a press beside it does not, and the focus then goes
+/// where the closed lightbox would have put it.
+#[gpui::test]
+fn a_deletion_of_a_missing_source_is_told_in_a_dialog_that_escape_closes(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    assert!(cx.debug_bounds(lightbox::NOTICE_TEXT_SELECTOR).is_none());
+
+    let opener = delete_first(&fixture, || DeleteSourceStatus::Missing, None, &mut cx);
+    assert_eq!(fixture.deletions(), [1]);
+    assert_eq!(selected_id(&window, &cx), None, "the lightbox closes");
+    assert!(!cx.did_prompt_for_paths(), "no dialog of the platform");
+
+    let (notice, text) = view.read_with(&cx, |view, cx| {
+        let notice = view.notice(cx).cloned();
+        let i18n = window
+            .read_with(cx, |shell, cx| shell.runtime().read(cx).i18n())
+            .expect("the window is open");
+        let text = notice.as_ref().map(|notice| notice.text(&i18n));
+        (notice, text)
+    });
+    assert_eq!(notice, Some(DeleteNotice::SourceMissing));
+    assert_eq!(
+        text.as_deref(),
+        Some("The source file was already missing. Its stale library entry was removed.")
+    );
+    let dialog_text = cx
+        .debug_bounds(lightbox::NOTICE_TEXT_SELECTOR)
+        .expect("the notice is drawn");
+    let title = cx
+        .debug_bounds(lightbox::NOTICE_TITLE_SELECTOR)
+        .expect("its title is drawn");
+    let ok = cx
+        .debug_bounds(lightbox::NOTICE_OK_ID)
+        .expect("its button is drawn");
+    assert!(title.bottom() <= dialog_text.top());
+    assert!(ok.top() >= dialog_text.bottom());
+    // The button has the focus, and the notice is the top layer.
+    let ok_focus = view.read_with(&cx, |view, _| view.notice_ok_focus().clone());
+    assert!(cx.update(|window, _| ok_focus.is_focused(window)));
+    assert!(view.read_with(&cx, |view, cx| {
+        let layer = view.notice_modal().read(cx).layer();
+        layer.is_some_and(|layer| ui::layers::is_top(layer, cx))
+    }));
+
+    // A press beside the dialog leaves it open; Escape closes it.
+    cx.simulate_click(point(px(4.0), px(4.0)), Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(view.read_with(&cx, |view, cx| view.notice(cx).is_some()));
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert!(view.read_with(&cx, |view, cx| view.notice(cx).is_none()));
+    rest(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::NOTICE_TEXT_SELECTOR).is_none());
+    assert!(cx.debug_bounds(lightbox::DIALOG_SELECTOR).is_none());
+    // The focus is back where it was when the lightbox opened.
+    let opener = opener.expect("the tile had the focus");
+    assert!(cx.update(|window, _| opener.is_focused(window)));
+}
+
+/// The other alert of `deleteMedia`: `lightbox.deleteConfirm.cleanupPending` with
+/// the recovery path. Enter on the focused button closes it.
+#[gpui::test]
+fn a_deletion_with_a_pending_cleanup_names_the_recovery_file_and_enter_closes_it(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+
+    let recovery = "/media/.mediatagger-delete-1.pending";
+    delete_first(
+        &fixture,
+        || DeleteSourceStatus::CleanupPending,
+        Some(recovery),
+        &mut cx,
+    );
+    let text = view.read_with(&cx, |view, cx| {
+        let i18n = window
+            .read_with(cx, |shell, cx| shell.runtime().read(cx).i18n())
+            .expect("the window is open");
+        view.notice(cx).map(|notice| notice.text(&i18n))
+    });
+    assert_eq!(
+        text,
+        Some(format!(
+            "The library entry was removed, but final file cleanup failed. Recovery file: {recovery}"
+        ))
+    );
+    assert!(cx.debug_bounds(lightbox::NOTICE_TEXT_SELECTOR).is_some());
+
+    // GPUI's keyboard click fires on the key's release.
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("enter").expect("a key"),
+    });
+    settle(&fixture, &mut cx);
+    assert!(view.read_with(&cx, |view, cx| view.notice(cx).is_none()));
+    rest(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::NOTICE_TEXT_SELECTOR).is_none());
+}
+
+/// `createLightboxActivity` keeps the controls shown once a pointer press came from
+/// a touch. GPUI makes a press and a release of a tap; the window knows that its
+/// last input was a touch. A press of the mouse lets the controls fade as before.
+#[gpui::test]
+fn a_touch_keeps_the_controls_shown_and_a_mouse_press_lets_them_fade(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    let shown = |cx: &VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            let now = view.now(cx);
+            view.session()
+                .is_some_and(|session| session.controls_visible(now))
+        })
+    };
+
+    open_tile(&fixture, 0, &mut cx);
+    let stage = cx
+        .debug_bounds(lightbox::STAGE_SELECTOR)
+        .expect("the stage is drawn");
+    let corner = stage.origin + point(px(6.0), px(6.0));
+    cx.simulate_click(corner, Modifiers::none());
+    assert!(shown(&cx));
+    cx.executor().advance_clock(Duration::from_millis(3100));
+    settle(&fixture, &mut cx);
+    assert!(!shown(&cx), "three seconds after a press of the mouse");
+
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        cx.simulate_event(TouchEvent {
+            id: TouchId(1),
+            phase,
+            position: corner,
+            ..TouchEvent::default()
+        });
+    }
+    settle(&fixture, &mut cx);
+    assert!(shown(&cx), "the tap shows them");
+    cx.executor().advance_clock(Duration::from_secs(60));
+    settle(&fixture, &mut cx);
+    assert!(shown(&cx), "and they stay");
+
+    // The next opening starts over, as the Solid effect reads the device anew.
+    cx.simulate_keystrokes("escape");
+    rest(&fixture, &mut cx);
+    open_tile(&fixture, 1, &mut cx);
+    cx.simulate_mouse_move(corner + point(px(3.0), px(0.0)), None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_millis(3100));
+    settle(&fixture, &mut cx);
+    assert!(!shown(&cx));
+}
+
+/// Nothing tells the view that the window turned fullscreen: on X11 GPUI reads the
+/// new state when the window manager changes the property and calls nobody. A
+/// request the lightbox left behind is still taken back when the window grants it,
+/// also with the lightbox closed and nothing else going on, because the view looks
+/// at the window while it owes an answer. And a request that is never granted is
+/// forgotten: the user's own fullscreen afterwards stays.
+///
+/// GPUI's test window turns fullscreen within the call, so the view is given a
+/// window manager that only counts what it is asked; the test grants a request by
+/// toggling the window itself, with no event for the view.
+#[gpui::test]
+fn a_window_that_owes_an_answer_is_looked_at_until_it_answers_or_is_given_up(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    let asked = Rc::new(Cell::new(0u32));
+    view.update(&mut cx, |view, _| {
+        let asked = asked.clone();
+        view.set_window_toggle(move |_| asked.set(asked.get() + 1));
+    });
+    let fullscreen = |cx: &mut VisualTestContext| cx.update(|window, _| window.is_fullscreen());
+    let grant = |cx: &mut VisualTestContext| cx.update(|window, _| window.toggle_fullscreen());
+    let tick = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(WINDOW_ANSWER_POLL);
+        cx.run_until_parked();
+    };
+    let laid_out_fullscreen = |cx: &VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.session()
+                .is_some_and(|session| session.is_fullscreen())
+        })
+    };
+
+    // A late grant.
+    open_tile(&fixture, 0, &mut cx);
+    cx.simulate_keystrokes("f");
+    cx.run_until_parked();
+    assert_eq!(asked.get(), 1, "the lightbox asked");
+    assert!(laid_out_fullscreen(&cx) && !fullscreen(&mut cx));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!laid_out_fullscreen(&cx));
+    assert_eq!(asked.get(), 1, "no second toggle while the answer is due");
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), None);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::DIALOG_SELECTOR).is_none());
+    // The window manager grants the first request now.
+    grant(&mut cx);
+    tick(&mut cx);
+    assert_eq!(asked.get(), 2, "asked to take the window back out");
+    grant(&mut cx);
+    assert!(!fullscreen(&mut cx));
+    for _ in 0..4 {
+        tick(&mut cx);
+    }
+    assert_eq!(asked.get(), 2, "once");
+
+    // No answer.
+    open_tile(&fixture, 1, &mut cx);
+    cx.simulate_keystrokes("f");
+    cx.run_until_parked();
+    assert_eq!(asked.get(), 3);
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    let mut waited = Duration::ZERO;
+    while waited <= WINDOW_ANSWER_TIMEOUT {
+        tick(&mut cx);
+        waited += WINDOW_ANSWER_POLL;
+    }
+    assert_eq!(asked.get(), 3);
+    // The user makes the window fullscreen themselves.
+    grant(&mut cx);
+    cx.update(|window, cx| window.bounds_changed(cx));
+    for _ in 0..4 {
+        tick(&mut cx);
+    }
+    assert_eq!(asked.get(), 3, "theirs, and left alone");
+    assert!(fullscreen(&mut cx));
 }
 
 #[gpui::test]
@@ -796,4 +1080,367 @@ fn the_confirmation_field_draws_its_text_in_the_line_height_around_it(cx: &mut T
     let above = text.top() - field.top();
     let below = field.bottom() - text.bottom();
     assert!((above - below).abs() <= px(1.), "{above:?} {below:?}");
+}
+
+/// Rests the pointer on `selector` for the delay of a tooltip and says whether the
+/// tooltip that shows then has `text`.
+fn tooltip_on(selector: &str, text: &str, fixture: &Fixture, cx: &mut VisualTestContext) -> bool {
+    use media_tagger_gpui::ui::tooltip::tooltip_selector;
+    let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+    let at = cx
+        .debug_bounds(leak(selector.to_owned()))
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .center();
+    // Off the window first: the tooltip before goes and this one starts anew.
+    let outside = gpui::point(gpui::px(-10.0), gpui::px(-10.0));
+    cx.simulate_mouse_move(outside, None, Modifiers::none());
+    settle(fixture, cx);
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor()
+        .advance_clock(media_tagger_client::controls::TOOLTIP_SHOW_DELAY);
+    settle(fixture, cx);
+    cx.debug_bounds(leak(tooltip_selector(text))).is_some()
+}
+
+/// The `title` attributes of `LightboxActionRail`, `LightboxToolbar`, `MediaGroupSetter` and
+/// the floating buttons of `LightboxModal` as tooltips. Several differ from the
+/// accessible name of their button.
+#[gpui::test]
+fn the_lightbox_shows_the_titles_of_the_solid_lightbox_as_tooltips(cx: &mut TestAppContext) {
+    use media_tagger_client::i18n::I18n;
+
+    let fixture = Fixture::new();
+    let (_window, mut cx) = open(&fixture, cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+    let en = I18n::new(Language::En);
+
+    for (selector, key) in [
+        (lightbox::FAVORITE_ID, "lightbox.favorite.off"),
+        (lightbox::RESET_ZOOM_ID, "lightbox.reset"),
+        (lightbox::FULLSCREEN_ID, "lightbox.fullscreen"),
+        (lightbox::DELETE_ID, "lightbox.deleteMedia"),
+        (lightbox::SIDEBAR_CLOSE_ID, "lightbox.closePanel"),
+        (lightbox::CLOSE_ID, "common.close"),
+        // No group to copy: the button is disabled and says why.
+        (
+            lightbox::COPY_GROUP_ID,
+            "lightbox.copyMediaGroup.unavailable",
+        ),
+        (lightbox::GENERATE_GROUP_ID, "bulk.groupModal.generateUuid"),
+    ] {
+        assert!(
+            tooltip_on(selector, &en.t(key), &fixture, &mut cx),
+            "{selector} shows {key}"
+        );
+    }
+    assert_ne!(en.t("lightbox.favorite.off"), en.t("lightbox.favorite.add"));
+    // The whole file name.
+    assert!(tooltip_on(
+        lightbox::FILE_NAME_SELECTOR,
+        &asset(0).file_name,
+        &fixture,
+        &mut cx
+    ));
+
+    // The floating buttons of the collapsed panel.
+    click_selector(lightbox::SIDEBAR_CLOSE_ID, &mut cx);
+    rest(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none());
+    assert!(tooltip_on(
+        lightbox::TRIGGER_ID,
+        &en.t("lightbox.openPanel"),
+        &fixture,
+        &mut cx
+    ));
+    assert!(tooltip_on(
+        lightbox::FLOATING_CLOSE_ID,
+        &en.t("common.close"),
+        &fixture,
+        &mut cx
+    ));
+
+    // The pointer rests on: the buttons fade after three seconds, and a faded button
+    // takes no pointer (`pointer-events: none`), so its tooltip goes with it.
+    let selector = media_tagger_gpui::ui::tooltip::TOOLTIP_SELECTOR;
+    assert!(cx.debug_bounds(selector).is_some());
+    cx.executor().advance_clock(Duration::from_millis(3001));
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(selector).is_none());
+    cx.executor()
+        .advance_clock(media_tagger_client::controls::TOOLTIP_SHOW_DELAY * 2);
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(selector).is_none());
+}
+
+// The side panel's upper part is `panel-scroll ... overflow-y-auto` in
+// `LightboxToolbar.tsx`: an overlay scrollbar once the window is too low for it. A press
+// on the bar scrolls the panel and leaves the focus in the field that has it.
+#[gpui::test]
+fn the_side_panel_has_an_overlay_scrollbar_only_when_it_scrolls_and_it_takes_no_focus(
+    cx: &mut TestAppContext,
+) {
+    use gpui::Focusable as _;
+    use media_tagger_client::controls::scrollbar::OVERLAY_APPEAR;
+
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    cx.update(|window, _| window.activate_window());
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+    let bar = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.sidebar_scroll().bar.frame())
+    };
+    // The panel fits a window of the usual height: no bar and no strip.
+    assert_eq!(bar(&mut cx), None);
+
+    cx.simulate_resize(size(px(1200.0), px(360.0)));
+    settle(&fixture, &mut cx);
+    rest(&fixture, &mut cx);
+    let upper = cx
+        .debug_bounds(lightbox::SIDEBAR_UPPER_SELECTOR)
+        .expect("the panel's upper part");
+    let frame = bar(&mut cx).expect("the panel scrolls in a low window");
+    assert_eq!(frame.viewport, upper);
+
+    // The group key field has the focus; the press on the bar's track leaves it there.
+    let field = view.read_with(&cx, |view, cx| view.group_key_input().focus_handle(cx));
+    cx.update(|window, cx| window.focus(&field, cx));
+    settle(&fixture, &mut cx);
+    let end = point(frame.zone.center().x, frame.track.bottom() - px(1.0));
+    cx.simulate_mouse_move(end, None, Modifiers::none());
+    cx.simulate_click(end, Modifiers::none());
+    settle(&fixture, &mut cx);
+    let (offset, max) = view.read_with(&cx, |view, _| {
+        let handle = &view.sidebar_scroll().handle;
+        (
+            -f32::from(handle.offset().y),
+            f32::from(handle.max_offset().y),
+        )
+    });
+    assert!(max > 0.0);
+    assert_eq!(offset, max);
+    cx.update(|window, _| assert!(field.is_focused(window)));
+    assert!(view.read_with(&cx, |view, _| view.is_open()));
+    cx.executor().advance_clock(OVERLAY_APPEAR);
+    settle(&fixture, &mut cx);
+    assert_eq!(bar(&mut cx).expect("the panel scrolls").opacity, 1.0);
+
+    // Closed and opened again, the panel starts at its top without a bar.
+    cx.simulate_keystrokes("escape");
+    rest(&fixture, &mut cx);
+    rest(&fixture, &mut cx);
+    if view.read_with(&cx, |view, _| view.is_open()) {
+        cx.simulate_keystrokes("escape");
+        rest(&fixture, &mut cx);
+        rest(&fixture, &mut cx);
+    }
+    assert!(!view.read_with(&cx, |view, _| view.is_open()));
+    assert_eq!(bar(&mut cx), None);
+    assert_eq!(
+        view.read_with(&cx, |view, _| view.sidebar_scroll().handle.offset().y),
+        px(0.0)
+    );
+}
+
+/// What the frame last drawn asked the whole window's cursor to be, and whether the
+/// picture is being dragged.
+///
+/// GPUI's test platform keeps the cursor a window ends up with, but a test outside
+/// the `gpui` crate cannot read it (`TestPlatform::cursor_style` and
+/// `TestAppContext::test_platform` are `#[cfg(test)] pub(crate)`,
+/// `crates/gpui/src/platform/test/platform.rs`, lines 129 to 132, and
+/// `crates/gpui/src/app/test_context.rs`, lines 490 to 493, of the pinned commit). So
+/// these tests read what the view asked of the window in its last paint; that GPUI
+/// prefers such a request to the cursor of whatever lies under the pointer, and
+/// forgets it with the frame, is GPUI's (`crates/gpui/src/window.rs`, lines 1134
+/// and 1154 to 1167).
+fn held_pointer(
+    view: &Entity<LightboxView>,
+    cx: &VisualTestContext,
+) -> (Option<CursorStyle>, bool) {
+    view.read_with(cx, |view, _| {
+        (
+            view.window_cursor(),
+            view.session()
+                .is_some_and(|session| session.controls().is_dragging()),
+        )
+    })
+}
+
+fn center_of(selector: &'static str, cx: &mut VisualTestContext) -> gpui::Point<gpui::Pixels> {
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .center()
+}
+
+/// No TS counterpart (jsdom has neither pointer capture nor a cursor): the stage
+/// captures the pointer for a drag (`setPointerCapture` in `createImageControls.ts`),
+/// so the grabbing hand of `LightboxMediaStage.tsx` stays wherever the drag goes.
+/// Here the window is asked for the closed hand in every frame of the drag: over the
+/// action rail's island, the side panel and its buttons, and the floating buttons
+/// over the media. After the release nothing is asked, so the button under the
+/// pointer shows its own cursor again, and the release clicks nothing.
+#[gpui::test]
+fn a_drag_keeps_the_closed_hand_over_the_buttons_and_the_side_panel(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    assert_eq!(held_pointer(&view, &cx), (None, false), "fitted");
+    for _ in 0..4 {
+        cx.simulate_keystrokes("=");
+    }
+    settle(&fixture, &mut cx);
+    let zoom = view.read_with(&cx, |view, _| view.session().unwrap().controls().zoom());
+    assert!(zoom > 1.0);
+    assert_eq!(
+        held_pointer(&view, &cx),
+        (None, false),
+        "zoomed, not dragged"
+    );
+
+    // The side panel is open: the rail's island and the panel.
+    let stage = center_of(lightbox::STAGE_SELECTOR, &mut cx);
+    let island = center_of(lightbox::RESET_ZOOM_ID, &mut cx);
+    let panel = center_of(lightbox::SIDEBAR_SELECTOR, &mut cx);
+    let panel_button = center_of(lightbox::SIDEBAR_CLOSE_ID, &mut cx);
+    cx.simulate_mouse_down(stage, MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        held_pointer(&view, &cx),
+        (Some(CursorStyle::ClosedHand), true),
+        "pressed on the stage"
+    );
+    for (name, at) in [
+        ("the rail's island", island),
+        ("the side panel", panel),
+        ("a button of the side panel", panel_button),
+        ("outside the dialog", point(px(2.0), px(2.0))),
+        ("the rail's island again", island),
+    ] {
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        settle(&fixture, &mut cx);
+        assert_eq!(
+            held_pointer(&view, &cx),
+            (Some(CursorStyle::ClosedHand), true),
+            "over {name}"
+        );
+        // A frame in which nothing changed asks again: the request is a frame's.
+        cx.update(|window, _| window.refresh());
+        settle(&fixture, &mut cx);
+        assert_eq!(
+            held_pointer(&view, &cx).0,
+            Some(CursorStyle::ClosedHand),
+            "over {name}, the next frame"
+        );
+    }
+    cx.simulate_mouse_up(island, MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        held_pointer(&view, &cx),
+        (None, false),
+        "released over the island: its own cursor again"
+    );
+    assert_eq!(
+        view.read_with(&cx, |view, _| view.session().unwrap().controls().zoom()),
+        zoom,
+        "the release did not click the reset button under it"
+    );
+    cx.simulate_mouse_move(panel, None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        held_pointer(&view, &cx),
+        (None, false),
+        "a move without a drag"
+    );
+
+    // The side panel is closed: the floating arrow and close buttons over the media.
+    click_selector(lightbox::SIDEBAR_CLOSE_ID, &mut cx);
+    rest(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none());
+    let stage = center_of(lightbox::STAGE_SELECTOR, &mut cx);
+    let arrow = center_of(lightbox::TRIGGER_ID, &mut cx);
+    let close = center_of(lightbox::FLOATING_CLOSE_ID, &mut cx);
+    cx.simulate_mouse_down(stage, MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    for (name, at) in [("the floating arrow", arrow), ("the floating close", close)] {
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        settle(&fixture, &mut cx);
+        assert_eq!(
+            held_pointer(&view, &cx),
+            (Some(CursorStyle::ClosedHand), true),
+            "over {name}"
+        );
+    }
+
+    // The zoom is reset under the drag: the stage asks for no cursor of its own and
+    // still holds the pointer, so the window shows its arrow over the button too.
+    cx.simulate_keystrokes("0");
+    settle(&fixture, &mut cx);
+    assert_eq!(held_pointer(&view, &cx), (Some(CursorStyle::Arrow), true));
+
+    cx.simulate_mouse_up(close, MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(held_pointer(&view, &cx), (None, false));
+    assert!(
+        view.read_with(&cx, |view, _| view.is_open()),
+        "the release did not click the close button under it"
+    );
+    assert!(
+        cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none(),
+        "nor the arrow"
+    );
+}
+
+/// The lightbox closes while the picture is dragged (Escape with the button held):
+/// the drag ends with it and no frame asks the window for a cursor any more, while
+/// the dialog fades out, after it is gone, when the button is released over the
+/// gallery, and in the lightbox opened next.
+#[gpui::test]
+fn closing_the_lightbox_during_a_drag_leaves_no_cursor_behind(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    for _ in 0..4 {
+        cx.simulate_keystrokes("=");
+    }
+    settle(&fixture, &mut cx);
+    let stage = center_of(lightbox::STAGE_SELECTOR, &mut cx);
+    let island = center_of(lightbox::RESET_ZOOM_ID, &mut cx);
+    cx.simulate_mouse_down(stage, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(island, MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        held_pointer(&view, &cx),
+        (Some(CursorStyle::ClosedHand), true)
+    );
+
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), None);
+    assert!(!view.read_with(&cx, |view, _| view.is_open()));
+    assert_eq!(held_pointer(&view, &cx), (None, false), "fading out");
+
+    rest(&fixture, &mut cx);
+    rest(&fixture, &mut cx);
+    assert!(view.read_with(&cx, |view, _| view.session().is_none()));
+    assert!(cx.debug_bounds(lightbox::DIALOG_SELECTOR).is_none());
+    assert_eq!(held_pointer(&view, &cx), (None, false), "gone");
+
+    // The button is still held: its movement and its release reach a window
+    // without a lightbox.
+    cx.simulate_mouse_move(stage, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(stage, MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(held_pointer(&view, &cx), (None, false), "released");
+
+    open_tile(&fixture, 1, &mut cx);
+    assert!(view.read_with(&cx, |view, _| view.is_open()));
+    assert_eq!(held_pointer(&view, &cx), (None, false), "the next lightbox");
+    cx.simulate_mouse_move(stage, None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(held_pointer(&view, &cx), (None, false));
 }

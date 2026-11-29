@@ -9,7 +9,11 @@ import { copyPngFixtures, createPlayableFixtures } from "../fixtures.js";
 // is `control` and one more file with the name of the first PNG in a subfolder of the root, so
 // the library holds one duplicate group of two files (`addControlDuplicate`); the Tauri side
 // gets that file added to the root `app:control start` indexed and rescans through the UI.
-export const SEEDS = Object.freeze(["empty", "control", "duplicates"]);
+// `timeline` is 120 plain-colour PNGs made here, with modification times in 30 months of three
+// years and five times before the Unix epoch, so the gallery scrolls and shows its month timeline
+// (`timelineSeedFiles`); on the Tauri side they replace the control seed in the root
+// `app:control start` indexed (`replaceControlSeedWithTimeline`) before a rescan through the UI.
+export const SEEDS = Object.freeze(["empty", "control", "duplicates", "timeline"]);
 export const CONTROL_PNG_PREFIX = "control";
 export const CONTROL_PNG_COUNT = 4;
 export const CONTROL_PLAYABLE_PREFIX = "control-playable";
@@ -84,6 +88,179 @@ export async function addControlDuplicate(root) {
   return path.join(CONTROL_DUPLICATE_DIRECTORY, CONTROL_DUPLICATE_NAME);
 }
 
+// The `timeline` seed. Every dated file has its own second, so the gallery order (modification
+// time in whole seconds, newest first) is the order of `timelineSeedFiles` whatever order a scan
+// hands out asset IDs in. The days lie between the 15th and the 20th at noon UTC, which is the
+// same calendar month in every time zone; the timeline's months are UTC (ADR 0007).
+export const TIMELINE_PREFIX = "timeline";
+export const TIMELINE_YEARS = Object.freeze([2023, 2022, 2021]);
+// Six of the 36 months hold nothing: a timeline has gaps, and a year need not begin in January.
+export const TIMELINE_EMPTY_MONTHS = Object.freeze([
+  "2023-08",
+  "2023-03",
+  "2022-10",
+  "2022-05",
+  "2021-12",
+  "2021-07"
+]);
+// Files a month, repeated along the months from the newest: 115 files in 30 months.
+export const TIMELINE_MONTH_COUNTS = Object.freeze([2, 3, 4, 5, 6, 3]);
+// The newest file of a month; each further one is a day older.
+export const TIMELINE_NEWEST_DAY = 20;
+// Files without a date: a modification time before the Unix epoch, which the index stores as 0
+// and the timeline shows as its last section, "No date" (ADR 0007). They tie at 0, so their order
+// falls to the asset ID, which a scan hands out in no fixed order: all five are the same grey, so
+// that order shows nowhere.
+export const TIMELINE_UNDATED_COUNT = 5;
+// 1969-12-01T12:00:00Z; each further file is a day older.
+export const TIMELINE_UNDATED_SECONDS = -31 * 86_400 + 12 * 3_600;
+export const TIMELINE_UNDATED_COLOR = Object.freeze([128, 128, 128]);
+export const TIMELINE_IMAGE_SIZE = 64;
+// The seed's one media group: the second and the third tile, which are the older file of the
+// newest month (December 2023) and the newest file of the month before it. A group stands in the
+// gallery at the time of its newest member (ADR 0004), so the tiles keep their places and the
+// November file counts into December's section of the timeline. The Tauri side makes the group
+// through the bulk dock (`tauriSteps` of scenarios.js); the GPUI side before its window opens
+// (`seed_library`, src-gpui/crates/media_tagger_gpui/src/scenario.rs).
+export const TIMELINE_GROUP_KEY = "trip";
+export const TIMELINE_GROUP_TILES = Object.freeze([1, 2]);
+
+// A hue apart by the golden angle for each month, so neighbouring months differ at a glance, and
+// a lighter shade for each older file of a month.
+function timelineColor(monthIndex, rank) {
+  const hue = (monthIndex * 137) % 360;
+  const saturation = 0.6;
+  const lightness = 0.3 + rank * 0.08;
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  const second = chroma * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const floor = lightness - chroma / 2;
+  const [red, green, blue] = [
+    [chroma, second, 0],
+    [second, chroma, 0],
+    [0, chroma, second],
+    [0, second, chroma],
+    [second, 0, chroma],
+    [chroma, 0, second]
+  ][Math.floor(hue / 60)];
+  return [red, green, blue].map((part) => Math.round((part + floor) * 255));
+}
+
+// The files of the timeline seed in gallery order, first tile first: `{ name, seconds, month,
+// color }` with the modification time in seconds, the UTC month as yyyymm (0: no date) and the
+// colour as [red, green, blue].
+export function timelineSeedFiles() {
+  const files = [];
+  let monthIndex = 0;
+  for (const year of TIMELINE_YEARS)
+    for (let month = 12; month >= 1; month--) {
+      const label = `${year}-${String(month).padStart(2, "0")}`;
+      if (TIMELINE_EMPTY_MONTHS.includes(label)) continue;
+      const count = TIMELINE_MONTH_COUNTS[monthIndex % TIMELINE_MONTH_COUNTS.length];
+      for (let rank = 0; rank < count; rank++)
+        files.push({
+          name: `${TIMELINE_PREFIX}-${label}-${rank + 1}.png`,
+          seconds: Date.UTC(year, month - 1, TIMELINE_NEWEST_DAY - rank, 12) / 1000,
+          month: year * 100 + month,
+          color: timelineColor(monthIndex, rank)
+        });
+      monthIndex++;
+    }
+  for (let rank = 0; rank < TIMELINE_UNDATED_COUNT; rank++)
+    files.push({
+      name: `${TIMELINE_PREFIX}-undated-${rank + 1}.png`,
+      seconds: TIMELINE_UNDATED_SECONDS - rank * 86_400,
+      month: 0,
+      color: [...TIMELINE_UNDATED_COLOR]
+    });
+  return files;
+}
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, index) => {
+  let value = index;
+  for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+
+function crc32(bytes) {
+  let value = 0xffffffff;
+  for (const byte of bytes) value = CRC_TABLE[(value ^ byte) & 0xff] ^ (value >>> 8);
+  return (value ^ 0xffffffff) >>> 0;
+}
+
+function adler32(bytes) {
+  let low = 1;
+  let high = 0;
+  for (const byte of bytes) {
+    low = (low + byte) % 65_521;
+    high = (high + low) % 65_521;
+  }
+  return ((high << 16) | low) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const chunk = Buffer.alloc(body.length + 8);
+  chunk.writeUInt32BE(data.length, 0);
+  body.copy(chunk, 4);
+  chunk.writeUInt32BE(crc32(body), body.length + 4);
+  return chunk;
+}
+
+// A square PNG of one colour (8-bit RGB, no filter), written byte by byte: the pixel rows go into
+// one stored block of a zlib stream, so the file depends on no compressor and no fixture, and the
+// same arguments give the same bytes in every run.
+export function plainPng(size, [red, green, blue]) {
+  if (!Number.isInteger(size) || size < 1 || size > 128) throw new Error(`Unsupported PNG size: ${size}`);
+  for (const part of [red, green, blue])
+    if (!Number.isInteger(part) || part < 0 || part > 255)
+      throw new Error(`Not a colour: ${JSON.stringify([red, green, blue])}`);
+  const rowLength = 1 + size * 3;
+  const rows = Buffer.alloc(rowLength * size);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) rows.set([red, green, blue], y * rowLength + 1 + x * 3);
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  // Deflate: one final stored block (length and its complement, little-endian), then Adler-32.
+  const stream = Buffer.alloc(rows.length + 11);
+  stream.set([0x78, 0x01, 0x01], 0);
+  stream.writeUInt16LE(rows.length, 3);
+  stream.writeUInt16LE(~rows.length & 0xffff, 5);
+  rows.copy(stream, 7);
+  stream.writeUInt32BE(adler32(rows), rows.length + 7);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", stream),
+    pngChunk("IEND", Buffer.alloc(0))
+  ]);
+}
+
+async function writeTimelineSeed(root) {
+  for (const { name, seconds, color } of timelineSeedFiles()) {
+    const file = path.join(root, name);
+    await fs.writeFile(file, plainPng(TIMELINE_IMAGE_SIZE, color));
+    // A Date: fs.utimes turns a negative number into the current time.
+    const time = new Date(seconds * 1000);
+    await fs.utimes(file, time, time);
+  }
+}
+
+// Turns the root `app:control start` seeded into the timeline seed: removes the seven control
+// files by name and writes the timeline files. `root` must hold exactly the control seed, so
+// nothing is ever removed from, or written into, another directory. The session's rescan then
+// drops the control assets from the library and indexes the new files.
+export async function replaceControlSeedWithTimeline(root) {
+  if (!(await holdsExactlyTheControlSeed(root)))
+    throw new Error(
+      `Refusing to replace the media of a directory that does not hold exactly the control seed: ${root}`
+    );
+  for (const name of CONTROL_SEED_ORDER) await fs.rm(path.join(root, name));
+  await writeTimelineSeed(root);
+  return (await fs.readdir(root)).sort();
+}
+
 export function validateSeed(seed) {
   if (!SEEDS.includes(seed))
     throw new Error(`Unknown seed ${JSON.stringify(seed)}; expected one of ${SEEDS.join(", ")}`);
@@ -96,6 +273,10 @@ export async function seedMedia(root, seed) {
   if ((await fs.readdir(root)).length)
     throw new Error(`Refusing to seed a directory that is not empty: ${root}`);
   if (seed === "empty") return [];
+  if (seed === "timeline") {
+    await writeTimelineSeed(root);
+    return (await fs.readdir(root)).sort();
+  }
   await copyPngFixtures(root, CONTROL_PNG_PREFIX, CONTROL_PNG_COUNT);
   await createPlayableFixtures(root, CONTROL_PLAYABLE_PREFIX);
   await pinControlSeedOrder(root);

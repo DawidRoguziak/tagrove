@@ -58,6 +58,7 @@ use crate::{
     ui::{
         button::Button,
         modal::Modal,
+        scrollbar::OverlayScrollbar,
         spinner::Spinner,
         text_input::{TextInput, TextInputEvent},
         theme::{self, box_shadows, color, focus_ring, weight, RingBorder},
@@ -144,6 +145,7 @@ pub(super) struct ResolverState {
     rows: Vec<ResolverRow>,
     checked: Checked,
     list: ListState,
+    list_bar: OverlayScrollbar,
     /// The rename fields of the cards the last frame drew, by asset ID. A field whose
     /// row left the list is dropped with its window listeners; its draft stays in the
     /// form and the field is made again from it when the row comes back.
@@ -165,6 +167,7 @@ impl ResolverState {
                 ListAlignment::Top,
                 px(measures::ESTIMATED_ROW * measures::OVERSCAN_ROWS),
             ),
+            list_bar: OverlayScrollbar::new(),
             inputs: HashMap::new(),
             tiles: Vec::new(),
             flush_scheduled: false,
@@ -252,6 +255,11 @@ impl SettingsView {
     /// The list of the resolver's groups.
     pub fn duplicate_list(&self) -> &ListState {
         &self.resolver.list
+    }
+
+    /// The overlay bar of the resolver's list.
+    pub fn duplicate_list_scrollbar(&self) -> &OverlayScrollbar {
+        &self.resolver.list_bar
     }
 
     /// The counts the delete confirmation shows, as `(changes, deletes)`: those of the
@@ -1026,7 +1034,14 @@ impl SettingsView {
                         .child(i18n.t("settings.duplicates.noGroups")),
                 )
             })
-            .child(div().flex_1().min_h_0().child(rows));
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(rows)
+                    // A `list` takes no children: the bar follows it in its parent.
+                    .child(self.resolver.list_bar.element(&self.resolver.list)),
+            );
         let height = measures::height(f32::from(window.viewport_size().height));
         Modal::new("settings-duplicate-resolver-dialog", &self.resolver_modal)
             .label(i18n.t("settings.duplicates.resolverHeading"))

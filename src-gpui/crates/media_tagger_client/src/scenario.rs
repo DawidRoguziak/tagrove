@@ -36,6 +36,11 @@ pub enum Seed {
     /// the name of the first PNG: one duplicate group of two files
     /// (`addControlDuplicate` of `e2e/compare/seed.js`).
     Duplicates,
+    /// 120 plain-colour PNGs with modification times in 30 months of three years and
+    /// five times before the Unix epoch (`timelineSeedFiles` of
+    /// `e2e/compare/seed.js`), and one media group ([`TIMELINE_GROUP`]): the gallery
+    /// scrolls and shows its position bar and its month timeline.
+    Timeline,
 }
 
 impl Seed {
@@ -45,9 +50,38 @@ impl Seed {
             Self::Empty => "empty",
             Self::Control => "control",
             Self::Duplicates => "duplicates",
+            Self::Timeline => "timeline",
+        }
+    }
+
+    /// The media group the seed's library holds before the window opens.
+    pub const fn group(self) -> Option<ScenarioGroup> {
+        match self {
+            Self::Timeline => Some(TIMELINE_GROUP),
+            Self::Empty | Self::Control | Self::Duplicates => None,
         }
     }
 }
+
+/// A media group of a seed: tiles of the unfiltered library, by their index there, in
+/// the order of the group, and the group's key. The Tauri steps make it through the
+/// bulk dock (a click on the first tile, a Control-click on each further one, the key,
+/// Apply; `tauriSteps` of `e2e/compare/scenarios.js`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScenarioGroup {
+    pub tiles: &'static [usize],
+    pub key: &'static str,
+}
+
+/// The group of [`Seed::Timeline`] (`TIMELINE_GROUP_TILES` and `TIMELINE_GROUP_KEY` of
+/// `e2e/compare/seed.js`): the second and the third tile, the older file of the newest
+/// month and the newest file of the month before it. A group stands at the time of its
+/// newest member, so the tiles keep their places and the older file counts into the
+/// newer month's section of the timeline (ADR 0007).
+pub const TIMELINE_GROUP: ScenarioGroup = ScenarioGroup {
+    tiles: &[1, 2],
+    key: "trip",
+};
 
 /// The environment variable that names the seeded media directory of the running
 /// scenario (`SCENARIO_MEDIA_VARIABLE` of `e2e/compare/gpui-control-support.js`).
@@ -378,7 +412,7 @@ pub fn selection_inputs(
 }
 
 /// Every scenario the GPUI interface can start in, on a fresh profile.
-pub const SCENARIOS: [Scenario; 23] = [
+pub const SCENARIOS: [Scenario; 29] = [
     Scenario {
         id: "shell-empty",
         theme: ThemeName::Dark,
@@ -685,6 +719,87 @@ pub const SCENARIOS: [Scenario; 23] = [
         dock: None,
         lightbox: None,
         settings: Some(DUPLICATES_RESOLVER),
+    },
+    // The six timeline scenarios start in the same state, one for each theme: the
+    // hover and the keyboard focus of the rail are real input the harness sends to the
+    // window after the start (`gpui` steps of their files in `e2e/compare/scenarios`).
+    Scenario {
+        id: "gallery-timeline",
+        theme: ThemeName::Dark,
+        seed: Seed::Timeline,
+        tile_size: DEFAULT_TILE_SIZE,
+        selection: &[],
+        tags: &[],
+        search: None,
+        tag_list: None,
+        dock: None,
+        lightbox: None,
+        settings: None,
+    },
+    Scenario {
+        id: "gallery-timeline-hover",
+        theme: ThemeName::Dark,
+        seed: Seed::Timeline,
+        tile_size: DEFAULT_TILE_SIZE,
+        selection: &[],
+        tags: &[],
+        search: None,
+        tag_list: None,
+        dock: None,
+        lightbox: None,
+        settings: None,
+    },
+    Scenario {
+        id: "gallery-timeline-focus",
+        theme: ThemeName::Dark,
+        seed: Seed::Timeline,
+        tile_size: DEFAULT_TILE_SIZE,
+        selection: &[],
+        tags: &[],
+        search: None,
+        tag_list: None,
+        dock: None,
+        lightbox: None,
+        settings: None,
+    },
+    Scenario {
+        id: "gallery-timeline-light",
+        theme: ThemeName::Light,
+        seed: Seed::Timeline,
+        tile_size: DEFAULT_TILE_SIZE,
+        selection: &[],
+        tags: &[],
+        search: None,
+        tag_list: None,
+        dock: None,
+        lightbox: None,
+        settings: None,
+    },
+    Scenario {
+        id: "gallery-timeline-light-hover",
+        theme: ThemeName::Light,
+        seed: Seed::Timeline,
+        tile_size: DEFAULT_TILE_SIZE,
+        selection: &[],
+        tags: &[],
+        search: None,
+        tag_list: None,
+        dock: None,
+        lightbox: None,
+        settings: None,
+    },
+    Scenario {
+        id: "gallery-timeline-light-focus",
+        theme: ThemeName::Light,
+        seed: Seed::Timeline,
+        tile_size: DEFAULT_TILE_SIZE,
+        selection: &[],
+        tags: &[],
+        search: None,
+        tag_list: None,
+        dock: None,
+        lightbox: None,
+        settings: None,
     },
 ];
 
@@ -1323,6 +1438,124 @@ mod tests {
                 scenario.id
             );
         }
+    }
+
+    #[test]
+    fn the_timeline_scenarios_start_on_the_timeline_seed_and_get_their_input_from_the_harness() {
+        // The follow-up to E10: the rail beside the running Tauri application.
+        use super::TIMELINE_GROUP;
+        for (id, theme, tauri, gpui) in [
+            (
+                "gallery-timeline",
+                ThemeName::Dark,
+                "TAURI_TIMELINE_REST",
+                "GPUI_TIMELINE_REST",
+            ),
+            (
+                "gallery-timeline-hover",
+                ThemeName::Dark,
+                "TAURI_TIMELINE_HOVER",
+                "GPUI_TIMELINE_HOVER",
+            ),
+            (
+                "gallery-timeline-focus",
+                ThemeName::Dark,
+                "TAURI_TIMELINE_FOCUS",
+                "GPUI_TIMELINE_FOCUS",
+            ),
+            (
+                "gallery-timeline-light",
+                ThemeName::Light,
+                "TAURI_TIMELINE_REST",
+                "GPUI_TIMELINE_REST",
+            ),
+            (
+                "gallery-timeline-light-hover",
+                ThemeName::Light,
+                "TAURI_TIMELINE_HOVER",
+                "GPUI_TIMELINE_HOVER",
+            ),
+            (
+                "gallery-timeline-light-focus",
+                ThemeName::Light,
+                "TAURI_TIMELINE_FOCUS",
+                "GPUI_TIMELINE_FOCUS",
+            ),
+        ] {
+            let scenario = find(id).unwrap_or_else(|| panic!("{id} is a scenario"));
+            assert_eq!(scenario.seed, Seed::Timeline, "{id}");
+            assert_eq!(scenario.theme, theme, "{id}");
+            assert_eq!(scenario.tile_size, DEFAULT_TILE_SIZE, "{id}");
+            // The hover and the focus are input sent to the window, not a start state.
+            assert!(
+                scenario.selection.is_empty()
+                    && scenario.tags.is_empty()
+                    && scenario.search.is_none()
+                    && scenario.tag_list.is_none()
+                    && scenario.dock.is_none()
+                    && scenario.lightbox.is_none()
+                    && scenario.settings.is_none(),
+                "{id}"
+            );
+            let source = std::fs::read_to_string(
+                repository_root().join(format!("e2e/compare/scenarios/{id}.js")),
+            )
+            .expect("read the scenario");
+            assert!(source.contains(&format!("tauri: [...{tauri}]")), "{id}");
+            assert!(source.contains(&format!("gpui: [...{gpui}]")), "{id}");
+        }
+        for scenario in SCENARIOS {
+            assert_eq!(
+                scenario.seed == Seed::Timeline,
+                scenario.id.starts_with("gallery-timeline"),
+                "{}",
+                scenario.id
+            );
+        }
+
+        // The seed's media group is the one the Tauri steps make through the bulk dock.
+        assert_eq!(Seed::Timeline.group(), Some(TIMELINE_GROUP));
+        for seed in [Seed::Empty, Seed::Control, Seed::Duplicates] {
+            assert_eq!(seed.group(), None, "{seed:?}");
+        }
+        let seed = std::fs::read_to_string(repository_root().join("e2e/compare/seed.js"))
+            .expect("read the seed");
+        assert!(seed.contains(&format!(
+            r#"export const TIMELINE_GROUP_KEY = "{}";"#,
+            TIMELINE_GROUP.key
+        )));
+        let tiles: Vec<_> = TIMELINE_GROUP.tiles.iter().map(usize::to_string).collect();
+        assert!(seed.contains(&format!(
+            "export const TIMELINE_GROUP_TILES = Object.freeze([{}]);",
+            tiles.join(", ")
+        )));
+        // The tiles are neighbours, in the order of the group.
+        assert!(TIMELINE_GROUP
+            .tiles
+            .windows(2)
+            .all(|pair| pair[1] == pair[0] + 1));
+        // The Tauri steps group them with the dock of the harness, not of a scenario file.
+        let harness = std::fs::read_to_string(repository_root().join("e2e/compare/scenarios.js"))
+            .expect("read the harness");
+        assert!(harness.contains(r##"["fill", "#bulk-group-key-input", TIMELINE_GROUP_KEY]"##));
+        assert!(harness.contains(r#"["click", '[data-testid="bulk-apply-group"]']"#));
+    }
+
+    #[test]
+    fn every_seed_has_the_name_the_harness_knows() {
+        let seed = std::fs::read_to_string(repository_root().join("e2e/compare/seed.js"))
+            .expect("read the seed");
+        let names: Vec<_> = [Seed::Empty, Seed::Control, Seed::Duplicates, Seed::Timeline]
+            .iter()
+            .map(|seed| format!("{:?}", seed.name()))
+            .collect();
+        assert!(
+            seed.contains(&format!(
+                "export const SEEDS = Object.freeze([{}]);",
+                names.join(", ")
+            )),
+            "SEEDS of seed.js is not {names:?}"
+        );
     }
 
     #[test]

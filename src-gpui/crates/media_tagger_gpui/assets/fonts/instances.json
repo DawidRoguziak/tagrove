@@ -1,0 +1,70 @@
+{
+  "generator": "scripts/gpui-font-instances.py",
+  "fonttools": "4.67.0",
+  "sources": {
+    "public/fonts/Inter.ttf": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+    "public/fonts/JetBrainsMono.ttf": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda"
+  },
+  "instances": [
+    {
+      "file": "Inter-500.ttf",
+      "source": "public/fonts/Inter.ttf",
+      "family": "Inter",
+      "style": "Medium",
+      "postscript_name": "Inter-Medium",
+      "weight": 500,
+      "bytes": 341976,
+      "sha256": "751cfa11b08b52d6d024f36ebffba431173950e7bb31b1e44cc602e8dab867fc"
+    },
+    {
+      "file": "Inter-600.ttf",
+      "source": "public/fonts/Inter.ttf",
+      "family": "Inter",
+      "style": "SemiBold",
+      "postscript_name": "Inter-SemiBold",
+      "weight": 600,
+      "bytes": 342660,
+      "sha256": "cabb9b471ae06b4ef1f147671c9124e201770aade7339cb7d53c60ceedf65492"
+    },
+    {
+      "file": "Inter-650.ttf",
+      "source": "public/fonts/Inter.ttf",
+      "family": "Inter",
+      "style": "650",
+      "postscript_name": "Inter-650",
+      "weight": 650,
+      "bytes": 342688,
+      "sha256": "79a0fc5bd477a621186ce6475161486a987eb4d23a22eec85a81210134ac80a7"
+    },
+    {
+      "file": "Inter-700.ttf",
+      "source": "public/fonts/Inter.ttf",
+      "family": "Inter",
+      "style": "Bold",
+      "postscript_name": "Inter-Bold",
+      "weight": 700,
+      "bytes": 343044,
+      "sha256": "1dcfa4c8f58c69bbb1dc3cc445ce5fb374e570be7c1d5210840bf3c125414edb"
+    },
+    {
+      "file": "JetBrainsMono-500.ttf",
+      "source": "public/fonts/JetBrainsMono.ttf",
+      "family": "JetBrains Mono",
+      "style": "Medium",
+      "postscript_name": "JetBrainsMono-Medium",
+      "weight": 500,
+      "bytes": 115112,
+      "sha256": "e801c5501f40e1ed22177de1f23c1567b8b96e3da64b054bf7923129f9c93203"
+    },
+    {
+      "file": "JetBrainsMono-600.ttf",
+      "source": "public/fonts/JetBrainsMono.ttf",
+      "family": "JetBrains Mono",
+      "style": "SemiBold",
+      "postscript_name": "JetBrainsMono-SemiBold",
+      "weight": 600,
+      "bytes": 115052,
+      "sha256": "e7292ad18072c98edae992bae94f7cff14f90b2818d57f3c4d21307b355ae86b"
+    }
+  ]
+}

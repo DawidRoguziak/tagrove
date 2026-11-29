@@ -15,6 +15,11 @@
 //! The tab stops of a released modal that is still drawn (a dialog that fades out) are
 //! passed over, as a browser passes over `inert` content.
 //!
+//! A focus that Tab or Shift+Tab moved is published as [`TabArrival`]: a text field
+//! selects its whole text when the focus arrives that way, as WebKit does for an
+//! `input`. A focus set by a press or by code (a shortcut, the first focus of a dialog,
+//! a restored focus) does not pass through [`move_focus`] and selects nothing.
+//!
 //! # Focus
 //!
 //! The root element tracks a focus handle of its own, so a click on an empty part of the
@@ -120,6 +125,23 @@ pub struct UiLayers {
 
 impl Global for UiLayers {}
 
+/// The element Tab or Shift+Tab last moved the focus to. It is set anew for every such
+/// move, so an observer hears of each one (`observe_global`); a text field does, to
+/// select its text when the focus arrives by the keyboard.
+#[derive(Default)]
+pub struct TabArrival(Option<WeakFocusHandle>);
+
+impl Global for TabArrival {}
+
+impl TabArrival {
+    /// Whether `handle` is the element the focus arrived at.
+    pub fn is(&self, handle: &FocusHandle) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|arrived| *arrived == handle.downgrade())
+    }
+}
+
 /// Creates the layer stack and binds its keys. Part of `ui::init`.
 pub fn init(cx: &mut App) {
     if !cx.has_global::<UiLayers>() {
@@ -152,6 +174,7 @@ pub fn root(cx: &App) -> Div {
         })
         .on_action(|_: &FocusNext, window, cx| move_focus(true, window, cx))
         .on_action(|_: &FocusPrevious, window, cx| move_focus(false, window, cx))
+        .child(super::focus_visible::press_listener())
 }
 
 /// The focus handle of the root element.
@@ -363,10 +386,24 @@ fn fading_containers(window: &Window, cx: &mut App) -> Vec<FocusHandle> {
     drawn
 }
 
-/// Tab and Shift+Tab. Inside a modal the focus wraps from its last tab stop to its first
-/// and back, and comes back into it from anywhere outside. Without a modal the tab
-/// stops of a dialog that fades out are passed over.
-fn move_focus(forward: bool, window: &mut Window, cx: &mut App) {
+/// Tab and Shift+Tab: the focus goes to the next or the previous tab stop
+/// ([`walk_tab_stops`]), and the element it arrived at is published as [`TabArrival`].
+/// A key that moved nothing (a window with one tab stop) publishes nothing.
+pub fn move_focus(forward: bool, window: &mut Window, cx: &mut App) {
+    let before = window.focused(cx);
+    walk_tab_stops(forward, window, cx);
+    let after = window.focused(cx);
+    if after != before {
+        if let Some(arrived) = after {
+            cx.set_global(TabArrival(Some(arrived.downgrade())));
+        }
+    }
+}
+
+/// Inside a modal the focus wraps from its last tab stop to its first and back, and
+/// comes back into it from anywhere outside. Without a modal the tab stops of a dialog
+/// that fades out are passed over.
+fn walk_tab_stops(forward: bool, window: &mut Window, cx: &mut App) {
     let step = |window: &mut Window, cx: &mut App| {
         if forward {
             window.focus_next(cx);

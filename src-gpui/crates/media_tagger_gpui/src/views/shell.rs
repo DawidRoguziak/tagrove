@@ -26,6 +26,7 @@ use super::{
     settings::SettingsView,
 };
 use crate::{
+    control::hooks,
     runtime::{self, Runtime},
     ui::{
         layers::{self, LayerOptions},
@@ -232,6 +233,8 @@ impl ShellView {
 
 impl Render for ShellView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The root is rendered once for every frame the window draws.
+        hooks::frame_drawn(cx);
         let theme = theme::active(cx);
         let content = match &self.content {
             Content::Gallery(gallery) => gallery.clone().into_any_element(),

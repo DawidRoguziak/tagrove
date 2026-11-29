@@ -1,4 +1,18 @@
 //! The buffer of one single-line field: text, selection, composition and history.
+//!
+//! # Origin and licence
+//!
+//! The buffer with its selection and marked range, and the methods that answer the
+//! platform's input protocol (`ime_*`), are derived from the `TextInput` view of
+//! `crates/gpui/examples/input.rs` in the Zed repository
+//! (<https://github.com/zed-industries/zed>, commit
+//! `d01b134cddf5e4f71964deb2d6f81cdb38fcf1e7`), Copyright 2022 - 2025 Zed Industries,
+//! Inc., licensed under the Apache License, Version 2.0; the full text of the licence
+//! is `LICENSES/Apache-2.0.txt` at the root of this repository. Changed for Tagrove
+//! (changes under Tagrove's licence, `LICENSE` at the root): the buffer is a model
+//! without a window, the selection is an anchor and a head, and word movement, the
+//! undo history, the single-line rule, the acceptance filter and the handling of a
+//! composition that ends or is refused are new.
 
 use std::ops::Range;
 
@@ -41,6 +55,18 @@ impl Selection {
     pub const fn is_reversed(self) -> bool {
         self.head < self.anchor
     }
+}
+
+/// How a field came to have the focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FocusCause {
+    /// Tab or Shift+Tab moved the focus into the field.
+    Keyboard,
+    /// A press in the field, which also places the caret.
+    Pointer,
+    /// Code gave the field the focus: a shortcut, the first focus of a dialog, a
+    /// focus that is restored.
+    Program,
 }
 
 /// What an operation changed, so the owner knows what to republish.
@@ -123,6 +149,8 @@ pub struct LineEditor {
     /// undo step.
     typed_whitespace: bool,
     accept: Option<fn(&str) -> bool>,
+    /// The user cannot change the text ([`Self::set_read_only`]).
+    read_only: bool,
 }
 
 impl LineEditor {
@@ -143,6 +171,18 @@ impl LineEditor {
     /// composition is checked when it ends.
     pub fn set_accept(&mut self, accept: Option<fn(&str) -> bool>) {
         self.accept = accept;
+    }
+
+    /// A read-only buffer (`readonly` of a DOM `input`): the caret and the selection
+    /// move and the text can be copied, but nothing the user or an input method does
+    /// changes it, and a cut takes nothing. The owner still sets it with
+    /// [`Self::set_text`].
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
     }
 
     pub fn text(&self) -> &str {
@@ -269,6 +309,19 @@ impl LineEditor {
         self.apply(Edit::SelectAll)
     }
 
+    /// The field got the focus. Tab and Shift+Tab select the whole text, as WebKit
+    /// does for an `input`; a press puts the caret itself, and a focus from code
+    /// leaves the selection the field had.
+    pub fn focus_gained(&mut self, cause: FocusCause) -> Change {
+        match cause {
+            FocusCause::Keyboard => self.select(Selection {
+                anchor: 0,
+                head: self.text.len(),
+            }),
+            FocusCause::Pointer | FocusCause::Program => Change::None,
+        }
+    }
+
     /// The grapheme boundary nearest to `offset`: where a click between two glyphs of
     /// one cluster puts the caret.
     pub fn nearest_boundary(&self, offset: usize) -> usize {
@@ -346,6 +399,15 @@ impl LineEditor {
         let finished = self.finish_composition();
         let text = single_line(text);
         finished.max(self.replace(self.selection.range(), &text, EditKind::Other, false))
+    }
+
+    /// A middle click: the caret goes to `offset` and `text`, the primary selection,
+    /// is pasted there. The paste is a paste like any other: one line, one undo step,
+    /// and none at all when the result is not accepted, in which case only the caret
+    /// has moved.
+    pub fn paste_at(&mut self, offset: usize, text: &str) -> Change {
+        let moved = self.move_to(offset);
+        moved.max(self.paste(text))
     }
 
     /// Removes the selected text and returns it for the clipboard, with what the call
@@ -448,6 +510,9 @@ impl LineEditor {
     /// the result is not accepted ([`Self::set_accept`]) the field returns to that
     /// text.
     pub fn ime_commit(&mut self, range_utf16: Option<Range<usize>>, text: &str) -> Change {
+        if self.read_only {
+            return Change::None;
+        }
         let explicit = range_utf16.map(|range| utf16::byte_range(&self.text, &range));
         let Some(base) = self.composition_base.take() else {
             return match explicit {
@@ -488,6 +553,9 @@ impl LineEditor {
         text: &str,
         selected_utf16: Option<Range<usize>>,
     ) -> Change {
+        if self.read_only {
+            return Change::None;
+        }
         let range = range_utf16
             .map(|range| utf16::byte_range(&self.text, &range))
             .or(self.marked.clone())
@@ -617,7 +685,7 @@ impl LineEditor {
     /// The one place that changes the text outside a composition. `range` is on
     /// character boundaries.
     fn replace(&mut self, range: Range<usize>, text: &str, kind: EditKind, merge: bool) -> Change {
-        if range.is_empty() && text.is_empty() {
+        if self.read_only || (range.is_empty() && text.is_empty()) {
             return Change::None;
         }
         let replaced = splice(&self.text, &range, text);

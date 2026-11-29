@@ -29,6 +29,7 @@ use media_tagger_client::{
 };
 use media_tagger_core::models::AssetSummary;
 
+use crate::ui::focus_visible;
 use crate::{
     thumbs::TilePicture,
     ui::{
@@ -517,7 +518,7 @@ impl RenderOnce for RetryButton {
             button_visuals(tokens, ButtonVariant::Secondary, ButtonState::default()).focus_ring;
         let id = ElementId::from(LOAD_RETRY_ID);
         let focus_handle = keyed_focus_handle(&id, window, cx);
-        let focus_visible = focus_handle.is_focused(window) && window.last_input_was_keyboard();
+        let focus_visible = focus_visible::ring_shows(&focus_handle, window, cx);
         div()
             .id(id)
             .debug_selector(|| LOAD_RETRY_ID.to_owned())

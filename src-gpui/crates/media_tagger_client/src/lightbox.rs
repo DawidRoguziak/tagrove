@@ -13,7 +13,8 @@
 //! - [`pan_zoom`], [`image_controls`]: the image viewer: fit, zoom from 1 to 12,
 //!   the pan and its bounds, the drag, and fullscreen through the window.
 //! - [`media`]: what the media stage shows, what the adapter may decode, and the
-//!   first frame of a GIF; [`info`]: the texts made of the asset's metadata.
+//!   first frame of a GIF; [`reduce`]: how a picture over that budget is shown
+//!   reduced; [`info`]: the texts made of the asset's metadata.
 //! - [`session`]: one opening of the lightbox: the machines above together, with the
 //!   rules for Escape, the backdrop, the viewer's keys and the focus.
 //! - [`layout`]: the measures of the dialog, the side panel and the action rail.
@@ -33,21 +34,23 @@ pub mod media;
 pub mod model;
 pub mod pan_zoom;
 pub mod presentation;
+pub mod reduce;
 pub mod session;
 
 pub use delete_confirm::{DeleteConfirm, DeleteNotice};
 pub use image_controls::{
-    Fullscreen, ImageControls, ImageRect, Viewport, WheelMode, WindowFullscreen,
-    WINDOW_ANSWER_TIMEOUT,
+    Fullscreen, ImageControls, ImageRect, StageCursor, Viewport, WheelMode, WindowFullscreen,
+    WINDOW_ANSWER_POLL, WINDOW_ANSWER_TIMEOUT,
 };
 pub use info::{
     format_bytes, format_duration, info_rows, media_summary, video_placeholder_lines, InfoRow,
 };
 pub use intents::{rebased, WriteState};
 pub use media::{
-    decode_refusal, gif_first_frame, probe_dimensions, sniff_format, source_refusal,
-    stored_dimensions, webp_frame_count, DecodeRefusal, LoadState, MediaSource, PictureFormat,
-    StageContent, StageKind, MAX_SOURCE_BYTES,
+    bordered_rect, decode_refusal, edge_border, gif_first_frame, probe_dimensions, sniff_format,
+    source_refusal, webp_frame_count, with_edge_border, DecodeRefusal, LoadState, MediaSource,
+    PictureFormat, StageContent, StageKind, MAX_DECODED_PIXELS, MAX_SIDE, MAX_SOURCE_BYTES,
+    SHARED_TEXTURE_SIDE,
 };
 pub use model::{
     DeletedAsset, DeletedSource, Lightbox, LightboxCommand, LightboxEffect, LightboxEnv,
@@ -62,6 +65,11 @@ pub use pan_zoom::{
 pub use presentation::{
     is_narrow, Activity, CopyRequest, GroupClipboard, Sidebar, ACTIVITY_TIMEOUT, COPY_CONFIRMATION,
     NARROW_MAX_WIDTH, SIDEBAR_EXIT,
+};
+pub use reduce::{
+    decode_plan, file_plan, gif_plan, reduction_refusal, AreaReducer, Coding, DecodeBudget,
+    DecodePlan, FileLimits, FilePlan, Reduction, RowOrder, Samples, HEAD_BYTES, MAX_STREAMED_BYTES,
+    MAX_STREAMED_SIDE,
 };
 pub use session::{AddTag, Dismissal, FocusTarget, KeyOutcome, Session, Shown, ViewerKey};
 
@@ -86,6 +94,7 @@ mod tests {
         "common.cancel",
         "common.close",
         "common.confirm",
+        "common.ok",
         "gallery.gifChip",
         "gallery.retry",
         "bulk.groupModal.generateUuid",
@@ -94,8 +103,13 @@ mod tests {
         "search.errors.tagInvalidCharacters",
         "lightbox.favorite.add",
         "lightbox.favorite.remove",
+        "lightbox.favorite.on",
+        "lightbox.favorite.off",
         "lightbox.resetZoom",
+        "lightbox.reset",
         "lightbox.toggleFullscreen",
+        "lightbox.fullscreen",
+        "lightbox.exitFullscreen",
         "lightbox.deleteMedia",
         "lightbox.closePreview",
         "lightbox.openPanel",

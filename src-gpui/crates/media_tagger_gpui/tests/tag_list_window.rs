@@ -918,6 +918,111 @@ fn wheel_list(window: &WindowHandle<ShellView>, delta: f32, cx: &mut VisualTestC
     });
 }
 
+/// What the last frame showed of the list's overlay scrollbar.
+fn list_bar(
+    window: &WindowHandle<ShellView>,
+    cx: &mut VisualTestContext,
+) -> Option<media_tagger_gpui::ui::scrollbar::BarFrame> {
+    window
+        .update(cx, |shell, _, cx| {
+            let gallery = shell.gallery().expect("the gallery").read(cx);
+            let list = gallery.search().read(cx).tag_list().read(cx);
+            list.scrollbar().frame()
+        })
+        .unwrap()
+}
+
+/// The list's content height and how far it can be scrolled.
+fn list_extent(window: &WindowHandle<ShellView>, cx: &mut VisualTestContext) -> (f32, f32) {
+    window
+        .update(cx, |shell, _, cx| {
+            let gallery = shell.gallery().expect("the gallery").read(cx);
+            let list = gallery.search().read(cx).tag_list().read(cx);
+            let scroll = list.scroll_handle();
+            let max = f32::from(scroll.max_offset().y);
+            (f32::from(scroll.bounds().size.height) + max, max)
+        })
+        .unwrap()
+}
+
+#[gpui::test]
+fn the_bar_shows_the_whole_list_and_a_press_at_its_end_loads_the_next_page(
+    cx: &mut TestAppContext,
+) {
+    use media_tagger_client::controls::scrollbar::{
+        OVERLAY_APPEAR, OVERLAY_FADE, OVERLAY_HOLD, OVERLAY_MIN_THUMB, OVERLAY_TRACK_INSET,
+    };
+
+    let tags: Vec<String> = (0..250)
+        .map(|index| format!("synthetic-tag-number-{index:03}-with-a-longer-name"))
+        .collect();
+    let fixture = Fixture::paged(tags, 100);
+    let (window, mut cx) = open(&fixture, cx);
+    click(&fixture, tag_list::LAUNCHER_ID, &mut cx);
+    for _ in 0..3 {
+        settle(&fixture, &mut cx);
+    }
+    assert_eq!(fixture.page_offsets(), [0]);
+    assert_eq!(focus(&window, &mut cx), (true, false));
+
+    // At rest nothing of the bar is drawn. Its thumb stands for every loaded row, not
+    // only for the rows the frame drew.
+    let rest = list_bar(&window, &mut cx).expect("the list scrolls");
+    assert_eq!(rest.opacity, 0.0);
+    let (content, max) = list_extent(&window, &mut cx);
+    let viewport = f32::from(rest.viewport.size.height);
+    assert!(
+        drawn_chips(&window, &mut cx) < 100,
+        "only the rows in view are drawn"
+    );
+    let track = viewport - 2.0 * OVERLAY_TRACK_INSET;
+    let thumb = (track * viewport / content).max(OVERLAY_MIN_THUMB);
+    assert!(
+        (f32::from(rest.thumb.size.height) - thumb).abs() < 0.01,
+        "{rest:?}"
+    );
+
+    // The wheel shows it; it rests and fades.
+    wheel_list(&window, -40.0, &mut cx);
+    settle(&fixture, &mut cx);
+    cx.executor().advance_clock(OVERLAY_APPEAR);
+    settle(&fixture, &mut cx);
+    let shown_bar = list_bar(&window, &mut cx).expect("the list scrolls");
+    assert_eq!(shown_bar.opacity, 1.0);
+    assert_eq!(list_scroll_top(&window, &mut cx), 40.0);
+    assert_eq!(
+        fixture.page_offsets(),
+        [0],
+        "far from the end: no page is asked for"
+    );
+    cx.executor().advance_clock(OVERLAY_HOLD + OVERLAY_FADE);
+    settle(&fixture, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(1));
+    settle(&fixture, &mut cx);
+    assert_eq!(list_bar(&window, &mut cx).expect("the list").opacity, 0.0);
+
+    // A press at the end of the track jumps to the end of what is loaded, the list
+    // reports where it is, and the next page loads. The filter keeps the focus.
+    let end = point(
+        shown_bar.zone.center().x,
+        shown_bar.viewport.bottom() - px(1.0),
+    );
+    cx.simulate_mouse_move(end, None, Modifiers::none());
+    cx.simulate_click(end, Modifiers::none());
+    for _ in 0..3 {
+        settle(&fixture, &mut cx);
+    }
+    assert!(list_scroll_top(&window, &mut cx) >= max);
+    assert_eq!(fixture.page_offsets(), [0, 100]);
+    assert_eq!(shown(&window, &mut cx).len(), 200);
+    assert_eq!(focus(&window, &mut cx), (true, false));
+    assert!(is_open(&window, &mut cx));
+    // The longer list has a shorter thumb, further up.
+    let longer = list_bar(&window, &mut cx).expect("the list scrolls");
+    assert!(longer.thumb.size.height <= shown_bar.thumb.size.height);
+    assert!(longer.thumb.bottom() < longer.track.bottom());
+}
+
 /// Mean, p95 and max of `frames`, in milliseconds.
 fn frame_stats(frames: &mut [Duration]) -> (f64, f64, f64) {
     frames.sort_unstable();
@@ -1294,4 +1399,82 @@ fn the_filter_is_one_small_line_high_with_its_text_in_the_middle(cx: &mut TestAp
     let above = f32::from(text.top()) - field_top;
     let below = f32::from(field.bottom() - text.bottom());
     assert!((above - below).abs() <= 1.0, "{above} {below}");
+}
+
+/// Rests the pointer on `selector` for the delay of a tooltip and says whether the
+/// tooltip that shows then has `text`.
+fn tooltip_on(selector: &str, text: &str, fixture: &Fixture, cx: &mut VisualTestContext) -> bool {
+    use media_tagger_gpui::ui::tooltip::tooltip_selector;
+    let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+    let at = cx
+        .debug_bounds(leak(selector.to_owned()))
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .center();
+    // Off the window first: the tooltip before goes and this one starts anew.
+    let outside = gpui::point(gpui::px(-10.0), gpui::px(-10.0));
+    cx.simulate_mouse_move(outside, None, Modifiers::none());
+    settle(fixture, cx);
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor()
+        .advance_clock(media_tagger_client::controls::TOOLTIP_SHOW_DELAY);
+    settle(fixture, cx);
+    cx.debug_bounds(leak(tooltip_selector(text))).is_some()
+}
+
+/// `title` of `TagListChipList` (the tag with its state) and of the close button of
+/// `TagListModal`.
+#[gpui::test]
+fn a_tag_button_shows_its_tag_and_state_as_its_tooltip(cx: &mut TestAppContext) {
+    use media_tagger_client::i18n::{I18n, Params};
+
+    let fixture = Fixture::new(&["camera", "car", "cat"]);
+    let (window, mut cx) = open(&fixture, cx);
+    click(&fixture, tag_list::LAUNCHER_ID, &mut cx);
+    let en = I18n::new(Language::En);
+    let title = |tag: &str, state: &str| {
+        en.t_with(
+            "tagList.tagButtonTitle",
+            &Params::new().with("tag", tag).with("state", en.t(state)),
+        )
+    };
+    assert_eq!(
+        title("camera", "tagList.states.inactive"),
+        format!("camera ({})", en.t("tagList.states.inactive"))
+    );
+
+    assert!(tooltip_on(
+        chip(0),
+        &title("camera", "tagList.states.inactive"),
+        &fixture,
+        &mut cx
+    ));
+    assert!(tooltip_on(
+        tag_list::CLOSE_ID,
+        &en.t("tagList.closeModal"),
+        &fixture,
+        &mut cx
+    ));
+
+    click(&fixture, chip(0), &mut cx);
+    fixture.executor.advance_and_run(SINGLE_CLICK_DELAY);
+    settle(&fixture, &mut cx);
+    double_click(&fixture, chip(2), &mut cx);
+    fixture.executor.advance_and_run(SINGLE_CLICK_DELAY);
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        mode(&window, "camera", &mut cx),
+        Some(TagSelectionMode::Include)
+    );
+    assert!(tooltip_on(
+        chip(0),
+        &title("camera", "tagList.states.included"),
+        &fixture,
+        &mut cx
+    ));
+    assert!(tooltip_on(
+        chip(2),
+        &title("cat", "tagList.states.excluded"),
+        &fixture,
+        &mut cx
+    ));
 }

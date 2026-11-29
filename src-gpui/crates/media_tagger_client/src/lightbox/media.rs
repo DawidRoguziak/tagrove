@@ -9,7 +9,7 @@
 //! first frame ([`gif_first_frame`]), because the GPUI lightbox shows a GIF as a still
 //! picture with a chip (plan decision D8; the animation is epic E20).
 
-use super::model::SelectedAsset;
+use super::{image_controls::ImageRect, model::SelectedAsset, reduce::DecodeBudget};
 
 /// The kind of the selected asset (`AssetSummary::kind`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -280,6 +280,71 @@ pub const MAX_DECODED_PIXELS: u64 = 192 * 1024 * 1024;
 /// The longest side of a picture: the largest texture a common GPU accepts.
 pub const MAX_SIDE: u32 = 16_384;
 
+/// The side of the texture pages the pinned GPUI shares between pictures
+/// (`DEFAULT_ATLAS_SIZE` in `crates/gpui_wgpu/src/wgpu_atlas.rs`). A picture with a
+/// side below it can lie beside another picture on a page; a larger one has a
+/// texture of its own.
+pub const SHARED_TEXTURE_SIDE: u32 = 1024;
+
+/// The width of the border of repeated edge pixels the adapter adds around a
+/// picture before it becomes a texture: one pixel for a picture that may share a
+/// texture page, none for one that has a texture of its own or would pass
+/// [`MAX_SIDE`] with it.
+///
+/// GPUI puts textures on a page without a gap and samples the page with linear
+/// filtering (`wgpu_atlas.rs`, `padding: 0`; `wgpu_renderer.rs`, `atlas_sampler`).
+/// An enlarged picture's outermost half pixel is therefore mixed with whatever lies
+/// beside it on the page: nothing, which fades the edge out, or the edge of a
+/// thumbnail, which draws a coloured line along the picture. With the border the
+/// neighbour of an edge pixel is that pixel again, so the edge is as sharp as the
+/// webview draws it.
+pub fn edge_border(width: u32, height: u32) -> u32 {
+    let shares_a_page = width.min(height) < SHARED_TEXTURE_SIDE;
+    u32::from(shares_a_page && width.max(height) <= MAX_SIDE - 2)
+}
+
+/// `pixels` (four bytes each, `width` a row) with one more pixel on every side that
+/// repeats the pixel of the edge it lies at. `None` when `pixels` is not
+/// `width` x `height` pixels, a side is zero, or the memory is not to be had.
+pub fn with_edge_border(pixels: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+    let (width, height) = (usize::try_from(width).ok()?, usize::try_from(height).ok()?);
+    let row = width.checked_mul(4)?;
+    if width == 0 || height == 0 || pixels.len() != row.checked_mul(height)? {
+        return None;
+    }
+    let bytes = (row + 8).checked_mul(height + 2)?;
+    let mut bordered = Vec::new();
+    bordered.try_reserve_exact(bytes).ok()?;
+    let mut push_row = |source: &[u8]| {
+        bordered.extend_from_slice(&source[..4]);
+        bordered.extend_from_slice(source);
+        bordered.extend_from_slice(&source[row - 4..]);
+    };
+    push_row(&pixels[..row]);
+    for source in pixels.chunks_exact(row) {
+        push_row(source);
+    }
+    push_row(&pixels[pixels.len() - row..]);
+    Some(bordered)
+}
+
+/// Where a texture with a border of `border` pixels around `pixels` picture pixels
+/// is laid so that the picture itself covers `rect`: the border lies outside, on
+/// every side as wide as a picture pixel is drawn.
+pub fn bordered_rect(rect: ImageRect, pixels: (u32, u32), border: u32) -> ImageRect {
+    if border == 0 || pixels.0 == 0 || pixels.1 == 0 {
+        return rect;
+    }
+    let x = rect.width / f64::from(pixels.0) * f64::from(border);
+    let y = rect.height / f64::from(pixels.1) * f64::from(border);
+    ImageRect {
+        left: rect.left - x,
+        top: rect.top - y,
+        width: rect.width + 2.0 * x,
+        height: rect.height + 2.0 * y,
+    }
+}
+
 /// Why a picture is not decoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeRefusal {
@@ -290,6 +355,11 @@ pub enum DecodeRefusal {
     PictureTooLarge,
     /// A side is zero.
     Empty,
+    /// The first bytes are those of no format the adapter decodes.
+    UnknownFormat,
+    /// The picture is over the budget and nothing decodes it without holding it at
+    /// its full size ([`reduction_refusal`](super::reduce::reduction_refusal)).
+    NoBoundedDecode,
 }
 
 /// Whether a file of `source_bytes` is read at all.
@@ -297,18 +367,17 @@ pub fn source_refusal(source_bytes: u64) -> Option<DecodeRefusal> {
     (source_bytes > MAX_SOURCE_BYTES).then_some(DecodeRefusal::SourceTooLarge)
 }
 
-/// Whether a picture of this size with `frames` frames is decoded (the adapter's
-/// decoder keeps every frame of an animated WebP). The size is the one its header
-/// declares ([`probe_dimensions`]), else the one the library stored for the asset;
-/// without either the decoder decides.
+/// Whether a picture of this size with `frames` frames is over what the adapter
+/// holds (its decoder keeps every frame of an animated WebP). The size is the one
+/// the picture declares; without one nothing is refused here. A picture that is over
+/// is not decoded as it is: [`decode_plan`](super::reduce::decode_plan) says whether
+/// it is shown reduced or not at all.
 pub fn decode_refusal(dimensions: Option<(u32, u32)>, frames: u64) -> Option<DecodeRefusal> {
     let (width, height) = dimensions?;
     if width == 0 || height == 0 {
         return Some(DecodeRefusal::Empty);
     }
-    let pixels = (u64::from(width) * u64::from(height)).saturating_mul(frames.max(1));
-    (width > MAX_SIDE || height > MAX_SIDE || pixels > MAX_DECODED_PIXELS)
-        .then_some(DecodeRefusal::PictureTooLarge)
+    (!DecodeBudget::LIGHTBOX.holds(width, height, frames)).then_some(DecodeRefusal::PictureTooLarge)
 }
 
 /// The number of frames of a WebP file: its `ANMF` chunks, 1 for a still picture.
@@ -327,13 +396,6 @@ pub fn webp_frame_count(bytes: &[u8]) -> u64 {
         }
     }
     frames.max(1)
-}
-
-/// The dimensions the library stored for an asset, when both are positive.
-pub fn stored_dimensions(width: Option<i64>, height: Option<i64>) -> Option<(u32, u32)> {
-    let width = u32::try_from(width?).ok().filter(|width| *width > 0)?;
-    let height = u32::try_from(height?).ok().filter(|height| *height > 0)?;
-    Some((width, height))
 }
 
 const GIF_EXTENSION: u8 = 0x21;
@@ -575,10 +637,81 @@ mod tests {
             source_refusal(MAX_SOURCE_BYTES + 1),
             Some(DecodeRefusal::SourceTooLarge)
         );
-        assert_eq!(stored_dimensions(Some(640), Some(480)), Some((640, 480)));
-        assert_eq!(stored_dimensions(Some(640), None), None);
-        assert_eq!(stored_dimensions(Some(0), Some(480)), None);
-        assert_eq!(stored_dimensions(Some(-5), Some(480)), None);
+    }
+
+    #[test]
+    fn a_picture_that_may_share_a_texture_page_gets_a_border() {
+        assert_eq!(edge_border(128, 128), 1);
+        assert_eq!(edge_border(8, 8), 1);
+        // One side below the page is enough: the rest of the page is shared.
+        assert_eq!(edge_border(4000, 600), 1);
+        assert_eq!(edge_border(SHARED_TEXTURE_SIDE - 1, 5000), 1);
+        // A texture of its own.
+        assert_eq!(edge_border(SHARED_TEXTURE_SIDE, SHARED_TEXTURE_SIDE), 0);
+        assert_eq!(edge_border(6000, 4000), 0);
+        // The border must not take the texture past the longest side.
+        assert_eq!(edge_border(MAX_SIDE - 2, 2), 1);
+        assert_eq!(edge_border(MAX_SIDE - 1, 2), 0);
+        assert_eq!(edge_border(MAX_SIDE, 2), 0);
+    }
+
+    #[test]
+    fn the_border_repeats_the_pixels_of_the_edge() {
+        // Two rows of three pixels; each pixel is its number four times.
+        let pixels: Vec<u8> = (1..=6u8).flat_map(|pixel| [pixel; 4]).collect();
+        let bordered = with_edge_border(&pixels, 3, 2).expect("a border");
+        let numbers: Vec<u8> = bordered
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| pixel[0])
+            .collect();
+        assert_eq!(
+            numbers,
+            [
+                1, 1, 2, 3, 3, // the first row again
+                1, 1, 2, 3, 3, //
+                4, 4, 5, 6, 6, //
+                4, 4, 5, 6, 6, // the last row again
+            ]
+        );
+        assert!(bordered
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| *pixel == [pixel[0]; 4]));
+        assert_eq!(
+            with_edge_border(&[9, 9, 9, 9], 1, 1),
+            Some([9u8; 36].to_vec())
+        );
+        assert_eq!(with_edge_border(&pixels, 2, 2), None, "another size");
+        assert_eq!(with_edge_border(&[], 0, 0), None);
+    }
+
+    #[test]
+    fn a_bordered_texture_is_laid_out_around_the_picture() {
+        let rect = ImageRect {
+            left: 160.0,
+            top: 21.0,
+            width: 780.0,
+            height: 390.0,
+        };
+        assert_eq!(bordered_rect(rect, (128, 64), 0), rect);
+        // A picture pixel is drawn 6.09375 wide and high.
+        let laid = bordered_rect(rect, (128, 64), 1);
+        assert_eq!(
+            laid,
+            ImageRect {
+                left: 160.0 - 6.09375,
+                top: 21.0 - 6.09375,
+                width: 780.0 + 12.1875,
+                height: 390.0 + 12.1875,
+            }
+        );
+        // The picture's own pixels are 128 of the texture's 130, from the second on.
+        assert_eq!((rect.left - laid.left) / laid.width * 130.0, 1.0);
+        assert_eq!(rect.width / laid.width * 130.0, 128.0);
+        assert_eq!(bordered_rect(rect, (0, 64), 1), rect);
     }
 
     #[test]

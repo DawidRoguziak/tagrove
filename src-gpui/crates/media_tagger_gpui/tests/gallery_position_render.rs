@@ -5,15 +5,24 @@
 //! `gallery_position.rs`). Skipped without a GPU or software driver, unless
 //! `MEDIATAGGER_GPUI_REQUIRE_RENDERER` is set. With `MEDIATAGGER_GPUI_SCREENSHOT_DIR` set it
 //! leaves one PNG per state there for review.
+//!
+//! `frame_and_raster_time_on_the_headless_renderer` is a measurement, not a check: it
+//! is ignored by default and prints the time of a scroll frame on the UI thread and
+//! of rasterizing it on the machine's GPU adapter (`docs/development/testing.md`,
+//! "GPUI workspace").
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     point, px, AnyWindowHandle, Entity, HeadlessAppContext, Keystroke, Modifiers, MouseMoveEvent,
-    Pixels, PlatformInput, Point, WindowHandle,
+    Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, WindowHandle,
 };
 use media_tagger_client::{
-    backend::FakeBackend,
+    backend::{FakeBackend, ThumbnailImage, ThumbnailReply},
     exec::{Executor, ManualExecutor},
     gallery::{
         scrollbar::visuals::scrollbar_visuals,
@@ -21,7 +30,7 @@ use media_tagger_client::{
     },
     i18n::Language,
     prefs::MemoryPrefsStore,
-    runtime::RuntimeConfig,
+    runtime::{RuntimeConfig, RuntimeInput},
     theme::{Rgba, ThemeName},
 };
 use media_tagger_core::models::{
@@ -84,7 +93,7 @@ fn sections() -> Vec<AssetQuerySection> {
     sections
 }
 
-fn parts(theme: ThemeName, executor: Arc<ManualExecutor>) -> RuntimeParts {
+fn library() -> Arc<FakeBackend> {
     let backend = Arc::new(FakeBackend::new());
     backend
         .on_start_asset_query(|request| {
@@ -120,6 +129,14 @@ fn parts(theme: ThemeName, executor: Arc<ManualExecutor>) -> RuntimeParts {
                 auto_scan_on_startup: false,
             }])
         });
+    backend
+}
+
+fn parts(
+    theme: ThemeName,
+    executor: Arc<ManualExecutor>,
+    backend: Arc<FakeBackend>,
+) -> RuntimeParts {
     RuntimeParts {
         config: RuntimeConfig {
             theme,
@@ -201,6 +218,10 @@ struct Headless {
 
 impl Headless {
     fn open(theme: ThemeName) -> Self {
+        Self::open_with(theme, library())
+    }
+
+    fn open_with(theme: ThemeName, backend: Arc<FakeBackend>) -> Self {
         let text_system = gpui_platform::current_platform(true).text_system();
         let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(Assets), || {
             gpui_platform::current_headless_renderer()
@@ -209,7 +230,7 @@ impl Headless {
         let window = cx
             .update(|cx| {
                 init_application(theme, cx)?;
-                open_main_window(profile::E2E, parts(theme, executor.clone()), cx)
+                open_main_window(profile::E2E, parts(theme, executor.clone(), backend), cx)
             })
             .expect("open the main window");
         let mut this = Self {
@@ -487,6 +508,180 @@ fn the_bar_and_the_timeline_draw_as_in_the_solid_gallery() {
             at(&rail_focus, rail_left - ring.outset() + 1.0, 500.0),
             rgb(ring.color),
             "the rail's ring",
+        );
+
+        // Home on the rail: the label at the marker of the first month is centred on the
+        // rail's top, 4 px below the viewport's. The Solid scroller cuts the rail's layer
+        // there, so only the label's lower 17 px show and nothing of it (the fill, the
+        // border, the shadow) lies over the tools row.
+        app.key("home");
+        let first = app.capture(&name("rail-focus-first-month"));
+        let viewport_top = top - 4.0;
+        close(
+            at(&first, label_right - 4.0, top + 4.0),
+            rgb(rail_visuals.label_fill),
+            "the label below the viewport's top",
+        );
+        close(
+            at(&first, label_x, top + rail::label_height() / 2.0 - 1.0),
+            rgb(rail_visuals.label_border),
+            "the label's bottom border at the first month",
+        );
+        close(
+            at(&first, label_right - 4.0, viewport_top),
+            rgb(rail_visuals.label_fill),
+            "the label's first row inside the viewport",
+        );
+        for above in [1.0, 4.0, 8.0] {
+            assert_eq!(
+                at(&first, label_right - 4.0, viewport_top - above),
+                at(&idle, label_right - 4.0, viewport_top - above),
+                "the tools row {above} px above the viewport is as at rest"
+            );
+        }
+    }
+}
+
+/// A JPEG of `side` pixels in one colour, the size of a thumbnail the core writes.
+fn jpeg(side: u32, color: [u8; 3]) -> Vec<u8> {
+    use image::ImageEncoder as _;
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90)
+        .write_image(
+            &color.repeat((side * side) as usize),
+            side,
+            side,
+            image::ExtendedColorType::Rgb8,
+        )
+        .expect("a JPEG");
+    bytes
+}
+
+/// Mean, median, p95 and max of a sample, in milliseconds.
+fn spread(mut samples: Vec<Duration>) -> String {
+    samples.sort_unstable();
+    let count = samples.len();
+    let ms = |duration: Duration| duration.as_secs_f64() * 1_000.0;
+    let total: Duration = samples.iter().sum();
+    format!(
+        "mean {:.2} ms, median {:.2} ms, p95 {:.2} ms, max {:.2} ms over {count} frames",
+        ms(total) / count as f64,
+        ms(samples[count / 2]),
+        ms(samples[count * 95 / 100]),
+        ms(samples[count - 1]),
+    )
+}
+
+/// A measurement, not a check: the gallery of 100,000 results with every thumbnail
+/// answered (a 390 px JPEG), scrolled 48 px a frame by the wheel at the default and
+/// the smallest tile size, in the window of 1,440 x 900 at the test platform's scale
+/// factor 2. For each frame it prints two times: the frame on the UI thread (the
+/// wheel event, the model's work, the thumbnails decoded on the test's thread, layout
+/// and paint of `Window::draw`), and the frame's scene rasterized by the headless
+/// renderer on the GPU adapter wgpu picks without a display, read back into memory
+/// (`render_to_image`: 2,880 x 1,800 RGBA, about 20 MiB a frame), which makes the
+/// second an upper bound of the rasterization. A display's presentation is in
+/// neither. Run it on its own:
+/// `MEDIATAGGER_GPUI_REQUIRE_RENDERER=1 cargo test --manifest-path src-gpui/Cargo.toml
+/// --locked --release -p media_tagger_gpui --test gallery_position_render
+/// frame_and_raster_time -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement; run it on its own with --ignored --nocapture"]
+fn frame_and_raster_time_on_the_headless_renderer() {
+    const FRAMES: usize = 300;
+    if !renderer_available() {
+        return;
+    }
+    let thumbnail = jpeg(390, [96, 128, 160]);
+    let backend = library();
+    backend.on_request_thumbnail(move |request, responder| {
+        responder.respond(ThumbnailReply::Ready(ThumbnailImage {
+            bytes: thumbnail.clone(),
+            version: request.version,
+        }));
+    });
+    let mut app = Headless::open_with(ThemeName::Dark, backend);
+    let window = app.window;
+    let runtime = app.cx.update(|cx| {
+        window
+            .read(cx)
+            .expect("the window is open")
+            .runtime()
+            .clone()
+    });
+    let size = app
+        .cx
+        .update_window(app.handle(), |_, window, _| window.viewport_size())
+        .expect("the window is open");
+    let position = point(size.width / 2.0, size.height * 0.6);
+
+    for (name, tile_size) in [
+        ("default tiles (188 px)", 188.0),
+        ("smallest tiles (140 px)", 140.0),
+    ] {
+        app.cx.update(|cx| {
+            runtime.update(cx, |runtime, cx| {
+                runtime.send(RuntimeInput::SetTileSize(tile_size), cx)
+            })
+        });
+        app.settle();
+        app.key("home");
+        // Warm up the atlas and the pipelines once, outside the sample.
+        app.cx
+            .capture_screenshot(app.handle())
+            .expect("capture the window");
+
+        let mut frames = Vec::with_capacity(FRAMES);
+        let mut rasters = Vec::with_capacity(FRAMES);
+        for _ in 0..FRAMES {
+            let input = PlatformInput::Scroll(ScrollEvent {
+                position,
+                delta: ScrollDelta::Pixels(point(px(0.0), px(-48.0))),
+                modifiers: Modifiers::none(),
+                ..Default::default()
+            });
+            let started = Instant::now();
+            app.cx
+                .update_window(app.handle(), |_, window, cx| {
+                    window.dispatch_event(input, cx);
+                })
+                .expect("the window is open");
+            loop {
+                app.cx.run_until_parked();
+                if app.executor.run_all() == 0 {
+                    break;
+                }
+            }
+            app.cx
+                .update_window(app.handle(), |_, window, cx| {
+                    window.simulate_next_frame(cx);
+                })
+                .expect("the window is open");
+            app.cx.run_until_parked();
+            frames.push(started.elapsed());
+
+            let started = Instant::now();
+            let image = app
+                .cx
+                .capture_screenshot(app.handle())
+                .expect("capture the window");
+            rasters.push(started.elapsed());
+            assert_eq!(image.width(), (size.width.as_f32() * 2.0) as u32);
+        }
+        let gallery = app.gallery();
+        let tiles = app.cx.update(|cx| {
+            gallery
+                .read(cx)
+                .grid()
+                .range()
+                .map(|range| range.end_index - range.start_index + 1)
+                .unwrap_or_default()
+        });
+        println!(
+            "headless renderer, {TOTAL} results, {name}, {tiles} tiles: UI thread {}; \
+             raster and read-back {}",
+            spread(frames),
+            spread(rasters)
         );
     }
 }

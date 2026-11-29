@@ -10,8 +10,8 @@
 //! Everything that must outlive the page (the operations, their statuses, the
 //! confirmations, the video tools) lives in the runtime's settings model; the page
 //! keeps only what the Solid page loses when it unmounts: the scroll position, the
-//! expanded root list, the open language list, the open legal texts and the form of the
-//! duplicate resolver.
+//! expanded root list, the open language list, the open legal texts, the address of a
+//! link that could not be opened and the form of the duplicate resolver.
 //!
 //! Layout: the sections scroll below the header; the navigation stays where the Tauri
 //! page's sticky navigation stays, 96 px below the top of the window. The scrolled
@@ -23,8 +23,18 @@
 //! being a tab stop (`tabindex="-1"` of `SettingsPanel.tsx`). Activating a navigation link, by pointer or by keyboard, moves
 //! the focus to its section, so the next Tab reaches the first control of that section;
 //! the section shows the focus ring only while the keyboard is in use.
+//!
+//! Scrolling by code: a navigation link jumps to its section, as the Tauri page's
+//! `behavior: "instant"` does. A page opened by "Add first folder" brings its scan
+//! section to the middle once, animated as WebKit animates it unless motion is reduced
+//! (`media_tagger_client::settings::scroll`); frames are asked for only while that
+//! scroll runs.
 
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     actions, anchored, canvas, deferred, div, point, prelude::*, px, relative, AnyElement, App,
@@ -43,6 +53,7 @@ use media_tagger_client::{
         navigation::{scroll_target, NavigationMark, ScrollMetrics},
         progress::progress_label,
         scan::{expand_toggle_key, has_expand_toggle, video_tool_line, visible_roots},
+        scroll::{center_scroll_target, ScrollAnimator},
         status::progress_bar,
         OperationSection, SectionStatus, SettingsCommand, SettingsSection,
     },
@@ -53,7 +64,9 @@ use media_tagger_client::{
 };
 
 use super::chrome::{self, drag_surface, no_drag};
+use crate::ui::focus_visible;
 use crate::{
+    opener,
     runtime::{self, Runtime},
     thumbs::Thumbnails,
     ui::{
@@ -64,9 +77,12 @@ use crate::{
         logo::logo,
         modal::{Modal, ModalEvent, ModalState},
         progress::ProgressBar,
+        scrollbar::{OverlayScrollbar, ScrollArea},
         spinner::Spinner,
         switch::Switch,
+        text_input::TextInput,
         theme::{self, box_shadows, color, focus_ring, square_focus_ring, weight, RingBorder},
+        tooltip::TooltipExt,
     },
 };
 
@@ -108,6 +124,14 @@ pub const RENDER_ALL_ID: &str = "settings-render-all-thumbnails";
 pub const RENDER_FAILED_ID: &str = "settings-render-failed-thumbnails";
 pub const STOP_RENDER_ID: &str = "settings-stop-thumbnail-render";
 pub const EXPAND_ROOTS_ID: &str = "settings-roots-expand";
+
+/// The path of the scan root in row `index` of the list; its tooltip is the whole path.
+pub fn root_path_selector(index: usize) -> String {
+    format!("settings-root-path-{index}")
+}
+/// The address of an About link that could not be opened, with its message
+/// (`role="alert"` of `AboutSection.tsx`).
+pub const ABOUT_OPEN_ERROR_SELECTOR: &str = "settings-about-open-error";
 pub const CLEAR_LIBRARY_ID: &str = "settings-clear-library";
 pub const LANGUAGE_SELECT_ID: &str = "settings-language-select";
 pub const REMOVE_CONFIRM_ID: &str = "settings-remove-root-confirm";
@@ -218,6 +242,8 @@ pub struct SettingsView {
     runtime: Entity<Runtime>,
     drag: Rc<Cell<DragSurface>>,
     scroll: ScrollHandle,
+    /// The overlay bar of the page.
+    scroll_bar: OverlayScrollbar,
     /// What the last navigation click left marked: its section, when the click moved
     /// nothing, until the page scrolls or the window is resized.
     mark: NavigationMark,
@@ -232,6 +258,24 @@ pub struct SettingsView {
     /// The language the open list marks for Enter (an index into `Language::ALL`).
     language_highlight: usize,
     legal_open: [bool; 2],
+    /// The scroll state of each unfolded text.
+    legal_scroll: [ScrollArea; 2],
+    /// The link of the About section that is being opened, and the address of one
+    /// that could not be.
+    link_opening: about::LinkOpening,
+    /// The read-only field that shows that address.
+    link_address: Entity<TextInput>,
+    /// The link whose button had the focus when it was asked for. The buttons are
+    /// disabled while a link is opened and a disabled button gives the focus up; it
+    /// gets it back with the answer.
+    link_focus_return: Option<AboutLink>,
+    /// The page was opened by "Add first folder" and has not brought its scan section
+    /// to the middle yet: that waits for the first frame that laid the page out.
+    highlight_scroll_pending: bool,
+    /// The animated scroll of the page.
+    scroll_animation: ScrollAnimator,
+    /// The start of the clock the animated scroll is asked with.
+    clock_origin: Instant,
     /// A scenario's navigation click waits for the frame that lays out the page the
     /// launch's work left; that frame has been drawn.
     scripted_page_laid_out: bool,
@@ -242,6 +286,7 @@ pub struct SettingsView {
     nav_focus: [FocusHandle; SettingsSection::ALL.len()],
     theme_focus: [FocusHandle; 2],
     language_focus: FocusHandle,
+    about_link_focus: [FocusHandle; 2],
     legal_focus: [FocusHandle; 2],
     remove_modal: Entity<ModalState>,
     clear_modal: Entity<ModalState>,
@@ -268,6 +313,12 @@ impl SettingsView {
         let duplicate_delete_modal = cx.new(ModalState::new);
         let import_overwrite_modal = cx.new(ModalState::new);
         let thumbnails = runtime.read(cx).thumbnails().clone();
+        let highlight_scroll_pending = runtime.read(cx).model().highlight_scan();
+        let link_address = cx.new(|cx| {
+            let mut input = TextInput::themed(window, cx);
+            input.set_read_only(true, cx);
+            input
+        });
         let subscriptions = vec![
             // A preview of the resolver arrived.
             cx.observe(&thumbnails, |_, _, cx| cx.notify()),
@@ -290,10 +341,12 @@ impl SettingsView {
                 view.sync(window, cx)
             }),
             // The `resize` listener of `SettingsNavigation.tsx`: the navigation marks
-            // by position again.
-            cx.observe_window_bounds(window, |view, _, cx| {
-                view.mark.resized();
-                cx.notify();
+            // by position again. GPUI calls a bounds observer for a window that only
+            // moved as well, which is no resize: the size of the viewport decides.
+            cx.observe_window_bounds(window, |view, window, cx| {
+                if view.mark.window_bounds_changed(window_viewport(window)) {
+                    cx.notify();
+                }
             }),
             cx.subscribe_in(&remove_modal, window, |view, _, event, _, cx| {
                 if *event == ModalEvent::Dismiss {
@@ -319,18 +372,27 @@ impl SettingsView {
             runtime,
             drag: Rc::default(),
             scroll: ScrollHandle::new(),
-            mark: NavigationMark::default(),
+            scroll_bar: OverlayScrollbar::new(),
+            mark: NavigationMark::new(window_viewport(window)),
             roots_expanded: false,
             language_layer: None,
             language_closed_at: None,
             press_closed_language_list: false,
             language_highlight: 0,
             legal_open: [false; 2],
+            legal_scroll: Default::default(),
+            link_opening: about::LinkOpening::new(),
+            link_address,
+            link_focus_return: None,
+            highlight_scroll_pending,
+            scroll_animation: ScrollAnimator::new(),
+            clock_origin: cx.background_executor().now(),
             scripted_page_laid_out: false,
             section_focus: std::array::from_fn(|_| cx.focus_handle()),
             nav_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             theme_focus: std::array::from_fn(|_| cx.focus_handle()),
             language_focus: cx.focus_handle().tab_stop(true),
+            about_link_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             legal_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             remove_modal,
             clear_modal,
@@ -355,6 +417,16 @@ impl SettingsView {
     /// The scroll handle of the sections.
     pub fn scroll_handle(&self) -> &ScrollHandle {
         &self.scroll
+    }
+
+    /// The overlay bar of the sections' scroller.
+    pub fn scrollbar(&self) -> &OverlayScrollbar {
+        &self.scroll_bar
+    }
+
+    /// The scroll state of an unfolded legal text, with its bar.
+    pub fn legal_scroll(&self, text: LegalText) -> &ScrollArea {
+        &self.legal_scroll[text as usize]
     }
 
     /// The remove confirmation's dialog.
@@ -422,6 +494,26 @@ impl SettingsView {
         &self.language_focus
     }
 
+    /// The focus handle of the button of an About link.
+    pub fn about_link_focus(&self, link: AboutLink) -> &FocusHandle {
+        &self.about_link_focus[link as usize]
+    }
+
+    /// The links the About section asked the system to open.
+    pub fn link_opening(&self) -> &about::LinkOpening {
+        &self.link_opening
+    }
+
+    /// The field that shows the address of a link that could not be opened.
+    pub fn link_address(&self) -> &Entity<TextInput> {
+        &self.link_address
+    }
+
+    /// The page is scrolling by itself and asks for frames.
+    pub fn scroll_animation_running(&self) -> bool {
+        self.scroll_animation.is_running()
+    }
+
     /// The focus handle of a legal text's summary.
     pub fn legal_focus(&self, text: LegalText) -> &FocusHandle {
         &self.legal_focus[text as usize]
@@ -472,7 +564,12 @@ impl SettingsView {
     /// scroll margin). What is marked afterwards is [`NavigationMark`]'s: the position
     /// when the page moved, as after the scroll event of the Tauri page, and the
     /// clicked section when it did not.
+    ///
+    /// The scroll is a jump (`behavior: "instant"`), and it ends a scroll the page was
+    /// making by itself.
     pub fn navigate(&mut self, section: SettingsSection, cx: &mut Context<Self>) {
+        self.highlight_scroll_pending = false;
+        self.scroll_animation.cancel();
         let metrics = self.metrics();
         let mut after = metrics.offset;
         if let Some(bounds) = self.scroll.bounds_for_item(section.index()) {
@@ -485,6 +582,126 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The time on the clock the animated scroll is asked with: the executor's, which
+    /// a test advances by hand.
+    fn now(&self, cx: &App) -> Duration {
+        cx.background_executor()
+            .now()
+            .saturating_duration_since(self.clock_origin)
+    }
+
+    /// The scrolls the page makes by itself, once a frame. A page opened by "Add first
+    /// folder" brings the middle of its scan section to the middle of the window
+    /// (`scrollIntoView({ block: "center" })` in `ScanSettingsSection.tsx`), in the
+    /// first frame that knows where the section lies: animated, or at once with
+    /// reduced motion. A running scroll then moves the page and asks for the next
+    /// frame; anything else that moved the page since the last one ended it.
+    fn drive_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.now(cx);
+        if self.highlight_scroll_pending {
+            // The places are those of the frame before; the last section is there
+            // once the whole page was laid out.
+            let laid_out = self
+                .scroll
+                .bounds_for_item(SettingsSection::ALL.len() - 1)
+                .is_some();
+            match self.scroll.bounds_for_item(SettingsSection::Scan.index()) {
+                Some(section) if laid_out => {
+                    self.highlight_scroll_pending = false;
+                    let metrics = self.metrics();
+                    let target = center_scroll_target(
+                        f32::from(section.top()) - metrics.offset,
+                        f32::from(section.size.height),
+                        f32::from(window.viewport_size().height),
+                        metrics,
+                    );
+                    let jump = self.scroll_animation.scroll_to(
+                        metrics.offset,
+                        target,
+                        now,
+                        cx.reduce_motion(),
+                    );
+                    if let Some(offset) = jump {
+                        self.scroll.set_offset(point(px(0.), px(-offset)));
+                    }
+                }
+                _ => window.request_animation_frame(),
+            }
+        }
+        let frame = self.scroll_animation.frame(self.metrics().offset, now);
+        if let Some(offset) = frame.offset() {
+            self.scroll.set_offset(point(px(0.), px(-offset)));
+        }
+        if self.scroll_animation.is_running() {
+            window.request_animation_frame();
+        }
+    }
+
+    /// A click on a link of the About section (`openLink` of `AboutSection.tsx`): the
+    /// installed opener is asked on a background thread, both buttons are disabled
+    /// until it answers, and a link it could not open leaves its address in the
+    /// section. The request outlives the page, so a link clicked just before the page
+    /// is left is still opened.
+    pub fn open_link(&mut self, link: AboutLink, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(request) = self.link_opening.start(link) else {
+            return;
+        };
+        self.link_focus_return = self.about_link_focus[link as usize]
+            .is_focused(window)
+            .then_some(link);
+        self.sync_link_address(cx);
+        cx.notify();
+        let opener = opener::installed(cx);
+        let url = request.url;
+        let opened = cx.background_spawn(async move { opener::open(opener.as_deref(), &url) });
+        cx.spawn_in(window, async move |view, cx| {
+            let opened = opened.await;
+            view.update_in(cx, |view, window, cx| {
+                view.link_answered(request.id, opened, window, cx)
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The opener answered. The button that had the focus gets it back, unless
+    /// something else took it while the buttons were disabled: a focus that was only
+    /// lost lies on the layer root, where the shell puts it.
+    fn link_answered(
+        &mut self,
+        id: u64,
+        opened: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.link_opening.finished(id, opened);
+        self.sync_link_address(cx);
+        if let Some(link) = self.link_focus_return.take() {
+            let lost = window
+                .focused(cx)
+                .is_none_or(|focused| focused == layers::root_focus_handle(cx));
+            if lost {
+                window.focus(&self.about_link_focus[link as usize], cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Gives the address field the address that could not be opened and its name in
+    /// the page's language.
+    fn sync_link_address(&mut self, cx: &mut Context<Self>) {
+        let address = self
+            .link_opening
+            .failed_url()
+            .unwrap_or_default()
+            .to_owned();
+        let label = self.runtime.read(cx).i18n().t(about::LINK_ADDRESS_KEY);
+        self.link_address.update(cx, |input, cx| {
+            input.set_text(&address, cx);
+            input.set_label(label, cx);
+        });
+    }
+
     fn command(&mut self, command: SettingsCommand, cx: &mut Context<Self>) {
         self.runtime.update(cx, |runtime, cx| {
             runtime.send(RuntimeInput::settings(command), cx)
@@ -495,6 +712,8 @@ impl SettingsView {
     /// the resolver's form over when the dialog opened or its groups were replaced.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_resolver_form(cx);
+        // The name of the address field follows the language.
+        self.sync_link_address(cx);
         let settings = self.runtime.read(cx).model().settings();
         let locked = settings.is_locked();
         let remove_open = settings.remove_root_confirm().is_some();
@@ -634,6 +853,13 @@ impl SettingsView {
             runtime.send(RuntimeInput::SetLanguage(language), cx)
         });
     }
+}
+
+/// The size of the window's viewport (width, height), which tells a resized window from
+/// a moved one for the navigation's mark.
+fn window_viewport(window: &Window) -> (f32, f32) {
+    let size = window.viewport_size();
+    (f32::from(size.width), f32::from(size.height))
 }
 
 fn theme_index(choice: ThemeName) -> usize {
@@ -860,7 +1086,7 @@ impl SettingsView {
         let tokens = theme.tokens();
         let colors = &tokens.colors;
         let active = self.active_section();
-        let keyboard = window.last_input_was_keyboard();
+        let keyboard = focus_visible::is_visible(window, cx);
         let links = SettingsSection::ALL.map(|section| {
             let current = section == active;
             let handle = &self.nav_focus[section.index()];
@@ -1017,12 +1243,16 @@ impl SettingsView {
                     )
                     .child(
                         div()
+                            .id(("settings-root-path", index))
+                            .debug_selector(move || root_path_selector(index))
                             .flex_1()
                             .min_w_0()
                             .truncate()
                             .font_family(fonts::MONO)
                             .text_size(px(layout::roots::PATH_SIZE))
                             .text_color(muted)
+                            // The whole path, which the line may cut short.
+                            .text_tooltip(path.clone(), cx)
                             .child(path.clone()),
                     )
                     .child(
@@ -1241,7 +1471,7 @@ impl SettingsView {
         let colors = &tokens.colors;
         // The chosen theme is the active one.
         let current = theme;
-        let keyboard = window.last_input_was_keyboard();
+        let keyboard = focus_visible::is_visible(window, cx);
         let cards = THEME_CHOICES.map(|choice| {
             let checked = choice == current;
             // The checked card is the group's one tab stop.
@@ -1419,8 +1649,10 @@ impl SettingsView {
         let colors = &tokens.colors;
         let current = i18n.language();
         let open = self.language_layer.is_some();
-        let focus_visible =
-            window.last_input_was_keyboard() && self.language_focus.is_focused(window);
+        // `select:focus-visible`: WebKit gives a focused `select` the ring however the
+        // focus came, also by a press (`shouldAlwaysHaveFocusVisibleWhenFocused`), as it
+        // does a text field.
+        let focus_visible = self.language_focus.is_focused(window);
         let field = div()
             .id(LANGUAGE_SELECT_ID)
             .debug_selector(|| LANGUAGE_SELECT_ID.to_owned())
@@ -1626,7 +1858,7 @@ impl SettingsView {
     ) -> AnyElement {
         let tokens = theme.tokens();
         let colors = &tokens.colors;
-        let keyboard = window.last_input_was_keyboard();
+        let keyboard = focus_visible::is_visible(window, cx);
         let muted = color(colors.text_muted);
         let info = about::info();
         // `grid-cols-[auto_1fr]`: a column of labels as wide as the widest, and the values
@@ -1654,10 +1886,32 @@ impl SettingsView {
                     .min_w_0()
                     .children(rows.iter().map(|(_, value)| value.clone())),
             );
+        let opening = self.link_opening.is_opening();
         let links = AboutLink::ALL.map(|link| {
             Button::new(about_link_id(link), i18n.t(link.label_key()))
                 .debug_selector(about_link_id(link))
-                .on_click(move |_, _, cx| cx.open_url(&link.url()))
+                .track_focus(&self.about_link_focus[link as usize])
+                .disabled(opening)
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.open_link(link, window, cx);
+                }))
+        });
+        // `failedUrl()`: the message, and the address in a read-only field to copy
+        // it from. The field has the frame of every `input` of the stylesheet, and
+        // with it the colour of a field's text, not the message's.
+        let open_error = self.link_opening.failed_url().map(|_| {
+            div()
+                .id(ABOUT_OPEN_ERROR_SELECTOR)
+                .debug_selector(|| ABOUT_OPEN_ERROR_SELECTOR.to_owned())
+                .role(Role::Alert)
+                .flex()
+                .flex_col()
+                .gap(px(layout::about::FALLBACK_GAP))
+                .text_size(px(layout::about::TEXT_SIZE))
+                .line_height(px(TYPOGRAPHY.sm.line_height_px()))
+                .text_color(color(colors.error))
+                .child(div().child(i18n.t(about::OPEN_ERROR_KEY)))
+                .child(self.link_address.clone())
         });
         let paragraph = |key: &str| {
             div()
@@ -1669,6 +1923,7 @@ impl SettingsView {
         let legal = LegalText::ALL.map(|text| {
             let index = text as usize;
             let open = self.legal_open[index];
+            let scroll = self.legal_scroll[index].clone();
             let handle = &self.legal_focus[index];
             let focus_visible = keyboard && handle.is_focused(window);
             div()
@@ -1716,10 +1971,12 @@ impl SettingsView {
                             .debug_selector(move || legal_text_selector(text))
                             .mt(px(layout::about::DETAILS_TEXT_MARGIN_TOP))
                             .max_h(px(layout::about::DETAILS_TEXT_MAX_HEIGHT))
+                            .track_scroll(&scroll.handle)
                             .overflow_y_scroll()
                             .text_size(px(layout::about::DETAILS_TEXT_SIZE))
                             .line_height(relative(layout::card::DESCRIPTION_LINE_HEIGHT))
-                            .child(text.text()),
+                            .child(text.text())
+                            .child(scroll.bar_element()),
                     )
                 })
         });
@@ -1744,6 +2001,7 @@ impl SettingsView {
                     .gap(px(layout::about::LINKS_GAP))
                     .children(links),
             )
+            .children(open_error)
             .child(paragraph("settings.about.rights"))
             .child(paragraph("settings.about.fileSafety"))
             .children(legal)
@@ -1882,6 +2140,8 @@ impl Render for SettingsView {
         let runtime = self.runtime.downgrade();
         let back = SharedString::from(i18n.t("common.back"));
 
+        self.drive_scroll(window, cx);
+
         // A scenario's navigation click. The runtime holds it back until the launch's
         // work has ended; the section's place is read from the frame before, so the
         // click is made one frame after the page that work left was laid out.
@@ -1896,6 +2156,8 @@ impl Render for SettingsView {
                     .update(cx, |runtime, _| runtime.take_scripted_settings_section());
                 if let Some(section) = section {
                     self.activate_section(section, window, cx);
+                    // A start state is a state at rest: its capture shows no scrollbar.
+                    self.scroll_bar.rest();
                     // What the scenario does after the click can go on.
                     self.runtime
                         .update(cx, |runtime, cx| runtime.scripted_section_clicked(cx));
@@ -1936,6 +2198,7 @@ impl Render for SettingsView {
                             .variant(ButtonVariant::Ghost)
                             .leading_icon(IconName::ArrowLeft, settings_header::BACK_ICON_SIZE)
                             .gap(settings_header::BACK_GAP)
+                            .tooltip(back.clone())
                             .aria_label(back)
                             .on_click(move |_, _, cx| {
                                 runtime::send(&runtime, RuntimeInput::CloseSettings, cx)
@@ -1984,7 +2247,7 @@ impl Render for SettingsView {
             self.danger_section(&i18n, theme, cx),
             self.about_section(&i18n, theme, window, cx),
         ];
-        let keyboard = window.last_input_was_keyboard();
+        let keyboard = focus_visible::is_visible(window, cx);
         let section_ring = FocusRing::base(theme.tokens());
         let sections = SettingsSection::ALL
             .into_iter()
@@ -2026,7 +2289,10 @@ impl Render for SettingsView {
             .pr(px(layout::PAGE_PADDING_X))
             // The navigation follows the scroll position.
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-            .children(sections);
+            .children(sections)
+            // After the sections: `active_section` and `navigate` find a section by
+            // its place among the scroller's children.
+            .child(self.scroll_bar.element(&self.scroll));
 
         let nav = self.nav(&i18n, theme, window, cx);
         let mut dialogs: Vec<AnyElement> = self.dialogs(&i18n, theme, cx).into();

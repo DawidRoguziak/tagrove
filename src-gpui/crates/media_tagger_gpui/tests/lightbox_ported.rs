@@ -34,7 +34,9 @@ use media_tagger_client::{
     backend::{fake::Call, BackendError, FakeBackend, ThumbnailImage, ThumbnailReply},
     exec::{Executor, ManualExecutor},
     i18n::Language,
-    lightbox::{info_rows, FocusTarget, LightboxCommand, LoadState, MediaSource, StageKind},
+    lightbox::{
+        info_rows, FocusTarget, LightboxCommand, LoadState, MediaSource, StageKind, MAX_SIDE,
+    },
     overlay::Phase,
     prefs::MemoryPrefsStore,
     runtime::{RuntimeConfig, RuntimeInput},
@@ -987,6 +989,72 @@ fn resets_media_failure_on_a_b_a(cx: &mut TestAppContext) {
     assert!(!drawn(lightbox::MEDIA_ERROR_SELECTOR, &mut cx));
 }
 
+/// A grey PNG of `width` x `height` pixels.
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("a PNG header");
+    writer
+        .write_image_data(&vec![128u8; (width * height) as usize])
+        .expect("PNG pixels");
+    writer.finish().expect("a PNG");
+    bytes
+}
+
+/// No TS counterpart: the webview decodes and scales its `<img>` itself. A picture
+/// over the decode budget (here one pixel over the longest side) is shown reduced,
+/// where it was the media error before ADR 0050, and the viewer lays it out at its
+/// real size: the fit, the zoom and the pan are those of the picture in the file,
+/// whatever number of pixels was decoded.
+#[gpui::test]
+fn shows_a_picture_over_the_decode_budget_reduced_at_its_real_size(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    // The content says what a file is, not its name.
+    std::fs::write(fixture.path(0), png(MAX_SIDE + 1, 3)).unwrap();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    assert!(drawn(lightbox::IMAGE_SELECTOR, &mut cx));
+    assert!(!drawn(lightbox::MEDIA_ERROR_SELECTOR, &mut cx));
+    let (size, pixels) = view.read_with(&cx, |view, cx| {
+        let originals = view.originals().read(cx);
+        (originals.size(), originals.pixel_size())
+    });
+    assert_eq!(size, Some((MAX_SIDE + 1, 3)), "the size in the file");
+    assert_eq!(pixels, Some((MAX_SIDE, 2)), "the pixels held");
+
+    // The picture is laid out in the proportions of the file, not of what was
+    // decoded, and fitted to the stage.
+    let (rect, intrinsic) = view.read_with(&cx, |view, _| {
+        let controls = view.session().expect("a session").controls();
+        (
+            controls.image_rect().expect("a picture on the stage"),
+            controls.intrinsic(),
+        )
+    });
+    assert_eq!(
+        (intrinsic.width, intrinsic.height),
+        (f64::from(MAX_SIDE + 1), 3.0)
+    );
+    let stage = cx
+        .debug_bounds(lightbox::STAGE_SELECTOR)
+        .expect("the stage");
+    assert!((rect.width - f64::from(f32::from(stage.size.width))).abs() < 0.5);
+    let real = f64::from(MAX_SIDE + 1) / 3.0;
+    assert!(
+        (rect.width / rect.height / real - 1.0).abs() < 0.001,
+        "laid out at {} to 1, the file is {real} to 1",
+        rect.width / rect.height
+    );
+
+    // A step in: the zoom is the viewer's own factor, as for any picture.
+    cx.simulate_keystrokes("+");
+    settle(&fixture, &mut cx);
+    assert!(zoom(&view, &cx) > 1.0);
+}
+
 fn source(asset_id: i64, kind: StageKind, path: &std::path::Path) -> MediaSource {
     MediaSource {
         asset_id,
@@ -1007,8 +1075,8 @@ fn ignores_the_failure_of_a_retired_source(cx: &mut TestAppContext) {
     std::fs::write(&good, JPEG).unwrap();
     let originals = cx.new(|_| Originals::new());
     originals.update(cx, |originals, cx| {
-        originals.show(Some(source(1, StageKind::Image, &broken)), None, cx);
-        originals.show(Some(source(2, StageKind::Image, &good)), None, cx);
+        originals.show(Some(source(1, StageKind::Image, &broken)), cx);
+        originals.show(Some(source(2, StageKind::Image, &good)), cx);
     });
     cx.run_until_parked();
     originals.read_with(cx, |originals, _| {
@@ -1030,12 +1098,8 @@ fn ignores_the_decode_of_a_detached_source(cx: &mut TestAppContext) {
     for previous_id in [10, 11] {
         let originals = cx.new(|_| Originals::new());
         originals.update(cx, |originals, cx| {
-            originals.show(
-                Some(source(previous_id, StageKind::Gif, &previous)),
-                None,
-                cx,
-            );
-            originals.show(Some(source(10, StageKind::Image, &current)), None, cx);
+            originals.show(Some(source(previous_id, StageKind::Gif, &previous)), cx);
+            originals.show(Some(source(10, StageKind::Image, &current)), cx);
         });
         cx.run_until_parked();
         originals.read_with(cx, |originals, _| {
@@ -1059,9 +1123,9 @@ fn loads_one_picture_at_a_time_and_skips_the_sources_passed_by(cx: &mut TestAppC
     let originals = cx.new(|_| Originals::new());
     originals.update(cx, |originals, cx| {
         for id in 1..=5 {
-            originals.show(Some(source(id, StageKind::Gif, &passed)), None, cx);
+            originals.show(Some(source(id, StageKind::Gif, &passed)), cx);
         }
-        originals.show(Some(source(6, StageKind::Image, &last)), None, cx);
+        originals.show(Some(source(6, StageKind::Image, &last)), cx);
         assert_eq!(
             originals.loads_started(),
             1,
@@ -1078,8 +1142,8 @@ fn loads_one_picture_at_a_time_and_skips_the_sources_passed_by(cx: &mut TestAppC
     // A source that is left for nothing (the lightbox closed) is not followed by
     // another load, and the next source is loaded as usual.
     originals.update(cx, |originals, cx| {
-        originals.show(Some(source(7, StageKind::Gif, &passed)), None, cx);
-        originals.show(None, None, cx);
+        originals.show(Some(source(7, StageKind::Gif, &passed)), cx);
+        originals.show(None, cx);
     });
     cx.run_until_parked();
     originals.read_with(cx, |originals, _| {
@@ -1088,7 +1152,7 @@ fn loads_one_picture_at_a_time_and_skips_the_sources_passed_by(cx: &mut TestAppC
         assert!(originals.picture().is_none());
     });
     originals.update(cx, |originals, cx| {
-        originals.show(Some(source(7, StageKind::Gif, &passed)), None, cx);
+        originals.show(Some(source(7, StageKind::Gif, &passed)), cx);
     });
     cx.run_until_parked();
     originals.read_with(cx, |originals, _| {
@@ -1113,7 +1177,7 @@ fn stalling_reader(executor: BackgroundExecutor, stalled: &'static str) -> media
                 None
             })
         } else {
-            Box::pin(async move { std::fs::read(&source.path).ok() })
+            Box::pin(async move { std::fs::read(&source.path).ok().map(media::Loaded::Bytes) })
         }
     })
 }
@@ -1141,7 +1205,7 @@ fn gives_up_a_read_that_does_not_return_once_another_picture_waits(cx: &mut Test
 
     // The shown source's own read is waited for, however long it takes.
     originals.update(cx, |originals, cx| {
-        originals.show(Some(source(1, StageKind::Image, &stalled)), None, cx);
+        originals.show(Some(source(1, StageKind::Image, &stalled)), cx);
     });
     for _ in 0..3 {
         wait(cx);
@@ -1154,7 +1218,7 @@ fn gives_up_a_read_that_does_not_return_once_another_picture_waits(cx: &mut Test
 
     // Another source waits for it, but not for longer than the deadline.
     originals.update(cx, |originals, cx| {
-        originals.show(Some(source(2, StageKind::Image, &good)), None, cx);
+        originals.show(Some(source(2, StageKind::Image, &good)), cx);
     });
     cx.run_until_parked();
     originals.read_with(cx, |originals, _| {
@@ -1171,8 +1235,8 @@ fn gives_up_a_read_that_does_not_return_once_another_picture_waits(cx: &mut Test
 
     // Closing and opening the lightbox again changes nothing about that.
     originals.update(cx, |originals, cx| {
-        originals.show(None, None, cx);
-        originals.show(Some(source(2, StageKind::Image, &good)), None, cx);
+        originals.show(None, cx);
+        originals.show(Some(source(2, StageKind::Image, &good)), cx);
     });
     cx.run_until_parked();
     originals.read_with(cx, |originals, _| {
@@ -1184,13 +1248,13 @@ fn gives_up_a_read_that_does_not_return_once_another_picture_waits(cx: &mut Test
     // source finds no room and waits.
     for id in [3, 4] {
         originals.update(cx, |originals, cx| {
-            originals.show(Some(source(id, StageKind::Image, &stalled)), None, cx);
+            originals.show(Some(source(id, StageKind::Image, &stalled)), cx);
         });
         cx.run_until_parked();
     }
     wait(cx);
     originals.update(cx, |originals, cx| {
-        originals.show(Some(source(5, StageKind::Image, &good)), None, cx);
+        originals.show(Some(source(5, StageKind::Image, &good)), cx);
     });
     wait(cx);
     originals.read_with(cx, |originals, _| {

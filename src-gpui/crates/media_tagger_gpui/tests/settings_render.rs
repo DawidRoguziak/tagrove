@@ -2,7 +2,8 @@
 //! with one root, the appearance and language sections, and the end of the page with
 //! the danger zone and About (epic E17); the import/export section, the duplicate
 //! section after a scan that found a group, and the duplicate resolver with that group
-//! of two files, at rest and with a rename field focused (epic E18). Skipped without a
+//! of two files, at rest and with a rename field focused (epic E18); the About section
+//! with the address of a link that could not be opened. Skipped without a
 //! GPU or software driver, unless `MEDIATAGGER_GPUI_REQUIRE_RENDERER` is set. With
 //! `MEDIATAGGER_GPUI_SCREENSHOT_DIR` set it leaves one PNG per state there for review.
 
@@ -15,7 +16,7 @@ use media_tagger_client::{
     i18n::Language,
     prefs::MemoryPrefsStore,
     runtime::{RuntimeConfig, RuntimeInput},
-    settings::{layout, SettingsCommand, SettingsSection},
+    settings::{about::AboutLink, layout, SettingsCommand, SettingsSection},
     theme::{Rgba, ThemeName},
 };
 use media_tagger_core::models::{
@@ -344,6 +345,98 @@ fn the_settings_page_draws_its_sections_and_marks_the_one_in_view() {
         headless.navigate(SettingsSection::About);
         assert_eq!(headless.active(), SettingsSection::About);
         headless.pixel(&format!("settings-about-{name}.png"), 0.0, 0.0);
+    }
+}
+
+/// `AboutSection.tsx`, `failedUrl()`: the message in the error colour and, below it,
+/// the address in a field with the frame of every `input` of the stylesheet.
+#[test]
+fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
+    if !renderer_available() {
+        return;
+    }
+    for theme in [ThemeName::Dark, ThemeName::Light] {
+        let colors = &theme.tokens().colors;
+        let name = theme.css_name();
+        let mut headless = Headless::open(theme);
+        headless.send(RuntimeInput::OpenSettings);
+        headless.navigate(SettingsSection::About);
+        let before = headless.capture(None);
+
+        // No opener is installed here, so the link counts as not opened.
+        let view = headless.view();
+        let handle = headless.handle();
+        headless
+            .cx
+            .update_window(handle, |_, window, cx| {
+                view.update(cx, |view, cx| view.open_link(AboutLink::Source, window, cx));
+            })
+            .expect("the window is open");
+        headless.settle();
+        let text = headless.cx.update(|cx| {
+            view.read(cx)
+                .link_address()
+                .read(cx)
+                .text_bounds()
+                .expect("the address is drawn")
+        });
+        let frame = headless.frame(&format!("settings-about-open-error-{name}.png"));
+        let (left, top, right, bottom) = (
+            f32::from(text.left()),
+            f32::from(text.top()),
+            f32::from(text.right()),
+            f32::from(text.bottom()),
+        );
+        let middle = (top + bottom) / 2.0;
+
+        // The field: `background: var(--surface-raised)` on the card, `padding: 8px
+        // 10px`, as wide as the card's content.
+        let card = opaque(colors.surface_solid);
+        let fill = mix(colors.surface_raised, card);
+        assert!(
+            near(frame.at(left - 5.0, middle), fill),
+            "{name}: the field's fill left of its text is {:?}, wanted {fill:?}",
+            frame.at(left - 5.0, middle)
+        );
+        assert!(
+            near(frame.at(right - 4.0, middle), fill),
+            "{name}: the field's fill at the end of its line"
+        );
+        assert!(
+            right - left > 600.0,
+            "{name}: the field is {} px wide",
+            right - left
+        );
+        assert!(
+            near(before.at(left - 5.0, middle), card) || !near(before.at(left - 5.0, middle), fill),
+            "{name}: no field was there before"
+        );
+        // The address is written in it, in the colour of a field's text.
+        let ink = |from: f32, to: f32, y: f32, ground: [u8; 3]| {
+            (0..((to - from) as usize))
+                .map(|step| frame.at(from + step as f32, y))
+                .filter(|pixel| !near(*pixel, ground))
+                .collect::<Vec<_>>()
+        };
+        let address = ink(left, left + 200.0, middle, fill);
+        assert!(!address.is_empty(), "{name}: the address is drawn");
+        // The message above it is in the error colour, which is redder than any text
+        // of the card.
+        let message_y = top - 8.0 - layout::about::FALLBACK_GAP - 9.0;
+        let message = ink(left - 10.0, left + 300.0, message_y, card);
+        assert!(!message.is_empty(), "{name}: the message is drawn");
+        let redness = |pixel: &[u8; 3]| i32::from(pixel[0]) - i32::from(pixel[1]);
+        let wanted = redness(&opaque(colors.error));
+        let reddest = message.iter().map(redness).max().unwrap_or(0);
+        assert!(
+            reddest > wanted / 2,
+            "{name}: the message's ink is {reddest} redder than green, the error colour {wanted}"
+        );
+        let address_redness = address.iter().map(redness).max().unwrap_or(0);
+        assert!(
+            address_redness < wanted / 2,
+            "{name}: the address is not written in the error colour"
+        );
     }
 }
 

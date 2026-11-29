@@ -30,7 +30,7 @@ use media_tagger_client::{
         ScenarioSettings, ScenarioTagList,
     },
     settings::{
-        transfer::{export_file_name, is_export_timestamp, utc_export_timestamp},
+        transfer::{export_file_name_at, ExportClock},
         FolderPickerRequest, PathDialogKind, PathDialogRequest, SettingsCommand, SettingsInput,
         SettingsSection,
     },
@@ -353,7 +353,9 @@ impl Runtime {
     /// Opens the folder dialog a settings operation asked for (GPUI's dialog, the XDG
     /// portal on Linux) and hands its answer to that operation. A dialog that could not
     /// open answers with the platform's error; one that closed without an answer counts
-    /// as cancelled.
+    /// as cancelled. The title the model asks for (`FolderPickerRequest::title_key`)
+    /// stops here, as in [`Self::open_path_dialog`]; `prompt` would name the accept
+    /// button, which the Tauri dialog leaves to the toolkit.
     fn open_folder_picker(&mut self, request: FolderPickerRequest, cx: &mut Context<Self>) {
         let answer = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: false,
@@ -384,9 +386,12 @@ impl Runtime {
     }
 
     /// Opens the file dialog an import or export asked for and hands its answer to that
-    /// operation, as [`Self::open_folder_picker`] does for folders. The platform's
-    /// dialogs take neither a title nor a file filter. A save dialog starts in the home
-    /// folder with the export's default name, which carries the local time.
+    /// operation, as [`Self::open_folder_picker`] does for folders. The title and the
+    /// file filter the model asks for (`PathDialogRequest::title`, the extension of its
+    /// kind) stop here: the pinned GPUI names its dialogs itself ("Open Folder", "Open
+    /// File", "Save File") and gives the portal no filter, and `PathPromptOptions` has
+    /// no field for either (ADR 0054). A save dialog starts in the home folder with the
+    /// export's default name, which carries the local time.
     fn open_path_dialog(&mut self, request: PathDialogRequest, cx: &mut Context<Self>) {
         let op = request.op;
         let answered =
@@ -394,9 +399,9 @@ impl Runtime {
         let task = match request.kind {
             PathDialogKind::SaveFile { prefix, extension } => {
                 // The clock is read off the UI thread.
-                let timestamp = cx.background_spawn(async { local_export_timestamp() });
+                let clock = cx.background_spawn(async { export_clock() });
                 cx.spawn(async move |this, cx| {
-                    let name = export_file_name(prefix, &timestamp.await, extension);
+                    let name = export_file_name_at(prefix, extension, clock.await);
                     let directory = home_directory();
                     let Ok(answer) =
                         this.update(cx, |_, cx| cx.prompt_for_new_path(&directory, Some(&name)))
@@ -482,6 +487,12 @@ impl Runtime {
         self.driver.model()
     }
 
+    /// Whether a reply waits in the runtime's inbox for the next [`Self::pump`].
+    /// Reads only; the E2E control surface asks it (ADR 0053).
+    pub fn has_waiting(&self) -> bool {
+        self.driver.has_waiting()
+    }
+
     /// The thumbnails of the gallery's tiles.
     pub fn thumbnails(&self) -> &Entity<Thumbnails> {
         &self.thumbnails
@@ -544,26 +555,44 @@ fn home_directory() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("/"))
 }
 
-/// The local time as an export's default name carries it (`YYYY-MM-DD_HH-mm`). The
-/// standard library knows no time zone, so the system's `date` is asked; when it
-/// cannot answer, the time is UTC. Blocks: call it off the UI thread.
-fn local_export_timestamp() -> String {
-    let local = std::process::Command::new("date")
-        .arg("+%Y-%m-%d_%H-%M")
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
+/// What an export's default name is made from: the system's time, and how far its
+/// time zone is from UTC at that moment. The standard library knows no time zone;
+/// `chrono` reads it in this process (ADR 0055): from `TZ`, else `/etc/localtime`,
+/// else the zone `iana-time-zone` names, else UTC, so a system without a zone gives
+/// an offset of zero. The offset is left out, and the name is then in UTC, when
+/// `chrono` has no single offset for the moment, when its lookup panics (`chrono`
+/// 0.4.42 does for an offset of a day or more, which only a hand-set `TZ` such as
+/// `UTC-24` or a crafted zone file gives; real zone data has none), or when the time
+/// does not fit an `i64`. Reads files: call it off the UI thread.
+fn export_clock() -> ExportClock {
+    let unix_seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    clock_with(unix_seconds, local_offset)
+}
+
+/// The offset of the system's time zone at `seconds` since 1970, as `chrono` reads it.
+/// May panic (see [`export_clock`]).
+fn local_offset(seconds: i64) -> Option<i32> {
+    use chrono::TimeZone as _;
+
+    chrono::Local
+        .timestamp_opt(seconds, 0)
+        .single()
+        .map(|local| local.offset().local_minus_utc())
+}
+
+/// The clock of `unix_seconds` with the offset `lookup` gives for it. The lookup runs
+/// under [`crate::media::guarded`]: on GPUI's worker threads a panic would drop the
+/// task and the awaiting UI task would panic, so one gives no offset instead.
+fn clock_with(unix_seconds: u64, lookup: impl FnOnce(i64) -> Option<i32>) -> ExportClock {
+    let utc_offset_seconds = i64::try_from(unix_seconds)
         .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|text| text.trim().to_owned())
-        .filter(|text| is_export_timestamp(text));
-    local.unwrap_or_else(|| {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs());
-        utc_export_timestamp(now)
-    })
+        .and_then(|seconds| crate::media::guarded(|| lookup(seconds)));
+    ExportClock {
+        unix_seconds,
+        utc_offset_seconds,
+    }
 }
 
 /// Sends `input` to `runtime` from a place that only has the `App`.
@@ -583,7 +612,98 @@ mod tests {
         task::{Context, Poll, Wake},
     };
 
-    use super::WakeSignal;
+    use media_tagger_client::settings::transfer::{export_file_name_at, ExportClock};
+
+    use super::{clock_with, export_clock, WakeSignal};
+
+    /// The clock of an export's name is read in this process: the system's time, an
+    /// offset of less than a day (the range of `chrono`'s `FixedOffset`), and a name of
+    /// the Tauri interface's length.
+    #[test]
+    fn the_export_clock_reads_the_system_time_and_a_plausible_offset() {
+        let before = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("after 1970")
+            .as_secs();
+        let clock = export_clock();
+        assert!(clock.unix_seconds >= before && clock.unix_seconds <= before + 60);
+        let offset = clock.utc_offset_seconds.expect("the present has an offset");
+        assert!(offset.abs() < 86_400, "{offset}");
+        let name = export_file_name_at("tags-export", "csv", clock);
+        assert_eq!(
+            name.len(),
+            "tags-export-2026-11-24_12-34.csv".len(),
+            "{name}"
+        );
+    }
+
+    /// A lookup that panics, as `chrono` 0.4.42 does for a zone whose offset is a day
+    /// or more, gives no offset, and the export is named in UTC; the panic does not
+    /// leave the clock.
+    #[test]
+    fn a_panicking_offset_lookup_gives_no_offset_and_a_utc_name() {
+        // 2026-11-24T23:30:00Z.
+        let seconds = 1_795_563_000;
+        let clock = clock_with(seconds, |_| panic!("No such local time"));
+        assert_eq!(
+            clock,
+            ExportClock {
+                unix_seconds: seconds,
+                utc_offset_seconds: None,
+            }
+        );
+        assert_eq!(
+            export_file_name_at("tags-export", "csv", clock),
+            "tags-export-2026-11-24_23-30.csv"
+        );
+    }
+
+    /// The offset a lookup gives is passed through, for the moment it was asked for.
+    #[test]
+    fn an_offset_lookup_is_asked_for_the_moment_and_passed_through() {
+        let seconds = 1_795_563_000;
+        let clock = clock_with(seconds, |asked| {
+            assert_eq!(asked, 1_795_563_000);
+            Some(3_600)
+        });
+        assert_eq!(clock.utc_offset_seconds, Some(3_600));
+        assert_eq!(
+            export_file_name_at("tags-export", "csv", clock),
+            "tags-export-2026-11-25_00-30.csv"
+        );
+        assert_eq!(clock_with(seconds, |_| None).utc_offset_seconds, None);
+    }
+
+    /// End to end with the real `chrono`: under `TZ=UTC-24` (a POSIX rule, read
+    /// without a zone file, whose offset of a day `chrono` 0.4.42 cannot hold) the
+    /// clock has no offset instead of ending the process. Runs this test binary again
+    /// as a child for this one test, so the zone of this process is not changed.
+    #[test]
+    fn an_offset_of_a_day_gives_no_offset_instead_of_a_panic() {
+        const CHILD: &str = "MEDIATAGGER_GPUI_TEST_EXPORT_CLOCK_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let clock = export_clock();
+            assert_eq!(clock.utc_offset_seconds, None, "{clock:?}");
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "runtime::tests::an_offset_of_a_day_gives_no_offset_instead_of_a_panic",
+                "--test-threads=1",
+            ])
+            .env(CHILD, "1")
+            .env("TZ", "UTC-24")
+            .output()
+            .expect("the test binary runs");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(stdout.contains("1 passed"), "{stdout}");
+    }
 
     struct CountingWaker(AtomicUsize);
 

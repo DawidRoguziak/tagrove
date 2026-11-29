@@ -61,6 +61,7 @@ Uruchamiane przez `job.py start E10 checks`:
 ## Scenariusze porównania
 
 - `gallery-default`: Seed: obrazy PNG + 1 GIF + 2 wideo; domyślny rozmiar kafli; widoczny pasek przewijania i scrubber.
+- `gallery-timeline`, `gallery-timeline-hover`, `gallery-timeline-focus` i te same trzy z `-light` (dodane 2026-11-28, po zamknięciu epiku): seed osi czasu, 120 plików w 30 miesiącach; szyna w spoczynku, pod kursorem i z fokusem z klawiatury. Opisy w `scenarios` pliku epics.json.
 
 ## Ryzyka
 
@@ -89,7 +90,7 @@ Wpisy tylko dopisywane, format w [README](README.md#protokół-notatek).
   - test:all (bramka): przeszło
 
 ### 2026-11-22 — agent naprawczy luk E10 (wygląd paska i szyny)
-- Zrobione: zastępcze porównanie wyglądu (jak plansza `kit` w E05): pasek i szyna narysowane rendererem headless w obu motywach przy 100 000 wynikach z 60 miesięcy, piksele zmierzone względem klas `GalleryScrollbar.tsx` i `GalleryTimelineScrubber.tsx`. Naprawiono etykietę miesiąca: 11,5 px wysokości zamiast 26 px, bo widok brał stosunek `TYPOGRAPHY.xs.line_height` (16/12) za piksele (src-gpui/crates/media_tagger_gpui/src/views/gallery/position.rs:393, :407; `label_height` i `label_line_height` w src-gpui/crates/media_tagger_client/src/gallery/timeline.rs:534, :540). Nowy test `tests/gallery_position_render.rs` (pomija się bez renderera, chyba że ustawiono `MEDIATAGGER_GPUI_REQUIRE_RENDERER`), asercja wysokości etykiety w `tests/gallery_position.rs:618` i test jednostkowy w timeline.rs:812. Raport: reports/E10-review-open.md. Zaktualizowano testing.md i library-query-and-gallery.md.
+- Zrobione: zastępcze porównanie wyglądu (jak plansza `kit` w E05): pasek i szyna narysowane rendererem headless w obu motywach przy 100 000 wynikach z 60 miesięcy, piksele zmierzone względem klas `GalleryScrollbar.tsx` i `GalleryTimelineScrubber.tsx`. Naprawiono etykietę miesiąca: 11,5 px wysokości zamiast 26 px, bo widok brał stosunek `TYPOGRAPHY.xs.line_height` (16/12) za piksele (src-gpui/crates/media_tagger_gpui/src/views/gallery/position.rs:393, :407; `label_height` i `label_line_height` w src-gpui/crates/media_tagger_client/src/gallery/timeline.rs:534, :540). Nowy test `tests/gallery_position_render.rs` (pomija się bez renderera, chyba że ustawiono `MEDIATAGGER_GPUI_REQUIRE_RENDERER`), asercja wysokości etykiety w `tests/gallery_position.rs:618` i test jednostkowy w timeline.rs:812. Zaktualizowano testing.md i library-query-and-gallery.md.
 - Odkryte: poza etykietą wszystko zgodne z klasami Solid (położenie, tor `base-content/5` i `/10`, kciuk `--border-strong` min. 32 px, znacznik `primary/70`, znaczniki lat `base-content/30`, lata `base-content/60` tylko pod kursorem, etykieta `--surface-solid` z ramką i cieniem, pierścień 2 px `primary` 2 px od elementu, tylko po klawiaturze). Zrzut Tauri `gallery-tiles-large` potwierdza, że kafle kończą się na x 1405, a nakładkowy pasek WebKitGTK nie ma rynny, więc odległości od prawej krawędzi są te same. Różnice świadome: pasek GPUI zawsze własny (ADR 0042), fonty poza parytetem pikselowym (D10).
 - Zostało: porównanie z działającą aplikacją Tauri wymaga seedu wielomiesięcznego w e2e/compare/ (decyzja planu; propozycja seedu `timeline` i scenariusza `gallery-timeline` w raporcie). Najechanie prawdziwą myszą w oknie GPUI niesprawdzone (test wysyła zdarzenia przez `Window::dispatch_event`).
 - Testy:

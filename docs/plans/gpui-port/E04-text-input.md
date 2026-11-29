@@ -98,4 +98,4 @@ Wpisy tylko dopisywane, format w [README](README.md#protokół-notatek).
 
 ### 2026-11-22 — agent naprawczy luk E12
 
-- Z epiku E12: `TextInput` rysuje karetkę także w nieaktywnym oknie; pole Tauri (WebKit) w nieaktywnym oknie karetki nie pokazuje. Widać to w zrzucie porównania `search-suggestions` (okno harnessu nigdy nie jest aktywne). Różnica minor, nienaprawiona (docs/plans/gpui-port/reports/E12-review-open.md).
+- Z epiku E12: `TextInput` rysuje karetkę także w nieaktywnym oknie; pole Tauri (WebKit) w nieaktywnym oknie karetki nie pokazuje. Widać to w zrzucie porównania `search-suggestions` (okno harnessu nigdy nie jest aktywne). Różnica minor, nienaprawiona.

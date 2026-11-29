@@ -18,13 +18,17 @@
 //! Both come before the tiles in the view's children, so the tab order is bar,
 //! timeline, then the load error banner's Retry, as in the Solid DOM. What reaches
 //! over the tiles (the month label, the year labels, the focus rings) is `deferred`
-//! and so painted above them, like the Solid rail's `z-10`.
+//! and so painted above them, like the Solid rail's `z-10`. A deferred element is
+//! painted without the content mask of its ancestors, so the rail's own layer cuts
+//! itself at the gallery's viewport ([`rail_layer`]), where the Solid scroller cuts
+//! the rail's: a label at the first month's marker shows only its lower part and never
+//! lies over the tools row.
 
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    canvas, deferred, div, prelude::*, px, AnyElement, Bounds, Context, DispatchPhase, Hsla,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Orientation, Pixels, Role,
+    canvas, deferred, div, prelude::*, px, AnyElement, Bounds, Context, Deferred, DispatchPhase,
+    Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Orientation, Pixels, Role,
     SharedString, Window,
 };
 use media_tagger_client::{
@@ -49,6 +53,7 @@ use super::{
     grid::{LineDown, LineUp, PageDown, PageUp, ScrollEnd, ScrollStart},
     GalleryView,
 };
+use crate::ui::focus_visible;
 use crate::ui::{
     fonts,
     theme::{box_shadows, color, focus_ring, RingBorder},
@@ -60,6 +65,14 @@ pub const SCROLLBAR_THUMB_SELECTOR: &str = "gallery-scroll-thumb";
 pub const TIMELINE_SELECTOR: &str = "gallery-timeline";
 pub const TIMELINE_MARKER_SELECTOR: &str = "gallery-timeline-marker";
 pub const TIMELINE_LABEL_SELECTOR: &str = "gallery-timeline-label";
+/// The box the rail's layer is cut at: the gallery's viewport.
+pub const TIMELINE_LAYER_SELECTOR: &str = "gallery-timeline-layer";
+
+/// The debug selector of the year beside the tick of `year`, drawn while the pointer
+/// is over the rail.
+pub fn timeline_year_selector(year: u32) -> String {
+    format!("gallery-timeline-year-{year}")
+}
 
 /// The debug selector of the tick of `year` on the timeline.
 pub fn timeline_tick_selector(year: u32) -> String {
@@ -111,6 +124,37 @@ fn drag_listeners(
     )
     .absolute()
     .size_0()
+}
+
+/// The rail's layer above the tiles: `children`, placed as children of the rail are,
+/// painted after the tiles and cut at the gallery's viewport. It is a child of the
+/// rail; `clip` says how far the viewport reaches beyond the rail's edges and
+/// `track` is the rail's height. Nothing in it takes input.
+fn rail_layer(
+    clip: timeline_visuals::RailClip,
+    track: f32,
+    children: impl IntoIterator<Item = AnyElement>,
+) -> Deferred {
+    deferred(
+        div()
+            .debug_selector(|| TIMELINE_LAYER_SELECTOR.to_owned())
+            .absolute()
+            .top(px(-clip.top))
+            .right(px(-clip.right))
+            .bottom(px(-clip.bottom))
+            .left(px(-clip.left))
+            .overflow_hidden()
+            .child(
+                // The rail's own box again, so the children keep the rail's coordinates.
+                div()
+                    .absolute()
+                    .top(px(clip.top))
+                    .left(px(clip.left))
+                    .w(px(TIMELINE_WIDTH))
+                    .h(px(track))
+                    .children(children),
+            ),
+    )
 }
 
 impl GalleryView {
@@ -271,8 +315,7 @@ impl GalleryView {
         }
         let visuals = scrollbar_visuals(theme.tokens());
         let metrics = self.scrollbar_metrics();
-        let focus_visible =
-            self.scrollbar_focus.is_focused(window) && window.last_input_was_keyboard();
+        let focus_visible = focus_visible::ring_shows(&self.scrollbar_focus, window, cx);
         let value = scrollbar_value_now(self.first_visible(), count);
         let bar = div()
             .id(SCROLLBAR_SELECTOR)
@@ -357,12 +400,13 @@ impl GalleryView {
         let language = i18n.language();
         let no_date = i18n.t("gallery.timelineNoDate");
         let focused = self.timeline_focus.is_focused(window);
-        let focus_visible = focused && window.last_input_was_keyboard();
+        let focus_visible = focused && focus_visible::is_visible(window, cx);
         let current_text = timeline.month_text(timeline.current(), language, &no_date);
         let track = timeline.track() as f32;
         let hovered = self.timeline_hovered;
 
-        let ticks = timeline.ticks().into_iter().map(|tick| {
+        let year_ticks = timeline.ticks();
+        let ticks = year_ticks.iter().map(|tick| {
             let year = tick.year;
             div()
                 .debug_selector(move || timeline_tick_selector(year))
@@ -372,20 +416,23 @@ impl GalleryView {
                 .w(px(timeline_visuals::TICK_WIDTH))
                 .h(px(timeline_visuals::TICK_HEIGHT))
                 .bg(color(visuals.tick))
-                .when(hovered, |tick| {
-                    tick.child(deferred(
-                        div()
-                            .absolute()
-                            .right(px(timeline_visuals::TICK_LABEL_RIGHT))
-                            .top(px(timeline_visuals::TICK_LABEL_TOP))
-                            .whitespace_nowrap()
-                            .font_family(fonts::MONO)
-                            .text_size(px(timeline_visuals::TICK_LABEL_SIZE))
-                            .line_height(px(timeline_visuals::TICK_LABEL_SIZE))
-                            .text_color(color(visuals.tick_label))
-                            .child(year.to_string()),
-                    ))
-                })
+        });
+        // `group-hover:block`: the years, left of their ticks (`right-3 -top-1.5` of a
+        // tick at the rail's right edge), while the pointer is over the rail.
+        let years = year_ticks.iter().filter(|_| hovered).map(|tick| {
+            let year = tick.year;
+            div()
+                .debug_selector(move || timeline_year_selector(year))
+                .absolute()
+                .right(px(timeline_visuals::TICK_LABEL_RIGHT))
+                .top(px(tick.y as f32 + timeline_visuals::TICK_LABEL_TOP))
+                .whitespace_nowrap()
+                .font_family(fonts::MONO)
+                .text_size(px(timeline_visuals::TICK_LABEL_SIZE))
+                .line_height(px(timeline_visuals::TICK_LABEL_SIZE))
+                .text_color(color(visuals.tick_label))
+                .child(year.to_string())
+                .into_any_element()
         });
 
         let label = timeline.label(focused).map(|label| {
@@ -408,7 +455,17 @@ impl GalleryView {
                 .line_height(px(timeline_visuals::label_line_height()))
                 .shadow(box_shadows(visuals.label_shadow))
                 .child(text)
+                .into_any_element()
         });
+        let ring = focus_visible.then(|| {
+            focus_ring(visuals.focus_ring, TIMELINE_WIDTH / 2.0, RingBorder::NONE)
+                .into_any_element()
+        });
+        // Above the tiles, in the Solid rail's order: the years, the label, the outline.
+        let layer: Vec<AnyElement> = years.chain(label).chain(ring).collect();
+        let clip = timeline_visuals::rail_clip(
+            self.viewport_size.map_or(0.0, |size| f32::from(size.width)),
+        );
 
         let rail_hover: Hsla = color(visuals.rail_hover);
         let rail = div()
@@ -487,13 +544,8 @@ impl GalleryView {
                     .rounded_full()
                     .bg(color(visuals.marker)),
             )
-            .children(label.map(deferred))
-            .when(focus_visible, |rail| {
-                rail.child(deferred(focus_ring(
-                    visuals.focus_ring,
-                    TIMELINE_WIDTH / 2.0,
-                    RingBorder::NONE,
-                )))
+            .when(!layer.is_empty(), |rail| {
+                rail.child(rail_layer(clip, track, layer))
             })
             .child(drag_listeners(
                 cx.entity().downgrade(),

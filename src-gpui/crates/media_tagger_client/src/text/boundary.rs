@@ -3,6 +3,18 @@
 //!
 //! All offsets are UTF-8 byte offsets. Every function accepts any offset, including
 //! one past the end or inside a character, and returns one on a character boundary.
+//!
+//! # Origin and licence
+//!
+//! [`prev_grapheme`] and [`next_grapheme`] are derived from `previous_boundary` and
+//! `next_boundary` of `crates/gpui/examples/input.rs` in the Zed repository
+//! (<https://github.com/zed-industries/zed>, commit
+//! `d01b134cddf5e4f71964deb2d6f81cdb38fcf1e7`), Copyright 2022 - 2025 Zed Industries,
+//! Inc., licensed under the Apache License, Version 2.0; the full text of the licence
+//! is `LICENSES/Apache-2.0.txt` at the root of this repository. Changed for Tagrove
+//! (changes under Tagrove's licence, `LICENSE` at the root): they are free functions
+//! over a `str`; everything else in this file (words, the nearest boundary, clamping)
+//! is new.
 
 use std::ops::Range;
 
@@ -92,6 +104,13 @@ pub fn next_word_end(text: &str, offset: usize) -> usize {
         .map(|(start, segment)| (start + segment.len(), segment))
         .find(|(end, segment)| *end > offset && is_word(segment))
         .map_or(text.len(), |(end, _)| end)
+}
+
+/// Where each word starts that Ctrl+Left stops at, from the start of the text on.
+pub fn word_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    text.split_word_bound_indices()
+        .filter(|(_, segment)| is_word(segment))
+        .map(|(start, _)| start)
 }
 
 /// The word segment that contains the character at `offset` (a double click): a word,
@@ -247,6 +266,24 @@ mod tests {
         assert_eq!(next_word_end(text, 14), 17);
         assert_eq!(prev_word_start(text, 17), 14);
         assert_eq!(prev_word_start(text, 11), 2);
+    }
+
+    #[test]
+    fn the_word_starts_are_the_stops_of_ctrl_left() {
+        let text = "foo, bar_baz  -qux 👍🏽";
+
+        let starts: Vec<usize> = word_starts(text).collect();
+
+        assert_eq!(starts, vec![0, 5, 15, 19]);
+        let mut left = vec![text.len()];
+        while *left.last().unwrap() > 0 {
+            left.push(prev_word_start(text, *left.last().unwrap()));
+        }
+        left.reverse();
+        left.pop();
+        assert_eq!(starts, left);
+        assert_eq!(word_starts("  ..  ").count(), 0);
+        assert_eq!(word_starts("").count(), 0);
     }
 
     #[test]

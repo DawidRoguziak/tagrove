@@ -10,7 +10,9 @@ fn main() -> ExitCode {
             println!("{}", media_tagger_gpui::profile::BUILT_IDENTIFIER);
             return ExitCode::SUCCESS;
         }
-        Ok(Command::Run { scenario }) => media_tagger_gpui::run(scenario.as_deref()),
+        Ok(Command::Run { scenario, control }) => {
+            media_tagger_gpui::run(scenario.as_deref(), control)
+        }
         Err(error) => Err(error.into()),
     };
     match outcome {

@@ -70,6 +70,81 @@ impl AboutLink {
     }
 }
 
+/// What the section says when a link could not be opened, and the name of the field
+/// that then holds the address (`role="alert"` with `settings.about.openError`, and the
+/// read-only `input` named `settings.about.linkAddress`).
+pub const OPEN_ERROR_KEY: &str = "settings.about.openError";
+pub const LINK_ADDRESS_KEY: &str = "settings.about.linkAddress";
+
+/// A link the section asks the adapter to open. The answer names the request
+/// ([`LinkOpening::finished`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenRequest {
+    pub id: u64,
+    pub url: String,
+}
+
+/// What the section knows of the links it asked the system to open (`opening` and
+/// `failedUrl` of `AboutSection.tsx`, the state of `openLink`).
+///
+/// While a link is being opened both buttons are disabled, so one request is on its
+/// way at most. A request clears the address of the failure before it; a request that
+/// fails leaves its address for the reader to copy, and one that succeeds leaves
+/// nothing. The state belongs to the page: a page made anew starts without it, as the
+/// remounted Solid section does.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LinkOpening {
+    /// The request that has not been answered.
+    opening: Option<OpenRequest>,
+    /// The address the last answered request could not open.
+    failed: Option<String>,
+    issued: u64,
+}
+
+impl LinkOpening {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A click on the button of `link`: the request to hand to the opener, or nothing
+    /// while another one is on its way (its button is disabled).
+    pub fn start(&mut self, link: AboutLink) -> Option<OpenRequest> {
+        if self.opening.is_some() {
+            return None;
+        }
+        self.issued += 1;
+        let request = OpenRequest {
+            id: self.issued,
+            url: link.url(),
+        };
+        self.failed = None;
+        self.opening = Some(request.clone());
+        Some(request)
+    }
+
+    /// The opener answered the request `id`: `opened` when the system's launcher was
+    /// started. An answer to a request that is not the one on its way changes nothing.
+    pub fn finished(&mut self, id: u64, opened: bool) {
+        if self.opening.as_ref().is_none_or(|request| request.id != id) {
+            return;
+        }
+        let request = self.opening.take();
+        if !opened {
+            self.failed = request.map(|request| request.url);
+        }
+    }
+
+    /// A link is being opened: the buttons are disabled.
+    pub fn is_opening(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    /// The address to show for copying: the one the last request could not open.
+    pub fn failed_url(&self) -> Option<&str> {
+        self.failed.as_deref()
+    }
+}
+
 /// The two folding legal texts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LegalText {
@@ -112,5 +187,71 @@ mod tests {
         );
         assert!(LICENSE_TEXT.contains("GNU GENERAL PUBLIC LICENSE"));
         assert!(!PRIVACY_TEXT.is_empty());
+    }
+
+    // AboutSection.test.tsx, "uses the system opener only after a click and shows a
+    // selectable address on failure": the failed address shows until the next link is
+    // asked for, and a link that opens leaves none.
+    #[test]
+    fn a_link_that_cannot_be_opened_leaves_its_address_until_the_next_request() {
+        let mut opening = LinkOpening::new();
+        assert!(!opening.is_opening());
+        assert_eq!(opening.failed_url(), None);
+
+        let source = opening.start(AboutLink::Source).expect("a request");
+        assert_eq!(source.url, info().repository);
+        assert!(opening.is_opening());
+        assert_eq!(opening.failed_url(), None);
+        opening.finished(source.id, false);
+        assert!(!opening.is_opening());
+        assert_eq!(opening.failed_url(), Some(info().repository.as_str()));
+
+        // The next request takes the address away at once, before it is answered.
+        let contact = opening.start(AboutLink::Contact).expect("a request");
+        assert_eq!(contact.url, format!("{}/issues", info().repository));
+        assert_ne!(contact.id, source.id);
+        assert_eq!(opening.failed_url(), None);
+        opening.finished(contact.id, true);
+        assert!(!opening.is_opening());
+        assert_eq!(opening.failed_url(), None);
+    }
+
+    // `disabled={opening()}`: no second request while one is on its way, and only the
+    // answer to that one counts.
+    #[test]
+    fn one_link_is_opened_at_a_time_and_only_its_own_answer_counts() {
+        let mut opening = LinkOpening::new();
+        let first = opening.start(AboutLink::Source).expect("a request");
+        assert_eq!(opening.start(AboutLink::Contact), None);
+        assert_eq!(opening.start(AboutLink::Source), None);
+
+        opening.finished(first.id + 1, false);
+        assert!(opening.is_opening(), "an answer to nothing asked");
+        assert_eq!(opening.failed_url(), None);
+
+        opening.finished(first.id, false);
+        let failed = opening.clone();
+        // Answered twice: the second answer finds no request.
+        opening.finished(first.id, true);
+        assert_eq!(opening, failed);
+        assert_eq!(opening.failed_url(), Some(first.url.as_str()));
+    }
+
+    #[test]
+    fn the_fallback_texts_are_those_of_the_solid_section() {
+        const SECTION: &str =
+            include_str!("../../../../../src/features/settings/sections/AboutSection.tsx");
+        for key in [OPEN_ERROR_KEY, LINK_ADDRESS_KEY] {
+            assert!(
+                SECTION.contains(&format!("t(\"{key}\")")),
+                "AboutSection.tsx no longer uses {key}"
+            );
+        }
+        let i18n = crate::i18n::I18n::new(crate::i18n::Language::En);
+        assert_eq!(
+            i18n.t(OPEN_ERROR_KEY),
+            "Could not open the browser. Copy the address and open it manually."
+        );
+        assert_eq!(i18n.t(LINK_ADDRESS_KEY), "Link address");
     }
 }

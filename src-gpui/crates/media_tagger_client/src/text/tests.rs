@@ -1,7 +1,19 @@
 //! The editing model as a user drives it: typing, moving, selecting, deleting,
 //! clipboard, undo, and an input method composing text.
+//!
+//! # Origin and licence
+//!
+//! Two cases (`the_selection_inside_composed_text_is_relative_to_it_and_in_utf16` and
+//! `the_platform_reads_and_sets_the_selection_in_utf16`) are derived from the tests of
+//! `crates/gpui/examples/input.rs` in the Zed repository
+//! (<https://github.com/zed-industries/zed>, commit
+//! `d01b134cddf5e4f71964deb2d6f81cdb38fcf1e7`), Copyright 2022 - 2025 Zed Industries,
+//! Inc., licensed under the Apache License, Version 2.0; the full text of the licence
+//! is `LICENSES/Apache-2.0.txt` at the root of this repository. Changed for Tagrove
+//! (changes under Tagrove's licence, `LICENSE` at the root): they drive the model
+//! without a window and assert more; every other case is new.
 
-use super::{Change, Edit, LineEditor, Selection, MAX_UNDO_STEPS};
+use super::{Change, Edit, FocusCause, LineEditor, Selection, MAX_UNDO_STEPS};
 
 /// A family joined with zero-width joiners: one grapheme cluster of 18 bytes.
 const FAMILY: &str = "👨\u{200d}👩\u{200d}👧";
@@ -255,6 +267,123 @@ fn select_all_selects_everything_once() {
     assert_eq!(editor.selection(), selection(0, 9));
     assert_eq!(editor.select_all(), Change::None);
     assert_eq!(LineEditor::new().select_all(), Change::None);
+}
+
+#[test]
+fn focus_by_tab_selects_the_whole_text_with_the_caret_at_its_end() {
+    let mut editor = editor("cat dog");
+    editor.move_to(2);
+
+    assert_eq!(editor.focus_gained(FocusCause::Keyboard), Change::Selection);
+
+    assert_eq!(editor.selection(), selection(0, 7));
+    assert_eq!(editor.selected_text(), "cat dog");
+    // Typing replaces what Tab selected, and one undo brings it back.
+    editor.insert("x");
+    assert_eq!(editor.text(), "x");
+    editor.undo();
+    assert_eq!(editor.text(), "cat dog");
+    assert_eq!(editor.selection(), selection(0, 7));
+}
+
+#[test]
+fn focus_by_a_press_or_from_code_leaves_the_selection_alone() {
+    for cause in [FocusCause::Pointer, FocusCause::Program] {
+        let mut editor = editor("cat dog");
+        editor.set_selection(1..3);
+
+        assert_eq!(editor.focus_gained(cause), Change::None, "{cause:?}");
+
+        assert_eq!(editor.selection(), selection(1, 3), "{cause:?}");
+    }
+}
+
+#[test]
+fn focus_by_tab_changes_nothing_in_an_empty_or_fully_selected_field() {
+    let mut empty = LineEditor::new();
+    assert_eq!(empty.focus_gained(FocusCause::Keyboard), Change::None);
+    assert_eq!(empty.selection(), Selection::caret(0));
+
+    let mut selected = editor("tag");
+    selected.select_all();
+    assert_eq!(selected.focus_gained(FocusCause::Keyboard), Change::None);
+    assert_eq!(selected.selection(), selection(0, 3));
+}
+
+#[test]
+fn focus_by_tab_closes_the_undo_step_of_what_was_typed_before() {
+    let mut editor = LineEditor::new();
+    type_chars(&mut editor, "ab");
+
+    editor.focus_gained(FocusCause::Keyboard);
+    type_chars(&mut editor, "c");
+
+    assert_eq!(editor.text(), "c");
+    editor.undo();
+    assert_eq!(editor.text(), "ab");
+    editor.undo();
+    assert_eq!(editor.text(), "");
+}
+
+#[test]
+fn a_middle_click_pastes_at_the_pressed_position_and_not_at_the_old_caret() {
+    let mut editor = editor("0123456789");
+    editor.set_selection(7..9);
+
+    assert_eq!(editor.paste_at(5, "MID"), Change::Text);
+
+    assert_eq!(editor.text(), "01234MID56789");
+    assert_eq!(editor.selection(), Selection::caret(8));
+    // One undo step: the text comes back with the caret where the press put it.
+    editor.undo();
+    assert_eq!(editor.text(), "0123456789");
+    assert_eq!(editor.selection(), Selection::caret(5));
+}
+
+#[test]
+fn a_middle_click_paste_is_one_line_like_any_paste() {
+    let mut editor = editor("ab");
+
+    editor.paste_at(1, "P\nQ\tR\r\n");
+
+    assert_eq!(editor.text(), "aP Q Rb");
+    assert_eq!(editor.selection(), Selection::caret(6));
+}
+
+#[test]
+fn a_middle_click_whose_paste_is_refused_only_moves_the_caret() {
+    let mut editor = editor("1234");
+    editor.set_accept(Some(digits_only));
+
+    assert_eq!(editor.paste_at(2, "x9"), Change::Selection);
+
+    assert_eq!(editor.text(), "1234");
+    assert_eq!(editor.selection(), Selection::caret(2));
+    assert!(!editor.can_undo());
+    // An accepted paste goes in at the pressed position.
+    assert_eq!(editor.paste_at(0, "9\n"), Change::Text);
+    assert_eq!(editor.text(), "91234");
+}
+
+#[test]
+fn a_middle_click_with_an_empty_primary_selection_moves_the_caret() {
+    let mut editor = editor("tag");
+
+    assert_eq!(editor.paste_at(1, ""), Change::Selection);
+    assert_eq!(editor.paste_at(1, "\n"), Change::None);
+
+    assert_eq!(editor.text(), "tag");
+    assert_eq!(editor.selection(), Selection::caret(1));
+}
+
+#[test]
+fn a_middle_click_inside_a_cluster_pastes_on_a_character_boundary() {
+    let mut editor = editor("a👍🏽b");
+
+    // Byte 3 is inside the emoji; the caret goes to the character boundary before.
+    editor.paste_at(3, "x");
+
+    assert_eq!(editor.text(), "ax👍🏽b");
 }
 
 #[test]
@@ -830,4 +959,80 @@ fn no_utf16_offset_can_make_the_buffer_slice_inside_a_character() {
             assert!(editor.text().contains('🙂'));
         }
     }
+}
+
+// `readonly` of a DOM `input`: the address the About section shows for copying.
+#[test]
+fn a_read_only_buffer_moves_its_selection_and_keeps_its_text() {
+    let mut editor = editor("https://example.invalid/issues");
+    editor.set_read_only(true);
+    assert!(editor.is_read_only());
+    let text = editor.text().to_owned();
+
+    assert_eq!(editor.insert("x"), Change::None);
+    assert_eq!(editor.paste("pasted"), Change::None);
+    assert_eq!(
+        editor.paste_at(3, "pasted"),
+        Change::Selection,
+        "the caret went there"
+    );
+    assert_eq!(editor.replace_range(0..5, "ftp"), Change::None);
+    for edit in [
+        Edit::DeleteBackward,
+        Edit::DeleteForward,
+        Edit::DeleteWordBackward,
+        Edit::DeleteWordForward,
+        Edit::Undo,
+        Edit::Redo,
+    ] {
+        assert_eq!(editor.apply(edit), Change::None, "{edit:?}");
+    }
+    assert_eq!(editor.text(), text);
+    assert!(!editor.can_undo());
+
+    // The selection is the user's: keys, a double click, Tab.
+    assert_eq!(editor.apply(Edit::SelectAll), Change::Selection);
+    assert_eq!(editor.selected_text(), text);
+    assert_eq!(editor.apply(Edit::MoveToStart), Change::Selection);
+    assert_eq!(editor.apply(Edit::SelectWordRight), Change::Selection);
+    assert_eq!(editor.selected_text(), "https");
+    assert_eq!(
+        editor.select_word_at(10),
+        8..23,
+        "a dot inside a word joins it"
+    );
+    assert_eq!(editor.focus_gained(FocusCause::Keyboard), Change::Selection);
+    assert_eq!(editor.selected_text(), text);
+
+    // A cut takes nothing, and the selection stays for a copy.
+    assert_eq!(editor.cut(), (None, Change::None));
+    assert_eq!(editor.selected_text(), text);
+    assert_eq!(editor.text(), text);
+}
+
+#[test]
+fn a_read_only_buffer_takes_nothing_from_an_input_method() {
+    let mut editor = editor("address");
+    editor.set_read_only(true);
+
+    assert_eq!(editor.ime_compose(None, "ni", None), Change::None);
+    assert!(!editor.is_composing());
+    assert_eq!(editor.ime_commit(None, "x"), Change::None);
+    assert_eq!(editor.ime_commit(Some(0..3), "x"), Change::None);
+    assert_eq!(editor.ime_unmark(), Change::None);
+    assert_eq!(editor.text(), "address");
+    assert_eq!(editor.selection(), Selection::caret(7));
+}
+
+#[test]
+fn the_owner_sets_the_text_of_a_read_only_buffer_and_can_make_it_editable_again() {
+    let mut editor = LineEditor::new();
+    editor.set_read_only(true);
+    assert_eq!(editor.set_text("one"), Change::Text);
+    assert_eq!(editor.text(), "one");
+    assert_eq!(editor.insert("x"), Change::None);
+
+    editor.set_read_only(false);
+    assert_eq!(editor.insert("x"), Change::Text);
+    assert_eq!(editor.text(), "onex");
 }

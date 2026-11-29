@@ -95,7 +95,9 @@ fn the_e2e_profile_refuses_an_unknown_scenario_before_the_display_check() {
          group-order-modal, lightbox-image, lightbox-image-zoomed, lightbox-gif, lightbox-video, \
          lightbox-delete-confirm, settings-scan, settings-appearance-language, \
          settings-danger-about, settings-import-export, settings-duplicates, \
-         duplicates-resolver, kit"
+         duplicates-resolver, gallery-timeline, gallery-timeline-hover, \
+         gallery-timeline-focus, gallery-timeline-light, gallery-timeline-light-hover, \
+         gallery-timeline-light-focus, kit"
     );
     assert!(
         is_empty_dir(tmp.path()),
@@ -119,6 +121,8 @@ fn the_e2e_profile_accepts_its_scenarios_and_goes_on_to_the_display_check() {
         Some("gallery-tiles-small"),
         Some("gallery-tiles-large"),
         Some("gallery-selection"),
+        Some("gallery-timeline"),
+        Some("gallery-timeline-light-focus"),
     ] {
         let error = error_of(run_scenario_with(profile::E2E.identifier, scenario, &env));
 

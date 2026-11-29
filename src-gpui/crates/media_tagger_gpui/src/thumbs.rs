@@ -15,6 +15,12 @@
 //! - the JPEG bytes of an answer are decoded on GPUI's background executor;
 //! - only the bookkeeping (demand, cache, events) runs here, woken like the runtime.
 //!
+//! A decode that panics on the bytes it was given is caught where it is handed to the
+//! background executor ([`guarded`], the guard of the lightbox's originals) and counts
+//! as a failed decode, so the tile shows what it shows for bytes that are no picture.
+//! GPUI's worker threads do not catch a panic: the task of a panicked thread is
+//! dropped, and awaiting a dropped task panics on the UI thread.
+//!
 //! A decoded picture is held twice: its pixels in the [`PictureCache`] and, once
 //! drawn, a texture in the window's sprite atlas. The cache is bounded in bytes, and
 //! every picture it drops is taken out of the atlas as well
@@ -31,10 +37,14 @@ use media_tagger_client::{
     thumbs::{ThumbnailEvent, ThumbnailFetcher, ThumbnailKey, ThumbnailPipeline},
 };
 
-use crate::runtime::WakeSignal;
+use crate::{media::guarded, runtime::WakeSignal};
 
 /// A decoded thumbnail.
 pub type Picture = Arc<RenderImage>;
+
+/// What decodes the bytes of a thumbnail into a picture and its size in bytes, on a
+/// background thread. `None`: the bytes are no picture.
+pub type Decoder = Arc<dyn Fn(Vec<u8>, SvgRenderer) -> Option<(Picture, usize)> + Send + Sync>;
 
 /// What a tile draws for its thumbnail.
 #[derive(Clone)]
@@ -67,6 +77,7 @@ pub struct Thumbnails {
     /// Pictures the cache dropped whose textures are still in the atlas.
     retired: Vec<Picture>,
     decoding: usize,
+    decoder: Decoder,
     _pump: Task<()>,
 }
 
@@ -115,8 +126,15 @@ impl Thumbnails {
             resolver: Vec::new(),
             retired: Vec::new(),
             decoding: 0,
+            decoder: Arc::new(decode_picture),
             _pump: pump,
         }
+    }
+
+    /// Replaces what decodes the thumbnails: a test's decoder may panic, as a decoder
+    /// does on bytes it was not written for.
+    pub fn set_decoder(&mut self, decoder: Decoder) {
+        self.decoder = decoder;
     }
 
     /// The tiles the grid renders now and whether fast scrolling paused demand. Tiles
@@ -234,7 +252,10 @@ impl Thumbnails {
         cx: &mut Context<Self>,
     ) {
         let renderer = cx.svg_renderer();
-        let decoded = cx.background_spawn(async move { decode_picture(image.bytes, renderer) });
+        let decoder = self.decoder.clone();
+        // A panic of the decoder ends here as a failed decode, not in the task below.
+        let decoded =
+            cx.background_spawn(async move { guarded(|| decoder(image.bytes, renderer)) });
         self.decoding += 1;
         cx.spawn(async move |this, cx| {
             let picture = decoded.await;
@@ -296,6 +317,12 @@ impl Thumbnails {
         self.driver.model().in_flight() + self.decoding
     }
 
+    /// Whether an answer waits in the pipeline's inbox for the next [`Self::pump`].
+    /// Reads only; the E2E control surface asks it (ADR 0053).
+    pub fn has_waiting(&self) -> bool {
+        self.driver.has_waiting()
+    }
+
     /// Tiles in range.
     pub fn tiles_in_range(&self) -> usize {
         self.demand.len()
@@ -304,7 +331,7 @@ impl Thumbnails {
 
 /// Decodes the JPEG bytes of a thumbnail into a picture and its size in bytes.
 /// `None`: the bytes are no picture. Runs on a background thread.
-fn decode_picture(bytes: Vec<u8>, renderer: SvgRenderer) -> Option<(Picture, usize)> {
+pub fn decode_picture(bytes: Vec<u8>, renderer: SvgRenderer) -> Option<(Picture, usize)> {
     let picture = Image::from_bytes(ImageFormat::Jpeg, bytes)
         .to_image_data(renderer)
         .ok()?;

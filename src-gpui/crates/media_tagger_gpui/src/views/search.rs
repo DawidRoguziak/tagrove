@@ -43,9 +43,11 @@ use crate::{
         button::Button,
         fonts,
         icon::Icon,
+        scrollbar::ScrollArea,
         segmented::{SegmentedControl, SegmentedEvent, SegmentedOption},
         text_input::{actions as field_actions, TextInput, TextInputEvent},
         theme::{self, color},
+        tooltip::TooltipExt,
     },
 };
 
@@ -66,6 +68,9 @@ pub const DIVIDER_SELECTOR: &str = "search-tools-divider";
 /// The Ctrl K hint.
 pub const HINT_SELECTOR: &str = "search-shortcut-hint";
 pub const LIST_SELECTOR: &str = "search-suggestions";
+/// The bordered frame of the field (`.workspace-search-field`); its tooltip is the
+/// syntax hint.
+pub const FRAME_ID: &str = "search-field-frame";
 pub const CLEAR_ID: &str = "search-clear";
 pub const SUBMIT_ID: &str = "search-submit";
 pub const RETRY_ID: &str = "search-suggestions-retry";
@@ -104,6 +109,8 @@ pub struct SearchBar {
     /// The tag list's launcher and dialog (epic E13).
     tag_list: Entity<TagListModal>,
     combobox: Combobox,
+    /// The scroll state of the open suggestion list.
+    suggestions_scroll: ScrollArea,
     /// Tracked by the field's frame: its border is the primary colour while the
     /// focus is anywhere in it (`focus-within`).
     frame_focus: FocusHandle,
@@ -159,7 +166,7 @@ impl SearchBar {
             cx.subscribe_in(&input, window, |this, input, event, window, cx| {
                 let (text, caret) = {
                     let input = input.read(cx);
-                    (input.text().to_owned(), input.cursor())
+                    (input.text().to_owned(), input.selection_start())
                 };
                 let effects = match event {
                     // A change the combobox made itself (a picked suggestion, a draft
@@ -182,7 +189,7 @@ impl SearchBar {
             // the next frame instead of staying drawn over the tools row.
             cx.on_focus_in(&input_focus, window, |_, window, cx| {
                 cx.defer_in(window, |this, window, cx| {
-                    let caret = this.input.read(cx).cursor();
+                    let caret = this.input.read(cx).selection_start();
                     let effects = this.combobox.focus_in(caret);
                     this.run(effects, window, cx);
                 });
@@ -220,6 +227,7 @@ impl SearchBar {
             kind,
             tag_list,
             combobox,
+            suggestions_scroll: ScrollArea::new(),
             frame_focus: cx.focus_handle(),
             language,
             _subscriptions: subscriptions,
@@ -248,6 +256,11 @@ impl SearchBar {
 
     pub fn runtime(&self) -> &Entity<Runtime> {
         &self.runtime
+    }
+
+    /// The scroll state of the suggestion list, with its bar.
+    pub fn suggestions_scroll(&self) -> &ScrollArea {
+        &self.suggestions_scroll
     }
 
     /// The suggestion list's accessible name (`listboxAriaLabel` of
@@ -313,7 +326,7 @@ impl SearchBar {
             // inactive window, so the session hears of this focus here; an active
             // window's listener follows and repeats nothing (the request is the same).
             if !window.is_window_active() {
-                let caret = self.input.read(cx).cursor();
+                let caret = self.input.read(cx).selection_start();
                 effects.extend(self.combobox.focus_in(caret));
             }
         }
@@ -364,17 +377,20 @@ impl SearchBar {
     pub fn tools(&self, i18n: &I18n<'_>, theme: ThemeName, cx: &App) -> Vec<AnyElement> {
         let favorites = self.runtime.read(cx).model().search().favorites_only();
         let runtime = self.runtime.downgrade();
-        // The accessible name says what a click does; the title of the Solid button
-        // (`search.favoritesOnly.enabled`/`label`) waits for tooltips.
-        let label = if favorites {
-            "search.favoritesOnly.disable"
+        // The accessible name says what a click does; the title says what is on.
+        let (label, title) = if favorites {
+            (
+                "search.favoritesOnly.disable",
+                "search.favoritesOnly.enabled",
+            )
         } else {
-            "search.favoritesOnly.enable"
+            ("search.favoritesOnly.enable", "search.favoritesOnly.label")
         };
         vec![
             self.kind.clone().into_any_element(),
             Button::icon(FAVORITES_ID, IconName::Heart, i18n.t(label))
                 .size(tools::FAVORITES_SIZE)
+                .tooltip(i18n.t(title))
                 .active(favorites)
                 .pressed(favorites)
                 .debug_selector(FAVORITES_ID)
@@ -427,6 +443,7 @@ impl SearchBar {
             self.combobox.items(),
             self.combobox.active(),
             theme,
+            &self.suggestions_scroll,
             Rc::new(move |index, window, cx| {
                 this.update(cx, |this, cx| {
                     let effects = this.combobox.pick_at(index);
@@ -471,6 +488,7 @@ pub(crate) fn suggestion_list_body(
     items: &Arc<[TagSuggestion]>,
     active: Option<usize>,
     theme: ThemeName,
+    scroll: &ScrollArea,
     on_pick: PickHandler,
 ) -> Stateful<Div> {
     let colors = &theme.tokens().colors;
@@ -540,6 +558,7 @@ pub(crate) fn suggestion_list_body(
         // The options use the application's font; the mono font is the input's.
         .font_family(fonts::SANS)
         .text_size(px(TYPOGRAPHY.body_size))
+        .track_scroll(&scroll.handle)
         .overflow_y_scroll()
         .flex()
         .flex_col()
@@ -551,6 +570,7 @@ pub(crate) fn suggestion_list_body(
         .bg(color(colors.surface_raised))
         .shadow(theme::box_shadows(theme.tokens().shadows.popover))
         .children(options)
+        .child(scroll.bar_element())
 }
 
 impl Render for SearchBar {
@@ -598,7 +618,7 @@ impl Render for SearchBar {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    let caret = this.input.read(cx).cursor();
+                    let caret = this.input.read(cx).selection_start();
                     let effects = this.combobox.click(caret);
                     this.run(effects, window, cx);
                 }),
@@ -624,6 +644,9 @@ impl Render for SearchBar {
             let this = this.clone();
             Button::icon(CLEAR_ID, IconName::Reset, i18n.t("search.clearFilters"))
                 .size(field::CLEAR_SIZE)
+                .tooltip(i18n.t("search.clear"))
+                // Inside the field, which has the syntax hint as its tooltip.
+                .owns_pointer(true)
                 .transparent(true)
                 .debug_selector(CLEAR_ID)
                 .on_click(move |_, window, cx| {
@@ -660,6 +683,10 @@ impl Render for SearchBar {
         });
 
         let frame = div()
+            .id(FRAME_ID)
+            // The examples of the search syntax (`title` of `.workspace-search-field`);
+            // the buttons inside without a title of their own show it too.
+            .text_tooltip(i18n.t("search.syntaxHint"), cx)
             .track_focus(&self.frame_focus)
             .flex()
             .items_center()

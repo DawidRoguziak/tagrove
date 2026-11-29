@@ -541,6 +541,34 @@ pub mod visuals {
         label_line_height() + 2.0 * (LABEL_PADDING_Y + LABEL_BORDER)
     }
 
+    /// How far the gallery's viewport reaches beyond each edge of the rail.
+    ///
+    /// What the rail draws outside its own box (the month label, the years beside the
+    /// ticks, the focus ring) lies above the tiles and is cut at the viewport: the Solid
+    /// rail is a `z-10` layer inside the gallery's scroller, which clips it. A label at
+    /// the marker of the first month is centred on the rail's top, 4 px below the
+    /// viewport's, so only its lower 17 px show, and the first year loses its top row.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct RailClip {
+        pub top: f32,
+        pub right: f32,
+        pub bottom: f32,
+        pub left: f32,
+    }
+
+    /// The viewport around a rail in a viewport `viewport_width` wide: the rail's
+    /// insets above and below (`top: 4px` and a height 8 px short of the viewport's),
+    /// `right` to the viewport's right edge and the rest of the width to its left.
+    pub fn rail_clip(viewport_width: f32) -> RailClip {
+        let inset = super::TIMELINE_INSET as f32;
+        RailClip {
+            top: inset,
+            right: super::TIMELINE_RIGHT,
+            bottom: inset,
+            left: (viewport_width - super::TIMELINE_RIGHT - super::TIMELINE_WIDTH).max(0.0),
+        }
+    }
+
     #[derive(Debug, Clone, Copy, PartialEq)]
     pub struct TimelineVisuals {
         /// `hover:bg-base-content/5`
@@ -812,5 +840,34 @@ mod tests {
     fn the_month_label_is_one_text_xs_line_high_plus_padding_and_border() {
         assert_eq!(visuals::label_line_height(), 16.0);
         assert_eq!(visuals::label_height(), 26.0);
+    }
+
+    /// The rail's layer is cut where the Solid scroller cuts it: at the viewport, which
+    /// begins 4 px above the rail, ends 4 px below it and 24 px right of it, and reaches
+    /// left to its own edge.
+    #[test]
+    fn the_rail_s_overlays_are_cut_at_the_viewport() {
+        let source = gallery_source("GalleryTimelineScrubber.tsx");
+        // The layer lives inside the scroller: a sticky box at its top.
+        assert!(source.contains(r#"class="pointer-events-none sticky top-0 z-10 h-0""#));
+        assert!(source.contains("top: `${INSET}px`,"));
+        assert!(source.contains("const track = () => Math.max(0, props.viewport - 2 * INSET);"));
+
+        let clip = visuals::rail_clip(1440.0);
+        assert_eq!(
+            clip,
+            visuals::RailClip {
+                top: 4.0,
+                right: 24.0,
+                bottom: 4.0,
+                left: 1406.0,
+            }
+        );
+        // The four offsets and the rail's own width make up the viewport's width.
+        assert_eq!(clip.left + TIMELINE_WIDTH + clip.right, 1440.0);
+        // A viewport narrower than the rail's place never gives a negative offset.
+        assert_eq!(visuals::rail_clip(20.0).left, 0.0);
+        // The label at the marker of the first month keeps its lower 17 px.
+        assert_eq!(visuals::label_height() / 2.0 + clip.top, 17.0);
     }
 }

@@ -27,18 +27,20 @@ use media_tagger_client::{
 
 use super::{
     Frame, LightboxView, APPLY_GROUP_ID, CLOSE_ID, CONFIRM_CANCEL_ID, CONFIRM_ERROR_SELECTOR,
-    CONFIRM_INPUT_SELECTOR, CONFIRM_SELECTOR, CONFIRM_SUBMIT_ID, COPY_GROUP_ID, GENERATE_GROUP_ID,
-    GROUP_KEY_SELECTOR, GROUP_ORDER_SELECTOR, GROUP_PANEL_SELECTOR, INFO_PANEL_SELECTOR,
-    INFO_TOGGLE_ID, RETRY_TAGS_ID, RETRY_TAG_DETAILS_ID, SIDEBAR_CLOSE_ID, SIDEBAR_SCRIM_SELECTOR,
-    SIDEBAR_SELECTOR, SIDEBAR_UPPER_SELECTOR, TAG_DETAILS_FAILED_SELECTOR,
+    CONFIRM_INPUT_SELECTOR, CONFIRM_SELECTOR, CONFIRM_SUBMIT_ID, COPY_GROUP_ID, FILE_NAME_SELECTOR,
+    GENERATE_GROUP_ID, GROUP_KEY_SELECTOR, GROUP_ORDER_SELECTOR, GROUP_PANEL_SELECTOR,
+    INFO_PANEL_SELECTOR, INFO_TOGGLE_ID, RETRY_TAGS_ID, RETRY_TAG_DETAILS_ID, SIDEBAR_CLOSE_ID,
+    SIDEBAR_SCRIM_SELECTOR, SIDEBAR_SELECTOR, SIDEBAR_UPPER_SELECTOR, TAG_DETAILS_FAILED_SELECTOR,
     TAG_DETAILS_LOADING_SELECTOR, TAG_FAILED_SELECTOR, TAG_INVALID_SELECTOR, TAG_PANEL_SELECTOR,
     TAG_SAVING_SELECTOR,
 };
+use crate::ui::focus_visible;
 use crate::ui::{
     alert::Alert,
     button::{keyed_focus_handle, Button},
     fonts,
     theme::{color, square_focus_ring, weight, RingBorder},
+    tooltip::TooltipExt,
 };
 
 /// A section heading: `h3` at the size and line height its utility class gives it.
@@ -150,12 +152,16 @@ impl LightboxView {
             .border_color(color(colors.border_soft))
             .child(
                 div()
+                    .id(FILE_NAME_SELECTOR)
+                    .debug_selector(|| FILE_NAME_SELECTOR.to_owned())
                     .min_w_0()
                     .truncate()
                     .text_size(px(TYPOGRAPHY.sm.size))
                     .line_height(px(TYPOGRAPHY.sm.line_height_px()))
                     .font_weight(weight(TYPOGRAPHY.weight_semibold))
                     .text_color(color(colors.base_content))
+                    // The whole name, which the line may cut short.
+                    .text_tooltip(file_name.clone(), cx)
                     .child(file_name),
             )
             .child(
@@ -172,6 +178,7 @@ impl LightboxView {
                         )
                         .icon_half_turn(true)
                         .size(sidebar::BUTTON_SIZE)
+                        .tooltip(i18n.t("lightbox.closePanel"))
                         .track_focus(&self.sidebar_close_focus)
                         .debug_selector(SIDEBAR_CLOSE_ID)
                         .theme(frame.theme)
@@ -189,6 +196,7 @@ impl LightboxView {
                     .child(
                         Button::icon(CLOSE_ID, IconName::Close, i18n.t("lightbox.closePreview"))
                             .size(sidebar::BUTTON_SIZE)
+                            .tooltip(i18n.t("common.close"))
                             .debug_selector(CLOSE_ID)
                             .theme(frame.theme)
                             .disabled(frame.deleting)
@@ -230,6 +238,7 @@ impl LightboxView {
                             frame.copy_title.clone(),
                         )
                         .size(sidebar::BUTTON_SIZE)
+                        .tooltip(frame.copy_title.clone())
                         .active(frame.copy_confirmed)
                         .debug_selector(COPY_GROUP_ID)
                         .theme(frame.theme)
@@ -243,6 +252,7 @@ impl LightboxView {
                             i18n.t("lightbox.generateGroupAria"),
                         )
                         .size(sidebar::BUTTON_SIZE)
+                        .tooltip(i18n.t("bulk.groupModal.generateUuid"))
                         .debug_selector(GENERATE_GROUP_ID)
                         .theme(frame.theme)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -358,7 +368,7 @@ impl LightboxView {
         let info_toggle = {
             let id = ElementId::from(INFO_TOGGLE_ID);
             let focus = keyed_focus_handle(&id, window, cx);
-            let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+            let focus_visible = focus_visible::ring_shows(&focus, window, cx);
             div()
                 .id(id)
                 .debug_selector(|| INFO_TOGGLE_ID.to_owned())
@@ -398,6 +408,7 @@ impl LightboxView {
             .flex_col()
             .flex_1()
             .min_h_0()
+            .track_scroll(&self.sidebar_scroll.handle)
             .overflow_y_scroll()
             .gap(px(sidebar::SECTION_GAP))
             .pr(px(sidebar::SCROLL_PADDING_RIGHT))
@@ -453,6 +464,8 @@ impl LightboxView {
             );
         }
 
+        let upper = upper.child(self.sidebar_scroll.bar_element());
+
         let mut panel = div()
             .id(SIDEBAR_SELECTOR)
             .debug_selector(|| SIDEBAR_SELECTOR.to_owned())
@@ -489,6 +502,7 @@ impl LightboxView {
                 .flex()
                 .flex_col()
                 .flex_none()
+                .track_scroll(&self.confirm_scroll.handle)
                 .overflow_y_scroll()
                 .max_h(px((frame.viewport_height
                     - sidebar::CONFIRM_VIEWPORT_INSET)
@@ -574,7 +588,7 @@ impl LightboxView {
                             ),
                         ),
                 );
-            panel = panel.child(section);
+            panel = panel.child(section.child(self.confirm_scroll.bar_element()));
         }
         // Sliding out: still drawn, no longer interactive (`inert`).
         if !frame.sidebar_open {

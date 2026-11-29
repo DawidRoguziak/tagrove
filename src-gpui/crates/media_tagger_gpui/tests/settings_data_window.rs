@@ -1454,3 +1454,56 @@ fn the_data_scenarios_reach_their_start_states(cx: &mut TestAppContext) {
         vcx.run_until_parked();
     }
 }
+
+// `DuplicateResolverDialog.tsx`: the groups scroll in an `overflow-auto` box, which shows
+// WebKitGTK's overlay scrollbar. Here the groups are a virtual list; its bar stands for
+// all of them.
+#[gpui::test]
+fn the_resolver_s_list_has_an_overlay_scrollbar_for_all_its_groups(cx: &mut TestAppContext) {
+    use gpui::{point, px};
+    use media_tagger_client::controls::scrollbar::{OVERLAY_APPEAR, OVERLAY_MIN_THUMB};
+
+    let fixture = Fixture::new();
+    fixture.backend.on_find_duplicate_assets(|| Ok(groups(200)));
+    let (window, mut cx) = open_settings(&fixture, cx);
+    let page = view(&window, &cx);
+    send(
+        &window,
+        RuntimeInput::settings(SettingsCommand::StartDuplicates),
+        &fixture,
+        &mut cx,
+    );
+    settle(&fixture, &mut cx);
+    assert!(drawn(&settings::group_selector(0), &mut cx));
+    let bar = |cx: &mut VisualTestContext| {
+        page.read_with(cx, |page, _| page.duplicate_list_scrollbar().frame())
+            .expect("the list scrolls")
+    };
+    let rest = bar(&mut cx);
+    assert_eq!(rest.opacity, 0.0);
+    // 200 groups over a few in view: the shortest thumb, at the top.
+    assert_eq!(rest.thumb.size.height, px(OVERLAY_MIN_THUMB));
+    assert_eq!(rest.thumb.top(), rest.track.top());
+
+    // A press at the end of the track goes to the last groups.
+    let end = point(rest.zone.center().x, rest.track.bottom() - px(1.0));
+    cx.simulate_mouse_move(end, None, Modifiers::none());
+    cx.simulate_click(end, Modifiers::none());
+    settle(&fixture, &mut cx);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    settle(&fixture, &mut cx);
+    assert!(drawn(&settings::group_selector(199), &mut cx));
+    assert!(!drawn(&settings::group_selector(0), &mut cx));
+    assert!(page.read_with(&cx, |page, cx| page.resolver_modal().read(cx).is_open()));
+    cx.executor().advance_clock(OVERLAY_APPEAR);
+    settle(&fixture, &mut cx);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    settle(&fixture, &mut cx);
+    let shown = bar(&mut cx);
+    assert_eq!(shown.opacity, 1.0);
+    // The last rows were only estimated before; the list is at its real end.
+    assert!(
+        shown.thumb.bottom() > shown.track.bottom() - px(0.5),
+        "{shown:?}"
+    );
+}

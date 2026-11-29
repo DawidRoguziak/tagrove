@@ -10,16 +10,20 @@
 //! Two implementations: [`ThreadExecutor`] runs tasks on background threads and is
 //! what the application uses; `ManualExecutor` (feature `test-support`) runs them
 //! only when a test says so, in the order the test chooses, on a virtual clock.
+//! [`Watched`] wraps either and counts what it still owes; only the E2E control
+//! surface of the adapter uses it (ADR 0053).
 
 use std::time::Duration;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod manual;
 pub mod thread;
+pub mod watch;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use manual::ManualExecutor;
 pub use thread::ThreadExecutor;
+pub use watch::{Activity, Watched};
 
 /// One unit of background work. A task dropped without running must be safe: a
 /// reply that depends on it is answered by its own drop guard

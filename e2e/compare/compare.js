@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { projectRoot } from "../../scripts/gpui-build-e2e.mjs";
@@ -14,37 +13,43 @@ import {
   GPUI_IMAGE,
   OUTPUT_DIRECTORY,
   parseCompareArguments,
-  parseControllerLine,
   RESULT_FILE,
   resetScenarioOutput,
   SIDE_BY_SIDE_IMAGE,
-  settlesWithin,
   TAURI_IMAGE
 } from "./compare-support.js";
+import { createController, signalExitCodes } from "./controller.js";
+import {
+  captureWithGalleryBar,
+  GALLERY_BAR_STRIP,
+  galleryBarStripArguments,
+  readGalleryBar
+} from "./gallery-bar.js";
 import {
   desktopConflict,
   GPUI_CONTROL_LOCK,
   parseImageInfo,
   SCREEN
 } from "./gpui-control-support.js";
-import { loadCatalog, requireScenario, tauriSteps } from "./scenarios.js";
-import { addControlDuplicate } from "./seed.js";
+import {
+  gpuiRestoreSteps,
+  gpuiSteps,
+  loadCatalog,
+  requireScenario,
+  tauriSteps
+} from "./scenarios.js";
+import { addControlDuplicate, replaceControlSeedWithTimeline } from "./seed.js";
 
 // `bun run compare:ui <scenario...>`: captures the same named state of the Tauri application
 // (through app:control and the scenario's steps) and of the GPUI application (through
-// gpui:control and its start state), and leaves tauri.png, gpui.png, side-by-side.png and
-// result.json in artifacts/gpui-compare/<scenario>/. The two applications never run at the
-// same time: every Tauri capture finishes and stops its session before the GPUI session starts.
+// gpui:control: its start state, then the scenario's input steps, if it has any), and leaves
+// tauri.png, gpui.png, side-by-side.png and result.json in artifacts/gpui-compare/<scenario>/.
+// The two applications never run at the same time: every Tauri capture finishes and stops its
+// session before the GPUI session starts.
 
 const execFileAsync = promisify(execFile);
 const tauriControl = fileURLToPath(new URL("../control.js", import.meta.url));
 const gpuiControl = fileURLToPath(new URL("./gpui-control.js", import.meta.url));
-// A cold build of either application can take many minutes.
-const READY_TIMEOUT_MS = 45 * 60_000;
-const COMMAND_TIMEOUT_MS = 200_000;
-const STOP_TIMEOUT_MS = 90_000;
-const signalExitCodes = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
-const ALERT_PROBE_NOISE = /ERROR webdriver: WebDriverError: no such alert/;
 
 // The controller whose session is live, if any; an interrupted run stops it before exiting.
 let active = null;
@@ -52,94 +57,6 @@ let active = null;
 // and waits for the exit the signal handler performs.
 let interrupted = false;
 const haltIfInterrupted = () => (interrupted ? new Promise(() => {}) : Promise.resolve());
-
-// One `start` process of app:control or gpui:control and the client commands of its session.
-function createController(label, script, { ipc = false } = {}) {
-  let child;
-  let id = null;
-  let ready = false;
-  let exited = null;
-  let stopped = null;
-  const log = (line) => console.log(`[${label}] ${line}`);
-
-  async function command(name, ...args) {
-    const { stdout } = await execFileAsync(process.execPath, [script, name, id, ...args], {
-      cwd: projectRoot,
-      encoding: "utf8",
-      timeout: COMMAND_TIMEOUT_MS,
-      maxBuffer: 16 * 1024 * 1024
-    }).catch((error) => {
-      const detail = String(error.stderr ?? "").trim() || error.message;
-      throw new Error(`${label} ${name} ${args.join(" ")} failed: ${detail}`.trim());
-    });
-    return JSON.parse(stdout);
-  }
-
-  return {
-    label,
-    command,
-    start() {
-      child = spawn(process.execPath, [script, "start"], {
-        cwd: projectRoot,
-        stdio: ["ignore", "pipe", "pipe", ...(ipc ? ["ipc"] : [])]
-      });
-      exited = new Promise((resolve) => {
-        child.once("exit", (code, signal) => resolve({ code, signal }));
-        child.once("error", (error) => resolve({ error }));
-      });
-      const errors = [];
-      readline.createInterface({ input: child.stderr }).on("line", (line) => {
-        // app:control probes for an open alert before every command; the WebDriver client
-        // logs each "no such alert" answer.
-        if (ALERT_PROBE_NOISE.test(line)) return;
-        errors.push(line);
-        log(line);
-      });
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(
-          () => reject(new Error(`${label} did not become ready in ${READY_TIMEOUT_MS} ms`)),
-          READY_TIMEOUT_MS
-        );
-        readline.createInterface({ input: child.stdout }).on("line", (line) => {
-          const parsed = parseControllerLine(line);
-          if (parsed) id = parsed.id;
-          if (parsed?.type === "ready") {
-            ready = true;
-            clearTimeout(timer);
-            log(`READY ${id}`);
-            resolve(parsed.value);
-          } else log(line);
-        });
-        void exited.then(({ code, signal, error }) => {
-          clearTimeout(timer);
-          reject(
-            new Error(
-              `${label} start ended before READY (${error ?? code ?? signal}): ${errors.slice(-5).join(" | ")}`
-            )
-          );
-        });
-      });
-    },
-    // Always ends the session: the stop command once the controller serves it, otherwise the
-    // signal its handlers turn into the same cleanup. Only the process this run started is
-    // signalled, never anything by name.
-    stop() {
-      stopped ??= (async () => {
-        if (!child) return;
-        const gone = () => child.exitCode !== null || child.signalCode !== null;
-        if (!gone() && ready) {
-          await command("stop").catch((error) => log(String(error)));
-        }
-        if (!gone() && !(await settlesWithin(exited, ready ? 5000 : 0))) child.kill("SIGTERM");
-        if (!(await settlesWithin(exited, STOP_TIMEOUT_MS)))
-          throw new Error(
-            `${label} controller ${child.pid} did not stop within ${STOP_TIMEOUT_MS} ms; inspect its lock and session before any manual recovery.`
-          );
-      })();
-      return stopped;
-    }
-  };
-}
 
 async function withController(controller, work) {
   await haltIfInterrupted();
@@ -161,6 +78,16 @@ async function imageInfo(file) {
   return parseImageInfo(stdout);
 }
 
+// What a capture shows of WebKit's overlay scrollbar on the gallery (gallery-bar.js).
+async function galleryBar(file, theme) {
+  const { width, height } = GALLERY_BAR_STRIP;
+  const { stdout } = await execFileAsync("magick", galleryBarStripArguments(file), {
+    encoding: "buffer",
+    maxBuffer: width * height * 3 + 1024
+  });
+  return readGalleryBar({ data: stdout, width, height }, theme);
+}
+
 async function captureTauri(scenario, directory) {
   const controller = createController("tauri", tauriControl);
   return withController(controller, async (readyValue) => {
@@ -171,6 +98,11 @@ async function captureTauri(scenario, directory) {
         await addControlDuplicate(
           controlMediaRoot(readyValue, await fs.realpath(os.tmpdir()))
         );
+      // The `timeline` seed replaces the control seed in that root; the same rescan indexes it.
+      if (scenario.seed === "timeline")
+        await replaceControlSeedWithTimeline(
+          controlMediaRoot(readyValue, await fs.realpath(os.tmpdir()))
+        );
       for (const [name, ...args] of tauriSteps(scenario)) await controller.command(name, ...args);
     } catch (error) {
       // Keep what the window showed when a step failed; it is not the reference image.
@@ -178,7 +110,30 @@ async function captureTauri(scenario, directory) {
       if (failed?.file) await fs.copyFile(failed.file, path.join(directory, "tauri-failed.png"));
       throw error;
     }
-    const shot = await controller.command("screenshot");
+    let shot;
+    if (scenario.seed === "timeline") {
+      // The scenarios of the timeline seed are captured with WebKit's overlay scrollbar on the
+      // gallery, which is there only for a while after their last native pointer move. A
+      // screenshot that does not hold it at full strength says when it was taken, not what the
+      // application draws. One taken while the bar still appeared is taken again; one that
+      // still does not hold it is kept as such and fails this side instead of becoming the
+      // reference.
+      const capture = await captureWithGalleryBar({
+        screenshot: () => controller.command("screenshot"),
+        read: (taken) => galleryBar(taken.file, scenario.theme),
+        theme: scenario.theme,
+        onRetake: ({ strength }) =>
+          console.log(
+            `[tauri] ${scenario.id}: the overlay scrollbar was at ${Math.round(strength * 100)}% ` +
+              "of its strength; capturing again"
+          )
+      });
+      if (capture.problem) {
+        await fs.copyFile(capture.shot.file, path.join(directory, "tauri-failed.png"));
+        throw new Error(capture.problem);
+      }
+      shot = capture.shot;
+    } else shot = await controller.command("screenshot");
     const target = path.join(directory, TAURI_IMAGE);
     await fs.copyFile(shot.file, target);
     return { ok: true, title: readyValue.title, ...(await imageInfo(target)) };
@@ -192,6 +147,9 @@ async function captureGpui(scenarios, directories) {
     for (const scenario of scenarios) {
       try {
         const state = await controller.command("scenario", scenario.id);
+        // Real input for a scenario that is about one; each command waits for the application
+        // to be idle again.
+        for (const [name, ...args] of gpuiSteps(scenario)) await controller.command(name, ...args);
         const shot = await controller.command("screenshot");
         const target = path.join(directories.get(scenario.id), GPUI_IMAGE);
         await fs.copyFile(shot.file, target);
@@ -200,6 +158,12 @@ async function captureGpui(scenarios, directories) {
         console.error(`[gpui] ${scenario.id}: ${error.message}`);
         captures.set(scenario.id, { ok: false, error: error.message });
       }
+      // After input, also input that failed half-way, the pointer goes home, so the next
+      // scenario starts on the display a first scenario finds.
+      for (const [name, ...args] of gpuiRestoreSteps(scenario))
+        await controller
+          .command(name, ...args)
+          .catch((error) => console.error(`[gpui] ${scenario.id}: ${error.message}`));
     }
   });
   return captures;

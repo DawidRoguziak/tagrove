@@ -217,6 +217,14 @@ impl<I> Inbox<I> {
         self.receiver.try_recv().ok()
     }
 
+    /// Whether the owner has been woken and has not drained the inbox since: an
+    /// input is waiting, or the owner is in the middle of taking the last one. Reads
+    /// only; the E2E control surface asks it to tell a quiet model from one whose
+    /// reply has arrived and is not applied yet (ADR 0053).
+    pub fn has_waiting(&self) -> bool {
+        self.sender.woken.load(Ordering::SeqCst)
+    }
+
     /// The next input, waiting for at most `timeout`.
     pub fn recv_timeout(&self, timeout: Duration) -> Option<I> {
         self.try_recv()
@@ -418,6 +426,12 @@ impl<M: Model, R: Runner<M>> Driver<M, R> {
     /// a progress subscription.
     pub fn sender(&self) -> Sender<M::Input> {
         self.inbox.sender()
+    }
+
+    /// Whether an input waits in the inbox for the next [`pump`](Self::pump)
+    /// ([`Inbox::has_waiting`]).
+    pub fn has_waiting(&self) -> bool {
+        self.inbox.has_waiting()
     }
 }
 
@@ -819,5 +833,19 @@ mod tests {
 
         drop(inbox);
         sender.send(3);
+    }
+
+    #[test]
+    fn an_inbox_says_whether_an_input_waits_for_its_owner() {
+        let inbox = Inbox::new();
+        assert!(!inbox.has_waiting());
+
+        inbox.sender().send(1);
+        assert!(inbox.has_waiting());
+        // Taking the input is not enough: the owner has not found the inbox empty.
+        assert_eq!(inbox.try_recv(), Some(1));
+        assert!(inbox.has_waiting());
+        assert_eq!(inbox.try_recv(), None);
+        assert!(!inbox.has_waiting());
     }
 }

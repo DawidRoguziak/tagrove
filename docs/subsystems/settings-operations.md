@@ -310,10 +310,39 @@ keeps the same contract with its own types:
   folder dialog (`AppRuntime::take_folder_picker_request`); the GPUI runtime opens
   `App::prompt_for_paths` (the XDG portal on Linux) and answers with
   `SettingsInput::FoldersPicked`. A dialog that closes without an answer counts as
-  cancelled. The portal's dialog has its own title; GPUI does not take ours. The adding
+  cancelled. The dialog has GPUI's title, not ours (see "File dialogs" below). The adding
   itself is one background job: the roots before, `add_scan_root` for each chosen path,
-  the roots after. About's links call `App::open_url`, which reports no failure, so the
-  page never shows the manual-address fallback.
+  the roots after.
+- **Links of the About section.** A click asks the application's opener
+  (`media_tagger_gpui::opener`) on a background thread and disables both buttons until it
+  answers, as `openLink` of `AboutSection.tsx` does (`settings::about::LinkOpening`, state
+  of the page). The opener makes the call the Tauri opener plugin makes,
+  `open::that_detached`: it starts `xdg-open`, `gio open`, `gnome-open` or `kde-open`,
+  whichever is found first, detached, and fails when none could be started. It takes
+  `https` addresses only; the section has two, the repository and its issue tracker, as
+  the Tauri capability allows nothing else. A link that could not be opened leaves the
+  message `settings.about.openError` (an alert, in the error colour) and its address in a
+  read-only text field named `settings.about.linkAddress`, below the buttons, until the
+  next link is asked for; the field has the frame of every `input`, takes the focus, a
+  selection and a copy, and no change. The button that had the focus gets it back with the
+  answer, because a disabled button of the GPUI interface gives the focus up. GPUI's own
+  `App::open_url` is not used here: it answers nothing
+  ([ADR 0052](../adr/0052-gpui-about-links-open-through-an-opener-that-answers.md)). The
+  opener is installed when the application starts (`window::run_until_closed`); a page
+  without one, as in a test that installs none, shows the address.
+- **File dialogs.** The model asks for every dialog with the title and the file filter of
+  the Tauri page (`FolderPickerRequest::title_key`, `PathDialogRequest::title`, the extension
+  of `PathDialogKind`): "Select media folder", "Export tags CSV" and "Import tags CSV" with
+  `*.csv`, "Export DB backup archive" and "Select DB backup archive" with `*.zip`, and
+  "Choose folder: <root>" for a root of a backup. The adapter cannot pass them on: the
+  pinned GPUI names its portal dialogs itself ("Open Folder", "Open File", "Save File")
+  and sends no filter, and `PathPromptOptions` has only `files`, `directories`,
+  `multiple` and `prompt`, which becomes the label of the accept button
+  (`crates/gpui/src/platform.rs` lines 2963 to 2972 and
+  `crates/gpui_linux/src/linux/platform.rs` lines 819 to 945 of the pinned commit). The
+  adapter leaves `prompt` empty, as the Tauri dialogs keep the toolkit's button label, and
+  does not call the portal itself ([ADR 0054](../adr/0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md)). So a GPUI dialog shows every file, and what
+  it is for is said by the section's line while it is open.
 - **Video tools.** Read once when the runtime starts, as the Solid scan settings read them
   when the runtime is made; a failed read shows both tools missing.
 - **Import and export.** The four actions are operations of the same runner
@@ -328,10 +357,14 @@ keeps the same contract with its own types:
   `LibraryInput::EndMaintenance` with `LibraryReset::Identity` follows before the library
   is read again, and the summary is shown only after a refresh that succeeded. The
   platform's dialogs (`App::prompt_for_new_path`, `App::prompt_for_paths`; the XDG portal
-  on Linux) take neither our title nor a file filter. A save dialog starts in the home
-  folder with the default name `tags-export-YYYY-MM-DD_HH-mm.csv` or
-  `media-backup-YYYY-MM-DD_HH-mm.zip`; the local time comes from the system's `date`,
-  read off the UI thread, and is UTC when `date` cannot answer.
+  on Linux) have GPUI's titles and no file filter (see "File dialogs" above). A save
+  dialog starts in the home folder with the default name
+  `tags-export-YYYY-MM-DD_HH-mm.csv` or `media-backup-YYYY-MM-DD_HH-mm.zip`, in local
+  time as `formatExportTimestamp` writes it. The name is a function of the clock it is
+  given (`settings::transfer::export_file_name_at` with an `ExportClock`: seconds since
+  1970 and the offset of the time zone); the adapter reads that clock off the UI thread,
+  the offset with `chrono`, which reads `TZ` or `/etc/localtime` in this process and no
+  other program ([ADR 0055](../adr/0055-gpui-local-time-of-an-export-name-read-in-process-with-chrono.md)). Without a time zone the offset is zero. The name is in UTC when the lookup has no single offset for the moment or panics, which `chrono` 0.4.42 does for an offset of a day or more (a hand-set `TZ` such as `UTC-24` or a crafted zone file; real zone data has none); the lookup runs under `media::guarded`, so the panic does not end the application.
 - **Restore.** Two operations with the confirmation between them, as in
   `createImportExportSettings.ts`. The first chooses the archive, calls
   `inspect_db_bundle` and, when the archive needs it, asks for one folder per root in the
@@ -406,7 +439,8 @@ keeps the same contract with its own types:
   keys, which is enough for a file name and is not a cryptographic source.
 - **Page.** `media_tagger_gpui::views::settings::SettingsView` is made anew each time the
   page opens and keeps only what the Solid page loses on unmount: the scroll position, the
-  expanded root list, the open language list and the open legal texts. Its scrolled
+  expanded root list, the open language list, the open legal texts and the address of a
+  link that could not be opened. Its scrolled
   container's children are exactly the seven sections, so the scroll handle knows each
   section's top; the navigation is drawn where the Tauri page's sticky navigation stays
   (96 px from the top of the window) and marks the section whose top has passed 120 px, or
@@ -420,8 +454,32 @@ keeps the same contract with its own types:
   the page is followed by the scroll event, which marks by position, so a section the
   page ends before ("Danger zone" in a 900 px window) leaves About marked; a click that
   moved nothing marks its own section until the page scrolls or the window is resized.
+  A window that only moves is not resized: GPUI tells a bounds observer of a move as
+  well, so the mark compares the size of the viewport and keeps the clicked section
+  while it is the same (`NavigationMark::window_bounds_changed`).
+  The scroll of a navigation link is a jump in both interfaces: `SettingsNavigation.tsx`
+  asks for `behavior: "instant"`, and no rule of the stylesheet makes a scroll smooth.
+  The one scroll the Tauri page animates is that of a page opened by "Add first folder":
+  `ScanSettingsSection.tsx` brings the highlighted scan section to the middle of the page
+  once, when the page is made (`scrollIntoView({ behavior: reduceMotion ? "auto" :
+  "smooth", block: "center" })`). The GPUI page does the same in the first frame that
+  knows where the section lies (`SettingsView::drive_scroll`,
+  `settings::scroll::center_scroll_target`), with WebKit's timing for a scroll made by
+  code (`settings::scroll`: the distance at 1,000 px a second, 200 ms at most, the CSS
+  `ease` curve; read from `ScrollAnimationSmooth.cpp` and `TimingFunction.h` of WebKit's
+  main branch on 2026-11-28, not measured in the WebKitGTK the application runs on), and
+  at once with reduced motion or for a scroll of no length. A jump at every distance would
+  match most of the distances the page can move (a scroll of 16 px lasts 16 ms) but not a
+  low window, and an animated navigation click would make the page differ from the Tauri
+  page. `ScrollAnimator` is a function of the time it is told; the page
+  asks for a frame only while the scroll runs, and the scroll ends where it is when
+  anything else moved the page (a wheel turn, the scrollbar, a click on the navigation).
+  The navigation marks by position throughout. The page moves only when the middle of
+  the scan section lies below the middle of the window (a low window, long texts);
+  otherwise it stays at its top in both interfaces.
   The next Tab reaches the section's first control,
-  and the section draws the focus ring only while the keyboard is in use. Tab goes through
+  and the section draws the focus ring as `:focus-visible` does: after a key, kept through
+  pointer moves until a press (`ui::focus_visible`, ADR 0056). Tab goes through
   the header, the navigation links and then the sections' controls, the order of the Tauri
   page's DOM: the navigation is drawn before the scrolled sections, and GPUI's tab order
   is the drawing order. Below the last
@@ -441,6 +499,16 @@ keeps the same contract with its own types:
   `closeSettings` without a lock check). A dialog's heading is 18 px on a 27 px line (an
   `h3` without a size class, `layout::dialog`). A dialog that was closed stays drawn and
   takes the pointer until its 100 ms fade has ended.
+- **Scrollbars.** The page, each unfolded legal text and the resolver's list show the
+  [overlay scrollbar](../frontend/architecture-and-ui-conventions.md#gpui-port-theme-controls-and-overlays)
+  after a scroll or a pointer move over them. The page's bar spans the scrolling body below
+  the header. The resolver's list is virtual: its thumb stands for all groups, with the rows
+  not yet measured at their estimated height, and a press at the end of its track goes to
+  the last group. An unfolded text that is folded and unfolded again starts at its top.
+- **Tooltips.** The Back button shows `common.back` and the path of a scan root shows the
+  whole path while the pointer rests on it, as the Solid `title` attributes do; the row cuts
+  a long path short
+  ([tooltips](../frontend/architecture-and-ui-conventions.md#gpui-port-theme-controls-and-overlays)).
 - **Tests.** `src-gpui/crates/media_tagger_client/tests/settings_core.rs`,
   `settings_ported.rs`, `settings_data.rs` (import/export, restore and duplicates,
   with the scripted backend and, for the destructive flows, the real core on a fresh

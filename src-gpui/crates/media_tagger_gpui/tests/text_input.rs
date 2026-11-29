@@ -1,23 +1,27 @@
 //! The text field in GPUI's test platform (no display, no GPU): focus, typing, the
 //! clipboard, Enter and Escape reaching the owner, application shortcuts staying
 //! silent while the field handles the key, the pointer, scrolling and the input
-//! handler an input method talks to.
+//! handler an input method talks to; the caret that blinks in the active window only
+//! (on the executor's clock), the primary selection with its middle-click paste, a
+//! drag held past the field's edge, and what assistive technology is told.
 
-use std::{ops::Range, path::PathBuf, sync::Arc};
+use std::{ops::Range, path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{
-    actions, div, point, prelude::*, px, rgba, size, ClipboardItem, Context, Entity,
+    accesskit, actions, div, point, prelude::*, px, rgba, size, ClipboardItem, Context, Entity,
     EntityInputHandler, FocusHandle, Focusable, HeadlessAppContext, KeyBinding, Modifiers,
-    MouseButton, MouseDownEvent, Pixels, Point, Subscription, TestAppContext, VisualTestContext,
-    Window,
+    MouseButton, MouseDownEvent, Pixels, Point, Role, Subscription, TestAppContext,
+    VisualTestContext, Window,
 };
 use media_tagger_client::{
-    text::{Selection, KEYMAP},
+    text::{a11y::RunPosition, Selection, CARET_BLINK_PHASE, DRAG_AUTOSCROLL_INTERVAL, KEYMAP},
     theme::{Rgba, ThemeName, DARK},
 };
 use media_tagger_gpui::ui::{
     self,
-    text_input::{self, actions as field, outside_text_input, TextInput, TextInputEvent},
+    text_input::{
+        self, actions as field, outside_text_input, text_run_nodes, TextInput, TextInputEvent,
+    },
 };
 
 actions!(
@@ -55,6 +59,10 @@ struct Owner {
     arrows: Vec<&'static str>,
     /// Application shortcuts that fired.
     shortcuts: Vec<&'static str>,
+    /// How often the window was drawn: the owner is its root view.
+    frames: usize,
+    /// The owner stops drawing the field (a view that goes away).
+    field_hidden: bool,
     _subscription: Subscription,
 }
 
@@ -79,6 +87,8 @@ impl Owner {
             takes_arrows: false,
             arrows: Vec::new(),
             shortcuts: Vec::new(),
+            frames: 0,
+            field_hidden: false,
             _subscription: subscription,
         }
     }
@@ -91,6 +101,7 @@ impl Owner {
 
 impl Render for Owner {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.frames += 1;
         div()
             .key_context(SHELL)
             .size_full()
@@ -137,7 +148,7 @@ impl Render for Owner {
                             cx.stop_propagation();
                         }
                     }))
-                    .child(self.input.clone()),
+                    .when(!self.field_hidden, |slot| slot.child(self.input.clone())),
             )
     }
 }
@@ -166,7 +177,9 @@ struct Fixture<'a> {
 }
 
 /// A window with the owner and its field, application shortcuts registered after the
-/// field's own (the order in which a later binding would win a tie).
+/// field's own (the order in which a later binding would win a tie). The window is
+/// the active one, as a window in use is: GPUI reports focus changes, and the field
+/// draws its caret, in an active window only. A test window starts inactive.
 fn open(cx: &mut TestAppContext) -> Fixture<'_> {
     cx.update(|cx| {
         ui::init(cx);
@@ -174,6 +187,7 @@ fn open(cx: &mut TestAppContext) -> Fixture<'_> {
     });
     let (owner, cx) = cx.add_window_view(Owner::new);
     let input = owner.read_with(cx, |owner, _| owner.input.clone());
+    cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     Fixture { owner, input, cx }
 }
@@ -281,7 +295,81 @@ impl Fixture<'_> {
         self.cx
             .simulate_mouse_move(position, MouseButton::Left, Modifiers::none());
     }
+
+    /// Lets `duration` pass on the executor's clock and runs what came due.
+    fn advance(&mut self, duration: Duration) {
+        self.cx.executor().advance_clock(duration);
+        self.cx.run_until_parked();
+    }
+
+    /// The last frame drew the caret.
+    fn caret_painted(&self) -> bool {
+        self.input
+            .read_with(self.cx, |input, _| input.caret_painted())
+    }
+
+    /// The field waits for a timer of its own (blink or autoscroll).
+    fn has_timer(&self) -> bool {
+        self.input
+            .read_with(self.cx, |input, _| input.has_pending_timer())
+    }
+
+    /// How often the window was drawn so far.
+    fn frames(&self) -> usize {
+        self.owner.read_with(self.cx, |owner, _| owner.frames)
+    }
+
+    fn activate_window(&mut self) {
+        self.cx.update(|window, _| window.activate_window());
+        self.cx.run_until_parked();
+    }
+
+    fn deactivate_window(&mut self) {
+        self.cx.deactivate_window();
+        self.cx.run_until_parked();
+    }
+
+    fn primary(&mut self) -> Option<String> {
+        self.cx
+            .update(|_, cx| cx.read_from_primary().and_then(|item| item.text()))
+    }
+
+    fn set_primary(&mut self, text: &str) {
+        self.cx
+            .update(|_, cx| cx.write_to_primary(ClipboardItem::new_string(text.to_owned())));
+    }
+
+    fn middle_down(&mut self, position: Point<Pixels>) {
+        self.cx
+            .simulate_mouse_down(position, MouseButton::Middle, Modifiers::none());
+    }
+
+    fn middle_up(&mut self, position: Point<Pixels>) {
+        self.cx
+            .simulate_mouse_up(position, MouseButton::Middle, Modifiers::none());
+    }
+
+    fn middle_click(&mut self, position: Point<Pixels>) {
+        self.middle_down(position);
+        self.middle_up(position);
+    }
+
+    fn text_area(&self) -> gpui::Bounds<Pixels> {
+        self.input
+            .read_with(self.cx, |input, _| input.text_bounds())
+            .expect("the field was drawn")
+    }
+
+    fn scroll(&self) -> f32 {
+        f32::from(
+            self.input
+                .read_with(self.cx, |input, _| input.scroll_offset()),
+        )
+    }
 }
+
+/// A line much wider than the field.
+const LONG: &str = "a text that is much wider than the field it is typed into";
 
 #[gpui::test]
 fn every_key_of_the_model_becomes_a_binding_in_the_field_context(cx: &mut TestAppContext) {
@@ -912,6 +1000,93 @@ fn a_disabled_field_takes_no_focus_and_no_input(cx: &mut TestAppContext) {
     assert_eq!(fixture.text(), "kept!");
 }
 
+/// `readonly` of a DOM `input` (the address of a link the About section could not
+/// open): the field takes the focus, a selection and a copy, and no change of its
+/// text from keys, the clipboard, the primary selection, an input method or assistive
+/// technology. It draws no caret.
+#[gpui::test]
+fn a_read_only_field_is_selected_and_copied_but_never_changed(cx: &mut TestAppContext) {
+    const ADDRESS: &str = "https://example.invalid/issues";
+    let mut fixture = open(cx);
+    fixture.input.update(fixture.cx, |input, cx| {
+        input.set_read_only(true, cx);
+        input.set_text(ADDRESS, cx);
+    });
+    fixture.cx.run_until_parked();
+    assert!(fixture
+        .input
+        .read_with(fixture.cx, |input, _| input.is_read_only()));
+    let changes_before = fixture.last_change();
+
+    // A press focuses it and puts the selection's start; no caret is drawn, in the
+    // phase of the blink in which an editable field shows one.
+    let inside = fixture.text_area().center();
+    fixture.cx.simulate_click(inside, Modifiers::none());
+    assert!(fixture.field_is_focused());
+    assert!(
+        fixture.selection().is_empty(),
+        "a press puts a caret position"
+    );
+    assert!(!fixture.caret_painted());
+    assert!(!fixture.has_timer(), "nothing blinks");
+
+    // Keys, the clipboard and the primary selection change nothing.
+    fixture.cx.simulate_input("x");
+    fixture
+        .cx
+        .simulate_keystrokes("backspace delete ctrl-backspace ctrl-delete ctrl-z");
+    fixture
+        .cx
+        .write_to_clipboard(ClipboardItem::new_string("pasted".into()));
+    fixture.cx.simulate_keystrokes("ctrl-v");
+    fixture.set_primary("primary");
+    fixture.middle_click(inside);
+    assert_eq!(fixture.text(), ADDRESS);
+
+    // An input method is told the field takes no text, and gets none in.
+    fixture.input.update_in(fixture.cx, |input, window, cx| {
+        assert!(!input.accepts_text_input(window, cx));
+        input.replace_text_in_range(None, "y", window, cx);
+        input.replace_and_mark_text_in_range(None, "ni", None, window, cx);
+        assert!(!input.is_composing());
+        assert_eq!(input.text(), ADDRESS);
+    });
+
+    // Assistive technology reads it as read-only and cannot set it.
+    fixture.input.update(fixture.cx, |input, cx| {
+        assert!(input.accessibility().read_only);
+        input.a11y_set_value("other", cx);
+        input.a11y_replace_selected_text("other", cx);
+        assert_eq!(input.text(), ADDRESS);
+    });
+
+    // The whole address is selected and copied; a cut copies nothing and removes
+    // nothing.
+    fixture.cx.simulate_keystrokes("ctrl-a");
+    assert_eq!(fixture.selected(), 0..ADDRESS.len());
+    fixture.cx.simulate_keystrokes("ctrl-x");
+    assert_eq!(fixture.clipboard().as_deref(), Some("pasted"));
+    assert_eq!(fixture.text(), ADDRESS);
+    fixture.cx.simulate_keystrokes("ctrl-c");
+    assert_eq!(fixture.clipboard().as_deref(), Some(ADDRESS));
+    assert_eq!(fixture.primary().as_deref(), Some(ADDRESS));
+    assert_eq!(
+        fixture.last_change(),
+        changes_before,
+        "the owner heard of no change of the text"
+    );
+
+    // Editable again, it is a field like any other.
+    fixture.input.update(fixture.cx, |input, cx| {
+        input.set_read_only(false, cx);
+        assert!(!input.accessibility().read_only);
+    });
+    fixture.cx.simulate_keystrokes("end");
+    fixture.cx.simulate_input("!");
+    assert_eq!(fixture.text(), format!("{ADDRESS}!"));
+    assert!(fixture.caret_painted());
+}
+
 #[gpui::test]
 fn the_owner_sets_the_text_and_completes_a_token(cx: &mut TestAppContext) {
     let mut fixture = open(cx);
@@ -988,6 +1163,886 @@ fn a_cut_that_ends_a_refused_composition_tells_the_owner(cx: &mut TestAppContext
     assert!(!fixture
         .input
         .read_with(fixture.cx, |input, _| input.is_composing()));
+}
+
+// The caret
+
+/// The caret is shown for a phase and hidden for the next, on the executor's clock.
+#[gpui::test]
+fn the_caret_of_a_focused_field_blinks_in_the_active_window(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    assert!(!fixture.caret_painted(), "a field without the focus");
+    assert!(!fixture.has_timer());
+
+    fixture.focus_field();
+    assert!(
+        fixture.caret_painted(),
+        "the focus starts with the caret shown"
+    );
+    assert!(fixture.has_timer());
+
+    fixture.advance(CARET_BLINK_PHASE - Duration::from_millis(1));
+    assert!(fixture.caret_painted());
+    fixture.advance(Duration::from_millis(1));
+    assert!(!fixture.caret_painted(), "hidden after one phase");
+    fixture.advance(CARET_BLINK_PHASE);
+    assert!(fixture.caret_painted(), "shown again after two");
+    fixture.advance(CARET_BLINK_PHASE);
+    assert!(!fixture.caret_painted());
+    assert!(fixture.has_timer());
+}
+
+#[gpui::test]
+fn an_edit_or_a_caret_move_shows_the_caret_for_a_whole_phase(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.advance(CARET_BLINK_PHASE);
+    assert!(!fixture.caret_painted());
+
+    // Typing while the caret is hidden shows it at once, and for a whole phase.
+    fixture.cx.simulate_input("ab");
+    assert!(fixture.caret_painted());
+    fixture.advance(CARET_BLINK_PHASE - Duration::from_millis(1));
+    assert!(fixture.caret_painted());
+    fixture.advance(Duration::from_millis(1));
+    assert!(!fixture.caret_painted());
+
+    fixture.cx.simulate_keystrokes("left");
+    assert!(fixture.caret_painted(), "a caret move");
+    fixture.advance(CARET_BLINK_PHASE);
+    assert!(!fixture.caret_painted());
+
+    // The owner writing into the field counts as well.
+    fixture.set_text("other");
+    assert!(fixture.caret_painted(), "a text set by the owner");
+
+    // Typing faster than the phase never lets the caret go.
+    for _ in 0..12 {
+        fixture.advance(CARET_BLINK_PHASE / 2);
+        assert!(fixture.caret_painted());
+        fixture.cx.simulate_input("x");
+        assert!(fixture.caret_painted());
+    }
+
+    // A key that changes nothing does not start the cycle again.
+    fixture.cx.simulate_keystrokes("end");
+    fixture.advance(CARET_BLINK_PHASE);
+    assert!(!fixture.caret_painted());
+    fixture.cx.simulate_keystrokes("end");
+    assert!(!fixture.caret_painted(), "End at the end moved nothing");
+}
+
+#[gpui::test]
+fn the_caret_and_its_timer_go_with_the_focus(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input("tag");
+    assert!(fixture.caret_painted() && fixture.has_timer());
+
+    fixture.focus_elsewhere();
+    assert!(!fixture.caret_painted());
+    assert!(!fixture.has_timer(), "no timer outlives the focus");
+    let frames = fixture.frames();
+    fixture.advance(CARET_BLINK_PHASE * 10);
+    assert_eq!(
+        fixture.frames(),
+        frames,
+        "a field without the focus draws nothing"
+    );
+
+    // Back in the field the cycle starts anew, with the caret shown.
+    fixture.advance(Duration::from_millis(250));
+    fixture.focus_field();
+    assert!(fixture.caret_painted());
+    fixture.advance(CARET_BLINK_PHASE - Duration::from_millis(1));
+    assert!(fixture.caret_painted());
+    fixture.advance(Duration::from_millis(1));
+    assert!(!fixture.caret_painted());
+}
+
+/// WebKit draws no caret in a window without input focus; a window on a display
+/// without a window manager, as the comparison harness has it, is never active.
+#[gpui::test]
+fn a_window_that_is_not_active_draws_no_caret_and_keeps_no_timer(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input("tag");
+    assert!(fixture.caret_painted());
+
+    fixture.deactivate_window();
+    assert!(fixture.field_is_focused(), "the field keeps the focus");
+    assert!(!fixture.caret_painted());
+    assert!(
+        !fixture.has_timer(),
+        "no timer outlives the window's activity"
+    );
+    let frames = fixture.frames();
+    fixture.advance(CARET_BLINK_PHASE * 10);
+    assert_eq!(fixture.frames(), frames);
+    assert!(!fixture.caret_painted());
+
+    // A focus set by code in the inactive window (a scripted Ctrl+K) shows none either.
+    fixture.focus_elsewhere();
+    fixture.focus_field();
+    fixture.set_text("scripted");
+    assert!(fixture.field_is_focused());
+    assert!(!fixture.caret_painted());
+    assert!(!fixture.has_timer());
+
+    fixture.activate_window();
+    assert!(fixture.caret_painted(), "the window is active again");
+    assert!(fixture.has_timer());
+    fixture.advance(CARET_BLINK_PHASE);
+    assert!(!fixture.caret_painted());
+}
+
+#[gpui::test]
+fn an_idle_focused_field_asks_for_less_than_two_frames_a_second(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input("idle");
+    let frames = fixture.frames();
+
+    // Ten seconds, looked at every 50 ms.
+    for _ in 0..200 {
+        fixture.advance(Duration::from_millis(50));
+    }
+
+    let drawn = fixture.frames() - frames;
+    assert_eq!(drawn, 16, "one frame for each change of the caret");
+    assert!(drawn <= 20);
+}
+
+#[gpui::test]
+fn a_selection_has_no_caret_and_does_not_blink(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input("alpha");
+
+    fixture.cx.simulate_keystrokes("shift-left");
+    assert!(!fixture.caret_painted());
+    assert!(!fixture.has_timer());
+    let frames = fixture.frames();
+    fixture.advance(CARET_BLINK_PHASE * 4);
+    assert_eq!(fixture.frames(), frames);
+
+    fixture.cx.simulate_keystrokes("right");
+    assert!(
+        fixture.caret_painted(),
+        "the selection collapsed to a caret"
+    );
+    assert!(fixture.has_timer());
+}
+
+#[gpui::test]
+fn a_held_pointer_keeps_the_caret_shown(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input("alpha beta");
+    let at = fixture.point_at(3);
+    fixture.advance(CARET_BLINK_PHASE);
+    assert!(!fixture.caret_painted());
+
+    fixture.mouse_down(at, 1, Modifiers::none());
+    assert!(fixture.caret_painted(), "the press shows the caret");
+    assert!(
+        !fixture.has_timer(),
+        "and it stays while the button is held"
+    );
+    fixture.advance(CARET_BLINK_PHASE * 3);
+    assert!(fixture.caret_painted());
+
+    fixture.mouse_up(at);
+    assert!(fixture.caret_painted());
+    assert!(fixture.has_timer());
+    fixture.advance(CARET_BLINK_PHASE);
+    assert!(
+        !fixture.caret_painted(),
+        "the release started the cycle again"
+    );
+}
+
+/// A middle press while the left button is held ends the drag without a release of
+/// its own, so it has to let the caret go as the release would.
+#[gpui::test]
+fn a_middle_press_during_a_drag_lets_the_caret_blink_again(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input("alpha beta");
+    let pressed = fixture.point_at(3);
+    let elsewhere = fixture.point_at(7);
+
+    // The middle press moves the caret, and then one that leaves it where it is.
+    for (middle, caret) in [(elsewhere, 7), (pressed, 3)] {
+        fixture.mouse_down(pressed, 1, Modifiers::none());
+        assert!(fixture.caret_painted());
+        assert!(!fixture.has_timer(), "held by the left button");
+
+        fixture.middle_down(middle);
+        assert_eq!(fixture.selected(), caret..caret);
+        assert!(fixture.caret_painted());
+        assert!(fixture.has_timer(), "the cancelled drag let the caret go");
+        fixture.advance(CARET_BLINK_PHASE);
+        assert!(
+            !fixture.caret_painted(),
+            "it blinks while both buttons are still down"
+        );
+
+        // Neither release finds a drag to end: the cycle goes on undisturbed.
+        fixture.middle_up(middle);
+        fixture.mouse_up(pressed);
+        assert_eq!(fixture.text(), "alpha beta", "nothing to paste");
+        assert!(!fixture.caret_painted());
+        assert!(fixture.has_timer());
+        fixture.advance(CARET_BLINK_PHASE);
+        assert!(fixture.caret_painted());
+        fixture.advance(CARET_BLINK_PHASE);
+        assert!(!fixture.caret_painted());
+    }
+}
+
+/// The owner disables the field while the left button is held in it and enables it
+/// again: the drag is gone, and the caret is not held for it any more.
+#[gpui::test]
+fn a_field_disabled_and_enabled_during_a_drag_blinks_again(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input("alpha beta");
+    let at = fixture.point_at(3);
+
+    // Both in one update, with no frame in between, and then a frame apart.
+    for frame_between in [false, true] {
+        fixture.mouse_down(at, 1, Modifiers::none());
+        assert!(fixture.caret_painted());
+        assert!(!fixture.has_timer(), "held by the left button");
+
+        fixture.input.update_in(fixture.cx, |input, window, cx| {
+            input.set_disabled(true, window, cx)
+        });
+        if frame_between {
+            fixture.cx.run_until_parked();
+            assert!(!fixture.caret_painted());
+            assert!(!fixture.has_timer());
+        }
+        fixture.input.update_in(fixture.cx, |input, window, cx| {
+            input.set_disabled(false, window, cx)
+        });
+        fixture.focus_field();
+        assert!(fixture.caret_painted());
+        assert!(fixture.has_timer(), "no hold is left of the drag");
+        fixture.advance(CARET_BLINK_PHASE);
+        assert!(!fixture.caret_painted());
+
+        // The release of the button comes late and finds no drag.
+        fixture.mouse_up(at);
+        assert!(!fixture.caret_painted());
+        assert!(fixture.has_timer());
+        fixture.advance(CARET_BLINK_PHASE);
+        assert!(fixture.caret_painted());
+    }
+}
+
+#[gpui::test]
+fn a_field_that_is_disabled_or_no_longer_drawn_keeps_no_timer(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    assert!(fixture.has_timer());
+
+    fixture.input.update_in(fixture.cx, |input, window, cx| {
+        input.set_disabled(true, window, cx)
+    });
+    fixture.cx.run_until_parked();
+    assert!(!fixture.caret_painted());
+    assert!(!fixture.has_timer());
+
+    fixture.input.update_in(fixture.cx, |input, window, cx| {
+        input.set_disabled(false, window, cx)
+    });
+    fixture.focus_field();
+    assert!(fixture.caret_painted() && fixture.has_timer());
+
+    // The owner stops drawing the field while it has the focus.
+    fixture.owner.update(fixture.cx, |owner, cx| {
+        owner.field_hidden = true;
+        cx.notify();
+    });
+    fixture.cx.run_until_parked();
+    assert!(
+        !fixture.has_timer(),
+        "no timer outlives the field on the screen"
+    );
+    let frames = fixture.frames();
+    fixture.advance(CARET_BLINK_PHASE * 5);
+    assert_eq!(fixture.frames(), frames);
+}
+
+// The primary selection
+
+#[gpui::test]
+fn a_selection_made_with_the_keys_goes_to_the_primary_selection(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input("red green");
+    assert_eq!(fixture.primary(), None, "typing selects nothing");
+
+    fixture.cx.simulate_keystrokes("shift-left shift-left");
+    assert_eq!(fixture.primary().as_deref(), Some("en"));
+    fixture.cx.simulate_keystrokes("ctrl-shift-left");
+    assert_eq!(fixture.primary().as_deref(), Some("green"));
+
+    // A caret writes nothing: what was selected last stays.
+    fixture.cx.simulate_keystrokes("left");
+    assert_eq!(fixture.selection(), Selection::caret(4));
+    assert_eq!(fixture.primary().as_deref(), Some("green"));
+
+    fixture.cx.simulate_keystrokes("ctrl-a");
+    assert_eq!(fixture.primary().as_deref(), Some("red green"));
+    // The clipboard is another thing.
+    assert_eq!(fixture.clipboard(), None);
+
+    // A selection the owner sets is not the user's.
+    fixture.set_primary("elsewhere");
+    fixture
+        .input
+        .update(fixture.cx, |input, cx| input.set_selection(0..3, cx));
+    fixture.cx.run_until_parked();
+    fixture
+        .input
+        .update(fixture.cx, |input, cx| input.select_all(cx));
+    fixture.cx.run_until_parked();
+    assert_eq!(fixture.primary().as_deref(), Some("elsewhere"));
+}
+
+#[gpui::test]
+fn a_selection_made_with_the_pointer_goes_to_the_primary_selection_on_release(
+    cx: &mut TestAppContext,
+) {
+    let mut fixture = open(cx);
+    fixture.set_text("alpha beta gamma");
+    let (two, seven) = (fixture.point_at(2), fixture.point_at(7));
+    let nudge = point(px(2.), px(0.));
+    let in_beta = seven + nudge;
+    fixture.set_primary("before");
+
+    // A plain click puts a caret and leaves the primary selection alone.
+    fixture.cx.simulate_click(two, Modifiers::none());
+    assert_eq!(fixture.primary().as_deref(), Some("before"));
+
+    // A drag: nothing while the button is held, the selection on release.
+    fixture.mouse_down(two, 1, Modifiers::none());
+    fixture.drag_to(seven);
+    assert_eq!(fixture.selected(), 2..7);
+    assert_eq!(fixture.primary().as_deref(), Some("before"));
+    fixture.mouse_up(seven);
+    assert_eq!(fixture.primary().as_deref(), Some("pha b"));
+
+    // Shift and a click extend, and the release writes.
+    fixture.cx.simulate_click(two, Modifiers::none());
+    fixture.mouse_down(seven, 1, Modifiers::shift());
+    fixture.mouse_up(seven);
+    assert_eq!(fixture.primary().as_deref(), Some("pha b"));
+    fixture.set_primary("before");
+    fixture.mouse_down(two, 1, Modifiers::none());
+    fixture.mouse_up(two);
+    fixture.mouse_down(seven, 1, Modifiers::shift());
+    assert_eq!(fixture.primary().as_deref(), Some("before"));
+    fixture.mouse_up(seven);
+    assert_eq!(fixture.primary().as_deref(), Some("pha b"));
+
+    // A double click selects a word; its release writes it.
+    fixture.mouse_down(in_beta, 2, Modifiers::none());
+    assert_eq!(fixture.primary().as_deref(), Some("pha b"));
+    fixture.mouse_up(in_beta);
+    assert_eq!(fixture.primary().as_deref(), Some("beta"));
+
+    // A triple click selects everything at once.
+    fixture.mouse_down(in_beta, 3, Modifiers::none());
+    assert_eq!(fixture.primary().as_deref(), Some("alpha beta gamma"));
+    fixture.mouse_up(in_beta);
+}
+
+#[gpui::test]
+fn a_middle_click_pastes_the_primary_selection_at_the_pressed_position(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.set_text("0123456789");
+    let five = fixture.point_at(5);
+    fixture.set_primary("MID");
+    fixture
+        .cx
+        .write_to_clipboard(ClipboardItem::new_string("clipboard".to_owned()));
+    assert!(!fixture.field_is_focused());
+
+    // The press puts the caret and takes the focus; the release pastes.
+    fixture.middle_down(five);
+    assert!(fixture.field_is_focused());
+    assert_eq!(fixture.selection(), Selection::caret(5));
+    assert_eq!(fixture.text(), "0123456789");
+    fixture.middle_up(five);
+
+    assert_eq!(fixture.text(), "01234MID56789");
+    assert_eq!(fixture.selection(), Selection::caret(8));
+    assert_eq!(fixture.last_change().as_deref(), Some("01234MID56789"));
+    // Typing goes on behind the pasted text, and the paste is one undo step.
+    fixture.cx.simulate_input("x");
+    assert_eq!(fixture.text(), "01234MIDx56789");
+    fixture.cx.simulate_keystrokes("ctrl-z ctrl-z");
+    assert_eq!(fixture.text(), "0123456789");
+    // The clipboard had no part in it, and the primary selection is still there.
+    assert_eq!(fixture.clipboard().as_deref(), Some("clipboard"));
+    assert_eq!(fixture.primary().as_deref(), Some("MID"));
+}
+
+#[gpui::test]
+fn a_middle_click_replaces_nothing_and_follows_the_single_line_rule(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input("alpha beta");
+    let (two, seven) = (fixture.point_at(2), fixture.point_at(7));
+    // "beta" is selected and so is the primary selection.
+    fixture.cx.simulate_keystrokes("ctrl-shift-left");
+    assert_eq!(fixture.primary().as_deref(), Some("beta"));
+
+    // The press collapses the selection to a caret under the pointer; the selected
+    // text is pasted there and stays where it was.
+    fixture.middle_click(two);
+    assert_eq!(fixture.text(), "albetapha beta");
+    assert_eq!(fixture.selection(), Selection::caret(6));
+
+    // Line breaks inside become spaces, the one at the end is dropped.
+    fixture.set_text("alpha beta");
+    fixture.set_primary("P\nQ\tR\r\n");
+    fixture.middle_click(seven);
+    assert_eq!(fixture.text(), "alpha bP Q Reta");
+
+    // An empty primary selection only moves the caret.
+    fixture.set_primary("");
+    fixture.middle_click(two);
+    assert_eq!(fixture.text(), "alpha bP Q Reta");
+    assert_eq!(fixture.selection(), Selection::caret(2));
+}
+
+#[gpui::test]
+fn a_middle_click_obeys_the_filter_and_a_disabled_field_ignores_it(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.set_text("1234");
+    let two = fixture.point_at(2);
+    fixture.input.update(fixture.cx, |input, _| {
+        input.set_accept(Some(|text| text.chars().all(|c| c.is_ascii_digit())))
+    });
+
+    fixture.set_primary("x9");
+    fixture.middle_click(two);
+    assert_eq!(fixture.text(), "1234", "a refused paste does not happen");
+    assert_eq!(fixture.selection(), Selection::caret(2));
+    fixture.set_primary("99\n");
+    fixture.middle_click(two);
+    assert_eq!(fixture.text(), "129934");
+
+    fixture.focus_elsewhere();
+    fixture.input.update_in(fixture.cx, |input, window, cx| {
+        input.set_disabled(true, window, cx)
+    });
+    fixture.cx.run_until_parked();
+    fixture.middle_click(two);
+    assert_eq!(fixture.text(), "129934");
+    assert!(!fixture.field_is_focused());
+}
+
+#[gpui::test]
+fn a_middle_release_pastes_only_while_the_field_still_has_the_focus(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.set_text("abcdef");
+    let three = fixture.point_at(3);
+    fixture.set_primary("X");
+
+    // Released outside the field, the paste still goes to the pressed position.
+    fixture.middle_down(three);
+    fixture.middle_up(point(px(400.), px(300.)));
+    assert_eq!(fixture.text(), "abcXdef");
+
+    // The focus went elsewhere between press and release: nothing is pasted.
+    fixture.middle_down(three);
+    fixture.focus_elsewhere();
+    fixture.middle_up(three);
+    assert_eq!(fixture.text(), "abcXdef");
+    // And a release without a press in the field pastes nothing.
+    fixture.focus_field();
+    fixture.middle_up(three);
+    assert_eq!(fixture.text(), "abcXdef");
+}
+
+// A drag past the edge of the field
+
+#[gpui::test]
+fn a_drag_held_beyond_the_right_edge_keeps_scrolling_and_selecting(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input(LONG);
+    fixture.cx.simulate_keystrokes("home");
+    assert_eq!(fixture.scroll(), 0.0);
+    let start = fixture.point_at(2);
+    let area = fixture.text_area();
+    let outside = point(area.right() + px(24.), start.y);
+
+    fixture.mouse_down(start, 1, Modifiers::none());
+    fixture.drag_to(outside);
+    let first = fixture.selection();
+    assert_eq!(first.anchor, 2);
+    assert!(first.head > 2 && first.head < LONG.len(), "{first:?}");
+    assert!(fixture.has_timer(), "the pointer is held outside the field");
+
+    // The pointer does not move; time passes.
+    let mut heads = vec![first.head];
+    let mut scrolls = vec![fixture.scroll()];
+    for _ in 0..200 {
+        if *heads.last().unwrap() == LONG.len() {
+            break;
+        }
+        fixture.advance(DRAG_AUTOSCROLL_INTERVAL);
+        heads.push(fixture.selection().head);
+        scrolls.push(fixture.scroll());
+    }
+    assert_eq!(
+        heads.last(),
+        Some(&LONG.len()),
+        "the selection reached the end"
+    );
+    assert!(heads.len() > 3, "in several steps: {heads:?}");
+    assert!(heads.windows(2).all(|pair| pair[0] < pair[1]), "{heads:?}");
+    assert!(
+        scrolls.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{scrolls:?}"
+    );
+    assert!(scrolls.last() > scrolls.first());
+    assert_eq!(fixture.selection().anchor, 2);
+
+    // The line has ended: one more step changes nothing and the timer is gone.
+    fixture.advance(DRAG_AUTOSCROLL_INTERVAL);
+    assert!(!fixture.has_timer());
+    let frames = fixture.frames();
+    fixture.advance(DRAG_AUTOSCROLL_INTERVAL * 20);
+    assert_eq!(fixture.frames(), frames);
+
+    fixture.mouse_up(outside);
+    assert_eq!(fixture.primary().as_deref(), Some(&LONG[2..]));
+}
+
+#[gpui::test]
+fn a_drag_held_beyond_the_left_edge_scrolls_back_to_the_start(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input(LONG);
+    assert!(fixture.scroll() > 0.0);
+    let start = fixture.point_at(LONG.len() - 2);
+    let area = fixture.text_area();
+    let outside = point(area.left() - px(24.), start.y);
+
+    fixture.mouse_down(start, 1, Modifiers::none());
+    fixture.drag_to(outside);
+    for _ in 0..200 {
+        if fixture.selection().head == 0 {
+            break;
+        }
+        fixture.advance(DRAG_AUTOSCROLL_INTERVAL);
+    }
+
+    assert_eq!(
+        fixture.selection(),
+        Selection {
+            anchor: LONG.len() - 2,
+            head: 0
+        }
+    );
+    assert_eq!(fixture.scroll(), 0.0);
+    fixture.mouse_up(outside);
+}
+
+#[gpui::test]
+fn the_pointer_coming_back_or_the_release_ends_the_scrolling(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input(LONG);
+    fixture.cx.simulate_keystrokes("home");
+    let start = fixture.point_at(2);
+    let area = fixture.text_area();
+    let outside = point(area.right() + px(24.), start.y);
+    let inside = point(area.center().x, start.y);
+
+    // Back inside: the selection follows the pointer and then stays.
+    fixture.mouse_down(start, 1, Modifiers::none());
+    fixture.drag_to(outside);
+    fixture.advance(DRAG_AUTOSCROLL_INTERVAL);
+    fixture.advance(DRAG_AUTOSCROLL_INTERVAL);
+    assert!(fixture.has_timer());
+    fixture.drag_to(inside);
+    assert!(!fixture.has_timer());
+    let held = fixture.selection();
+    assert!(held.head < LONG.len());
+    fixture.advance(DRAG_AUTOSCROLL_INTERVAL * 10);
+    assert_eq!(fixture.selection(), held);
+
+    // Outside again, then released there.
+    fixture.drag_to(outside);
+    assert!(fixture.has_timer());
+    fixture.advance(DRAG_AUTOSCROLL_INTERVAL);
+    let before_release = fixture.selection();
+    assert!(before_release.head > held.head);
+    fixture.mouse_up(outside);
+    // The caret is not drawn (there is a selection), so no timer is left at all.
+    assert!(!fixture.has_timer());
+    fixture.advance(DRAG_AUTOSCROLL_INTERVAL * 10);
+    assert_eq!(fixture.selection(), before_release);
+    assert!(
+        before_release.head < LONG.len(),
+        "it had not reached the end"
+    );
+
+    // Losing the focus in the middle of a drag ends it as well.
+    fixture.mouse_down(start, 1, Modifiers::none());
+    fixture.drag_to(outside);
+    assert!(fixture.has_timer());
+    fixture.focus_elsewhere();
+    assert!(!fixture.has_timer());
+}
+
+#[gpui::test]
+fn a_word_drag_held_beyond_the_edge_extends_by_words(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.focus_field();
+    fixture.cx.simulate_input(LONG);
+    fixture.cx.simulate_keystrokes("home");
+    // Inside "text" (2..6).
+    let in_text = fixture.point_at(3) + point(px(2.), px(0.));
+    let area = fixture.text_area();
+    let outside = point(area.right() + px(24.), in_text.y);
+
+    fixture.mouse_down(in_text, 2, Modifiers::none());
+    assert_eq!(fixture.selected(), 2..6);
+    fixture.drag_to(outside);
+    for _ in 0..200 {
+        if fixture.selection().head == LONG.len() {
+            break;
+        }
+        fixture.advance(DRAG_AUTOSCROLL_INTERVAL);
+        // Every stop is the end of a word or of the spaces behind one.
+        let head = fixture.selection().head;
+        assert!(
+            head == LONG.len()
+                || LONG.as_bytes()[head] == b' '
+                || LONG.as_bytes()[head - 1] == b' ',
+            "{head}"
+        );
+    }
+
+    assert_eq!(
+        fixture.selection(),
+        Selection {
+            anchor: 2,
+            head: LONG.len()
+        }
+    );
+    fixture.mouse_up(outside);
+}
+
+// Assistive technology
+
+/// GPUI's test platform builds no accessibility tree, so this reads what the field
+/// would put into it: its description, and the nodes made of it.
+#[gpui::test]
+fn the_field_exposes_its_value_placeholder_and_selection(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.input.update(fixture.cx, |input, cx| {
+        input.set_placeholder("Tags: cat -dog", cx);
+        input.set_label("Search", cx);
+    });
+
+    let empty = fixture
+        .input
+        .read_with(fixture.cx, |input, _| input.accessibility());
+    assert_eq!(empty.value, "");
+    assert_eq!(empty.placeholder.as_deref(), Some("Tags: cat -dog"));
+    assert!(!empty.disabled);
+    assert_eq!(
+        empty.runs.len(),
+        1,
+        "an empty field has a run for its caret"
+    );
+
+    fixture.focus_field();
+    fixture.cx.simulate_input("cat 👍🏽 dog");
+    fixture
+        .cx
+        .simulate_keystrokes("shift-left shift-left shift-left");
+    let exposed = fixture
+        .input
+        .read_with(fixture.cx, |input, _| input.accessibility());
+    assert_eq!(exposed.value, "cat 👍🏽 dog");
+    // Characters are clusters: c, a, t, space, the emoji, space, d, o, g.
+    assert_eq!(
+        exposed.runs[0].character_lengths,
+        vec![1, 1, 1, 1, 8, 1, 1, 1, 1]
+    );
+    assert_eq!(exposed.runs[0].word_starts, vec![0, 4, 6]);
+    assert_eq!(
+        exposed.anchor,
+        RunPosition {
+            run: 0,
+            character: 9
+        }
+    );
+    assert_eq!(
+        exposed.focus,
+        RunPosition {
+            run: 0,
+            character: 6
+        }
+    );
+
+    let ids = [accesskit::NodeId(7)];
+    let (runs, selection) = text_run_nodes(&exposed, &ids);
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].role(), Role::TextRun);
+    assert_eq!(runs[0].value(), Some("cat 👍🏽 dog"));
+    assert_eq!(runs[0].character_lengths(), &[1, 1, 1, 1, 8, 1, 1, 1, 1]);
+    assert_eq!(runs[0].word_starts(), &[0, 4, 6]);
+    assert_eq!(
+        selection,
+        accesskit::TextSelection {
+            anchor: accesskit::TextPosition {
+                node: accesskit::NodeId(7),
+                character_index: 9,
+            },
+            focus: accesskit::TextPosition {
+                node: accesskit::NodeId(7),
+                character_index: 6,
+            },
+        }
+    );
+
+    fixture.focus_elsewhere();
+    fixture.input.update_in(fixture.cx, |input, window, cx| {
+        input.set_disabled(true, window, cx)
+    });
+    assert!(
+        fixture
+            .input
+            .read_with(fixture.cx, |input, _| input.accessibility())
+            .disabled
+    );
+}
+
+#[gpui::test]
+fn a_long_value_is_exposed_as_several_runs_that_cover_it(cx: &mut TestAppContext) {
+    let fixture = open(cx);
+    let text = "tag ".repeat(100);
+    fixture
+        .input
+        .update(fixture.cx, |input, cx| input.set_text(&text, cx));
+
+    let exposed = fixture
+        .input
+        .read_with(fixture.cx, |input, _| input.accessibility());
+    // "tag " a hundred times loses nothing: the field keeps a space at the end.
+    assert_eq!(exposed.value.len(), 400);
+    let ids = [accesskit::NodeId(1), accesskit::NodeId(2)];
+    let (runs, selection) = text_run_nodes(&exposed, &ids);
+
+    assert_eq!(runs.len(), 2);
+    let joined: String = runs.iter().filter_map(|run| run.value()).collect();
+    assert_eq!(joined, exposed.value);
+    assert_eq!(runs[0].character_lengths().len(), 255);
+    assert_eq!(runs[1].character_lengths().len(), 145);
+    // The caret is at the end of the text: behind the last character of the last run.
+    assert_eq!(
+        selection.focus,
+        accesskit::TextPosition {
+            node: accesskit::NodeId(2),
+            character_index: 145,
+        }
+    );
+    assert_eq!(selection.anchor, selection.focus);
+}
+
+#[gpui::test]
+fn assistive_technology_edits_through_the_model_like_the_user(cx: &mut TestAppContext) {
+    let mut fixture = open(cx);
+    fixture.set_text("cat dog");
+    let changes = fixture
+        .owner
+        .read_with(fixture.cx, |owner, _| owner.changes.len());
+
+    // SetTextSelection: "dog", made backwards.
+    fixture.input.update(fixture.cx, |input, cx| {
+        input.a11y_set_selection(
+            RunPosition {
+                run: 0,
+                character: 7,
+            },
+            RunPosition {
+                run: 0,
+                character: 4,
+            },
+            cx,
+        )
+    });
+    fixture.cx.run_until_parked();
+    assert_eq!(fixture.selection(), Selection { anchor: 7, head: 4 });
+
+    // ReplaceSelectedText: a paste over the selection, one line.
+    fixture.input.update(fixture.cx, |input, cx| {
+        input.a11y_replace_selected_text("bird\nsong", cx)
+    });
+    fixture.cx.run_until_parked();
+    assert_eq!(fixture.text(), "cat bird song");
+    assert_eq!(fixture.selection(), Selection::caret(13));
+
+    // SetValue: the whole text, and the owner hears of both changes.
+    fixture
+        .input
+        .update(fixture.cx, |input, cx| input.a11y_set_value("fox\n", cx));
+    fixture.cx.run_until_parked();
+    assert_eq!(fixture.text(), "fox");
+    fixture.owner.read_with(fixture.cx, |owner, _| {
+        assert_eq!(
+            owner.changes[changes..],
+            ["cat bird song".to_owned(), "fox".to_owned()]
+        );
+    });
+    // Each was one undo step.
+    fixture.focus_field();
+    fixture.cx.simulate_keystrokes("ctrl-z");
+    assert_eq!(fixture.text(), "cat bird song");
+    fixture.cx.simulate_keystrokes("ctrl-z");
+    assert_eq!(fixture.text(), "cat dog");
+
+    // Undo brought back the selection the replacement was made over.
+    assert_eq!(fixture.selection(), Selection { anchor: 7, head: 4 });
+
+    // The filter applies, and a disabled field takes nothing.
+    fixture.input.update(fixture.cx, |input, cx| {
+        input.set_accept(Some(|text| !text.contains('x')));
+        input.a11y_set_value("box", cx);
+    });
+    assert_eq!(fixture.text(), "cat dog");
+    fixture.input.update_in(fixture.cx, |input, window, cx| {
+        input.set_accept(None);
+        input.set_disabled(true, window, cx);
+        input.a11y_set_value("no", cx);
+        input.a11y_replace_selected_text("no", cx);
+        input.a11y_set_selection(
+            RunPosition {
+                run: 0,
+                character: 0,
+            },
+            RunPosition {
+                run: 0,
+                character: 3,
+            },
+            cx,
+        );
+    });
+    assert_eq!(fixture.text(), "cat dog");
+    assert_eq!(fixture.selection(), Selection { anchor: 7, head: 4 });
 }
 
 /// Three fields on the application background, for the renderer test: an empty one
@@ -1193,6 +2248,25 @@ fn the_field_draws_its_states_with_the_theme_tokens() {
     });
     assert!(scroll > px(0.), "the line scrolled");
     assert!(caret_x >= edited_area.left() && caret_x + px(1.) <= edited_area.right());
+    // The window of this test was never activated, and a window that is not the
+    // active one draws no caret: behind the last character is the field's background.
+    assert_eq!(
+        capture
+            .get_pixel(device(caret_x), device(edited_area.center().y))
+            .0,
+        rgb(colors.surface_raised),
+        "no caret in a window that is not active"
+    );
+    cx.update_window(window.into(), |_, window, _| window.activate_window())
+        .expect("the window is open");
+    cx.run_until_parked();
+    let capture = cx
+        .capture_screenshot(window.into())
+        .expect("capture the window");
+    if let Some(target) = screenshot_target("text-input-caret.png") {
+        capture.save(&target).expect("write the screenshot");
+        eprintln!("screenshot: {}", target.display());
+    }
     let pixel = |x: Pixels, y: Pixels| capture.get_pixel(device(x), device(y)).0;
     assert_eq!(
         pixel(caret_x, edited_area.center().y),
@@ -1205,6 +2279,75 @@ fn the_field_draws_its_states_with_the_theme_tokens() {
                 capture.get_pixel(device(x), y).0,
                 rgb(colors.bg_1),
                 "the text is clipped to the field"
+            );
+        }
+    }
+}
+
+/// The field started as Zed's example `crates/gpui/examples/input.rs`, which is under the
+/// Apache License 2.0 (section 4): the repository carries the licence text as Zed does,
+/// with its copyright notice, and every file that keeps code of the example names the
+/// example and its copyright holder, says that it was changed and names that text.
+#[test]
+fn the_files_derived_from_zeds_example_carry_its_notice_and_the_licence_text() {
+    let licence = include_str!("../../../../LICENSES/Apache-2.0.txt");
+    assert!(licence.starts_with("Copyright 2022 - 2025 Zed Industries, Inc.\n"));
+    assert!(
+        licence.contains("Apache License\n                           Version 2.0, January 2004\n")
+    );
+    assert!(licence.contains("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"));
+    assert!(licence.trim_end().ends_with("END OF TERMS AND CONDITIONS"));
+
+    for (file, source) in [
+        (
+            "media_tagger_gpui/src/ui/text_input.rs",
+            include_str!("../src/ui/text_input.rs"),
+        ),
+        (
+            "media_tagger_client/src/text.rs",
+            include_str!("../../media_tagger_client/src/text.rs"),
+        ),
+        (
+            "media_tagger_client/src/text/editor.rs",
+            include_str!("../../media_tagger_client/src/text/editor.rs"),
+        ),
+        (
+            "media_tagger_client/src/text/utf16.rs",
+            include_str!("../../media_tagger_client/src/text/utf16.rs"),
+        ),
+        (
+            "media_tagger_client/src/text/boundary.rs",
+            include_str!("../../media_tagger_client/src/text/boundary.rs"),
+        ),
+        (
+            "media_tagger_client/src/text/tests.rs",
+            include_str!("../../media_tagger_client/src/text/tests.rs"),
+        ),
+    ] {
+        // The notice is in the module documentation at the top of the file.
+        let header: String = source
+            .lines()
+            .take_while(|line| line.starts_with("//!"))
+            .map(|line| line.trim_start_matches("//!").trim())
+            .collect::<Vec<_>>()
+            .join(" ");
+        for part in [
+            "crates/gpui/examples/input.rs",
+            "https://github.com/zed-industries/zed",
+            "Copyright 2022 - 2025 Zed Industries, Inc.",
+            "Apache License, Version 2.0",
+            "LICENSES/Apache-2.0.txt",
+        ] {
+            assert!(header.contains(part), "{file} does not say {part:?}");
+        }
+        if file.ends_with("text.rs") {
+            // The module root names the files that carry the changed code.
+            assert!(header.contains("each with its own notice"), "{file}");
+        } else {
+            assert!(
+                header.contains("has been changed for Tagrove")
+                    || header.contains("Changed for Tagrove"),
+                "{file} does not say that it was changed"
             );
         }
     }

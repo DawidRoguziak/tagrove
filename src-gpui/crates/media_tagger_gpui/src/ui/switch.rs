@@ -10,6 +10,7 @@ use media_tagger_client::{
     theme::ThemeName,
 };
 
+use super::focus_visible;
 use super::{
     button::keyed_focus_handle,
     theme::{self, color, focus_ring, RingBorder},
@@ -85,8 +86,7 @@ impl RenderOnce for Switch {
             },
         );
         let focus_handle = keyed_focus_handle(&self.id, window, cx);
-        let focus_visible =
-            !self.disabled && focus_handle.is_focused(window) && window.last_input_was_keyboard();
+        let focus_visible = !self.disabled && focus_visible::ring_shows(&focus_handle, window, cx);
         let tint = color(visuals.color);
         let knob = div()
             .size(px(visuals.knob_size))

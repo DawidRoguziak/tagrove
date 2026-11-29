@@ -14,6 +14,15 @@ export const projectRoot = path.resolve(path.dirname(currentFile), "..");
 export const gpuiManifestPath = path.resolve(projectRoot, "src-gpui", "Cargo.toml");
 export const gpuiE2eTargetDir = path.resolve(projectRoot, "src-gpui", "target-e2e");
 export const gpuiE2eBinaryPath = path.resolve(gpuiE2eTargetDir, "debug", "media_tagger_gpui");
+// The same profile and target directory built with optimizations, for measurements
+// (`--release`). Tests and captures use the debug binary.
+export const gpuiE2eReleaseBinaryPath = path.resolve(
+  gpuiE2eTargetDir,
+  "release",
+  "media_tagger_gpui"
+);
+export const gpuiE2eBinaryFor = (release) =>
+  release ? gpuiE2eReleaseBinaryPath : gpuiE2eBinaryPath;
 export const gpuiE2eIdentifier = "com.example.mediatagger.gpui.e2e";
 export const gpuiE2eWindowTitle = "Tagrove GPUI E2E";
 
@@ -47,13 +56,29 @@ export function validateGpuiE2eBuildConfiguration() {
   }
 }
 
-export function buildGpuiE2eApp() {
+// The script takes nothing, or `--release` alone.
+export function parseBuildArguments(args) {
+  if (args.length === 0) return { release: false };
+  if (args.length === 1 && args[0] === "--release") return { release: true };
+  throw new Error("Usage: gpui-build-e2e.mjs [--release]");
+}
+
+export function buildGpuiE2eApp({ release = false } = {}) {
   validateGpuiE2eBuildConfiguration();
-  fs.rmSync(gpuiE2eBinaryPath, { force: true });
+  const binaryPath = gpuiE2eBinaryFor(release);
+  fs.rmSync(binaryPath, { force: true });
 
   const result = spawnSync(
     "cargo",
-    ["build", "--manifest-path", gpuiManifestPath, "--locked", "-p", "media_tagger_gpui"],
+    [
+      "build",
+      "--manifest-path",
+      gpuiManifestPath,
+      "--locked",
+      "-p",
+      "media_tagger_gpui",
+      ...(release ? ["--release"] : [])
+    ],
     {
       cwd: projectRoot,
       stdio: "inherit",
@@ -69,15 +94,15 @@ export function buildGpuiE2eApp() {
     throw new Error("GPUI E2E build failed");
   }
 
-  if (!fs.existsSync(gpuiE2eBinaryPath)) {
-    throw new Error(`GPUI E2E build did not create the isolated binary: ${gpuiE2eBinaryPath}`);
+  if (!fs.existsSync(binaryPath)) {
+    throw new Error(`GPUI E2E build did not create the isolated binary: ${binaryPath}`);
   }
 
   // The binary answers `--identifier` before it touches a display or the disk.
-  const baked = spawnSync(gpuiE2eBinaryPath, ["--identifier"], { encoding: "utf8" });
+  const baked = spawnSync(binaryPath, ["--identifier"], { encoding: "utf8" });
   const bakedIdentifier = baked.status === 0 ? baked.stdout.trim() : "";
   if (bakedIdentifier !== gpuiE2eIdentifier) {
-    fs.rmSync(gpuiE2eBinaryPath, { force: true });
+    fs.rmSync(binaryPath, { force: true });
     throw new Error(
       `GPUI E2E build produced a binary for ${JSON.stringify(bakedIdentifier)} instead of ${gpuiE2eIdentifier}`
     );
@@ -85,5 +110,5 @@ export function buildGpuiE2eApp() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === currentFile) {
-  buildGpuiE2eApp();
+  buildGpuiE2eApp(parseBuildArguments(process.argv.slice(2)));
 }

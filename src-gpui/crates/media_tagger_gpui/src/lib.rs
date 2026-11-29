@@ -8,7 +8,9 @@
 
 pub mod boot;
 pub mod cli;
+pub mod control;
 pub mod media;
+pub mod opener;
 pub mod profile;
 pub mod runtime;
 pub mod scenario;
@@ -21,7 +23,7 @@ use std::{error::Error, ffi::OsString, sync::Arc};
 
 use media_tagger_client::{
     backend::CoreBackend,
-    exec::ThreadExecutor,
+    exec::{Executor, ThreadExecutor},
     i18n::{Language, LocaleEnvironment},
     prefs::{FilePrefsStore, PrefsStore},
     runtime::RuntimeConfig,
@@ -32,12 +34,12 @@ use window::{MainScreen, ShellStart};
 
 /// Starts the application and returns after its last window has closed.
 ///
-/// Order: identifier guard → scenario guard → display check (a named display server
-/// must answer) → app-data directory → `boot::start` (instance lock, storage, ffmpeg,
-/// workers) → preferences → backend → window, whose runtime then starts (library,
-/// startup scan, scan roots). Nothing touches the disk before the identifier and
-/// scenario guards have passed, and nothing opens the profile before a display server
-/// has answered.
+/// Order: identifier guard → scenario guard → control guard → display check (a named
+/// display server must answer) → app-data directory → `boot::start` (instance lock,
+/// storage, ffmpeg, workers) → preferences → backend → window, whose runtime then
+/// starts (library, startup scan, scan roots). Nothing touches the disk before the
+/// identifier, scenario and control guards have passed, and nothing opens the profile
+/// before a display server has answered.
 ///
 /// The start theme and language are the stored preferences (else dark, and the
 /// system's language). A scenario starts in its own theme and in English, as the
@@ -45,10 +47,14 @@ use window::{MainScreen, ShellStart};
 /// directory its harness seeded indexed as the one scan root.
 ///
 /// `scenario` is the id given with `--scenario`; see [`scenario::start_state`].
-pub fn run(scenario: Option<&str>) -> Result<(), Box<dyn Error>> {
-    run_scenario_with(profile::BUILT_IDENTIFIER, scenario, &|name| {
-        std::env::var_os(name)
-    })
+/// `control` asks for the E2E control surface (`--control`); see [`control`].
+pub fn run(scenario: Option<&str>, control: bool) -> Result<(), Box<dyn Error>> {
+    run_started_with(
+        profile::BUILT_IDENTIFIER,
+        scenario,
+        control.then_some(control::BUILT_IN),
+        &|name| std::env::var_os(name),
+    )
 }
 
 /// [`run`] without a scenario, with the identifier and the environment passed in, so
@@ -67,8 +73,24 @@ pub fn run_scenario_with(
     scenario: Option<&str>,
     env: &dyn Fn(&str) -> Option<OsString>,
 ) -> Result<(), Box<dyn Error>> {
+    run_started_with(identifier, scenario, None, env)
+}
+
+/// [`run`] with the identifier and the environment passed in, and with what a start
+/// with `--control` finds: `Some(built_in)` when the control surface is asked for, in
+/// a build that has it or not. Tests drive the control guard with it; the binary
+/// passes [`control::BUILT_IN`].
+pub fn run_started_with(
+    identifier: &str,
+    scenario: Option<&str>,
+    control: Option<bool>,
+    env: &dyn Fn(&str) -> Option<OsString>,
+) -> Result<(), Box<dyn Error>> {
     let profile = profile::resolve(identifier)?;
     let start = scenario::start_state(profile, scenario)?;
+    if let Some(built_in) = control {
+        control::allowed(profile, built_in)?;
+    }
     let display = window::require_display(&window::DisplayEnvironment {
         wayland_display: env("WAYLAND_DISPLAY"),
         wayland_socket: env("WAYLAND_SOCKET"),
@@ -86,7 +108,11 @@ pub fn run_scenario_with(
     // no shutdown, so its idle threads end with the process.
     let mut boot = boot::start(&data_dir, &boot::resource_dir()?)?;
     // Backend calls run here, never on the UI thread; replies wake the UI thread.
-    let executor = Arc::new(ThreadExecutor::new());
+    let pool = Arc::new(ThreadExecutor::new());
+    // With the control surface the models get the pool wrapped, so that it counts
+    // what they still owe; a build without the surface always gets the pool itself.
+    let (executor, after_open) =
+        control::compose(control.is_some(), pool.clone() as Arc<dyn Executor>);
     let (theme, screen) = match start.screen {
         StartScreen::Main => {
             let prefs = Arc::new(FilePrefsStore::new(&data_dir));
@@ -139,10 +165,10 @@ pub fn run_scenario_with(
         StartScreen::Kit => (start.theme, MainScreen::Kit),
     };
 
-    let outcome = window::run_until_closed(profile, theme, screen, display);
+    let outcome = window::run_until_closed(profile, theme, screen, display, after_open);
     // Queued backend calls are dropped; one still running ends with the process, as a
     // command of the Tauri application does when its window closes.
-    executor.shutdown();
+    pool.shutdown();
     drop(boot);
     outcome
 }

@@ -44,6 +44,7 @@ use super::{
     gallery::{LineDown, LineUp, PageDown, PageUp, ScrollEnd, ScrollStart},
     tag_editor::{TagEditor, TagEditorEvent, TagEditorProps},
 };
+use crate::ui::focus_visible;
 use crate::{
     runtime::Runtime,
     thumbs::Thumbnails,
@@ -52,10 +53,11 @@ use crate::{
         button::{keyed_focus_handle, Button},
         fonts,
         icon::Icon,
-        layers,
         modal::{Modal, ModalEvent, ModalState},
+        scrollbar::{OverlayScrollbar, ScrollArea},
         text_input::{TextInput, TextInputEvent},
         theme::{self, box_shadows, color, focus_ring, square_focus_ring, weight, RingBorder},
+        tooltip::TooltipExt,
     },
 };
 
@@ -90,6 +92,9 @@ pub const NOTICE_SELECTOR: &str = "bulk-selection-cleared";
 pub const TAG_INVALID_SELECTOR: &str = "bulk-tag-invalid";
 pub const PARTIAL_SELECTOR: &str = "bulk-partial-result";
 pub const FAVORITE_ID: &str = "bulk-favorite";
+/// The line below the order dialog's title: the group's key and the count. Its tooltip
+/// is the whole key.
+pub const ORDER_SUMMARY_SELECTOR: &str = "bulk-order-summary";
 pub const CLEAR_ID: &str = "bulk-clear-selection";
 pub const RETRY_TAGS_ID: &str = "bulk-retry-tag-details";
 pub const TAGS_PANEL_SELECTOR: &str = "bulk-tags-panel";
@@ -110,7 +115,9 @@ pub const TAG_SAVE_FAILED_SELECTOR: &str = "bulk-tag-save-failed";
 pub const GROUP_CONFLICT_SELECTOR: &str = "bulk-group-conflict";
 pub const GROUP_FAILED_SELECTOR: &str = "bulk-group-failed";
 
-pub use board::{grid_selector, handle_selector, insertion_line_selector, tile_selector};
+pub use board::{
+    grid_selector, handle_selector, insertion_line_selector, name_selector, tile_selector,
+};
 
 /// The arrow, Home and End keys of the tablist and the arrow keys of an order grip.
 /// Both contexts lie inside the gallery's, whose own bindings of these keys scroll the
@@ -165,10 +172,16 @@ pub struct BulkDock {
     open_modal_focus: FocusHandle,
     inline: BoardState,
     larger: BoardState,
+    /// The scroll state of the expanded dock, which scrolls when the window is too low
+    /// for it.
+    surface_scroll: ScrollArea,
     /// The order tiles the frame being built draws: their thumbnails are asked for.
     board_tiles: Vec<TileRequest>,
     /// The size of the gallery's viewport, which the dock's own size follows.
     viewport: Option<Size<Pixels>>,
+    /// What stands for the page's body: the focus of the gallery's grid, which a press
+    /// on a part of the dock that cannot be focused gives the focus to.
+    body_focus: FocusHandle,
     language: Language,
     /// The dock steps of a comparison scenario that are still to be made.
     scripted: Option<ScenarioDock>,
@@ -176,7 +189,14 @@ pub struct BulkDock {
 }
 
 impl BulkDock {
-    pub fn new(runtime: Entity<Runtime>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `body_focus` is the focus of the gallery's grid, inside the gallery's key
+    /// context and outside the dock.
+    pub fn new(
+        runtime: Entity<Runtime>,
+        body_focus: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let (i18n, language, thumbnails) = {
             let runtime = runtime.read(cx);
             (
@@ -266,8 +286,10 @@ impl BulkDock {
             open_modal_focus,
             inline: BoardState::new(),
             larger: BoardState::new(),
+            surface_scroll: ScrollArea::new(),
             board_tiles: Vec::new(),
             viewport: None,
+            body_focus,
             language,
             scripted: None,
             _subscriptions: subscriptions,
@@ -289,6 +311,17 @@ impl BulkDock {
     /// The group key field of the group tab.
     pub fn group_key_input(&self) -> &Entity<TextInput> {
         &self.group_key
+    }
+
+    /// The scroll state of the expanded dock, with its bar.
+    pub fn surface_scroll(&self) -> &ScrollArea {
+        &self.surface_scroll
+    }
+
+    /// The scroll state and the overlay bar of an order board.
+    pub fn board_scroll(&self, larger: bool) -> (&gpui::ScrollHandle, &OverlayScrollbar) {
+        let board = if larger { &self.larger } else { &self.inline };
+        (&board.scroll, &board.scroll_bar)
     }
 
     /// The state of the larger order view's dialog.
@@ -599,14 +632,16 @@ impl BulkDock {
         ));
         let id = gpui::ElementId::from(CLEAR_ID);
         let focus = keyed_focus_handle(&id, window, cx);
-        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        let focus_visible = focus_visible::ring_shows(&focus, window, cx);
         let disabled = count == 0;
         let (error, error_content) = (colors.error, colors.error_content);
         let button = div()
             .id(id)
             .debug_selector(|| CLEAR_ID.to_owned())
             .role(Role::Button)
-            .aria_label(label)
+            .aria_label(label.clone())
+            // Also while it is disabled, as a `title`.
+            .text_tooltip(label, cx)
             .relative()
             .flex()
             .flex_none()
@@ -676,7 +711,7 @@ impl BulkDock {
             let handle = &mut self.tab_focus[tab.index()];
             *handle = handle.clone().tab_stop(tab == selected);
         }
-        let keyboard = window.last_input_was_keyboard();
+        let keyboard = focus_visible::is_visible(window, cx);
         let buttons = DockTab::ALL.map(|tab| {
             let is_selected = tab == selected;
             let focus = &self.tab_focus[tab.index()];
@@ -915,6 +950,7 @@ impl BulkDock {
                             IconName::Reset,
                             i18n.t("bulk.groupModal.generateGroupAria"),
                         )
+                        .tooltip(i18n.t("bulk.groupModal.generateUuid"))
                         .debug_selector(GENERATE_KEY_ID)
                         .disabled(shown.controls_disabled)
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -1106,11 +1142,15 @@ impl BulkDock {
             )
             .child(
                 div()
+                    .id(ORDER_SUMMARY_SELECTOR)
+                    .debug_selector(|| ORDER_SUMMARY_SELECTOR.to_owned())
                     .min_w_0()
                     .truncate()
                     .text_size(px(TYPOGRAPHY.sm.size))
                     .line_height(px(TYPOGRAPHY.sm.line_height_px()))
                     .text_color(color(colors.text_muted))
+                    // The whole key, which the line may cut short (`title={visible().key}`).
+                    .text_tooltip(key.clone(), cx)
                     .child(summary),
             )
             .child(
@@ -1289,14 +1329,20 @@ impl Render for BulkDock {
             // A press or the wheel on the dock is none on the grid beneath it. A press
             // that no control of the dock took (a blank part, a text, a disabled
             // button) takes the focus out of the dock's field, as a press on a part of
-            // the page that cannot be focused does in the webview; the window's root
-            // stands for the body. The press goes no further, so the root does not get
-            // it by itself.
-            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                if !window.default_prevented() {
-                    layers::focus_root(window, cx);
+            // the page that cannot be focused does in the webview. There the body gets
+            // the focus and the gallery's keys go on working, since its listeners on
+            // the window accept the body. Here the grid stands for the body: the
+            // window's root is outside the gallery's key context, so no key of the
+            // gallery would match from it. The press goes no further, so the grid does
+            // not get it as a press of its own.
+            .on_mouse_down(MouseButton::Left, {
+                let body_focus = self.body_focus.clone();
+                move |_, window, cx| {
+                    if !window.default_prevented() {
+                        window.focus(&body_focus, cx);
+                    }
+                    cx.stop_propagation();
                 }
-                cx.stop_propagation();
             })
             .on_scroll(|_, _, cx| cx.stop_propagation())
             // With the focus in the dock, the scroll keys are not the grid's.
@@ -1329,6 +1375,7 @@ impl Render for BulkDock {
                 Button::icon(FAVORITE_ID, IconName::Heart, i18n.t(shown.favorite_label))
                     .size(header::HEART_WIDTH)
                     .height(header::HEART_HEIGHT)
+                    .tooltip(i18n.t(shown.favorite_label))
                     .active(shown.favorites)
                     .pressed(shown.favorites)
                     .debug_selector(FAVORITE_ID)
@@ -1358,6 +1405,7 @@ impl Render for BulkDock {
         self.flush_board_tiles(cx);
 
         surface
+            .track_scroll(&self.surface_scroll.handle)
             .overflow_y_scroll()
             .w(px(dock_layout::expanded_width(viewport_width)))
             .when(shown.tall, |surface| {
@@ -1380,6 +1428,7 @@ impl Render for BulkDock {
             .child(self.tablist(&i18n, theme, window, cx))
             .child(panel)
             .child(div().absolute().size_0().child(modal))
+            .child(self.surface_scroll.bar_element())
     }
 }
 

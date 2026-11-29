@@ -33,13 +33,16 @@ use media_tagger_client::{
 };
 
 use super::{measure, BulkDock, MoveDown, MoveLeft, MoveRight, MoveUp, HANDLE_KEY_CONTEXT};
+use crate::ui::focus_visible;
 use crate::{
     thumbs::TilePicture,
     ui::{
         fonts,
         icon::Icon,
+        scrollbar::OverlayScrollbar,
         spinner::Spinner,
         theme::{box_shadows, color, focus_ring, weight, RingBorder},
+        tooltip::TooltipExt,
     },
 };
 
@@ -87,6 +90,12 @@ pub fn tile_selector(larger: bool, asset_id: i64) -> String {
     format!("{}-tile-{asset_id}", prefix(larger))
 }
 
+/// The debug selector of the file name on the tile of `asset_id`; its tooltip is the
+/// whole name.
+pub fn name_selector(larger: bool, asset_id: i64) -> String {
+    format!("{}-name-{asset_id}", prefix(larger))
+}
+
 /// The debug selector of the grip of `asset_id`.
 pub fn handle_selector(larger: bool, asset_id: i64) -> String {
     format!("{}-handle-{asset_id}", prefix(larger))
@@ -100,6 +109,7 @@ pub fn insertion_line_selector(larger: bool) -> String {
 /// What one board keeps between frames.
 pub(super) struct BoardState {
     pub(super) scroll: ScrollHandle,
+    pub(super) scroll_bar: OverlayScrollbar,
     pub(super) drag: BoardDrag,
     /// Where the list was last laid out in the window.
     pub(super) bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -115,6 +125,7 @@ impl BoardState {
     pub(super) fn new() -> Self {
         Self {
             scroll: ScrollHandle::new(),
+            scroll_bar: OverlayScrollbar::new(),
             drag: BoardDrag::new(),
             bounds: Rc::default(),
             handles: HashMap::new(),
@@ -495,7 +506,7 @@ impl BulkDock {
         };
         self.board_state_mut(kind).handles = handles;
 
-        let keyboard = window.last_input_was_keyboard();
+        let keyboard = focus_visible::is_visible(window, cx);
         let count = order.len();
         let mut content: Vec<AnyElement> = Vec::with_capacity(tiles.len() + 1);
         for tile in tiles {
@@ -575,7 +586,17 @@ impl BulkDock {
                         .text_color(color(colors.primary_text))
                         .child(position.to_string()),
                 )
-                .child(div().flex_1().min_w_0().truncate().child(tile.name))
+                .child(
+                    div()
+                        .id("order-tile-name")
+                        .debug_selector(move || name_selector(larger, id))
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        // The whole name, which the line may cut short.
+                        .text_tooltip(tile.name.clone(), cx)
+                        .child(tile.name),
+                )
                 .child(grip);
             content.push(
                 div()
@@ -697,7 +718,8 @@ impl BulkDock {
                             .w_full()
                             .h(px(layout.total_height()))
                             .children(content),
-                    ),
+                    )
+                    .child(state.scroll_bar.element(&state.scroll)),
             )
             .child(measure(state.bounds.clone(), cx.entity().downgrade()))
             .children(ghost)

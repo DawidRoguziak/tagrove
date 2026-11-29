@@ -70,6 +70,25 @@ impl Rgba {
         }
     }
 
+    /// The lighter shade WebKit draws a scrollbar's thumb in under the pointer
+    /// (`Color::lightened`): every channel times `min(1, v + 0.33) / v`, where `v` is the
+    /// largest channel as 0..=1. Black has no such shade and stays black.
+    pub fn lightened(self) -> Self {
+        let largest = self.r.max(self.g).max(self.b);
+        if largest == 0 {
+            return self;
+        }
+        let v = f32::from(largest) / 255.0;
+        let multiplier = (v + 0.33).min(1.0) / v;
+        let channel = |value: u8| (f32::from(value) * multiplier).round().min(255.0) as u8;
+        Self {
+            r: channel(self.r),
+            g: channel(self.g),
+            b: channel(self.b),
+            a: self.a,
+        }
+    }
+
     /// `0xRRGGBB`, without alpha.
     pub const fn to_rgb_u32(self) -> u32 {
         ((self.r as u32) << 16) | ((self.g as u32) << 8) | self.b as u32

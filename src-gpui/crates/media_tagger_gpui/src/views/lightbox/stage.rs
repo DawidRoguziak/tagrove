@@ -9,18 +9,20 @@
 //! its metadata: nothing animates or plays here (plan decision D8, epics E20 and E21).
 
 use gpui::{
-    canvas, div, img, prelude::*, px, AnyElement, ClickEvent, Context, Corners, MouseButton,
-    MouseDownEvent, ObjectFit, Role, ScrollEvent, SharedString, Window,
+    canvas, div, img, point, prelude::*, px, size, AnyElement, Bounds, ClickEvent, Context,
+    Corners, CursorStyle, MouseButton, MouseDownEvent, ObjectFit, Pixels, Role, ScrollEvent,
+    SharedString, Window,
 };
 use media_tagger_client::{
     controls::{AlertTone, ChipTone, SpinnerSize, THUMBNAIL_LOADER},
     gallery::layout::thumbnail_key,
     icons::IconName,
     lightbox::{
+        bordered_rect,
         image_controls::WHEEL_LINE,
         layout::{floating, rail, stage, video},
-        media_summary, video_placeholder_lines, LightboxCommand, NavigationStatus, StageContent,
-        WheelMode, GIF_PLACEHOLDER_KEY, VIDEO_PLACEHOLDER_KEY,
+        media_summary, video_placeholder_lines, ImageRect, LightboxCommand, NavigationStatus,
+        StageContent, StageCursor, WheelMode, GIF_PLACEHOLDER_KEY, VIDEO_PLACEHOLDER_KEY,
     },
     theme::{Rgba, RADII, TYPOGRAPHY},
 };
@@ -44,6 +46,52 @@ use crate::{
         theme::{box_shadows, color, weight},
     },
 };
+
+/// Where the texture of a picture is laid so that the picture covers `bounds`
+/// (`media_tagger_client::lightbox::bordered_rect`).
+fn texture_bounds(bounds: Bounds<Pixels>, pixels: (u32, u32), border: u32) -> Bounds<Pixels> {
+    let laid = bordered_rect(
+        ImageRect {
+            left: f64::from(f32::from(bounds.origin.x)),
+            top: f64::from(f32::from(bounds.origin.y)),
+            width: f64::from(f32::from(bounds.size.width)),
+            height: f64::from(f32::from(bounds.size.height)),
+        },
+        pixels,
+        border,
+    );
+    Bounds {
+        origin: point(px(laid.left as f32), px(laid.top as f32)),
+        size: size(px(laid.width as f32), px(laid.height as f32)),
+    }
+}
+
+/// The cursor GPUI shows for what the stage asks for; `None` leaves the window's.
+///
+/// The pinned GPUI has no magnifying glass: `CursorStyle`
+/// (`crates/gpui/src/platform.rs` of the pinned commit, lines 3041 to 3126) ends
+/// with the context menu, and neither platform is given a name for one (X11:
+/// `cursor_style_to_icon_names`, `crates/gpui_linux/src/linux/platform.rs`, line
+/// 1364; Wayland: `to_shape`, `crates/gpui_linux/src/linux/wayland.rs`, lines 18 to
+/// 41, although the cursor themes and `wp_cursor_shape` both have `zoom-in`). The
+/// pointing hand stands in for it: of the cursors there are, it is the one that
+/// says a click does something here.
+pub(super) fn cursor_style(cursor: StageCursor) -> Option<CursorStyle> {
+    match cursor {
+        StageCursor::Default => None,
+        StageCursor::ZoomIn => Some(CursorStyle::PointingHand),
+        StageCursor::Grab => Some(CursorStyle::OpenHand),
+        StageCursor::Grabbing => Some(CursorStyle::ClosedHand),
+    }
+}
+
+/// The cursor the whole window is asked for while the stage holds the pointer
+/// (`ImageControls::window_cursor`). A stage that asks for none of its own while it
+/// holds the pointer shows the window's arrow, also over a button with a cursor of
+/// its own, as the element that captured the pointer does in the webview.
+pub(super) fn window_cursor_style(cursor: StageCursor) -> CursorStyle {
+    cursor_style(cursor).unwrap_or(CursorStyle::Arrow)
+}
 
 /// The light text on the video's dark surface, whatever the theme.
 const VIDEO_TEXT: Rgba = Rgba::hex(0xf0f0e8);
@@ -122,6 +170,9 @@ impl LightboxView {
 
     fn rail_hover(&mut self, hovered: bool, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.now(cx);
+        // A touch does not hover (`pointerType !== "touch"` in
+        // `LightboxActionRail.tsx`).
+        let hovered = hovered && !window.last_input_was_touch();
         if let Some(session) = &mut self.session {
             session.rail_hover(hovered, now);
         }
@@ -166,6 +217,16 @@ impl LightboxView {
             .child(rail);
 
         if !frame.sidebar_open {
+            // A faded button takes no pointer (`pointer-events: none`), so it shows no
+            // tooltip; an empty text is none.
+            let controls_visible = frame.controls_visible;
+            let floating_tooltip = |key: &str| {
+                if controls_visible {
+                    i18n.t(key)
+                } else {
+                    String::new()
+                }
+            };
             column = column.child(
                 div()
                     .absolute()
@@ -192,6 +253,7 @@ impl LightboxView {
                             i18n.t("lightbox.openPanel"),
                         )
                         .size(floating::CONTROL_SIZE)
+                        .tooltip(floating_tooltip("lightbox.openPanel"))
                         .track_focus(&self.trigger_focus)
                         .debug_selector(TRIGGER_ID)
                         .theme(frame.theme)
@@ -212,6 +274,7 @@ impl LightboxView {
                             i18n.t("lightbox.closePreview"),
                         )
                         .size(floating::CONTROL_SIZE)
+                        .tooltip(floating_tooltip("common.close"))
                         .debug_selector(FLOATING_CLOSE_ID)
                         .theme(frame.theme)
                         .disabled(frame.deleting)
@@ -337,12 +400,8 @@ impl LightboxView {
             stage_element = stage_element
                 .on_scroll(cx.listener(Self::stage_wheel))
                 .on_mouse_down(MouseButton::Left, cx.listener(Self::stage_pressed));
-            if frame.zoomed {
-                stage_element = if frame.dragging {
-                    stage_element.cursor_grabbing()
-                } else {
-                    stage_element.cursor_grab()
-                };
+            if let Some(cursor) = cursor_style(frame.stage_cursor) {
+                stage_element = stage_element.cursor(cursor);
             }
         }
 
@@ -422,7 +481,14 @@ impl LightboxView {
                 ),
             ),
             StageContent::Image | StageContent::Gif => {
-                let picture = self.originals.read(cx).picture().cloned();
+                let (picture, pixels, border) = {
+                    let originals = self.originals.read(cx);
+                    (
+                        originals.picture().cloned(),
+                        originals.pixel_size().unwrap_or_default(),
+                        originals.border(),
+                    )
+                };
                 let stage_element = match (frame.image_rect, picture) {
                     (Some(rect), Some(picture)) => {
                         let originals = self.originals.downgrade();
@@ -442,9 +508,15 @@ impl LightboxView {
                                 canvas(
                                     |_, _, _| {},
                                     move |bounds, _, window, cx| {
+                                        // The texture's border of repeated edge
+                                        // pixels lies outside the picture's
+                                        // rectangle: only the picture is drawn, and
+                                        // its edge is sampled against itself, not
+                                        // against a neighbour on the texture page.
+                                        let texture = texture_bounds(bounds, pixels, border);
                                         let drawn = window.paint_image(
                                             bounds,
-                                            bounds,
+                                            texture,
                                             Corners::default(),
                                             picture.clone(),
                                             0,
@@ -467,12 +539,9 @@ impl LightboxView {
                             );
                         let image = if frame.active {
                             let image = image.on_click(cx.listener(Self::image_clicked));
-                            if frame.zoomed {
-                                image
-                            } else {
-                                // `cursor-zoom-in` has no GPUI cursor; the hand says
-                                // that a click does something.
-                                image.cursor_pointer()
+                            match cursor_style(frame.picture_cursor) {
+                                Some(cursor) => image.cursor(cursor),
+                                None => image,
                             }
                         } else {
                             image
@@ -664,6 +733,11 @@ impl LightboxView {
             }),
         )
         .size(rail::BUTTON_SIZE)
+        .tooltip(i18n.t(if favorite {
+            "lightbox.favorite.on"
+        } else {
+            "lightbox.favorite.off"
+        }))
         .active(favorite)
         .inert(frame.media_inert)
         .debug_selector(FAVORITE_ID)
@@ -672,6 +746,7 @@ impl LightboxView {
         .on_click(cx.listener(|this, _, _, cx| this.command(LightboxCommand::ToggleFavorite, cx)));
         let reset = Button::icon(RESET_ZOOM_ID, IconName::Reset, i18n.t("lightbox.resetZoom"))
             .size(rail::BUTTON_SIZE)
+            .tooltip(i18n.t("lightbox.reset"))
             .inert(frame.media_inert)
             .debug_selector(RESET_ZOOM_ID)
             .theme(frame.theme)
@@ -685,6 +760,11 @@ impl LightboxView {
             i18n.t("lightbox.toggleFullscreen"),
         )
         .size(rail::BUTTON_SIZE)
+        .tooltip(i18n.t(if frame.fullscreen {
+            "lightbox.exitFullscreen"
+        } else {
+            "lightbox.fullscreen"
+        }))
         .active(frame.fullscreen)
         .inert(frame.media_inert)
         .debug_selector(FULLSCREEN_ID)
@@ -692,6 +772,7 @@ impl LightboxView {
         .on_click(cx.listener(|this, _, window, cx| this.toggle_fullscreen(window, cx)));
         let delete = Button::icon(DELETE_ID, IconName::Trash, i18n.t("lightbox.deleteMedia"))
             .size(rail::BUTTON_SIZE)
+            .tooltip(i18n.t("lightbox.deleteMedia"))
             .danger(true)
             .inert(frame.media_inert)
             .track_focus(&self.delete_focus)
@@ -763,5 +844,43 @@ impl LightboxView {
                 .pb(px(rail::ROW_PADDING_BOTTOM))
         };
         row.child(island).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::CursorStyle;
+    use media_tagger_client::lightbox::StageCursor;
+
+    use super::{cursor_style, window_cursor_style};
+
+    /// `cursor-grab` and `cursor-grabbing` have their GPUI cursors; `cursor-zoom-in`
+    /// has none in the pinned GPUI and is the pointing hand.
+    #[test]
+    fn the_stage_cursors_are_the_nearest_gpui_has() {
+        assert_eq!(cursor_style(StageCursor::Default), None);
+        assert_eq!(cursor_style(StageCursor::Grab), Some(CursorStyle::OpenHand));
+        assert_eq!(
+            cursor_style(StageCursor::Grabbing),
+            Some(CursorStyle::ClosedHand)
+        );
+        assert_eq!(
+            cursor_style(StageCursor::ZoomIn),
+            Some(CursorStyle::PointingHand)
+        );
+    }
+
+    /// A drag holds the pointer of the whole window: the closed hand, and the arrow
+    /// where the stage asks for no cursor of its own.
+    #[test]
+    fn the_window_cursor_of_a_drag_is_the_stages_or_the_arrow() {
+        assert_eq!(
+            window_cursor_style(StageCursor::Grabbing),
+            CursorStyle::ClosedHand
+        );
+        assert_eq!(
+            window_cursor_style(StageCursor::Default),
+            CursorStyle::Arrow
+        );
     }
 }

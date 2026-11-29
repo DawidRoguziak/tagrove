@@ -3096,10 +3096,16 @@ dependencies = [
 name = "media_tagger_gpui"
 version = "0.1.1"
 dependencies = [
+ "chrono",
+ "gif",
  "gpui",
  "gpui_platform",
+ "image",
+ "jpeg-decoder",
  "media_tagger_client",
  "media_tagger_core",
+ "open",
+ "png 0.18.1",
  "tempfile",
 ]
 

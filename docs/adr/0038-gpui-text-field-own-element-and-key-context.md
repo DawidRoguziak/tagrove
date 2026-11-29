@@ -1,6 +1,6 @@
 # 0038: The GPUI port has its own text field over a GUI-free editing model, and its keys live in a key context
 
-- Status: Accepted
+- Status: Accepted; its list of known differences from a WebKit field and its minimal accessibility are superseded by [0048](0048-gpui-text-field-caret-primary-selection-and-webkit-parity.md)
 - Date: 2026-11-21
 - Areas: GPUI port, frontend conventions, keyboard, dependencies
 - Related: [frontend conventions](../frontend/architecture-and-ui-conventions.md#gpui-port-the-text-field), [testing](../development/testing.md#gpui-workspace), [GPUI port plan](../plans/gpui-port/README.md) (decision D1, epic E04), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md)

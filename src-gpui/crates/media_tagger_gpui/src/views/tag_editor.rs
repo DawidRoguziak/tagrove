@@ -34,6 +34,7 @@ use crate::{
     ui::{
         button::Button,
         fonts,
+        scrollbar::{OverlayScrollbar, ScrollArea},
         text_input::{actions as field_actions, TextInput, TextInputEvent},
         theme::{self, box_shadows, color, weight},
     },
@@ -100,6 +101,9 @@ pub struct TagEditor {
     combobox: Combobox,
     props: TagEditorProps,
     scroll: ScrollHandle,
+    scroll_bar: OverlayScrollbar,
+    /// The scroll state of the open suggestion list.
+    suggestions_scroll: ScrollArea,
     /// Where the field's box was last laid out, for the suggestion list.
     anchor: Rc<Cell<Option<Bounds<Pixels>>>>,
     _subscriptions: Vec<Subscription>,
@@ -133,7 +137,7 @@ impl TagEditor {
             cx.subscribe_in(&input, window, |this, input, event, window, cx| {
                 let (text, caret) = {
                     let input = input.read(cx);
-                    (input.text().to_owned(), input.cursor())
+                    (input.text().to_owned(), input.selection_start())
                 };
                 let effects = match event {
                     TextInputEvent::Changed if text != this.combobox.value() => {
@@ -148,7 +152,7 @@ impl TagEditor {
             // which the focus moved.
             cx.on_focus_in(&input_focus, window, |_, window, cx| {
                 cx.defer_in(window, |this, window, cx| {
-                    let caret = this.input.read(cx).cursor();
+                    let caret = this.input.read(cx).selection_start();
                     let effects = this.combobox.focus_in(caret);
                     this.run(effects, window, cx);
                     this.reveal_input(window, cx);
@@ -180,6 +184,8 @@ impl TagEditor {
             combobox,
             props: TagEditorProps::default(),
             scroll: ScrollHandle::new(),
+            scroll_bar: OverlayScrollbar::new(),
+            suggestions_scroll: ScrollArea::new(),
             anchor: Rc::default(),
             _subscriptions: subscriptions,
         };
@@ -245,6 +251,16 @@ impl TagEditor {
         self.input.update(cx, |input, cx| input.set_text(draft, cx));
         self.run(effects, window, cx);
         self.reveal_input(window, cx);
+    }
+
+    /// The overlay bar of the frame of tags.
+    pub fn scrollbar(&self) -> &OverlayScrollbar {
+        &self.scroll_bar
+    }
+
+    /// The scroll state of the suggestion list, with its bar.
+    pub fn suggestions_scroll(&self) -> &ScrollArea {
+        &self.suggestions_scroll
     }
 
     /// Gives the field the focus (`inputRef` of the owner).
@@ -398,6 +414,7 @@ impl TagEditor {
             self.combobox.items(),
             self.combobox.active(),
             theme::active(cx),
+            &self.suggestions_scroll,
             Rc::new(move |index, window, cx| {
                 this.update(cx, |this, cx| {
                     let effects = this.combobox.pick_at(index);
@@ -515,7 +532,7 @@ impl Render for TagEditor {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    let caret = this.input.read(cx).cursor();
+                    let caret = this.input.read(cx).selection_start();
                     let effects = this.combobox.click(caret);
                     this.run(effects, window, cx);
                 }),
@@ -563,5 +580,7 @@ impl Render for TagEditor {
                 }),
             )
             .children(children)
+            // After the field, which `reveal_input` finds by its place.
+            .child(self.scroll_bar.element(&self.scroll))
     }
 }

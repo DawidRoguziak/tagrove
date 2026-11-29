@@ -403,7 +403,7 @@ Tauri path above is unchanged.
 | `createVirtualGrid.ts` | `gallery::virtual_grid::VirtualGrid`: a model with `GridInput` and `GridEffect` |
 | `GalleryTile.tsx` (what a tile asks for) | `gallery::thumbnail_demand::ThumbnailDemand` ([thumbnails](thumbnails.md#gpui-port-tiles-decoding-and-the-picture-cache)) |
 | measures of `GalleryGrid.tsx`, `GalleryTile.tsx`, `GalleryStatusFooter.tsx` | `gallery::layout` |
-| `GalleryScrollbar.tsx` | `gallery::scrollbar` (`ScrollbarMetrics`, `ScrollbarDrag`, `scrollbar_key_target`) |
+| `GalleryScrollbar.tsx` | `gallery::scrollbar` (`scrollbar_key_target`, the bar's inset and minimum thumb) over `ScrollbarMetrics` and `ScrollbarDrag` of `controls::scrollbar`, the mapping the overlay scrollbar of the other scrollers uses too ([ADR 0049](../adr/0049-gpui-overlay-scrollbar-shared-primitive.md)); the gallery's bar itself is unchanged |
 | `timeline.ts`, `GalleryTimelineScrubber.tsx` | `gallery::timeline` (`timeline_months`, `month_at`, `index_at_fraction`, `timeline_key_target`, `timeline_ticks`, `TimelineScrubber`: a model with `TimelineInput` and `TimelineEffect`); month labels from `i18n::format_year_month` |
 | `GalleryGrid.tsx`, `GalleryTile.tsx`, `GalleryStatusFooter.tsx`, `GalleryScrollbar.tsx`, `GalleryTimelineScrubber.tsx`, the gallery part of `AppGalleryView.tsx` | `media_tagger_gpui::views::gallery` (`gallery.rs`, `gallery/grid.rs`, `gallery/position.rs`) |
 
@@ -496,6 +496,12 @@ What differs:
   first children of the viewport, so the tab order is bar, rail, then the banner's
   Retry as in the Solid DOM; what reaches over the tiles (the month label, the year
   labels, the focus rings) is `deferred`, painted above them like the Solid `z-10`.
+  The rail's own layer (the years, the month label, its ring) is cut at the viewport,
+  as the Solid scroller cuts the rail's: a deferred element is painted without its
+  ancestors' clip, so the layer is a box with the viewport's bounds and
+  `overflow_hidden` of its own (`rail_layer`; the offsets are `visuals::rail_clip` of
+  `gallery::timeline`). The label of the first month is centred on the rail's top, 4 px
+  below the viewport's, and shows its lower 17 px; nothing of it lies over the tools row.
 - **Activation.** A click on a tile outside selection mode, and a long press on one in it, emit
   `GalleryEvent::OpenAsset { asset_id, index }`. The shell (`views/shell.rs`) answers it by
   sending `LightboxCommand::Select` with the row at that global index, or nothing when the
@@ -517,7 +523,11 @@ press, drag, keys, hidden timeline) in the adapter, on GPUI's test platform with
 `FakeBackend` and `ManualExecutor`
 ([testing](../development/testing.md#gpui-workspace)); `tests/gallery_position_render.rs`
 draws the bar and the rail through the headless renderer in both themes and checks their
-colours, the 26 px month label, the year labels on hover and the focus rings as pixels. A frame while scrolling through
+colours, the 26 px month label, the year labels on hover, the focus rings and the label
+of the first month cut at the viewport as pixels. The comparison harness captures the
+rail beside the running Tauri window in six scenarios on a seed of 120 files in 30 months
+(`gallery-timeline` and its hover, focus and light forms,
+[comparison harness](../development/testing.md#comparison-harness-tauri-and-gpui)). A frame while scrolling through
 100,000 synthetic results is measured by the ignored case
 `frame_time_while_scrolling_a_large_library` of `tests/gallery_grid.rs`.
 

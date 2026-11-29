@@ -30,17 +30,19 @@ function fixture(t) {
       'printf "%s\\n" "$CARGO_TARGET_DIR" >> targets',
       '[ "$FAIL_CARGO" = 0 ] || exit "$FAIL_CARGO"',
       '[ "$SKIP_BINARY" = 0 ] || exit 0',
-      'mkdir -p "$CARGO_TARGET_DIR/debug"',
+      "profile=debug",
+      'case " $* " in *" --release "*) profile=release ;; esac',
+      'mkdir -p "$CARGO_TARGET_DIR/$profile"',
       'identifier="$MEDIATAGGER_GPUI_IDENTIFIER"',
       '[ -z "$FAKE_IDENTIFIER" ] || identifier="$FAKE_IDENTIFIER"',
-      'printf "#!/bin/sh\\necho %s\\n" "$identifier" > "$CARGO_TARGET_DIR/debug/media_tagger_gpui"',
-      'chmod +x "$CARGO_TARGET_DIR/debug/media_tagger_gpui"',
+      'printf "#!/bin/sh\\necho %s\\n" "$identifier" > "$CARGO_TARGET_DIR/$profile/media_tagger_gpui"',
+      'chmod +x "$CARGO_TARGET_DIR/$profile/media_tagger_gpui"',
       ""
     ].join("\n"),
     { mode: 0o755 }
   );
-  const run = (env = {}) =>
-    spawnSync(process.execPath, ["scripts/gpui-build-e2e.mjs"], {
+  const run = (env = {}, args = []) =>
+    spawnSync(process.execPath, ["scripts/gpui-build-e2e.mjs", ...args], {
       cwd: root,
       encoding: "utf8",
       env: {
@@ -76,6 +78,43 @@ test("builds the locked adapter for the E2E identifier in its own target directo
     `${e2eIdentifier}\n`
   );
   assert.equal(fs.existsSync(path.join(root, "src-gpui", "target")), false);
+});
+
+test("--release builds the same profile optimized, beside the debug binary", (t) => {
+  const { root, run, read, binary } = fixture(t);
+  const release = path.join(root, "src-gpui", "target-e2e", "release", "media_tagger_gpui");
+  assert.equal(run().status, 0);
+
+  const result = run({}, ["--release"]);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    read("calls").split("\n")[1],
+    `build --manifest-path ${path.join(root, "src-gpui", "Cargo.toml")} --locked -p media_tagger_gpui --release`
+  );
+  assert.equal(read("targets"), `${path.join(root, "src-gpui", "target-e2e")}\n`.repeat(2));
+  assert.equal(
+    spawnSync(release, ["--identifier"], { encoding: "utf8" }).stdout,
+    `${e2eIdentifier}\n`
+  );
+  assert.equal(fs.existsSync(binary), true, "the debug binary stays");
+
+  // A release binary for another identifier is deleted like a debug one.
+  const wrong = run({ FAKE_IDENTIFIER: "com.example.mediatagger.gpui.dev" }, ["--release"]);
+  assert.notEqual(wrong.status, 0);
+  assert.equal(fs.existsSync(release), false);
+});
+
+test("any other argument is refused before cargo runs", (t) => {
+  for (const args of [["--debug"], ["--release", "--release"], ["release"]]) {
+    const { run, read } = fixture(t);
+
+    const result = run({}, args);
+
+    assert.notEqual(result.status, 0, args.join(" "));
+    assert.match(result.stderr, /Usage: gpui-build-e2e\.mjs \[--release\]/);
+    assert.equal(read("calls"), "");
+  }
 });
 
 test("a profile list without the E2E profile is rejected before cargo runs", (t) => {

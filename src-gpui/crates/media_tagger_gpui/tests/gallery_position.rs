@@ -24,7 +24,7 @@ use media_tagger_core::models::{
 use media_tagger_gpui::{
     profile,
     runtime::RuntimeParts,
-    ui::layers,
+    ui::{self, layers},
     views::{
         gallery::{self, GalleryView},
         shell::ShellView,
@@ -627,6 +627,98 @@ fn hovering_the_timeline_previews_a_month_without_jumping(cx: &mut TestAppContex
     );
     cx.run_until_parked();
     assert!(bounds(gallery::TIMELINE_LABEL_SELECTOR, &mut cx).is_none());
+}
+
+/// The Solid rail is a `z-10` layer inside the gallery's scroller, which cuts what the
+/// rail draws outside its own box. The comparison beside the Tauri window
+/// (`gallery-timeline-focus`) showed the label of the first month, centred on the rail's
+/// top, with only its lower part below the tools row; a deferred element of GPUI is
+/// painted without its ancestors' content mask, so the rail's layer cuts itself.
+#[gpui::test]
+fn the_rail_s_layer_is_cut_at_the_viewport(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(100_000, months());
+    let (window, mut cx) = open(&fixture, cx);
+    let rail = bounds(gallery::TIMELINE_SELECTOR, &mut cx).expect("the timeline");
+    let viewport = viewport(&mut cx);
+    // Nothing above the tiles at rest: no layer is drawn.
+    assert!(bounds(gallery::TIMELINE_LAYER_SELECTOR, &mut cx).is_none());
+
+    // The keyboard focus at the first month: the label is centred on the rail's top.
+    let focus = read(&window, &cx, |g| g.timeline_focus().clone());
+    cx.update(|window, cx| window.focus(&focus, cx));
+    cx.simulate_keystrokes("home");
+    cx.run_until_parked();
+    let layer = bounds(gallery::TIMELINE_LAYER_SELECTOR, &mut cx).expect("the rail's layer");
+    assert_eq!(layer, viewport, "the layer is cut at the viewport");
+    let label = bounds(gallery::TIMELINE_LABEL_SELECTOR, &mut cx).expect("the month label");
+    assert_eq!(f(label.center().y), f(rail.top()));
+    assert_eq!(f(label.right()), f(rail.right()) - 20.0);
+    // 13 px of the label lie above the rail, which begins 4 px below the viewport: its
+    // upper 9 px are outside the layer and so not painted.
+    assert_eq!(f(viewport.top()) - f(label.top()), 9.0);
+    assert_eq!(f(label.bottom()) - f(viewport.top()), 17.0);
+    // The outline lies inside the layer on every side.
+    let ring = bounds(ui::theme::FOCUS_RING_SELECTOR, &mut cx).expect("the rail's ring");
+    assert_eq!(f(ring.top()), f(viewport.top()));
+    assert_eq!(f(ring.left()), f(rail.left()) - 4.0);
+    assert_eq!(f(ring.right()), f(rail.right()) + 4.0);
+    assert_eq!(f(ring.bottom()), f(viewport.bottom()));
+
+    // The pointer over the rail: the years are in the same layer, each beside its tick,
+    // and the first one reaches 2 px above the viewport.
+    let over = point(rail.center().x, rail.top() + rail.size.height * 0.5);
+    cx.simulate_mouse_move(over, None, Modifiers::none());
+    next_frame(&mut cx);
+    // The ring stays through the move, as `:focus-visible` does in the Tauri capture
+    // (`ui::focus_visible`).
+    assert_eq!(
+        bounds(ui::theme::FOCUS_RING_SELECTOR, &mut cx),
+        Some(ring),
+        "the rail's ring after a pointer move"
+    );
+    assert_eq!(
+        bounds(gallery::TIMELINE_LAYER_SELECTOR, &mut cx),
+        Some(viewport)
+    );
+    let first: &'static str = Box::leak(gallery::timeline_year_selector(2024).into_boxed_str());
+    let tick: &'static str = Box::leak(gallery::timeline_tick_selector(2024).into_boxed_str());
+    let year = bounds(first, &mut cx).expect("the first year");
+    let tick = bounds(tick, &mut cx).expect("its tick");
+    assert_eq!(f(tick.top()), f(rail.top()));
+    assert_eq!(f(year.top()), f(tick.top()) - 6.0);
+    assert_eq!(f(year.right()), f(rail.right()) - 12.0);
+    assert_eq!(f(viewport.top()) - f(year.top()), 2.0);
+    assert_eq!(f(year.size.height), 10.0);
+}
+
+/// The rail's layer covers the viewport and takes no input: a press on a tile under it
+/// still reaches the tile.
+#[gpui::test]
+fn a_press_under_the_rail_s_layer_reaches_the_tile(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(100_000, months());
+    let (window, mut cx) = open(&fixture, cx);
+    let rail = bounds(gallery::TIMELINE_SELECTOR, &mut cx).expect("the timeline");
+    let focus = read(&window, &cx, |g| g.timeline_focus().clone());
+    cx.update(|window, cx| window.focus(&focus, cx));
+    cx.simulate_keystrokes("home");
+    cx.run_until_parked();
+    assert!(bounds(gallery::TIMELINE_LAYER_SELECTOR, &mut cx).is_some());
+    assert!(!window
+        .read_with(&cx, |shell, cx| shell.lightbox().read(cx).is_open())
+        .expect("the window is open"));
+
+    // The middle of the first tile, far left of the rail and inside the layer.
+    let viewport = viewport(&mut cx);
+    let tile = point(viewport.left() + px(100.0), viewport.top() + px(100.0));
+    assert!(tile.x < rail.left());
+    cx.simulate_click(tile, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(
+        window
+            .read_with(&cx, |shell, cx| shell.lightbox().read(cx).is_open())
+            .expect("the window is open"),
+        "the click opened the tile"
+    );
 }
 
 /// A drag goes on outside the rail and ends with a release anywhere (the Solid rail's

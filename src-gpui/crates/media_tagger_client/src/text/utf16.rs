@@ -5,6 +5,18 @@
 //! character boundary whatever the platform sends: an offset past the end is the end,
 //! and an offset inside a character (the low half of a surrogate pair, or a byte offset
 //! inside a multi-byte character) counts as the end of that character.
+//!
+//! # Origin and licence
+//!
+//! The four conversions are derived from `offset_from_utf16`, `offset_to_utf16`,
+//! `range_from_utf16` and `range_to_utf16` of `crates/gpui/examples/input.rs` in the
+//! Zed repository (<https://github.com/zed-industries/zed>, commit
+//! `d01b134cddf5e4f71964deb2d6f81cdb38fcf1e7`), Copyright 2022 - 2025 Zed Industries,
+//! Inc., licensed under the Apache License, Version 2.0; the full text of the licence
+//! is `LICENSES/Apache-2.0.txt` at the root of this repository. Changed for Tagrove
+//! (changes under Tagrove's licence, `LICENSE` at the root): they are free functions
+//! over a `str`, a range that runs backwards becomes empty, and `utf16_len` and the
+//! tests are new.
 
 use std::ops::Range;
 

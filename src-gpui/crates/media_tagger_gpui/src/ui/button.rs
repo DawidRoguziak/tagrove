@@ -20,9 +20,11 @@ use media_tagger_client::{
     theme::ThemeName,
 };
 
+use super::focus_visible;
 use super::{
     icon::Icon,
     theme::{self, color, focus_ring, shadows_beneath, weight, RingBorder},
+    tooltip::TooltipExt,
 };
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -56,6 +58,8 @@ pub struct Button {
     icon_heavy: bool,
     full_width: bool,
     inert: bool,
+    tooltip: Option<SharedString>,
+    owns_pointer: bool,
     on_click: Option<ClickHandler>,
 }
 
@@ -82,8 +86,26 @@ impl Button {
             icon_heavy: false,
             full_width: false,
             inert: false,
+            tooltip: None,
+            owns_pointer: false,
             on_click: None,
         }
+    }
+
+    /// The text the button shows while the pointer rests on it (`title`), also when
+    /// it is disabled. It is not the accessible name: an icon button's is its label.
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
+    /// The pointer over the button is not over what lies behind it
+    /// (`block_mouse_except_scroll`). For a button with a tooltip inside an element
+    /// that has a tooltip of its own: the outer text would otherwise show first when
+    /// the pointer came across the outer element.
+    pub fn owns_pointer(mut self, owns: bool) -> Self {
+        self.owns_pointer = owns;
+        self
     }
 
     /// Draws the button as it is and takes it out of the tab order and away from the
@@ -284,8 +306,7 @@ impl RenderOnce for Button {
             .focus_handle
             .clone()
             .unwrap_or_else(|| keyed_focus_handle(&self.id, window, cx));
-        let focus_visible =
-            !self.disabled && focus_handle.is_focused(window) && window.last_input_was_keyboard();
+        let focus_visible = !self.disabled && focus_visible::ring_shows(&focus_handle, window, cx);
 
         let button = div()
             .id(self.id.clone())
@@ -349,6 +370,13 @@ impl RenderOnce for Button {
                 )
             }
         };
+        // An inert control is not hit by the pointer, so it shows no tooltip.
+        let tooltip = self.tooltip.filter(|_| !self.inert);
+        let button = button
+            .when_some(tooltip, |button, text| button.text_tooltip(text, cx))
+            .when(self.owns_pointer && !self.inert, |button| {
+                button.block_mouse_except_scroll()
+            });
         if self.disabled {
             return button.cursor_not_allowed();
         }

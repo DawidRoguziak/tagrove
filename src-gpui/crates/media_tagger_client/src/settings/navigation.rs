@@ -13,7 +13,8 @@
 //! not reach it, because the page ended first, gives way to the last section. A click
 //! that moved nothing (the page already was where the click would bring it) fires no
 //! scroll event, so the clicked section stays marked until the page scrolls or the
-//! window is resized.
+//! window is resized. A window that only moves is not resized: its viewport keeps its
+//! size, the webview fires no `resize` event and the mark stays.
 
 use crate::icons::IconName;
 
@@ -145,9 +146,20 @@ pub fn active_section(section_tops: &[f32], metrics: ScrollMetrics) -> SettingsS
 pub struct NavigationMark {
     /// The clicked section and the scroll offset the click left the page at.
     clicked: Option<(SettingsSection, f32)>,
+    /// The size of the window's viewport (width, height) as last told; `None` for a
+    /// mark that was told none, whose first bounds change counts as a resize.
+    viewport: Option<(f32, f32)>,
 }
 
 impl NavigationMark {
+    /// The mark of a page in a window whose viewport is `viewport` (width, height).
+    pub fn new(viewport: (f32, f32)) -> Self {
+        Self {
+            clicked: None,
+            viewport: Some(viewport),
+        }
+    }
+
     /// A click on the link of `section` that scrolled the page from the offset
     /// `before` to `after`. A click that moved the page marks nothing of its own: the
     /// scroll event it fires marks by position. One that moved nothing marks its
@@ -156,9 +168,17 @@ impl NavigationMark {
         self.clicked = (before == after).then_some((section, after));
     }
 
-    /// The window was resized: the page marks by position again (`resize` listener).
-    pub fn resized(&mut self) {
+    /// The window's bounds changed and its viewport is now `viewport` (width, height).
+    /// Another size is a resize: the page marks by position again (`resize` listener)
+    /// and the answer is `true`. The same size is a window that only moved, which the
+    /// webview reports with no `resize` event: the clicked section stays marked.
+    pub fn window_bounds_changed(&mut self, viewport: (f32, f32)) -> bool {
+        if self.viewport == Some(viewport) {
+            return false;
+        }
+        self.viewport = Some(viewport);
         self.clicked = None;
+        true
     }
 
     /// The section the navigation marks: the clicked one while the page is where the
@@ -312,13 +332,58 @@ mod tests {
             mark.active(&tops_at(850.0), metrics(850.0, 900.0)),
             SettingsSection::Duplicates
         );
-        let mut returned = mark;
-        returned.click(SettingsSection::Danger, 900.0, 900.0);
-        returned.resized();
+    }
+
+    // SettingsNavigation.tsx listens to `scroll` and `resize` only; GPUI tells a bounds
+    // observer of a window that moved as well.
+    #[test]
+    fn a_moved_window_keeps_the_clicked_section_and_a_resized_one_marks_by_position() {
+        let at_end = |mark: &NavigationMark| mark.active(&tops_at(900.0), metrics(900.0, 900.0));
+        let mut mark = NavigationMark::new((1280.0, 900.0));
+        mark.click(SettingsSection::Danger, 900.0, 900.0);
+        assert_eq!(at_end(&mark), SettingsSection::Danger);
+
+        // Moved, as often as the platform tells of it: the same viewport.
+        assert!(!mark.window_bounds_changed((1280.0, 900.0)));
+        assert!(!mark.window_bounds_changed((1280.0, 900.0)));
         assert_eq!(
-            returned.active(&tops_at(900.0), metrics(900.0, 900.0)),
-            SettingsSection::About,
-            "a resize marks by position again"
+            at_end(&mark),
+            SettingsSection::Danger,
+            "a move keeps the mark"
+        );
+
+        // Resized in either direction: the position decides.
+        assert!(mark.window_bounds_changed((1280.0, 840.0)));
+        assert_eq!(at_end(&mark), SettingsSection::About);
+        mark.click(SettingsSection::Danger, 900.0, 900.0);
+        assert!(mark.window_bounds_changed((1200.0, 840.0)));
+        assert_eq!(at_end(&mark), SettingsSection::About);
+
+        // The new size is the one a later move is compared with.
+        mark.click(SettingsSection::Danger, 900.0, 900.0);
+        assert!(!mark.window_bounds_changed((1200.0, 840.0)));
+        assert_eq!(at_end(&mark), SettingsSection::Danger);
+        assert!(
+            mark.window_bounds_changed((1280.0, 900.0)),
+            "back at the first size"
+        );
+        assert_eq!(at_end(&mark), SettingsSection::About);
+    }
+
+    #[test]
+    fn a_mark_that_was_told_no_viewport_takes_its_first_bounds_change_for_a_resize() {
+        let mut mark = NavigationMark::default();
+        mark.click(SettingsSection::Danger, 900.0, 900.0);
+        assert!(mark.window_bounds_changed((1280.0, 900.0)));
+        assert_eq!(
+            mark.active(&tops_at(900.0), metrics(900.0, 900.0)),
+            SettingsSection::About
+        );
+        mark.click(SettingsSection::Danger, 900.0, 900.0);
+        assert!(!mark.window_bounds_changed((1280.0, 900.0)));
+        assert_eq!(
+            mark.active(&tops_at(900.0), metrics(900.0, 900.0)),
+            SettingsSection::Danger
         );
     }
 

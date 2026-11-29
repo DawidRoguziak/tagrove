@@ -25,9 +25,11 @@ use media_tagger_client::{
     },
 };
 
+use crate::ui::focus_visible;
 use crate::ui::{
     button::keyed_focus_handle,
     theme::{color, focus_ring, RingBorder},
+    tooltip::TooltipExt,
 };
 
 /// Debug selector of a window button (`VisualTestContext::debug_bounds`).
@@ -108,14 +110,15 @@ impl RenderOnce for WindowButton {
         let ring = button_visuals(tokens, ButtonVariant::Ghost, ButtonState::default()).focus_ring;
         let id = ElementId::from(control_selector(control));
         let focus_handle = keyed_focus_handle(&id, window, cx);
-        let focus_visible = focus_handle.is_focused(window) && window.last_input_was_keyboard();
+        let focus_visible = focus_visible::ring_shows(&focus_handle, window, cx);
         let group = SharedString::from(format!("{}-group", control_selector(control)));
         div()
             .id(id)
             .debug_selector(|| control_selector(control).to_owned())
             .group(group.clone())
             .role(Role::Button)
-            .aria_label(label)
+            .aria_label(label.clone())
+            .text_tooltip(label, cx)
             .track_focus(&focus_handle)
             .relative()
             .flex()

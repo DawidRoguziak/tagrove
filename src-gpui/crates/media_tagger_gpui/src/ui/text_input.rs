@@ -2,16 +2,31 @@
 //! library from a third party (plan decision D1), so this is the field every screen
 //! uses: the search box, the tag editor, the group key, the confirmation word.
 //!
-//! Derived from `crates/gpui/examples/input.rs` of the Zed repository
-//! (<https://github.com/zed-industries/zed>, commit
-//! `d01b134cddf5e4f71964deb2d6f81cdb38fcf1e7`, the pinned GPUI revision; Copyright
-//! Zed Industries, Inc., licensed under the Apache License, Version 2.0,
-//! <https://www.apache.org/licenses/LICENSE-2.0>). The element that shapes and paints
-//! the line, the input-handler glue and the mouse handling started as that example.
-//! Changed here: the buffer, its history and every offset conversion moved into
-//! `media_tagger_client::text`; added are horizontal scrolling, word and line
-//! selection with the mouse, undo and redo, the disabled state, the theme tokens, and
-//! keys bound in the field's own key context.
+//! # Origin and licence
+//!
+//! Parts of this file are derived from `crates/gpui/examples/input.rs` of the Zed
+//! repository (<https://github.com/zed-industries/zed>, commit
+//! `d01b134cddf5e4f71964deb2d6f81cdb38fcf1e7`, the pinned GPUI revision):
+//!
+//! Copyright 2022 - 2025 Zed Industries, Inc.
+//!
+//! That code is licensed under the Apache License, Version 2.0. The full text of the
+//! licence, as the Zed repository carries it with this copyright notice, is
+//! `LICENSES/Apache-2.0.txt` at the root of this repository (also
+//! <https://www.apache.org/licenses/LICENSE-2.0>). The Zed repository has no `NOTICE`
+//! file.
+//!
+//! This file has been changed for Tagrove; the changes are under Tagrove's licence
+//! (`LICENSE` at the root). The element that shapes and paints the line, the
+//! input-handler glue and the mouse handling started as that example. Changed here:
+//! the buffer, its history and every offset conversion moved into
+//! `media_tagger_client::text` (whose files carry the same notice where they keep
+//! code of the example); added are horizontal scrolling, word and line selection with
+//! the mouse, undo and redo, the disabled state, the theme tokens, keys bound in the
+//! field's own key context, the blinking caret, the primary selection with its
+//! middle-click paste, scrolling while a selection is dragged past the field's edge,
+//! the selection of the text when Tab brings the focus, the read-only field, and what
+//! the field tells assistive technology.
 //!
 //! # Keys and the owner of a field
 //!
@@ -46,24 +61,79 @@
 //! A field that is disabled while it has the focus gives the focus up, which leaves
 //! the window without a focused element and so without a key context in the dispatch
 //! path. The application shell takes the focus back in `on_focus_lost`.
+//!
+//! # Caret
+//!
+//! The caret is drawn only while the field has the focus in the active window, as
+//! WebKit draws none in a window without input focus, and there it blinks: shown for
+//! `CARET_BLINK_PHASE`, hidden for as long. Every change of the text or the selection
+//! and every gain of the focus starts the cycle again with the caret shown, and a
+//! held pointer button keeps it shown. The cycle is
+//! `media_tagger_client::text::CaretBlink`; the field schedules one redraw for the
+//! next change of the caret, and that timer is dropped with the focus, with the
+//! window's activity and with the field.
+//!
+//! # Focus by Tab
+//!
+//! When Tab or Shift+Tab brings the focus (`ui::layers::TabArrival`), the whole text
+//! is selected. A press puts the caret itself, and a focus from code leaves the
+//! selection the field had.
+//!
+//! # Primary selection
+//!
+//! A selection the user makes is written to the primary selection of X11 and Wayland:
+//! at once when it is made with keys, a triple click or Tab, and when the button is
+//! released after a drag or a double click. A caret writes nothing, so the last
+//! selection stays there. A middle press puts the caret under the pointer and the
+//! release pastes the primary selection there, through the same single-line rule and
+//! filter as any paste. GPUI reads and writes the primary selection synchronously
+//! (`App::read_from_primary`), as it does the clipboard.
+//!
+//! # A drag past the edge
+//!
+//! While a selection is dragged with the pointer beyond the left or right edge of the
+//! field, the step of the drag is repeated every `DRAG_AUTOSCROLL_INTERVAL`
+//! (`media_tagger_client::text::DragAutoscroll`): the line scrolls and the selection
+//! grows until the pointer comes back, the button is released or the line ends.
+//!
+//! # Assistive technology
+//!
+//! Besides the role `TextInput` and the name given with [`TextInput::set_label`], the
+//! field exposes its value, its placeholder, its disabled state, and its text as
+//! AccessKit text runs with the caret and the selection as positions in them
+//! ([`TextInput::accessibility`], `media_tagger_client::text::a11y`). It takes the
+//! actions `SetValue`, `ReplaceSelectedText` and `SetTextSelection`, which go
+//! through the editing model like typed input. All of it is built only while
+//! assistive technology is connected (`Window::is_a11y_active`).
 
-use std::ops::Range;
+use std::{
+    cell::RefCell,
+    ops::Range,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
-    div, fill, point, prelude::*, px, relative, rgba, size, App, Bounds, BoxShadow, ClipboardItem,
-    ContentMask, Context, CursorStyle, DispatchPhase, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
-    InspectorElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PaintQuad, Pixels, Point, Role, ShapedLine, SharedString, Style, Subscription,
-    TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window,
+    accesskit, div, fill, point, prelude::*, px, relative, rgba, size, AccessibleAction, App,
+    Bounds, BoxShadow, ClipboardItem, ContentMask, Context, CursorStyle, DispatchPhase, ElementId,
+    ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
+    GlobalElementId, Hsla, InspectorElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, Role, ShapedLine, SharedString,
+    Stateful, Style, Subscription, Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle,
+    Window,
 };
 use media_tagger_client::{
     text::{
-        boundary::common_prefix_len, field_visuals, scroll_to_reveal, style_runs, Change, Command,
-        Edit, FieldChrome, FieldState, FieldVisuals, LineEditor, Selection, CARET_WIDTH, KEYMAP,
+        a11y::{FieldAccessibility, RunPosition},
+        boundary::common_prefix_len,
+        field_visuals, outside_horizontally, scroll_to_reveal, style_runs, CaretBlink, Change,
+        Command, DragAutoscroll, Edit, FieldChrome, FieldState, FieldVisuals, FocusCause,
+        LineEditor, Selection, CARET_WIDTH, KEYMAP,
     },
     theme::{Rgba, Shadow, ThemeName},
 };
+
+use crate::ui::layers::TabArrival;
 
 /// The key context of a focused text field.
 pub const KEY_CONTEXT: &str = "TextInput";
@@ -164,6 +234,8 @@ struct PaintedLine {
     placeholder: bool,
     /// The field had the focus.
     focused: bool,
+    /// The caret was drawn.
+    caret: bool,
     /// The line height the glyphs were placed in.
     line_height: Pixels,
 }
@@ -181,8 +253,23 @@ pub struct TextInput {
     scroll: f32,
     painted: Option<PaintedLine>,
     drag: Option<Drag>,
+    /// Where the pointer of a running drag was last seen: what a drag held outside
+    /// the field repeats its step with.
+    drag_position: Option<Point<Pixels>>,
+    autoscroll: DragAutoscroll,
+    /// Waits for the next step of [`Self::autoscroll`]; dropped with the drag.
+    autoscroll_timer: Option<Task<()>>,
+    /// The offset a middle press put the caret at, until the button is released.
+    middle_press: Option<usize>,
+    blink: CaretBlink,
+    /// Waits for the caret's next change; dropped when the field stops blinking.
+    blink_timer: Option<Task<()>>,
+    /// The start of the clock the blink and the autoscroll are asked with.
+    clock_origin: Instant,
+    /// The accessibility nodes of the text runs the last frame exposed, in order.
+    a11y_runs: Rc<RefCell<Vec<accesskit::NodeId>>>,
     platform_notice: Option<PlatformNotice>,
-    _focus_subscriptions: [Subscription; 2],
+    _focus_subscriptions: [Subscription; 3],
     /// Set for a field that follows the active theme ([`TextInput::themed`]).
     _theme_subscription: Option<Subscription>,
 }
@@ -202,6 +289,9 @@ impl TextInput {
         let focus_subscriptions = [
             cx.on_focus(&focus_handle, window, |_, _, cx| cx.notify()),
             cx.on_blur(&focus_handle, window, |input, _, cx| input.blurred(cx)),
+            cx.observe_global_in::<TabArrival>(window, |input, window, cx| {
+                input.tab_arrived(window, cx)
+            }),
         ];
         Self {
             editor: LineEditor::new(),
@@ -215,6 +305,14 @@ impl TextInput {
             scroll: 0.0,
             painted: None,
             drag: None,
+            drag_position: None,
+            autoscroll: DragAutoscroll::new(),
+            autoscroll_timer: None,
+            middle_press: None,
+            blink: CaretBlink::new(),
+            blink_timer: None,
+            clock_origin: cx.background_executor().now(),
+            a11y_runs: Rc::default(),
             platform_notice: None,
             _focus_subscriptions: focus_subscriptions,
             _theme_subscription: None,
@@ -262,6 +360,15 @@ impl TextInput {
         self.disabled
     }
 
+    pub fn is_read_only(&self) -> bool {
+        self.editor.is_read_only()
+    }
+
+    /// The name assistive technology announces for the field, if it was given one.
+    pub fn label(&self) -> Option<&SharedString> {
+        self.label.as_ref()
+    }
+
     /// How far the line is shifted to the left to keep the caret visible.
     pub fn scroll_offset(&self) -> Pixels {
         px(self.scroll)
@@ -282,6 +389,39 @@ impl TextInput {
     /// The area of the text inside the field as the last frame drew it.
     pub fn text_bounds(&self) -> Option<Bounds<Pixels>> {
         self.painted.as_ref().map(|painted| painted.bounds)
+    }
+
+    /// Whether the last frame drew the caret: the field had the focus in the active
+    /// window, nothing was selected, and the blink was in its shown phase.
+    pub fn caret_painted(&self) -> bool {
+        self.painted.as_ref().is_some_and(|painted| painted.caret)
+    }
+
+    /// The field waits for a timer: the caret's next change, or the next step of a
+    /// drag held outside the field. Without the focus, and in a window that is not
+    /// the active one, it waits for none.
+    pub fn has_pending_timer(&self) -> bool {
+        self.blink_timer.is_some() || self.autoscroll_timer.is_some()
+    }
+
+    /// The start of the selection as a UTF-8 byte offset into [`Self::text`]
+    /// (`selectionStart` of a DOM `input`): the caret while nothing is selected. An
+    /// owner reads the token being edited from here, as the Tauri interface does.
+    pub fn selection_start(&self) -> usize {
+        self.editor.selected_range().start
+    }
+
+    /// What the field tells assistive technology besides its role and its name.
+    pub fn accessibility(&self) -> FieldAccessibility {
+        let selection = self.editor.selection();
+        FieldAccessibility::new(
+            self.editor.text(),
+            selection.anchor,
+            selection.head,
+            &self.placeholder,
+            self.disabled,
+        )
+        .read_only(self.editor.is_read_only())
     }
 
     /// The line height the last frame placed the glyphs in. The line is as high as
@@ -325,9 +465,14 @@ impl TextInput {
     }
 
     /// The name assistive technology announces for the field (`aria-label`).
+    /// Setting the name the field already has changes nothing, so an owner may set
+    /// it whenever its language could have changed.
     pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.label = Some(label.into());
-        cx.notify();
+        let label = Some(label.into());
+        if self.label != label {
+            self.label = label;
+            cx.notify();
+        }
     }
 
     pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
@@ -357,6 +502,19 @@ impl TextInput {
         self.editor.set_accept(accept);
     }
 
+    /// A read-only field (`readonly` of a DOM `input`) keeps the look, the focus, the
+    /// selection and the copy of a field, and takes no change from keys, the
+    /// clipboard, the primary selection, an input method or assistive technology. It
+    /// draws no caret: WebKit paints one only where the selection can be edited. The
+    /// owner sets the text with [`Self::set_text`].
+    pub fn set_read_only(&mut self, read_only: bool, cx: &mut Context<Self>) {
+        if self.editor.is_read_only() == read_only {
+            return;
+        }
+        self.editor.set_read_only(read_only);
+        cx.notify();
+    }
+
     /// A disabled field shows its text dimmed, takes no input and cannot be focused;
     /// one that has the focus gives it up.
     pub fn set_disabled(&mut self, disabled: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -364,7 +522,10 @@ impl TextInput {
             return;
         }
         self.disabled = disabled;
-        self.drag = None;
+        self.cancel_drag(cx);
+        if disabled {
+            self.stop_blink();
+        }
         if disabled && self.focus_handle.is_focused(window) {
             window.blur(cx);
         }
@@ -391,16 +552,103 @@ impl TextInput {
         };
         // The platform is told during the next paint, where the window is at hand.
         self.platform_notice = self.platform_notice.max(Some(notice));
+        // The caret is shown where it went, for a whole phase.
+        if self.blink.is_active() {
+            self.blink.restart(self.now(cx));
+            self.arm_blink(cx);
+        }
         cx.emit(event);
         cx.notify();
     }
 
+    /// The focus left the field, or its window stopped being the active one: GPUI
+    /// reports both as a blur.
     fn blurred(&mut self, cx: &mut Context<Self>) {
-        self.drag = None;
+        self.cancel_drag(cx);
+        self.stop_blink();
         // A composition does not outlive the focus: what was composed stays.
         let change = self.editor.ime_unmark();
         self.publish(change, cx);
         cx.notify();
+    }
+
+    /// Tab or Shift+Tab moved the focus somewhere: into this field, the whole text
+    /// is selected.
+    fn tab_arrived(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let arrived_here = cx
+            .try_global::<TabArrival>()
+            .is_some_and(|arrival| arrival.is(&self.focus_handle));
+        if self.disabled || !arrived_here || !self.focus_handle.is_focused(window) {
+            return;
+        }
+        let change = self.editor.focus_gained(FocusCause::Keyboard);
+        self.publish(change, cx);
+        if change != Change::None {
+            self.offer_primary(cx);
+        }
+    }
+
+    // Caret blink
+
+    /// The time on the clock the blink and the autoscroll are asked with: the
+    /// executor's, which a test advances by hand.
+    fn now(&self, cx: &App) -> Duration {
+        cx.background_executor()
+            .now()
+            .saturating_duration_since(self.clock_origin)
+    }
+
+    /// Whether a field that has the focus in the active window draws its caret in the
+    /// frame being built. A field that got the focus with this very frame has no
+    /// cycle yet; it starts with the caret shown.
+    fn caret_shown(&self, cx: &App) -> bool {
+        !self.blink.is_active() || self.blink.visible(self.now(cx))
+    }
+
+    /// Called with every frame: whether the field blinks follows from what was drawn,
+    /// a caret in a focused field of the active window. The timer is set only when
+    /// that changed.
+    fn sync_blink(&mut self, active: bool, cx: &mut Context<Self>) {
+        let now = self.now(cx);
+        if self.blink.set_active(active, now) {
+            if active && self.drag.is_some() {
+                self.blink.set_held(true, now);
+            }
+            self.arm_blink(cx);
+        }
+    }
+
+    /// Sets the one timer for the caret's next change, or none when it will not
+    /// change by itself. A timer that fires asks for one frame and sets the next.
+    fn arm_blink(&mut self, cx: &mut Context<Self>) {
+        let now = self.now(cx);
+        self.blink_timer = self.blink.deadline(now).map(|deadline| {
+            let wait = deadline.saturating_sub(now);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                this.update(cx, |input, cx| {
+                    cx.notify();
+                    input.arm_blink(cx);
+                })
+                .ok();
+            })
+        });
+    }
+
+    fn stop_blink(&mut self) {
+        self.blink = CaretBlink::new();
+        self.blink_timer = None;
+    }
+
+    // Primary selection
+
+    /// Gives the selected text to the primary selection. A caret gives nothing, so
+    /// what was selected last stays there, as in WebKitGTK.
+    fn offer_primary(&self, cx: &App) {
+        let selected = self.editor.selected_text();
+        if !selected.is_empty() {
+            write_primary(selected, cx);
+        }
     }
 
     // Keys
@@ -426,6 +674,10 @@ impl TextInput {
     fn edit(&mut self, edit: Edit, cx: &mut Context<Self>) {
         let change = self.editor.apply(edit);
         self.publish(change, cx);
+        if change != Change::None {
+            // A selection made with the keys, or brought back by undo.
+            self.offer_primary(cx);
+        }
     }
 
     fn on_copy(&mut self, _: &actions::Copy, _: &mut Window, cx: &mut Context<Self>) {
@@ -506,6 +758,7 @@ impl TextInput {
     }
 
     fn on_mouse_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_drag(cx);
         let change = match event.click_count {
             0 | 1 => {
                 self.drag = Some(Drag::Characters);
@@ -534,23 +787,315 @@ impl TextInput {
             }
         };
         self.publish(change, cx);
+        if self.drag.is_some() {
+            self.drag_position = Some(event.position);
+            // The caret stays shown while the button is held.
+            self.blink.set_held(true, self.now(cx));
+            self.arm_blink(cx);
+        } else {
+            // A triple click selects without a drag to wait for.
+            self.offer_primary(cx);
+        }
+    }
+
+    /// A middle press puts the caret under the pointer, as a left press does; the
+    /// release pastes the primary selection there ([`Self::middle_released`]).
+    fn on_middle_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.cancel_drag(cx);
+        let offset = self.offset_at(event.position);
+        self.middle_press = Some(offset);
+        let change = self.editor.move_to(offset);
+        self.publish(change, cx);
+    }
+
+    /// The middle button was released after a press in the field: the primary
+    /// selection is pasted at the pressed position, unless the focus went elsewhere
+    /// in between. WebKitGTK pastes on the release as well.
+    fn middle_released(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(offset) = self.middle_press.take() else {
+            return;
+        };
+        if self.disabled || !self.focus_handle.is_focused(window) {
+            return;
+        }
+        if let Some(text) = read_primary(cx) {
+            let change = self.editor.paste_at(offset, &text);
+            self.publish(change, cx);
+        }
+    }
+
+    /// Moves the end of the dragged selection to the character under `position`.
+    fn extend_drag(&mut self, position: Point<Pixels>) -> Change {
+        match self.drag.clone() {
+            Some(Drag::Characters) => self.editor.select_to(self.offset_at(position)),
+            Some(Drag::Words(origin)) => self
+                .editor
+                .extend_word_selection(origin, self.character_at(position)),
+            None => Change::None,
+        }
     }
 
     fn drag_to(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         if event.pressed_button != Some(MouseButton::Left) {
             // The button was released where the window did not see it.
-            self.drag = None;
+            self.end_drag(cx);
             return;
         }
-        let change = match self.drag.clone() {
-            Some(Drag::Characters) => self.editor.select_to(self.offset_at(event.position)),
-            Some(Drag::Words(origin)) => self
-                .editor
-                .extend_word_selection(origin, self.character_at(event.position)),
-            None => return,
+        if self.drag.is_none() {
+            return;
+        }
+        self.drag_position = Some(event.position);
+        let change = self.extend_drag(event.position);
+        self.publish(change, cx);
+        // Beyond the left or right edge the step repeats by itself.
+        let outside = self.painted.as_ref().is_some_and(|painted| {
+            outside_horizontally(
+                event.position.x.into(),
+                painted.bounds.left().into(),
+                painted.bounds.right().into(),
+            )
+        });
+        self.autoscroll.pointer_moved(outside, self.now(cx));
+        self.arm_autoscroll(cx);
+    }
+
+    /// Sets the timer for the next step of a drag held outside the field, unless one
+    /// is waiting, and drops it when no step is due any more.
+    fn arm_autoscroll(&mut self, cx: &mut Context<Self>) {
+        let Some(deadline) = self.autoscroll.deadline() else {
+            self.autoscroll_timer = None;
+            return;
         };
+        if self.autoscroll_timer.is_some() {
+            return;
+        }
+        let wait = deadline.saturating_sub(self.now(cx));
+        self.autoscroll_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |input, cx| input.autoscroll_step(cx)).ok();
+        }));
+    }
+
+    /// The timer of a drag held outside the field fired: the selection is extended to
+    /// the pointer again, which lies over a character further on since the line
+    /// scrolled. A step that changes nothing ends the repetition: the line has ended.
+    fn autoscroll_step(&mut self, cx: &mut Context<Self>) {
+        self.autoscroll_timer = None;
+        if self.autoscroll.step_due(self.now(cx)) {
+            let change = match self.drag_position {
+                Some(position) => self.extend_drag(position),
+                None => Change::None,
+            };
+            if change == Change::None {
+                self.autoscroll.stop();
+            }
+            self.publish(change, cx);
+        }
+        self.arm_autoscroll(cx);
+    }
+
+    /// The button of a drag was released: the selection it made goes to the primary
+    /// selection and the caret blinks again.
+    fn end_drag(&mut self, cx: &mut Context<Self>) {
+        if self.drag.is_none() {
+            return;
+        }
+        self.cancel_drag(cx);
+        self.offer_primary(cx);
+        cx.notify();
+    }
+
+    /// Forgets a running drag with its timer, and a middle press that waits for its
+    /// release, without publishing anything: the focus went away, the field was
+    /// disabled, or another press began. The caret was held for the drag, and no
+    /// release will come for a drag that is forgotten here, so it is let go here.
+    fn cancel_drag(&mut self, cx: &mut Context<Self>) {
+        let dragging = self.drag.take().is_some();
+        self.drag_position = None;
+        self.middle_press = None;
+        self.autoscroll.stop();
+        self.autoscroll_timer = None;
+        if dragging {
+            self.blink.set_held(false, self.now(cx));
+            self.arm_blink(cx);
+        }
+    }
+
+    // Assistive technology
+
+    /// `SetValue`: the whole text is replaced, as one undo step and through the
+    /// single-line rule and the filter, and the owner hears of it like of typing.
+    pub fn a11y_set_value(&mut self, value: &str, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        let all = 0..self.editor.text().len();
+        let change = self.editor.replace_range(all, value);
         self.publish(change, cx);
     }
+
+    /// `ReplaceSelectedText`: a paste of `text` over the selection.
+    pub fn a11y_replace_selected_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
+        let change = self.editor.paste(text);
+        self.publish(change, cx);
+    }
+
+    /// `SetTextSelection`: a selection from `anchor` to `focus`, both positions in
+    /// the text runs of [`Self::accessibility`].
+    pub fn a11y_set_selection(
+        &mut self,
+        anchor: RunPosition,
+        focus: RunPosition,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disabled {
+            return;
+        }
+        let (anchor, head) = self.accessibility().selection_offsets(anchor, focus);
+        let change = self.editor.move_to(anchor).max(self.editor.select_to(head));
+        self.publish(change, cx);
+    }
+
+    /// The position assistive technology names with the node of a text run.
+    fn a11y_position(&self, position: &accesskit::TextPosition) -> Option<RunPosition> {
+        let run = self
+            .a11y_runs
+            .borrow()
+            .iter()
+            .position(|node| *node == position.node)?;
+        Some(RunPosition {
+            run,
+            character: position.character_index,
+        })
+    }
+
+    /// Adds to the field's element what only assistive technology reads: the value,
+    /// the placeholder, the text runs with the selection, and the actions.
+    fn expose(&self, field: Stateful<gpui::Div>, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
+        let exposed = self.accessibility();
+        let run_nodes = self.a11y_runs.clone();
+        let field = field
+            .aria_value(SharedString::from(exposed.value.clone()))
+            .when_some(exposed.placeholder.clone(), |field, placeholder| {
+                field.aria_placeholder(placeholder)
+            })
+            .a11y_synthetic_children(move |builder| {
+                let ids: Vec<accesskit::NodeId> = (0..exposed.runs.len())
+                    .map(|run| builder.synthetic_node_id(("text-run", run)))
+                    .collect();
+                let (runs, selection) = text_run_nodes(&exposed, &ids);
+                for (id, run) in ids.iter().zip(runs) {
+                    builder.push_child(*id, run);
+                }
+                let node = builder.parent_node();
+                node.set_text_selection(selection);
+                if exposed.disabled {
+                    node.set_disabled();
+                }
+                if exposed.read_only {
+                    node.set_read_only();
+                }
+                *run_nodes.borrow_mut() = ids;
+            });
+        if self.disabled {
+            return field;
+        }
+        let input = cx.weak_entity();
+        let select = input.clone();
+        let field = field.on_a11y_action(AccessibleAction::SetTextSelection, move |data, _, cx| {
+            if let Some(accesskit::ActionData::SetTextSelection(selection)) = data {
+                select
+                    .update(cx, |input, cx| {
+                        let anchor = input.a11y_position(&selection.anchor);
+                        let focus = input.a11y_position(&selection.focus);
+                        if let (Some(anchor), Some(focus)) = (anchor, focus) {
+                            input.a11y_set_selection(anchor, focus, cx);
+                        }
+                    })
+                    .ok();
+            }
+        });
+        if self.editor.is_read_only() {
+            // Nothing to set or replace: the field offers the selection only.
+            return field;
+        }
+        let set_value = input.clone();
+        let replace = input;
+        field
+            .on_a11y_action(AccessibleAction::SetValue, move |data, _, cx| {
+                if let Some(accesskit::ActionData::Value(value)) = data {
+                    set_value
+                        .update(cx, |input, cx| input.a11y_set_value(value, cx))
+                        .ok();
+                }
+            })
+            .on_a11y_action(AccessibleAction::ReplaceSelectedText, move |data, _, cx| {
+                if let Some(accesskit::ActionData::Value(text)) = data {
+                    replace
+                        .update(cx, |input, cx| input.a11y_replace_selected_text(text, cx))
+                        .ok();
+                }
+            })
+    }
+}
+
+/// The AccessKit nodes of a field's text runs and its selection as positions in them.
+/// `ids` names the node of each run of `exposed`, in order.
+pub fn text_run_nodes(
+    exposed: &FieldAccessibility,
+    ids: &[accesskit::NodeId],
+) -> (Vec<accesskit::Node>, accesskit::TextSelection) {
+    let runs = exposed
+        .runs
+        .iter()
+        .map(|run| {
+            let mut node = accesskit::Node::new(Role::TextRun);
+            node.set_value(&exposed.value[run.range.clone()]);
+            node.set_character_lengths(run.character_lengths.clone());
+            node.set_word_starts(run.word_starts.clone());
+            node
+        })
+        .collect();
+    let position = |position: RunPosition| accesskit::TextPosition {
+        node: ids
+            .get(position.run)
+            .or(ids.last())
+            .copied()
+            .unwrap_or(accesskit::NodeId(0)),
+        character_index: position.character,
+    };
+    let selection = accesskit::TextSelection {
+        anchor: position(exposed.anchor),
+        focus: position(exposed.focus),
+    };
+    (runs, selection)
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn write_primary(text: &str, cx: &App) {
+    cx.write_to_primary(ClipboardItem::new_string(text.to_owned()));
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+fn write_primary(_: &str, _: &App) {}
+
+/// The text of the primary selection; a platform without one has none.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn read_primary(cx: &App) -> Option<String> {
+    cx.read_from_primary().and_then(|item| item.text())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+fn read_primary(_: &App) -> Option<String> {
+    None
 }
 
 impl EntityInputHandler for TextInput {
@@ -687,7 +1232,7 @@ impl EntityInputHandler for TextInput {
     }
 
     fn accepts_text_input(&self, _: &mut Window, _: &mut Context<Self>) -> bool {
-        !self.disabled
+        !self.disabled && !self.editor.is_read_only()
     }
 }
 
@@ -766,6 +1311,13 @@ impl Render for TextInput {
                 .shadow(visuals.shadows.iter().map(box_shadow).collect())
                 .child(line),
         };
+        // Built only while assistive technology is connected; GPUI draws a frame
+        // when that changes.
+        let field = if window.is_a11y_active() {
+            self.expose(field, cx)
+        } else {
+            field
+        };
         if self.disabled {
             return field.cursor(CursorStyle::OperationNotAllowed);
         }
@@ -781,6 +1333,7 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::on_confirm))
             .on_action(cx.listener(Self::on_cancel))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_middle_mouse_down))
     }
 }
 
@@ -803,6 +1356,11 @@ struct PrepaintState {
     placeholder: bool,
     selection: Option<PaintQuad>,
     caret: Option<PaintQuad>,
+    /// The field has the focus in the active window and nothing is selected: the
+    /// caret blinks.
+    blinking: bool,
+    /// The frame draws the caret; `caret` itself is taken when it is painted.
+    caret_drawn: bool,
 }
 
 impl Element for TextLine {
@@ -914,7 +1472,15 @@ impl Element for TextLine {
                 color(visuals.selection_background),
             )
         });
-        let caret = (focused && selection.is_none()).then(|| {
+        // No caret in a window that is not the active one, as WebKit draws none in a
+        // window without input focus; in the active one it blinks.
+        // A selection has no caret either, so nothing blinks while one is shown, and
+        // a read-only field has none at all.
+        let blinking = focused
+            && window.is_window_active()
+            && selection.is_none()
+            && !input.editor.is_read_only();
+        let caret = (blinking && input.caret_shown(cx)).then(|| {
             fill(
                 Bounds::new(
                     point(origin.x + caret_x, bounds.top()),
@@ -930,6 +1496,8 @@ impl Element for TextLine {
             scroll,
             placeholder,
             selection,
+            blinking,
+            caret_drawn: caret.is_some(),
             caret,
         }
     }
@@ -985,9 +1553,18 @@ impl Element for TextLine {
             scroll: prepaint.scroll,
             placeholder: prepaint.placeholder,
             focused,
+            caret: prepaint.caret_drawn,
             line_height,
         };
-        self.input.update(cx, |input, _| {
+        let blinking = prepaint.blinking;
+        self.input.update(cx, |input, cx| {
+            input.sync_blink(blinking, cx);
+            if !focused {
+                // A drag does not outlive the focus. GPUI reports a blur in an active
+                // window only, so the frame that draws the field without it ends
+                // the drag as well.
+                input.cancel_drag(cx);
+            }
             // The field took the focus, or the line is drawn somewhere else.
             let moved = input.painted.as_ref().is_none_or(|previous| {
                 !previous.focused
@@ -1022,12 +1599,18 @@ impl Element for TextLine {
             }
         });
         let input = self.input.clone();
-        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-            if phase == DispatchPhase::Bubble
-                && event.button == MouseButton::Left
-                && input.read(cx).drag.is_some()
-            {
-                input.update(cx, |input, _| input.drag = None);
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+            if phase != DispatchPhase::Bubble {
+                return;
+            }
+            match event.button {
+                MouseButton::Left if input.read(cx).drag.is_some() => {
+                    input.update(cx, |input, cx| input.end_drag(cx));
+                }
+                MouseButton::Middle if input.read(cx).middle_press.is_some() => {
+                    input.update(cx, |input, cx| input.middle_released(window, cx));
+                }
+                _ => {}
             }
         });
     }

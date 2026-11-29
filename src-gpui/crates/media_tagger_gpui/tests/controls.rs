@@ -678,6 +678,87 @@ mod pointer_and_activation {
         assert_eq!(edges(ring), grown(track, 5.0), "the slider's ring");
     }
 
+    /// `:focus-visible` as WebKit keeps it (`ui::focus_visible`, ADR 0056): a key shows
+    /// the ring of the focused control, a pointer move leaves it where it is, although
+    /// GPUI's own keyboard mode ends with the move, and a press takes it away, also one
+    /// that leaves the focus where it was. A focus that code moves after a press shows no
+    /// ring, one it moves after a key does; a shortcut with Control is no keyboard
+    /// interaction.
+    #[gpui::test]
+    fn the_focus_ring_stays_through_a_pointer_move_and_goes_with_a_press(cx: &mut TestAppContext) {
+        fn ring(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
+            cx.debug_bounds(theme::FOCUS_RING_SELECTOR)
+        }
+
+        let (board, mut cx) = open(cx);
+        let action = board.read_with(&cx, |board, _| board.action.clone());
+        let slider = board.read_with(&cx, |board, _| board.slider.clone());
+        let slider_focus = slider.read_with(&cx, gpui::Focusable::focus_handle);
+        let button = bounds("action", &mut cx);
+        // Right of the button, on the window's root.
+        let blank = point(button.right() + px(200.), button.center().y);
+        assert_eq!(ring(&mut cx), None, "no ring before a key");
+
+        // Tab to each control in turn; the pointer moves onto it and off it.
+        for selector in ["action", "switch", "group", "slider"] {
+            cx.simulate_keystrokes("tab");
+            let control = bounds(selector, &mut cx);
+            let shown = ring(&mut cx).unwrap_or_else(|| panic!("{selector}: a ring after Tab"));
+            assert!(
+                shown.intersects(&control),
+                "{selector}: the ring is the control's"
+            );
+            cx.simulate_mouse_move(control.center(), None, Modifiers::none());
+            cx.simulate_mouse_move(blank, None, Modifiers::none());
+            cx.run_until_parked();
+            assert!(
+                !cx.update(|window, _| window.last_input_was_keyboard()),
+                "{selector}: GPUI's keyboard mode ended with the move"
+            );
+            assert_eq!(ring(&mut cx), Some(shown), "{selector}: the ring stays");
+        }
+        assert!(focused(&slider_focus, &mut cx));
+
+        // A press on the blank root: the ring goes with the focus.
+        cx.simulate_mouse_down(blank, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(blank, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(ring(&mut cx), None, "a press takes the ring away");
+
+        // A focus moved by code after the press shows none, nor does a shortcut.
+        cx.update(|window, cx| window.focus(&action, cx));
+        cx.run_until_parked();
+        assert!(focused(&action, &mut cx));
+        assert_eq!(ring(&mut cx), None, "a focus from code after a press");
+        cx.simulate_keystrokes("ctrl-x");
+        assert_eq!(ring(&mut cx), None, "Ctrl+X is no keyboard interaction");
+        // Any key without a modifier shows the ring of the focused element.
+        cx.simulate_keystrokes("escape");
+        let shown = ring(&mut cx).expect("a ring after Escape");
+        assert!(shown.intersects(&button));
+
+        // A focus moved by code after a key keeps showing it.
+        cx.update(|window, cx| window.focus(&slider_focus, cx));
+        cx.run_until_parked();
+        let shown = ring(&mut cx).expect("a ring after a focus from code");
+        assert!(shown.intersects(&bounds("slider", &mut cx)));
+
+        // A press on the focused control itself keeps the focus and takes the ring.
+        let track = bounds("slider", &mut cx);
+        cx.simulate_mouse_down(track.center(), MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(track.center(), MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert!(focused(&slider_focus, &mut cx));
+        assert_eq!(ring(&mut cx), None, "a press on the focused control");
+        // Another button of the pointer counts too.
+        cx.simulate_keystrokes("tab");
+        assert!(ring(&mut cx).is_some());
+        cx.simulate_mouse_down(blank, MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(blank, MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(ring(&mut cx), None, "a press with the right button");
+    }
+
     #[gpui::test]
     fn a_disabled_slider_takes_no_input(cx: &mut TestAppContext) {
         let (board, mut cx) = open(cx);

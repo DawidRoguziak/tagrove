@@ -63,23 +63,46 @@ pub fn export_timestamp(year: i64, month: u32, day: u32, hours: u32, minutes: u3
     format!("{year:04}-{month:02}-{day:02}_{hours:02}-{minutes:02}")
 }
 
-/// Whether `text` has the form of [`export_timestamp`]: the adapter checks what
-/// its clock gave before it puts it into a file name.
-pub fn is_export_timestamp(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    bytes.len() == 16
-        && bytes.iter().enumerate().all(|(index, byte)| match index {
-            4 | 7 | 13 => *byte == b'-',
-            10 => *byte == b'_',
-            _ => byte.is_ascii_digit(),
-        })
+/// The moment an export's default name is made for, as the adapter read it: the
+/// model has no clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExportClock {
+    /// Seconds since 1970-01-01T00:00:00Z.
+    pub unix_seconds: u64,
+    /// How far the system's time zone is east of UTC at that moment, in seconds
+    /// (`-Date.getTimezoneOffset() * 60`); `None` when the adapter could not tell,
+    /// and the name then carries the time in UTC.
+    pub utc_offset_seconds: Option<i32>,
+}
+
+impl ExportClock {
+    /// `formatExportTimestamp(new Date())`: the wall-clock time of the system's time
+    /// zone, or UTC without an offset.
+    pub fn timestamp(self) -> String {
+        match self.utc_offset_seconds {
+            Some(offset) => local_export_timestamp(self.unix_seconds, offset),
+            None => utc_export_timestamp(self.unix_seconds),
+        }
+    }
 }
 
 /// The timestamp of `unix_seconds` in UTC, for an adapter that cannot read the local
 /// time.
 pub fn utc_export_timestamp(unix_seconds: u64) -> String {
-    let days = i64::try_from(unix_seconds / 86_400).unwrap_or(0);
-    let second_of_day = unix_seconds % 86_400;
+    local_export_timestamp(unix_seconds, 0)
+}
+
+/// The timestamp of `unix_seconds` on the wall clock of a time zone that is
+/// `utc_offset_seconds` east of UTC (negative to the west), as the `getFullYear`,
+/// `getMonth`, `getDate`, `getHours` and `getMinutes` of a JavaScript `Date` give it.
+/// A moment the offset would put before 1970 is named 1970-01-01_00-00.
+pub fn local_export_timestamp(unix_seconds: u64, utc_offset_seconds: i32) -> String {
+    let local_seconds = i64::try_from(unix_seconds)
+        .unwrap_or(i64::MAX)
+        .saturating_add(i64::from(utc_offset_seconds))
+        .max(0);
+    let days = local_seconds / 86_400;
+    let second_of_day = local_seconds % 86_400;
     // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
     let shifted = days + 719_468;
     let era = shifted.div_euclid(146_097);
@@ -107,6 +130,12 @@ pub fn utc_export_timestamp(unix_seconds: u64) -> String {
 /// `buildExportFileName`.
 pub fn export_file_name(prefix: &str, timestamp: &str, extension: &str) -> String {
     format!("{prefix}-{timestamp}.{extension}")
+}
+
+/// `buildExportFileName(prefix, extension)` at the moment `clock` names: the name a
+/// save dialog suggests.
+pub fn export_file_name_at(prefix: &str, extension: &str, clock: ExportClock) -> String {
+    export_file_name(prefix, &clock.timestamp(), extension)
 }
 
 /// What a CSV import did (`CsvImportSummary`).
@@ -181,7 +210,6 @@ mod tests {
     fn an_export_is_named_after_its_minute() {
         let timestamp = export_timestamp(2026, 3, 7, 9, 5);
         assert_eq!(timestamp, "2026-03-07_09-05");
-        assert!(is_export_timestamp(&timestamp));
         assert_eq!(
             export_file_name(CSV_EXPORT_PREFIX, &timestamp, "csv"),
             "tags-export-2026-03-07_09-05.csv"
@@ -190,9 +218,60 @@ mod tests {
             export_file_name(BUNDLE_EXPORT_PREFIX, &timestamp, "zip"),
             "media-backup-2026-03-07_09-05.zip"
         );
-        for other in ["", "2026-03-07 09:05", "2026-03-07_09-05\n", "2026-3-7_9-5"] {
-            assert!(!is_export_timestamp(other), "{other:?}");
-        }
+    }
+
+    // createImportExportSettings.ts, `formatExportTimestamp(new Date())`: the fields of
+    // a `Date` are those of the system's time zone.
+    #[test]
+    fn a_local_timestamp_is_the_wall_clock_of_its_offset() {
+        // 2026-11-24T12:34:00Z.
+        const NOON: u64 = 1_795_523_640;
+        assert_eq!(local_export_timestamp(NOON, 0), "2026-11-24_12-34");
+        assert_eq!(local_export_timestamp(NOON, 3_600), "2026-11-24_13-34");
+        assert_eq!(local_export_timestamp(NOON, -8 * 3_600), "2026-11-24_04-34");
+        // A zone that is not a whole hour from UTC.
+        assert_eq!(local_export_timestamp(NOON, 19_800), "2026-11-24_18-04");
+        // The date is the local one on both sides of midnight.
+        assert_eq!(local_export_timestamp(NOON, 12 * 3_600), "2026-11-25_00-34");
+        assert_eq!(
+            local_export_timestamp(NOON, -13 * 3_600),
+            "2026-11-23_23-34"
+        );
+        // 2024-12-31T23:30:00Z: the year, the month and a leap day follow.
+        assert_eq!(
+            local_export_timestamp(1_735_687_800, 3_600),
+            "2025-01-01_00-30"
+        );
+        // 2024-03-01T00:30:00Z, an hour to the west: the leap day.
+        assert_eq!(
+            local_export_timestamp(1_709_253_000, -3_600),
+            "2024-02-29_23-30"
+        );
+        // Seconds are dropped, not rounded.
+        assert_eq!(local_export_timestamp(NOON + 59, 0), "2026-11-24_12-34");
+        // Before 1970 on the local clock: the first minute there is.
+        assert_eq!(local_export_timestamp(0, -3_600), "1970-01-01_00-00");
+    }
+
+    #[test]
+    fn a_clock_names_the_export_in_local_time_and_in_utc_without_an_offset() {
+        let utc = ExportClock {
+            unix_seconds: 1_795_523_640,
+            utc_offset_seconds: None,
+        };
+        assert_eq!(utc.timestamp(), "2026-11-24_12-34");
+        assert_eq!(
+            export_file_name_at(CSV_EXPORT_PREFIX, "csv", utc),
+            "tags-export-2026-11-24_12-34.csv"
+        );
+        let local = ExportClock {
+            utc_offset_seconds: Some(3_600),
+            ..utc
+        };
+        assert_eq!(
+            export_file_name_at(BUNDLE_EXPORT_PREFIX, "zip", local),
+            "media-backup-2026-11-24_13-34.zip"
+        );
     }
 
     #[test]

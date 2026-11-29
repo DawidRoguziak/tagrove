@@ -8,6 +8,8 @@
 //!   is the owner's.
 //! - `MediaGroupSetter.tsx`: a paste whose result the filter refuses does not
 //!   happen.
+//! - Backspace and Delete as observed in the Tauri interface's search field (the last
+//!   section): the cluster WebKitGTK removed is the cluster this model removes.
 //! - Acceptance criteria: no caret position, selection or deletion splits an emoji, a
 //!   ZWJ sequence, a flag, a combining sequence or a Hangul syllable; selection works
 //!   in both directions; undo and redo; pasted line breaks.
@@ -328,4 +330,100 @@ fn undo_brings_back_a_reversed_selection_that_typing_replaced() {
     editor.redo();
     assert_eq!(editor.text(), "one 2");
     assert!(!editor.can_redo());
+}
+
+// Backspace and Delete as WebKitGTK removes text
+
+/// What one Backspace at the end of each text left in the search field of the Tauri
+/// interface (the E2E build with WebKitGTK 2.54.2 and ICU 78, 2026-11-25): the whole
+/// extended grapheme cluster before the caret went every time, also where it is a
+/// base with a combining mark or a consonant with a vowel sign. WebKit's ICU ports
+/// delete backwards with the same break iterator the caret moves with
+/// (`mapModeToBackingIterator` in `Source/WTF/wtf/text/TextBreakIterator.cpp`).
+const BACKSPACE_IN_WEBKITGTK: &[(&str, &str, &str)] = &[
+    ("e and a combining acute", "ae\u{301}", "a"),
+    ("e and two combining marks", "ae\u{301}\u{323}", "a"),
+    ("a precomposed Hangul syllable", "a\u{d55c}", "a"),
+    (
+        "a Hangul syllable of three jamo",
+        "a\u{1100}\u{1161}\u{11a8}",
+        "a",
+    ),
+    ("a keycap", "a1\u{fe0f}\u{20e3}", "a"),
+    (
+        "a heart with a variation selector",
+        "a\u{2764}\u{fe0f}",
+        "a",
+    ),
+    (
+        "a Devanagari consonant with a vowel sign",
+        "a\u{915}\u{93f}",
+        "a",
+    ),
+    ("a Devanagari conjunct", "a\u{915}\u{94d}\u{937}", "a"),
+    ("a Thai consonant with a tone mark", "a\u{e01}\u{e49}", "a"),
+    ("an Arabic letter with a vowel mark", "a\u{628}\u{64e}", "a"),
+    ("a Hebrew letter with a point", "a\u{5d1}\u{5b0}", "a"),
+    ("a flag", "a🇵🇱", "a"),
+    ("a family joined with ZWJ", "a👨\u{200d}👩\u{200d}👧", "a"),
+    ("a skin-tone modifier", "a👍🏽", "a"),
+    (
+        "a tag sequence (the flag of England)",
+        "a🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
+        "a",
+    ),
+    ("the second of two flags", "a🇵🇱🇩🇪", "a🇵🇱"),
+    ("a lone regional indicator after a flag", "a🇵🇱🇩", "a🇵🇱"),
+    (
+        "a flag joined with ZWJ after a variation selector",
+        "a🏳\u{fe0f}\u{200d}🌈",
+        "a",
+    ),
+    ("the second of two emoji", "a😀👍🏽", "a😀"),
+];
+
+#[test]
+fn backspace_removes_the_cluster_webkitgtk_removes() {
+    for (what, text, expected) in BACKSPACE_IN_WEBKITGTK {
+        let mut editor = LineEditor::with_text(text);
+
+        assert_eq!(editor.apply(Edit::DeleteBackward), Change::Text, "{what}");
+
+        assert_eq!(editor.text(), *expected, "{what}");
+        assert_eq!(
+            editor.selection(),
+            Selection::caret(expected.len()),
+            "{what}"
+        );
+        // One undo brings the whole cluster back.
+        editor.undo();
+        assert_eq!(editor.text(), *text, "{what}");
+    }
+}
+
+#[test]
+fn backspace_removes_one_cluster_a_press_until_the_field_is_empty() {
+    for (what, text, _) in BACKSPACE_IN_WEBKITGTK {
+        let mut editor = LineEditor::with_text(text);
+        let clusters = text.graphemes(true).count();
+
+        for _ in 0..clusters {
+            assert_eq!(editor.apply(Edit::DeleteBackward), Change::Text, "{what}");
+        }
+
+        assert_eq!(editor.text(), "", "{what}");
+        assert_eq!(editor.apply(Edit::DeleteBackward), Change::None, "{what}");
+    }
+}
+
+#[test]
+fn delete_forward_removes_the_cluster_webkitgtk_removes() {
+    // Home, Delete in the Tauri search field left "b" of both texts.
+    for text in ["e\u{301}b", "\u{915}\u{93f}b"] {
+        let mut editor = at(text, 0);
+
+        assert_eq!(editor.apply(Edit::DeleteForward), Change::Text, "{text:?}");
+
+        assert_eq!(editor.text(), "b", "{text:?}");
+    }
 }

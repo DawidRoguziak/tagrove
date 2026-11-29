@@ -71,6 +71,20 @@ pub struct ImageRect {
     pub height: f64,
 }
 
+/// The pointer the stage asks for (the `cursor-*` classes of
+/// `LightboxMediaStage.tsx`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StageCursor {
+    /// None of its own: the window's arrow.
+    Default,
+    /// `cursor-zoom-in`: a click zooms one step in.
+    ZoomIn,
+    /// `cursor-grab`: the picture can be dragged.
+    Grab,
+    /// `cursor-grabbing`: it is being dragged.
+    Grabbing,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Drag {
     x: f64,
@@ -174,6 +188,35 @@ impl ImageControls {
 
     pub fn is_image(&self) -> bool {
         self.image
+    }
+
+    /// The pointer over the stage around the picture: the hands of a zoomed picture,
+    /// which is dragged from anywhere on the stage, and nothing of its own otherwise.
+    pub fn stage_cursor(&self) -> StageCursor {
+        match (self.is_zoomed(), self.is_dragging()) {
+            (false, _) => StageCursor::Default,
+            (true, false) => StageCursor::Grab,
+            (true, true) => StageCursor::Grabbing,
+        }
+    }
+
+    /// The pointer over the picture: the same hands while it is zoomed, at its
+    /// largest too, and the magnifying glass while it is not.
+    pub fn picture_cursor(&self) -> StageCursor {
+        match self.stage_cursor() {
+            StageCursor::Default => StageCursor::ZoomIn,
+            hands => hands,
+        }
+    }
+
+    /// The pointer of the whole window. While the picture is dragged the stage holds
+    /// the pointer (`setPointerCapture` in `createImageControls.ts`), so the pointer
+    /// is the stage's wherever it is: over the floating buttons, the action rail and
+    /// the side panel too, and the window's arrow if the zoom was reset under the
+    /// drag, since the stage then asks for none. `None`: nothing holds the pointer
+    /// and what lies under it decides.
+    pub fn window_cursor(&self) -> Option<StageCursor> {
+        self.is_dragging().then(|| self.stage_cursor())
     }
 
     /// Where the picture is drawn in the stage: its fitted size times the zoom,
@@ -457,11 +500,41 @@ impl Fullscreen {
     }
 }
 
-/// How long the window's answer to a request is waited for. A window manager answers
-/// within a frame or the length of its own animation; a request that is older than
-/// this was not granted (a compositor rule, a window manager without fullscreen) and
-/// is forgotten.
+/// How long the window's answer to a request is waited for; a request that is older
+/// was not granted (a compositor rule, a window manager without fullscreen) and is
+/// forgotten.
+///
+/// A time is the only thing there is to go by. The pinned GPUI tells its window
+/// nothing about a request that is refused, on either platform
+/// (`crates/gpui_linux/src/linux` of the pinned commit):
+///
+/// - X11: the request is a `_NET_WM_STATE` client message (`x11/window.rs`, lines
+///   1685 to 1694). A window manager that grants it changes the property and one
+///   that does not sends nothing at all.
+/// - Wayland: the request is `xdg_toplevel.set_fullscreen`
+///   (`wayland/window.rs`, lines 1958 to 1966). A compositor answers every one
+///   with a configure, but a configure that changes neither the state nor the size
+///   reaches no callback (lines 1117 and 1517 to 1524).
+///
+/// The answer itself is one round trip to the window manager, which sets the state
+/// before it animates anything, so a granted request is seen within milliseconds;
+/// three seconds are what a session that swaps or runs over a network may take.
+/// The two ways of getting the time wrong do not cost the same. Too short, and a
+/// late grant of a request the lightbox has left behind leaves the window
+/// fullscreen until the user takes it out with the window manager. Too long, and a
+/// window the user makes fullscreen within that time after a refusal, with the
+/// lightbox no longer fullscreen, is taken out once; their second try stays. So
+/// the time errs on the long side, and it is not an animation's length.
+///
+/// GTK, under the Tauri window, needs none of this: it asks with
+/// `_NET_WM_STATE_ADD` and `_NET_WM_STATE_REMOVE`, which say the state they
+/// want, so a request to leave that follows a request to enter ends not fullscreen
+/// in whatever order they are granted. GPUI has the toggle only.
 pub const WINDOW_ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// How soon the window is looked at again while it owes an answer
+/// ([`WindowFullscreen::look_again`]).
+pub const WINDOW_ANSWER_POLL: Duration = Duration::from_millis(50);
 
 /// What the lightbox has asked of the window, for a window that can only be toggled
 /// and answers later.
@@ -481,6 +554,14 @@ pub const WINDOW_ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
 /// time the two cannot be told apart, and the window is toggled back. A request that
 /// was forgotten can be made again; a window that answers one later than that keeps
 /// the state it was asked for.
+///
+/// The time is that of the window's answer, so the window has to be looked at
+/// while it runs, not whenever something else next happens: nothing tells the view
+/// that the state changed. On X11 GPUI reads the new state when the property
+/// changes and calls nobody (`x11/window.rs`, lines 1063 to 1071); its resize and
+/// move callbacks belong to another event (lines 1323 to 1330), which a window
+/// manager may send before the property, and does not send at all for a window
+/// that has the size of the screen already. [`Self::look_again`] says when to look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WindowFullscreen {
     /// The state the window was asked for and has not reached yet, and when it was
@@ -521,6 +602,16 @@ impl WindowFullscreen {
         }
         self.asked = Some((fullscreen, now));
         true
+    }
+
+    /// When the window is to be looked at again ([`Self::window_changed`] with its
+    /// state then): shortly, while it owes the answer to a request, and at the
+    /// moment that request is forgotten at the latest. Nothing once it has answered
+    /// or the request was forgotten. Always later than `now`.
+    pub fn look_again(&self, now: Duration) -> Option<Duration> {
+        let (_, asked_at) = self.asked?;
+        let forgotten = asked_at + WINDOW_ANSWER_TIMEOUT;
+        (now < forgotten).then(|| (now + WINDOW_ANSWER_POLL).min(forgotten))
     }
 
     /// The window's fullscreen state as it is now. Returns whether the window has to
@@ -637,6 +728,82 @@ mod tests {
         controls.pointer_up(MS(1000));
         assert!(!controls.is_dragging());
         assert!(!controls.pointer_move(0.0, 0.0));
+    }
+
+    /// The classes of `LightboxMediaStage.tsx`: `cursor-zoom-in` on the fitted
+    /// picture, `cursor-grab` and `cursor-grabbing` on the picture and on the stage
+    /// around it while it is zoomed.
+    #[test]
+    fn the_pointer_says_what_a_press_on_the_picture_does() {
+        let mut controls = viewer();
+        assert_eq!(controls.picture_cursor(), StageCursor::ZoomIn);
+        assert_eq!(controls.stage_cursor(), StageCursor::Default);
+
+        assert!(controls.click(500.0, 350.0, MS(0)));
+        assert_eq!(controls.picture_cursor(), StageCursor::Grab);
+        assert_eq!(controls.stage_cursor(), StageCursor::Grab);
+
+        assert!(controls.pointer_down(true, 500.0, 350.0, MS(1000)));
+        assert_eq!(controls.picture_cursor(), StageCursor::Grabbing);
+        assert_eq!(controls.stage_cursor(), StageCursor::Grabbing);
+        controls.pointer_up(MS(1100));
+        assert_eq!(controls.picture_cursor(), StageCursor::Grab);
+
+        // At the largest zoom a click does nothing more, and the hand stays.
+        for _ in 0..20 {
+            controls.zoom_in();
+        }
+        assert_eq!(controls.zoom(), super::super::pan_zoom::MAX_ZOOM_FACTOR);
+        assert_eq!(controls.picture_cursor(), StageCursor::Grab);
+
+        controls.reset();
+        assert_eq!(controls.picture_cursor(), StageCursor::ZoomIn);
+        assert_eq!(controls.stage_cursor(), StageCursor::Default);
+    }
+
+    /// `setPointerCapture` in `createImageControls.ts`: for as long as the drag lasts
+    /// the pointer is the stage's everywhere in the window, and no longer.
+    #[test]
+    fn a_drag_holds_the_pointer_of_the_whole_window() {
+        let mut controls = viewer();
+        assert_eq!(controls.window_cursor(), None, "fitted");
+        controls.zoom_in();
+        assert_eq!(controls.window_cursor(), None, "zoomed, not dragged");
+
+        assert!(controls.pointer_down(true, 500.0, 350.0, MS(0)));
+        assert_eq!(controls.window_cursor(), Some(StageCursor::Grabbing));
+        assert!(controls.pointer_move(5000.0, -5000.0));
+        assert_eq!(
+            controls.window_cursor(),
+            Some(StageCursor::Grabbing),
+            "wherever the pointer is"
+        );
+        controls.pointer_up(MS(100));
+        assert_eq!(controls.window_cursor(), None, "released");
+
+        // The zoom is reset under a drag (the `0` key): the stage asks for no
+        // pointer of its own and still holds it.
+        assert!(controls.pointer_down(true, 500.0, 350.0, MS(1000)));
+        controls.reset();
+        assert!(controls.is_dragging());
+        assert_eq!(controls.window_cursor(), Some(StageCursor::Default));
+        controls.pointer_up(MS(1100));
+        assert_eq!(controls.window_cursor(), None);
+
+        // Everything that ends a drag lets the pointer go: the lightbox closing,
+        // another asset, the view going away.
+        for end in 0..3 {
+            let mut controls = viewer();
+            controls.zoom_in();
+            assert!(controls.pointer_down(true, 500.0, 350.0, MS(0)));
+            assert_eq!(controls.window_cursor(), Some(StageCursor::Grabbing));
+            match end {
+                0 => controls.set_active(false, MS(10)),
+                1 => controls.select(2, true, Some(800), Some(300), MS(10)),
+                _ => controls.dispose(MS(10)),
+            }
+            assert_eq!(controls.window_cursor(), None, "end {end}");
+        }
     }
 
     #[test]
@@ -871,5 +1038,241 @@ mod tests {
             "the window is not fullscreen: nothing to take back"
         );
         assert!(!window.window_changed(true, timeout * 3));
+    }
+
+    /// The lightbox with the window behind it, as the view runs them: what the
+    /// session's fullscreen asks of the window goes through `WindowFullscreen`, and
+    /// what the window is goes back into both.
+    struct Screen {
+        fullscreen: Fullscreen,
+        window: WindowFullscreen,
+        /// What the window manager has made of the window.
+        window_fullscreen: bool,
+        /// How often the window was toggled.
+        toggles: u32,
+    }
+
+    impl Screen {
+        fn new() -> Self {
+            Self {
+                fullscreen: Fullscreen::new(),
+                window: WindowFullscreen::new(),
+                window_fullscreen: false,
+                toggles: 0,
+            }
+        }
+
+        fn ask(&mut self, toggle: bool, now: Duration) {
+            let wanted = self.fullscreen.is_on();
+            if toggle && self.window.request(wanted, self.window_fullscreen, now) {
+                self.toggles += 1;
+            }
+        }
+
+        /// `f`: on or off.
+        fn toggle(&mut self, now: Duration) {
+            let toggle = if self.fullscreen.is_on() {
+                self.fullscreen.leave(self.window_fullscreen)
+            } else {
+                self.fullscreen.enter(self.window_fullscreen)
+            };
+            self.ask(toggle, now);
+        }
+
+        /// The window manager made the window `fullscreen` (a grant, or the user),
+        /// and the view looked at it.
+        fn window_is(&mut self, fullscreen: bool, now: Duration) {
+            self.window_fullscreen = fullscreen;
+            self.look(now);
+        }
+
+        /// The view looks at the window: a poll, or a bounds change.
+        fn look(&mut self, now: Duration) {
+            if self.window.window_changed(self.window_fullscreen, now) {
+                self.toggles += 1;
+            }
+            self.fullscreen.window_changed(self.window_fullscreen);
+        }
+    }
+
+    /// The window is looked at every [`WINDOW_ANSWER_POLL`] while it owes an
+    /// answer, a last time when the request is forgotten, and not after that.
+    #[test]
+    fn the_window_is_looked_at_again_while_its_answer_is_due() {
+        let timeout = WINDOW_ANSWER_TIMEOUT;
+        let poll = WINDOW_ANSWER_POLL;
+        let mut window = WindowFullscreen::new();
+        assert_eq!(window.look_again(MS(0)), None, "nothing was asked");
+        assert!(window.request(true, false, MS(100)));
+        assert_eq!(window.look_again(MS(100)), Some(MS(100) + poll));
+        assert_eq!(window.look_again(MS(130)), Some(MS(130) + poll));
+        // Never later than the moment the request is forgotten.
+        let forgotten = MS(100) + timeout;
+        assert_eq!(window.look_again(forgotten - MS(1)), Some(forgotten));
+        assert_eq!(window.look_again(forgotten), None);
+
+        // An answer ends the looking.
+        assert!(!window.window_changed(true, MS(140)));
+        assert_eq!(window.look_again(MS(140)), None);
+
+        // The second toggle of an overtaken request is waited for in its turn.
+        assert!(window.request(false, true, MS(200)));
+        assert!(!window.request(true, true, MS(210)));
+        assert!(window.window_changed(false, MS(260)));
+        assert_eq!(window.look_again(MS(260)), Some(MS(260) + poll));
+
+        // Polling to the end of a refused request terminates and forgets it.
+        let mut window = WindowFullscreen::new();
+        assert!(window.request(true, false, MS(0)));
+        let (mut now, mut looks) = (MS(0), 0);
+        while let Some(at) = window.look_again(now) {
+            assert!(at > now);
+            now = at;
+            looks += 1;
+            assert!(!window.window_changed(false, now));
+        }
+        assert_eq!(now, timeout);
+        assert_eq!(looks, 60);
+        assert!(window.request(true, false, now), "it can be asked again");
+    }
+
+    /// A late answer. The window manager grants the request after it was
+    /// forgotten: a window the lightbox still wants fullscreen is simply
+    /// fullscreen, and leaving takes it out; one the lightbox has left behind
+    /// stays fullscreen, which is the price of forgetting.
+    #[test]
+    fn a_grant_that_comes_after_the_wait() {
+        let timeout = WINDOW_ANSWER_TIMEOUT;
+        // Still wanted.
+        let mut screen = Screen::new();
+        screen.toggle(MS(0));
+        assert_eq!(screen.toggles, 1);
+        screen.look(timeout);
+        assert!(
+            screen.fullscreen.is_on(),
+            "the lightbox is laid out fullscreen"
+        );
+        screen.window_is(true, timeout + MS(500));
+        assert_eq!(screen.toggles, 1, "it is what is wanted");
+        screen.toggle(timeout + MS(900));
+        assert_eq!(screen.toggles, 2, "leaving takes the window out");
+        screen.window_is(false, timeout + MS(910));
+        assert_eq!(screen.toggles, 2);
+        assert!(!screen.fullscreen.is_on());
+
+        // Left behind before the grant.
+        let mut screen = Screen::new();
+        screen.toggle(MS(0));
+        screen.toggle(MS(200));
+        assert_eq!(screen.toggles, 1, "no second toggle in flight");
+        screen.look(timeout);
+        screen.window_is(true, timeout + MS(500));
+        assert_eq!(screen.toggles, 1, "taken for the user's own fullscreen");
+        assert!(screen.window_fullscreen && !screen.fullscreen.is_on());
+        // The lightbox still works in it: `f` uses the window as it is and leaves
+        // it as it found it.
+        screen.toggle(timeout + MS(900));
+        screen.toggle(timeout + MS(950));
+        assert_eq!(screen.toggles, 1);
+    }
+
+    /// No answer. The window manager never grants the request: the lightbox is laid
+    /// out fullscreen in a window that is not, leaving asks nothing of the window,
+    /// and the next `f` asks anew.
+    #[test]
+    fn a_request_that_is_never_answered() {
+        let timeout = WINDOW_ANSWER_TIMEOUT;
+        let mut screen = Screen::new();
+        screen.toggle(MS(0));
+        let mut now = MS(0);
+        while let Some(at) = screen.window.look_again(now) {
+            now = at;
+            screen.look(now);
+        }
+        assert_eq!(now, timeout);
+        assert!(screen.fullscreen.is_on());
+        assert_eq!(screen.toggles, 1);
+
+        screen.toggle(timeout + MS(100));
+        assert!(!screen.fullscreen.is_on());
+        assert_eq!(screen.toggles, 1, "nothing to take back");
+        screen.toggle(timeout + MS(200));
+        assert_eq!(screen.toggles, 2, "asked anew");
+
+        // Left within the wait instead: nothing more is asked either, and the
+        // request is forgotten on time.
+        let mut screen = Screen::new();
+        screen.toggle(MS(0));
+        screen.toggle(MS(500));
+        assert_eq!(screen.toggles, 1);
+        assert_eq!(screen.window.look_again(MS(500)), Some(MS(550)));
+        screen.look(timeout);
+        assert_eq!(screen.window.look_again(timeout), None);
+        assert_eq!(screen.toggles, 1);
+    }
+
+    /// The user toggles the window themselves (a window manager's key) while the
+    /// lightbox's request is on its way or has just been refused.
+    #[test]
+    fn the_user_toggles_the_window_meanwhile() {
+        let timeout = WINDOW_ANSWER_TIMEOUT;
+
+        // Their fullscreen comes while the lightbox's is in flight and still
+        // wanted: it is what is wanted, whoever granted it. Out again by their
+        // key: the lightbox follows and asks nothing.
+        let mut screen = Screen::new();
+        screen.toggle(MS(0));
+        screen.window_is(true, MS(40));
+        assert!(screen.fullscreen.is_on());
+        screen.window_is(false, MS(2000));
+        assert!(
+            !screen.fullscreen.is_on(),
+            "the lightbox follows the window"
+        );
+        assert_eq!(screen.toggles, 1);
+        assert_eq!(screen.window.look_again(MS(2000)), None);
+
+        // The lightbox is fullscreen and the user takes the window out just as
+        // the lightbox leaves: the way out is in flight, the window is out
+        // already, and that answers it. (So on Wayland, where the way out names
+        // the state it wants. An X11 window manager that gets the user's key first
+        // toggles the window back in for the lightbox's message; a toggle cannot
+        // say otherwise, and the window is then the user's to take out.)
+        let mut screen = Screen::new();
+        screen.toggle(MS(0));
+        screen.window_is(true, MS(40));
+        screen.toggle(MS(1000));
+        assert_eq!(screen.toggles, 2);
+        screen.window_is(false, MS(1010));
+        assert_eq!(screen.toggles, 2);
+        assert_eq!(screen.window.look_again(MS(1010)), None);
+        // Their own fullscreen afterwards is theirs.
+        screen.window_is(true, MS(1500));
+        assert_eq!(screen.toggles, 2);
+        assert!(!screen.fullscreen.is_on());
+
+        // Refused, the lightbox left, and the user's fullscreen comes within the
+        // wait: it cannot be told from the grant and is taken out, once. Their
+        // second try stays.
+        let mut screen = Screen::new();
+        screen.toggle(MS(0));
+        screen.toggle(MS(300));
+        screen.window_is(true, MS(1500));
+        assert_eq!(screen.toggles, 2, "taken for the late grant");
+        screen.window_is(false, MS(1520));
+        assert_eq!(screen.window.look_again(MS(1520)), None);
+        screen.window_is(true, MS(2500));
+        assert_eq!(screen.toggles, 2, "the second try stays");
+        assert!(screen.window_fullscreen);
+
+        // Refused, the lightbox left, and the user's fullscreen comes after the
+        // wait: it stays at once.
+        let mut screen = Screen::new();
+        screen.toggle(MS(0));
+        screen.toggle(MS(300));
+        screen.look(timeout);
+        screen.window_is(true, timeout + MS(1));
+        assert_eq!(screen.toggles, 1);
+        assert!(screen.window_fullscreen);
     }
 }

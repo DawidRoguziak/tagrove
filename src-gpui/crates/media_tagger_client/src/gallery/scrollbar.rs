@@ -9,10 +9,15 @@
 //! the margin above the grid) to [`VirtualGrid::max_offset`] (the footer's end), onto
 //! its track. With no margin that is the Solid bar's `offset / maxOffset`.
 //!
+//! The mapping itself ([`ScrollbarMetrics`], [`ScrollbarDrag`]) is the one every bar of the
+//! interface uses (`crate::controls::scrollbar`); this module gives it the position bar's
+//! track and minimum thumb.
+//!
 //! [`VirtualGrid::min_offset`]: super::VirtualGrid::min_offset
 //! [`VirtualGrid::max_offset`]: super::VirtualGrid::max_offset
 
 use super::ScrollEdge;
+pub use crate::controls::scrollbar::{ScrollbarDrag, ScrollbarMetrics};
 
 /// The thumb is never shorter than this (`MIN_THUMB`).
 pub const SCROLLBAR_MIN_THUMB: f64 = 32.0;
@@ -35,90 +40,17 @@ pub fn scrollbar_value_now(first_visible: usize, count: usize) -> usize {
     count.min(first_visible + 1)
 }
 
-/// The track and the thumb for one scroll position.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ScrollbarMetrics {
-    /// The track's height.
-    pub track: f64,
-    /// The thumb's height.
-    pub thumb: f64,
-    /// How far the thumb's top can move; at least 1.
-    pub travel: f64,
-    /// Where the position is in the scroll range, 0..=1.
-    pub fraction: f64,
-    min_offset: f64,
-    span: f64,
-}
-
 impl ScrollbarMetrics {
     /// The bar of a viewport `viewport` high at `offset` in `min_offset..=max_offset`.
     pub fn new(viewport: f64, offset: f64, min_offset: f64, max_offset: f64) -> Self {
-        let track = (viewport - 2.0 * SCROLLBAR_INSET).max(0.0);
-        let span = (max_offset - min_offset).max(0.0);
-        let thumb = (track * viewport / (span + viewport))
-            .max(SCROLLBAR_MIN_THUMB)
-            .min(track);
-        let thumb = if thumb.is_nan() { track } else { thumb };
-        let travel = (track - thumb).max(1.0);
-        let fraction = if span > 0.0 {
-            ((offset - min_offset) / span).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let fraction = if fraction.is_nan() { 0.0 } else { fraction };
-        Self {
-            track,
-            thumb,
-            travel,
-            fraction,
+        Self::with_track(
+            viewport - 2.0 * SCROLLBAR_INSET,
+            SCROLLBAR_MIN_THUMB,
+            viewport,
+            offset,
             min_offset,
-            span,
-        }
-    }
-
-    /// The thumb's top, below the track's top.
-    pub fn thumb_top(&self) -> f64 {
-        self.fraction * self.travel
-    }
-
-    /// The offset at `fraction` of the range (`scrollToFraction`).
-    pub fn offset_at(&self, fraction: f64) -> f64 {
-        let fraction = if fraction.is_nan() {
-            0.0
-        } else {
-            fraction.clamp(0.0, 1.0)
-        };
-        self.min_offset + fraction * self.span
-    }
-
-    /// A primary press at `y` below the track's top. A press beside the thumb moves
-    /// the thumb's centre to the pointer (the returned offset); the drag that follows
-    /// starts from the fraction returned either way.
-    pub fn press(&self, y: f64) -> (Option<f64>, f64) {
-        let top = self.thumb_top();
-        if y < top || y > top + self.thumb {
-            let fraction = ((y - self.thumb / 2.0) / self.travel).clamp(0.0, 1.0);
-            (Some(self.offset_at(fraction)), fraction)
-        } else {
-            (None, self.fraction)
-        }
-    }
-}
-
-/// A drag of the thumb: it moves with the pointer from where it was grabbed.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ScrollbarDrag {
-    /// The pointer's position when the drag began, on any vertical axis the moves
-    /// use too.
-    pub start_y: f64,
-    /// The fraction the drag began at.
-    pub start_fraction: f64,
-}
-
-impl ScrollbarDrag {
-    /// The offset for the pointer at `y` (same axis as `start_y`).
-    pub fn offset_at(&self, metrics: &ScrollbarMetrics, y: f64) -> f64 {
-        metrics.offset_at(self.start_fraction + (y - self.start_y) / metrics.travel)
+            max_offset,
+        )
     }
 }
 

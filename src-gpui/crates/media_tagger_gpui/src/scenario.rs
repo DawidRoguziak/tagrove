@@ -7,10 +7,12 @@
 //! scratch app data. The guard runs before the display check, so a refused scenario
 //! touches neither a display nor the disk.
 //!
-//! A scenario with media ([`Seed::Control`], [`Seed::Duplicates`]) indexes the directory the harness seeded
-//! and named in `MEDIATAGGER_GPUI_SCENARIO_MEDIA`, as `app:control start` indexes the
-//! same files for the Tauri application: [`seed_library`] adds it as the one scan root
-//! and scans it before the window opens, so the first query already lists the assets.
+//! A scenario with media ([`Seed::Control`], [`Seed::Duplicates`], [`Seed::Timeline`])
+//! indexes the directory the harness seeded and named in
+//! `MEDIATAGGER_GPUI_SCENARIO_MEDIA`, as `app:control start` indexes the same files for
+//! the Tauri application: [`seed_library`] adds it as the one scan root and scans it
+//! before the window opens, so the first query already lists the assets. The media
+//! group of [`Seed::Timeline`] is written there as well.
 
 use std::{
     ffi::OsString,
@@ -20,6 +22,7 @@ use std::{
 
 use media_tagger_client::{
     backend::{AssetQueryRequest, Backend},
+    bulk::build_bulk_media_group_assignments,
     runtime::DEFAULT_TILE_SIZE,
     scenario::{
         self, Scenario, ScenarioClick, ScenarioDock, ScenarioLightbox, ScenarioSearch,
@@ -184,7 +187,8 @@ pub fn start_state(profile: Profile, scenario: Option<&str>) -> Result<StartStat
 ///
 /// Then `tags` are set on their tiles: the unfiltered library is read once and each
 /// entry's tile, by its index there, gets its tags (the Tauri steps add the same tags
-/// through the bulk dock).
+/// through the bulk dock). The media group of the seed ([`Seed::group`]) is written
+/// from the same read, with the orders 1 to n the bulk dock gives its board.
 ///
 /// Only a start state of the E2E profile carries a seed ([`start_state`]), and this
 /// runs before the event loop exists, so the scan blocks no UI thread.
@@ -195,7 +199,8 @@ pub fn seed_library(
     backend: &dyn Backend,
 ) -> Result<(), ScenarioError> {
     seed_media(seed, media, backend)?;
-    if tags.is_empty() {
+    let group = seed.group();
+    if tags.is_empty() && group.is_none() {
         return Ok(());
     }
     let failed = |reason: String| ScenarioError::SeedFailed(reason);
@@ -217,6 +222,24 @@ pub fn seed_library(
             )
             .map_err(|error| failed(error.text().to_owned()))?;
     }
+    if let Some(group) = group {
+        let ids = group
+            .tiles
+            .iter()
+            .map(|index| {
+                items
+                    .get(*index)
+                    .map(|asset| asset.id)
+                    .ok_or_else(|| failed(format!("no tile {index} to group")))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        backend
+            .set_assets_media_group_bulk(
+                build_bulk_media_group_assignments(&ids, true),
+                Some(group.key.to_owned()),
+            )
+            .map_err(|error| failed(error.text().to_owned()))?;
+    }
     Ok(())
 }
 
@@ -228,7 +251,7 @@ fn seed_media(
     match seed {
         Seed::Empty => Ok(()),
         // The harness wrote the seed's files, the duplicate in its subfolder included.
-        Seed::Control | Seed::Duplicates => {
+        Seed::Control | Seed::Duplicates | Seed::Timeline => {
             let media = media
                 .filter(|media| !media.is_empty())
                 .ok_or(ScenarioError::MediaUnset)?;
@@ -471,6 +494,163 @@ mod tests {
         assert_eq!(
             tagged,
             [(40, vec!["camera".into(), "car".into(), "cat".into()])]
+        );
+    }
+
+    fn rows(ids: &[i64]) -> Vec<media_tagger_core::models::AssetSummary> {
+        ids.iter()
+            .map(|id| media_tagger_core::models::AssetSummary {
+                id: *id,
+                file_name: format!("{id}.png"),
+                preview_path: None,
+                kind: "image".into(),
+                modified_at: 0,
+                width: None,
+                height: None,
+                duration_ms: None,
+                thumb_version: format!("{id:016x}"),
+                is_favorite: false,
+                media_group_key: None,
+                media_group_order: None,
+            })
+            .collect()
+    }
+
+    /// A backend whose scan succeeds and whose unfiltered library lists `ids`.
+    fn library(ids: &'static [i64]) -> FakeBackend {
+        use media_tagger_core::models::StartAssetQueryResult;
+        let backend = FakeBackend::new();
+        backend
+            .on_scan_folder(|_| Ok(scanned()))
+            .on_start_asset_query(move |_| {
+                Ok(StartAssetQueryResult::Ready {
+                    session_id: 1,
+                    revision: 1,
+                    total: ids.len(),
+                    offset: 0,
+                    items: rows(ids),
+                })
+            });
+        backend
+    }
+
+    #[test]
+    fn the_timeline_seed_scans_the_directory_and_groups_its_second_and_third_tile() {
+        use media_tagger_client::{backend::MediaGroupUpdate, scenario::TIMELINE_GROUP};
+        use media_tagger_core::models::BulkMediaGroupSummary;
+        let media = tempfile::tempdir().expect("tempdir");
+        // The IDs are not the indexes plus one.
+        let backend = library(&[40, 10, 30, 20]);
+        backend.on_set_assets_media_group_bulk(|updates, media_group_key| {
+            Ok(BulkMediaGroupSummary {
+                processed_asset_ids: updates.iter().map(|update| update.asset_id).collect(),
+                processed_assets: updates.len(),
+                updated_assets: updates.len(),
+                media_group_key,
+            })
+        });
+
+        seed_library(
+            Seed::Timeline,
+            Some(OsString::from(media.path())),
+            &[],
+            &backend,
+        )
+        .expect("seeded");
+
+        let calls = backend.calls();
+        assert_eq!(
+            calls.first(),
+            Some(&Call::ScanFolder {
+                path: media.path().to_str().expect("UTF-8").to_owned()
+            }),
+            "the scan comes first"
+        );
+        // The tiles by their index in the unfiltered library, with the orders 1 and 2 the
+        // bulk dock gives the two it lists.
+        assert_eq!(
+            (TIMELINE_GROUP.tiles, TIMELINE_GROUP.key),
+            (&[1, 2][..], "trip")
+        );
+        assert_eq!(
+            calls.last(),
+            Some(&Call::SetAssetsMediaGroupBulk {
+                updates: vec![
+                    MediaGroupUpdate {
+                        asset_id: 10,
+                        media_group_order: Some(1.0),
+                    },
+                    MediaGroupUpdate {
+                        asset_id: 30,
+                        media_group_order: Some(2.0),
+                    },
+                ],
+                media_group_key: Some("trip".to_owned()),
+            })
+        );
+        assert_eq!(calls.len(), 3, "{calls:?}");
+    }
+
+    #[test]
+    fn a_timeline_library_without_the_tiles_of_its_group_fails_the_start() {
+        let media = tempfile::tempdir().expect("tempdir");
+        let backend = library(&[40, 10]);
+
+        let error = seed_library(
+            Seed::Timeline,
+            Some(OsString::from(media.path())),
+            &[],
+            &backend,
+        )
+        .expect_err("refused");
+
+        assert_eq!(
+            error,
+            ScenarioError::SeedFailed("no tile 2 to group".to_owned())
+        );
+        assert!(
+            !backend
+                .calls()
+                .iter()
+                .any(|call| matches!(call, Call::SetAssetsMediaGroupBulk { .. })),
+            "half a group is never written"
+        );
+    }
+
+    #[test]
+    fn a_refused_group_write_fails_the_start() {
+        let media = tempfile::tempdir().expect("tempdir");
+        let backend = library(&[40, 10, 30]);
+        backend.on_set_assets_media_group_bulk(|_, _| {
+            Err(BackendError::rejected("i18n:common.libraryBusy"))
+        });
+
+        let error = seed_library(
+            Seed::Timeline,
+            Some(OsString::from(media.path())),
+            &[],
+            &backend,
+        )
+        .expect_err("refused");
+
+        assert_eq!(
+            error,
+            ScenarioError::SeedFailed("i18n:common.libraryBusy".to_owned())
+        );
+    }
+
+    #[test]
+    fn only_the_timeline_seed_writes_a_media_group() {
+        let media = tempfile::tempdir().expect("tempdir");
+        for seed in [Seed::Control, Seed::Duplicates] {
+            let backend = library(&[40, 10, 30]);
+            seed_library(seed, Some(OsString::from(media.path())), &[], &backend).expect("seeded");
+            // No read of the library either: nothing needs a tile.
+            assert_eq!(backend.calls().len(), 1, "{seed:?}");
+        }
+        assert_eq!(
+            seed_library(Seed::Timeline, None, &[], &FakeBackend::new()),
+            Err(ScenarioError::MediaUnset)
         );
     }
 

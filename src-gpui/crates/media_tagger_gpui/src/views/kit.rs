@@ -393,6 +393,8 @@ fn dialog_content(texts: &KitTexts, theme: ThemeName, width: f32, surface: bool)
 
 impl Render for KitView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The root is rendered once for every frame the window draws.
+        crate::control::hooks::frame_drawn(cx);
         let dark = self.column(0, cx);
         let light = self.column(1, cx);
         app_root(layers::root(cx), theme::active(cx))

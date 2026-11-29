@@ -23,8 +23,9 @@ All commands run from the repository root. `S=.claude/skills/gpui-port/scripts`.
 
 - You run scripts and one Workflow. The workflow's agents do the reading, writing and testing.
   Do not edit application code yourself while an epic runs.
-- One epic at a time. Never start a second run, a desktop E2E run or an `app:control` session
-  while one is active: they share target directories, ports and locks.
+- One epic at a time. Never start a second run, a desktop E2E run, an `app:control` or
+  `gpui:control` session or `test:e2e:gpui` while one is active: they share target directories,
+  ports and locks.
 - Never create a worktree. Never push. Commit only with `--commit`, after the checks below.
 - `--force` and `--allow-dirty` are the user's decisions: pass them only when the user typed them.
 - Deferred epics (E20 and later) need a new decision and their own plan first. Say so and stop.
@@ -39,8 +40,8 @@ lines of `docs/plans/gpui-port/NOTES.md`. Then stop.
 ## `/gpui-port <EPIC>` or `/gpui-port next`
 
 1. **Preflight.** `python3 $S/port_state.py status` (stop on manifest errors). If
-   `artifacts/app-control/active.lock` exists, tell the user an app-control session is active and
-   stop; never delete the lock.
+   `artifacts/app-control/active.lock` or `artifacts/gpui-control/active.lock` exists, tell the
+   user a control session is active and stop; never delete the lock.
 2. **Arguments.** Pass the user's flags through, apart from `--commit`:
 
    ```sh

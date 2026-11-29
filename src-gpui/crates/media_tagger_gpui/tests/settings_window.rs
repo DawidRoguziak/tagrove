@@ -270,6 +270,19 @@ fn a_click_on_a_section_the_page_ends_before_marks_the_last_section(cx: &mut Tes
     cx.run_until_parked();
     assert_eq!(state(&mut cx).2, SettingsSection::Danger, "drawn again");
 
+    // A moved window is not resized (`SettingsNavigation.tsx` listens to `scroll` and
+    // `resize` only), but GPUI tells the bounds observers of it too: the platform's
+    // `on_moved` callback is this call, and X11 makes it twice for one move.
+    for _ in 0..2 {
+        cx.update(|window, cx| window.bounds_changed(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            state(&mut cx),
+            (max, max, SettingsSection::Danger),
+            "a move keeps the clicked section marked"
+        );
+    }
+
     // A lower window scrolls nothing either, and its resize marks by position.
     let viewport = cx.update(|window, _| window.viewport_size());
     cx.simulate_resize(gpui::size(viewport.width, viewport.height - gpui::px(60.0)));
@@ -1045,4 +1058,581 @@ fn the_settings_header_is_as_high_as_the_tauri_header(cx: &mut TestAppContext) {
     // The page below starts under the header.
     let body = bounds(settings::BODY_SELECTOR, &mut cx);
     assert!(body.top() >= header.bottom());
+}
+
+/// Rests the pointer on `selector` for the delay of a tooltip and says whether the
+/// tooltip that shows then has `text`.
+fn tooltip_on(selector: &str, text: &str, fixture: &Fixture, cx: &mut VisualTestContext) -> bool {
+    use media_tagger_gpui::ui::tooltip::tooltip_selector;
+    let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+    let at = cx
+        .debug_bounds(leak(selector.to_owned()))
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .center();
+    // Off the window first: the tooltip before goes and this one starts anew.
+    let outside = gpui::point(gpui::px(-10.0), gpui::px(-10.0));
+    cx.simulate_mouse_move(outside, None, Modifiers::none());
+    settle(fixture, cx);
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor()
+        .advance_clock(media_tagger_client::controls::TOOLTIP_SHOW_DELAY);
+    settle(fixture, cx);
+    cx.debug_bounds(leak(tooltip_selector(text))).is_some()
+}
+
+/// `title` of the Back button (`AppSettingsView`) and of a scan root's path
+/// (`ScanSettingsSection`): the whole path, which the row may cut short.
+#[gpui::test]
+fn the_settings_page_shows_the_titles_of_the_solid_page_as_tooltips(cx: &mut TestAppContext) {
+    use media_tagger_client::i18n::I18n;
+
+    const ROOTS: &[&str] = &[
+        "/media/synthetic",
+        "/media/synthetic/a library with a long name/holiday pictures/2019/the summer by the sea/unsorted",
+    ];
+    let fixture = Fixture::with_roots(ROOTS);
+    let (_window, mut cx) = open_settings(&fixture, cx);
+    let en = I18n::new(Language::En);
+
+    assert!(tooltip_on(
+        settings::BACK_ID,
+        &en.t("common.back"),
+        &fixture,
+        &mut cx
+    ));
+    for (index, root) in ROOTS.iter().enumerate() {
+        assert!(
+            tooltip_on(
+                &settings::root_path_selector(index),
+                root,
+                &fixture,
+                &mut cx
+            ),
+            "{root}"
+        );
+    }
+}
+
+/// Lets `duration` pass on the virtual clock and delivers the frame a fading or
+/// appearing scrollbar asked for.
+fn pass(duration: std::time::Duration, fixture: &Fixture, cx: &mut VisualTestContext) {
+    cx.executor().advance_clock(duration);
+    settle(fixture, cx);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    settle(fixture, cx);
+}
+
+// The page's scroller of the Tauri interface (`overflow-y-auto` in `App.tsx`) shows
+// WebKitGTK's overlay scrollbar; so does the unfolded text of the About section
+// (`overflow-auto` in `AboutSection.tsx`).
+#[gpui::test]
+fn the_page_and_an_unfolded_text_have_overlay_scrollbars(cx: &mut TestAppContext) {
+    use gpui::{point, px, ScrollDelta, ScrollEvent};
+    use media_tagger_client::controls::scrollbar::{OVERLAY_APPEAR, OVERLAY_FADE, OVERLAY_HOLD};
+
+    let fixture = Fixture::with_root();
+    let (window, mut cx) = open_settings(&fixture, cx);
+    let view = settings_view(&window, &cx);
+    let bar = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.scrollbar().frame())
+            .expect("the page scrolls")
+    };
+    let offset = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| -f32::from(view.scroll_handle().offset().y))
+    };
+
+    // At rest nothing is drawn, and the bar belongs to the scrolling body.
+    let body = bounds(settings::BODY_SELECTOR, &mut cx);
+    let section = bounds(
+        settings::section_id(SettingsSection::Scan).as_ref(),
+        &mut cx,
+    );
+    let rest = bar(&mut cx);
+    assert_eq!(rest.opacity, 0.0);
+    assert_eq!(rest.viewport, body);
+    assert_eq!(
+        body.right() - section.right(),
+        px(layout::PAGE_PADDING_X),
+        "no gutter is kept for the bar"
+    );
+
+    // The wheel shows it.
+    cx.simulate_event(ScrollEvent {
+        position: body.center(),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-100.0))),
+        modifiers: Modifiers::none(),
+        ..Default::default()
+    });
+    settle(&fixture, &mut cx);
+    assert_eq!(offset(&mut cx), 100.0);
+    pass(OVERLAY_APPEAR, &fixture, &mut cx);
+    let shown = bar(&mut cx);
+    assert_eq!(shown.opacity, 1.0);
+    assert!(shown.thumb.top() > shown.track.top());
+
+    // A press at the end of its track goes to the end of the page, where the
+    // navigation marks the last section; the thumb is then dragged back to the top.
+    let max = view.read_with(&cx, |view, _| {
+        f32::from(view.scroll_handle().max_offset().y)
+    });
+    let x = shown.zone.center().x;
+    let end = point(x, shown.track.bottom() - px(1.0));
+    cx.simulate_mouse_move(end, None, Modifiers::none());
+    cx.simulate_mouse_down(end, gpui::MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(offset(&mut cx), max);
+    assert_eq!(
+        view.read_with(&cx, |view, _| view.active_section()),
+        SettingsSection::About
+    );
+    let top = point(x, shown.track.top() - px(400.0));
+    cx.simulate_mouse_move(top, gpui::MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(offset(&mut cx), 0.0);
+    assert_eq!(
+        view.read_with(&cx, |view, _| view.active_section()),
+        SettingsSection::Scan
+    );
+    cx.simulate_mouse_up(top, gpui::MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+
+    // It rests and fades.
+    pass(OVERLAY_HOLD + OVERLAY_FADE, &fixture, &mut cx);
+    pass(std::time::Duration::from_millis(1), &fixture, &mut cx);
+    assert_eq!(bar(&mut cx).opacity, 0.0);
+
+    // The unfolded licence text scrolls on its own and has its own bar; a pointer
+    // move over it shows that bar, not the page's.
+    assert_eq!(
+        view.read_with(&cx, |view, _| view
+            .legal_scroll(LegalText::License)
+            .bar
+            .frame()),
+        None
+    );
+    view.update(&mut cx, |view, cx| {
+        view.navigate(SettingsSection::About, cx)
+    });
+    cx.run_until_parked();
+    click(
+        &settings::legal_summary_id(LegalText::License),
+        &fixture,
+        &mut cx,
+    );
+    view.update(&mut cx, |view, cx| {
+        view.navigate(SettingsSection::About, cx)
+    });
+    settle(&fixture, &mut cx);
+    pass(
+        OVERLAY_HOLD + OVERLAY_FADE + OVERLAY_APPEAR,
+        &fixture,
+        &mut cx,
+    );
+    pass(std::time::Duration::from_millis(1), &fixture, &mut cx);
+    let text = bounds(&settings::legal_text_selector(LegalText::License), &mut cx);
+    let text_bar = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.legal_scroll(LegalText::License).bar.frame()
+        })
+        .expect("the text scrolls")
+    };
+    assert_eq!(text_bar(&mut cx).viewport, text);
+    assert_eq!(text_bar(&mut cx).opacity, 0.0);
+    assert_eq!(bar(&mut cx).opacity, 0.0);
+    let visible = text.intersect(&body);
+    cx.simulate_mouse_move(visible.center(), None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    pass(OVERLAY_APPEAR, &fixture, &mut cx);
+    assert_eq!(text_bar(&mut cx).opacity, 1.0);
+    assert_eq!(bar(&mut cx).opacity, 0.0);
+
+    // Folded and unfolded again, the text starts at its top.
+    cx.simulate_event(ScrollEvent {
+        position: visible.center(),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-50.0))),
+        modifiers: Modifiers::none(),
+        ..Default::default()
+    });
+    settle(&fixture, &mut cx);
+    let text_offset = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            -f32::from(view.legal_scroll(LegalText::License).handle.offset().y)
+        })
+    };
+    assert_eq!(text_offset(&mut cx), 50.0);
+    for _ in 0..2 {
+        view.update(&mut cx, |view, cx| {
+            view.navigate(SettingsSection::About, cx)
+        });
+        cx.run_until_parked();
+        click(
+            &settings::legal_summary_id(LegalText::License),
+            &fixture,
+            &mut cx,
+        );
+    }
+    assert!(view.read_with(&cx, |view, _| view.legal_open(LegalText::License)));
+    assert_eq!(text_offset(&mut cx), 0.0);
+}
+
+/// A page opened by "Add first folder" in a window `height` px high, drawn once.
+fn open_first_folder_page(
+    fixture: &Fixture,
+    height: f32,
+    reduce_motion: bool,
+    cx: &mut TestAppContext,
+) -> (WindowHandle<ShellView>, VisualTestContext) {
+    let window = cx
+        .update(|cx| {
+            init_application(ThemeName::Dark, cx)?;
+            cx.set_reduce_motion(reduce_motion);
+            open_main_window(profile::E2E, fixture.parts(), cx)
+        })
+        .expect("open the main window");
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    settle(fixture, &mut cx);
+    cx.simulate_resize(gpui::size(gpui::px(1000.0), gpui::px(height)));
+    cx.run_until_parked();
+    send(&window, RuntimeInput::OpenFirstFolderSettings, &mut cx);
+    settle(fixture, &mut cx);
+    (window, cx)
+}
+
+/// Where the page is, whether it is scrolling by itself, and what is marked.
+fn scroll_state(
+    view: &gpui::Entity<settings::SettingsView>,
+    cx: &mut VisualTestContext,
+) -> (f32, bool, SettingsSection) {
+    view.read_with(cx, |view, _| {
+        (
+            -f32::from(view.scroll_handle().offset().y),
+            view.scroll_animation_running(),
+            view.active_section(),
+        )
+    })
+}
+
+/// Where `scrollIntoView({ block: "center" })` brings the scan section of the page as
+/// it is drawn now.
+fn scan_center_target(
+    view: &gpui::Entity<settings::SettingsView>,
+    cx: &mut VisualTestContext,
+) -> f32 {
+    use media_tagger_client::settings::scroll::center_scroll_target;
+
+    let section = bounds(settings::SCAN_SECTION_SELECTOR, cx);
+    let viewport = cx.update(|window, _| window.viewport_size());
+    let metrics = view.read_with(cx, |view, _| navigation::ScrollMetrics {
+        offset: -f32::from(view.scroll_handle().offset().y),
+        max_offset: f32::from(view.scroll_handle().max_offset().y),
+    });
+    center_scroll_target(
+        f32::from(section.top()),
+        f32::from(section.size.height),
+        f32::from(viewport.height),
+        metrics,
+    )
+}
+
+const FRAME: std::time::Duration = std::time::Duration::from_millis(16);
+/// A window lower than the application allows, so that the middle of the scan section
+/// lies below the middle of the page whatever the texts measure.
+const LOW_WINDOW: f32 = 500.0;
+
+// ScanSettingsSection.tsx: `sectionElement.scrollIntoView({ behavior: reduceMotion ?
+// "auto" : "smooth", block: "center" })` when the page is made highlighted. WebKit
+// animates the scroll for its distance at 1,000 px a second, eased.
+#[gpui::test]
+fn the_first_folder_page_scrolls_its_scan_section_to_the_middle_frame_by_frame(
+    cx: &mut TestAppContext,
+) {
+    use media_tagger_client::settings::scroll::smooth_scroll_duration;
+
+    let fixture = Fixture::with_roots(&[]);
+    let (window, mut cx) = open_first_folder_page(&fixture, LOW_WINDOW, false, cx);
+    let view = settings_view(&window, &cx);
+    assert!(view.read_with(&cx, |view, cx| view.highlights_scan(cx)));
+    assert_eq!(scroll_state(&view, &mut cx).0, 0.0);
+    let target = scan_center_target(&view, &mut cx);
+    assert!(
+        target > 50.0,
+        "the section's middle is below the page's: {target}"
+    );
+    let duration = smooth_scroll_duration(target);
+    assert!(duration > FRAME * 3 && duration < std::time::Duration::from_millis(200));
+
+    // The first frame that knows where the section lies starts the scroll.
+    pass(FRAME, &fixture, &mut cx);
+    assert_eq!(
+        scroll_state(&view, &mut cx),
+        (0.0, true, SettingsSection::Scan)
+    );
+
+    // Every frame moves the page on, and the navigation marks by position meanwhile.
+    let mut elapsed = std::time::Duration::ZERO;
+    let mut last = 0.0;
+    while elapsed + FRAME < duration {
+        pass(FRAME, &fixture, &mut cx);
+        elapsed += FRAME;
+        let (offset, running, active) = scroll_state(&view, &mut cx);
+        assert!(running, "after {elapsed:?}");
+        assert!(
+            offset > last && offset < target,
+            "after {elapsed:?}: {offset}"
+        );
+        last = offset;
+        let tops: Vec<f32> = SettingsSection::ALL
+            .iter()
+            .map(|section| f32::from(bounds(&settings::section_id(*section), &mut cx).top()))
+            .collect();
+        let max_offset = view.read_with(&cx, |view, _| {
+            f32::from(view.scroll_handle().max_offset().y)
+        });
+        assert_eq!(
+            active,
+            navigation::active_section(&tops, navigation::ScrollMetrics { offset, max_offset }),
+            "after {elapsed:?}"
+        );
+    }
+    // The curve is `ease`: well past half of the way at half of the time.
+    assert!(last > target * 0.7, "{last} of {target}");
+
+    // The frame at the end puts the page at its destination and asks for no other.
+    pass(FRAME, &fixture, &mut cx);
+    let (offset, running, _) = scroll_state(&view, &mut cx);
+    assert_eq!((offset, running), (target, false));
+    let section = bounds(settings::SCAN_SECTION_SELECTOR, &mut cx);
+    assert!(
+        (f32::from(section.center().y) - LOW_WINDOW / 2.0).abs() <= 0.5,
+        "the middle of the section is the middle of the page: {:?}",
+        section.center().y
+    );
+    pass(FRAME * 20, &fixture, &mut cx);
+    assert_eq!(scroll_state(&view, &mut cx).0, target);
+
+    // Once the scrollbar the scroll showed has faded, the page asks for no frame.
+    pass(std::time::Duration::from_secs(10), &fixture, &mut cx);
+    pass(FRAME, &fixture, &mut cx);
+    assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0);
+    assert!(!view.read_with(&cx, |view, _| view.scrollbar().has_timer()));
+}
+
+// `behavior: reduceMotion ? "auto" : "smooth"`.
+#[gpui::test]
+fn with_reduced_motion_the_first_folder_page_jumps_to_the_middle(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_roots(&[]);
+    let (window, mut cx) = open_first_folder_page(&fixture, LOW_WINDOW, true, cx);
+    let view = settings_view(&window, &cx);
+    let target = scan_center_target(&view, &mut cx);
+    assert!(target > 50.0);
+
+    pass(FRAME, &fixture, &mut cx);
+    assert_eq!(
+        scroll_state(&view, &mut cx),
+        (target, false, SettingsSection::Scan)
+    );
+    pass(FRAME, &fixture, &mut cx);
+    assert_eq!(scroll_state(&view, &mut cx).0, target);
+}
+
+/// The page two frames into its scroll.
+fn scrolling_first_folder_page(
+    fixture: &Fixture,
+    cx: &mut TestAppContext,
+) -> (
+    WindowHandle<ShellView>,
+    VisualTestContext,
+    gpui::Entity<settings::SettingsView>,
+    f32,
+) {
+    let (window, mut cx) = open_first_folder_page(fixture, LOW_WINDOW, false, cx);
+    let view = settings_view(&window, &cx);
+    let target = scan_center_target(&view, &mut cx);
+    for _ in 0..3 {
+        pass(FRAME, fixture, &mut cx);
+    }
+    let (offset, running, _) = scroll_state(&view, &mut cx);
+    assert!(running && offset > 0.0 && offset < target);
+    (window, cx, view, target)
+}
+
+// A user scroll ends WebKit's animation of a scroll made by code.
+#[gpui::test]
+fn a_wheel_turn_ends_the_scroll_of_the_first_folder_page(cx: &mut TestAppContext) {
+    use gpui::{point, px, ScrollDelta, ScrollEvent};
+
+    let fixture = Fixture::with_roots(&[]);
+    let (_window, mut cx, view, target) = scrolling_first_folder_page(&fixture, cx);
+    let (before, _, _) = scroll_state(&view, &mut cx);
+
+    let body = bounds(settings::BODY_SELECTOR, &mut cx);
+    cx.simulate_event(ScrollEvent {
+        position: body.center(),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(10.0))),
+        modifiers: Modifiers::none(),
+        ..Default::default()
+    });
+    settle(&fixture, &mut cx);
+    let wheeled = before - 10.0;
+    assert_eq!(
+        scroll_state(&view, &mut cx).0,
+        wheeled,
+        "the wheel moved the page up"
+    );
+
+    pass(FRAME, &fixture, &mut cx);
+    assert_eq!(
+        scroll_state(&view, &mut cx),
+        (wheeled, false, SettingsSection::Scan)
+    );
+    pass(FRAME * 20, &fixture, &mut cx);
+    assert_eq!(scroll_state(&view, &mut cx).0, wheeled);
+    assert!(wheeled < target);
+}
+
+#[gpui::test]
+fn a_press_on_the_scrollbar_ends_the_scroll_of_the_first_folder_page(cx: &mut TestAppContext) {
+    use gpui::point;
+    use media_tagger_client::controls::scrollbar::OVERLAY_APPEAR;
+
+    let fixture = Fixture::with_roots(&[]);
+    let (_window, mut cx, view, target) = scrolling_first_folder_page(&fixture, cx);
+
+    // The bar the scroll showed; a press at the top of its track jumps there.
+    let bar = view
+        .read_with(&cx, |view, _| view.scrollbar().frame())
+        .expect("the page scrolls");
+    let top = point(bar.zone.center().x, bar.track.top() + gpui::px(1.0));
+    cx.simulate_mouse_move(top, None, Modifiers::none());
+    cx.simulate_mouse_down(top, gpui::MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    cx.simulate_mouse_up(top, gpui::MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    let (pressed, _, _) = scroll_state(&view, &mut cx);
+    assert!(
+        pressed < 5.0,
+        "the press brought the page to its top: {pressed}"
+    );
+
+    pass(FRAME, &fixture, &mut cx);
+    assert_eq!(scroll_state(&view, &mut cx).0, pressed);
+    assert!(!scroll_state(&view, &mut cx).1);
+    pass(OVERLAY_APPEAR + FRAME * 20, &fixture, &mut cx);
+    assert_eq!(scroll_state(&view, &mut cx).0, pressed);
+    assert!(pressed < target);
+}
+
+// SettingsNavigation.tsx: `scrollIntoView({ block: "start", behavior: "instant" })`. A
+// click on the navigation jumps, also out of a scroll that runs, and what it marks is
+// the rule of every click.
+#[gpui::test]
+fn a_navigation_click_jumps_and_ends_the_scroll_of_the_first_folder_page(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_roots(&[]);
+    let (_window, mut cx, view, _target) = scrolling_first_folder_page(&fixture, cx);
+
+    // The click handler alone, before any frame: the page is where it will stay.
+    // The click itself ends the scroll, not only the frame that finds the page moved:
+    // a click that moves nothing would otherwise let it run on.
+    let (jumped, running) = view.update_in(&mut cx, |view, window, cx| {
+        view.activate_section(SettingsSection::Appearance, window, cx);
+        (
+            -f32::from(view.scroll_handle().offset().y),
+            view.scroll_animation_running(),
+        )
+    });
+    assert!(jumped > 0.0);
+    assert!(!running);
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        scroll_state(&view, &mut cx),
+        (jumped, false, SettingsSection::Appearance)
+    );
+    assert_eq!(
+        bounds(&settings::section_id(SettingsSection::Appearance), &mut cx).top(),
+        gpui::px(navigation::SCROLL_MARGIN_TOP)
+    );
+    pass(FRAME * 20, &fixture, &mut cx);
+    assert_eq!(
+        scroll_state(&view, &mut cx),
+        (jumped, false, SettingsSection::Appearance)
+    );
+}
+
+// A navigation click never animates, with or without the motion preference.
+#[gpui::test]
+fn a_navigation_click_is_at_its_section_in_the_frame_of_the_click(cx: &mut TestAppContext) {
+    for reduce_motion in [false, true] {
+        let fixture = Fixture::with_root();
+        let (window, mut cx) = open_settings(&fixture, cx);
+        cx.update(|_, cx| cx.set_reduce_motion(reduce_motion));
+        let view = settings_view(&window, &cx);
+        assert_eq!(
+            scroll_state(&view, &mut cx),
+            (0.0, false, SettingsSection::Scan)
+        );
+
+        let link = bounds(&settings::nav_link_id(SettingsSection::Language), &mut cx).center();
+        cx.simulate_click(link, Modifiers::none());
+        // No time passed and no frame was delivered.
+        let (offset, running, active) = scroll_state(&view, &mut cx);
+        assert!(offset > 0.0, "reduced motion {reduce_motion}");
+        assert!(!running);
+        assert_eq!(active, SettingsSection::Language);
+        assert_eq!(
+            bounds(&settings::section_id(SettingsSection::Language), &mut cx).top(),
+            gpui::px(navigation::SCROLL_MARGIN_TOP)
+        );
+        pass(FRAME * 20, &fixture, &mut cx);
+        assert_eq!(
+            scroll_state(&view, &mut cx),
+            (offset, false, SettingsSection::Language)
+        );
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+    }
+}
+
+// Only the page made by "Add first folder" scrolls by itself, and it scrolls nowhere
+// when the middle of its scan section is above the middle of the page.
+#[gpui::test]
+fn a_page_opened_otherwise_or_with_room_for_its_scan_section_stays_at_its_top(
+    cx: &mut TestAppContext,
+) {
+    // Opened from the gallery's settings button, in the low window.
+    let fixture = Fixture::with_roots(&[]);
+    let (window, mut cx) = open_settings(&fixture, cx);
+    cx.simulate_resize(gpui::size(gpui::px(1000.0), gpui::px(LOW_WINDOW)));
+    cx.run_until_parked();
+    let view = settings_view(&window, &cx);
+    assert!(!view.read_with(&cx, |view, cx| view.highlights_scan(cx)));
+    assert!(scan_center_target(&view, &mut cx) > 50.0);
+    for _ in 0..5 {
+        pass(FRAME, &fixture, &mut cx);
+        assert_eq!(
+            scroll_state(&view, &mut cx),
+            (0.0, false, SettingsSection::Scan)
+        );
+    }
+    assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0);
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_first_folder_page_with_room_for_its_scan_section_stays_at_its_top(cx: &mut TestAppContext) {
+    // "Add first folder" in a window high enough for the section's middle to lie above
+    // the page's: `scrollIntoView` has nowhere to go.
+    let fixture = Fixture::with_roots(&[]);
+    let (window, mut cx) = open_first_folder_page(&fixture, 900.0, false, cx);
+    let view = settings_view(&window, &cx);
+    assert!(view.read_with(&cx, |view, cx| view.highlights_scan(cx)));
+    assert_eq!(scan_center_target(&view, &mut cx), 0.0);
+    for _ in 0..5 {
+        pass(FRAME, &fixture, &mut cx);
+        assert_eq!(
+            scroll_state(&view, &mut cx),
+            (0.0, false, SettingsSection::Scan)
+        );
+    }
+    assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0);
 }

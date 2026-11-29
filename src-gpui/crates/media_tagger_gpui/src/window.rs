@@ -9,11 +9,12 @@ use std::{
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
 };
 
 use gpui::{
-    point, px, size, App, AppContext as _, Application, Bounds, Pixels, QuitMode, Size,
-    TitlebarOptions, WindowBounds, WindowDecorations, WindowHandle, WindowOptions,
+    point, px, size, AnyWindowHandle, App, AppContext as _, Application, Bounds, Pixels, QuitMode,
+    Size, TitlebarOptions, WindowBounds, WindowDecorations, WindowHandle, WindowOptions,
 };
 use media_tagger_client::{
     runtime::{RuntimeInput, DEFAULT_TILE_SIZE},
@@ -25,6 +26,7 @@ use media_tagger_client::{
 };
 
 use crate::{
+    opener,
     profile::Profile,
     runtime::{Runtime, RuntimeParts},
     ui,
@@ -77,6 +79,26 @@ pub enum MainScreen {
     /// The board of every shared control (`--scenario kit`).
     Kit,
 }
+
+/// The main window that was opened.
+#[derive(Clone, Copy)]
+pub enum Opened {
+    Shell(WindowHandle<ShellView>),
+    Kit(WindowHandle<KitView>),
+}
+
+impl Opened {
+    pub fn handle(self) -> AnyWindowHandle {
+        match self {
+            Self::Shell(window) => window.into(),
+            Self::Kit(window) => window.into(),
+        }
+    }
+}
+
+/// What the composition of the application runs once the main window is open: nothing,
+/// or the start of the E2E control surface (`crate::control::compose`).
+pub type AfterOpen = Box<dyn FnOnce(Opened, &mut App)>;
 
 /// Initial and minimum size of the main window, as in `src-tauri/tauri.conf.json`.
 pub const WINDOW_SIZE: (f32, f32) = (1440.0, 900.0);
@@ -361,22 +383,28 @@ pub fn init_application(theme: ThemeName, cx: &mut App) -> gpui::Result<()> {
     Ok(())
 }
 
-/// Opens the main window on `display` and runs the event loop until the last window has
-/// closed.
+/// Opens the main window on `display`, hands it to `after_open` and runs the event loop
+/// until the last window has closed.
 pub fn run_until_closed(
     profile: Profile,
     theme: ThemeName,
     screen: MainScreen,
     display: DisplayServer,
+    after_open: AfterOpen,
 ) -> Result<(), Box<dyn Error>> {
     run_application(application(display), move |cx| {
         init_application(theme, cx)?;
-        match screen {
+        // Links are opened by the system's launcher; a test installs an opener of its
+        // own or none.
+        opener::install(Arc::new(opener::SystemOpener), cx);
+        let opened = match screen {
             MainScreen::Shell(parts, start) => {
-                open_main_window_started(profile, parts, start, cx).map(|_| ())
+                Opened::Shell(open_main_window_started(profile, parts, start, cx)?)
             }
-            MainScreen::Kit => open_kit_window(profile, cx).map(|_| ()),
-        }
+            MainScreen::Kit => Opened::Kit(open_kit_window(profile, cx)?),
+        };
+        after_open(opened, cx);
+        Ok(())
     })
 }
 

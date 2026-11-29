@@ -25,6 +25,24 @@ media_tagger_client.workspace = true
 # Startup composition only (src/boot.rs); see architecture_boundaries.
 media_tagger_core.workspace = true
 
+# The reduced decode of a picture over the lightbox's budget (src/media/reduce.rs,
+# ADR 0050). All four are in Cargo.lock already, at these versions: `image`, `png`
+# and `gif` because GPUI decodes with them, `jpeg-decoder` because the core scales
+# thumbnails with it. No feature is named that the lock file does not build already.
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+png = "0.18.1"
+gif = "0.14.2"
+jpeg-decoder = { version = "0.3.2", default-features = false }
+
+# Two more crates that are in Cargo.lock already, at these versions, because GPUI uses
+# them (`open`: ADR 0052, `chrono`: ADR 0055). `open` starts the system's launcher for a link of the About section
+# and says when none could be started (src/opener.rs), as the Tauri interface's opener
+# plugin does with the same call. `chrono` reads the system's time zone for the local
+# time in an export's default name (src/runtime.rs); `clock` is a feature the lock
+# file builds already.
+open = "5.3.2"
+chrono = { version = "0.4.42", default-features = false, features = ["clock"] }
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 # FakeBackend, ManualExecutor and MemoryPrefsStore for the shell's tests.

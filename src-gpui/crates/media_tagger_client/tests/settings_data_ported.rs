@@ -19,7 +19,7 @@ use media_tagger_client::{
         duplicates::{
             file_name_from_path, is_group_resolved, random_uuid, validate_changes, Validation,
         },
-        transfer::{export_file_name, is_export_timestamp, utc_export_timestamp},
+        transfer::{export_file_name_at, ExportClock},
         DuplicateAction, DuplicateChange, DuplicateResolver, OperationSection, PathDialogKind,
         SettingsCommand, SettingsInput,
     },
@@ -525,7 +525,17 @@ fn is_timestamped(name: &str, prefix: &str, extension: &str) -> bool {
         .and_then(|rest| rest.strip_prefix('-'))
         .and_then(|rest| rest.strip_suffix(extension))
         .and_then(|rest| rest.strip_suffix('.'))
-        .is_some_and(is_export_timestamp)
+        .is_some_and(|timestamp| {
+            timestamp.len() == 16
+                && timestamp
+                    .bytes()
+                    .enumerate()
+                    .all(|(index, byte)| match index {
+                        4 | 7 | 13 => byte == b'-',
+                        10 => byte == b'_',
+                        _ => byte.is_ascii_digit(),
+                    })
+        })
 }
 
 // createSettingsActions.test.tsx, "preserves the timestamped filename and dialog
@@ -566,8 +576,15 @@ fn both_exports_ask_for_a_timestamped_file_under_their_own_title() {
             panic!("{command:?} asks for a save dialog, not {:?}", request.kind);
         };
         assert_eq!((asked_prefix, asked_extension), (prefix, extension));
-        let name = export_file_name(asked_prefix, &utc_export_timestamp(now), asked_extension);
-        assert!(is_timestamped(&name, prefix, extension), "{name}");
+        // The adapter reads the clock; the name is made from what it read.
+        for utc_offset_seconds in [None, Some(3_600), Some(-34_200)] {
+            let clock = ExportClock {
+                unix_seconds: now,
+                utc_offset_seconds,
+            };
+            let name = export_file_name_at(asked_prefix, asked_extension, clock);
+            assert!(is_timestamped(&name, prefix, extension), "{name}");
+        }
 
         // Closed without a file.
         fx.driver

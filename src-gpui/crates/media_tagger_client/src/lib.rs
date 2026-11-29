@@ -48,6 +48,9 @@
 //! - [`settings`]: the settings page: the exclusive operation runner, the scan,
 //!   thumbnail and danger-zone operations, the section statuses, the navigation and
 //!   the About section.
+//! - [`probe`]: what the E2E control surface of the adapter says and understands
+//!   (ADR 0053): the request and reply lines, the rule for "idle" and the facts of a
+//!   snapshot. The surface itself exists in the adapter's E2E build only.
 //! - [`runtime`], [`shell`], [`window_chrome`], [`shortcuts`]: the application runtime
 //!   (models for the application's lifetime, the view, the start sequence), what the
 //!   shell draws around the views, the window's own decorations and the registry of
@@ -66,6 +69,7 @@ pub mod lightbox;
 pub mod model;
 pub mod overlay;
 pub mod prefs;
+pub mod probe;
 pub mod progress;
 pub mod runtime;
 pub mod scenario;

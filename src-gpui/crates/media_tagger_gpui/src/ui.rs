@@ -4,26 +4,30 @@
 //!   and the icon files.
 //! - Controls of `src/ui/controls`: [`button`] (with icon buttons), [`chip`],
 //!   [`alert`], [`progress`], [`slider`], [`segmented`], [`switch`], [`spinner`],
-//!   [`icon`], and the text field of epic E04, [`text_input`]; the Tagrove [`logo`].
+//!   [`icon`], [`tooltip`], and the text field of epic E04, [`text_input`]; the
+//!   Tagrove [`logo`]; the overlay [`scrollbar`] of the scrollers besides the gallery.
 //! - The overlay layer of `src/ui/overlays`: [`layers`] (Escape, Tab, focus restore)
-//!   and [`modal`].
+//!   and [`modal`]; when a focus ring shows, [`focus_visible`].
 
 pub mod alert;
 pub mod assets;
 pub mod button;
 pub mod chip;
+pub mod focus_visible;
 pub mod fonts;
 pub mod icon;
 pub mod layers;
 pub mod logo;
 pub mod modal;
 pub mod progress;
+pub mod scrollbar;
 pub mod segmented;
 pub mod slider;
 pub mod spinner;
 pub mod switch;
 pub mod text_input;
 pub mod theme;
+pub mod tooltip;
 
 use gpui::App;
 
@@ -34,6 +38,7 @@ use gpui::App;
 pub fn init(cx: &mut App) {
     theme::init(cx);
     layers::init(cx);
+    focus_visible::init(cx);
     text_input::init(cx);
     slider::init(cx);
     segmented::init(cx);

@@ -15,6 +15,7 @@ use media_tagger_client::{
     theme::ThemeName,
 };
 
+use super::focus_visible;
 use super::theme::{self, color, focus_ring, RingBorder};
 
 /// The key context of a focused slider.
@@ -190,9 +191,8 @@ impl Render for Slider {
         let theme = self.theme.unwrap_or_else(|| theme::active(cx));
         let visuals = slider_visuals(theme.tokens());
         let fraction = self.range.fraction(self.value) as f32;
-        let focus_visible = !self.disabled
-            && self.focus_handle.is_focused(window)
-            && window.last_input_was_keyboard();
+        let focus_visible =
+            !self.disabled && focus_visible::ring_shows(&self.focus_handle, window, cx);
         let thumb = px(visuals.thumb_size);
         let ring = visuals.thumb_ring_width;
         let track_height = px(visuals.track_height);

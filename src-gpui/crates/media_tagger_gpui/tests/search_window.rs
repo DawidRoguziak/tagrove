@@ -181,6 +181,62 @@ fn ctrl_k_focuses_the_field_and_typing_opens_the_suggestions(cx: &mut TestAppCon
     assert_eq!(text(&window, &mut cx), "ca");
 }
 
+/// Tab into the field selects the whole draft, as WebKit does for an `input`, and the
+/// list shows the suggestions of the token at the start of the selection: the Tauri
+/// field reads its caret from `selectionStart`.
+#[gpui::test]
+fn tab_into_the_field_selects_the_draft_and_the_list_follows_the_selection_start(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(&["camera", "car", "cat", "dog", "door"]);
+    let (window, mut cx) = open(&fixture, cx);
+    let selection = |cx: &mut VisualTestContext| {
+        window
+            .update(cx, |shell, _, cx| {
+                let gallery = shell.gallery().expect("the gallery").read(cx);
+                gallery.search().read(cx).input().read(cx).selection()
+            })
+            .unwrap()
+    };
+    key(&fixture, "ctrl-k", &mut cx);
+    type_text(&fixture, "ca do", &mut cx);
+    assert_eq!(options(&mut cx), 2, "dog and door");
+
+    key(&fixture, "tab", &mut cx);
+    assert!(!field_focused(&window, &mut cx));
+    assert!(cx.debug_bounds(search::LIST_SELECTOR).is_none());
+    key(&fixture, "shift-tab", &mut cx);
+
+    assert!(field_focused(&window, &mut cx));
+    assert_eq!(selection(&mut cx).range(), 0..5);
+    assert_eq!(
+        options(&mut cx),
+        3,
+        "camera, car and cat: the token at the start"
+    );
+
+    // A selection made in the focused field moves the list the same way.
+    key(&fixture, "end", &mut cx);
+    assert_eq!(options(&mut cx), 2);
+    key(&fixture, "ctrl-a", &mut cx);
+    assert_eq!(selection(&mut cx).range(), 0..5);
+    assert_eq!(options(&mut cx), 3);
+
+    // Ctrl+K is a focus from code: the draft stays as it was left.
+    key(&fixture, "end", &mut cx);
+    key(&fixture, "tab", &mut cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    assert!(field_focused(&window, &mut cx));
+    assert_eq!(selection(&mut cx).range(), 5..5);
+    assert_eq!(options(&mut cx), 2);
+
+    // Typing over the selection Tab made replaces the draft.
+    key(&fixture, "tab", &mut cx);
+    key(&fixture, "shift-tab", &mut cx);
+    type_text(&fixture, "d", &mut cx);
+    assert_eq!(text(&window, &mut cx), "d");
+}
+
 #[gpui::test]
 fn arrows_and_enter_pick_a_suggestion_and_a_second_enter_submits(cx: &mut TestAppContext) {
     let fixture = Fixture::new(&["camera", "car", "cat"]);
@@ -546,4 +602,148 @@ fn the_suggestion_list_has_the_translated_name_of_the_header_list(cx: &mut TestA
         })
         .unwrap();
     assert_eq!(label.as_ref(), "Tag suggestions");
+}
+
+/// Rests the pointer on `selector` for the delay of a tooltip and says whether the
+/// tooltip that shows then has `text`.
+fn tooltip_on(selector: &str, text: &str, fixture: &Fixture, cx: &mut VisualTestContext) -> bool {
+    use media_tagger_gpui::ui::tooltip::tooltip_selector;
+    let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+    let at = cx
+        .debug_bounds(leak(selector.to_owned()))
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .center();
+    // Off the window first: the tooltip before goes and this one starts anew.
+    let outside = gpui::point(gpui::px(-10.0), gpui::px(-10.0));
+    cx.simulate_mouse_move(outside, None, Modifiers::none());
+    settle(fixture, cx);
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor()
+        .advance_clock(media_tagger_client::controls::TOOLTIP_SHOW_DELAY);
+    settle(fixture, cx);
+    cx.debug_bounds(leak(tooltip_selector(text))).is_some()
+}
+
+/// The `title` attributes of `AppGalleryView`, `WindowControls`, `SearchTagatorWrapper`,
+/// `TagListSearchLauncher` and `TileSizeSlider`, as tooltips with the same texts.
+#[gpui::test]
+fn the_header_shows_the_titles_of_the_solid_header_as_tooltips(cx: &mut TestAppContext) {
+    use media_tagger_client::i18n::I18n;
+    use media_tagger_gpui::{
+        ui::tooltip::TOOLTIP_SELECTOR,
+        views::{gallery, tag_list},
+    };
+
+    let fixture = Fixture::new(&[]);
+    let (_window, mut cx) = open(&fixture, cx);
+    let en = I18n::new(Language::En);
+    assert!(
+        cx.debug_bounds(TOOLTIP_SELECTOR).is_none(),
+        "no tooltip without a pointer"
+    );
+    assert_eq!(en.t("topBar.openSettings"), "Open settings");
+    assert_eq!(en.t("search.syntaxHint").lines().count(), 4);
+
+    for (selector, key) in [
+        (gallery::OPEN_SETTINGS_ID, "topBar.openSettings"),
+        ("window-minimize", "window.minimize"),
+        ("window-toggle-maximize", "window.maximize"),
+        ("window-close", "window.close"),
+        // The field and what it holds without a title of its own.
+        (search::INPUT_SELECTOR, "search.syntaxHint"),
+        (search::HINT_SELECTOR, "search.syntaxHint"),
+        (search::SUBMIT_ID, "search.syntaxHint"),
+        (search::CLEAR_ID, "search.clear"),
+        (search::FAVORITES_ID, "search.favoritesOnly.label"),
+        (tag_list::LAUNCHER_ID, "tagList.open"),
+        (gallery::BULK_TOGGLE_ID, "controls.enableBulkActions"),
+    ] {
+        assert!(
+            tooltip_on(selector, &en.t(key), &fixture, &mut cx),
+            "{selector} shows {key}"
+        );
+    }
+    // The hint over the clear button is the button's alone.
+    let hint: &'static str = Box::leak(
+        media_tagger_gpui::ui::tooltip::tooltip_selector(&en.t("search.syntaxHint"))
+            .into_boxed_str(),
+    );
+    assert!(tooltip_on(
+        search::CLEAR_ID,
+        &en.t("search.clear"),
+        &fixture,
+        &mut cx
+    ));
+    assert!(cx.debug_bounds(hint).is_none());
+
+    // The titles that follow a state.
+    let at = cx.debug_bounds(search::FAVORITES_ID).unwrap().center();
+    cx.simulate_click(at, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.debug_bounds(TOOLTIP_SELECTOR).is_none(),
+        "a press takes the tooltip away"
+    );
+    assert!(tooltip_on(
+        search::FAVORITES_ID,
+        &en.t("search.favoritesOnly.enabled"),
+        &fixture,
+        &mut cx
+    ));
+    let at = cx.debug_bounds(gallery::BULK_TOGGLE_ID).unwrap().center();
+    cx.simulate_click(at, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(tooltip_on(
+        gallery::BULK_TOGGLE_ID,
+        &en.t("controls.disableBulkActions"),
+        &fixture,
+        &mut cx
+    ));
+}
+
+// `SearchSuggestionsList.tsx` is `overflow-y-auto` below `max-h-[min(18rem,45vh)]`: a full list
+// of eight suggestions is a little higher than that and scrolls, with WebKitGTK's overlay
+// scrollbar. A press on the bar picks no suggestion and keeps the focus in the field,
+// so the list stays open.
+#[gpui::test]
+fn a_suggestion_list_that_scrolls_has_an_overlay_scrollbar(cx: &mut TestAppContext) {
+    use gpui::{point, px};
+
+    let fixture = Fixture::new(&[
+        "cab", "cabin", "cable", "cake", "camel", "camera", "camp", "canal", "candle", "canoe",
+        "zebra",
+    ]);
+    let (window, mut cx) = open(&fixture, cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    let scroll = window
+        .update(&mut cx, |shell, _, cx| {
+            let gallery = shell.gallery().expect("the gallery").read(cx);
+            gallery.search().read(cx).suggestions_scroll().clone()
+        })
+        .unwrap();
+    type_text(&fixture, "zebra", &mut cx);
+    assert_eq!(options(&mut cx), 1);
+    assert_eq!(scroll.bar.frame(), None, "one suggestion fits");
+
+    for _ in 0.."zebra".len() {
+        key(&fixture, "backspace", &mut cx);
+    }
+    type_text(&fixture, "ca", &mut cx);
+    assert_eq!(options(&mut cx), 8);
+    let frame = scroll.bar.frame().expect("eight suggestions scroll");
+    assert_eq!(frame.opacity, 0.0);
+    let end = point(frame.zone.center().x, frame.track.bottom() - px(1.0));
+    cx.simulate_mouse_move(end, None, Modifiers::none());
+    cx.simulate_click(end, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(scroll.handle.max_offset().y > px(0.0));
+    assert_eq!(scroll.handle.offset().y, -scroll.handle.max_offset().y);
+    assert_eq!(text(&window, &mut cx), "ca", "no suggestion was picked");
+    assert!(field_focused(&window, &mut cx));
+    assert!(scroll.bar.frame().is_some(), "the list is still open");
+
+    // The list closes: its bar and its position go with it.
+    key(&fixture, "escape", &mut cx);
+    assert_eq!(scroll.bar.frame(), None);
+    assert_eq!(scroll.handle.offset().y, px(0.0));
 }

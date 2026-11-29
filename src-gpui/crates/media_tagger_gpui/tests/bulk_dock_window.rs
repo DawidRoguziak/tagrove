@@ -34,7 +34,7 @@ use media_tagger_gpui::{
     profile,
     runtime::{Runtime, RuntimeParts},
     scenario::start_state,
-    ui::{layers, text_input::TextInputEvent},
+    ui::text_input::TextInputEvent,
     views::{
         bulk_dock::{self, BulkDock},
         gallery::{self, GalleryView},
@@ -374,8 +374,10 @@ fn a_press_on_the_dock_is_none_on_the_grid_beneath_it(cx: &mut TestAppContext) {
 
 /// `BulkDock.tsx` keeps no press from its default: in the webview a press on a part of
 /// the dock that cannot be focused takes the focus out of the dock's field and gives it
-/// to the body. Here the window's root stands for the body. A press on the field itself
-/// keeps the field, and the selection beneath the dock is never touched.
+/// to the body, where the gallery's keys go on working (its listeners on the window
+/// accept the body). Here the gallery's grid stands for the body: the window's root is
+/// outside the gallery's key context. A press on the field itself keeps the field, and
+/// the press never touches the selection beneath the dock.
 #[gpui::test]
 fn a_press_on_blank_space_of_the_dock_takes_the_focus_out_of_its_field(cx: &mut TestAppContext) {
     let fixture = Fixture::library();
@@ -387,9 +389,8 @@ fn a_press_on_blank_space_of_the_dock_takes_the_focus_out_of_its_field(cx: &mut 
     let in_field = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| editor.focus_handle(cx).is_focused(window))
     };
-    let at_root = |cx: &mut VisualTestContext| {
-        cx.update(|window, cx| layers::root_focus_handle(cx).is_focused(window))
-    };
+    let grid = gallery_view(&window, &cx).read_with(&cx, |gallery, _| gallery.grid_focus().clone());
+    let at_grid = |cx: &mut VisualTestContext| cx.update(|window, _| grid.is_focused(window));
     let blank = |cx: &mut VisualTestContext| {
         let header = shown(bulk_dock::HEADER_SELECTOR, cx);
         let panel = shown(bulk_dock::PANEL_SELECTOR, cx);
@@ -410,7 +411,7 @@ fn a_press_on_blank_space_of_the_dock_takes_the_focus_out_of_its_field(cx: &mut 
     cx.simulate_click(point, Modifiers::none());
     settle(&fixture, &mut cx);
     assert!(!in_field(&mut cx), "the field lost the focus");
-    assert!(at_root(&mut cx), "the focus is on the window's root");
+    assert!(at_grid(&mut cx), "the focus is on the gallery's grid");
     // What is typed now goes into no field.
     cx.simulate_input("x");
     settle(&fixture, &mut cx);
@@ -419,6 +420,12 @@ fn a_press_on_blank_space_of_the_dock_takes_the_focus_out_of_its_field(cx: &mut 
         ""
     );
     assert_eq!(selected(&window, &cx), before);
+    // Ctrl+A is the gallery's again, as with the focus on the body in the webview
+    // (`createGridHandlers.ts`).
+    let all: Vec<i64> = (1..=TOTAL as i64).collect();
+    cx.simulate_keystrokes("ctrl-a");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected(&window, &cx), all, "Ctrl+A selected every result");
 
     // A plain field: the group key.
     click(DockTab::Group.test_id(), &fixture, &mut cx);
@@ -431,9 +438,63 @@ fn a_press_on_blank_space_of_the_dock_takes_the_focus_out_of_its_field(cx: &mut 
     cx.simulate_click(point, Modifiers::none());
     settle(&fixture, &mut cx);
     assert!(!cx.update(|window, cx| key.focus_handle(cx).is_focused(window)));
-    assert!(at_root(&mut cx));
-    assert_eq!(selected(&window, &cx), before);
+    assert!(at_grid(&mut cx));
+    assert_eq!(selected(&window, &cx), all);
     assert!(cx.debug_bounds(bulk_dock::PANEL_SELECTOR).is_some());
+}
+
+/// The scroll keys after such a press: in the webview the focus is on the body, which
+/// the gallery's `keydown` listener on the window accepts (`createVirtualGrid.ts`), so
+/// End and Home scroll the grid. With the focus in the dock's field they are the
+/// field's.
+#[gpui::test]
+fn the_scroll_keys_are_the_grid_s_again_after_a_press_on_blank_space_of_the_dock(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::library();
+    let (window, mut cx) = open(&fixture, cx);
+    // A window too low for the seven tiles: the grid has somewhere to scroll.
+    let viewport = cx.update(|window, _| window.viewport_size());
+    cx.simulate_resize(gpui::size(viewport.width, gpui::px(500.)));
+    settle(&fixture, &mut cx);
+    let gallery = gallery_view(&window, &cx);
+    let scroll = |cx: &VisualTestContext| {
+        gallery.read_with(cx, |gallery, _| {
+            (gallery.grid().offset(), gallery.grid().max_offset())
+        })
+    };
+    let (start, max) = scroll(&cx);
+    assert!(max > start, "the grid scrolls");
+    select(&[0, 1], &fixture, &mut cx);
+
+    let field = shown(tag_editor::INPUT_SELECTOR, &mut cx);
+    cx.simulate_click(field.center(), Modifiers::none());
+    settle(&fixture, &mut cx);
+    cx.simulate_keystrokes("end");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        scroll(&cx).0,
+        start,
+        "End in the dock's field is the field's"
+    );
+
+    let header = shown(bulk_dock::HEADER_SELECTOR, &mut cx);
+    let panel = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    // The dock's own padding, left of the header row.
+    let blank = gpui::point(panel.left() + gpui::px(4.), header.center().y);
+    cx.simulate_click(blank, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(scroll(&cx).0, start, "the press scrolled nothing");
+
+    cx.simulate_keystrokes("end");
+    settle(&fixture, &mut cx);
+    let (offset, max) = scroll(&cx);
+    assert!(offset > start, "End scrolled the grid");
+    assert_eq!(offset, max, "to its end");
+    cx.simulate_keystrokes("home");
+    settle(&fixture, &mut cx);
+    assert_eq!(scroll(&cx).0, start, "Home scrolled it back");
+    assert_eq!(selected(&window, &cx), [1, 2]);
 }
 
 #[gpui::test]
@@ -1169,4 +1230,78 @@ fn the_tag_editor_of_the_dock_names_its_suggestion_list(cx: &mut TestAppContext)
     });
     assert_eq!(list.as_ref(), "Bulk tagging suggestions");
     assert_eq!(field.as_ref(), "Add tag");
+}
+
+/// Rests the pointer on `selector` for the delay of a tooltip and says whether the
+/// tooltip that shows then has `text`.
+fn tooltip_on(selector: &str, text: &str, fixture: &Fixture, cx: &mut VisualTestContext) -> bool {
+    use media_tagger_gpui::ui::tooltip::tooltip_selector;
+    let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+    let at = cx
+        .debug_bounds(leak(selector.to_owned()))
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+        .center();
+    // Off the window first: the tooltip before goes and this one starts anew.
+    let outside = gpui::point(gpui::px(-10.0), gpui::px(-10.0));
+    cx.simulate_mouse_move(outside, None, Modifiers::none());
+    settle(fixture, cx);
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.executor()
+        .advance_clock(media_tagger_client::controls::TOOLTIP_SHOW_DELAY);
+    settle(fixture, cx);
+    cx.debug_bounds(leak(tooltip_selector(text))).is_some()
+}
+
+/// The `title` attributes of `BulkDock`, `GroupOrderBoard` and `GroupOrderModal` as
+/// tooltips: the heart, the counter, the UUID button, a tile's file name and the
+/// group's key.
+#[gpui::test]
+fn the_dock_shows_the_titles_of_the_solid_dock_as_tooltips(cx: &mut TestAppContext) {
+    use media_tagger_client::i18n::{I18n, Params};
+
+    let fixture = Fixture::library();
+    let (window, mut cx) = open(&fixture, cx);
+    let en = I18n::new(Language::En);
+    let _dock = group_tab_with_key(&fixture, &window, &mut cx);
+
+    assert!(tooltip_on(
+        bulk_dock::FAVORITE_ID,
+        &en.t("bulk.favorite.toggle"),
+        &fixture,
+        &mut cx
+    ));
+    let cleared = en.t_with("bulk.dock.clearSelectionAria", &Params::new().with_count(3));
+    assert!(cleared.contains('3'), "{cleared}");
+    assert!(tooltip_on(bulk_dock::CLEAR_ID, &cleared, &fixture, &mut cx));
+    assert!(tooltip_on(
+        bulk_dock::GENERATE_KEY_ID,
+        &en.t("bulk.groupModal.generateUuid"),
+        &fixture,
+        &mut cx
+    ));
+    assert_ne!(
+        en.t("bulk.groupModal.generateUuid"),
+        en.t("bulk.groupModal.generateGroupAria"),
+        "the title is not the accessible name"
+    );
+    assert!(tooltip_on(
+        &bulk_dock::name_selector(false, 2),
+        &asset(1).file_name,
+        &fixture,
+        &mut cx
+    ));
+
+    click(bulk_dock::OPEN_ORDER_MODAL_ID, &fixture, &mut cx);
+    assert!(tooltip_on(
+        bulk_dock::ORDER_SUMMARY_SELECTOR,
+        "trip",
+        &fixture,
+        &mut cx
+    ));
+    assert!(tooltip_on(
+        &bulk_dock::name_selector(true, 3),
+        &asset(2).file_name,
+        &fixture,
+        &mut cx
+    ));
 }

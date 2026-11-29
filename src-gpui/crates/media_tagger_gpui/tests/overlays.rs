@@ -403,7 +403,10 @@ mod nonmodal_layers {
         actions, div, prelude::*, Context, Entity, FocusHandle, KeyBinding, Subscription,
         TestAppContext, VisualTestContext, Window,
     };
-    use media_tagger_client::overlay::{LayerId, Phase};
+    use media_tagger_client::{
+        overlay::{LayerId, Phase},
+        text::Selection,
+    };
     use media_tagger_gpui::ui::{
         self,
         button::Button,
@@ -421,6 +424,8 @@ mod nonmodal_layers {
         /// Two buttons; the second is the designated initial focus (`data-initial-focus`).
         Buttons,
         Field(Entity<TextInput>),
+        /// A field, which is the first tab stop, and a button behind it.
+        FieldAndButton(Entity<TextInput>),
         /// No tab stop at all.
         Empty,
     }
@@ -561,6 +566,11 @@ mod nonmodal_layers {
                     .child(Button::new("modal-action", "action").track_focus(&self.modal_action))
                     .into_any_element(),
                 Content::Field(field) => div().w_64().child(field.clone()).into_any_element(),
+                Content::FieldAndButton(field) => div()
+                    .w_64()
+                    .child(field.clone())
+                    .child(Button::new("modal-action", "action").track_focus(&self.modal_action))
+                    .into_any_element(),
                 Content::Empty => div().child("text").into_any_element(),
             };
             div()
@@ -886,6 +896,62 @@ mod nonmodal_layers {
         cx.simulate_keystrokes("escape");
         assert_eq!(page.read_with(&cx, |page, _| page.dismissed), 1);
         assert_eq!(page.read_with(&cx, |page, _| page.outer_escapes), 0);
+    }
+
+    /// The first focus of a dialog is given by code, so the field that gets it keeps
+    /// its caret. Tab that goes round the dialog and arrives at the field selects its
+    /// text, as WebKit does for an `input`; Tab in a dialog whose only tab stop is the
+    /// field arrives nowhere and selects nothing.
+    #[gpui::test]
+    fn the_first_focus_of_a_dialog_selects_nothing_in_its_field_and_tab_does(
+        cx: &mut TestAppContext,
+    ) {
+        let (page, mut cx) = open(cx);
+        let field = cx.update(|window, cx| {
+            cx.new(|cx| {
+                let mut input = TextInput::themed(window, cx);
+                input.set_text("draft", cx);
+                input
+            })
+        });
+        let selection = |cx: &VisualTestContext| field.read_with(cx, |input, _| input.selection());
+        let content = Content::FieldAndButton(field.clone());
+        with_page(&page, &mut cx, |page, window, cx| {
+            page.mount_modal(content, window, cx)
+        });
+        with_page(&page, &mut cx, |page, window, cx| {
+            page.set_modal_open(true, window, cx)
+        });
+        next_frame(&mut cx);
+        let field_focus = field.read_with(&cx, gpui::Focusable::focus_handle);
+        let action = page.read_with(&cx, |page, _| page.modal_action.clone());
+        assert!(focused(&field_focus, &mut cx), "the first tab stop");
+        assert_eq!(selection(&cx), Selection::caret(5));
+
+        cx.simulate_keystrokes("tab");
+        assert!(focused(&action, &mut cx));
+        cx.simulate_keystrokes("tab");
+        assert!(
+            focused(&field_focus, &mut cx),
+            "Tab wraps inside the dialog"
+        );
+        assert_eq!(selection(&cx), Selection { anchor: 0, head: 5 });
+        cx.simulate_keystrokes("end shift-tab shift-tab");
+        assert!(focused(&field_focus, &mut cx));
+        assert_eq!(selection(&cx), Selection { anchor: 0, head: 5 });
+
+        // The field as the only tab stop: Tab comes back to it without arriving.
+        cx.simulate_keystrokes("end");
+        with_page(&page, &mut cx, |page, _, cx| {
+            page.content = Content::Field(field.clone());
+            cx.notify();
+        });
+        next_frame(&mut cx);
+        cx.simulate_keystrokes("tab");
+        assert!(focused(&field_focus, &mut cx));
+        assert_eq!(selection(&cx), Selection::caret(5));
+        cx.simulate_keystrokes("shift-tab");
+        assert_eq!(selection(&cx), Selection::caret(5));
     }
 
     #[gpui::test]

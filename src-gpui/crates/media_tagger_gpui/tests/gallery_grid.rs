@@ -9,7 +9,7 @@
 
 use std::{
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -36,7 +36,7 @@ use media_tagger_core::models::{
 use media_tagger_gpui::{
     profile,
     runtime::{Runtime, RuntimeParts},
-    thumbs::{Thumbnails, TilePicture},
+    thumbs::{self, Thumbnails, TilePicture},
     ui::layers,
     views::{
         gallery::{self, GalleryEvent, GalleryView},
@@ -842,6 +842,76 @@ fn leaving_the_gallery_gives_up_its_viewport_and_its_thumbnail_requests(cx: &mut
         Some(0)
     );
     assert!(tile(0, &mut cx).is_some());
+}
+
+/// A decoder that panics on the bytes of a thumbnail takes nothing down with it: the
+/// tiles are as empty as for bytes that are no picture, nothing stays pending, and
+/// the thumbnails that come after are decoded. (The panic's message is printed by
+/// the test harness.) Without the guard the panic leaves the background task, and
+/// the task that awaits it panics on the UI thread.
+#[gpui::test]
+fn a_thumbnail_decode_that_panics_leaves_the_tile_empty_and_the_next_is_decoded(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::library(0).with_thumbnails();
+    let executor = fixture.executor.clone();
+    let thumbnails = cx.new(|cx| {
+        Thumbnails::with_budget(
+            fixture.backend.clone(),
+            executor.clone() as Arc<dyn Executor>,
+            50 * PICTURE_BYTES,
+            cx,
+        )
+    });
+    let broken = Arc::new(AtomicBool::new(true));
+    thumbnails.update(cx, |thumbnails, _| {
+        let broken = broken.clone();
+        thumbnails.set_decoder(Arc::new(move |bytes, renderer| {
+            if broken.load(Ordering::Relaxed) {
+                // As a decoder that reads past what it was given.
+                let beyond = std::hint::black_box(bytes.len());
+                assert_eq!(bytes[beyond], 0);
+            }
+            thumbs::decode_picture(bytes, renderer)
+        }));
+    });
+    let show = |first: i64, cx: &mut TestAppContext| {
+        thumbnails.update(cx, |thumbnails, _| {
+            thumbnails.sync(window_of_tiles(first, 4), false)
+        });
+        loop {
+            cx.run_until_parked();
+            if executor.run_all() == 0 {
+                break;
+            }
+        }
+        cx.run_until_parked();
+    };
+
+    show(1, cx);
+    thumbnails.read_with(cx, |thumbnails, _| {
+        assert_eq!((thumbnails.cached_pictures(), thumbnails.pending()), (0, 0));
+        for id in 1..=4 {
+            let key = ThumbnailKey::new(id, format!("{id:016x}"));
+            assert!(
+                matches!(thumbnails.picture(&key), TilePicture::Empty),
+                "{id}"
+            );
+        }
+    });
+
+    broken.store(false, Ordering::Relaxed);
+    show(5, cx);
+    thumbnails.read_with(cx, |thumbnails, _| {
+        assert_eq!((thumbnails.cached_pictures(), thumbnails.pending()), (4, 0));
+        for id in 5..=8 {
+            let key = ThumbnailKey::new(id, format!("{id:016x}"));
+            assert!(
+                matches!(thumbnails.picture(&key), TilePicture::Ready(_)),
+                "{id}"
+            );
+        }
+    });
 }
 
 /// The tiles of a window of `count` assets starting at `first`, all in view.

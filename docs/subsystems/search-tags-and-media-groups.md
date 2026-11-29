@@ -465,6 +465,11 @@ the draft/applied split and the suggestion rules above; the code lives in
   `focus-within` does. The focus a comparison scenario scripts (`Scenario::search`)
   opens the session at once even in an inactive window, because the harness's display
   has no window manager to activate it, while WebKit sends `focusin` for that focus.
+  Tab or Shift+Tab into the field selects the draft, as in the Tauri field
+  ([text field](../frontend/architecture-and-ui-conventions.md#gpui-port-the-text-field));
+  the session's caret is the start of the selection (`TextInput::selection_start`,
+  `selectionStart` in `SearchTagator`), so the list then shows the suggestions of the
+  first token. The tag editors read it the same way.
 - **Measures.** `search::layout` holds the Tauri values as rendered: the magnifier is
   20 pixels (`UiIcon`'s `h-5 w-5` wins over the wrapper's `h-4 w-4`), so the input and
   the list under it start 37 pixels into the field; the Ctrl K hint has the line height
@@ -476,10 +481,18 @@ the draft/applied split and the suggestion rules above; the code lives in
   selected (`views::search::suggestion_list_body`, shared with the tag editor, whose
   owners name their list through `TagEditorProps::list_label`:
   `lightbox.taggingSuggestions` and `bulk.tagModal.suggestions`).
-- **Not ported.** The `title` tooltips of the field (`search.syntaxHint`) and of the
-  favourites button: the port shows no tooltips
-  ([keyboard and focus](../frontend/gpui-architecture.md#keyboard-and-focus)). The list
-  does not fade in; it is drawn only with items, which is what the Solid list shows.
+- **Scrollbar.** A suggestion list that is higher than its limit (`max-h-[min(18rem,45vh)]`;
+  a full list of eight is) scrolls and shows the
+  [overlay scrollbar](../frontend/architecture-and-ui-conventions.md#gpui-port-theme-controls-and-overlays);
+  a press on the bar picks no suggestion and leaves the focus in the field, so the list
+  stays open. A list that closes and opens again starts at its top.
+- **Tooltips.** The field shows `search.syntaxHint` (four lines) as its tooltip, also
+  over its input, the Ctrl K hint and the Search button; the clear button shows
+  `search.clear` and the favourites button `search.favoritesOnly.label` or
+  `.enabled`, as the Solid `title` attributes do
+  ([tooltips](../frontend/architecture-and-ui-conventions.md#gpui-port-theme-controls-and-overlays)).
+- **Not ported.** The list does not fade in; it is drawn only with items, which is what
+  the Solid list shows.
 
 ## GPUI port: tag list and tag editor
 
@@ -535,7 +548,7 @@ Epic E13 ports the tag list dialog and the shared tag editor. The rules of
   its width is unknown: that frame draws the buttons in one flex-wrap and the next packs
   them, as does a change of width. Measured on the test platform in a release build, a
   frame costs about 2 ms with 1,000, 5,000 or 20,000 loaded tags (before: 11, 57 and
-  406 ms; [E13 report](../plans/gpui-port/reports/E13-review-open.md)). The loaded tags
+  406 ms). The loaded tags
   themselves still grow without bound until a new filter, a new vocabulary or closing,
   about 330 bytes each with their buttons' state.
 - **Tag editor.** `TagEditor` takes `TagEditorProps` from its owner (tags, texts,
@@ -554,8 +567,15 @@ Epic E13 ports the tag list dialog and the shared tag editor. The rules of
   (`text/visuals.rs`): the Solid input's `px-3 py-2.5`, a 1px `border-base-content/12`
   border on `bg-base-100` and `--shadow-surface` at rest, with `border-primary/40` and
   `--field-shadow-focus` when focused.
-- **Not ported yet.** The `title` tooltips of the tag buttons wait for a tooltip
-  primitive.
+- **Scrollbars.** The list of tags and the tag editor's frame show the
+  [overlay scrollbar](../frontend/architecture-and-ui-conventions.md#gpui-port-theme-controls-and-overlays).
+  The list draws only the rows in view, but its content is as high as all loaded rows, so
+  the thumb stands for the whole list; a press at the end of the track scrolls to the end
+  of what is loaded, the list reports its metrics as after any scroll, and the next page
+  loads. The bar leaves the focus in the filter.
+- **Tooltips.** A tag button shows `tagList.tagButtonTitle` (the tag with its state) as
+  its tooltip, worked out with its accessible name once per page and choice; the launcher
+  and the close button show `tagList.open` and `tagList.closeModal`.
 
 ## GPUI port: bulk dock and group order
 
@@ -643,7 +663,10 @@ The Tauri path is unchanged. The code lives in `media_tagger_client::bulk`, the 
   viewport tall. A press or the wheel on it never reaches the grid, and with the focus inside
   it the gallery's scroll keys do nothing. A press on a part of the dock that takes no focus
   (blank space, a text, a disabled button) takes the focus out of the dock's field and gives
-  it to the window's root, as the webview gives it to the body. The tablist has one tab stop, the selected tab;
+  it to the gallery's grid, which stands for the body the webview gives it to: the gallery's
+  scroll keys and Ctrl+A act again, as the Solid gallery's listeners on the window accept the
+  body. The window's root would not do, since it is outside the `Gallery` key context. The
+  tablist has one tab stop, the selected tab;
   Left and Right wrap, Home and End jump, and the focus follows (key context `BulkDockTab`).
   The key row of the group tab is the Solid grid: the field, a 40-pixel track with the
   36-pixel "Generate UUID" button at its start, and Apply, 8 pixels apart
@@ -663,9 +686,15 @@ The Tauri path is unchanged. The code lives in `media_tagger_client::bulk`, the 
   into view. A grip's focus handle is kept by asset ID, so the focus stays on the grip while
   its tile moves. The board's thumbnails are asked for next to the grid's
   (`Thumbnails::sync_board`) and only for the drawn tiles.
-- **Not ported.** The live-region announcement of a move (`bulk.orderModal.moved`), the
-  `title` tooltips, and the dedicated small spinner of an order tile (the tile loader of the
-  grid is used).
+- **Scrollbars.** The expanded dock (when the window is too low for it) and both order
+  boards show the
+  [overlay scrollbar](../frontend/architecture-and-ui-conventions.md#gpui-port-theme-controls-and-overlays);
+  the strip of a board's bar takes no press, so a tile is not grabbed there.
+- **Tooltips.** The heart shows its name, the counter `bulk.dock.clearSelectionAria` with
+  the count, the UUID button `bulk.groupModal.generateUuid`, a tile of an order board its
+  whole file name, and the line below the larger view's title the whole group key.
+- **Not ported.** The live-region announcement of a move (`bulk.orderModal.moved`) and the
+  dedicated small spinner of an order tile (the tile loader of the grid is used).
 
 ## Known limitations
 

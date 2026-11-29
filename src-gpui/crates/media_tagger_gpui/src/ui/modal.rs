@@ -25,6 +25,7 @@ use gpui::{
 };
 use media_tagger_client::{
     overlay::{LayerId, ModalMotion, ModalPresence, ModalSize, Phase},
+    probe::Busy,
     theme::{ThemeName, RADII},
 };
 
@@ -32,6 +33,7 @@ use super::{
     layers::{self, LayerOptions},
     theme::{self, box_shadows, color},
 };
+use crate::control::hooks;
 
 /// The key context of an open dialog's content.
 pub const KEY_CONTEXT: &str = "UiModal";
@@ -132,6 +134,7 @@ impl ModalState {
         let now = self.now(cx);
         let timer = self.presence.set_open(open, now);
         self.timer = timer.map(|(generation, duration)| {
+            hooks::busy_for(Busy::ModalFade, duration);
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(duration).await;
                 this.update(cx, |state, cx| {

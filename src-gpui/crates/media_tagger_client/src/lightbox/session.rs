@@ -219,6 +219,14 @@ pub struct Session {
     confirm: DeleteConfirm,
     controls: ImageControls,
     fullscreen: Fullscreen,
+    /// The generation of the selection whose fullscreen is on, and whether that
+    /// selection is a video: a video's fullscreen ends with its selection, an
+    /// image's follows the selection to another image.
+    fullscreen_owner: Option<(u64, bool)>,
+    /// The selected asset is a video.
+    video: bool,
+    /// The window's fullscreen state when the session last looked.
+    window_seen: Option<bool>,
     active: bool,
     selected_id: Option<i64>,
     /// Counts the selected assets of this opening: what was started for one is not
@@ -259,6 +267,9 @@ impl Session {
             confirm: DeleteConfirm::new(),
             controls: ImageControls::new(),
             fullscreen: Fullscreen::new(),
+            fullscreen_owner: None,
+            video: false,
+            window_seen: None,
             active: true,
             selected_id: None,
             generation: 0,
@@ -305,6 +316,14 @@ impl Session {
         self.fullscreen.is_on()
     }
 
+    /// A video is shown in fullscreen (`videoFullscreen` of `LightboxModal.tsx`): the
+    /// backdrop's padding, the floating buttons, the action rail and the side panel
+    /// are gone, and the video's controls stay on the picture. The side panel keeps
+    /// its choice for when fullscreen ends.
+    pub fn video_fullscreen(&self) -> bool {
+        self.video && self.fullscreen.is_on()
+    }
+
     /// The Information panel is open.
     pub fn info_open(&self) -> bool {
         self.info
@@ -347,6 +366,7 @@ impl Session {
         self.confirm.sync(Some(id));
         self.sync_lock(now);
         self.clipboard.sync(&shown.group_key, id);
+        self.video = shown.kind().is_video();
         let summary = &shown.selected.summary;
         self.controls.select(
             id,
@@ -375,6 +395,7 @@ impl Session {
         self.controls.set_active(false, now);
         self.clipboard.dispose();
         self.rail_hovered = false;
+        self.fullscreen_owner = None;
         self.fullscreen.leave(window_fullscreen)
     }
 
@@ -510,7 +531,7 @@ impl Session {
     /// The media column and the action rail take no input: the drawer of a narrow
     /// window lies over them.
     pub fn media_inert(&self) -> bool {
-        self.sidebar.narrow() && self.sidebar.open()
+        !self.video_fullscreen() && self.sidebar.narrow() && self.sidebar.open()
     }
 
     /// The reopen button over the media.
@@ -661,6 +682,7 @@ impl Session {
             return Dismissal::Nothing;
         }
         if self.fullscreen.is_on() {
+            self.fullscreen_owner = None;
             return Dismissal::LeftFullscreen {
                 toggle_window: self.fullscreen.leave(window_fullscreen),
             };
@@ -745,18 +767,19 @@ impl Session {
         }
     }
 
-    /// The fullscreen button and the `f` key. An image and a GIF go fullscreen with
-    /// the window, and the Information panel closes on the way in. A video's
-    /// fullscreen is its player's, which the GPUI lightbox does not have yet (epic
-    /// E21): the key is taken and nothing happens.
+    /// The fullscreen buttons (the action rail's, the video's) and the `f` key. Every
+    /// kind goes fullscreen with the window, and the Information panel closes on the
+    /// way in (`enterFullscreen`, also for a video's `onVideoFullscreenChange`).
     pub fn toggle_fullscreen(&mut self, kind: StageKind, window_fullscreen: bool) -> KeyOutcome {
-        if !self.active || kind.is_video() {
+        if !self.active {
             return KeyOutcome::Handled;
         }
         let toggle = if self.fullscreen.is_on() {
+            self.fullscreen_owner = None;
             self.fullscreen.leave(window_fullscreen)
         } else {
             self.info = false;
+            self.fullscreen_owner = Some((self.generation, kind.is_video()));
             self.fullscreen.enter(window_fullscreen)
         };
         if toggle {
@@ -766,13 +789,47 @@ impl Session {
         }
     }
 
-    /// The window's fullscreen state as it is now. A selected video leaves the
-    /// lightbox's fullscreen (an image's fullscreen does not follow the selection to
-    /// a video). Returns whether the window has to be toggled back.
-    pub fn sync_fullscreen(&mut self, kind: StageKind, window_fullscreen: bool) -> bool {
+    /// The window's fullscreen state as it is now, with `kind` selected. Returns
+    /// whether the window has to be toggled.
+    ///
+    /// - Another selection ends a video's fullscreen, and a video that is selected
+    ///   ends an image's: an image's fullscreen follows the selection to another
+    ///   image only. (The Tauri player's session leaves fullscreen when it is
+    ///   replaced.)
+    /// - The window manager changed the window's fullscreen state while a video is
+    ///   shown: the lightbox follows it both ways (`reconcile_window_fullscreen` of
+    ///   the Tauri surface), and Escape or the button take the window back out. Only a
+    ///   change is followed, and only when `adopt`: no request of the lightbox is
+    ///   waiting for its answer, which would be the change itself. A window that was
+    ///   fullscreen before the video was shown is not taken over.
+    pub fn sync_fullscreen(
+        &mut self,
+        kind: StageKind,
+        window_fullscreen: bool,
+        adopt: bool,
+    ) -> bool {
+        let seen = self.window_seen.replace(window_fullscreen);
         self.fullscreen.window_changed(window_fullscreen);
-        if kind.is_video() && self.fullscreen.is_on() {
-            return self.fullscreen.leave(window_fullscreen);
+        if !self.fullscreen.is_on() {
+            self.fullscreen_owner = None;
+        }
+        if let Some((generation, owner_video)) = self.fullscreen_owner {
+            let replaced = generation != self.generation && (owner_video || kind.is_video());
+            if replaced || (kind.is_video() && !owner_video) {
+                self.fullscreen_owner = None;
+                return self.fullscreen.leave(window_fullscreen);
+            }
+        }
+        if !self.active || !kind.is_video() || !adopt || seen != Some(!window_fullscreen) {
+            return false;
+        }
+        if window_fullscreen && !self.fullscreen.is_on() {
+            self.info = false;
+            self.fullscreen.adopt();
+            self.fullscreen_owner = Some((self.generation, true));
+        } else if !window_fullscreen && self.fullscreen.is_on() {
+            self.fullscreen.leave(false);
+            self.fullscreen_owner = None;
         }
         false
     }
@@ -1065,7 +1122,7 @@ mod tests {
             session.key(ViewerKey::ZoomIn, image, true, false),
             KeyOutcome::Handled
         );
-        // A video keeps the arrows and takes the fullscreen key without an effect.
+        // A video keeps the arrows and takes the fullscreen key for its own fullscreen.
         let video = StageKind::Video;
         assert_eq!(
             session.key(ViewerKey::Next, video, true, false),
@@ -1077,7 +1134,12 @@ mod tests {
         );
         assert_eq!(
             session.key(ViewerKey::ToggleFullscreen, video, true, false),
-            KeyOutcome::Handled
+            KeyOutcome::ToggleWindowFullscreen
+        );
+        assert!(session.is_fullscreen());
+        assert_eq!(
+            session.key(ViewerKey::ToggleFullscreen, video, true, true),
+            KeyOutcome::ToggleWindowFullscreen
         );
         assert!(!session.is_fullscreen());
 
@@ -1109,7 +1171,7 @@ mod tests {
         );
         assert!(session.is_fullscreen() && !session.info_open());
         // A selected video leaves it.
-        assert!(session.sync_fullscreen(StageKind::Video, true));
+        assert!(session.sync_fullscreen(StageKind::Video, true, true));
         assert!(!session.is_fullscreen());
 
         session.toggle_fullscreen(StageKind::Image, false);
@@ -1202,5 +1264,99 @@ mod tests {
         session.pin_controls();
         assert!(session.controls_visible(MS(60_000)));
         assert_eq!(session.deadline(MS(7000)), None);
+    }
+
+    fn video_session(narrow: bool) -> Session {
+        let mut session = Session::new(narrow, false, false, MS(0));
+        session.sync(&shown(1, "video"), MS(0));
+        assert!(!session.sync_fullscreen(StageKind::Video, false, true));
+        session
+    }
+
+    /// A video's fullscreen hides the panels but keeps the panel's choice, takes the
+    /// drawer's inertness away and ends with the video: another selection takes the
+    /// window back out.
+    #[test]
+    fn a_video_s_fullscreen_ends_with_its_selection_and_keeps_the_panel_s_choice() {
+        let video = StageKind::Video;
+        let mut session = video_session(true);
+        session.open_sidebar(MS(0));
+        assert!(session.media_inert());
+        session.toggle_info();
+        assert_eq!(
+            session.toggle_fullscreen(video, false),
+            KeyOutcome::ToggleWindowFullscreen
+        );
+        assert!(session.video_fullscreen() && !session.info_open());
+        assert!(!session.media_inert(), "nothing lies over the video");
+        assert!(session.keyboard_enabled(true));
+        assert!(session.sidebar().open(), "the panel keeps its choice");
+        assert!(!session.sync_fullscreen(video, true, false));
+
+        // The next video: fullscreen ends and the window is taken back out.
+        session.sync(&shown(2, "video"), MS(10));
+        assert!(session.sync_fullscreen(video, true, true));
+        assert!(!session.is_fullscreen());
+        assert!(session.media_inert() && session.sidebar().open());
+
+        // From a video to an image as well.
+        let mut session = video_session(false);
+        session.toggle_fullscreen(video, false);
+        session.sync_fullscreen(video, true, false);
+        session.sync(&shown(2, "image"), MS(10));
+        assert!(session.sync_fullscreen(StageKind::Image, true, true));
+        assert!(!session.is_fullscreen());
+
+        // An image's fullscreen follows the selection to another image.
+        let mut session = self::session(false);
+        session.toggle_fullscreen(StageKind::Image, false);
+        session.sync_fullscreen(StageKind::Image, true, false);
+        session.sync(&shown(2, "image"), MS(10));
+        assert!(!session.sync_fullscreen(StageKind::Image, true, true));
+        assert!(session.is_fullscreen());
+    }
+
+    /// `reconcile_window_fullscreen`: a change the window manager makes while a video
+    /// is shown is followed both ways, and Escape then takes the window back out. A
+    /// window that was fullscreen before is not taken over, and a change that answers
+    /// the lightbox's own request is not followed.
+    #[test]
+    fn a_window_manager_s_fullscreen_is_followed_while_a_video_is_shown() {
+        let video = StageKind::Video;
+        let mut session = video_session(false);
+        assert!(!session.sync_fullscreen(video, true, true));
+        assert!(session.video_fullscreen());
+        assert_eq!(
+            session.escape(true, MS(1)),
+            Dismissal::LeftFullscreen {
+                toggle_window: true
+            }
+        );
+        // The window answers; nothing is followed.
+        assert!(!session.sync_fullscreen(video, false, false));
+        assert!(!session.is_fullscreen());
+
+        // In, then out by the window manager again.
+        session.sync_fullscreen(video, true, true);
+        assert!(session.is_fullscreen());
+        assert!(!session.sync_fullscreen(video, false, true));
+        assert!(!session.is_fullscreen());
+
+        // A window that is fullscreen when the video is first seen.
+        let mut session = Session::new(false, false, false, MS(0));
+        session.sync(&shown(1, "video"), MS(0));
+        assert!(!session.sync_fullscreen(video, true, true));
+        assert!(!session.is_fullscreen());
+
+        // A request of the lightbox waits for its answer.
+        let mut session = video_session(false);
+        assert!(!session.sync_fullscreen(video, true, false));
+        assert!(!session.is_fullscreen());
+
+        // An image is not followed.
+        let mut session = self::session(false);
+        session.sync_fullscreen(StageKind::Image, false, true);
+        assert!(!session.sync_fullscreen(StageKind::Image, true, true));
+        assert!(!session.is_fullscreen());
     }
 }

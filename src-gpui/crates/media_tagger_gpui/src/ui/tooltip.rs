@@ -450,9 +450,16 @@ mod tests {
         found
     }
 
+    /// The views whose tooltips are not a Solid `title`: the video's control bar
+    /// (epic E21) has the tooltips GTK gave the native controls of the Tauri player
+    /// (`set_tooltip_text` in `src-tauri/src/video/surface.rs`), which the Solid
+    /// sources do not have, so `TOOLTIP_SITES` does not list them.
+    const NATIVE_TOOLTIP_VIEWS: &[&str] = &["views/lightbox/video.rs"];
+
     /// The other half of the guard in `media_tagger_client::controls`, which keeps the
     /// list in step with the Solid sources: every listed view sets a tooltip, and no
-    /// view sets one that the Solid interface does not have.
+    /// view sets one that the Solid interface does not have (besides the native
+    /// controls of [`NATIVE_TOOLTIP_VIEWS`]).
     #[test]
     fn the_views_with_tooltips_are_the_ones_the_inventory_names() {
         let listed: BTreeSet<String> = TOOLTIP_SITES
@@ -465,6 +472,12 @@ mod tests {
                 std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{file}: {error}"));
             assert!(sets_a_tooltip(&source), "{file} sets no tooltip");
         }
-        assert_eq!(views_with_tooltips(), listed);
+        let mut expected = listed;
+        for view in NATIVE_TOOLTIP_VIEWS {
+            let source = std::fs::read_to_string(sources().join(view)).expect("a source");
+            assert!(sets_a_tooltip(&source), "{view} sets no tooltip");
+            expected.insert((*view).to_owned());
+        }
+        assert_eq!(views_with_tooltips(), expected);
     }
 }

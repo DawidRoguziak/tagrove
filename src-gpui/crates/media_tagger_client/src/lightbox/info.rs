@@ -104,27 +104,6 @@ pub fn info_rows(selected: &SelectedAsset, i18n: &I18n<'_>) -> Vec<InfoRow> {
     rows
 }
 
-/// The metadata lines of the video placeholder: dimensions, duration and size, each
-/// only when known.
-pub fn video_placeholder_lines(selected: &SelectedAsset, i18n: &I18n<'_>) -> Vec<String> {
-    let summary = &selected.summary;
-    let line = |label: &str, value: String| format!("{}: {value}", i18n.t(label));
-    let mut lines = Vec::with_capacity(3);
-    if let (Some(width), Some(height)) = (summary.width, summary.height) {
-        lines.push(line("lightbox.dimensions", format!("{width} x {height}")));
-    }
-    if summary.duration_ms.is_some_and(|duration| duration > 0) {
-        lines.push(line(
-            "lightbox.duration",
-            format_duration(summary.duration_ms),
-        ));
-    }
-    if let Some(bytes) = selected.size_bytes {
-        lines.push(line("lightbox.size", format_bytes(bytes)));
-    }
-    lines
-}
-
 #[cfg(test)]
 mod tests {
     use media_tagger_core::models::AssetSummary;
@@ -209,10 +188,6 @@ mod tests {
             ]
         );
         assert!(rows.last().is_some_and(|row| row.path));
-        assert_eq!(
-            video_placeholder_lines(&asset, &i18n),
-            ["Dimensions: 160 x 90", "Duration: 0:08"]
-        );
 
         asset.path = Some("/media/clip.mp4".into());
         asset.size_bytes = Some(2048);
@@ -227,6 +202,5 @@ mod tests {
             texts,
             ["Type: Video", "Size: 2.0 KB", "Path: /media/clip.mp4"]
         );
-        assert_eq!(video_placeholder_lines(&asset, &i18n), ["Size: 2.0 KB"]);
     }
 }

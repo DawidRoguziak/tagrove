@@ -18,6 +18,8 @@
 //! - [`session`]: one opening of the lightbox: the machines above together, with the
 //!   rules for Escape, the backdrop, the viewer's keys and the focus.
 //! - [`layout`]: the measures of the dialog, the side panel and the action rail.
+//! - [`video`]: the video (epic E21): the player port, the hand-over of its frames,
+//!   the session model of the shown video and the rules of its control bar.
 //!
 //! [`Lightbox`] lives in the application runtime next to the library and survives
 //! every view; the machines of [`presentation`] and [`DeleteConfirm`] belong to the
@@ -36,15 +38,14 @@ pub mod pan_zoom;
 pub mod presentation;
 pub mod reduce;
 pub mod session;
+pub mod video;
 
 pub use delete_confirm::{DeleteConfirm, DeleteNotice};
 pub use image_controls::{
     Fullscreen, ImageControls, ImageRect, StageCursor, Viewport, WheelMode, WindowFullscreen,
     WINDOW_ANSWER_POLL, WINDOW_ANSWER_TIMEOUT,
 };
-pub use info::{
-    format_bytes, format_duration, info_rows, media_summary, video_placeholder_lines, InfoRow,
-};
+pub use info::{format_bytes, format_duration, info_rows, media_summary, InfoRow};
 pub use intents::{rebased, WriteState};
 pub use media::{
     bordered_rect, decode_refusal, edge_border, gif_first_frame, probe_dimensions, sniff_format,
@@ -73,10 +74,9 @@ pub use reduce::{
 };
 pub use session::{AddTag, Dismissal, FocusTarget, KeyOutcome, Session, Shown, ViewerKey};
 
-/// The locale keys of the placeholders that stand in for what the GPUI lightbox
-/// does not play yet (plan decision D8): the note under the video placeholder and
-/// the description of the GIF chip.
-pub const VIDEO_PLACEHOLDER_KEY: &str = "lightbox.placeholder.videoUnavailable";
+/// The locale key of the placeholder that stands in for what the GPUI lightbox does
+/// not play yet (plan decision D8): the description of the GIF chip. (A video plays
+/// since epic E21.)
 pub const GIF_PLACEHOLDER_KEY: &str = "lightbox.placeholder.gifStill";
 
 #[cfg(test)]
@@ -84,7 +84,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        GroupClipboard, NavigationStatus, StageKind, GIF_PLACEHOLDER_KEY, VIDEO_PLACEHOLDER_KEY,
+        video::ControlLabels, GroupClipboard, NavigationStatus, StageKind, GIF_PLACEHOLDER_KEY,
     };
     use crate::i18n::{Language, Locales};
 
@@ -138,6 +138,7 @@ mod tests {
         "lightbox.deleteConfirm.typeYesPlaceholder",
         "lightbox.deleteConfirm.confirm",
         "lightbox.mediaError.image",
+        "lightbox.mediaError.video",
         "lightbox.tagSaving",
         "lightbox.retryTagSave",
         "lightbox.tagDetailsLoading",
@@ -178,7 +179,8 @@ mod tests {
             .filter_map(NavigationStatus::notice_key),
         );
         assert_eq!(keys.len(), 10);
-        keys.extend([VIDEO_PLACEHOLDER_KEY, GIF_PLACEHOLDER_KEY]);
+        keys.push(GIF_PLACEHOLDER_KEY);
+        keys.extend(ControlLabels::KEYS);
         keys.extend([StageKind::Image, StageKind::Gif, StageKind::Video].map(StageKind::label_key));
         // What the view draws by name.
         keys.extend(VIEW_KEYS.iter().copied());

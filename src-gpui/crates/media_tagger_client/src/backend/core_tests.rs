@@ -381,6 +381,52 @@ fn get_asset_summaries_by_ids_skips_unknown_ids_and_limits_the_batch() {
         .is_ok());
 }
 
+/// `resolve_video_source` is the core part of `open_video`: the canonical path of an
+/// indexed video, and the core's own refusal for everything else, with its text.
+#[test]
+fn resolve_video_source_authorizes_a_video_and_refuses_with_the_cores_text() {
+    let core = TempCore::start();
+    core.write_image("image-00.png");
+    let clip = core.media_dir().join("clip.mp4");
+    fs::write(&clip, b"not decoded here").expect("write the clip");
+    let backend = core.backend();
+    backend
+        .scan_folder(TempCore::text(&core.media_dir()))
+        .expect("scan the media directory");
+    let items = everything(backend, "video").items;
+    let video = items
+        .iter()
+        .find(|asset| asset.kind == "video")
+        .expect("the clip is indexed as a video");
+    let image = items
+        .iter()
+        .find(|asset| asset.kind == "image")
+        .expect("the image is indexed");
+
+    assert_eq!(
+        backend.resolve_video_source(video.id).unwrap(),
+        clip.canonicalize().unwrap()
+    );
+    for (asset_id, text) in [
+        (image.id, format!("asset {} is not a video", image.id)),
+        (0, "asset id must be positive".to_owned()),
+        (9_999, "asset 9999 not found".to_owned()),
+    ] {
+        let error = backend.resolve_video_source(asset_id).unwrap_err();
+        assert_eq!(error.kind(), BackendErrorKind::Rejected, "{asset_id}");
+        assert_eq!(error.to_string(), text);
+    }
+    // A video whose file went away is refused, not opened.
+    fs::remove_file(&clip).unwrap();
+    assert_eq!(
+        backend
+            .resolve_video_source(video.id)
+            .unwrap_err()
+            .to_string(),
+        "video file is unavailable"
+    );
+}
+
 #[test]
 fn get_asset_details_reads_the_path_and_tags_of_one_asset() {
     let core = library(1);

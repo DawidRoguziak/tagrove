@@ -74,8 +74,12 @@ impl Default for ShellStart {
 #[allow(clippy::large_enum_variant)]
 pub enum MainScreen {
     /// The application: the shell over the runtime made of these parts, started as
-    /// the scenario asks.
-    Shell(RuntimeParts, ShellStart),
+    /// the scenario asks, with the video player of the process (`video::start`).
+    Shell(
+        RuntimeParts,
+        ShellStart,
+        Arc<dyn media_tagger_client::lightbox::video::VideoPlayer>,
+    ),
     /// The board of every shared control (`--scenario kit`).
     Kit,
 }
@@ -398,7 +402,8 @@ pub fn run_until_closed(
         // own or none.
         opener::install(Arc::new(opener::SystemOpener), cx);
         let opened = match screen {
-            MainScreen::Shell(parts, start) => {
+            MainScreen::Shell(parts, start, player) => {
+                crate::video::install(player, cx);
                 Opened::Shell(open_main_window_started(profile, parts, start, cx)?)
             }
             MainScreen::Kit => Opened::Kit(open_kit_window(profile, cx)?),

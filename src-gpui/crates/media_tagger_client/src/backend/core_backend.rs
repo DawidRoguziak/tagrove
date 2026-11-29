@@ -18,6 +18,7 @@
 
 use std::{
     panic::{catch_unwind, AssertUnwindSafe},
+    path::PathBuf,
     sync::{mpsc, Arc, Mutex, OnceLock},
     thread,
 };
@@ -39,7 +40,7 @@ use media_tagger_core::{
         asset_query_service, selection_service,
         thumb_service::{self, PendingThumbnail, ThumbnailRequestMode, ThumbnailRequestOutcome},
     },
-    usecases::{assets, import_export, scan, thumbs},
+    usecases::{assets, import_export, scan, thumbs, video},
 };
 
 use super::{
@@ -489,6 +490,11 @@ impl Backend for CoreBackend {
 
     fn get_video_tool_status(&self) -> BackendResult<VideoToolStatus> {
         rejected(thumbs::get_video_tool_status_service(self.state()?))
+    }
+
+    fn resolve_video_source(&self, asset_id: i64) -> BackendResult<PathBuf> {
+        let database = &self.state()?.database;
+        Ok(video::open_video_service(database, asset_id)?)
     }
 
     fn render_all_thumbnails(&self) -> BackendResult<ThumbnailRenderSummary> {

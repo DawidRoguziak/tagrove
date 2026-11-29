@@ -10,7 +10,7 @@ use media_tagger_client::{
     lightbox::media::LoadState,
     probe::{
         scroller, Busy, GalleryFacts, Look, ModelFacts, RendererFacts, ScrollbarFacts,
-        SettingsFacts, Snapshot, TimelineFacts, WindowFacts, TIMER_HORIZON,
+        SettingsFacts, Snapshot, TimelineFacts, VideoFacts, WindowFacts, TIMER_HORIZON,
     },
 };
 
@@ -48,13 +48,22 @@ pub fn look(window: &Window, activity: &Activity, cx: &App) -> Look {
         if thumbnails.pending() > 0 {
             busy.push(Busy::Thumbnails);
         }
-        if shell.lightbox().read(cx).originals().read(cx).is_loading() {
+        let lightbox = shell.lightbox().read(cx);
+        if lightbox.originals().read(cx).is_loading() {
             busy.push(Busy::Original);
+        }
+        let video = lightbox.video().read(cx);
+        if video.has_waiting() {
+            busy.push(Busy::Replies);
+        }
+        if video.model().busy() {
+            busy.push(Busy::Video);
         }
     }
     busy.extend(state::pending(now));
     Look {
         draws: state::draws(),
+        video_draws: state::video_draws(),
         busy,
     }
 }
@@ -154,6 +163,26 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
     let lightbox = shell.lightbox().read(cx);
     if lightbox.is_open() {
         facts.lightbox_media = Some(load_state(lightbox.originals().read(cx).state()));
+        let video = lightbox.video().read(cx).model();
+        if lightbox
+            .shown()
+            .is_some_and(|shown| shown.kind().is_video())
+        {
+            let snapshot = video.snapshot();
+            facts.video = Some(VideoFacts {
+                state: video.state_name(),
+                session: video.session(),
+                time: snapshot.map_or(0.0, |snapshot| snapshot.current_time),
+                duration: snapshot.map_or(0.0, |snapshot| snapshot.duration),
+                muted: snapshot.is_some_and(|snapshot| snapshot.muted),
+                volume: snapshot.map_or(1.0, |snapshot| snapshot.volume),
+                rate: snapshot.map_or(1.0, |snapshot| snapshot.rate),
+                fullscreen: lightbox
+                    .session()
+                    .is_some_and(|session| session.video_fullscreen()),
+                first_frame: video.first_frame_shown(),
+            });
+        }
         let panel = lightbox.sidebar_scroll();
         facts.scrollbars.push(scrollbar(
             scroller::LIGHTBOX_PANEL,

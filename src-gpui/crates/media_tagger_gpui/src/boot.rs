@@ -3,8 +3,9 @@
 //!
 //! It runs the framework-free phases of `media_tagger_core::app::bootstrap` in the
 //! order of the Tauri adapter (`src-tauri/src/lib.rs`), without the phases that only
-//! exist there (managed state, native video): app-data directory → `InstanceLock` →
-//! `open_storage` → `resolve_ffmpeg_path` → `start_workers`.
+//! exist there (managed state): app-data directory → `InstanceLock` →
+//! `open_storage` → `resolve_ffmpeg_path` → `start_workers`. The video player, which
+//! needs no core, is made next to it in `lib.rs` (`video::start`, epic E21).
 
 use std::{
     fs,

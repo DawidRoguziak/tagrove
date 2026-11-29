@@ -110,6 +110,10 @@ pub struct RuntimeParts {
 /// The runtime entity.
 pub struct Runtime {
     driver: Driver<AppRuntime, RuntimeRunner>,
+    /// The backend and the executor of the models, for the lightbox's video model,
+    /// which belongs to its view (epic E21).
+    backend: Arc<dyn Backend>,
+    executor: Arc<dyn Executor>,
     /// The gallery's thumbnails; they outlive the gallery view.
     thumbnails: Entity<Thumbnails>,
     /// The clicks of a comparison scenario that wait for their tiles' rows.
@@ -148,6 +152,8 @@ impl Runtime {
             let executor = parts.executor.clone();
             cx.new(|cx| Thumbnails::new(backend, executor, cx))
         };
+        let backend = parts.backend.clone();
+        let executor = parts.executor.clone();
         let driver = Driver::with_wake(
             AppRuntime::new(parts.config),
             RuntimeRunner::new(parts.backend, parts.prefs),
@@ -163,6 +169,8 @@ impl Runtime {
         ui::theme::set_active(parts.config.theme, cx);
         Self {
             driver,
+            backend,
+            executor,
             thumbnails,
             scripted_selection: &[],
             scripted_search_focus: false,
@@ -496,6 +504,16 @@ impl Runtime {
     /// The thumbnails of the gallery's tiles.
     pub fn thumbnails(&self) -> &Entity<Thumbnails> {
         &self.thumbnails
+    }
+
+    /// The backend of the models.
+    pub fn backend(&self) -> &Arc<dyn Backend> {
+        &self.backend
+    }
+
+    /// The executor backend calls run on.
+    pub fn executor(&self) -> &Arc<dyn Executor> {
+        &self.executor
     }
 
     /// Texts in the runtime's language.

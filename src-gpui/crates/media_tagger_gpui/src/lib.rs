@@ -16,6 +16,7 @@ pub mod runtime;
 pub mod scenario;
 pub mod thumbs;
 pub mod ui;
+pub mod video;
 pub mod views;
 pub mod window;
 
@@ -36,8 +37,8 @@ use window::{MainScreen, ShellStart};
 ///
 /// Order: identifier guard → scenario guard → control guard → display check (a named
 /// display server must answer) → app-data directory → `boot::start` (instance lock,
-/// storage, ffmpeg, workers) → preferences → backend → window, whose runtime then
-/// starts (library, startup scan, scan roots). Nothing touches the disk before the
+/// storage, ffmpeg, workers) → preferences → backend → video player → window, whose
+/// runtime then starts (library, startup scan, scan roots). Nothing touches the disk before the
 /// identifier, scenario and control guards have passed, and nothing opens the profile
 /// before a display server has answered.
 ///
@@ -49,6 +50,9 @@ use window::{MainScreen, ShellStart};
 /// `scenario` is the id given with `--scenario`; see [`scenario::start_state`].
 /// `control` asks for the E2E control surface (`--control`); see [`control`].
 pub fn run(scenario: Option<&str>, control: bool) -> Result<(), Box<dyn Error>> {
+    // libmpv refuses to start with another numeric locale, and `setlocale` is not
+    // thread-safe: first, before any thread of the process starts (epic E21).
+    video::set_numeric_locale();
     run_started_with(
         profile::BUILT_IDENTIFIER,
         scenario,
@@ -159,6 +163,9 @@ pub fn run_started_with(
                         lightbox: start.lightbox,
                         settings: start.settings,
                     },
+                    // One player for the process; without libmpv every video opens
+                    // into its error state and nothing else changes.
+                    video::start(),
                 ),
             )
         }

@@ -185,6 +185,10 @@ pub enum Busy {
     ScrollIdle,
     /// The pointer rests on an element whose tooltip has not shown yet.
     TooltipDelay,
+    /// The lightbox's video opens, waits for its first frame or for the answer to a
+    /// control. A frame drawn only for the next frame of a playing video is not work
+    /// ([`IdleWatch`]).
+    Video,
     /// The window drew a frame since the last look.
     Drawing,
     /// No frame was offered to the window in time.
@@ -192,7 +196,7 @@ pub enum Busy {
 }
 
 impl Busy {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Backend,
         Self::Replies,
         Self::Timers,
@@ -201,6 +205,7 @@ impl Busy {
         Self::ModalFade,
         Self::ScrollIdle,
         Self::TooltipDelay,
+        Self::Video,
         Self::Drawing,
         Self::NoFrame,
     ];
@@ -216,6 +221,7 @@ impl Busy {
             Self::ModalFade => "modal-fade",
             Self::ScrollIdle => "scroll-idle",
             Self::TooltipDelay => "tooltip-delay",
+            Self::Video => "video",
             Self::Drawing => "drawing",
             Self::NoFrame => "no-frame",
         }
@@ -227,6 +233,8 @@ impl Busy {
 pub struct Look {
     /// Frames the window has drawn so far.
     pub draws: u64,
+    /// Of those, the frames that drew a new frame of the lightbox's video.
+    pub video_draws: u64,
     /// Work that is pending now; never [`Busy::Drawing`], which the watch adds.
     pub busy: Vec<Busy>,
 }
@@ -249,11 +257,19 @@ pub enum IdleStep {
 ///
 /// The first look only sets the mark, so the answer to an input never comes before
 /// the frame that input's effects could draw.
+///
+/// A playing video draws frames without end (epic E21). A frame that drew a new
+/// frame of the video does not count as drawn: when every frame since the mark drew
+/// one, the window rests as far as the models go, and the last frame shows their
+/// state together with whatever picture the video had then. Opening the video,
+/// waiting for its first frame and the answer to a control are work of their own
+/// ([`Busy::Video`]).
 #[derive(Debug, Clone)]
 pub struct IdleWatch {
     timeout: Duration,
-    /// The draw count of the last look, when that look found nothing pending.
-    quiet_since: Option<u64>,
+    /// The draw counts (all, video) of the last look, when that look found nothing
+    /// pending.
+    quiet_since: Option<(u64, u64)>,
 }
 
 impl IdleWatch {
@@ -266,11 +282,16 @@ impl IdleWatch {
 
     /// One look, `waited` after the request arrived.
     pub fn look(&mut self, waited: Duration, look: &Look) -> IdleStep {
-        let drew = self.quiet_since.is_some_and(|draws| draws != look.draws);
-        if look.busy.is_empty() && self.quiet_since == Some(look.draws) {
+        let drew = self.quiet_since.is_some_and(|(draws, video_draws)| {
+            look.draws.saturating_sub(draws) != look.video_draws.saturating_sub(video_draws)
+        });
+        if look.busy.is_empty() && self.quiet_since.is_some() && !drew {
             return IdleStep::Idle;
         }
-        self.quiet_since = look.busy.is_empty().then_some(look.draws);
+        self.quiet_since = look
+            .busy
+            .is_empty()
+            .then_some((look.draws, look.video_draws));
         if waited >= self.timeout {
             let mut busy = look.busy.clone();
             if drew || busy.is_empty() {
@@ -452,6 +473,8 @@ pub struct WindowFacts {
     pub settings: Option<SettingsFacts>,
     /// What the lightbox's stage does with its original, while the lightbox is open.
     pub lightbox_media: Option<&'static str>,
+    /// The lightbox's video, while one is shown.
+    pub video: Option<VideoFacts>,
     /// The text of the tooltip the last frame drew.
     pub tooltip: Option<String>,
     /// The overlay scrollbars of the scrollers that are drawn.
@@ -470,6 +493,27 @@ pub struct RendererFacts {
     /// The adapter is a rasterizer on the CPU (Mesa's llvmpipe on a display without
     /// direct rendering), not a graphics card.
     pub software: bool,
+}
+
+/// The video of the lightbox (`lightbox.video` of a snapshot).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VideoFacts {
+    /// `none`, `opening`, `playing`, `paused` or `error`
+    /// (`VideoModel::state_name`).
+    pub state: &'static str,
+    /// The player's session, once committed.
+    pub session: Option<u64>,
+    /// Seconds.
+    pub time: f64,
+    pub duration: f64,
+    pub muted: bool,
+    /// From 0 to 1.
+    pub volume: f64,
+    pub rate: f64,
+    /// The video is shown in fullscreen.
+    pub fullscreen: bool,
+    /// A frame of the session was drawn (else the poster is shown).
+    pub first_frame: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -644,6 +688,20 @@ impl Snapshot {
                         "fileName": lightbox.file_name,
                         "kind": lightbox.kind,
                         "media": window.lightbox_media,
+                        "video": window.video.as_ref().map_or(Value::Null, |video| {
+                            json!({
+                                "state": video.state,
+                                "session": video.session,
+                                // Tenths of a second are enough for an assertion.
+                                "time": (video.time * 10.0).round() / 10.0,
+                                "duration": (video.duration * 10.0).round() / 10.0,
+                                "muted": video.muted,
+                                "volume": (video.volume * 100.0).round() / 100.0,
+                                "rate": video.rate,
+                                "fullscreen": video.fullscreen,
+                                "firstFrame": video.first_frame,
+                            })
+                        }),
                     })
                 }),
             );
@@ -660,9 +718,10 @@ mod tests {
 
     use super::{
         busy_names, error_line, failure_line, frame_log_line, hello_line, parse_request,
-        reply_line, Busy, GalleryFacts, IdleStep, IdleWatch, Look, ModelFacts, Outcome,
-        RendererFacts, Request, RequestError, Screen, ScrollbarFacts, SettingsFacts, Snapshot,
-        TimelineFacts, WindowFacts, MAX_REQUEST_BYTES, MAX_REQUEST_ID, REPLY_PREFIX,
+        reply_line, Busy, GalleryFacts, IdleStep, IdleWatch, LightboxFacts, Look, ModelFacts,
+        Outcome, RendererFacts, Request, RequestError, Screen, ScrollbarFacts, SettingsFacts,
+        Snapshot, TimelineFacts, VideoFacts, WindowFacts, MAX_REQUEST_BYTES, MAX_REQUEST_ID,
+        REPLY_PREFIX,
     };
     use crate::{
         backend::FakeBackend,
@@ -775,8 +834,54 @@ mod tests {
     fn look(draws: u64, busy: &[Busy]) -> Look {
         Look {
             draws,
+            video_draws: 0,
             busy: busy.to_vec(),
         }
+    }
+
+    fn video_look(draws: u64, video_draws: u64, busy: &[Busy]) -> Look {
+        Look {
+            draws,
+            video_draws,
+            busy: busy.to_vec(),
+        }
+    }
+
+    /// A playing video draws a frame every time; that alone is not drawing. A frame
+    /// drawn for anything else as well is, and the video's own work is a reason.
+    #[test]
+    fn frames_of_a_playing_video_alone_leave_the_window_idle() {
+        let mut watch = IdleWatch::new(TIMEOUT);
+        assert_eq!(watch.look(FRAME, &video_look(10, 3, &[])), IdleStep::Wait);
+        assert_eq!(
+            watch.look(FRAME * 2, &video_look(11, 4, &[])),
+            IdleStep::Idle
+        );
+
+        let mut watch = IdleWatch::new(TIMEOUT);
+        assert_eq!(watch.look(FRAME, &video_look(10, 3, &[])), IdleStep::Wait);
+        // Two frames drawn, one of them without a new video frame.
+        assert_eq!(
+            watch.look(FRAME * 2, &video_look(12, 4, &[])),
+            IdleStep::Wait
+        );
+        assert_eq!(
+            watch.look(FRAME * 3, &video_look(13, 5, &[])),
+            IdleStep::Idle
+        );
+
+        let mut watch = IdleWatch::new(TIMEOUT);
+        for frame in 1..10_u32 {
+            let count = u64::from(frame);
+            assert_eq!(
+                watch.look(FRAME * frame, &video_look(count, count, &[Busy::Video])),
+                IdleStep::Wait
+            );
+        }
+        assert_eq!(
+            watch.look(TIMEOUT, &video_look(10, 10, &[Busy::Video])),
+            IdleStep::TimedOut(vec![Busy::Video])
+        );
     }
 
     const TIMEOUT: Duration = Duration::from_secs(5);
@@ -910,8 +1015,15 @@ mod tests {
     #[test]
     fn a_snapshot_has_the_documented_members() {
         let driver = runtime();
+        let mut model = ModelFacts::of(driver.model());
+        model.lightbox = Some(LightboxFacts {
+            asset_id: 4,
+            index: Some(3),
+            file_name: "clip.mp4".to_owned(),
+            kind: "video".to_owned(),
+        });
         let snapshot = Snapshot {
-            model: Some(ModelFacts::of(driver.model())),
+            model: Some(model),
             window: WindowFacts {
                 width: 1440,
                 height: 900,
@@ -936,7 +1048,18 @@ mod tests {
                     section: "scan",
                     scroll_top: 3.6,
                 }),
-                lightbox_media: None,
+                lightbox_media: Some("loading"),
+                video: Some(VideoFacts {
+                    state: "playing",
+                    session: Some(2),
+                    time: 1.26,
+                    duration: 6.0,
+                    muted: false,
+                    volume: 0.4,
+                    rate: 1.5,
+                    fullscreen: false,
+                    first_frame: true,
+                }),
                 tooltip: Some("Open settings".to_owned()),
                 scrollbars: vec![ScrollbarFacts {
                     name: super::scroller::SETTINGS_PAGE,
@@ -977,7 +1100,24 @@ mod tests {
                     "timeline": { "months": 31, "label": "August 2022", "focused": false }
                 },
                 "settings": { "section": "scan", "scrollTop": 4.0, "locked": false },
-                "lightbox": null,
+                "lightbox": {
+                    "assetId": 4,
+                    "index": 3,
+                    "fileName": "clip.mp4",
+                    "kind": "video",
+                    "media": "loading",
+                    "video": {
+                        "state": "playing",
+                        "session": 2,
+                        "time": 1.3,
+                        "duration": 6.0,
+                        "muted": false,
+                        "volume": 0.4,
+                        "rate": 1.5,
+                        "fullscreen": false,
+                        "firstFrame": true
+                    }
+                },
                 "tooltip": "Open settings",
                 "scrollbars": [
                     { "name": "settings-page", "visible": true, "offset": 120.0, "maxOffset": 900.0 }

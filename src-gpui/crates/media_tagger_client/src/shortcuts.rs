@@ -34,6 +34,17 @@
 //! in and `-` to zoom out. All but the arrows type a character and are bound outside
 //! a text field only; the arrows need no such rule, because a focused field binds
 //! them itself, deeper (they move its caret, as in the Tauri interface).
+//!
+//! The lightbox's video (epic E21) nests two contexts in the lightbox's, so its
+//! arrows win over the lightbox's: [`KeyContext::VideoPlayer`], the focused picture
+//! of the player, and [`KeyContext::VideoControl`], the buttons of its bar. In both,
+//! Arrow left and right without a modifier seek by five seconds
+//! (`LightboxVideoPlayer.tsx` and the native buttons of `surface.rs`), except on the
+//! speed button, where they do nothing but stop before the lightbox's previous and
+//! next (the GTK menu button keeps its arrows); the sliders and the speed menu keep
+//! their own keys. Space and Enter, which toggle the pause on
+//! the focused picture and ignore a held key, are not bindings: a binding does not
+//! know whether its key repeats, so the picture reads them from its key events.
 
 /// A key context of the application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -46,10 +57,22 @@ pub enum KeyContext {
     Settings,
     /// The open lightbox, over either view.
     Lightbox,
+    /// The focused picture of the lightbox's video.
+    VideoPlayer,
+    /// A focused button of the video's controls: play, mute and fullscreen seek with
+    /// the arrows, the speed button only keeps them from the lightbox.
+    VideoControl,
 }
 
 impl KeyContext {
-    pub const ALL: [Self; 4] = [Self::Shell, Self::Gallery, Self::Settings, Self::Lightbox];
+    pub const ALL: [Self; 6] = [
+        Self::Shell,
+        Self::Gallery,
+        Self::Settings,
+        Self::Lightbox,
+        Self::VideoPlayer,
+        Self::VideoControl,
+    ];
 
     /// The identifier GPUI's key dispatch matches.
     pub const fn name(self) -> &'static str {
@@ -58,6 +81,8 @@ impl KeyContext {
             Self::Gallery => "Gallery",
             Self::Settings => "Settings",
             Self::Lightbox => "Lightbox",
+            Self::VideoPlayer => "VideoPlayer",
+            Self::VideoControl => "VideoControl",
         }
     }
 
@@ -67,6 +92,7 @@ impl KeyContext {
         match self {
             Self::Shell => None,
             Self::Gallery | Self::Settings | Self::Lightbox => Some(Self::Shell),
+            Self::VideoPlayer | Self::VideoControl => Some(Self::Lightbox),
         }
     }
 }
@@ -96,6 +122,9 @@ pub enum ShortcutCommand {
     LightboxResetZoom,
     LightboxZoomIn,
     LightboxZoomOut,
+    /// Seeks the lightbox's video five seconds back or forward.
+    VideoSeekBackward,
+    VideoSeekForward,
 }
 
 /// One key binding of the application.
@@ -204,6 +233,26 @@ pub const SHORTCUTS: &[Shortcut] = &[
         keystroke: "-",
         command: ShortcutCommand::LightboxZoomOut,
         context: KeyContext::Lightbox,
+    },
+    Shortcut {
+        keystroke: "left",
+        command: ShortcutCommand::VideoSeekBackward,
+        context: KeyContext::VideoPlayer,
+    },
+    Shortcut {
+        keystroke: "right",
+        command: ShortcutCommand::VideoSeekForward,
+        context: KeyContext::VideoPlayer,
+    },
+    Shortcut {
+        keystroke: "left",
+        command: ShortcutCommand::VideoSeekBackward,
+        context: KeyContext::VideoControl,
+    },
+    Shortcut {
+        keystroke: "right",
+        command: ShortcutCommand::VideoSeekForward,
+        context: KeyContext::VideoControl,
     },
 ];
 

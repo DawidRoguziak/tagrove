@@ -66,6 +66,40 @@ const ICON_FILES: [(&str, &[u8]); 22] = [
     ("trash", include_bytes!("../../assets/icons/trash.svg")),
 ];
 
+/// The glyphs of the video's control bar (epic E21), served under `video/`: the
+/// symbolic icons GTK drew on the native bar of the Tauri player. They are not icons
+/// of `UiIcon`, so they are not in `IconName`.
+pub const VIDEO_GLYPHS: &[(&str, &[u8])] = &[
+    (
+        "video/play.svg",
+        include_bytes!("../../assets/video/play.svg"),
+    ),
+    (
+        "video/pause.svg",
+        include_bytes!("../../assets/video/pause.svg"),
+    ),
+    (
+        "video/volume-high.svg",
+        include_bytes!("../../assets/video/volume-high.svg"),
+    ),
+    (
+        "video/volume-low.svg",
+        include_bytes!("../../assets/video/volume-low.svg"),
+    ),
+    (
+        "video/volume-muted.svg",
+        include_bytes!("../../assets/video/volume-muted.svg"),
+    ),
+    (
+        "video/fullscreen.svg",
+        include_bytes!("../../assets/video/fullscreen.svg"),
+    ),
+    (
+        "video/exit-fullscreen.svg",
+        include_bytes!("../../assets/video/exit-fullscreen.svg"),
+    ),
+];
+
 /// The SVG source of an icon.
 pub fn icon_svg(icon: IconName) -> &'static str {
     let (_, bytes) = ICON_FILES
@@ -81,6 +115,9 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        if let Some((_, bytes)) = VIDEO_GLYPHS.iter().find(|(glyph, _)| *glyph == path) {
+            return Ok(Some(Cow::Borrowed(bytes)));
+        }
         let Some((icon, variant)) = IconName::from_asset_path(path) else {
             return Ok(None);
         };

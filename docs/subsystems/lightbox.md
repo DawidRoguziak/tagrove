@@ -346,8 +346,9 @@ Epic E15 ports the selection lifecycle, navigation and edits described above to 
 crate of the GPUI port, without a GUI
 ([ADR 0037](../adr/0037-gpui-client-backend-port-and-model-convention.md),
 [ADR 0045](../adr/0045-gpui-lightbox-model-embedded-with-a-ticket-range-and-tag-saves-as-changes.md)).
-The lightbox view, the image stage and the GIF and video placeholders are epic E16
-([the next section](#gpui-port-the-lightbox-view)). The Tauri path is unchanged.
+The lightbox view, the image stage and the GIF placeholder are epic E16
+([the next section](#gpui-port-the-lightbox-view)); the video is epic E21
+([GPUI port: the video](#gpui-port-the-video)). The Tauri path is unchanged.
 
 | Solid (`src/features/lightbox`) | GPUI client (`src-gpui/crates/media_tagger_client/src/lightbox/`) |
 | --- | --- |
@@ -450,8 +451,9 @@ decides to the client crate
 ([ADR 0046](../adr/0046-gpui-lightbox-reads-and-decodes-the-original-itself-within-a-budget.md);
 a picture over the decode budget is shown reduced since
 [ADR 0050](../adr/0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md)).
-GIFs are shown as their first frame and videos as a placeholder (plan decision D8; the
-animation is epic E20, native video epic E21). The Tauri path is unchanged.
+GIFs are shown as their first frame (plan decision D8; the animation is epic E20). Videos
+play since epic E21 ([GPUI port: the video](#gpui-port-the-video)). The Tauri path is
+unchanged.
 
 | Solid (`src/features/lightbox`) | GPUI |
 | --- | --- |
@@ -465,7 +467,7 @@ animation is epic E20, native video epic E21). The Tauri path is unchanged.
 | `LightboxToolbar.tsx`, `MediaGroupSetter.tsx`, `LightboxTagPanel.tsx`, `LightboxInfoPanel.tsx`, `LightboxDeleteConfirmDialog.tsx` | adapter `views/lightbox/sidebar.rs` |
 | The webview's image loading | adapter `media.rs`: `Originals` |
 | `LightboxBoundary.tsx` | none: the adapter loads no view lazily, so there is no load failure to show |
-| `video/` | none: the placeholder of `stage.rs` (epic E21) |
+| `video/` | client `lightbox/video/`, adapter `video/` and `views/lightbox/video.rs` ([GPUI port: the video](#gpui-port-the-video)) |
 
 - **Ownership.** `LightboxView` lives as long as the shell, which draws it over whatever view
   is shown and sends `LightboxCommand::Select` for the gallery's `GalleryEvent::OpenAsset`
@@ -549,8 +551,9 @@ animation is epic E20, native video epic E21). The Tauri path is unchanged.
   layer lies above. `0`, `+`, `=` and `-` are an image's and a GIF's.
 - **Fullscreen.** `f` and the rail's button make the window fullscreen and lay the dialog out
   over all of it; the Information panel closes on the way in. Leaving takes the window out
-  of fullscreen only when the lightbox put it there. A selected video, a closed lightbox and
-  Escape leave it. For a video the key and the button are taken and do nothing. A window can
+  of fullscreen only when the lightbox put it there. A closed lightbox and Escape leave it;
+  an image's fullscreen follows the selection to another image and ends when a video is
+  selected. A video's fullscreen is described under [the video](#gpui-port-the-video). A window can
   only be toggled and answers later, and a second toggle before the answer takes the first
   back on X11 but repeats it on Wayland. So the view never toggles a window whose answer is
   still due (`WindowFullscreen`): it keeps what is wanted and toggles once more when the
@@ -648,10 +651,9 @@ animation is epic E20, native video epic E21). The Tauri path is unchanged.
   pixels (`edge_border`, `with_edge_border`), laid out so that the border falls outside the
   picture's rectangle (`bordered_rect`): enlarged on the stage it has a sharp edge all
   round, as in the webview, instead of an edge mixed with its neighbour on the page.
-- **GIF and video.** A GIF is cut down to its first frame before it is decoded and drawn with
-  a chip (`gallery.gifChip`, described by `lightbox.placeholder.gifStill`). A video shows its
-  thumbnail as a poster, the Video label, dimensions, duration and size, and
-  `lightbox.placeholder.videoUnavailable`; nothing is opened or played.
+- **GIF.** A GIF is cut down to its first frame before it is decoded and drawn with a chip
+  (`gallery.gifChip`, described by `lightbox.placeholder.gifStill`). A video is never
+  decoded here; it plays ([the video](#gpui-port-the-video)).
 - **Deletion notice.** `deleteMedia` of `LightboxModal.tsx` calls `window.alert` after an
   accepted deletion whose source was missing already (`lightbox.deleteConfirm.sourceMissing`)
   or whose cleanup is pending (`lightbox.deleteConfirm.cleanupPending` with the recovery
@@ -693,6 +695,90 @@ animation is epic E20, native video epic E21). The Tauri path is unchanged.
   focus the layer gave it, without a ring), since the Tauri steps park the pointer on the
   rail and a capture shows no caret.
 
+## GPUI port: the video
+
+Epic E21 plays a video in the GPUI lightbox with the libmpv player of the Tauri adapter and
+draws its frames as pictures of the window
+([ADR 0057](../adr/0057-gpui-video-plays-with-the-libmpv-software-renderer-as-window-pictures.md)).
+The Tauri path is unchanged.
+
+| Solid and Tauri | GPUI |
+| --- | --- |
+| `video/createNativeVideoSession.ts` | client `lightbox/video/model.rs`: `VideoModel`, `VideoInput`, `VideoEffect`, `VideoRunner` |
+| `commands/video.rs` (`open_video`'s source) | `Backend::resolve_video_source` (`usecases::video::open_video_service`) |
+| `src-tauri/src/video/player.rs` | client `lightbox/video/port.rs` (`VideoPlayer`, `PlayerCommand`, `PlaybackSnapshot`, `PlayerEvent`), adapter `video/player.rs` (`MpvPlayer`) |
+| `src-tauri/src/video/mpv_events.rs` | adapter `video/events.rs` (unchanged logic) |
+| `src-tauri/src/video/surface.rs` (GL render, GTK controls) | adapter `video/render.rs` (software render), `video/playback.rs` (`VideoPlayback`), `views/lightbox/video.rs`; the rules of the bar in client `lightbox/video/controls.rs` |
+| `LightboxVideoPlayer.tsx` | adapter `views/lightbox/video.rs` |
+
+- **Threads.** The UI thread calls no libmpv function: the port's methods only queue. The
+  playback worker runs commands and reads properties; the render thread renders with
+  `MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME = 0` and calls nothing else of the core. Frames go
+  to the UI thread through `FrameSlot` (at most one waits, a newer one replaces it, one
+  wake until it is taken), and the video's inbox and the slot share one coalesced wake.
+- **Session.** As `createNativeVideoSession`: showing a video is an activation; the player
+  reserves a request, the backend resolves the authorized path, the player opens it and
+  answers with its session. Late replies and events of an ended activation are dropped (a
+  late committed session is closed); events that come before the session is known are
+  applied once it is. A→B→A opens A again; navigation, another kind and closing cancel the
+  open and close the session. Controls go in input order to the current session only.
+- **Stage.** The video's rectangle is fitted into the stage from the player's metadata, else
+  the stored dimensions, else 16:9. The thumbnail is its poster until the first frame is
+  drawn. Frames are rendered at the rectangle's size in device pixels, never above the
+  video's own; a resize renders the current frame again, also when paused.
+- **Controls.** The bar of `NATIVE_CONTROLS_CSS`: 88 px over the bottom of the rectangle (cut
+  to its height), the gradient to `rgba(8, 9, 10, 0.82)`; the seek bar over
+  a row with play/pause, mute, the 0–100 % volume slider and `current / duration`
+  (monospace 12 px), then the speed and fullscreen. GTK 3 draws no CSS padding on the bar's
+  event box, so the rows reach its edges; `min-width`/`min-height` count the content box, so
+  a button is 34 + 2 × 4 = 42 px square with radius 6 px; a scale keeps the theme's 12 px
+  padding around its 6 px trough (the seek bar is 32 px high, the 80 px volume slider has a
+  56 px trough), the filled part reaches 1 px past the trough and the 13 px knob is centred
+  on the trough at the value. The GPUI bar follows these measured sizes. Buttons have the
+  hover `rgba(255, 255, 255, 0.14)` and an inset 2 px `#10b981` ring when the focus is
+  visible. Raising the volume unmutes, mute keeps the level, unmuting at zero restores
+  100 %; seeking waits for a known duration; a snapshot does not move a slider being
+  dragged. The sliders keep their own keys (volume ±1 and ±10, the seek bar a thousandth
+  and a hundredth of the video, Home and End). The tooltips are the GTK ones
+  (`lightbox.videoControls.*`, `lightbox.fullscreen`, `lightbox.exitFullscreen`; the volume
+  with its percent) and follow the language without restarting playback. The glyphs are
+  drawings of GTK's symbolic icons (`assets/video/`). The bar does not fade.
+- **Speed menu.** 0.5, 0.75, 1, 1.25, 1.5 and 2× above the speed button, a non-modal layer of
+  the layer stack: Escape closes it first, a press beside it only closes it (the press and
+  its release are eaten), a choice sets the speed and closes it, and the focus goes back to
+  the button when it was in the menu.
+- **Keys and focus.** A left click on the picture focuses the player and toggles the pause.
+  On the focused player (`KeyContext::VideoPlayer`) Arrow left and right seek by five seconds
+  and Space and Enter toggle the pause (a held key repeats nothing); the play, mute and
+  fullscreen buttons (`KeyContext::VideoControl`) take the arrows too, and on the speed
+  button the arrows do nothing (they never reach the lightbox). Elsewhere the arrows
+  go to the previous or next result; the zoom keys do nothing for a video; `f` and both
+  fullscreen buttons toggle the video's fullscreen anywhere in the lightbox but a text field.
+  Escape: the speed menu, then the video's fullscreen, then the delete confirmation, then the
+  drawer of a narrow window, then the lightbox.
+- **Fullscreen.** The window goes fullscreen through `WindowFullscreen`; the backdrop's
+  padding, the floating buttons, the top reserve, the action rail and the side panel go
+  (the panel keeps its choice); the bar stays on the picture; the drawer's inertness ends.
+  Another selection and closing the lightbox end it and restore the window. A change the
+  window manager makes while a video is shown is followed both ways
+  (`Session::sync_fullscreen` with `adopt`), and Escape then takes the window back out; a
+  window that was fullscreen before the video showed is not taken over.
+- **Errors.** A fatal error (the resolution refused, the open failed, a decoder error,
+  libmpv missing) shows `lightbox.mediaError.video` with Retry (`gallery.retry`), a new
+  activation. A control that failed shows `lightbox.videoControls.controlError` over the top
+  of the video with Close (`common.close`); playback goes on. Without libmpv the application
+  starts with an `UnavailablePlayer` and every video shows the error state.
+- **Textures.** A frame becomes a texture without another copy; the frame drawn before is
+  dropped with `cx.drop_image` at the next render, and a frame no render reached is dropped
+  when the next replaces it. At most three frames live, also while the window draws nothing
+  (minimised). A frame small enough to share a texture page carries a border of its own edge
+  pixels, laid outside the video's rectangle, for a video smaller than its rectangle.
+- **Not applicable.** `nativePanelReady` and hiding the stage under the narrow drawer: nothing
+  native lies over the interface, so the panel opens at once and the drawer is drawn over the
+  stage (playback goes on, as in Tauri).
+- **Scenario.** `lightbox-video` pauses a scripted video on its first frame drawn so the
+  window's pixels settle for the capture; its GPUI steps wait for `lightbox.video.firstFrame`.
+
 ## Known limitations and maintenance hazards
 
 - The shared details cache (256-entry LRU, identity- and query-guarded) also validate metadata-generation stamps, rejecting cached snapshots made obsolete by favorite/group mutations. Full DB restore and library clear advance the shared identity epoch and clear the shared details cache, requests, and pending tag mutation state. Successful deletion creates a per-ID tombstone generation before refresh work, so an older detail response cannot repopulate a deleted or reused ID.
@@ -703,6 +789,7 @@ animation is epic E20, native video epic E21). The Tauri path is unchanged.
 - Final staged-delete cleanup can fail after DB commit; the UI reports the recovery path and the durable journal retries cleanup at startup.
 - Details and media failures have localized error UI; details also has Retry. Clipboard failure clears feedback, and some fullscreen shortcut failures are caught without an alert.
 - A video whose audio track cannot be played because no audio device opens plays silently, with no indication in the UI.
+- GPUI: a video smaller than its rectangle is rendered at its own size and drawn enlarged. A frame that shares a texture page carries a border of its own edge pixels ([ADR 0050](../adr/0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md), [ADR 0057](../adr/0057-gpui-video-plays-with-the-libmpv-software-renderer-as-window-pictures.md)); only a frame with a side over the texture limit less two pixels gets none, and its outer edge may be mixed with a neighbour on the page.
 - GPUI port: a picture over the decode budget is shown reduced only where a decoder gives its rows or a scale ([ADR 0050](../adr/0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md)): an interlaced PNG or GIF, a progressive, lossless, CMYK or 16-bit JPEG, a BMP that is not plain 24 or 32 bits and a WebP whose canvas is over the budget still show the media error, where the webview shows them (WebKitGTK 2.54.2 was seen to show JPEG and PNG pictures of 400 megapixels and of 40,000 px a side). A reduced JPEG has up to half the side the budget would hold, because its decoder scales by powers of two. A GIF whose first frame is wider or taller than its logical screen is cut to the screen, over the budget and within it, where the webview was seen to make the picture as large as the frame; and a GIF whose first frame has no width or height, or whose data end early, shows the media error where the webview was seen to show an empty picture. Nothing says that a picture is reduced. A strongly reduced picture is drawn without mipmaps (the webview was seen to drop thin lines at such a reduction too); headings have no letter spacing, so a long heading can wrap where the webview's fits. A GIF whose first frame declares more than the budget and is interlaced shows the media error ([ADR 0051](../adr/0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md)).
 - GPUI port, the pointer: the fitted picture shows the pointing hand where the webview shows the magnifying glass. `CursorStyle` of the pinned GPUI has no zoom cursor (`crates/gpui/src/platform.rs`, lines 3041 to 3126) and neither Linux platform is given a name for one (`crates/gpui_linux/src/linux/platform.rs`, line 1364; `wayland.rs`, lines 18 to 41), although cursor themes and `wp_cursor_shape` have `zoom-in`. The closed hand of a drag is asked of the whole window for as long as the drag lasts, which is what pointer capture is expected to show in the webview; neither was looked at on a real display (what WebKitGTK shows over a button while the stage holds the pointer was not observed, and GPUI's test platform lets no test outside its crate read the cursor a window ends up with, so the window tests read the view's request).
 - GPUI port, touch: the rule is wired (a press made of a touch keeps the controls shown), and the pinned GPUI never reports a touch on Linux. Its X11 window asks for motion, button, enter and leave events only (`crates/gpui_linux/src/linux/x11/window.rs`, lines 719 to 723), so a touch arrives as the pointer events the X server makes of it and the controls fade as for a mouse; its Wayland client binds the keyboard and the pointer of a seat and not its touch (`wayland/client.rs`, lines 1963 to 1995), so a touch does not reach the window at all. `PlatformInput::Touch` is produced by GPUI's web and iOS platforms only. The media query `(hover: none) and (pointer: coarse)`, which keeps the controls shown on a touch-only device before anything is pressed, has no counterpart: GPUI does not tell which pointing devices a seat has.

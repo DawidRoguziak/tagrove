@@ -11,8 +11,9 @@
 //! keeps drawing the last [`Shown`] values and takes no input.
 //!
 //! - `stage.rs`: the media column: the stage with the picture, the GIF's first
-//!   frame or the video placeholder (plan decision D8), what floats over it, and the
-//!   action rail.
+//!   frame (plan decision D8) or the video, what floats over it, and the action rail.
+//! - `video.rs`: the video (epic E21): its frame or poster, the control bar, the
+//!   speed menu, the notice of a failed control and the error state with Retry.
 //! - `sidebar.rs`: the side panel: header, media group, tags, Information and the
 //!   inline delete confirmation.
 //!
@@ -22,6 +23,15 @@
 
 mod sidebar;
 mod stage;
+mod video;
+
+pub use video::{
+    rate_option_selector, VIDEO_CONTROLS_SELECTOR, VIDEO_CONTROL_ERROR_CLOSE_ID,
+    VIDEO_CONTROL_ERROR_SELECTOR, VIDEO_FRAME_SELECTOR, VIDEO_FULLSCREEN_ID, VIDEO_MUTE_ID,
+    VIDEO_PLAYER_SELECTOR, VIDEO_PLAY_ID, VIDEO_RATE_ID, VIDEO_RATE_MENU_SELECTOR,
+    VIDEO_RATE_SCRIM_SELECTOR, VIDEO_RETRY_ID, VIDEO_SEEK_SELECTOR, VIDEO_TIME_SELECTOR,
+    VIDEO_VOLUME_SELECTOR,
+};
 
 use std::{
     cell::Cell,
@@ -68,6 +78,7 @@ use crate::{
         text_input::{outside_text_input, TextInput, TextInputEvent},
         theme::{self, box_shadows, color, weight},
     },
+    video::VideoPlayback,
 };
 
 actions!(
@@ -85,6 +96,10 @@ actions!(
         ZoomIn,
         /// Minus: one zoom step out.
         ZoomOut,
+        /// Arrow left on the video's picture or its buttons: five seconds back.
+        VideoSeekBackward,
+        /// Arrow right on the video's picture or its buttons: five seconds on.
+        VideoSeekForward,
     ]
 );
 
@@ -95,7 +110,6 @@ pub const MEDIA_COLUMN_SELECTOR: &str = "lightbox-media-column";
 pub const STAGE_SELECTOR: &str = "lightbox-media-stage";
 pub const IMAGE_SELECTOR: &str = "lightbox-image";
 pub const GIF_CHIP_SELECTOR: &str = "lightbox-gif-chip";
-pub const VIDEO_PLACEHOLDER_SELECTOR: &str = "lightbox-video-placeholder";
 pub const VIDEO_POSTER_SELECTOR: &str = "lightbox-video-poster";
 pub const DETAILS_LOADING_SELECTOR: &str = "lightbox-details-loading";
 pub const DETAILS_ERROR_SELECTOR: &str = "lightbox-details-error";
@@ -159,7 +173,12 @@ pub fn key_context() -> String {
 pub fn key_bindings() -> Vec<KeyBinding> {
     SHORTCUTS
         .iter()
-        .filter(|shortcut| shortcut.context == KeyContext::Lightbox)
+        .filter(|shortcut| {
+            matches!(
+                shortcut.context,
+                KeyContext::Lightbox | KeyContext::VideoPlayer | KeyContext::VideoControl
+            )
+        })
         .filter_map(|shortcut| {
             let name = shortcut.context.name();
             let context = if types_a_character(shortcut.keystroke) {
@@ -180,6 +199,12 @@ pub fn key_bindings() -> Vec<KeyBinding> {
                 }
                 ShortcutCommand::LightboxZoomIn => KeyBinding::new(keystroke, ZoomIn, context),
                 ShortcutCommand::LightboxZoomOut => KeyBinding::new(keystroke, ZoomOut, context),
+                ShortcutCommand::VideoSeekBackward => {
+                    KeyBinding::new(keystroke, VideoSeekBackward, context)
+                }
+                ShortcutCommand::VideoSeekForward => {
+                    KeyBinding::new(keystroke, VideoSeekForward, context)
+                }
                 _ => return None,
             })
         })
@@ -214,6 +239,8 @@ struct Frame {
     kind: StageKind,
     active: bool,
     fullscreen: bool,
+    /// A video is shown in fullscreen: no padding, header, rail or side panel.
+    video_fullscreen: bool,
     narrow: bool,
     sidebar_open: bool,
     sidebar_occupied: bool,
@@ -303,19 +330,25 @@ pub struct LightboxView {
     /// lightbox closes, and so where it goes after a notice that was open by then.
     opener: Option<WeakFocusHandle>,
     language: Language,
+    /// The video of the stage and what its controls keep.
+    video: video::VideoParts,
     _subscriptions: Vec<Subscription>,
 }
 
 impl LightboxView {
     pub fn new(runtime: Entity<Runtime>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (i18n, language, thumbnails) = {
+        let (i18n, language, thumbnails, backend, executor) = {
             let runtime = runtime.read(cx);
             (
                 runtime.i18n(),
                 runtime.model().language(),
                 runtime.thumbnails().clone(),
+                runtime.backend().clone(),
+                runtime.executor().clone(),
             )
         };
+        let player = crate::video::installed(cx);
+        let playback = cx.new(|cx| VideoPlayback::new(backend, executor, player, cx));
         let originals = cx.new(|_| Originals::new());
         let modal = cx.new(|cx| ModalState::with_motion(ModalMotion::LIGHTBOX, cx));
         let editor = cx.new(|cx| {
@@ -380,6 +413,11 @@ impl LightboxView {
                 }
             }),
             cx.observe(&modal, |_, _, cx| cx.notify()),
+            // The video's model answered or a frame arrived.
+            cx.observe_in(&playback, window, |this, _, window, cx| {
+                this.sync_video(window, cx);
+                cx.notify();
+            }),
             cx.subscribe_in(&modal, window, |this, _, event, window, cx| {
                 if *event == ModalEvent::Dismiss {
                     this.escape(window, cx);
@@ -492,6 +530,7 @@ impl LightboxView {
             notice_ok_focus,
             opener: None,
             language,
+            video: video::VideoParts::new(playback, cx),
             _subscriptions: subscriptions,
         };
         view.apply_texts(&i18n, cx);
@@ -530,6 +569,26 @@ impl LightboxView {
     /// The loader of the shown picture.
     pub fn originals(&self) -> &Entity<Originals> {
         &self.originals
+    }
+
+    /// The video of the stage: its session model and its frames.
+    pub fn video(&self) -> &Entity<VideoPlayback> {
+        &self.video.playback
+    }
+
+    /// The focus handle of the video's picture (`KeyContext::VideoPlayer`).
+    pub fn video_player_focus(&self) -> &FocusHandle {
+        &self.video.player_focus
+    }
+
+    /// The focus handle of the video's speed button (`KeyContext::VideoControl`).
+    pub fn video_rate_focus(&self) -> &FocusHandle {
+        &self.video.rate_focus
+    }
+
+    /// Whether the video's speed menu is open.
+    pub fn video_rate_menu_open(&self) -> bool {
+        self.rate_menu_open()
     }
 
     /// The tag editor of the side panel.
@@ -695,7 +754,8 @@ impl LightboxView {
                 if let Some(session) = &mut self.session {
                     session.sync(&shown, now);
                     // An image's fullscreen does not follow the selection to a video.
-                    if session.sync_fullscreen(shown.kind(), window.is_fullscreen()) {
+                    let adopt = self.window_fullscreen.look_again(now).is_none();
+                    if session.sync_fullscreen(shown.kind(), window.is_fullscreen(), adopt) {
                         self.request_window_fullscreen(window, cx);
                     }
                 }
@@ -915,6 +975,7 @@ impl LightboxView {
         if std::mem::replace(&mut self.language, language) != language {
             self.apply_texts(&i18n, cx);
         }
+        self.sync_video(window, cx);
         let (Some(shown), Some(session)) = (self.shown.clone(), self.session.as_mut()) else {
             return;
         };
@@ -1199,7 +1260,8 @@ impl LightboxView {
             if session.is_active() {
                 session.set_narrow(is_narrow(f32::from(window.viewport_size().width)), now);
                 session.set_reduced_motion(cx.reduce_motion());
-                if session.sync_fullscreen(kind, window.is_fullscreen()) {
+                let adopt = self.window_fullscreen.look_again(now).is_none();
+                if session.sync_fullscreen(kind, window.is_fullscreen(), adopt) {
                     self.request_window_fullscreen(window, cx);
                 }
             }
@@ -1549,6 +1611,7 @@ impl LightboxView {
             kind: shown.kind(),
             active: session.is_active(),
             fullscreen,
+            video_fullscreen: session.video_fullscreen(),
             narrow: session.sidebar().narrow(),
             sidebar_open: session.sidebar().open(),
             sidebar_occupied: session.sidebar().occupied(now),
@@ -1585,6 +1648,13 @@ impl Render for LightboxView {
         // Textures of pictures dropped since the last frame.
         self.originals
             .update(cx, |originals, cx| originals.release_textures(window, cx));
+        let video_frame = self.video.playback.update(cx, |playback, cx| {
+            playback.release_textures(window, cx);
+            playback.frame_drawn()
+        });
+        if video_frame {
+            crate::control::hooks::video_frame_drawn();
+        }
         // Nothing is asked of the window's cursor until this frame's paint asks.
         self.window_cursor.set(None);
         // Drawn after the lightbox, which may still be there, and so above it.
@@ -1604,7 +1674,12 @@ impl Render for LightboxView {
         let name = frame.shown.selected.summary.file_name.clone();
 
         let media_column = self.media_column(&frame, window, cx);
-        let sidebar = self.sidebar(&frame, window, cx);
+        // A video in fullscreen hides the side panel, which keeps its choice.
+        let sidebar = if frame.video_fullscreen {
+            Vec::new()
+        } else {
+            self.sidebar(&frame, window, cx)
+        };
 
         let layout_row = div()
             .relative()
@@ -1633,7 +1708,9 @@ impl Render for LightboxView {
             // A press inside the dialog never reaches the backdrop.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .map(|dialog| {
-                if frame.fullscreen {
+                if frame.video_fullscreen {
+                    dialog.size_full().bg(color(colors.neutral))
+                } else if frame.fullscreen {
                     dialog.size_full().bg(color(colors.base_100))
                 } else {
                     dialog

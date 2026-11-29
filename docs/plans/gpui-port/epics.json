@@ -51,7 +51,7 @@
     "lightbox-image": "Lightbox z obrazem, panel boczny otwarty.",
     "lightbox-image-zoomed": "Ten sam obraz po zoomie i przesunięciu.",
     "lightbox-gif": "Lightbox z GIF-em (GPUI: zaślepka, D8).",
-    "lightbox-video": "Lightbox z wideo (GPUI: zaślepka, D8).",
+    "lightbox-video": "Lightbox z wideo (oba interfejsy odtwarzają je; GPUI czeka na pierwszą klatkę, E21).",
     "lightbox-delete-confirm": "Dialog potwierdzenia usunięcia z wpisanym słowem.",
     "settings-scan": "Ustawienia, sekcja skanu z jednym rootem i statusem operacji.",
     "settings-appearance-language": "Sekcje wyglądu i języka.",
@@ -882,8 +882,8 @@
       "deps": [
         "E16"
       ],
-      "status": "deferred",
-      "updated": null,
+      "status": "done",
+      "updated": "2026-11-29",
       "sources": [
         "src-tauri/src/video",
         "src/features/lightbox/video"
@@ -893,10 +893,16 @@
         "docs/subsystems/lightbox.md",
         "docs/adr/0012-non-blocking-native-video-render.md"
       ],
-      "allowed_deps": [],
+      "allowed_deps": [
+        "libmpv2 6.0.0 (crates.io; ta sama wersja i suma kontrolna co w src-tauri/Cargo.lock; tylko media_tagger_gpui)",
+        "libmpv2-sys 4.0.1 (crates.io; ta sama wersja i suma kontrolna co w src-tauri/Cargo.lock; tylko media_tagger_gpui)",
+        "libc 0.2.189 (już w src-gpui/Cargo.lock; tylko setlocale(LC_NUMERIC, \"C\") przed startem libmpv)"
+      ],
       "checks": [
         "base",
-        "gpui"
+        "gpui",
+        "client",
+        "locales"
       ],
       "parity": [
         "lightbox-video"

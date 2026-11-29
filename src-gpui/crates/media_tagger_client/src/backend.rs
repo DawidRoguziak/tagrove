@@ -3,8 +3,10 @@
 //!
 //! The trait has one method per use case the interface needs, with the names of
 //! the Tauri commands they replace (`docs/architecture/ipc-contract.md`) and the
-//! result types of `media_tagger_core::models`. Native video and window commands
-//! are not part of it.
+//! result types of `media_tagger_core::models`. Window commands are not part of
+//! it, and of native video only the source: [`Backend::resolve_video_source`] is the
+//! core part of `open_video` (the authorized path of a video), while the player, its
+//! frames and its controls belong to the adapter (epic E21, ADR 0057).
 //!
 //! Every method except [`Backend::subscribe_progress`] does blocking work (SQLite,
 //! files, waiting for a workflow lock). A model never calls them on its own thread:
@@ -16,7 +18,10 @@
 //! that names the core's use cases, services and state) and `FakeBackend` for
 //! tests (feature `test-support`).
 
-use std::fmt::{Debug, Formatter};
+use std::{
+    fmt::{Debug, Formatter},
+    path::PathBuf,
+};
 
 use media_tagger_core::models::{
     AssetDetails, AssetQueryPageResult, AssetQueryPositionResult, AssetQuerySectionsResult,
@@ -352,6 +357,14 @@ pub trait Backend: Send + Sync + 'static {
     // Thumbnails.
 
     fn get_video_tool_status(&self) -> BackendResult<VideoToolStatus>;
+
+    // Video.
+
+    /// The canonical path of the video `asset_id`, authorized by the core: the asset
+    /// is a video, its file is a regular file, and it lies inside one of its scan
+    /// roots (`usecases::video::open_video_service`, the core part of the Tauri
+    /// command `open_video`). A refusal carries the core's text unchanged.
+    fn resolve_video_source(&self, asset_id: i64) -> BackendResult<PathBuf>;
     /// Renders every missing thumbnail, with progress.
     fn render_all_thumbnails(&self) -> BackendResult<ThumbnailRenderSummary>;
     /// Renders the thumbnails that failed before, with progress.

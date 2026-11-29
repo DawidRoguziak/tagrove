@@ -421,11 +421,12 @@ fn reads_the_current_media_kind_for_every_key() {
         session.key(ViewerKey::Next, kind, true, false),
         KeyOutcome::Next
     );
+    // `F` is the video's fullscreen (epic E21).
     assert_eq!(
         session.key(ViewerKey::ToggleFullscreen, kind, true, false),
-        KeyOutcome::Handled
+        KeyOutcome::ToggleWindowFullscreen
     );
-    assert!(!session.is_fullscreen());
+    assert!(session.video_fullscreen());
 }
 
 /// keyboard.test.tsx, "stops shortcuts when disabled, closed or disposed and reopens
@@ -487,8 +488,8 @@ fn stops_shortcuts_when_disabled_closed_or_disposed_and_reopens() {
 /// keyboard.test.tsx, "exits the image DOM fullscreen when navigation reaches a video
 /// and routes F and Escape to the video": the image half. `F` makes the window
 /// fullscreen; a selected video takes it back once, and Escape is then the lightbox's
-/// close again. (`F` and Escape of the video's own fullscreen belong to its player,
-/// epic E21.)
+/// close again. The video's own `F` and Escape then work as the native player's do
+/// (epic E21).
 #[test]
 fn leaves_the_image_fullscreen_when_navigation_reaches_a_video() {
     let mut session = session_with(&asset(1, "image"));
@@ -497,7 +498,7 @@ fn leaves_the_image_fullscreen_when_navigation_reaches_a_video() {
         KeyOutcome::ToggleWindowFullscreen
     );
     assert!(
-        !session.sync_fullscreen(StageKind::Image, true),
+        !session.sync_fullscreen(StageKind::Image, true, true),
         "the window answered"
     );
     assert!(session.is_fullscreen());
@@ -505,18 +506,27 @@ fn leaves_the_image_fullscreen_when_navigation_reaches_a_video() {
     let video = asset(2, "video");
     session.sync(&video, MS(10));
     assert!(
-        session.sync_fullscreen(StageKind::Video, true),
+        session.sync_fullscreen(StageKind::Video, true, true),
         "the window is taken out of fullscreen once"
     );
     assert!(!session.is_fullscreen());
-    assert!(!session.sync_fullscreen(StageKind::Video, false));
+    assert!(!session.sync_fullscreen(StageKind::Video, false, true));
+    // Not fullscreen: Escape is left to the lightbox's close.
+    let mut closing = session.clone();
+    assert_eq!(closing.escape(false, MS(20)), Dismissal::Close);
+    // The video's `F` makes the window fullscreen, and Escape takes it out first.
     assert_eq!(
         session.key(ViewerKey::ToggleFullscreen, StageKind::Video, true, false),
-        KeyOutcome::Handled
+        KeyOutcome::ToggleWindowFullscreen
     );
-    assert!(!session.is_fullscreen());
-    // Not fullscreen: Escape is left to the lightbox's close.
-    assert_eq!(session.escape(false, MS(20)), Dismissal::Close);
+    assert!(session.is_fullscreen() && session.video_fullscreen());
+    assert_eq!(
+        session.escape(true, MS(20)),
+        Dismissal::LeftFullscreen {
+            toggle_window: true
+        }
+    );
+    assert_eq!(session.escape(false, MS(21)), Dismissal::Close);
 }
 
 /// keyboard.test.tsx, "keeps another element's fullscreen untouched and exits the
@@ -538,7 +548,7 @@ fn keeps_another_fullscreen_untouched_and_exits_its_own_when_deactivated() {
         session.toggle_fullscreen(StageKind::Image, false),
         KeyOutcome::ToggleWindowFullscreen
     );
-    session.sync_fullscreen(StageKind::Image, true);
+    session.sync_fullscreen(StageKind::Image, true, true);
     assert!(session.deactivate(true, MS(10)));
     assert!(!session.is_fullscreen());
     // Not fullscreen at all: nothing to take back.
@@ -565,7 +575,7 @@ fn drops_a_fullscreen_request_that_resolves_after_the_selection_moved_to_a_video
     session.sync(&asset(2, "video"), MS(10));
     // The window has not answered yet.
     assert!(
-        session.sync_fullscreen(StageKind::Video, false),
+        session.sync_fullscreen(StageKind::Video, false, true),
         "taken back once"
     );
     assert!(!session.is_fullscreen());
@@ -578,9 +588,11 @@ fn drops_a_fullscreen_request_that_resolves_after_the_selection_moved_to_a_video
         window.window_changed(true, MS(20)),
         "taken out once it is fullscreen"
     );
-    assert!(!session.sync_fullscreen(StageKind::Video, true));
+    // The lightbox's request still waits for its answer: the change is that answer,
+    // not the window manager's, and is not followed.
+    assert!(!session.sync_fullscreen(StageKind::Video, true, false));
     assert!(!session.is_fullscreen());
     assert!(!window.window_changed(false, MS(30)));
-    assert!(!session.sync_fullscreen(StageKind::Video, false));
+    assert!(!session.sync_fullscreen(StageKind::Video, false, true));
     assert!(!session.is_fullscreen());
 }

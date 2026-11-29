@@ -5,24 +5,22 @@
 //!
 //! An image is drawn from its decoded pixels at the rectangle the session's viewer
 //! gives (fit, zoom and pan), clipped by the stage. A GIF is its first frame with a
-//! chip, a video a placeholder with its thumbnail as a poster, the Video label and
-//! its metadata: nothing animates or plays here (plan decision D8, epics E20 and E21).
+//! chip: nothing animates here (plan decision D8, epic E20). A video plays in the
+//! stage (`video.rs`, epic E21).
 
 use gpui::{
-    canvas, div, img, point, prelude::*, px, size, AnyElement, Bounds, ClickEvent, Context,
-    Corners, CursorStyle, MouseButton, MouseDownEvent, ObjectFit, Pixels, Role, ScrollEvent,
-    SharedString, Window,
+    canvas, div, point, prelude::*, px, size, AnyElement, Bounds, ClickEvent, Context, Corners,
+    CursorStyle, MouseButton, MouseDownEvent, Pixels, Role, ScrollEvent, SharedString, Window,
 };
 use media_tagger_client::{
     controls::{AlertTone, ChipTone, SpinnerSize, THUMBNAIL_LOADER},
-    gallery::layout::thumbnail_key,
     icons::IconName,
     lightbox::{
         bordered_rect,
         image_controls::WHEEL_LINE,
         layout::{floating, rail, stage, video},
-        media_summary, video_placeholder_lines, ImageRect, LightboxCommand, NavigationStatus,
-        StageContent, StageCursor, WheelMode, GIF_PLACEHOLDER_KEY, VIDEO_PLACEHOLDER_KEY,
+        media_summary, ImageRect, LightboxCommand, NavigationStatus, StageContent, StageCursor,
+        WheelMode, GIF_PLACEHOLDER_KEY,
     },
     theme::{Rgba, RADII, TYPOGRAPHY},
 };
@@ -33,23 +31,24 @@ use super::{
     FLOATING_CLOSE_ID, FULLSCREEN_ID, GIF_CHIP_SELECTOR, GROUP_FAILED_SELECTOR, IMAGE_SELECTOR,
     MEDIA_COLUMN_SELECTOR, MEDIA_ERROR_SELECTOR, MEDIA_LOADING_SELECTOR, NAVIGATION_RETRY_ID,
     NAVIGATION_SELECTOR, RAIL_SELECTOR, RESET_ZOOM_ID, RETRY_DETAILS_ID, STAGE_SELECTOR,
-    SUMMARY_SELECTOR, TRIGGER_ID, VIDEO_PLACEHOLDER_SELECTOR, VIDEO_POSTER_SELECTOR,
+    SUMMARY_SELECTOR, TRIGGER_ID,
 };
-use crate::{
-    thumbs::TilePicture,
-    ui::{
-        alert::Alert,
-        button::Button,
-        chip::Chip,
-        fonts,
-        spinner::Spinner,
-        theme::{box_shadows, color, weight},
-    },
+use crate::ui::{
+    alert::Alert,
+    button::Button,
+    chip::Chip,
+    fonts,
+    spinner::Spinner,
+    theme::{box_shadows, color, weight},
 };
 
 /// Where the texture of a picture is laid so that the picture covers `bounds`
 /// (`media_tagger_client::lightbox::bordered_rect`).
-fn texture_bounds(bounds: Bounds<Pixels>, pixels: (u32, u32), border: u32) -> Bounds<Pixels> {
+pub(super) fn texture_bounds(
+    bounds: Bounds<Pixels>,
+    pixels: (u32, u32),
+    border: u32,
+) -> Bounds<Pixels> {
     let laid = bordered_rect(
         ImageRect {
             left: f64::from(f32::from(bounds.origin.x)),
@@ -92,9 +91,6 @@ pub(super) fn cursor_style(cursor: StageCursor) -> Option<CursorStyle> {
 pub(super) fn window_cursor_style(cursor: StageCursor) -> CursorStyle {
     cursor_style(cursor).unwrap_or(CursorStyle::Arrow)
 }
-
-/// The light text on the video's dark surface, whatever the theme.
-const VIDEO_TEXT: Rgba = Rgba::hex(0xf0f0e8);
 
 impl LightboxView {
     /// The wheel over the stage zooms the picture at the pointer.
@@ -214,9 +210,10 @@ impl LightboxView {
                 column.pt(px(video::TOP_RESERVE))
             })
             .child(stage)
-            .child(rail);
+            // A video in fullscreen keeps only its own controls.
+            .when(!frame.video_fullscreen, |column| column.child(rail));
 
-        if !frame.sidebar_open {
+        if !frame.sidebar_open && !frame.video_fullscreen {
             // A faded button takes no pointer (`pointer-events: none`), so it shows no
             // tooltip; an empty text is none.
             let controls_visible = frame.controls_visible;
@@ -372,7 +369,7 @@ impl LightboxView {
         &mut self,
         frame: &Frame,
         surface: Rgba,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = frame.theme.tokens();
@@ -569,71 +566,7 @@ impl LightboxView {
                     stage_element
                 }
             }
-            StageContent::Video => {
-                let summary = &shown.selected.summary;
-                let (stage_width, stage_height) = self
-                    .stage_bounds
-                    .get()
-                    .map(|bounds| (f32::from(bounds.size.width), f32::from(bounds.size.height)))
-                    .unwrap_or_default();
-                let (poster_width, poster_height) =
-                    stage::poster_size(summary.width, summary.height, stage_width, stage_height);
-                let poster = div()
-                    .debug_selector(|| VIDEO_POSTER_SELECTOR.to_owned())
-                    .flex_none()
-                    .w(px(poster_width))
-                    .h(px(poster_height))
-                    .rounded(px(RADII.tile))
-                    .overflow_hidden()
-                    .bg(color(VIDEO_TEXT.with_alpha_percent(6)));
-                let poster = match self.thumbnails.read(cx).picture(&thumbnail_key(summary)) {
-                    TilePicture::Ready(picture) => {
-                        poster.child(img(picture).size_full().object_fit(ObjectFit::Contain))
-                    }
-                    TilePicture::Loading | TilePicture::Empty => poster,
-                };
-                let muted = color(VIDEO_TEXT.with_alpha_percent(stage::PLACEHOLDER_TEXT_PERCENT));
-                stage_element.child(
-                    centered().child(
-                        div()
-                            .id(VIDEO_PLACEHOLDER_SELECTOR)
-                            .debug_selector(|| VIDEO_PLACEHOLDER_SELECTOR.to_owned())
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap(px(stage::PLACEHOLDER_GAP))
-                            .child(poster)
-                            .child(
-                                Chip::new(i18n.t("lightbox.kind.video"))
-                                    .tone(ChipTone::Video)
-                                    .theme(frame.theme),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .gap(px(stage::PLACEHOLDER_LINE_GAP))
-                                    .font_family(fonts::MONO)
-                                    .text_size(px(TYPOGRAPHY.xs.size))
-                                    .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                                    .text_color(color(VIDEO_TEXT))
-                                    .children(
-                                        video_placeholder_lines(&shown.selected, i18n)
-                                            .into_iter()
-                                            .map(|line| div().child(line)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TYPOGRAPHY.xs.size))
-                                    .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                                    .text_color(muted)
-                                    .child(i18n.t(VIDEO_PLACEHOLDER_KEY)),
-                            ),
-                    ),
-                )
-            }
+            StageContent::Video => self.video_stage(frame, stage_element, window, cx),
         };
 
         // The details failed beside a medium that is shown from its summary.

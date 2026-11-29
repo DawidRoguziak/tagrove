@@ -1711,9 +1711,10 @@ fn a_reopened_lightbox_takes_each_key_once(cx: &mut TestAppContext) {
 
 /// keyboard.test.tsx, "exits the image DOM fullscreen when navigation reaches a video
 /// and routes F and Escape to the video": the window half. The window leaves
-/// fullscreen when a video is selected; the video's placeholder (plan decision D8)
-/// takes `f` without fullscreen and no zoom key; Escape closes. Acceptance: the video
-/// placeholder with its poster, and no decode of the video file.
+/// fullscreen when a video is selected; the video takes `f` for its own fullscreen
+/// and no zoom key; Escape leaves its fullscreen first and then closes. No player is
+/// installed in this test, so the video opens into its error state (epic E21), and
+/// the video file is never decoded as a picture.
 #[gpui::test]
 fn the_window_leaves_fullscreen_when_navigation_reaches_a_video(cx: &mut TestAppContext) {
     let mut kinds = IMAGES;
@@ -1731,8 +1732,7 @@ fn the_window_leaves_fullscreen_when_navigation_reaches_a_video(cx: &mut TestApp
     assert_eq!(selected_id(&window, &cx), Some(2));
     assert!(!cx.update(|window, _| window.is_fullscreen()));
     assert!(!view.read_with(&cx, |view, _| view.session().unwrap().is_fullscreen()));
-    assert!(drawn(lightbox::VIDEO_PLACEHOLDER_SELECTOR, &mut cx));
-    assert!(drawn(lightbox::VIDEO_POSTER_SELECTOR, &mut cx));
+    assert!(drawn(lightbox::MEDIA_ERROR_SELECTOR, &mut cx));
     assert!(!drawn(lightbox::IMAGE_SELECTOR, &mut cx));
     assert!(
         view.read_with(&cx, |view, cx| view
@@ -1745,10 +1745,14 @@ fn the_window_leaves_fullscreen_when_navigation_reaches_a_video(cx: &mut TestApp
 
     cx.simulate_keystrokes("f");
     settle(&fixture, &mut cx);
-    assert!(!cx.update(|window, _| window.is_fullscreen()));
+    assert!(cx.update(|window, _| window.is_fullscreen()));
     cx.simulate_keystrokes("+");
     settle(&fixture, &mut cx);
     assert_eq!(zoom(&view, &cx), 1.0);
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert!(!cx.update(|window, _| window.is_fullscreen()));
+    assert_eq!(selected_id(&window, &cx), Some(2));
     cx.simulate_keystrokes("escape");
     settle(&fixture, &mut cx);
     assert_eq!(selected_id(&window, &cx), None);

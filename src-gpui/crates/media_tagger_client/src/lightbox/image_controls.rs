@@ -473,6 +473,15 @@ impl Fullscreen {
         self.toggled_window
     }
 
+    /// The window went fullscreen by itself (the window manager) and the lightbox
+    /// follows it: leaving takes the window back out, and the window leaving by
+    /// itself ends it.
+    pub fn adopt(&mut self) {
+        self.on = true;
+        self.toggled_window = true;
+        self.seen = true;
+    }
+
     /// Leaves fullscreen. Returns whether the window has to be toggled back.
     pub fn leave(&mut self, window_fullscreen: bool) -> bool {
         if !self.on {

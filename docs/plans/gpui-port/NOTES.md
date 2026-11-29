@@ -54,3 +54,8 @@ Format: `YYYY-MM-DD | epik | rola | status | jedno zdanie | link do epiku`
 2026-11-24 | E19 | workflow | done | E19 ukończony: parytet, klawiatura, wydajność i dokumentacja zrobione, przegląd czysty, bramka zielona. | [E19](E19-acceptance.md)
 2026-11-24 | E19 | orkiestrator | done | Pozycje z audytu F2–F6 zamknięte, F1 (CLAUDE.md i reguły) czeka na zgodę użytkownika; checks, porównanie 23 scenariuszy i test:all przechodzą. | [E19](E19-acceptance.md)
 2026-11-25 | E19 | orkiestrator | done | F1 zamknięte za zgodą użytkownika: CLAUDE.md, reguły gpui-port i frontend, SKILL.md audytu zaktualizowane. | [E19](E19-acceptance.md)
+2026-11-29 | E21 | orkiestrator | in progress | workflow start od kroku implement | [E21](E21-native-video.md)
+2026-11-29 | E21 | workflow | blocked | Epik zablokowany: implementator nic nie zwrócił, więc nic nie zaimplementowano. | [E21](E21-native-video.md)
+2026-11-29 | E21 | orkiestrator | in progress | workflow start od kroku implement | [E21](E21-native-video.md)
+2026-11-29 | E21 | workflow | blocked | Implementacja, testy, kontrole i przegląd gotowe; blokada: klasyfikator uprawnień odrzucił start bramki test:all, więc nie została uruchomiona. | [E21](E21-native-video.md)
+2026-11-29 | E21 | coordinator | done | Bramka końcowa uruchomiona ręcznie bez E2E Tauri (zasada projektu: nie uruchamiamy test:all ani test:e2e:tauri): quality, test, test:backend, test:client, test:gpui zielone; ignorowany test video_mpv z prawdziwym libmpv 4/4 zielony. Otwarty P3 r2-rust-1 (wczesna klatka przy zmianie rozmiaru) w reports/E21-review-open.md, wymaga sprawdzenia w działającej aplikacji. | [E21](E21-native-video.md)

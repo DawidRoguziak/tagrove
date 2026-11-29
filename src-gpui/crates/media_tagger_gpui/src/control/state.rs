@@ -27,6 +27,8 @@ struct DrawnTooltip {
 #[derive(Default)]
 struct Notes {
     draws: u64,
+    /// Frames that drew a new frame of the lightbox's video.
+    video_draws: u64,
     tooltip: Option<DrawnTooltip>,
     /// The element whose tooltip `Busy::TooltipDelay` waits for: the last one the
     /// pointer moved over without a button held.
@@ -59,6 +61,16 @@ pub fn frame_drawn() {
 /// Frames drawn so far.
 pub fn draws() -> u64 {
     with(|notes| notes.draws)
+}
+
+/// The frame being drawn shows a new frame of the video.
+pub fn video_frame_drawn() {
+    with(|notes| notes.video_draws += 1);
+}
+
+/// Frames drawn so far that showed a new frame of the video.
+pub fn video_draws() -> u64 {
+    with(|notes| notes.video_draws)
 }
 
 pub fn tooltip_drawn(text: &str, element: Option<usize>) {

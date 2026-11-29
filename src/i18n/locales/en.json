@@ -264,7 +264,6 @@
       "image": "Could not display image"
     },
     "placeholder": {
-      "videoUnavailable": "Video playback is not available in this version.",
       "gifStill": "GIF animation is not available in this version. The first frame is shown."
     },
     "tagSaving": "Saving tags...",

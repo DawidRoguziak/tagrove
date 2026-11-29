@@ -264,7 +264,9 @@ pub const LIGHTBOX_IMAGE_ZOOMED: ScenarioLightbox = ScenarioLightbox {
 };
 /// `lightbox-gif`: the GIF, shown as its first frame with the chip.
 pub const LIGHTBOX_GIF: ScenarioLightbox = ScenarioLightbox::open(CONTROL_GIF_TILE);
-/// `lightbox-video`: the first MP4, shown as its placeholder.
+/// `lightbox-video`: the first MP4 (epic E21). The GPUI lightbox pauses a scripted
+/// video on its first frame drawn, so the window's pixels come to rest for the
+/// capture; the comparison's GPUI steps wait for that frame.
 pub const LIGHTBOX_VIDEO: ScenarioLightbox = ScenarioLightbox::open(CONTROL_VIDEO_TILE);
 /// `lightbox-delete-confirm`: the confirmation open on the first PNG with the English
 /// confirmation word typed.

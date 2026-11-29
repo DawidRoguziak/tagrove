@@ -139,7 +139,9 @@ pub fn key_bindings() -> Vec<KeyBinding> {
                 | ShortcutCommand::LightboxToggleFullscreen
                 | ShortcutCommand::LightboxResetZoom
                 | ShortcutCommand::LightboxZoomIn
-                | ShortcutCommand::LightboxZoomOut => return None,
+                | ShortcutCommand::LightboxZoomOut
+                | ShortcutCommand::VideoSeekBackward
+                | ShortcutCommand::VideoSeekForward => return None,
             })
         })
         .collect()

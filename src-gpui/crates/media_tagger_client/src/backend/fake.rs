@@ -14,6 +14,7 @@
 
 use std::{
     collections::VecDeque,
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
 };
 
@@ -174,6 +175,7 @@ fake_backend! {
     set_scan_root_auto_scan / on_set_scan_root_auto_scan / SetScanRootAutoScan(path: String, enabled: bool) -> ();
     scan_startup_roots / on_scan_startup_roots / ScanStartupRoots() -> Option<ScanSummary>;
     get_video_tool_status / on_get_video_tool_status / GetVideoToolStatus() -> VideoToolStatus;
+    resolve_video_source / on_resolve_video_source / ResolveVideoSource(asset_id: i64) -> PathBuf;
     render_all_thumbnails / on_render_all_thumbnails / RenderAllThumbnails() -> ThumbnailRenderSummary;
     render_failed_thumbnails / on_render_failed_thumbnails / RenderFailedThumbnails() -> ThumbnailRenderSummary;
     cancel_render_all_thumbnails / on_cancel_render_all_thumbnails / CancelRenderAllThumbnails() -> bool;

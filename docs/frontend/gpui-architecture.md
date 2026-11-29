@@ -1,6 +1,6 @@
 # GPUI interface: architecture
 
-This page owns the architecture of the Tagrove interface, the GPUI application in the workspace `src-gpui/`. It is the entry point for work on the interface: how its two crates are composed, who owns which state, the rules a view follows, the traps of the pinned GPUI version, the keyboard rules, the known limitations and the measurements. The decisions behind it are [ADR 0036](../adr/0036-gpui-second-adapter-in-its-own-workspace.md) to [ADR 0058](../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md); the plan and its epics, which ended with the cutover (epic E22, [ADR 0059](../adr/0059-release-profile-opens-the-tauri-library-without-migration.md) to [ADR 0061](../adr/0061-packages-ship-the-gpui-binary-with-git-sources-in-the-flatpak.md)), are in [docs/plans/gpui-port](../plans/gpui-port/README.md).
+This page owns the architecture of the Tagrove interface, the GPUI application in the workspace `src-gpui/`. It is the entry point for work on the interface: how its two crates are composed, who owns which state, the rules a view follows, the traps of the pinned GPUI version, the keyboard rules, the known limitations and the measurements. The decisions behind it are [ADR 0036](../adr/0036-gpui-second-adapter-in-its-own-workspace.md) to [ADR 0058](../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md); the cutover from Tauri is [ADR 0059](../adr/0059-release-profile-opens-the-tauri-library-without-migration.md) to [ADR 0061](../adr/0061-packages-ship-the-gpui-binary-with-git-sources-in-the-flatpak.md).
 
 Video plays with libmpv's software renderer ([ADR 0057](../adr/0057-gpui-video-plays-with-the-libmpv-software-renderer-as-window-pictures.md)), and GIFs, animated WebPs and APNGs play in the lightbox and on the tiles ([animated pictures](#animated-pictures), [ADR 0058](../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md)).
 
@@ -57,7 +57,7 @@ A call that panics, and a task the executor dropped, still answer with a `Worker
 
 A view that comes back is a new entity and starts from the runtime's state. What must survive a visit to the settings page therefore lives in the runtime (the search draft, the bulk drafts, the selection).
 
-Only the theme and the language are stored, in `ui-preferences.json` of the profile (`FilePrefsStore`, decision D6).
+Only the theme and the language are stored, in `ui-preferences.json` of the profile (`FilePrefsStore`).
 
 ## Rules for a view
 
@@ -167,13 +167,23 @@ Known limitations in this area:
 - **A text field** turns a pasted tab into a space, and blinks its caret at GTK's default rate whatever the user's `gtk-cursor-blink` and `gtk-cursor-blink-time` say (GPUI reads no GTK setting). After a focus from code it shows its own last selection.
 - Accessibility roles and names are set in code and were not checked with a screen reader. A text field also exposes its value, placeholder, text runs and selection and takes three actions ([ADR 0038](../adr/0038-gpui-text-field-own-element-and-key-context.md)); that tree is built only while assistive technology is connected, which no test does.
 
+## Decisions without an ADR of their own
+
+| Topic | What holds |
+| --- | --- |
+| Preferences | Only the theme and the language are stored, in `ui-preferences.json` of the profile (`PrefsStore`, `FilePrefsStore`). |
+| Texts | One source of texts: `media_tagger_client/locales/*.json`, compiled in with `include_str!` and read by a small engine of the i18next subset in use (CLDR plurals, `{{x}}` without escaping); `bun run locale:check` guards the keys ([localization](../development/localization.md)). |
+| Tag suggestions | Tag suggestions use an approximate match in Rust on the executor (`search::matcher`), not a Fuse.js worker ([search](../subsystems/search-tags-and-media-groups.md)). |
+| Window | Client-side decorations: the window has no system frame and draws its own controls and resize grips (`window_chrome.rs`, `views/chrome.rs`). |
+| Dialogs and links | File dialogs use GPUI's API (the XDG portal), with no extra dependency ([ADR 0054](../adr/0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md)); links open through the opener ([ADR 0052](../adr/0052-gpui-about-links-open-through-an-opener-that-answers.md)). |
+
 ## Differences from the former interface
 
-Until the cutover, `bun run compare:ui` captured the Tauri interface and this one in the same scenarios; parity meant the same layout, tokens, content and state, not the same pixels (decision D10), and the last runs found no blocking difference. The harness was removed with the Tauri application; the scenarios remain start states of `gpui:control` ([scenarios](../development/testing.md#scenarios)). What differs on purpose:
+The port aimed at parity with the former Tauri interface in layout, tokens, content and state, not in pixels. The scenarios it was compared in remain start states of `gpui:control` ([scenarios](../development/testing.md#scenarios)). What differs on purpose:
 
 | Difference | Where | Why |
 | --- | --- | --- |
-| Text is a pixel or two wider or narrower, and a long line can wrap elsewhere; small bold text can look a little lighter or heavier | Everywhere | GPUI's rasterizer, no letter spacing, glyph advances not rounded to pixels (D10); every weight has its own face ([ADR 0047](../adr/0047-gpui-static-font-instances-for-font-weights.md)) |
+| Text is a pixel or two wider or narrower, and a long line can wrap elsewhere; small bold text can look a little lighter or heavier | Everywhere | GPUI's rasterizer, no letter spacing, glyph advances not rounded to pixels; every weight has its own face ([ADR 0047](../adr/0047-gpui-static-font-instances-for-font-weights.md)) |
 | The gallery always draws its own position bar | Gallery with more rows than fit | [ADR 0042](../adr/0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md) |
 | The overlay scrollbar is the application's ([ADR 0049](../adr/0049-gpui-overlay-scrollbar-shared-primitive.md)), with the times, measures and colours measured on WebKitGTK 2.54; a middle or secondary press on the track does nothing, and `gtk-overlay-scrolling` and `gtk-primary-button-warps-slider` are not read | Every scroller besides the gallery | The bar is not GTK's; what was not observed (the time to appear, the default thumb colour, the minimum length of a thin thumb) is said in the ADR |
 | A file or folder dialog is titled "Open Folder", "Open File" or "Save File" in English and lists every file | Settings: Choose folder, the import and export actions, the folders of a restore | The pinned GPUI names its dialogs itself and sends the portal no filter ([traps](#traps-of-the-pinned-gpui), [ADR 0054](../adr/0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md)); the section's line says what the dialog is for |

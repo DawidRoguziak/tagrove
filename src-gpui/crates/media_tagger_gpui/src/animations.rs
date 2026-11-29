@@ -22,7 +22,7 @@
 //!   the atlas with the next frame of the window, and every play reads its file
 //!   again. An animation that stops playing (a tile out of view, the grid under the
 //!   lightbox) keeps its frames until another one needs the room.
-//! - **Time.** One [`Schedule`] for every animation (D4: time in, frames out). One
+//! - **Time.** One [`Schedule`] for every animation (time in, frames out). One
 //!   timer of the background executor wakes it at the earliest due frame; the window
 //!   is asked to draw only when a frame changed. The timer is armed again only after
 //!   the window drew what the last wake changed: a window that draws nothing (one that

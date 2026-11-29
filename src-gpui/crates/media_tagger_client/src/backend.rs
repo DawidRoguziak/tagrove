@@ -1,5 +1,4 @@
-//! The `Backend` port: the one way presentation logic reaches the core (plan
-//! decision D3).
+//! The `Backend` port: the one way presentation logic reaches the core.
 //!
 //! The trait has one method per use case the interface needs, with the names of
 //! the Tauri commands they replace (`docs/architecture/system-overview.md#the-backend-port-and-the-model-convention`) and the

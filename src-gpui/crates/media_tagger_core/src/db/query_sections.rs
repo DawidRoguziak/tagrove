@@ -1,4 +1,4 @@
-//! Timeline sections of a query session (stage 08 of the grid-performance plan).
+//! Timeline sections of a query session (ADR 0007).
 //!
 //! Sections are built in the same pass that produces the ordered session vector.
 //! The gallery order is descending by bucket time (ADR 0004), and every member

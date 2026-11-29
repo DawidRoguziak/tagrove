@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-25
 - Areas: GPUI adapter, fonts, licences
-- Related: [GPUI interface](../frontend/gpui-architecture.md#traps-of-the-pinned-gpui), [setup and build](../development/setup-and-build.md#the-gpui-adapter), [linux packaging](../development/linux-packaging.md#licenses-and-corresponding-sources), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [GPUI port plan](../plans/gpui-port/README.md)
+- Related: [GPUI interface](../frontend/gpui-architecture.md#traps-of-the-pinned-gpui), [setup and build](../development/setup-and-build.md#the-gpui-adapter), [linux packaging](../development/linux-packaging.md#licenses-and-corresponding-sources), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md)
 ## Context
 
 The Tauri interface draws Inter and JetBrains Mono from two variable files in `public/fonts/`, and its stylesheet uses the weights 400, 500, 600, 650 and 700. The GPUI interface registers the same two files (`src-gpui/crates/media_tagger_gpui/src/ui/fonts.rs`).
@@ -15,10 +15,10 @@ Among the faces of one family GPUI picks by CSS weight matching, an exact weight
 ## Options considered
 
 1. **Static instances of the same two fonts as assets of the GPUI adapter.** The same design as the Tauri interface at every weight; costs 1.6 MB and a generator that has to be run again when a source font is replaced.
-2. **Another typeface that ships static files.** No generator, but the two interfaces would differ in every text, against parity of tokens and content (plan decision D10), and the Tauri interface is the reference.
+2. **Another typeface that ships static files.** No generator, but the two interfaces would differ in every text, against parity of tokens and content, and the Tauri interface is the reference.
 3. **Wait for a GPUI that applies variation axes.** Nothing to maintain, but the main branch has the same code and no date; the weights are the most visible difference of the port until then.
 4. **Rely on an Inter installed on the system.** It is not there on most machines and in no package, its version is not ours, and no static Inter has a face for 650.
-5. **Patch GPUI.** Against plan decision D1 and [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md): GPUI comes from the Zed repository at one pinned commit, and `bun run gpui:lock-parity` refuses another source.
+5. **Patch GPUI.** Against [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md): GPUI comes from the Zed repository at one pinned commit, and `bun run gpui:lock-parity` refuses another source.
 6. **Put the instances into `public/fonts/`.** One folder for all fonts, but Vite copies that folder into the Tauri bundle, which needs none of them.
 
 ## Decision

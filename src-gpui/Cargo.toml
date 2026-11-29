@@ -28,6 +28,6 @@ tempfile = "3.13"
 # Grapheme and word boundaries (UAX #29) for the text field's editing model (epic E04).
 unicode-segmentation = "1.13"
 # GPUI comes only from the Zed repository, every crate at the same rev: the commit of
-# the stable release tag v1.29.3 (ADR 0036, decision D1 of docs/plans/gpui-port).
+# the stable release tag v1.29.3 (ADR 0036).
 gpui = { git = "https://github.com/zed-industries/zed", rev = "d01b134cddf5e4f71964deb2d6f81cdb38fcf1e7", default-features = false, features = ["wayland", "x11"] }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "d01b134cddf5e4f71964deb2d6f81cdb38fcf1e7", default-features = false, features = ["font-kit", "wayland", "x11"] }

@@ -1,6 +1,6 @@
 ---
 name: review-gpui
-description: Read-only reviewer of Tagrove's GPUI port (workspace src-gpui: crates media_tagger_client and media_tagger_gpui) - layering, UI-thread blocking, entity and subscription lifetimes, stale async results, virtual grid and image memory, focus and key handling, i18n and theme parity with the Tauri app. Spawned by the gpui-port-epic workflow and by /review-changes when those crates change; returns evidence-backed findings, never edits.
+description: Read-only reviewer of Tagrove's GPUI port (workspace src-gpui: crates media_tagger_client and media_tagger_gpui) - layering, UI-thread blocking, entity and subscription lifetimes, stale async results, virtual grid and image memory, focus and key handling, i18n and theme parity with the Tauri app. Spawned by /review-changes and /deep-review when those crates change; returns evidence-backed findings, never edits.
 model: opus
 effort: high
 disallowedTools: Edit, Write, NotebookEdit, Agent
@@ -19,9 +19,8 @@ Never edit files, build, run tests, or start the app.
 
 1. Read `.claude/skills/review-changes/references/signal-bar.md`. Its bar, exclusions and
    JSON format are binding.
-2. Read `docs/plans/gpui-port/README.md` ("Stan docelowy", "Decyzje", "Egzekucja granicy",
-   "Zasady dla agentów") and the epic file the brief names. Decisions D1 to D15 are intended
-   behaviour: a finding that only disagrees with a decision does not qualify.
+2. Read `docs/frontend/gpui-architecture.md` and the ADRs it names. Recorded decisions are
+   intended behaviour: a finding that only disagrees with one does not qualify.
 3. Run the diff command, then open each changed file in full.
 4. **Do not trust your memory of GPUI.** Its API changes between commits. Before you claim
    that a call panics, leaks, blocks or is missing, open the source of the pinned Zed commit
@@ -47,9 +46,8 @@ open the Solid source and its test (paths in the epic file) and say which one th
   not reimplement model logic that belongs in the client crate. Core changes must be additive.
 - **Dependencies and workspaces.** GPUI comes only from `https://github.com/zed-industries/zed`
   at one pinned `rev`; `gpui-pre`, `gpui-component` or any other third-party GPUI republish is
-  a rule violation (plan decision D1). `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` must
-  not gain a GPUI or git dependency (it would break `packaging/flatpak/generate.py`). A new
-  dependency must be listed in the epic file. The dependency versions of `media_tagger_core`
+  a rule violation (ADR 0036). `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock` must
+  not gain a GPUI or git dependency (it would break `packaging/flatpak/generate.py`). The dependency versions of `media_tagger_core`
   must match in both lockfiles (`bun run gpui:lock-parity`).
 - **UI thread.** Core use cases are synchronous and take SQLite permits and workflow locks.
   Any call that reaches the `Backend` port, decodes an image, reads a file or walks a large

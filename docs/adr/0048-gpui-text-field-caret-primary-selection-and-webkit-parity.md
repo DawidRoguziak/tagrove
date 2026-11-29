@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-25
 - Areas: GPUI port, frontend conventions, keyboard, accessibility
-- Related: [frontend conventions](../frontend/gpui-architecture.md), [GPUI interface](../frontend/gpui-architecture.md#keyboard-and-focus), [testing](../development/testing.md#gpui-workspace), [ADR 0038](0038-gpui-text-field-own-element-and-key-context.md) (its list of known differences from a WebKit field and its minimal accessibility are superseded here), [ADR 0039](0039-gpui-overlay-layers-and-controls.md), [GPUI port plan](../plans/gpui-port/README.md) (epic E04, notes of E22)
+- Related: [frontend conventions](../frontend/gpui-architecture.md), [GPUI interface](../frontend/gpui-architecture.md#keyboard-and-focus), [testing](../development/testing.md#gpui-workspace), [ADR 0038](0038-gpui-text-field-own-element-and-key-context.md) (its list of known differences from a WebKit field and its minimal accessibility are superseded here), [ADR 0039](0039-gpui-overlay-layers-and-controls.md)
 
 ## Context
 

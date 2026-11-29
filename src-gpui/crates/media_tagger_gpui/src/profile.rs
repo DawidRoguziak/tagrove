@@ -1,5 +1,4 @@
-//! Application profiles (decision D5, ADR 0036; the release profile since the cutover,
-//! epic E22, ADR 0059).
+//! Application profiles (ADR 0036; the release profile since the cutover, ADR 0059).
 //!
 //! The dev and E2E profiles run in every build. The release profile
 //! (`com.example.mediatagger`, the identifier of the Tauri release, so the binary opens

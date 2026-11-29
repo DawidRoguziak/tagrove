@@ -16,7 +16,7 @@ import { validateSeed } from "./seed.js";
 // <id>` seeds the media `seed` names first. `gpui` holds gpui:control commands sent to the
 // window after it started in its state (gpuiSteps): real pointer and keyboard input, for a
 // scenario that is about an input (a hover, a Tab). The catalogue with the descriptions is
-// `scenarios` in docs/plans/gpui-port/epics.json. Until the cutover (epic E22) every scenario also
+// e2e/gpui/scenarios.json. Until the cutover (epic E22) every scenario also
 // held steps for the Tauri application; they left with it.
 //
 // Activation. The private display has no window manager, so a window is inactive until it is

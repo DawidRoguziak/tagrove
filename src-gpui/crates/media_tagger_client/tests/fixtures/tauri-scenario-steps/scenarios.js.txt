@@ -18,8 +18,7 @@ import { TIMELINE_GROUP_KEY, TIMELINE_GROUP_TILES, validateSeed } from "./seed.j
 // that bring the Tauri application there, after the harness has applied `theme` and `seed`
 // (tauriSteps). `gpui` holds gpui:control commands sent to the GPUI window after it started in
 // its state and before the capture (gpuiSteps): real pointer and keyboard input, for a scenario
-// that is about an input (a hover, a Tab). The catalogue with the descriptions is `scenarios` in
-// docs/plans/gpui-port/epics.json.
+// that is about an input (a hover, a Tab).
 //
 // Activation. Neither private display has a window manager, so a window is inactive until it is
 // given the input focus. A scenario without `gpui` steps is captured in two inactive windows:

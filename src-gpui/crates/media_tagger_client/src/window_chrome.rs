@@ -1,4 +1,4 @@
-//! The window's own decorations (`WindowControls.tsx`, plan decision D14): the
+//! The window's own decorations (`WindowControls.tsx`): the
 //! minimise, maximise/restore and close buttons, the eight resize edges and the drag
 //! surface of the header. The Tauri window is frameless and draws these itself; the
 //! GPUI window asks for client-side decorations and draws the same.

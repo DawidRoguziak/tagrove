@@ -1,4 +1,4 @@
-//! The window's own decorations (D14): the three window buttons, the eight resize
+//! The window's own decorations: the three window buttons, the eight resize
 //! grips and the drag surface of a header. What is shown and what a gesture asks for
 //! is decided by `media_tagger_client::window_chrome`; this module draws it and calls
 //! the window.

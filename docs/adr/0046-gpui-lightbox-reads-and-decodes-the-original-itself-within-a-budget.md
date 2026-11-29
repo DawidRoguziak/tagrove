@@ -3,13 +3,13 @@
 - Status: Accepted; the refusal of a picture over the budget and the single limit of 512 MiB on a file are superseded by [0050](0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md), where the size of a picture comes from by [0051](0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md), and the GIF's first frame and the animated WebP by [0058](0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md)
 - Date: 2026-11-22
 - Areas: GPUI port, lightbox, memory, security surface
-- Related: [lightbox](../subsystems/lightbox.md), [GPUI port plan](../plans/gpui-port/README.md) (epic E16, decisions D4 and D8), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0039](0039-gpui-overlay-layers-and-controls.md), [ADR 0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md), [ADR 0045](0045-gpui-lightbox-model-embedded-with-a-ticket-range-and-tag-saves-as-changes.md)
+- Related: [lightbox](../subsystems/lightbox.md), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0039](0039-gpui-overlay-layers-and-controls.md), [ADR 0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md), [ADR 0045](0045-gpui-lightbox-model-embedded-with-a-ticket-range-and-tag-saves-as-changes.md)
 
 ## Context
 
 The Solid lightbox gives the path of the selected asset to the webview (`toMediaSrc`, the asset protocol with scope `**`). WebKit reads the file, decodes it, scales it, animates a GIF and keeps its own limits. GPUI has none of that: an image element decodes a whole file into BGRA pixels, keeps every frame of an animation and uploads the frame it draws as one texture. A texture larger than the GPU's limit is refused, a decoded picture of 200 megapixels is 800 MB in memory and as much again on the GPU, and the epic names the decode memory limit as its one risk. The epic allows no new dependency, so the adapter cannot name the `image` crate to scale a decoded picture or to decode a single frame; it has `gpui::Image::to_image_data` only.
 
-The plan shows a GIF as its first frame and a video as a placeholder (decision D8). GPUI's decoder decodes every frame of a GIF.
+The plan shows a GIF as its first frame and a video as a placeholder. GPUI's decoder decodes every frame of a GIF.
 
 `LightboxModal.tsx` also holds a dozen signals and effects that belong to one opening of the lightbox: the side panel, the fading controls, the confirmation, the Information panel, the tag draft, the viewer's zoom and pan, and the rules that need several of them at once (what Escape closes, when the viewer's keys are on, where the focus goes). [ADR 0045](0045-gpui-lightbox-model-embedded-with-a-ticket-range-and-tag-saves-as-changes.md) left the four machines to the view.
 

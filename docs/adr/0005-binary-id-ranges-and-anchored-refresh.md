@@ -3,7 +3,7 @@
 - Status: Accepted; its Tauri command and Solid decoding superseded by [0040](0040-gpui-query-model-tickets-and-timer-throttle.md) (the client's query model reads the same binary ranges and anchored starts through the `Backend` port)
 - Date: 2026-11-07
 - Areas: IPC, library query, gallery selection
-- Related: [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), [library query and gallery](../subsystems/library-query-and-gallery.md), [plan stage 04](../plans/grid-performance/04-query-cache.md), [ADR 0003](0003-custom-gallery-virtualizer.md), [ADR 0004](0004-trigger-maintained-gallery-sort-keys.md)
+- Related: [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), [library query and gallery](../subsystems/library-query-and-gallery.md), plan stage 04 of the grid-performance plan (removed after the cutover; in Git history), [ADR 0003](0003-custom-gallery-virtualizer.md), [ADR 0004](0004-trigger-maintained-gallery-sort-keys.md)
 
 ## Context
 

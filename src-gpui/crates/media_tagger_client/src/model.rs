@@ -1,4 +1,4 @@
-//! The model convention of the client crate (plan decision D4).
+//! The model convention of the client crate (ADR 0037).
 //!
 //! A model is a state machine without I/O: [`Model::handle`] takes one input and
 //! returns the effects to run. Inputs are the user's commands, the replies of

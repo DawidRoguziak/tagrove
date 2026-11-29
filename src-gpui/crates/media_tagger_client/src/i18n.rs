@@ -1,5 +1,5 @@
 //! User-visible text comes from `locales/*.json` of this crate, the files the Solid
-//! frontend shipped until the cutover (decision D7 of the GPUI port, epic E22): all
+//! frontend shipped until the cutover: all
 //! eleven are embedded with `include_str!` and resolved by an engine that follows the
 //! part of i18next the Solid frontend used:
 //!

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Areas: profiles, app data, startup, packaging
-- Related: [system overview](../architecture/system-overview.md#profiles-identifiers-and-data-isolation), [Linux packaging](../development/linux-packaging.md), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0034](0034-tauri-independent-backend-core.md), plan epic E22 (`docs/plans/gpui-port/E22-cutover.md`)
+- Related: [system overview](../architecture/system-overview.md#profiles-identifiers-and-data-isolation), [Linux packaging](../development/linux-packaging.md), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0034](0034-tauri-independent-backend-core.md)
 
 ## Context
 
@@ -26,7 +26,7 @@ Both applications stand on the same crate `media_tagger_core`: the same `app::bo
 - The data directory is `${XDG_DATA_HOME:-$HOME/.local/share}/<identifier>`, the rule of the Tauri profiles; a published Flatpak keeps its data under `~/.var/app/<appId>/data/<appId>/` as the Tauri Flatpak did.
 - No migration: the schema is the core's, and `init_schema` stays idempotent.
 
-What is lost: the theme and the language. The first GPUI start on a Tauri library takes the default theme (dark) and the default language rule of the client (`Prefs::language_or_system`: `LC_ALL`, `LC_MESSAGES`, then `LANG`, the first supported language they name, else English). The GPUI preferences live in `ui-preferences.json` of the profile directory (`FilePrefsStore`, D6); a start writes nothing, and the file appears when the user first chooses a theme or language. The Tauri window remembered no size or position, so nothing else is lost.
+What is lost: the theme and the language. The first GPUI start on a Tauri library takes the default theme (dark) and the default language rule of the client (`Prefs::language_or_system`: `LC_ALL`, `LC_MESSAGES`, then `LANG`, the first supported language they name, else English). The GPUI preferences live in `ui-preferences.json` of the profile directory (`FilePrefsStore`); a start writes nothing, and the file appears when the user first chooses a theme or language. The Tauri window remembered no size or position, so nothing else is lost.
 
 What stays untouched: what WebKitGTK and Tauri left in the profile directory and in the cache directories (the localStorage store, caches). GPUI neither reads, removes nor moves them; a user may delete them by hand.
 

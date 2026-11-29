@@ -173,7 +173,7 @@ pub enum ThumbnailCasOutcome {
 
 /// Test-only view of a query session: the ordered session vector (the gallery's
 /// own path), cut to one page and read through `get_asset_details`. It replaced
-/// the removed `list_assets` OFFSET query in tests (grid-performance stage 10).
+/// the removed `list_assets` OFFSET query in tests (ADR 0009).
 #[cfg(test)]
 pub(crate) mod test_support {
     use rusqlite::Connection;

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-21
 - Areas: GPUI port, gallery, thumbnails
-- Related: [library query and gallery](../subsystems/library-query-and-gallery.md), [thumbnails](../subsystems/thumbnails.md), [GPUI port plan](../plans/gpui-port/README.md) (epic E09, decision D8), [ADR 0003](0003-custom-gallery-virtualizer.md), [ADR 0007](0007-session-timeline-sections.md) (the timeline), [ADR 0021](0021-visible-tiles-drop-a-pending-prefetch.md), [ADR 0024](0024-thumbnail-retries-continue-while-the-tile-is-mounted.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0040](0040-gpui-query-model-tickets-and-timer-throttle.md)
+- Related: [library query and gallery](../subsystems/library-query-and-gallery.md), [thumbnails](../subsystems/thumbnails.md), [ADR 0003](0003-custom-gallery-virtualizer.md), [ADR 0007](0007-session-timeline-sections.md) (the timeline), [ADR 0021](0021-visible-tiles-drop-a-pending-prefetch.md), [ADR 0024](0024-thumbnail-retries-continue-while-the-tile-is-mounted.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0040](0040-gpui-query-model-tickets-and-timer-throttle.md)
 
 ## Context
 

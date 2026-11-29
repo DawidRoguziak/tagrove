@@ -415,7 +415,7 @@ fn secondary_presses_and_presses_on_header_controls_never_move_the_window(cx: &m
     assert_eq!(view(&window, &cx), View::Gallery);
 }
 
-/// The drag region (`data-tauri-drag-region`, D14): a primary press on the header and a
+/// The drag region (`data-tauri-drag-region`): a primary press on the header and a
 /// move with the button held hand the window to the window manager. GPUI's test window
 /// answers a move with `unimplemented!`, which is how the request is seen here.
 #[gpui::test]

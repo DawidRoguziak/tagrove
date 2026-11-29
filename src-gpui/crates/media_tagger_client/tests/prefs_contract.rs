@@ -1,5 +1,5 @@
-//! The stored theme and language through the `PrefsStore` port (epic E03, decision
-//! D6): the counterpart of `src/ui/dom/__tests__/theme.test.ts` and of the stored
+//! The stored theme and language through the `PrefsStore` port (ADR 0037): the
+//! counterpart of `src/ui/dom/__tests__/theme.test.ts` and of the stored
 //! language of `src/i18n/core.ts`, on a fresh temporary profile directory.
 
 use std::{ffi::OsString, fs};

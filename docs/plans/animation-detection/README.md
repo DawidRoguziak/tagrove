@@ -1,12 +1,12 @@
-# E20b: Wykrywanie animacji przy skanie i limit dekoderów kafelków
+# Wykrywanie animacji przy skanie i limity pamięci animacji kafelków
 
-Rozmiar: L. Poziom: trudny (model najwyższy dla implementacji i poprawek). Zależy od: E20.
+Status: plan, nieuruchomiony (2026-11-29). Samodzielny plan, nie epik portu GPUI. Port zakończył się przełączeniem E22.
 
-Przed startem przeczytaj [README planu](README.md) (Zasady dla agentów), [NOTES.md](NOTES.md), notatki [E20](E20-gif-animation.md) i [ADR 0058](../../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md). Epik powstał po przełączeniu (E22): Tauri, Solid i kontrakt wire już nie istnieją, a `AssetSummary` jest modelem rdzenia czytanym tylko przez port `Backend` klienta.
+Przed startem przeczytaj `CLAUDE.md`, [ADR 0058](../../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md). Tauri, Solid i kontrakt wire już nie istnieją, więc `AssetSummary` jest modelem rdzenia czytanym tylko przez port `Backend` klienta.
 
 ## Cel
 
-Zamknąć dwie luki zostawione przez E20:
+Zamknąć dwie luki zostawione przez animację GIF, WebP i APNG (E20, ADR 0058):
 
 1. Kafel animowanego WebP i APNG gra od pierwszego wyświetlenia, a nie dopiero po otwarciu pliku w lightboxie (`Animations::remember_animated`).
 2. Pamięć na animacje kafelków zależy od pamięci maszyny, a nie od sztywnych 128 MiB (`TILE_DECODER_BUDGET`) i 256 MiB (`FRAME_BUDGET`). Cel: ok. 120 animacji naraz w siatce, także dużych GIF-ów 1080p, bez zamrażania żadnej z nich. Granice limitów będą jeszcze dostrajane w przyszłości, więc wartości siedzą w jednym miejscu i da się je nadpisać.
@@ -15,16 +15,16 @@ Zamknąć dwie luki zostawione przez E20:
 
 | # | Pytanie | Decyzja | Uzasadnienie |
 | --- | --- | --- | --- |
-| B1 | Jak kafel dostaje ścieżkę animowanego obrazu | Nowa kolumna `assets.is_animated` tylko w bazie. `preview_path` w `AssetSummary` i `AssetDetails` oznacza teraz „kafel może grać z oryginału”: `path` dla `gif`, `video` (tylko podsumowanie, jak dziś) i `image` z `is_animated = 1`. Bez nowego pola w modelu. | Jedynym konsumentem jest kafel GPUI, który potrzebuje ścieżki, a nie flagi. Stan „nieznane” (NULL) nie ma konsumenta: bez ścieżki kafel i tak nie sprawdzi nagłówka. Bez zmian w kilkudziesięciu literałach `AssetSummary` w testach i scenariuszach. Model lightboxa już bierze `preview_path` jako ścieżkę do czasu szczegółów (`lightbox/model.rs`), więc animowany obraz pokaże się wcześniej, tak jak dziś GIF. Decyzja orkiestratora 2026-11-29 (użytkownik zostawił wybór). |
-| B2 | Jak wypełnić istniejące wiersze | Nowe i zmienione pliki: indexer przy skanie. Istniejące wiersze z NULL: use case w tle `backfill_animation_flags` w rdzeniu, wywoływany partiami przez klienta po starcie (po skanie startowym, jeśli jest), po każdym skanie i po przywróceniu backupu. Bez `scan_lock`; zapis z warunkiem na odcisk pliku (CAS); bez nowej wartości `performance_schema_version`. | Skan startowy jest domyślnie wyłączony (`auto_scan_on_startup = 0`), więc backfill tylko przy skanie zostawiłby większość bibliotek z NULL na zawsze. Praca jest idempotentna i tania, gdy nie ma czego robić (indeks częściowy). Bez podbicia `performance_schema_version` walidator backupu i stare buildy nie widzą nowej wartości (`schema.rs` przyjmuje `BETWEEN 0 AND 4`). Decyzja orkiestratora 2026-11-29. |
-| B3 | Jak liczyć limity pamięci | Raz na starcie: `A = min(MemAvailable, memory.max − memory.current z cgroup v2, gdy jest limit)`; pula `P = clamp(A × 0,35; 384 MiB; 4 GiB)`; dekodery kafelków `128 MiB + 60 % (P − 384 MiB)`, budżet klatek `256 MiB + 40 % (P − 384 MiB)`. Nadpisanie puli zmienną `MEDIATAGGER_ANIMATION_MEMORY_MIB`. Wynik w logu startu i w sondzie E2E. Bez okresowego przeliczania. | Podłoga to dzisiejsze wartości, więc słaba maszyna zachowuje się jak po E20. Przy A ≈ 10 GiB (typowe 16 GB RAM) dekodery dostają ok. 2 GiB, a 120 dekoderów 1080p to ok. 1,9 GiB (`decoder_bytes` = 1920 × 1080 × 8 B). Wartości są startowe: ustala je pomiar, a dostrajanie to osobne zadanie na przyszłość, stąd jedno miejsce w kodzie i zmienna do eksperymentów. Liczenie dynamiczne odrzucone jako ryzyko bez zmierzonej potrzeby. Decyzja orkiestratora 2026-11-29. |
-| B4 | Zakres wykrywania i ADR-y | Tylko WebP i PNG. GIF zostaje zawsze kandydatem jak w E20. Dwa ADR-y: 0063 (kolumna, wykrywanie, semantyka `preview_path`, backfill) i 0064 (limity zależne od pamięci; zastępuje część „Consequences” ADR 0058 o `TILE_DECODER_BUDGET`). | Liczenie klatek GIF wymaga przejścia przez plik; dekoder GIF i tak rozpoznaje jedną klatkę. Decyzja użytkownika 2026-11-29. |
+| B1 | Jak kafel dostaje ścieżkę animowanego obrazu | Nowa kolumna `assets.is_animated` tylko w bazie. `preview_path` w `AssetSummary` i `AssetDetails` oznacza teraz „kafel może grać z oryginału”: `path` dla `gif`, `video` (tylko podsumowanie, jak dziś) i `image` z `is_animated = 1`. Bez nowego pola w modelu. | Jedynym konsumentem jest kafel GPUI, który potrzebuje ścieżki, a nie flagi. Stan „nieznane” (NULL) nie ma konsumenta: bez ścieżki kafel i tak nie sprawdzi nagłówka. Bez zmian w kilkudziesięciu literałach `AssetSummary` w testach i scenariuszach. Model lightboxa już bierze `preview_path` jako ścieżkę do czasu szczegółów (`lightbox/model.rs`), więc animowany obraz pokaże się wcześniej, tak jak dziś GIF. Decyzja Claude 2026-11-29 (użytkownik zostawił wybór). |
+| B2 | Jak wypełnić istniejące wiersze | Nowe i zmienione pliki: indexer przy skanie. Istniejące wiersze z NULL: use case w tle `backfill_animation_flags` w rdzeniu, wywoływany partiami przez klienta po starcie (po skanie startowym, jeśli jest), po każdym skanie i po przywróceniu backupu. Bez `scan_lock`; zapis z warunkiem na odcisk pliku (CAS); bez nowej wartości `performance_schema_version`. | Skan startowy jest domyślnie wyłączony (`auto_scan_on_startup = 0`), więc backfill tylko przy skanie zostawiłby większość bibliotek z NULL na zawsze. Praca jest idempotentna i tania, gdy nie ma czego robić (indeks częściowy). Bez podbicia `performance_schema_version` walidator backupu i stare buildy nie widzą nowej wartości (`schema.rs` przyjmuje `BETWEEN 0 AND 4`). Decyzja Claude 2026-11-29 (użytkownik zostawił wybór). |
+| B3 | Jak liczyć limity pamięci | Raz na starcie: `A = min(MemAvailable, memory.max − memory.current z cgroup v2, gdy jest limit)`; pula `P = clamp(A × 0,35; 384 MiB; 4 GiB)`; dekodery kafelków `128 MiB + 60 % (P − 384 MiB)`, budżet klatek `256 MiB + 40 % (P − 384 MiB)`. Nadpisanie puli zmienną `MEDIATAGGER_ANIMATION_MEMORY_MIB`. Wynik w logu startu i w sondzie E2E. Bez okresowego przeliczania. | Podłoga to dzisiejsze wartości, więc słaba maszyna zachowuje się jak po E20. Przy A ≈ 10 GiB (typowe 16 GB RAM) dekodery dostają ok. 2 GiB, a 120 dekoderów 1080p to ok. 1,9 GiB (`decoder_bytes` = 1920 × 1080 × 8 B). Wartości są startowe: ustala je pomiar, a dostrajanie to osobne zadanie na przyszłość, stąd jedno miejsce w kodzie i zmienna do eksperymentów. Liczenie dynamiczne odrzucone jako ryzyko bez zmierzonej potrzeby. Decyzja Claude 2026-11-29 (użytkownik zostawił wybór). |
+| B4 | Zakres wykrywania i ADR-y | Tylko WebP i PNG. GIF zostaje zawsze kandydatem jak w E20. Dwa ADR-y: 0065 (kolumna, wykrywanie, semantyka `preview_path`, backfill) i 0066 (limity zależne od pamięci; zastępuje część „Consequences” ADR 0058 o `TILE_DECODER_BUDGET`). | Liczenie klatek GIF wymaga przejścia przez plik; dekoder GIF i tak rozpoznaje jedną klatkę. Decyzja użytkownika 2026-11-29. |
 
 ## Zakres
 
 ### Rdzeń: wykrywanie z nagłówka
 
-- **Jeden parser.** Dziś wykrywanie siedzi w kliencie (`media_tagger_client::animation::is_animated`, `apng_control`, `webp_anim`), a rdzeń nie może importować klienta. Parsery nagłówka (bez IO na bajtach i wariant na `Read + Seek`) przenieść do nowego czystego modułu rdzenia, np. `media_tagger_core::media_header`, a klient i adapter używają go zamiast własnej kopii. Moduł dopisać do listy modułów rdzenia, które klient może importować (`PORT_SHARED_CORE_MODULES` w `tests/architecture_boundaries.rs`, obok `models` i `error`), z komentarzem i zapisem w ADR 0063. Druga kopia parsera jest niedozwolona.
+- **Jeden parser.** Dziś wykrywanie siedzi w kliencie (`media_tagger_client::animation::is_animated`, `apng_control`, `webp_anim`), a rdzeń nie może importować klienta. Parsery nagłówka (bez IO na bajtach i wariant na `Read + Seek`) przenieść do nowego czystego modułu rdzenia, np. `media_tagger_core::media_header`, a klient i adapter używają go zamiast własnej kopii. Moduł dopisać do listy modułów rdzenia, które klient może importować (`PORT_SHARED_CORE_MODULES` w `tests/architecture_boundaries.rs`, obok `models` i `error`), z komentarzem i zapisem w ADR 0065. Druga kopia parsera jest niedozwolona.
 - **PNG:** przejść nagłówki chunków od sygnatury (długość + typ, dane pomijane przez `seek`) do `acTL` albo `IDAT`; animowany tylko przy `acTL` przed `IDAT` z `num_frames > 1`. Limit przejścia (np. 64 chunki albo 1 MiB pozycji), po którym wynik to „nieanimowany”. Duży `iCCP` albo `tEXt` przed `acTL` nie może dać fałszywego „nie”.
 - **WebP:** `RIFF`…`WEBP`, `VP8X` z bitem animacji albo chunk `ANIM`; odczyt najwyżej kilkudziesięciu bajtów. `VP8 ` i `VP8L` to nieanimowany.
 - **Indexer** (`indexer.rs`, `build_asset`): dla `kind == "image"` z rozszerzeniem `png` albo `webp` ten sam odczyt co wymiary (jedno otwarcie pliku, jeśli się da; inaczej drugi odczyt kilku kB). `jpg`, `jpeg` i `bmp` od razu dostają `0`. `gif` i `video` mają NULL (nie dotyczy). Błąd odczytu nagłówka daje NULL i nie jest błędem skanu: to opcjonalne metadane jak wymiary, więc nie zmienia kompletności rootu ani `failed` (reguła z `.claude/rules/scanning.md`).
@@ -62,24 +62,24 @@ Zamknąć dwie luki zostawione przez E20:
 
 ### Pomiar
 
-- `tests/animation_measure.rs` (ignorowany, release): drugi przypadek ze 120 kaflami dużych GIF-ów (1920 × 1080, kilkanaście klatek; kilka wygenerowanych plików powtórzonych na kaflach, jeśli wygenerowanie 120 jest za drogie), z limitami z `from_available` dla wstrzykniętego A (np. 4, 8 i 16 GiB) i z rzeczywistego odczytu. Raport: czas kroku UI (średnia, p95), CPU dekodowania, szczyt RSS, bajty dekoderów i klatek, liczba grających animacji i kafli czekających na miejsce. Wynik w `docs/frontend/gpui-architecture.md` („Animated pictures”) i w ADR 0064; na tej podstawie potwierdzone albo zmienione ułamek, sufit i podział.
+- `tests/animation_measure.rs` (ignorowany, release): drugi przypadek ze 120 kaflami dużych GIF-ów (1920 × 1080, kilkanaście klatek; kilka wygenerowanych plików powtórzonych na kaflach, jeśli wygenerowanie 120 jest za drogie), z limitami z `from_available` dla wstrzykniętego A (np. 4, 8 i 16 GiB) i z rzeczywistego odczytu. Raport: czas kroku UI (średnia, p95), CPU dekodowania, szczyt RSS, bajty dekoderów i klatek, liczba grających animacji i kafli czekających na miejsce. Wynik w `docs/frontend/gpui-architecture.md` („Animated pictures”) i w ADR 0066; na tej podstawie potwierdzone albo zmienione ułamek, sufit i podział.
 
 ### Dokumentacja i ADR
 
-- ADR 0063 (kolumna `is_animated`, wykrywanie bez ffmpeg, semantyka `preview_path`, backfill z CAS, moduł nagłówka współdzielony z klientem). Odrzucone: pole `is_animated` w `AssetSummary`, backfill tylko przy skanie, nowa wartość `performance_schema_version` z backfillem w `init_schema` (odczyt plików blokowałby start), wykrywanie GIF.
-- ADR 0064 (limity z pamięci): odrzucone liczenie dynamiczne i sztywne większe stałe. Zastępuje fragment ADR 0058 o 128 MiB i „Follow-up” o rozpoznawaniu WebP/APNG (ADR 0058 bez zmian treści, status w indeksie wg `docs/adr/README.md`).
+- ADR 0065 (kolumna `is_animated`, wykrywanie bez ffmpeg, semantyka `preview_path`, backfill z CAS, moduł nagłówka współdzielony z klientem). Odrzucone: pole `is_animated` w `AssetSummary`, backfill tylko przy skanie, nowa wartość `performance_schema_version` z backfillem w `init_schema` (odczyt plików blokowałby start), wykrywanie GIF.
+- ADR 0066 (limity z pamięci): odrzucone liczenie dynamiczne i sztywne większe stałe. Zastępuje fragment ADR 0058 o 128 MiB i „Follow-up” o rozpoznawaniu WebP/APNG (ADR 0058 bez zmian treści, status w indeksie wg `docs/adr/README.md`).
 - `docs/subsystems/database.md` (kolumna, indeks, semantyka, zgodność), `docs/subsystems/scanning-and-indexing.md` (wykrywanie, opcjonalne metadane, backfill, sekcja testów), `docs/subsystems/data-safety-and-portability.md` (backup ze starą i nową kolumną), `docs/subsystems/library-query-and-gallery.md` (`preview_path`), `docs/frontend/gpui-architecture.md` (kafle WebP/APNG, limity, pomiar), `docs/development/testing.md` (fakt sondy, nowe testy), `docs/architecture/system-overview.md` (lista modułów rdzenia dostępnych dla klienta, jeśli ją wymienia), `docs/adr/README.md`. Zmienna `MEDIATAGGER_ANIMATION_MEMORY_MIB` tam, gdzie opisane są inne `MEDIATAGGER_*`.
 
 ### Zgodność wstecz
 
 - **Stara baza:** `init_schema` dodaje kolumnę (NULL wszędzie); backfill wypełnia ją po starcie.
 - **Przywrócenie starego backupu:** bundle bez kolumny przechodzi walidację (kolumna nie jest wymagana w `validate_backup_schema`), `init_schema` w stagingu ją dodaje, runner uruchamia backfill po przywróceniu. Bundle z kolumną: wartości zostają, a walidacja sprawdza typ i zakres (0, 1, NULL).
-- **Starsza wersja aplikacji na nowej bazie:** dodatkowa kolumna jest ignorowana, bo `INSERT` wymieniają kolumny z nazwy. Jej upsert zmienionego pliku nie aktualizuje `is_animated`, więc flaga może być nieaktualna. Skutek jest nieszkodliwy: fałszywe „tak” to kafel, którego dekoder zobaczy jedną klatkę (stan Still z E20), a fałszywe „nie” to kafel statyczny do odczytu w lightboxie. Zapis w ADR 0063. `performance_schema_version` się nie zmienia, więc starszy walidator przyjmuje nowe backupy.
+- **Starsza wersja aplikacji na nowej bazie:** dodatkowa kolumna jest ignorowana, bo `INSERT` wymieniają kolumny z nazwy. Jej upsert zmienionego pliku nie aktualizuje `is_animated`, więc flaga może być nieaktualna. Skutek jest nieszkodliwy: fałszywe „tak” to kafel, którego dekoder zobaczy jedną klatkę (stan Still z E20), a fałszywe „nie” to kafel statyczny do odczytu w lightboxie. Zapis w ADR 0065. `performance_schema_version` się nie zmienia, więc starszy walidator przyjmuje nowe backupy.
 
 ## Poza zakresem
 
 - Wykrywanie animacji GIF i nowe rozszerzenia (np. `.apng`): `detect_kind` bez zmian.
-- Dynamiczne limity pamięci i dalsze dostrajanie liczb (zadanie na przyszłość; ten epik daje mechanizm i wartości startowe z pomiaru).
+- Dynamiczne limity pamięci i dalsze dostrajanie liczb (zadanie na przyszłość; ten plan daje mechanizm i wartości startowe z pomiaru).
 - Zmniejszenie pamięci samego dekodera (płótno w pełnym rozmiarze, dwie kopie; redukcja wiersz po wierszu) i animacja płócien ponad budżet lightboxa (follow-up ADR 0058).
 - Animacja w miniaturach z ffmpeg.
 
@@ -99,8 +99,8 @@ Dokumenty: [ADR 0058](../../adr/0058-gpui-animated-pictures-stream-reduced-frame
 - Backfill nie nadpisuje wiersza zmienionego przez skan w trakcie (CAS), nie zapętla się na nieczytelnych plikach i nie blokuje skanu ani zapisów użytkownika.
 - `init_schema` uruchomione dwa razy, stara baza bez kolumny, bundle bez kolumny i z kolumną: zielone testy; `performance_schema_version`, `user_version` i wersja manifestu bez zmian.
 - Jeden parser nagłówka w rdzeniu, używany przez indexer, klienta i adapter; `architecture_boundaries` przepuszcza tylko ten nowy moduł.
-- Limity: przy podłodze takie same jak po E20 (256 MiB klatek, 128 MiB dekoderów); przy wstrzykniętych 8 GiB dostępnej pamięci pomiar 120 GIF-ów 1080p nie ma żadnego kafla czekającego na miejsce dekodera, a bajty klatek i dekoderów nie przekraczają swoich limitów. Wynik pomiaru zapisany w `gpui-architecture.md` i ADR 0064.
-- ADR 0063 i 0064 w indeksie; strony z sekcji „Dokumentacja i ADR” zaktualizowane w tej samej zmianie.
+- Limity: przy podłodze takie same jak po E20 (256 MiB klatek, 128 MiB dekoderów); przy wstrzykniętych 8 GiB dostępnej pamięci pomiar 120 GIF-ów 1080p nie ma żadnego kafla czekającego na miejsce dekodera, a bajty klatek i dekoderów nie przekraczają swoich limitów. Wynik pomiaru zapisany w `gpui-architecture.md` i ADR 0066.
+- ADR 0065 i 0066 w indeksie; strony z sekcji „Dokumentacja i ADR” zaktualizowane w tej samej zmianie.
 
 ## Dozwolone nowe zależności
 
@@ -108,7 +108,19 @@ Dokumenty: [ADR 0058](../../adr/0058-gpui-animated-pictures-stream-reduced-frame
 
 ## Testy i sprawdzenia
 
-Uruchamiane przez `job.py start E20b checks` (lista w `epics.json`): fmt, clippy `-D warnings`, `cargo test -p media_tagger_core` (z `architecture_boundaries` i `backend_integration`), `-p media_tagger_client`, `-p media_tagger_gpui`.
+Sprawdzenia po zmianie (każda komenda cargo z `--locked`):
+
+```bash
+cargo fmt --manifest-path src-gpui/Cargo.toml --all -- --check
+cargo clippy --manifest-path src-gpui/Cargo.toml --all-targets --all-features --locked -- -D warnings
+cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core      # z architecture_boundaries i backend_integration
+cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client
+cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui
+# pomiar (ignorowany, release, uruchamiany osobno):
+cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test animation_measure -- --ignored --nocapture
+```
+
+Na koniec `bun run test:all` jako bramka.
 
 Testy do napisania (najniższa warstwa, która dowodzi):
 - **rdzeń, jednostkowe:** parser: APNG z `acTL` (2 klatki), `acTL` z 1 klatką, `acTL` po `IDAT`, duży `iCCP` przed `acTL`, zwykły PNG, obcięty plik, limit przejścia; WebP: `VP8X` z bitem animacji, `ANIM`, `VP8 `, `VP8L`, obcięty RIFF; indexer: wartości 1/0/NULL dla APNG, PNG, animowanego i zwykłego WebP, JPEG, GIF, wideo i nieczytelnego nagłówka (bez wpływu na `failed` i kompletność); upsert aktualizuje flagę przy zmianie odcisku, touch jej nie rusza; `init_schema` dwukrotnie i na bazie bez kolumny; `preview_path` w podsumowaniu i szczegółach dla `image` z 1/0/NULL; backfill: oznaczanie bez IO, partia 512 z kursorem, CAS po odcisku, rewizja tylko przy `1` i w tej samej transakcji (test wycofania), nieczytelny plik zostaje NULL i przebieg się kończy; backup: przywrócenie bundla bez kolumny i z kolumną, walidacja wartości spoza 0/1;
@@ -132,8 +144,4 @@ Testy do napisania (najniższa warstwa, która dowodzi):
 
 ## Status
 
-todo
-
-## Notatki agentów
-
-Wpisy tylko dopisywane, format w [README](README.md#protokół-notatek).
+Plan, nieuruchomiony. Notatki z realizacji dopisywać na końcu tego pliku.

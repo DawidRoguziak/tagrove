@@ -139,7 +139,7 @@ Counts: a 60, b 18, c 25 (+2 after decision 2), d 18.
 - `e2e/gpui/specs/<name>.js` export `{name, tier, scenario, steps[]}`: smoke, library-edits, groups, selection, timeline, settings-ops, startup, appearance, video, scale.
 - `gpui-e2e.js` is the runner: one controller session, `scenario <id>` between specs, `restart` for persistence; evidence per failed step; continues after a failure but exits non-zero.
 - CLI `test:e2e:gpui [--tier core|video|scale|all] [--spec <name>] [--list]`. Default `core` (target under 3 min) plus `video` when libmpv is found (a skip is printed, never silent). `scale` needs `MEDIATAGGER_E2E_SCALE=1` and writes `artifacts/gpui-e2e/scale/<ts>/*.json`.
-- Seeds: `startup-roots` (two roots, one auto-scan), `broken` (corrupt PNG, an MP4 to corrupt), a `large:<n>` generator for the scale tier. A new scenario lives in `e2e/gpui/scenarios/<id>.js`, the client `SCENARIOS` and `docs/plans/gpui-port/epics.json`.
+- Seeds: `startup-roots` (two roots, one auto-scan), `broken` (corrupt PNG, an MP4 to corrupt), a `large:<n>` generator for the scale tier. A new scenario lives in `e2e/gpui/scenarios/<id>.js`, the client `SCENARIOS` and `e2e/gpui/scenarios.json`.
 
 ## Work packages
 

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-28
 - Areas: GPUI port, settings, security surface
-- Related: [settings operations](../subsystems/settings-operations.md), [GPUI interface](../frontend/gpui-architecture.md#traps-of-the-pinned-gpui), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0052](0052-gpui-about-links-open-through-an-opener-that-answers.md) (decided in the same change), [GPUI port plan](../plans/gpui-port/README.md) (notes of E22)
+- Related: [settings operations](../subsystems/settings-operations.md), [GPUI interface](../frontend/gpui-architecture.md#traps-of-the-pinned-gpui), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0052](0052-gpui-about-links-open-through-an-opener-that-answers.md) (decided in the same change)
 
 ## Context
 

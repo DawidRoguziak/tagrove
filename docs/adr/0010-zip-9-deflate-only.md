@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-07
 - Areas: dependencies, backup and restore, data safety
-- Related: [data safety and portability](../subsystems/data-safety-and-portability.md), [plan stage 10](../plans/grid-performance/10-open-topics.md) (open topic 6)
+- Related: [data safety and portability](../subsystems/data-safety-and-portability.md), plan stage 10 of the grid-performance plan (removed after the cutover; in Git history) (open topic 6)
 
 ## Context
 

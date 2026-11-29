@@ -266,7 +266,7 @@ fn set_assets_media_group_bulk_overwrites_existing_values() {
 }
 
 // ---------------------------------------------------------------------------
-// Golden ordering tests (grid-performance stage 03).
+// Golden ordering tests (ADR 0004).
 //
 // `legacy_ordered_ids` is a verbatim copy of the session ordering query as it
 // stood before the sort-key columns (commit 73989ec). It is the reference

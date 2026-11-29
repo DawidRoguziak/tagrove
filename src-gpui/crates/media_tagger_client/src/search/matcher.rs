@@ -1,4 +1,4 @@
-//! Fuzzy matching of tag suggestions (plan decision D13): what the Fuse.js worker of
+//! Fuzzy matching of tag suggestions: what the Fuse.js worker of
 //! `suggestions/suggestionService.ts` does, in Rust, run off the UI thread by the
 //! suggestion client.
 //!

@@ -1,5 +1,4 @@
-//! The suggestion client of the application (`SuggestionClient.ts` with its worker,
-//! plan decision D13).
+//! The suggestion client of the application (`SuggestionClient.ts` with its worker).
 //!
 //! One client serves every suggesting field (search, and later the tag editors). It
 //! runs one search at a time on the executor; each field ([`EditorId`]) keeps only its

@@ -1,7 +1,7 @@
 //! Test view of a query session for integration tests: the ordered session
 //! vector (the gallery's own path), cut to one page and read through
 //! `get_asset_details`. It replaced the removed `list_assets` OFFSET query
-//! (grid-performance stage 10). Unit tests use `db::test_support`.
+//! (ADR 0009). Unit tests use `db::test_support`.
 
 use media_tagger_core::db;
 use rusqlite::Connection;

@@ -1,5 +1,4 @@
-//! The executor port: where backend calls and timers of the models run (plan
-//! decision D4).
+//! The executor port: where backend calls and timers of the models run.
 //!
 //! Models are state machines: an input gives a new state and a list of effects. An
 //! effect that calls the backend or waits is handed to an [`Executor`], and its

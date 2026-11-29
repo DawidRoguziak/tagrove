@@ -3,18 +3,18 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Areas: GPUI port, lightbox, native video, E2E control surface
-- Related: [lightbox](../subsystems/lightbox.md), [GPUI architecture](../frontend/gpui-architecture.md), [epic E21](../plans/gpui-port/E21-native-video.md), [ADR 0012](0012-non-blocking-native-video-render.md), [ADR 0028](0028-media-tools-open-only-the-file-they-are-given.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0050](0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md), [ADR 0053](0053-gpui-e2e-control-surface-on-standard-streams-and-input-through-the-private-display.md)
+- Related: [lightbox](../subsystems/lightbox.md), [GPUI architecture](../frontend/gpui-architecture.md), [ADR 0012](0012-non-blocking-native-video-render.md), [ADR 0028](0028-media-tools-open-only-the-file-they-are-given.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0050](0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md), [ADR 0053](0053-gpui-e2e-control-surface-on-standard-streams-and-input-through-the-private-display.md)
 
 ## Context
 
-The GPUI lightbox showed a video as a placeholder with its thumbnail (plan decision D8). The Tauri interface plays it with one process-wide libmpv player whose frames libmpv draws with its OpenGL render API into a GTK `GLArea` above the webview, with native GTK controls over the bottom of the video (`src-tauri/src/video`). ADR 0012 keeps every libmpv call off the thread that draws the interface; ADR 0028 keeps the player on the one authorized file.
+The GPUI lightbox showed a video as a placeholder with its thumbnail. The Tauri interface plays it with one process-wide libmpv player whose frames libmpv draws with its OpenGL render API into a GTK `GLArea` above the webview, with native GTK controls over the bottom of the video (`src-tauri/src/video`). ADR 0012 keeps every libmpv call off the thread that draws the interface; ADR 0028 keeps the player on the one authorized file.
 
 GPUI on Linux draws through wgpu (Vulkan). The pinned GPUI has no public way to import a texture made elsewhere (DMA-BUF, external memory) on Linux; its `surface` element exists on macOS only. It has no child windows. libmpv has a render API for OpenGL and one for software rendering (`MPV_RENDER_API_TYPE_SW`), none for Vulkan.
 
 ## Options considered
 
 1. **Software render into memory, drawn as a GPUI picture (chosen).** libmpv scales and converts each frame on the CPU into a buffer the size the video is shown at; the frame becomes a `RenderImage` and is painted like any picture. The same code runs on X11 and Wayland, on llvmpipe under Xvfb and on a GPU, and needs no GPUI API the port does not use already (`RenderImage`, `Window::paint_image`, `App::drop_image`). Controls, the speed menu, tooltips and dialogs are ordinary GPUI elements above the frame, so the whole problem of a native surface over the interface goes away (bounds, `nativePanelReady`, focus outside the element tree, GTK taking Escape). Cost: scaling on the CPU, one copy of each frame, one texture upload per frame, and a redraw of the whole window per frame.
-2. **OpenGL interop, as in Tauri.** Would need an EGL context of its own, a texture exported to Vulkan and a patch of GPUI, which decision D1 rules out. Rejected.
+2. **OpenGL interop, as in Tauri.** Would need an EGL context of its own, a texture exported to Vulkan and a patch of GPUI, which [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md) rules out. Rejected.
 3. **An embedded X11 window (`wid`).** X11 only (not Wayland); a child window lies above the whole GPUI surface and hides every overlay (the GTK-over-webview problem again); GPUI has no child windows, and the keys go to the other window. Rejected.
 
 ## Decision

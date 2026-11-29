@@ -1,8 +1,8 @@
 //! Grid-performance baseline diagnostics.
 //!
-//! Step 0 of `docs/plans/grid-performance/07-verification-and-docs.md`: numbers
-//! recorded before the grid/mutation stages change any code, and repeated
-//! after them. Every test is ignored and uses only synthetic rows and files in
+//! Numbers recorded before the grid-performance stages changed any code and
+//! repeated after them (the plan is in Git history; the results table is in
+//! `docs/development/testing.md`, "Grid-performance baseline"). Every test is ignored and uses only synthetic rows and files in
 //! temporary directories. There are no thresholds; compare runs made with the
 //! same build profile on the same idle host. Run alone, in release mode, with
 //! `TMPDIR` on a disk-backed filesystem (a tmpfs `/tmp` hides write costs):

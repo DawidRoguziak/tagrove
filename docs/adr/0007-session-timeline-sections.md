@@ -3,7 +3,7 @@
 - Status: Accepted; its Solid timeline superseded by [0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md) (the timeline lives in the client's `gallery/timeline.rs` over the GPUI grid)
 - Date: 2026-11-07
 - Areas: library query, IPC, gallery
-- Related: [library query and gallery](../subsystems/library-query-and-gallery.md#timeline-sections-and-scrubber), [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), [plan stage 08](../plans/grid-performance/08-timeline-scrubber.md), [ADR 0003](0003-custom-gallery-virtualizer.md), [ADR 0004](0004-trigger-maintained-gallery-sort-keys.md), [ADR 0027](0027-unfiltered-sections-unavailable-instead-of-stale.md) (amends the row-count rule)
+- Related: [library query and gallery](../subsystems/library-query-and-gallery.md#timeline-sections-and-scrubber), [IPC contract](../architecture/system-overview.md#the-backend-port-and-the-model-convention), plan stage 08 of the grid-performance plan (removed after the cutover; in Git history), [ADR 0003](0003-custom-gallery-virtualizer.md), [ADR 0004](0004-trigger-maintained-gallery-sort-keys.md), [ADR 0027](0027-unfiltered-sections-unavailable-instead-of-stale.md) (amends the row-count rule)
 
 ## Context
 

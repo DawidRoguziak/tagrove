@@ -1,7 +1,7 @@
 //! UI preferences: the theme and the language, the only two settings the Solid
 //! frontend keeps outside the database (`localStorage` keys `media-tagger.theme` and
 //! `media-tagger.language`). The GPUI port keeps them in a file of the profile
-//! directory behind the [`PrefsStore`] port (decision D6).
+//! directory behind the [`PrefsStore`] port.
 //!
 //! Like `localStorage` in the Solid frontend, the store is best effort: reading never
 //! fails (an unreadable or damaged file reads as "nothing stored"), and a failed save

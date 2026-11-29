@@ -33,9 +33,9 @@ const scenario = { id: "shell-empty", theme: "dark", seed: "empty", gpui: [] };
 
 async function planScenarios() {
   const manifest = JSON.parse(
-    await fs.readFile(path.join(projectRoot, "docs/plans/gpui-port/epics.json"), "utf8")
+    await fs.readFile(path.join(projectRoot, "e2e/gpui/scenarios.json"), "utf8")
   );
-  return manifest.scenarios;
+  return manifest;
 }
 
 // id -> theme of `SCENARIOS` in the client crate.
@@ -67,13 +67,13 @@ test("the first scenarios of the harness exist", async () => {
   assert.deepEqual([...catalog.keys()], [...catalog.keys()].sort());
 });
 
-test("every scenario is in the plan catalogue and starts the GPUI application in the same theme", async () => {
+test("every scenario is in the catalogue and starts the GPUI application in the same theme", async () => {
   const catalog = await loadCatalog();
   const plan = await planScenarios();
   const rust = await rustScenarios();
   assert.ok(rust.size >= 2, "the Rust catalogue was not read");
   for (const { id, theme } of catalog.values()) {
-    assert.ok(Object.hasOwn(plan, id), `${id} is missing from scenarios in epics.json`);
+    assert.ok(Object.hasOwn(plan, id), `${id} is missing from e2e/gpui/scenarios.json`);
     assert.equal(rust.get(id), theme, `${id}: theme of the GPUI start state`);
   }
   for (const id of rust.keys())

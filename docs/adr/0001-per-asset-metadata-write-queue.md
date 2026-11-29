@@ -3,7 +3,7 @@
 - Status: Accepted; its Solid implementation (`createAssetTagState`) superseded by [0041](0041-gpui-library-model-queued-writes-as-data.md) (the same per-asset queue lives in the client's `AssetTagState`)
 - Date: 2026-11-06
 - Areas: frontend metadata coordination, lightbox, bulk editing, settings maintenance
-- Related: [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), [lightbox](../subsystems/lightbox.md), [frontend architecture](../frontend/gpui-architecture.md), [plan stage 01](../plans/grid-performance/01-mutation-queue.md)
+- Related: [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), [lightbox](../subsystems/lightbox.md), [frontend architecture](../frontend/gpui-architecture.md), plan stage 01 of the grid-performance plan (removed after the cutover; in Git history)
 
 ## Context
 

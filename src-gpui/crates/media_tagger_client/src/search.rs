@@ -9,7 +9,7 @@
 //!   through ([`Search`], owned by the application runtime);
 //! - [`active_token`]: the token under the caret, the tags already used, and how a
 //!   picked suggestion replaces the token;
-//! - [`matcher`]: the fuzzy match that replaces the Fuse.js worker (plan decision D13);
+//! - [`matcher`]: the fuzzy match that replaces the Fuse.js worker;
 //! - [`suggestions`]: the application's one suggestion client (`SuggestionClient`):
 //!   one search at a time on the executor, the latest request per editor, obsolete
 //!   answers dropped;

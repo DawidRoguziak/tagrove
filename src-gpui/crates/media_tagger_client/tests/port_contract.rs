@@ -1,7 +1,7 @@
 //! Behaviour tests of the \`Backend\` port and its model plumbing, ported from the
 //! wrapper contract tests of the Tauri frontend
 //! (\`src/platform/tauri/__tests__/api.test.ts\`) and from the acceptance criteria of
-//! epic E02 (\`docs/plans/gpui-port/E02-client-backend-port.md\`).
+//! the client's backend port.
 //!
 //! The Tauri tests prove payload shapes against a mocked \`invoke\`; here the same
 //! behaviour is checked where it is decided: on the real core in a temporary

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-22
 - Areas: GPUI port, gallery selection, runtime
-- Related: [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), [library query and gallery](../subsystems/library-query-and-gallery.md), [GPUI port plan](../plans/gpui-port/README.md) (epic E11, decision D4), [ADR 0008](0008-selection-spec-resolved-in-rust.md), [ADR 0029](0029-range-selection-keeps-its-session-alive.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0039](0039-gpui-overlay-layers-and-controls.md), [ADR 0040](0040-gpui-query-model-tickets-and-timer-throttle.md)
+- Related: [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), [library query and gallery](../subsystems/library-query-and-gallery.md), [ADR 0008](0008-selection-spec-resolved-in-rust.md), [ADR 0029](0029-range-selection-keeps-its-session-alive.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0039](0039-gpui-overlay-layers-and-controls.md), [ADR 0040](0040-gpui-query-model-tickets-and-timer-throttle.md)
 
 ## Context
 

@@ -152,8 +152,8 @@ pub fn tile_area_width(viewport_width: f32) -> f32 {
     (viewport_width - area::PADDING_LEFT - area::PADDING_RIGHT).max(0.0)
 }
 
-/// The chip in a tile's corner: videos and GIFs show static thumbnails (plan decision
-/// D8) and say what they are.
+/// The chip in a tile's corner: videos and GIFs show static thumbnails and say what
+/// they are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaBadge {
     Video,

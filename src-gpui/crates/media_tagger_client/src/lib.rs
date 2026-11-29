@@ -5,7 +5,7 @@
 //! its `Backend` port (`backend/core_backend.rs` is the one file that names the core's
 //! use cases). Both rules are enforced by `src-gpui/crates/media_tagger_core/tests/architecture_boundaries.rs`.
 //!
-//! How the pieces fit (plan decisions D3 and D4):
+//! How the pieces fit:
 //!
 //! - [`backend`]: the `Backend` port, its adapter over the real core and a scriptable
 //!   fake.

@@ -1,5 +1,5 @@
 //! The single-line text field. GPUI ships none, and the port takes no component
-//! library from a third party (plan decision D1), so this is the field every screen
+//! library from a third party (ADR 0036), so this is the field every screen
 //! uses: the search box, the tag editor, the group key, the confirmation word.
 //!
 //! # Origin and licence

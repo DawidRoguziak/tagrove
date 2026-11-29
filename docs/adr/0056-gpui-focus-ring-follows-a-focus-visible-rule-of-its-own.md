@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Areas: GPUI port, keyboard and focus, controls
-- Related: [GPUI architecture](../frontend/gpui-architecture.md#keyboard-and-focus), [keyboard and accessibility](../frontend/gpui-architecture.md#keyboard-and-focus), [cutover plan](../plans/gpui-port/E22-cutover.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0048](0048-gpui-text-field-caret-primary-selection-and-webkit-parity.md), [ADR 0049](0049-gpui-overlay-scrollbar-shared-primitive.md)
+- Related: [GPUI architecture](../frontend/gpui-architecture.md#keyboard-and-focus), [keyboard and accessibility](../frontend/gpui-architecture.md#keyboard-and-focus), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0048](0048-gpui-text-field-caret-primary-selection-and-webkit-parity.md), [ADR 0049](0049-gpui-overlay-scrollbar-shared-primitive.md)
 
 ## Context
 

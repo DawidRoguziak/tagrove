@@ -291,7 +291,7 @@ pub fn main_window_bounds(centered: Bounds<Pixels>, compositor: &str) -> Bounds<
 
 /// Title and application id come from the profile, so the two profiles and the Tauri
 /// application stay distinguishable on screen and to the window manager. The window
-/// draws its own decorations (plan decision D14), as the frameless Tauri window does;
+/// draws its own decorations, as the frameless Tauri window does;
 /// the title still names it to the window manager.
 pub fn main_window_options(profile: Profile, cx: &App) -> WindowOptions {
     WindowOptions {

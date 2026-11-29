@@ -12,8 +12,8 @@
 //!   11 ms counts as 100 ms) and for the loop count a file declares (`NETSCAPE2.0`,
 //!   `acTL`, `ANIM`), read from the bytes by [`gif_plays`], [`apng_plays`] and
 //!   [`webp_plays`]; [`is_animated`] tells an animated WebP or PNG by its header.
-//! - [`Schedule`]: the clock of every animation of a window (plan decision D4: the
-//!   time comes in, the frames to show come out). One deadline wakes the window for
+//! - [`Schedule`]: the clock of every animation of a window (the time comes
+//!   in, the frames to show come out). One deadline wakes the window for
 //!   all of them, frames that fall due together are shown in one window frame, and a
 //!   frame whose decode came too late is skipped: the clock never slows down.
 //! - [`FrameBudget`]: the bytes of decoded frames of every animation together, with

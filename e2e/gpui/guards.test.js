@@ -29,7 +29,7 @@ function fixture(t) {
     "scripts/gpui-build-e2e.mjs",
     "src-gpui/crates/media_tagger_gpui/src/profile.rs",
     "src-gpui/crates/media_tagger_gpui/src/identity.rs",
-    "docs/plans/gpui-port/epics.json",
+    "e2e/gpui/scenarios.json",
     "e2e/display.js",
     "e2e/fixtures.js"
   ])

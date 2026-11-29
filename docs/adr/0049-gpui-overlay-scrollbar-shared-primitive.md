@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Areas: GPUI port, frontend conventions, settings, search, lightbox, bulk dock
-- Related: [frontend conventions](../frontend/gpui-architecture.md), [GPUI interface](../frontend/gpui-architecture.md#differences-from-the-former-interface), [testing](../development/testing.md#gpui-workspace), [ADR 0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md) (the gallery keeps its own position bar; nothing of it changes here), [ADR 0039](0039-gpui-overlay-layers-and-controls.md), [GPUI port plan](../plans/gpui-port/README.md) (notes of E22)
+- Related: [frontend conventions](../frontend/gpui-architecture.md), [GPUI interface](../frontend/gpui-architecture.md#differences-from-the-former-interface), [testing](../development/testing.md#gpui-workspace), [ADR 0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md) (the gallery keeps its own position bar; nothing of it changes here), [ADR 0039](0039-gpui-overlay-layers-and-controls.md)
 
 ## Context
 
@@ -41,7 +41,7 @@ Constraints of the pinned GPUI:
 
 1. **Leave the scrollers without a bar.** The gap handed to E22: no position, and no way to scroll a long page with the pointer alone.
 2. **A bar per view, like the gallery's.** The gallery's bar is a tab stop with keys, a slider for a million rows; ten copies of pointer handling for plain scrollers would drift apart.
-3. **A dependency (`gpui-component`, Zed's `ui` crate).** Decision D1 of the port allows GPUI from the Zed repository only and no component crate.
+3. **A dependency (`gpui-component`, Zed's `ui` crate).** [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md) allows GPUI from the Zed repository only and no component crate.
 4. **A classic bar that takes layout space.** Not what the webview shows, and every layout copied from the Solid classes would move.
 5. **One overlay primitive: the rules in the client crate, one element in `ui/` that reads a scroll handle.** Chosen.
 6. **Show the bar only for the strip and a recent scroll, with a one-second rest.** What was asked for; cheaper in frames. Rejected for the observation above: the reference shows the bar on any pointer move over the scroller.

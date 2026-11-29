@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-22
 - Areas: GPUI port, bulk dock, runtime
-- Related: [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), [GPUI port plan](../plans/gpui-port/README.md) (epic E14, decision D4), [ADR 0035](0035-bulk-actions-floating-dock.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0041](0041-gpui-library-model-queued-writes-as-data.md), [ADR 0043](0043-gpui-selection-synced-by-the-runtime-and-gestures-as-a-state-machine.md)
+- Related: [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), [ADR 0035](0035-bulk-actions-floating-dock.md), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md), [ADR 0041](0041-gpui-library-model-queued-writes-as-data.md), [ADR 0043](0043-gpui-selection-synced-by-the-runtime-and-gestures-as-a-state-machine.md)
 
 ## Context
 

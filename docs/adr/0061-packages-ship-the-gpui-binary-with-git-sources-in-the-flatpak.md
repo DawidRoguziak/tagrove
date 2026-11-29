@@ -14,7 +14,7 @@ Flatpak, AppImage and the native archive packaged the Tauri binary: a Bun/Node f
 1. **Git sources in the Flatpak manifest, vendored offline by a small script.** The generator emits a `git` source with a full `commit` for each reviewed repository the lock names; `vendor_git.py` copies each Git package into `cargo-vendor/` with a standalone manifest; Cargo's source replacement points crates.io and each Git source at the vendor directory.
 2. **`flatpak-cargo-generator`.** An external tool with network access at generation time and an `aiohttp` dependency; rejected.
 3. **A ready `cargo vendor` archive from a preparation container.** Not a source the manifest describes; Flathub would not accept it; rejected.
-4. **GPUI from crates.io.** No current GPUI there (decision D1); rejected.
+4. **GPUI from crates.io.** No current GPUI there ([ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md)); rejected.
 
 ## Decision
 

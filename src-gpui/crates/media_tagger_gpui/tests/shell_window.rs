@@ -416,7 +416,6 @@ fn the_window_buttons_are_reached_with_tab_and_pressed_with_enter(cx: &mut TestA
     );
 }
 
-/// Where the headless test leaves its PNGs when `MEDIATAGGER_GPUI_SCREENSHOT_DIR` is set.
 /// gallery-browsing (T-GAL-2; T-GAL-7 is its theme repeat): the header, the search slot
 /// and the tiles keep inside the window in English and Polish, in both themes, at 1440,
 /// 600 and 320 px. Below the window's 1000 px minimum the layout is checked as the
@@ -513,6 +512,7 @@ fn the_gallery_header_and_tiles_fit_every_width_language_and_theme(cx: &mut Test
     }
 }
 
+/// Where the headless test leaves its PNGs when `MEDIATAGGER_GPUI_SCREENSHOT_DIR` is set.
 fn screenshot_target(name: &str) -> Option<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("MEDIATAGGER_GPUI_SCREENSHOT_DIR")?);
     Some(dir.join(name))

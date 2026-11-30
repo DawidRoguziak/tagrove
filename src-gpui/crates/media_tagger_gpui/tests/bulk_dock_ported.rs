@@ -398,7 +398,6 @@ fn the_tag_field_gets_the_focus_back_once_its_save_ended_even_after_the_focus_mo
     assert!(editor_focused(&window, &mut cx));
 }
 
-/// The tag lists of every `set_asset_tags` call so far.
 /// Opens the library with one asset selected, "cat" known, and fails the tag field's
 /// suggestion search for "ca" by dropping its queued task.
 fn fail_the_dock_suggestions(fixture: &Fixture, cx: &mut VisualTestContext) {
@@ -493,6 +492,7 @@ fn dock_suggestions_recover_after_a_failure_by_keyboard(cx: &mut TestAppContext)
     assert_dock_recovered(&fixture, &window, &mut cx);
 }
 
+/// The tag lists of every `set_asset_tags` call so far.
 fn tag_writes(fixture: &Fixture) -> Vec<Vec<String>> {
     fixture
         .backend

@@ -82,24 +82,31 @@ export const steps = [
       const [x, y] = await gapStart(command);
       const end = await bounds(command, "tile:1");
       await command("move", x, y);
-      await command("press", x, y);
-      // Straight to the middle of tile 1, out of the 48-pixel edge zone at the gallery's top: a
-      // rectangle dragged there would scroll on animation frames and the window would never rest.
-      // A move starts the rectangle only once the press was held for 150 ms (DRAG_HOLD_DELAY), so
-      // small moves around that point repeat until it shows, whatever the round trips take. Away
-      // from the edges a held rectangle asks for no frames, so each move answers once idle.
-      const midX = Math.round(end.x + end.width / 2);
-      const midY = Math.round(end.y + end.height / 2);
-      let drawn = (await command("move", String(midX), String(midY))).snapshot;
-      for (let attempt = 1; !drawn.selection.rectangle && attempt <= 10; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        drawn = (await command("move", String(midX + (attempt % 2)), String(midY))).snapshot;
+      // The button is released whatever happens from the press on, so a failure here leaves no
+      // button held on the shared display for the specs after this one.
+      let released;
+      try {
+        await command("press", x, y);
+        // Straight to the middle of tile 1, out of the 48-pixel edge zone at the gallery's top: a
+        // rectangle dragged there would scroll on animation frames and the window would never rest.
+        // A move starts the rectangle only once the press was held for 150 ms (DRAG_HOLD_DELAY), so
+        // small moves around that point repeat until it shows, whatever the round trips take. Away
+        // from the edges a held rectangle asks for no frames, so each move answers once idle.
+        const midX = Math.round(end.x + end.width / 2);
+        const midY = Math.round(end.y + end.height / 2);
+        let drawn = (await command("move", String(midX), String(midY))).snapshot;
+        for (let attempt = 1; !drawn.selection.rectangle && attempt <= 10; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          drawn = (await command("move", String(midX + (attempt % 2)), String(midY))).snapshot;
+        }
+        assert.ok(drawn.selection.rectangle, "a rectangle is drawn while the button is held");
+        const escaped = (await command("keys", "Escape")).snapshot;
+        assert.equal(escaped.selection.rectangle, null, "Escape ends the rectangle");
+        assert.equal(escaped.selection.count, 0, "and clears the selection");
+        released = (await command("release")).snapshot;
+      } finally {
+        if (!released) await command("release").catch(() => {});
       }
-      assert.ok(drawn.selection.rectangle, "a rectangle is drawn while the button is held");
-      const escaped = (await command("keys", "Escape")).snapshot;
-      assert.equal(escaped.selection.rectangle, null, "Escape ends the rectangle");
-      assert.equal(escaped.selection.count, 0, "and clears the selection");
-      const released = (await command("release")).snapshot;
       assert.deepEqual(selectionOf(released), { mode: true, count: 0 });
     }
   },

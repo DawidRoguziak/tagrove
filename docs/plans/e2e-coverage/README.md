@@ -1,6 +1,6 @@
 # E2E coverage after the Tauri removal
 
-Status: implemented 2026-11-29 (WP-1 to WP-10); every T-id below has a final status and every named Rust test and spec step was checked to exist. Open: the per-package reviews and the final `bun run test:all` (WP-11), and the limits listed in testing.md "Known limitations". Goal: fix the E2E tooling left stale by the cutover (E22) and bring end-to-end coverage at least to the level of the removed Tauri WDIO suite (26 specs, 121 cases, last present in commit `9129d85` under `e2e/specs/`).
+Status: implemented 2026-11-29 (WP-1 to WP-10); every T-id below has a final status and every named Rust test and spec step was checked to exist. WP-11 gate 2026-11-30: `bun run test:all` green (49/49 steps of 9 specs in the `core` and `video` tiers), two more `test:e2e:gpui` runs green (three in a row), `scale` tier green (6/6, `MEDIATAGGER_E2E_SCALE=1`). Open: the review of the coverage commit and the limits listed in testing.md "Known limitations". Goal: fix the E2E tooling left stale by the cutover (E22) and bring end-to-end coverage at least to the level of the removed Tauri WDIO suite (26 specs, 121 cases, last present in commit `9129d85` under `e2e/specs/`).
 
 Starting point: `bun run test:e2e-tools` (124/124) and `bun run test:e2e:gpui` (6-step smoke) pass. Nothing is broken; what is missing is coverage, plus dead Tauri guard code and stale comments.
 

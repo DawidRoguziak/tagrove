@@ -724,7 +724,8 @@ pub struct LightboxFacts {
     pub index: Option<usize>,
     pub file_name: String,
     pub kind: String,
-    /// The tags as last published (`lightbox.asset` of a snapshot).
+    /// The tags the tag editor shows (`lightbox.asset` of a snapshot): the canonical tags, or
+    /// the unsaved ones while a save is pending or after it failed (see the tag-failed notice).
     pub tags: Vec<String>,
     pub favorite: bool,
     /// The media group's key and order.

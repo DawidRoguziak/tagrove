@@ -31,3 +31,54 @@ unicode-segmentation = "1.13"
 # the stable release tag v1.29.3 (ADR 0036).
 gpui = { git = "https://github.com/zed-industries/zed", rev = "d01b134cddf5e4f71964deb2d6f81cdb38fcf1e7", default-features = false, features = ["wayland", "x11"] }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "d01b134cddf5e4f71964deb2d6f81cdb38fcf1e7", default-features = false, features = ["font-kit", "wayland", "x11"] }
+
+# Dev and test builds (docs/development/testing.md "Build cost"). Linking was the main cost of
+# the test suite: full DWARF made every test binary about 700 MB, ~565 MB of it debug info.
+# Workspace crates keep line tables (file:line backtraces); dependencies keep none.
+# debug-assertions stay on: identity.rs refuses the release identifier by cfg!(debug_assertions).
+# The release profile is not changed.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# Picture decoders and the bundled SQLite run hot in tests (2048 px pictures, large seeds).
+[profile.dev.package.image]
+opt-level = 2
+
+[profile.dev.package.png]
+opt-level = 2
+
+[profile.dev.package.jpeg-decoder]
+opt-level = 2
+
+[profile.dev.package.zune-jpeg]
+opt-level = 2
+
+[profile.dev.package.zune-core]
+opt-level = 2
+
+[profile.dev.package.gif]
+opt-level = 2
+
+[profile.dev.package.image-webp]
+opt-level = 2
+
+[profile.dev.package.fdeflate]
+opt-level = 2
+
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+
+[profile.dev.package.crc32fast]
+opt-level = 2
+
+[profile.dev.package.weezl]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2
+
+[profile.dev.package.libsqlite3-sys]
+opt-level = 2

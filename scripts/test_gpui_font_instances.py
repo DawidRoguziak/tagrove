@@ -130,7 +130,7 @@ class InstanceContents(unittest.TestCase):
             if instance.family == 'Inter':
                 font = self.TTFont(OUTPUT / instance.file)
                 advances.append(font['hmtx'].metrics[font.getBestCmap()[ord('m')]][0])
-        # tests/fonts.rs of the adapter measures the same advances through GPUI.
+        # tests/process/fonts.rs of the adapter measures the same advances through GPUI.
         self.assertEqual(advances, [1819, 1844, 1856, 1869])
 
     def test_building_twice_gives_the_same_bytes(self):

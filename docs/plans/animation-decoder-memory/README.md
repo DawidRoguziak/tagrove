@@ -61,7 +61,7 @@ Składanie na zmniejszonym płótnie, w pikselach z przemnożoną alfą, ten sam
 1. **Rdzeń składania w kliencie** (`media_tagger_client`, bez GUI, czysta logika, testy jednostkowe): moduł np. `animation/compose.rs` z `ReducedCanvas` (bloki, `draw_rect`, `clear_rect`, `save/restore_rect`, `snapshot() -> BGRA`). Wspólne z `AreaReducer` tam, gdzie to możliwe, bez drugiej kopii logiki zmniejszania.
 2. **Źródła klatek w adapterze** (`media/animation.rs`): `FrameSource` dostaje drugi wariant wewnętrzny: `Image(SendFrames)` (dziś) albo `Reduced(GifComposer | ApngComposer)` na `gif::Decoder` / `png::Reader`. Zostają te same strażniki: `gif_frames_within`, `canvas_within`, `open_regular`, `media::guarded`. Wariant `Reduced` nie potrzebuje `unsafe impl Send`. Wybór wariantu: `Fit::Cover` (kafelek) i warunek opłacalności z W3.
 3. **Rachunek pamięci:** `decoder_bytes` zależy od wariantu (W3: `target × 4` plus zapas na `Previous`). `open_within` i `take_frame` (`animations.rs`) używają tej samej funkcji. `TILE_DECODER_BUDGET` zostaje, tylko z nowym komentarzem, bo jest teraz rzadko osiągany.
-4. **Pomiar:** `tests/animation_measure.rs` dostaje przypadek 120 kafelków z GIF-ami 1080p: ile gra, ile czeka na miejsce, szczytowy RSS, CPU dekodowania, czas kroku UI (średni i p95). Porównanie przed i po.
+4. **Pomiar:** `tests/measure/animation_measure.rs` dostaje przypadek 120 kafelków z GIF-ami 1080p: ile gra, ile czeka na miejsce, szczytowy RSS, CPU dekodowania, czas kroku UI (średni i p95). Porównanie przed i po.
 5. **Dokumentacja:** ADR 0067 (składanie na zmniejszonym płótnie dla kafelków; odrzucone: W1, W2, dekodowanie WebP przez własny parser, W3 w lightboxie). `docs/frontend/gpui-architecture.md` („Animated pictures”) i indeks `docs/adr/README.md`. W ADR 0058 zmienia się tylko status/odnośnik zgodnie z `docs/adr/README.md`.
 
 ## Związek z planem animation-detection
@@ -92,7 +92,7 @@ cargo fmt --manifest-path src-gpui/Cargo.toml --all -- --check
 cargo clippy --manifest-path src-gpui/Cargo.toml --all-targets --all-features --locked -- -D warnings
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui
-cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test animation_measure -- --ignored --nocapture
+cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --features measure --test measure animation_measure -- --ignored --nocapture
 ```
 
 Na koniec `bun run test:all` jako bramka.

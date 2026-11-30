@@ -594,8 +594,8 @@
       "optional": true,
       "tests": true,
       "globs": [
-        "src-gpui/crates/media_tagger_client/tests/*.rs",
-        "src-gpui/crates/media_tagger_gpui/tests/*.rs"
+        "src-gpui/crates/media_tagger_client/tests/**/*.rs",
+        "src-gpui/crates/media_tagger_gpui/tests/**/*.rs"
       ],
       "lenses": ["tooling"]
     }

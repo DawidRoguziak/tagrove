@@ -255,7 +255,18 @@ mod tests {
             parse_search_filter("tags:00").meta_filter,
             Some(MetaFilter::HasNoTags { tag_count: 0 })
         );
-        for count in ["9007199254740992", "1e3", "+1", "1.0", "\u{661}"] {
+        let nines = "9".repeat(400);
+        for count in [
+            "9007199254740992",
+            "9223372036854775808",
+            "18446744073709551616",
+            "99999999999999999999",
+            nines.as_str(),
+            "1e3",
+            "+1",
+            "1.0",
+            "\u{661}",
+        ] {
             assert_eq!(
                 parse_search_filter(&format!("tags:{count}")).validation_error,
                 Some(SearchFilterValidationError::HasNoTagsInvalidCount),

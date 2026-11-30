@@ -1186,7 +1186,8 @@ mod tests {
     fn startup_file_name_fill_does_no_table_scan_when_every_name_is_filled() {
         let mut conn = Connection::open_in_memory().expect("db");
         init_schema(&conn).expect("schema");
-        insert_filled_assets(&conn, 20_000);
+        // 5,000 rows give the scan below well over its 200 ticks; the gate's bound does not grow with rows.
+        insert_filled_assets(&conn, 5_000);
         // Filled names the range search still visits and must leave alone.
         conn.execute_batch(
             "INSERT INTO assets(path, file_name, file_name_key, kind, size_bytes, modified_at)
@@ -1251,7 +1252,8 @@ mod tests {
             .expect("earlier migration");
         init_schema(&conn).expect("schema");
         conn.execute("DELETE FROM assets", []).expect("reset");
-        insert_filled_assets(&conn, 20_000);
+        // A table scan of 5,000 rows would cost far more than the gate's 10 ticks.
+        insert_filled_assets(&conn, 5_000);
         let changes = conn.total_changes();
 
         let gate_work = vm_work(&mut conn, |conn| {
@@ -3059,6 +3061,117 @@ mod tests {
             .expect("renamed asset");
         assert_eq!(renamed.path, "/media/after.jpg");
         assert_eq!(renamed.record_version, asset.record_version + 1);
+        assert_eq!(current_library_revision(&conn).expect("revision"), revision);
+    }
+
+    #[test]
+    fn a_failed_revision_bump_rolls_back_the_file_mutation_and_its_journal_flag() {
+        for rename in [false, true] {
+            let conn = Connection::open_in_memory().expect("db");
+            init_schema(&conn).expect("schema");
+            add_scan_root(&conn, "/media").expect("root");
+            insert_asset(&conn, "/media/before.jpg", "image", 1);
+            let asset = super::get_file_mutation_asset(&conn, 1)
+                .expect("asset query")
+                .expect("indexed asset");
+            super::insert_pending_file_operations(
+                &conn,
+                &[super::PendingFileOperation {
+                    operation_id: "op-1".into(),
+                    asset_id: asset.id,
+                    action: if rename { "rename" } else { "delete" }.into(),
+                    original_path: asset.path.clone(),
+                    staging_path: "/media/.mediatagger-before.pending".into(),
+                    final_path: rename.then(|| "/media/after.jpg".into()),
+                    committed: false,
+                }],
+            )
+            .expect("journal");
+            let revision = current_library_revision(&conn).expect("revision");
+            conn.execute_batch(
+                "CREATE TEMP TRIGGER fail_revision BEFORE UPDATE ON library_metadata
+                 WHEN OLD.key = 'revision'
+                 BEGIN SELECT RAISE(ABORT, 'injected revision failure'); END;",
+            )
+            .expect("trigger");
+
+            let mutation = if rename {
+                super::DbFileMutation::Rename {
+                    asset_id: asset.id,
+                    expected_path: &asset.path,
+                    expected_record_version: asset.record_version,
+                    new_path: "/media/after.jpg",
+                    new_file_name: "after.jpg",
+                }
+            } else {
+                super::DbFileMutation::Delete {
+                    asset_id: asset.id,
+                    expected_path: &asset.path,
+                    expected_record_version: asset.record_version,
+                }
+            };
+            assert!(
+                super::apply_file_mutations(&conn, "op-1", &[mutation]).is_err(),
+                "rename={rename}"
+            );
+
+            let kept = super::get_file_mutation_asset(&conn, 1)
+                .expect("asset query")
+                .expect("the row survives a failed commit");
+            assert_eq!(kept.path, asset.path, "rename={rename}");
+            assert_eq!(kept.record_version, asset.record_version, "rename={rename}");
+            let journal = super::list_pending_file_operations(&conn).expect("journal");
+            assert_eq!(journal.len(), 1, "rename={rename}");
+            assert!(!journal[0].committed, "rename={rename}");
+            assert_eq!(current_library_revision(&conn).expect("revision"), revision);
+        }
+    }
+
+    #[test]
+    fn a_failed_revision_bump_keeps_a_removed_root_its_mappings_and_assets() {
+        let conn = Connection::open_in_memory().expect("db");
+        init_schema(&conn).expect("schema");
+        add_scan_root(&conn, "/media").expect("root");
+        upsert_scanned_asset(
+            &conn,
+            &NewAsset {
+                path: "/media/only.jpg".into(),
+                kind: "image".into(),
+                size_bytes: 1,
+                modified_at: 1,
+                width: None,
+                height: None,
+                duration_ms: None,
+                thumb_path: None,
+            },
+            1,
+            "/media",
+            1,
+        )
+        .expect("asset");
+        let revision = current_library_revision(&conn).expect("revision");
+        conn.execute_batch(
+            "CREATE TEMP TRIGGER fail_revision BEFORE UPDATE ON library_metadata
+             WHEN OLD.key = 'revision'
+             BEGIN SELECT RAISE(ABORT, 'injected revision failure'); END;",
+        )
+        .expect("trigger");
+
+        assert!(super::remove_scan_root_and_orphan_assets(&conn, "/media").is_err());
+
+        assert_eq!(
+            super::list_scan_roots(&conn).expect("roots"),
+            vec!["/media"]
+        );
+        let mappings: i64 = conn
+            .query_row("SELECT COUNT(*) FROM asset_scan_roots", [], |row| {
+                row.get(0)
+            })
+            .expect("mappings");
+        assert_eq!(mappings, 1);
+        assert!(super::get_file_mutation_asset(&conn, 1)
+            .expect("asset query")
+            .is_some());
         assert_eq!(current_library_revision(&conn).expect("revision"), revision);
     }
 

@@ -27,7 +27,7 @@ The product name everywhere a user sees it is **Tagrove**. The internal names st
 
 ## Stack
 
-- Rust 1.98 (`rust-toolchain.toml`); one Cargo workspace `src-gpui/` with one `Cargo.lock` (ADR 0060).
+- Rust 1.98 (`rust-toolchain.toml`); one Cargo workspace `src-gpui/` with one `Cargo.lock` (ADR 0060). Tests run with cargo-nextest (`src-gpui/.config/nextest.toml`; `cargo test` is the fallback); `scripts/cargo-dev.mjs` links the dev commands with mold when installed (ADR 0065).
 - GPUI from the `zed-industries/zed` repository at one pinned `rev` (no `gpui-pre`, no `gpui-component`); it draws through Vulkan with an EGL fallback.
 - SQLite through `rusqlite` (WAL, connection pool) in the core.
 - Video playback uses libmpv's software renderer, drawn as pictures of the window (ADR 0057). ffmpeg and ffprobe handle thumbnails and probing.
@@ -43,11 +43,15 @@ src-gpui/                 the Cargo workspace (Cargo.toml: members, [workspace.d
     src/services/        query sessions, file mutation journal, db pool, scan, thumbnails, backup, csv, video source, progress
     src/db.rs, db/       SQL: connections, schema, queries, mutations, scan_membership, thumbnails, query_revisions
     src/indexer.rs, thumbs.rs, models.rs, error.rs, utils/, test_support.rs (feature test-support)
-    tests/               integration targets: architecture_boundaries, backend_e2e, backend_integration, backend_runtime,
-                         grid_baseline, tag_save_benchmark, tag_vocabulary, thumbnail_bulk, thumbnail_clear
+    tests/core/          the one integration binary `core` (main.rs + modules): architecture_boundaries, backend_e2e,
+                         backend_integration, backend_runtime, tag_vocabulary, thumbnail_bulk, thumbnail_clear, support
+    tests/measure/       ignored measurements, built only with --features measure: grid_baseline, metadata_scale, tag_save_benchmark
   crates/media_tagger_client/   presentation logic without a GUI (ADR 0037): backend.rs + backend/ (the `Backend` port; core_backend.rs is the only file that names core use cases, every other file imports core models/error only), model.rs (model convention), exec/ (executors; watch.rs counts pending work for the E2E control surface), probe.rs (E2E control surface: request/reply lines, idle rule, snapshot facts), progress.rs, startup_scan.rs, thumbs.rs (thumbnail pipeline), runtime.rs (`AppRuntime`: models for the app's lifetime), library/ (query model, page cache, metadata writes, vocabulary), gallery/ (grid geometry, virtual grid, thumbnail demand, picture cache, scrollbar, timeline, selection), search/ (grammar, suggestions, tag list), tagging.rs (tag editor), bulk/ (dock model, order board), lightbox/ (model, session, pan/zoom, decode budget, video), settings/ (operation runner, scan, transfer, duplicates, scroll, about), text/ (text field editing model), controls/ (incl. tooltip presses and inventory, overlay scrollbar and shared scrollbar geometry), icons.rs, overlay/ (layer stack, modal presence), shell.rs, window_chrome.rs, shortcuts.rs (key contexts and shortcuts), i18n/, theme/, prefs/, kit.rs, scenario.rs (scenario catalogue)
     locales/             the 11 locale JSONs (en canonical) and languages.json (the one list of languages)
+    tests/client/        the one integration binary `client` (main.rs, one module per file, support.rs)
   crates/media_tagger_gpui/     GPUI adapter and binary `media_tagger_gpui`: lib.rs (run), cli.rs (strict arguments), identity.rs (identifier rule shared with build.rs), profile.rs (profiles per build kind), scenario.rs (`--scenario` start states, E2E profile only), boot.rs (startup composition; the only file that names the core), runtime.rs (`Runtime` entity holding the client's `AppRuntime`), window.rs, thumbs.rs and media.rs (thumbnails and originals decoded off the UI thread; media/reduce.rs: reduced decodes over the budget), animations.rs, video/ (libmpv player, software render), opener.rs (links through the injectable opener, https only), control.rs + control/ (E2E control surface, compiled in only for the E2E identifier; frames.rs: frame log), ui/ (text field, controls, tooltip, overlay scrollbar, modal, layer stack, icons, fonts, logo), views/ (shell, chrome, gallery, search, tag list, tag editor, bulk dock, lightbox, settings, kit), assets/ (icons, fonts with static instances, tagrove.svg), build.rs (bakes the identifier)
+    tests/               test binaries gallery/, lightbox/, views/, process/ (main.rs + modules + support.rs; common/render.rs is the
+                         headless-renderer skip they share), large_picture_memory.rs (its own allocator), measure/ (--features measure)
 e2e/                     shared display.js and fixtures.js (with tests)
   gpui/                  window driver: gpui-control.js (+ input commands), controller.js, gpui-e2e.js (test:e2e:gpui), measure.js, scenarios/, seed.js (testing.md "GPUI window driver and session test")
 packaging/               Flatpak (generate.py, vendor_git.py, install.sh), AppImage and native (linux/: desktop entry, icons/, notices.py), tests/
@@ -83,22 +87,24 @@ bun run format:check              # check only; there is no format-write script
 bun run rust:fmt && bun run rust:clippy   # the whole workspace; clippy runs with -D warnings
 bun run lock:sources              # every package of src-gpui/Cargo.lock comes from a reviewed source
 bun run quality                   # locales, lint, format, rustfmt, clippy, lock sources, audit, script/driver/packaging/privacy tests (no Rust tests)
-bun run test:all                  # quality, then test:backend, test:client, test:gpui and test:e2e:gpui (display-bound)
+bun run test:all                  # quality, then test:rust and test:e2e:gpui (display-bound)
 
-# Rust tests
-bun run test:backend              # media_tagger_core: unit tests and every integration target
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core --test backend_integration <name>
+# Rust tests (nextest; test:*, rust:check and gpui:dev link with mold when it is on PATH, TAGROVE_LINKER=default opts out)
+bun run test:rust                 # the whole workspace in one nextest run
+cargo nextest run --manifest-path src-gpui/Cargo.toml --locked -p <crate> -E 'test(<name>)'   # one test; cargo test below is the fallback
+bun run test:backend              # media_tagger_core: unit tests and the integration binary `core` (one module per former target)
+cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core --test core backend_integration::<name>
 cargo tree --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core -e normal    # must list no gpui/wgpu/tauri/gtk/webkit/libmpv
 bun run test:client               # media_tagger_client (no GUI stack)
-bun run test:gpui                 # media_tagger_gpui: unit tests + the window tests of every screen area (`*_window`, `*_ported`, controls, overlays, gallery, text input, tooltips, scrollbars, fonts, large_pictures, lightbox_render, control; TestAppContext, headless renderer) + scenario + startup (guards, profiles, the Tauri library opened unchanged, binary exit); targets listed in testing.md "Package scripts"
+bun run test:gpui                 # media_tagger_gpui: unit tests + the test binaries gallery, lightbox, views, process and large_picture_memory: the window tests of every screen area (`*_window`, `*_ported`, controls, overlays, gallery, text input, tooltips, scrollbars, fonts, large_pictures, lightbox_render, control; TestAppContext, headless renderer) + scenario + startup (guards, profiles, the Tauri library opened unchanged, binary exit); targets listed in testing.md "Package scripts"
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui <name>
 cargo tree --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client -e normal  # must list no gpui/wgpu/blade/tauri/gtk/webkit/libmpv
 # ignored diagnostics: add -- --ignored --nocapture --test-threads=1
-# measurements, not checks (ignored; run alone, release mode, TMPDIR on a disk-backed file system)
-TMPDIR=/var/tmp cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test million -- --ignored --nocapture
+# measurements, not checks (ignored; built only with --features measure; run alone, release mode, TMPDIR on a disk-backed file system)
+TMPDIR=/var/tmp cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --features measure --test measure million -- --ignored --nocapture
 cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test large_picture_memory -- --ignored --nocapture
-cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test gallery_position_render frame_and_raster_time_on_the_headless_renderer -- --ignored --nocapture
-cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test video_mpv -- --ignored --nocapture   # the real libmpv (needs ffmpeg)
+cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --features measure --test gallery frame_and_raster_time_on_the_headless_renderer -- --ignored --nocapture
+cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --features measure --test measure video_mpv -- --ignored --nocapture --test-threads=1   # the real libmpv (needs ffmpeg)
 bun run test:gpui-tools && bun run test:e2e-tools && bun run test:packaging && bun run audit:rust
 
 # Window driver (display-bound and serial; needs Xvfb, xauth, xprop, ImageMagick, ffmpeg, xdotool; testing.md "GPUI window driver and session test")
@@ -137,7 +143,7 @@ rust-analyzer runs as an LSP server for this repository. Use the `LSP` tool (fro
 Use the lowest test layer that proves the behavior (matrix in [testing.md](docs/development/testing.md#choosing-the-test-level)):
 
 - Rust helper, SQL, or scan/thumbnail/backup code → core unit test;
-- workflows that cross core modules → a core integration target (`backend_integration`);
+- workflows that cross core modules → a module of the core's integration binary (`tests/core/backend_integration.rs`);
 - a use case the interface calls → a port test in `backend/core_tests.rs` of the client;
 - a model and the order of its replies → client test with `FakeBackend` and `ManualExecutor`;
 - a view, keys, focus, layout → window test of the adapter;

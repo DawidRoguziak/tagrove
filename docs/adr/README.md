@@ -102,3 +102,4 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0062](0062-flatpak-uses-the-freedesktop-runtime.md) | The Flatpak uses the Freedesktop runtime, not GNOME | Accepted | 2026-11-29 |
 | [0063](0063-gpui-e2e-control-surface-facts-locate-and-dialog-answers.md) | The GPUI E2E control surface reports more facts, locates named targets, and answers file dialogs from a queue in the E2E build | Accepted | 2026-11-29 |
 | [0064](0064-remove-the-tauri-era-window-driver-guards.md) | The window driver drops the guards of the removed Tauri runner, its lock and its driver ports | Accepted | 2026-11-29 |
+| [0065](0065-test-build-profile-consolidated-test-binaries-and-nextest.md) | Test build profile, consolidated test binaries and nextest as the default runner; mold only through a wrapper of the development commands | Accepted | 2026-11-30 |

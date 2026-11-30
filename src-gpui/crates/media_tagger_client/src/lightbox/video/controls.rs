@@ -389,6 +389,10 @@ mod tests {
         assert_eq!(format_rate(0.75), "0.75×");
         assert_eq!(format_rate(1.5), "1.5×");
         assert_eq!(format_rate(2.0), "2×");
+        assert_eq!(
+            PLAYBACK_RATES.map(format_rate),
+            ["0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"]
+        );
         assert_eq!(time_text(None), "0:00 / 0:00");
         let mut snapshot = playing(1.0, false);
         snapshot.current_time = 4.4;
@@ -517,6 +521,9 @@ mod tests {
             render_size(640.0, 360.0, 1.0, Some((1920, 1080))),
             Some((640, 360))
         );
+        // A cap whose shape differs from the shown box keeps the source's shape.
+        let (width, height) = render_size(400.0, 400.0, 1.0, Some((200, 100))).unwrap();
+        assert!(width <= 200 && height <= 100, "{width} x {height}");
         assert_eq!(render_size(0.0, 360.0, 1.0, None), None);
         assert_eq!(render_size(0.2, 0.2, 1.0, None), Some((1, 1)));
     }

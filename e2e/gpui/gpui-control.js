@@ -432,7 +432,9 @@ async function start({ scenario: initialScenario, release, frameLog, launchTimeo
     await stopApplication();
     if (!keep) {
       await resetScenarioState(scratch, id, gpuiE2eIdentifier);
-      await seedMedia(manifest.media, scenario?.seed ?? "empty");
+      await seedMedia(manifest.media, scenario?.seed ?? "empty", {
+        template: path.join(scratch, "seed-template")
+      });
     }
     // One frame log a launch, in the evidence folder; none unless the session asked.
     const frames = frameLog

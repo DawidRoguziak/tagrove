@@ -11,11 +11,19 @@
 //! instead; without a handler the fake holds them, and the test answers them in
 //! any order with [`FakeBackend::answer_thumbnail`]. Progress events are emitted by
 //! the test ([`FakeBackend::emit_progress`]).
+//!
+//! [`FakeBackend::strict`] also enforces that the port is called only from an
+//! executor task (`ManualExecutor` or `ThreadExecutor`, see [`crate::exec::in_task`]):
+//! a call made on the test's own thread, as a model's `handle` or a view's render
+//! would make it, panics with the method's name.
 
 use std::{
     collections::VecDeque,
     path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
 };
 
 use media_tagger_core::models::{
@@ -146,6 +154,7 @@ pub struct FakeBackend {
     thumbnail_handler: Mutex<Option<Arc<Mutex<ThumbnailHandler>>>>,
     held_thumbnails: Mutex<Vec<(ThumbnailRequest, ThumbnailResponder)>>,
     progress: ProgressHub,
+    strict: AtomicBool,
 }
 
 fake_backend! {
@@ -193,7 +202,21 @@ impl FakeBackend {
         Self::default()
     }
 
+    /// A fake that panics on a call made outside an executor task.
+    pub fn strict() -> Self {
+        let fake = Self::default();
+        fake.strict.store(true, Ordering::Relaxed);
+        fake
+    }
+
     fn record(&self, call: Call) {
+        if self.strict.load(Ordering::Relaxed) && !crate::exec::in_task() {
+            panic!(
+                "FakeBackend: {} was called outside an executor task; a model calls the \
+                 port only through its runner on the executor",
+                call.method()
+            );
+        }
         lock(&self.calls).push(call);
     }
 
@@ -288,6 +311,40 @@ mod tests {
             let sink = Arc::clone(&sink);
             ThumbnailResponder::new(move |reply| sink.lock().unwrap().push(reply))
         })
+    }
+
+    #[test]
+    fn a_strict_fake_panics_on_a_call_outside_an_executor_task_and_records_one_inside() {
+        use crate::exec::{Executor, ManualExecutor};
+
+        let fake = Arc::new(FakeBackend::strict());
+        let direct = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = fake.get_asset_details(7);
+        }))
+        .expect_err("a direct call must panic");
+        let message = direct
+            .downcast_ref::<String>()
+            .expect("panic message")
+            .clone();
+        assert!(message.contains("get_asset_details"), "{message}");
+        assert!(fake.calls().is_empty());
+
+        let executor = ManualExecutor::new();
+        let in_task = Arc::clone(&fake);
+        executor.spawn(Box::new(move || {
+            let _ = in_task.get_asset_details(8);
+        }));
+        assert!(
+            fake.calls().is_empty(),
+            "nothing runs before the test runs it"
+        );
+        assert_eq!(executor.run_all(), 1);
+        assert_eq!(fake.calls(), [Call::GetAssetDetails { asset_id: 8 }]);
+
+        // Without strict mode the same direct call is recorded.
+        let lenient = FakeBackend::new();
+        let _ = lenient.get_asset_details(9);
+        assert_eq!(lenient.calls(), [Call::GetAssetDetails { asset_id: 9 }]);
     }
 
     #[test]

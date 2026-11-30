@@ -890,7 +890,8 @@ mod tests {
         assert_eq!(output.stderr.len(), 65536);
         let mut command = std::process::Command::new("sh");
         command
-            .args(["-c", "while :; do :; done"])
+            // Never ends on its own and burns no CPU; the timeout and kill path is the same.
+            .args(["-c", "exec sleep 30"])
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         let started = std::time::Instant::now();

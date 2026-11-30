@@ -1721,46 +1721,20 @@ mod tests {
         fs,
         io::Write,
         path::{Path, PathBuf},
-        sync::{atomic::AtomicBool, Mutex, RwLock},
     };
 
     use tempfile::tempdir;
 
     use crate::{
-        app::state::AppState, db, models::NewAsset, services::thumb_scheduler::ThumbnailScheduler,
+        app::state::AppState,
+        db,
+        models::NewAsset,
+        test_support::{app_state_at, new_asset},
     };
 
     use super::{
         export_db_bundle, import_db_bundle, inspect_db_bundle, mapped_path, sanitize_zip_entry_path,
     };
-
-    fn create_test_state(db_path: &Path, thumbs_dir: &Path) -> AppState {
-        AppState {
-            database: crate::services::db_pool::DatabaseRuntime::new(db_path.to_path_buf()),
-            db_path: db_path.to_path_buf(),
-            thumbs_dir: thumbs_dir.to_path_buf(),
-            ffmpeg_path: PathBuf::from("ffmpeg"),
-            scan_lock: Mutex::new(()),
-            thumb_lock: RwLock::new(()),
-            thumb_scheduler: ThumbnailScheduler::new(1, PathBuf::from("ffmpeg")),
-            thumbnail_render_all_running: AtomicBool::new(false),
-            thumbnail_render_all_cancel_requested: AtomicBool::new(false),
-            thumbnail_generation: std::sync::atomic::AtomicU64::new(0),
-        }
-    }
-
-    fn new_asset(path: &Path, modified_at: i64) -> NewAsset {
-        NewAsset {
-            path: path.to_string_lossy().to_string(),
-            kind: "image".to_string(),
-            size_bytes: 10,
-            modified_at,
-            width: Some(100),
-            height: Some(100),
-            duration_ms: None,
-            thumb_path: None,
-        }
-    }
 
     #[test]
     fn mapped_path_accepts_backslash_and_slash_source_separators() {
@@ -1821,7 +1795,7 @@ mod tests {
         let thumb_file = nested_thumb_dir.join("thumb.jpg");
         fs::write(&thumb_file, b"thumb").expect("write thumb file");
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let state_ref = &state;
         let archive_path = tmp.path().join("backup.zip");
 
@@ -1877,7 +1851,7 @@ mod tests {
             zip.finish().expect("finish archive");
         }
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let state_ref = &state;
         let error = import_db_bundle(
             archive_path.to_string_lossy().to_string(),
@@ -1934,7 +1908,7 @@ mod tests {
         let conn = db::open_connection(&target_db).unwrap();
         db::init_schema(&conn).unwrap();
         drop(conn);
-        let state = create_test_state(&target_db, &thumbs);
+        let state = app_state_at(&target_db, &thumbs, 1);
         import_db_bundle(
             archive.to_string_lossy().into_owned(),
             vec![],
@@ -2018,7 +1992,7 @@ mod tests {
         let conn = db::open_connection(&target_db).unwrap();
         db::init_schema(&conn).unwrap();
         drop(conn);
-        let state = create_test_state(&target_db, &thumbs);
+        let state = app_state_at(&target_db, &thumbs, 1);
         import_db_bundle(
             archive.to_string_lossy().into_owned(),
             vec![],
@@ -2061,7 +2035,7 @@ mod tests {
                 fs::write(&asset_path, b"asset").expect("write source asset");
                 db::upsert_scanned_asset(
                     &conn,
-                    &new_asset(&asset_path, 10),
+                    &new_asset(&asset_path, "image", 10, None),
                     10,
                     &source_root.to_string_lossy(),
                     1,
@@ -2107,7 +2081,7 @@ mod tests {
             db::add_scan_root(&conn, "C:/old-root").expect("seed old root");
             drop(conn);
 
-            let state = create_test_state(&target_db_path, &target_thumbs_dir);
+            let state = app_state_at(&target_db_path, &target_thumbs_dir, 1);
             let filters = crate::services::asset_query_service::AssetQueryFilters {
                 tags_and: vec![],
                 tags_not: vec![],
@@ -2303,7 +2277,7 @@ mod tests {
         }
 
         let (db_path, thumbs_dir) = empty_profile(&tmp.path().join("profile"));
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let inspection = inspect_db_bundle(legacy_archive.to_string_lossy().into_owned(), &state)
             .expect("inspect legacy bundle");
         assert_eq!(inspection.format_version, None);
@@ -2399,7 +2373,7 @@ mod tests {
             );
         }
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let archive = tmp.path().join("backup.zip");
         export_db_bundle(
             archive.to_string_lossy().into_owned(),
@@ -2458,7 +2432,7 @@ mod tests {
             let conn = db::open_connection(&source_db).expect("open source db");
             db::add_scan_root(&conn, &root.to_string_lossy()).expect("add root");
             for (index, reference) in references.iter().enumerate() {
-                let asset = new_asset(&root.join(format!("asset-{index}.jpg")), 10);
+                let asset = new_asset(&root.join(format!("asset-{index}.jpg")), "image", 10, None);
                 db::upsert_scanned_asset(&conn, &asset, 10, &root.to_string_lossy(), 1)
                     .expect("insert asset");
                 conn.execute(
@@ -2469,7 +2443,7 @@ mod tests {
             }
             db::record_thumbnail_failure(&conn, 2, 10, Some("missing")).expect("failure marker");
         }
-        let source_state = create_test_state(&source_db, &source_thumbs);
+        let source_state = app_state_at(&source_db, &source_thumbs, 1);
         let archive = tmp.path().join("backup.zip");
         let exported = export_db_bundle(
             archive.to_string_lossy().into_owned(),
@@ -2480,7 +2454,7 @@ mod tests {
         assert_eq!(exported.copied_thumbnails, 1);
 
         let (target_db, target_thumbs) = empty_profile(&tmp.path().join("target-profile"));
-        let state = create_test_state(&target_db, &target_thumbs);
+        let state = app_state_at(&target_db, &target_thumbs, 1);
         let inspection = inspect_db_bundle(archive.to_string_lossy().into_owned(), &state)
             .expect("inspect bundle");
         assert_eq!(
@@ -2590,7 +2564,7 @@ mod tests {
         let conn = db::open_connection(&target_db).expect("open target");
         db::init_schema(&conn).expect("init target");
         drop(conn);
-        let state = create_test_state(&target_db, &target_thumbs);
+        let state = app_state_at(&target_db, &target_thumbs, 1);
         let mapping = crate::models::DbRootMapping {
             source_root: source_root.to_string(),
             target_root: target_root.to_string_lossy().to_string(),
@@ -2701,7 +2675,7 @@ mod tests {
         db::init_schema(&conn).expect("init schema");
         db::add_scan_root(&conn, root.to_str().unwrap()).expect("add root");
         drop(conn);
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let profile_before = names_in(&profile_dir);
 
         for (target, reason) in [
@@ -2943,7 +2917,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         let (source_db, source_thumbs) = empty_profile(&tmp.path().join("source"));
         fs::write(source_thumbs.join("t.jpg"), b"thumb").unwrap();
-        let source = create_test_state(&source_db, &source_thumbs);
+        let source = app_state_at(&source_db, &source_thumbs, 1);
         let archive = tmp.path().join("bundle.zip");
         export_db_bundle(
             archive.to_string_lossy().into_owned(),
@@ -2967,7 +2941,7 @@ mod tests {
         let _ = fs::remove_file(profile.join("media.db-shm"));
         fs::create_dir_all(wal.join("blocker")).unwrap();
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let result = import_db_bundle(
             archive.to_string_lossy().into_owned(),
             Vec::new(),
@@ -3088,7 +3062,7 @@ mod tests {
                 db::add_scan_root(&conn, &root.to_string_lossy()).unwrap();
             }
         }
-        let source = create_test_state(&source_db, &source_thumbs);
+        let source = app_state_at(&source_db, &source_thumbs, 1);
         let archive = dir.join("bundle.zip");
         export_db_bundle(
             archive.to_string_lossy().into_owned(),
@@ -3113,7 +3087,14 @@ mod tests {
         conn.pragma_update(None, "synchronous", "FULL").unwrap();
         let root_text = root.to_string_lossy();
         db::add_scan_root(&conn, &root_text).unwrap();
-        db::upsert_scanned_asset(&conn, &new_asset(&original, 1), 1, &root_text, 1).unwrap();
+        db::upsert_scanned_asset(
+            &conn,
+            &new_asset(&original, "image", 1, None),
+            1,
+            &root_text,
+            1,
+        )
+        .unwrap();
         let asset = db::get_file_mutation_asset(&conn, 1).unwrap().unwrap();
         db::insert_pending_file_operations(
             &conn,
@@ -3175,7 +3156,7 @@ mod tests {
         assert!(before[0].0.committed);
         assert_eq!(before[0].1, 1234);
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         import(&archive, &state).expect("a retained journal row must not block restore");
 
         assert_eq!(scan_roots_of(&db_path).len(), 2, "the bundle is installed");
@@ -3210,7 +3191,7 @@ mod tests {
         export(&state).expect("export works once the journal is empty");
         // The exported bundle carries no journal and restores into a clean profile.
         let (clean_db, clean_thumbs) = empty_profile(&tmp.path().join("clean-profile"));
-        let clean = create_test_state(&clean_db, &clean_thumbs);
+        let clean = app_state_at(&clean_db, &clean_thumbs, 1);
         import(&export_target, &clean).expect("restore the later export");
         assert!(journal_rows(&clean_db).is_empty());
     }
@@ -3295,7 +3276,7 @@ mod tests {
         // The bundle knows neither the root nor any of the journaled assets.
         let archive = bundle_with_roots(tmp.path(), &[]);
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         import(&archive, &state).expect("uncommitted rows must not block restore");
 
         assert!(
@@ -3347,7 +3328,7 @@ mod tests {
         let db_path = profile.join("media.db");
         let thumbs_dir = profile.join("thumbs");
         let before = journal_rows(&db_path);
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
 
         super::sync_fault::arm(fault);
         let outcome =
@@ -3580,7 +3561,7 @@ mod tests {
             zip.finish().unwrap();
         }
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let error = import(&archive, &state).expect_err("the copy must fail");
         assert!(error.to_string().contains("CHECK constraint"), "{error}");
 
@@ -3744,14 +3725,15 @@ mod tests {
             let archive = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
             assert_eq!(archive.len(), 1_000);
         }
-        // Above 0xFFFF entries the count only exists in the ZIP64 end record.
-        write_synthetic_central_directory(&path, 70_000, 70_000, false);
-        declared_check(&path, 70_000).unwrap();
+        // Above 0xFFFF entries the count only exists in the ZIP64 end record; 0x10000 is the
+        // first such count.
+        write_synthetic_central_directory(&path, 65_536, 65_536, false);
+        declared_check(&path, 65_536).unwrap();
         assert_eq!(
-            declared_check(&path, 69_999).unwrap_err(),
+            declared_check(&path, 65_535).unwrap_err(),
             "Backup archive contains too many entries"
         );
-        assert_eq!(super::open_bundle_archive(&path).unwrap().len(), 70_000);
+        assert_eq!(super::open_bundle_archive(&path).unwrap().len(), 65_536);
     }
 
     #[test]
@@ -3851,7 +3833,7 @@ mod tests {
         drop(conn);
         let archive_path = tmp.path().join("forged.zip");
         write_synthetic_central_directory(&archive_path, 0, 50_000_000, true);
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let path = archive_path.to_string_lossy().to_string();
 
         let error = inspect_db_bundle(path.clone(), &state).unwrap_err();

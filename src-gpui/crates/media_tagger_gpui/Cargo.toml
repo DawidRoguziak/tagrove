@@ -18,6 +18,16 @@ path = "src/main.rs"
 test = false
 bench = false
 
+[[test]]
+name = "measure"
+path = "tests/measure/main.rs"
+required-features = ["measure"]
+
+[features]
+# Builds the measurement target `tests/measure/` and the frame-time measurements kept
+# next to their fixtures in `tests/gallery/` (ignored tests that print numbers).
+measure = []
+
 [dependencies]
 gpui.workspace = true
 gpui_platform.workspace = true

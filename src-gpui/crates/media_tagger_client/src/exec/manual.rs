@@ -80,7 +80,7 @@ impl ManualExecutor {
         match task {
             Some(task) => {
                 // Outside the lock: the task may spawn more work.
-                task();
+                super::run_task(task);
                 true
             }
             None => false,

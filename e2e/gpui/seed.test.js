@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import zlib from "node:zlib";
 import {
   addBrokenFiles,
@@ -44,6 +44,14 @@ import {
   TIMELINE_RAIL
 } from "./timeline-steps.js";
 
+// One ffmpeg encode for the whole file: the cases that only read the control seed copy from it.
+let sharedTemplate;
+async function seedOptions() {
+  sharedTemplate ??= await fs.mkdtemp(path.join(os.tmpdir(), "mediatagger-compare-seed-template-"));
+  return { template: sharedTemplate };
+}
+after(() => (sharedTemplate ? fs.rm(sharedTemplate, { recursive: true, force: true }) : null));
+
 async function freshRoot(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "mediatagger-compare-seed-test-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -61,7 +69,16 @@ test("knows the named seeds and the large generator", () => {
   ]);
   for (const seed of SEEDS) assert.equal(validateSeed(seed), seed);
   for (const seed of ["large:1", "large:100000"]) assert.equal(validateSeed(seed), seed);
-  for (const seed of ["", "personal", undefined, "Empty", "large:", "large:0", "large:007", "large:x"])
+  for (const seed of [
+    "",
+    "personal",
+    undefined,
+    "Empty",
+    "large:",
+    "large:0",
+    "large:007",
+    "large:x"
+  ])
     assert.throws(() => validateSeed(seed), /Unknown seed/, String(seed));
 });
 
@@ -74,7 +91,7 @@ test("the empty seed leaves the directory empty", async (t) => {
 // Needs ffmpeg for the playable fixtures.
 test("the control seed is the media a control session indexes", async (t) => {
   const root = await freshRoot(t);
-  const files = await seedMedia(root, "control");
+  const files = await seedMedia(root, "control", await seedOptions());
   assert.deepEqual(files, [
     "control-1.png",
     "control-2.png",
@@ -104,7 +121,7 @@ async function galleryOrder(root) {
 // Needs ffmpeg, as the control seed does.
 test("the duplicates seed is the control seed and one more file of the same name", async (t) => {
   const root = await freshRoot(t);
-  const entries = await seedMedia(root, "duplicates");
+  const entries = await seedMedia(root, "duplicates", await seedOptions());
   assert.deepEqual(entries, [...CONTROL_SEED_ORDER, CONTROL_DUPLICATE_DIRECTORY].sort());
   assert.deepEqual(await fs.readdir(path.join(root, CONTROL_DUPLICATE_DIRECTORY)), [
     CONTROL_DUPLICATE_NAME
@@ -408,7 +425,7 @@ test("the startup-roots seed is two roots with their own PNGs", async (t) => {
 
 test("the broken seed is the control seed, a corrupt PNG and a valid MP4", async (t) => {
   const root = await freshRoot(t);
-  const files = await seedMedia(root, "broken");
+  const files = await seedMedia(root, "broken", await seedOptions());
   assert.deepEqual(files, [...CONTROL_SEED_ORDER, BROKEN_PNG_NAME, BROKEN_MP4_NAME].sort());
   const png = await fs.readFile(path.join(root, BROKEN_PNG_NAME));
   assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

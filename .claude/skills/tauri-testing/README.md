@@ -6,9 +6,9 @@ WebdriverIO skills were removed with the Tauri application. They route to the ex
 do not add tools:
 
 - `tauri-test-strategy`: choosing the lowest test layer (core, client, adapter window tests, the
-  window session), working loop, the exact `bun`/`cargo --locked` commands, review checklist.
+  window session), working loop, the exact `bun`/`cargo --locked` commands (nextest by default, `cargo test` as the fallback), review checklist.
 - `tauri-rust-tests`: `#[cfg(test)]` unit tests of the core, `tempfile`/in-memory SQLite
-  fixtures, the integration targets in `src-gpui/crates/media_tagger_core/tests/`, port tests of
+  fixtures, the integration binary in `src-gpui/crates/media_tagger_core/tests/core/`, port tests of
   the client.
 
 They load automatically for testing tasks; call one directly with `/tauri-testing:<skill-name>`.

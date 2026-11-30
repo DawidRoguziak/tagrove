@@ -192,8 +192,8 @@ class ModelTests(unittest.TestCase):
         tests = set()
         for batch in optional:
             tests.update(state.batch_files(REPO, batch))
-        self.assertIn("src-gpui/crates/media_tagger_gpui/tests/gallery_grid.rs", tests)
-        self.assertIn("src-gpui/crates/media_tagger_client/tests/port_contract.rs", tests)
+        self.assertIn("src-gpui/crates/media_tagger_gpui/tests/gallery/gallery_grid.rs", tests)
+        self.assertIn("src-gpui/crates/media_tagger_client/tests/client/port_contract.rs", tests)
 
     def test_audit_readme_states_the_batch_and_finder_counts_of_batches_json(self):
         config = lib.load_reference("batches.json")

@@ -24,6 +24,44 @@ pub use manual::ManualExecutor;
 pub use thread::ThreadExecutor;
 pub use watch::{Activity, Watched};
 
+/// Runs one task of an executor. In test builds it marks the thread as inside a
+/// task while the task runs, so the strict `FakeBackend` can tell a port call made
+/// by an executor task from one made on a model's or a view's own thread.
+pub(crate) fn run_task(task: Task) {
+    #[cfg(any(test, feature = "test-support"))]
+    let _inside = task_mark::Inside::enter();
+    task();
+}
+
+/// Whether the calling thread is running an executor task right now (test builds).
+#[cfg(any(test, feature = "test-support"))]
+pub fn in_task() -> bool {
+    task_mark::DEPTH.with(|depth| depth.get() > 0)
+}
+
+#[cfg(any(test, feature = "test-support"))]
+mod task_mark {
+    use std::cell::Cell;
+
+    thread_local! { pub(super) static DEPTH: Cell<usize> = const { Cell::new(0) }; }
+
+    /// Marks the thread for as long as it lives, also when the task panics.
+    pub(super) struct Inside;
+
+    impl Inside {
+        pub(super) fn enter() -> Self {
+            DEPTH.with(|depth| depth.set(depth.get() + 1));
+            Self
+        }
+    }
+
+    impl Drop for Inside {
+        fn drop(&mut self) {
+            DEPTH.with(|depth| depth.set(depth.get() - 1));
+        }
+    }
+}
+
 /// One unit of background work. A task dropped without running must be safe: a
 /// reply that depends on it is answered by its own drop guard
 /// ([`crate::model::Dispatch::call`]).

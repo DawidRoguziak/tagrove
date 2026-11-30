@@ -536,12 +536,39 @@ mod tests {
         assert_eq!(super::LIBRARY_BUSY_ERROR, "i18n:common.libraryBusy");
     }
 
-    fn delete_test_state(tmp: &std::path::Path) -> (crate::app::state::AppState, i64, PathBuf) {
-        use crate::{db, models::NewAsset, services::thumb_scheduler::ThumbnailScheduler};
-        use std::sync::{
-            atomic::{AtomicBool, AtomicU64},
-            Mutex, RwLock,
+    /// Validation runs before `begin_request`: a rejected start must not register its
+    /// generation, or a later valid request with a lower generation would be refused.
+    #[test]
+    fn a_rejected_query_start_does_not_register_its_generation() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let database = crate::services::db_pool::DatabaseRuntime::new(tmp.path().join("media.db"));
+        let begin = |meta_filter: Option<super::AssetMetaFilterInput>, generation: u64| {
+            super::begin_asset_query_service(
+                &database,
+                Vec::new(),
+                Vec::new(),
+                None,
+                false,
+                meta_filter,
+                "owner",
+                generation,
+            )
+            .map(|(_, request_id)| request_id)
         };
+        let invalid = Some(super::AssetMetaFilterInput::HasNoTags { tag_count: -1 });
+        assert!(begin(invalid, 9).is_err());
+        assert_ne!(
+            begin(None, 8),
+            Ok(0),
+            "the rejected generation 9 was registered"
+        );
+        // Control: a registered newer generation does refuse an older one.
+        assert_ne!(begin(None, 10), Ok(0));
+        assert_eq!(begin(None, 9), Ok(0));
+    }
+
+    fn delete_test_state(tmp: &std::path::Path) -> (crate::app::state::AppState, i64, PathBuf) {
+        use crate::{db, models::NewAsset};
         let root = tmp.join("library");
         std::fs::create_dir_all(&root).expect("create root");
         let source = root.join("photo.jpg");
@@ -566,18 +593,7 @@ mod tests {
             .query_row("SELECT id FROM assets", [], |row| row.get(0))
             .expect("asset id");
         drop(conn);
-        let state = crate::app::state::AppState {
-            database: crate::services::db_pool::DatabaseRuntime::new(db_path.clone()),
-            db_path,
-            thumbs_dir: tmp.join("thumbs"),
-            ffmpeg_path: PathBuf::from("ffmpeg"),
-            scan_lock: Mutex::new(()),
-            thumb_lock: RwLock::new(()),
-            thumb_scheduler: ThumbnailScheduler::new(1, PathBuf::from("ffmpeg")),
-            thumbnail_render_all_running: AtomicBool::new(false),
-            thumbnail_render_all_cancel_requested: AtomicBool::new(false),
-            thumbnail_generation: AtomicU64::new(0),
-        };
+        let state = crate::test_support::app_state_at(&db_path, &tmp.join("thumbs"), 1);
         (state, asset_id, source)
     }
 

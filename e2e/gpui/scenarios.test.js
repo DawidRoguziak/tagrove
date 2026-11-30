@@ -6,12 +6,9 @@ import { test } from "node:test";
 import { projectRoot } from "../../scripts/gpui-build-e2e.mjs";
 import { INPUT_COMMANDS } from "./gpui-control-support.js";
 import {
-  capturesActiveWindows,
   GPUI_STEP_COMMANDS,
-  gpuiRestoreSteps,
   gpuiSteps,
   loadCatalog,
-  POINTER_HOME,
   requireScenario,
   validateGpuiStep,
   validateScenario
@@ -162,35 +159,6 @@ test("GPUI steps may send input and wait, never manage the session", () => {
   assert.deepEqual(gpuiSteps({ ...scenario, gpui: undefined }), []);
   assert.deepEqual(gpuiSteps({ ...scenario, gpui: [["keys", "Tab"]] }), [["keys", "Tab"]]);
   assert.throws(() => gpuiSteps({ ...scenario, gpui: [["stop"]] }), /cannot run "stop"/);
-});
-
-test("a scenario is captured in active windows exactly when its GPUI steps send input", () => {
-  assert.equal(capturesActiveWindows(scenario), false);
-  assert.equal(capturesActiveWindows({ ...scenario, gpui: [["wait", "idle"]] }), false);
-  assert.equal(
-    capturesActiveWindows({
-      ...scenario,
-      gpui: [
-        ["wait", "idle"],
-        ["move", "1", "1"]
-      ]
-    }),
-    true
-  );
-  assert.equal(capturesActiveWindows({ ...scenario, gpui: [["keys", "Tab"]] }), true);
-});
-
-// One GPUI session serves every scenario of a run, and its display keeps the pointer where the
-// last input left it.
-test("after a scenario that sent input the pointer goes back to the middle of the display", async () => {
-  assert.deepEqual(POINTER_HOME, ["720", "450"]);
-  assert.deepEqual(gpuiRestoreSteps(scenario), []);
-  assert.deepEqual(gpuiRestoreSteps({ ...scenario, gpui: [["wait", "idle"]] }), []);
-  assert.deepEqual(gpuiRestoreSteps({ ...scenario, gpui: [["keys", "Tab"]] }), [
-    ["move", "720", "450"]
-  ]);
-  for (const entry of (await loadCatalog()).values())
-    assert.equal(gpuiRestoreSteps(entry).length, capturesActiveWindows(entry) ? 1 : 0, entry.id);
 });
 
 test("the six timeline scenarios share their seed and their input steps", async () => {

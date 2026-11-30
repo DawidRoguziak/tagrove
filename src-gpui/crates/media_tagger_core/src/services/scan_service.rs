@@ -78,16 +78,19 @@ struct ScanWriter<'a> {
     conn: PooledConnection,
     permit: &'a OperationPermit,
     revisions: ScanRevisionThrottle,
+    /// Files per discovery and write batch: `SCAN_DB_BATCH_SIZE`, smaller only in tests.
+    batch_size: usize,
     yields: usize,
     yield_time: Duration,
 }
 
 impl<'a> ScanWriter<'a> {
-    fn new(permit: &'a OperationPermit) -> AppResult<Self> {
+    fn new(permit: &'a OperationPermit, batch_size: usize) -> AppResult<Self> {
         Ok(Self {
             conn: permit.connection()?,
             permit,
             revisions: ScanRevisionThrottle::new(SCAN_REVISION_INTERVAL),
+            batch_size,
             yields: 0,
             yield_time: Duration::ZERO,
         })
@@ -162,6 +165,16 @@ pub fn scan_roots(
     permit: &crate::services::db_pool::OperationPermit,
     app: &impl crate::services::progress::ProgressSink,
 ) -> AppResult<ScanSummary> {
+    scan_roots_in_batches(roots, state, permit, app, SCAN_DB_BATCH_SIZE)
+}
+
+fn scan_roots_in_batches(
+    roots: &[String],
+    state: &AppState,
+    permit: &crate::services::db_pool::OperationPermit,
+    app: &impl crate::services::progress::ProgressSink,
+    batch_size: usize,
+) -> AppResult<ScanSummary> {
     if roots.is_empty() {
         let _ = emit_progress(
             app,
@@ -178,7 +191,7 @@ pub fn scan_roots(
     let mut removed = 0usize;
     let mut failed = 0usize;
     let mut completion = ScanCompletion::Complete;
-    let mut writer = ScanWriter::new(permit)?;
+    let mut writer = ScanWriter::new(permit, batch_size)?;
 
     for (root_idx, root_str) in roots.iter().enumerate() {
         let root = PathBuf::from(root_str);
@@ -246,9 +259,9 @@ pub fn scan_roots(
         let mut completed_changed = 0usize;
         let mut changed_indexed = 0usize;
         let mut changed_failed = 0usize;
-        let mut pending_writes = Vec::with_capacity(SCAN_DB_BATCH_SIZE);
+        let mut pending_writes = Vec::with_capacity(batch_size);
         let mut discovery_batch =
-            Vec::<(PathBuf, String, indexer::FileFingerprint)>::with_capacity(SCAN_DB_BATCH_SIZE);
+            Vec::<(PathBuf, String, indexer::FileFingerprint)>::with_capacity(batch_size);
         let warnings = indexer::ScanWarningLog::default();
         let discovery = indexer::visit_supported_files(&root, &warnings, |path, kind| {
             discovered_count += 1;
@@ -274,7 +287,7 @@ pub fn scan_roots(
                 }
             };
             discovery_batch.push((path, kind, fingerprint));
-            if discovery_batch.len() >= SCAN_DB_BATCH_SIZE {
+            if discovery_batch.len() >= batch_size {
                 dispatch_discovery_batch(
                     &mut writer,
                     &mut discovery_batch,
@@ -487,7 +500,7 @@ fn dispatch_discovery_batch(
             *queued += 1;
         }
     }
-    if unchanged_ids.len() >= SCAN_DB_BATCH_SIZE {
+    if unchanged_ids.len() >= writer.batch_size {
         writer.yield_to_user_writes();
         db::touch_scan_root_assets(&writer.conn, unchanged_ids, root, generation)?;
         *unchanged_count += unchanged_ids.len();
@@ -570,7 +583,7 @@ fn accept_scan_result(
     if let Some(item) = result.item {
         pending.push(item);
     }
-    if pending.len() >= SCAN_DB_BATCH_SIZE {
+    if pending.len() >= writer.batch_size {
         *indexed += flush_scan_batch(writer, pending, root, generation)?;
     }
     Ok(())
@@ -619,29 +632,16 @@ fn cleanup_stale_assets_for_root(
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, path::Path};
+    use std::fs;
 
     use tempfile::tempdir;
 
-    use crate::{db, models::NewAsset};
+    use crate::{db, test_support::new_asset};
 
     use super::{
         cleanup_stale_assets_for_root, empty_scan_summary, is_valid_scan_root,
         resolve_scan_worker_count_with_parallelism,
     };
-
-    fn new_asset(path: &Path, modified_at: i64) -> NewAsset {
-        NewAsset {
-            path: path.to_string_lossy().to_string(),
-            kind: "image".to_string(),
-            size_bytes: 10,
-            modified_at,
-            width: Some(100),
-            height: Some(100),
-            duration_ms: None,
-            thumb_path: None,
-        }
-    }
 
     #[test]
     fn revision_throttle_bumps_first_batch_then_once_per_interval() {
@@ -688,20 +688,20 @@ mod tests {
         let before = revision(&runtime);
 
         // Error/panic exit after an unbumped batch: Drop bumps once.
-        let mut writer = super::ScanWriter::new(&permit).unwrap();
+        let mut writer = super::ScanWriter::new(&permit, super::SCAN_DB_BATCH_SIZE).unwrap();
         writer.revisions.committed(true, std::time::Instant::now());
         writer.revisions.committed(false, std::time::Instant::now());
         drop(writer);
         assert_eq!(revision(&runtime), before + 1);
 
         // Every commit already covered: no extra bump.
-        let mut writer = super::ScanWriter::new(&permit).unwrap();
+        let mut writer = super::ScanWriter::new(&permit, super::SCAN_DB_BATCH_SIZE).unwrap();
         writer.revisions.committed(true, std::time::Instant::now());
         drop(writer);
         assert_eq!(revision(&runtime), before + 1);
 
         // The success path always bumps, and Drop then has nothing to do.
-        let mut writer = super::ScanWriter::new(&permit).unwrap();
+        let mut writer = super::ScanWriter::new(&permit, super::SCAN_DB_BATCH_SIZE).unwrap();
         writer.revisions.committed(false, std::time::Instant::now());
         writer.finish().unwrap();
         drop(writer);
@@ -715,8 +715,10 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         let seed = root.join("seed.png");
         image::RgbImage::new(2, 2).save(&seed).unwrap();
-        // Three changed-file batches (512 + 512 + 476).
-        for index in 1..1_500 {
+        // The property is one connection and throttled revisions across batches, not the
+        // production batch size: 20 files in batches of 8 still give three batches (8 + 8 + 4).
+        assert_eq!(super::SCAN_DB_BATCH_SIZE, 512, "the production batch size");
+        for index in 1..20 {
             fs::copy(&seed, root.join(format!("copy-{index}.png"))).unwrap();
         }
         db::add_scan_root(
@@ -724,21 +726,12 @@ mod tests {
             &root.to_string_lossy(),
         )
         .unwrap();
-        let state = crate::app::state::AppState {
-            database: runtime.clone(),
-            db_path: dir.path().join("media.db"),
-            thumbs_dir: dir.path().join("thumbs"),
-            ffmpeg_path: "ffmpeg".into(),
-            scan_lock: std::sync::Mutex::new(()),
-            thumb_lock: std::sync::RwLock::new(()),
-            thumb_scheduler: crate::services::thumb_scheduler::ThumbnailScheduler::new(
-                1,
-                "ffmpeg".into(),
-            ),
-            thumbnail_render_all_running: std::sync::atomic::AtomicBool::new(false),
-            thumbnail_render_all_cancel_requested: std::sync::atomic::AtomicBool::new(false),
-            thumbnail_generation: std::sync::atomic::AtomicU64::new(0),
-        };
+        let state = crate::test_support::app_state_over(
+            runtime.clone(),
+            &dir.path().join("media.db"),
+            &dir.path().join("thumbs"),
+            1,
+        );
         let before = revision(&runtime);
         let most_checked_out = std::sync::atomic::AtomicUsize::new(0);
         let sink = |_progress: crate::models::ScanProgress| -> crate::error::AppResult<()> {
@@ -750,10 +743,16 @@ mod tests {
         };
         let started = std::time::Instant::now();
         let permit = runtime.admit().unwrap();
-        let summary =
-            super::scan_roots(&[root.to_string_lossy().into()], &state, &permit, &sink).unwrap();
+        let summary = super::scan_roots_in_batches(
+            &[root.to_string_lossy().into()],
+            &state,
+            &permit,
+            &sink,
+            8,
+        )
+        .unwrap();
         let elapsed = started.elapsed();
-        assert_eq!(summary.indexed, 1_500);
+        assert_eq!(summary.indexed, 20);
         assert_eq!(
             most_checked_out.load(std::sync::atomic::Ordering::SeqCst),
             1
@@ -820,10 +819,11 @@ mod tests {
         image::RgbImage::new(2, 2)
             .save(&current)
             .expect("save current image");
-        db::upsert_asset(&conn, &new_asset(&current, 10)).expect("seed current asset");
+        db::upsert_asset(&conn, &new_asset(&current, "image", 10, None))
+            .expect("seed current asset");
 
         let stale = root.join("stale.png");
-        db::upsert_asset(&conn, &new_asset(&stale, 1)).expect("seed stale asset");
+        db::upsert_asset(&conn, &new_asset(&stale, "image", 1, None)).expect("seed stale asset");
 
         conn.execute(
             "UPDATE assets SET indexed_at = 10 WHERE path = ?1",

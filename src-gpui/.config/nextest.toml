@@ -1,0 +1,32 @@
+# cargo-nextest configuration for the workspace (docs/development/testing.md "Test runner").
+# nextest runs every test in its own process, all binaries in parallel. Process-global state
+# (the counting allocators, setlocale, environment variables, SERIAL mutexes) therefore stays
+# isolated per test. `cargo test` keeps working as the fallback runner.
+
+[profile.default]
+test-threads = "num-cpus"
+fail-fast = false
+# A test that runs for 2 minutes is hung (libmpv, ffmpeg or a lost wake-up): stop it.
+slow-timeout = { period = "15s", terminate-after = 8 }
+# startup, scenario and control tests spawn the real binary.
+leak-timeout = "500ms"
+final-status-level = "slow"
+
+[test-groups]
+# wgpu's headless renderer (llvmpipe without a GPU) starts a thread per core for every test.
+renderer = { max-threads = 2 }
+
+[[profile.default.overrides]]
+# The headless-renderer tests and the font re-exec test.
+filter = 'test(/^(settings_render|lightbox_render|gallery_position_render|kit|fonts)::/) | test(/(the_empty_shell_renders_through_the_headless_renderer|the_suggestion_list_renders_below_the_field|the_tools_divider_is_drawn|the_field_draws_its_states_with_the_theme_tokens)$/)'
+test-group = "renderer"
+
+[[profile.default.overrides]]
+# Wall-clock properties: give them headroom under a full parallel load.
+filter = 'test(/user_write_is_not_starved|background_writers_yield|thumb_scheduler::|idle_workers_end_after_the_keep_alive|the_pool_never_grows/)'
+threads-required = 2
+
+[[profile.default.overrides]]
+# Tests that run the real ffmpeg encoders.
+filter = 'test(/thumbs::tests::.*(system|video_tools|keyframe)|thumbnail_bulk::/)'
+threads-required = 2

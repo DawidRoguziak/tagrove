@@ -522,8 +522,8 @@ impl Backend for CoreBackend {
         ))
     }
 
-    /// The typed counterpart of `thumb_protocol::serve`: the same two phases of
-    /// `thumb_service` and the same answers, without HTTP in between. The call
+    /// Runs the two phases of `thumb_service::request_thumbnail` and answers with
+    /// the meaning of the former `thumb://` status codes. The call
     /// serves an existing file, or enqueues a render whose result reaches the
     /// publisher thread; it never waits for a render. Every request is answered:
     /// the scheduler cannot take a queued job back, so a caller that lost
@@ -834,7 +834,7 @@ pub mod test_support {
 
         /// Fills the library with `rows` synthetic assets by SQL, for measurements on
         /// a large library: the statements of `seed_library` in
-        /// `media_tagger_core/tests/grid_baseline.rs`, so that a measurement made here and one
+        /// `media_tagger_core/tests/measure/grid_baseline.rs`, so that a measurement made here and one
         /// made there are on the same data. The rows have kinds (one video in 20, one
         /// GIF in 50), favourites, four-item media groups, 2,000 vocabulary tags plus
         /// `common` (every fifth asset) and `rare` (every 200th), pseudo-random

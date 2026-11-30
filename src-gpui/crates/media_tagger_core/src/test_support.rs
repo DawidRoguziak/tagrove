@@ -1,12 +1,72 @@
-//! Fixtures for files whose content points at other files or at the network.
-//! Shared by the libmpv player tests in `video/player.rs` and the ffmpeg/ffprobe
-//! tests in `thumbs.rs` (ADR 0028).
+//! Test fixtures of the core: the `AppState` and `NewAsset` builders shared by the unit
+//! and integration tests, and the files whose content points at other files or at the
+//! network, shared by the libmpv player tests in `video/player.rs` and the
+//! ffmpeg/ffprobe tests in `thumbs.rs` (ADR 0028).
 
 use std::ffi::CString;
 use std::io::{Error, ErrorKind};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64},
+    Arc, Mutex, RwLock,
+};
+
+use crate::app::state::AppState;
+use crate::models::NewAsset;
+use crate::services::{db_pool::DatabaseRuntime, thumb_scheduler::ThumbnailScheduler};
+
+/// An `AppState` over `dir/media.db` and `dir/thumbs` with `workers` thumbnail
+/// workers and `ffmpeg` from `PATH`. Creates nothing on disk.
+pub fn app_state(dir: &Path, workers: usize) -> AppState {
+    app_state_at(&dir.join("media.db"), &dir.join("thumbs"), workers)
+}
+
+/// An `AppState` over the given database and thumbnail directory.
+pub fn app_state_at(db_path: &Path, thumbs_dir: &Path, workers: usize) -> AppState {
+    app_state_over(
+        DatabaseRuntime::new(db_path.to_path_buf()),
+        db_path,
+        thumbs_dir,
+        workers,
+    )
+}
+
+/// An `AppState` over an existing database runtime opened on `db_path`.
+pub fn app_state_over(
+    database: Arc<DatabaseRuntime>,
+    db_path: &Path,
+    thumbs_dir: &Path,
+    workers: usize,
+) -> AppState {
+    AppState {
+        database,
+        db_path: db_path.to_path_buf(),
+        thumbs_dir: thumbs_dir.to_path_buf(),
+        ffmpeg_path: "ffmpeg".into(),
+        scan_lock: Mutex::new(()),
+        thumb_lock: RwLock::new(()),
+        thumb_scheduler: ThumbnailScheduler::new(workers, "ffmpeg".into()),
+        thumbnail_render_all_running: AtomicBool::new(false),
+        thumbnail_render_all_cancel_requested: AtomicBool::new(false),
+        thumbnail_generation: AtomicU64::new(0),
+    }
+}
+
+/// A 100x100, 10-byte asset of `kind` at `path`.
+pub fn new_asset(path: &Path, kind: &str, modified_at: i64, thumb_path: Option<&Path>) -> NewAsset {
+    NewAsset {
+        path: path.to_string_lossy().to_string(),
+        kind: kind.to_string(),
+        size_bytes: 10,
+        modified_at,
+        width: Some(100),
+        height: Some(100),
+        duration_ms: None,
+        thumb_path: thumb_path.map(|value| value.to_string_lossy().to_string()),
+    }
+}
 
 /// A loopback listener that only records whether anything connected to it.
 pub fn loopback_listener() -> (std::net::TcpListener, String) {

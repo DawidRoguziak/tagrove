@@ -105,3 +105,78 @@ pub fn with_database_maintenance<T>(
     let _thumb_guard = recover_thumb_write(state.thumb_lock.write())?;
     action(&permit)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, TryLockError,
+    };
+    use std::time::{Duration, Instant};
+
+    use super::{thumb_read_section, with_database_maintenance, with_scan_and_thumb_lock};
+    use crate::test_support::app_state;
+
+    /// Waits until `scan_lock` is held by someone else, without holding it in between.
+    fn wait_until_scan_lock_is_taken(state: &crate::app::state::AppState) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !matches!(state.scan_lock.try_lock(), Err(TryLockError::WouldBlock)) {
+            assert!(Instant::now() < deadline, "scan_lock was never taken");
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn the_combined_lock_takes_scan_lock_before_it_waits_for_the_thumbnail_lock() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let state = app_state(tmp.path(), 1);
+        let ran = AtomicBool::new(false);
+        let section = thumb_read_section(&state);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                with_scan_and_thumb_lock(&state, |_| {
+                    ran.store(true, Ordering::SeqCst);
+                    Ok(())
+                })
+            });
+            // The worker holds scan_lock while a short thumbnail section keeps it waiting.
+            wait_until_scan_lock_is_taken(&state);
+            assert!(!ran.load(Ordering::SeqCst));
+            drop(section);
+            worker.join().expect("worker").expect("combined lock");
+        });
+        assert!(ran.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn maintenance_waits_for_admitted_work_before_it_takes_any_workflow_lock() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let state = app_state(tmp.path(), 1);
+        let ran = AtomicBool::new(false);
+        let operation = state.database.admit().expect("permit");
+        let (entering, entered) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                entering.send(()).expect("signal");
+                with_database_maintenance(&state, |_| {
+                    ran.store(true, Ordering::SeqCst);
+                    Ok(())
+                })
+            });
+            entered.recv().expect("worker started");
+            // A negative wait: nothing can signal that the worker is parked in the gate.
+            std::thread::sleep(Duration::from_millis(20));
+            // While the gate waits for the admitted operation, scan_lock stays free.
+            drop(
+                state
+                    .scan_lock
+                    .try_lock()
+                    .expect("scan_lock is not taken before the gate"),
+            );
+            assert!(!ran.load(Ordering::SeqCst));
+            drop(operation);
+            worker.join().expect("worker").expect("maintenance");
+        });
+        assert!(ran.load(Ordering::SeqCst));
+    }
+}

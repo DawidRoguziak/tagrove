@@ -719,7 +719,7 @@ mod tests {
     use std::{
         sync::{
             atomic::{AtomicUsize, Ordering},
-            mpsc, Arc, Mutex,
+            mpsc, Arc, Condvar, Mutex,
         },
         time::Duration,
     };
@@ -729,6 +729,33 @@ mod tests {
         ThumbnailTaskResult,
     };
     use std::sync::mpsc::Sender;
+
+    /// A latch the test opens once; a processor or the test blocks on it without polling.
+    #[derive(Default)]
+    struct Gate {
+        open: Mutex<bool>,
+        changed: Condvar,
+    }
+
+    impl Gate {
+        fn new() -> Arc<Self> {
+            Arc::new(Self::default())
+        }
+
+        fn open(&self) {
+            *self.open.lock().expect("gate lock") = true;
+            self.changed.notify_all();
+        }
+
+        fn wait(&self) {
+            let open = self.open.lock().expect("gate lock");
+            let (_open, timeout) = self
+                .changed
+                .wait_timeout_while(open, super::test_support::WAIT, |open| !*open)
+                .expect("gate lock");
+            assert!(!timeout.timed_out(), "the gate was never opened");
+        }
+    }
 
     fn task(asset_id: i64, target: &str) -> ThumbnailTask {
         let source = format!("C:/tmp/source-{asset_id}.jpg");
@@ -747,7 +774,7 @@ mod tests {
     #[test]
     fn scheduler_deduplicates_inflight_jobs() {
         let starts = Arc::new(AtomicUsize::new(0));
-        let release_once = Arc::new(Mutex::new(false));
+        let release_once = Gate::new();
         let starts_clone = Arc::clone(&starts);
         let release_once_clone = Arc::clone(&release_once);
 
@@ -756,12 +783,7 @@ mod tests {
             "ffmpeg".into(),
             Arc::new(move |_, task| {
                 starts_clone.fetch_add(1, Ordering::SeqCst);
-                loop {
-                    if *release_once_clone.lock().expect("release lock") {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(5));
-                }
+                release_once_clone.wait();
                 Some(task.target_path.to_string_lossy().to_string())
             }),
         );
@@ -775,7 +797,7 @@ mod tests {
 
         std::thread::sleep(Duration::from_millis(30));
         assert_eq!(starts.load(Ordering::SeqCst), 1);
-        *release_once.lock().expect("release lock") = true;
+        release_once.open();
 
         let first_result = first
             .recv_timeout(Duration::from_secs(2))
@@ -799,13 +821,16 @@ mod tests {
     fn scheduler_enqueue_with_sender_emits_all_waiters() {
         let starts = Arc::new(AtomicUsize::new(0));
         let starts_clone = Arc::clone(&starts);
+        // Holds the job in flight until the second waiter is attached.
+        let release = Gate::new();
+        let release_clone = Arc::clone(&release);
 
         let scheduler = ThumbnailScheduler::with_processor(
             1,
             "ffmpeg".into(),
             Arc::new(move |_, task| {
                 starts_clone.fetch_add(1, Ordering::SeqCst);
-                std::thread::sleep(Duration::from_millis(15));
+                release_clone.wait();
                 Some(task.target_path.to_string_lossy().to_string())
             }),
         );
@@ -825,6 +850,7 @@ mod tests {
                 sender,
             )
             .expect("enqueue with sender two");
+        release.open();
 
         let first = receiver
             .recv_timeout(Duration::from_secs(2))
@@ -850,9 +876,9 @@ mod tests {
 
     #[test]
     fn scheduler_prioritizes_high_queue_after_current_job() {
-        let release_first = Arc::new(Mutex::new(false));
+        let release_first = Gate::new();
         let order = Arc::new(Mutex::new(Vec::<i64>::new()));
-        let first_started = Arc::new(AtomicUsize::new(0));
+        let first_started = Gate::new();
         let release_first_clone = Arc::clone(&release_first);
         let order_clone = Arc::clone(&order);
         let first_started_clone = Arc::clone(&first_started);
@@ -862,13 +888,8 @@ mod tests {
             "ffmpeg".into(),
             Arc::new(move |_, task| {
                 if task.asset_id == 10 {
-                    first_started_clone.store(1, Ordering::SeqCst);
-                    loop {
-                        if *release_first_clone.lock().expect("release first lock") {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
+                    first_started_clone.open();
+                    release_first_clone.wait();
                 }
                 order_clone.lock().expect("order lock").push(task.asset_id);
                 Some(task.target_path.to_string_lossy().to_string())
@@ -879,9 +900,7 @@ mod tests {
             .enqueue(task(10, "C:/tmp/one.jpg"), ThumbnailPriority::Low)
             .expect("enqueue one");
 
-        while first_started.load(Ordering::SeqCst) == 0 {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        first_started.wait();
 
         let two = scheduler
             .enqueue(task(20, "C:/tmp/two.jpg"), ThumbnailPriority::Low)
@@ -890,7 +909,7 @@ mod tests {
             .enqueue(task(30, "C:/tmp/three.jpg"), ThumbnailPriority::High)
             .expect("enqueue three");
 
-        *release_first.lock().expect("release first lock") = true;
+        release_first.open();
 
         let _ = one
             .recv_timeout(Duration::from_secs(2))
@@ -908,9 +927,9 @@ mod tests {
 
     #[test]
     fn interactive_jobs_run_newest_first_and_ahead_of_high() {
-        let release_first = Arc::new(Mutex::new(false));
+        let release_first = Gate::new();
         let order = Arc::new(Mutex::new(Vec::<i64>::new()));
-        let first_started = Arc::new(AtomicUsize::new(0));
+        let first_started = Gate::new();
         let (release_clone, order_clone, started_clone) = (
             Arc::clone(&release_first),
             Arc::clone(&order),
@@ -921,10 +940,8 @@ mod tests {
             "ffmpeg".into(),
             Arc::new(move |_, task| {
                 if task.asset_id == 10 {
-                    started_clone.store(1, Ordering::SeqCst);
-                    while !*release_clone.lock().expect("release lock") {
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
+                    started_clone.open();
+                    release_clone.wait();
                 }
                 order_clone.lock().expect("order lock").push(task.asset_id);
                 Some(task.target_path.to_string_lossy().to_string())
@@ -944,9 +961,7 @@ mod tests {
                 callback(&done_tx),
             )
             .expect("enqueue first");
-        while first_started.load(Ordering::SeqCst) == 0 {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        first_started.wait();
         scheduler
             .enqueue_with_sender(
                 task(20, "C:/tmp/b.jpg"),
@@ -975,7 +990,7 @@ mod tests {
                 callback(&done_tx),
             )
             .expect("repeat interactive");
-        *release_first.lock().expect("release lock") = true;
+        release_first.open();
 
         for _ in 0..6 {
             done_rx
@@ -987,9 +1002,9 @@ mod tests {
 
     #[test]
     fn interactive_request_promotes_queued_low_job() {
-        let release_first = Arc::new(Mutex::new(false));
+        let release_first = Gate::new();
         let order = Arc::new(Mutex::new(Vec::<i64>::new()));
-        let first_started = Arc::new(AtomicUsize::new(0));
+        let first_started = Gate::new();
         let (release_clone, order_clone, started_clone) = (
             Arc::clone(&release_first),
             Arc::clone(&order),
@@ -1000,10 +1015,8 @@ mod tests {
             "ffmpeg".into(),
             Arc::new(move |_, task| {
                 if task.asset_id == 10 {
-                    started_clone.store(1, Ordering::SeqCst);
-                    while !*release_clone.lock().expect("release lock") {
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
+                    started_clone.open();
+                    release_clone.wait();
                 }
                 order_clone.lock().expect("order lock").push(task.asset_id);
                 Some(task.target_path.to_string_lossy().to_string())
@@ -1013,9 +1026,7 @@ mod tests {
         scheduler
             .enqueue_with_sender(task(10, "C:/tmp/a.jpg"), ThumbnailPriority::Low, tx.clone())
             .expect("first");
-        while first_started.load(Ordering::SeqCst) == 0 {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        first_started.wait();
         scheduler
             .enqueue_with_sender(
                 task(20, "C:/tmp/b.jpg"),
@@ -1033,7 +1044,7 @@ mod tests {
                 tx.clone(),
             )
             .expect("promote");
-        *release_first.lock().expect("release lock") = true;
+        release_first.open();
         for _ in 0..4 {
             rx.recv_timeout(Duration::from_secs(2)).expect("result");
         }
@@ -1127,8 +1138,11 @@ mod tests {
     fn scheduler_processes_jobs_in_parallel() {
         let active = Arc::new(AtomicUsize::new(0));
         let max_seen = Arc::new(AtomicUsize::new(0));
+        // Opens once two jobs ran at the same time; a serial scheduler never opens it.
+        let overlapped = Gate::new();
         let active_clone = Arc::clone(&active);
         let max_seen_clone = Arc::clone(&max_seen);
+        let overlapped_clone = Arc::clone(&overlapped);
 
         let scheduler = ThumbnailScheduler::with_processor(
             4,
@@ -1136,7 +1150,10 @@ mod tests {
             Arc::new(move |_, task| {
                 let current = active_clone.fetch_add(1, Ordering::SeqCst) + 1;
                 max_seen_clone.fetch_max(current, Ordering::SeqCst);
-                std::thread::sleep(Duration::from_millis(40));
+                if current >= 2 {
+                    overlapped_clone.open();
+                }
+                overlapped_clone.wait();
                 active_clone.fetch_sub(1, Ordering::SeqCst);
                 Some(task.target_path.to_string_lossy().to_string())
             }),
@@ -1458,18 +1475,13 @@ mod tests {
 
     #[test]
     fn scheduler_rejects_enqueue_when_queue_is_full() {
-        let release = Arc::new(Mutex::new(false));
+        let release = Gate::new();
         let release_clone = Arc::clone(&release);
         let scheduler = ThumbnailScheduler::with_processor(
             1,
             "ffmpeg".into(),
             Arc::new(move |_, task| {
-                loop {
-                    if *release_clone.lock().expect("release lock") {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(2));
-                }
+                release_clone.wait();
                 Some(task.target_path.to_string_lossy().to_string())
             }),
         );
@@ -1501,20 +1513,18 @@ mod tests {
         );
         assert!(overflow.unwrap_err().contains("full"));
 
-        *release.lock().expect("release lock") = true;
+        release.open();
     }
 
     #[test]
     fn scheduler_rejects_waiter_when_job_waiter_limit_is_full() {
-        let release = Arc::new(Mutex::new(false));
+        let release = Gate::new();
         let release_clone = Arc::clone(&release);
         let scheduler = ThumbnailScheduler::with_processor(
             1,
             "ffmpeg".into(),
             Arc::new(move |_, task| {
-                while !*release_clone.lock().expect("release lock") {
-                    std::thread::sleep(Duration::from_millis(2));
-                }
+                release_clone.wait();
                 Some(task.target_path.to_string_lossy().to_string())
             }),
         );
@@ -1537,6 +1547,6 @@ mod tests {
         );
         assert!(overflow.unwrap_err().contains("waiter limit"));
 
-        *release.lock().expect("release lock") = true;
+        release.open();
     }
 }

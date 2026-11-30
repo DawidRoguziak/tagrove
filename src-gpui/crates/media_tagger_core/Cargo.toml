@@ -27,6 +27,13 @@ zip = { version = "9.4", default-features = false, features = ["deflate-flate2"]
 # Exposes `test_support` (the ADR 0028 media-tool fixtures) to the integration targets
 # in tests/ and to the client's `TempCore`.
 test-support = []
+# Builds the measurement target `tests/measure/` (ignored tests that print numbers).
+measure = []
+
+[[test]]
+name = "measure"
+path = "tests/measure/main.rs"
+required-features = ["measure"]
 
 [dev-dependencies]
 image.workspace = true

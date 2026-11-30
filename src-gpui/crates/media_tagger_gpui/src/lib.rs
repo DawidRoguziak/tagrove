@@ -4,7 +4,7 @@
 //! Dependency direction: `media_tagger_gpui` → `media_tagger_client` →
 //! `media_tagger_core`. This crate holds views and executor glue. It reaches the core
 //! only in `boot.rs` (startup composition); everything else goes through the client
-//! crate. `src-gpui/crates/media_tagger_core/tests/architecture_boundaries.rs` enforces
+//! crate. `src-gpui/crates/media_tagger_core/tests/core/architecture_boundaries.rs` enforces
 //! both.
 
 pub mod animations;

@@ -1665,4 +1665,223 @@ mod tests {
         );
         assert_eq!(journal_len(&fixture.conn), 0);
     }
+
+    /// Every file below `dir`, with its bytes, sorted by path.
+    fn tree_snapshot(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+        let mut files = Vec::new();
+        let mut folders = vec![dir.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(&folder).expect("read folder") {
+                let path = entry.expect("entry").path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    let bytes = fs::read(&path).expect("read file");
+                    files.push((path, bytes));
+                }
+            }
+        }
+        files.sort();
+        files
+    }
+
+    #[test]
+    fn every_unsafe_batch_is_rejected_before_a_file_moves() {
+        let fixture = journal_fixture();
+        let root = &fixture.root;
+        let a_dup = root.join("a/dup.jpg");
+        let b_dup = root.join("b/DUP.jpg");
+        let c_dup = root.join("c/dup.jpg");
+        let taken = root.join("a/taken.jpg");
+        let gone = root.join("d/gone.jpg");
+        for path in [&a_dup, &b_dup, &c_dup, &taken, &gone] {
+            fs::create_dir_all(path.parent().expect("parent")).expect("create folder");
+            fs::write(path, path.to_string_lossy().as_bytes()).expect("write source");
+        }
+        let a = index_asset(&fixture, &a_dup);
+        let b = index_asset(&fixture, &b_dup);
+        index_asset(&fixture, &c_dup);
+        let t = index_asset(&fixture, &taken);
+        let g = index_asset(&fixture, &gone);
+        fs::remove_file(&gone).expect("source vanishes without a rescan");
+        fs::write(root.join("b/occupied.jpg"), b"not indexed").expect("write occupant");
+
+        let path_of = |id: i64| asset_path(&fixture.conn, id).expect("indexed asset");
+        let delete = |id: i64| DuplicateResolutionChangeInput::Delete {
+            asset_id: id,
+            expected_path: path_of(id),
+            expected_record_version: 1,
+        };
+        let rename = |id: i64, name: &str| DuplicateResolutionChangeInput::Rename {
+            asset_id: id,
+            expected_path: path_of(id),
+            expected_record_version: 1,
+            new_file_name: name.into(),
+        };
+        let stale_version = DuplicateResolutionChangeInput::Delete {
+            asset_id: a,
+            expected_path: path_of(a),
+            expected_record_version: 2,
+        };
+        let cases: Vec<(&str, Vec<DuplicateResolutionChangeInput>, &str)> = vec![
+            ("empty", vec![], "batch cannot be empty"),
+            (
+                "repeated id",
+                vec![delete(a), delete(a)],
+                "invalid or repeated asset id",
+            ),
+            (
+                "stale record",
+                vec![stale_version],
+                "changed since duplicate scan",
+            ),
+            (
+                "same name",
+                vec![rename(a, "dup.jpg")],
+                "same as current one",
+            ),
+            (
+                "colliding targets",
+                vec![rename(a, "x.jpg"), rename(t, "x.jpg")],
+                "colliding targets",
+            ),
+            (
+                "target is another source",
+                vec![rename(a, "taken.jpg"), delete(t)],
+                "cannot be another source in the same batch",
+            ),
+            (
+                "indexed target",
+                vec![rename(a, "taken.jpg")],
+                "target path is already indexed",
+            ),
+            (
+                "occupied target",
+                vec![rename(b, "occupied.jpg")],
+                "target file already exists",
+            ),
+            (
+                "a duplicate remains",
+                vec![rename(a, "unique.jpg")],
+                "would leave or create another duplicate file name",
+            ),
+            (
+                "missing rename source",
+                vec![rename(g, "found.jpg")],
+                "cannot rename missing source",
+            ),
+        ];
+
+        let files = tree_snapshot(root);
+        let paths = [a, b, t, g].map(|id| (id, asset_path(&fixture.conn, id)));
+        let revision = db::current_library_revision(&fixture.conn).expect("revision");
+        for (case, changes, expected) in cases {
+            let error = apply_duplicate_resolution_batch(
+                &fixture.conn,
+                &thumbs_dir(&fixture),
+                DuplicateResolutionBatchInput {
+                    scan_revision: revision,
+                    changes,
+                },
+            )
+            .expect_err(case);
+            assert!(error.to_string().contains(expected), "{case}: {error}");
+            // Nothing moved, no staging file appeared and no target was created.
+            assert_eq!(tree_snapshot(root), files, "{case}");
+            for (id, path) in &paths {
+                assert_eq!(&asset_path(&fixture.conn, *id), path, "{case}");
+            }
+            assert_eq!(journal_len(&fixture.conn), 0, "{case}");
+            assert_eq!(
+                db::current_library_revision(&fixture.conn).expect("revision"),
+                revision,
+                "{case}"
+            );
+        }
+    }
+
+    #[test]
+    fn single_delete_reports_a_vanished_source_as_missing_and_bumps_the_revision_once() {
+        let fixture = journal_fixture();
+        let source = fixture.root.join("photo.jpg");
+        fs::write(&source, b"source").expect("write source");
+        let asset_id = index_asset(&fixture, &source);
+        fs::remove_file(&source).expect("source vanishes without a rescan");
+        let revision = db::current_library_revision(&fixture.conn).expect("revision");
+
+        let summary =
+            delete_asset(&fixture.conn, &thumbs_dir(&fixture), asset_id).expect("delete commits");
+
+        assert!(matches!(summary.source_status, DeleteSourceStatus::Missing));
+        assert_eq!(summary.removed_assets, 1);
+        assert_eq!(summary.recovery_path, None);
+        assert_eq!(summary.revision, revision + 1);
+        assert_eq!(
+            db::current_library_revision(&fixture.conn).expect("revision"),
+            revision + 1
+        );
+        assert_eq!(asset_path(&fixture.conn, asset_id), None);
+        assert_eq!(journal_len(&fixture.conn), 0);
+        assert!(tree_snapshot(&fixture.root).is_empty(), "no staging file");
+    }
+
+    #[test]
+    fn a_committed_delete_and_duplicate_batch_each_bump_the_revision_exactly_once() {
+        let fixture = journal_fixture();
+        let single = fixture.root.join("single.jpg");
+        let first = fixture.root.join("a/dup.jpg");
+        let second = fixture.root.join("b/dup.jpg");
+        for path in [&single, &first, &second] {
+            fs::create_dir_all(path.parent().expect("parent")).expect("create folder");
+            fs::write(path, b"source").expect("write source");
+        }
+        let single_id = index_asset(&fixture, &single);
+        let first_id = index_asset(&fixture, &first);
+        let second_id = index_asset(&fixture, &second);
+
+        let before = db::current_library_revision(&fixture.conn).expect("revision");
+        let summary =
+            delete_asset(&fixture.conn, &thumbs_dir(&fixture), single_id).expect("delete commits");
+        assert!(matches!(summary.source_status, DeleteSourceStatus::Deleted));
+        assert_eq!(summary.revision, before + 1);
+        assert_eq!(
+            db::current_library_revision(&fixture.conn).expect("revision"),
+            before + 1
+        );
+
+        let before = before + 1;
+        let summary = apply_duplicate_resolution_batch(
+            &fixture.conn,
+            &thumbs_dir(&fixture),
+            DuplicateResolutionBatchInput {
+                scan_revision: before,
+                changes: vec![
+                    DuplicateResolutionChangeInput::Delete {
+                        asset_id: first_id,
+                        expected_path: first.to_string_lossy().into_owned(),
+                        expected_record_version: 1,
+                    },
+                    DuplicateResolutionChangeInput::Rename {
+                        asset_id: second_id,
+                        expected_path: second.to_string_lossy().into_owned(),
+                        expected_record_version: 1,
+                        new_file_name: "kept.jpg".into(),
+                    },
+                ],
+            },
+        )
+        .expect("batch commits");
+        assert!(matches!(
+            summary.status,
+            DuplicateResolutionBatchStatus::Committed
+        ));
+        assert_eq!(summary.revision, before + 1);
+        assert_eq!(
+            db::current_library_revision(&fixture.conn).expect("revision"),
+            before + 1
+        );
+        assert!(!first.exists());
+        assert!(fixture.root.join("b/kept.jpg").exists());
+        assert_eq!(journal_len(&fixture.conn), 0);
+    }
 }

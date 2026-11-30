@@ -10,6 +10,11 @@ Linux packages target x86_64. The Docker workflow builds Flatpak against the Fre
 
 For local work: the Rust toolchain of `rust-toolchain.toml` (Rust `1.98.0`), the development files GPUI needs (`libxkbcommon` with its X11 part, `libxcb`, Wayland, Fontconfig/FreeType), libmpv (with its development files where the distribution splits them), ffmpeg and ffprobe, and a Vulkan or EGL driver at run time. Bun `1.4.0` and Node `>=22.13.0` (unflagged `node:sqlite`, which the driver's tests import) run the package scripts, the locale tools and the JavaScript tests of the E2E driver; they are not part of the application or its package build. Portable builds verify the Rust checksum in [toolchains.json](../../packaging/linux/toolchains.json). Keep `.nvmrc`, `packageManager`, `rust-toolchain.toml` and the packaging pins aligned when updating a toolchain. Lockfiles change only when dependency resolution changes.
 
+Two developer tools make the Rust tests cheaper; neither is part of the application, its release build or its packages ([testing](testing.md#test-runner), [build cost](testing.md#build-cost), [ADR 0065](../adr/0065-test-build-profile-consolidated-test-binaries-and-nextest.md)):
+
+- **cargo-nextest** runs the tests of `test:rust`, `test:backend`, `test:client` and `test:gpui`, and is needed for them (`cargo test` still works by hand). Arch/CachyOS: `sudo pacman -S cargo-nextest`; elsewhere: `cargo install cargo-nextest --locked`.
+- **mold** (optional) links the development builds: `scripts/cargo-dev.mjs` runs `mold -run cargo …` for `test:*`, `rust:check` and `gpui:dev` when `mold` is on `PATH`, and plain cargo otherwise; `TAGROVE_LINKER=default` turns it off. Arch/CachyOS: `sudo pacman -S mold`; elsewhere the distribution's `mold` package. `build:release`, `gpui:build:e2e`, the Docker builds and the Flatpak never use it, and there is no `.cargo/config.toml` that would make them.
+
 ### Docker packages
 
 ```bash
@@ -74,22 +79,23 @@ bun install --frozen-lockfile    # Biome, the only package of package.json
 
 | Command | Behavior |
 | --- | --- |
-| `bun run gpui:dev` | `cargo run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui`: the application on its development profile ("Tagrove GPUI Dev"). |
+| `bun run gpui:dev` | `cargo run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui` through `scripts/cargo-dev.mjs` (mold when installed): the application on its development profile ("Tagrove GPUI Dev"). |
 | `bun run build:release` | `node ./scripts/build-release.mjs`: the release binary in `src-gpui/target/release/media_tagger_gpui`, built with `--locked --release` for `com.example.mediatagger`, checked through `--identifier` ([ADR 0059](../adr/0059-release-profile-opens-the-tauri-library-without-migration.md)). |
 | `bun run gpui:build:e2e` | `node ./scripts/gpui-build-e2e.mjs`: checks the profile list and the target path, builds the E2E profile into `src-gpui/target-e2e/debug/` and verifies the identifier the binary reports. `--release` builds the same profile optimized into `src-gpui/target-e2e/release/`, for a measurement. |
 | `bun run gpui:fonts` / `gpui:fonts:check` | `python3 scripts/gpui-font-instances.py [--check]`: cuts (or compares) the static font instances in `assets/fonts/`. Needs fontTools to build. |
 | `bun run gpui:control` | `node ./e2e/gpui/gpui-control.js`: the E2E binary on a private Xvfb display, driven with xdotool ([testing](testing.md#gpui-window-driver-and-session-test)). |
 | `bun run test:e2e:gpui` | `node ./e2e/gpui/gpui-e2e.js`: the runner over the specs of `e2e/gpui/specs/` in one `gpui:control` session, in the tiers `core`, `video` and `scale`; `-- --tier <core|video|scale|all>`, `-- --spec <name>` (repeatable) and `-- --list` choose or list them ([testing](testing.md#gpui-window-driver-and-session-test)). |
 | `bun run measure` | `node ./e2e/gpui/measure.js`: read-only tools of a measurement session. |
-| `bun run rust:fmt` / `rust:clippy` / `rust:check` | `cargo fmt --check`, `cargo clippy -D warnings` and `cargo check` of the whole workspace, with `--locked`. |
-| `bun run test:backend` / `test:client` / `test:gpui` | `cargo test --locked` of `media_tagger_core` (unit tests and every integration target), `media_tagger_client` and `media_tagger_gpui`; `test:backend:integration` and `test:backend:e2e` run one core target. |
+| `bun run rust:fmt` / `rust:clippy` / `rust:check` | `cargo fmt --check`, `cargo clippy -D warnings` and `cargo check` of the whole workspace, with `--locked` (`rust:check` through `scripts/cargo-dev.mjs`). |
+| `bun run test:rust` | `cargo nextest run --locked --workspace` through `scripts/cargo-dev.mjs`: every Rust test of the workspace ([test runner](testing.md#test-runner)). |
+| `bun run test:backend` / `test:client` / `test:gpui` | `cargo nextest run --locked` of `media_tagger_core` (unit tests and the integration binary `core`), `media_tagger_client` and `media_tagger_gpui`; `test:backend:integration` and `test:backend:e2e` run one module of `core` with `cargo test` ([test binaries](testing.md#test-binaries)). All go through `scripts/cargo-dev.mjs`. |
 | `bun run lock:sources` | `python3 scripts/lock-sources.py`: every package of `src-gpui/Cargo.lock` comes from a reviewed source. |
 | `bun run audit:rust` | `cargo audit --file src-gpui/Cargo.lock`. Needs the network. |
 | `bun run locale:check` / `test:locale-tools` / `locale:generate` | The locale contract ([localization](localization.md)). |
 | `bun run lint` / `format:check` | Biome: lint over `e2e/` and `scripts/`, the format check over `scripts/` (the older files of `e2e/` are not formatted yet). |
-| `bun run test:gpui-tools` / `test:e2e-tools` / `test:packaging` / `test:privacy` | The tests of the font, lock, build and release scripts; of the E2E driver (`node --test e2e/gpui` and the shared fixtures); of the packaging; of the privacy gate. |
+| `bun run test:gpui-tools` / `test:e2e-tools` / `test:packaging` / `test:privacy` | The tests of the font, lock, build, release and `cargo-dev` scripts; of the E2E driver (`node --test e2e/gpui` and the shared fixtures); of the packaging; of the privacy gate. |
 | `bun run quality` | `locale:check`, `test:locale-tools`, `lint`, `format:check`, `rust:fmt`, `rust:clippy`, `lock:sources`, `audit:rust`, `test:gpui-tools`, `test:e2e-tools`, `test:packaging`, `test:privacy`. |
-| `bun run test:all` | `quality`, then `test:backend`, `test:client`, `test:gpui` and `test:e2e:gpui` (display-bound and serial). |
+| `bun run test:all` | `quality`, then `test:rust` and `test:e2e:gpui` (display-bound and serial). |
 | `bun run privacy:check` | The repository privacy gate (Gitleaks and the history scanner). |
 | `bun run build:linux:docker` | `bash ./scripts/build-linux-docker.sh`: the Docker packages above. |
 
@@ -97,7 +103,7 @@ bun install --frozen-lockfile    # Biome, the only package of package.json
 
 The application is the GPUI adapter ([ADR 0036](../adr/0036-gpui-second-adapter-in-its-own-workspace.md)) in the one Cargo workspace `src-gpui/` ([ADR 0060](../adr/0060-one-cargo-workspace-with-the-core-in-src-gpui.md)).
 
-The GPUI adapter links the system's `libmpv` through `libmpv2-sys`: building the GPUI workspace and running its tests needs libmpv installed (its development files where the distribution splits them). The tests never start libmpv except the ignored diagnostics of `tests/video_mpv.rs`, which also need ffmpeg ([testing](testing.md#gpui-workspace)). At run time a libmpv that cannot start leaves every video in its error state and changes nothing else ([ADR 0057](../adr/0057-gpui-video-plays-with-the-libmpv-software-renderer-as-window-pictures.md)).
+The GPUI adapter links the system's `libmpv` through `libmpv2-sys`: building the GPUI workspace and running its tests needs libmpv installed (its development files where the distribution splits them). The tests never start libmpv except the ignored diagnostics of `tests/measure/video_mpv.rs`, which also need ffmpeg ([testing](testing.md#gpui-workspace)). At run time a libmpv that cannot start leaves every video in its error state and changes nothing else ([ADR 0057](../adr/0057-gpui-video-plays-with-the-libmpv-software-renderer-as-window-pictures.md)).
 
 Every Cargo command for it names the manifest and uses the committed lock:
 
@@ -123,7 +129,7 @@ The binary links the system's libmpv; GPUI loads Vulkan (with an EGL fallback) a
 
 ## Performance diagnostics
 
-`MEDIATAGGER_PERF` enables stderr timings of the core for scans, asset queries and thumbnail pages; the core checks only whether it exists, so an empty value or `0` enables it as well. The measurement tools of the interface are in [testing](testing.md) (`gpui:control start --release --frame-log`, `bun run measure`, the ignored `million` and `large_picture_memory` targets).
+`MEDIATAGGER_PERF` enables stderr timings of the core for scans, asset queries and thumbnail pages; the core checks only whether it exists, so an empty value or `0` enables it as well. The measurement tools of the interface are in [testing](testing.md) (`gpui:control start --release --frame-log`, `bun run measure`, the ignored `million` of the binary `measure`, built with `--features measure`, and `large_picture_memory`).
 
 ## Dependency updates
 
@@ -141,8 +147,8 @@ GPUI has no semver and comes from a Git repository, so a bump is a reviewed chan
 4. List the packages that are in neither lock yet with their licences (`cargo metadata --manifest-path src-gpui/Cargo.toml --locked --format-version 1`), and run `bun run audit:rust`. A new audit exception needs the owner's approval.
 5. Fetch with the network (`cargo fetch --manifest-path src-gpui/Cargo.toml --locked`), then make the first build of the new dependencies offline in a sandbox that sees only the repository (read-only, with `src-gpui/target` writable), the Cargo home and the toolchain: `bwrap --unshare-all` with `cargo build --manifest-path src-gpui/Cargo.toml --locked --offline`. Build scripts and procedural macros of new crates run there first.
 6. Run `bun run lock:sources`, `bun run rust:clippy`, `bun run test:backend`, `bun run test:client`, `bun run test:gpui`, `bun run test:packaging`, and check that the build still works on the toolchain of `rust-toolchain.toml`.
-7. Read `crates/gpui_wgpu/src/cosmic_text_system.rs` of the new commit. While it loads faces with a fixed weight (`get_font(database_id, cosmic_text::Weight::NORMAL)` and `get_font(id, cosmic_text::Weight::NORMAL)` in the pinned commit), a variable font is still one face of weight 400 and the static font instances stay ([ADR 0047](../adr/0047-gpui-static-font-instances-for-font-weights.md)); `tests/fonts.rs` of the adapter fails when the weights stop resolving to their own faces.
-8. Copy `LICENSE-APACHE` of the new commit unchanged to `LICENSES/Apache-2.0.txt` (the licence text of the files derived from Zed's example, [licenses](linux-packaging.md#licenses-and-corresponding-sources)), and check that the derived files still name the right origin. `tests/text_input.rs` of the adapter reads the file at compile time and checks the copyright notice and the terms.
+7. Read `crates/gpui_wgpu/src/cosmic_text_system.rs` of the new commit. While it loads faces with a fixed weight (`get_font(database_id, cosmic_text::Weight::NORMAL)` and `get_font(id, cosmic_text::Weight::NORMAL)` in the pinned commit), a variable font is still one face of weight 400 and the static font instances stay ([ADR 0047](../adr/0047-gpui-static-font-instances-for-font-weights.md)); `tests/process/fonts.rs` of the adapter fails when the weights stop resolving to their own faces.
+8. Copy `LICENSE-APACHE` of the new commit unchanged to `LICENSES/Apache-2.0.txt` (the licence text of the files derived from Zed's example, [licenses](linux-packaging.md#licenses-and-corresponding-sources)), and check that the derived files still name the right origin. `tests/views/text_input.rs` of the adapter reads the file at compile time and checks the copyright notice and the terms.
 
 ## Known limitations
 

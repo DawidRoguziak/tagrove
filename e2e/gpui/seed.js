@@ -222,7 +222,8 @@ function pngChunk(type, data) {
 // one stored block of a zlib stream, so the file depends on no compressor and no fixture, and the
 // same arguments give the same bytes in every run.
 export function plainPng(size, [red, green, blue]) {
-  if (!Number.isInteger(size) || size < 1 || size > 128) throw new Error(`Unsupported PNG size: ${size}`);
+  if (!Number.isInteger(size) || size < 1 || size > 128)
+    throw new Error(`Unsupported PNG size: ${size}`);
   for (const part of [red, green, blue])
     if (!Number.isInteger(part) || part < 0 || part > 255)
       throw new Error(`Not a colour: ${JSON.stringify([red, green, blue])}`);
@@ -394,7 +395,10 @@ export function validateSeed(seed) {
 }
 
 // Callers own `root`: a fresh, empty temporary directory, removed by them even on failure.
-export async function seedMedia(root, seed) {
+// `template` is a directory the caller owns for the life of the session (the driver passes
+// `<scratch>/seed-template`, which the scratch cleanup removes): the ffmpeg media of the control
+// seeds are encoded into it once and copied from it on every later seeding.
+export async function seedMedia(root, seed, { template = null } = {}) {
   validateSeed(seed);
   if ((await fs.readdir(root)).length)
     throw new Error(`Refusing to seed a directory that is not empty: ${root}`);
@@ -413,7 +417,7 @@ export async function seedMedia(root, seed) {
     return (await fs.readdir(root)).sort();
   }
   await copyPngFixtures(root, CONTROL_PNG_PREFIX, CONTROL_PNG_COUNT);
-  await createPlayableFixtures(root, CONTROL_PLAYABLE_PREFIX);
+  await createPlayableFixtures(root, CONTROL_PLAYABLE_PREFIX, { template });
   await pinControlSeedOrder(root);
   if (seed === "duplicates") await addControlDuplicate(root);
   if (seed === "broken") await addBrokenFiles(root);

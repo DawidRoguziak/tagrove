@@ -12,7 +12,7 @@ import {
   SCRATCH_PREFIX,
   SCREEN
 } from "./gpui-control-support.js";
-import { gpuiRestoreSteps, POINTER_HOME } from "./scenarios.js";
+import { POINTER_HOME } from "./scenarios.js";
 
 // How a launch of gpui:control begins, without a display: the pointer goes home through the
 // guarded X tool runner before the display is captured and before the application starts.
@@ -180,8 +180,4 @@ test("gpui:control launches through beginLaunch with the real display proof", ()
   const head = launch.slice(0, launch.indexOf("beginLaunch("));
   assert.doesNotMatch(head, /capture\(|ownedSpawn\(|xTool\(/);
   assert.equal(launch.match(/ownedSpawn\(/g).length, 1);
-});
-
-test("a scenario that sent input has the pointer sent home after it", () => {
-  assert.deepEqual(gpuiRestoreSteps({ gpui: [["move", "10", "10"]] }), [["move", ...POINTER_HOME]]);
 });

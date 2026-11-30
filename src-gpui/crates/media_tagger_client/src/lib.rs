@@ -3,7 +3,7 @@
 //! `media_tagger_gpui` renders what this crate decides; this crate never depends on
 //! GPUI, wgpu or any other GUI runtime, and it reaches `media_tagger_core` only through
 //! its `Backend` port (`backend/core_backend.rs` is the one file that names the core's
-//! use cases). Both rules are enforced by `src-gpui/crates/media_tagger_core/tests/architecture_boundaries.rs`.
+//! use cases). Both rules are enforced by `src-gpui/crates/media_tagger_core/tests/core/architecture_boundaries.rs`.
 //!
 //! How the pieces fit:
 //!

@@ -122,50 +122,19 @@ pub fn scan_startup_roots_service(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        fs,
-        path::{Path, PathBuf},
-        sync::{atomic::AtomicBool, Mutex, RwLock},
-    };
+    use std::fs;
 
     use tempfile::tempdir;
 
     use crate::{
-        app::state::AppState, db, models::NewAsset, services::thumb_scheduler::ThumbnailScheduler,
+        db,
+        test_support::{app_state_at, new_asset},
     };
 
     use super::{
         add_scan_root_service, list_scan_roots_service, remove_scan_root_service,
         rescan_all_roots_service, scan_folder_service,
     };
-
-    fn create_test_state(db_path: &Path, thumbs_dir: &Path) -> AppState {
-        AppState {
-            database: crate::services::db_pool::DatabaseRuntime::new(db_path.to_path_buf()),
-            db_path: db_path.to_path_buf(),
-            thumbs_dir: thumbs_dir.to_path_buf(),
-            ffmpeg_path: PathBuf::from("ffmpeg"),
-            scan_lock: Mutex::new(()),
-            thumb_lock: RwLock::new(()),
-            thumb_scheduler: ThumbnailScheduler::new(1, PathBuf::from("ffmpeg")),
-            thumbnail_render_all_running: AtomicBool::new(false),
-            thumbnail_render_all_cancel_requested: AtomicBool::new(false),
-            thumbnail_generation: std::sync::atomic::AtomicU64::new(0),
-        }
-    }
-
-    fn new_asset(path: &Path, modified_at: i64, thumb_path: Option<&Path>) -> NewAsset {
-        NewAsset {
-            path: path.to_string_lossy().to_string(),
-            kind: "image".to_string(),
-            size_bytes: 10,
-            modified_at,
-            width: Some(100),
-            height: Some(100),
-            duration_ms: None,
-            thumb_path: thumb_path.map(|value| value.to_string_lossy().to_string()),
-        }
-    }
 
     #[test]
     fn scan_commands_hold_one_connection_while_scanning() {
@@ -187,7 +156,7 @@ mod tests {
             )
             .expect("copy image");
         }
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let most = std::sync::atomic::AtomicUsize::new(0);
         let events = std::sync::atomic::AtomicUsize::new(0);
         let sink = |_progress: crate::models::ScanProgress| -> crate::error::AppResult<()> {
@@ -219,7 +188,7 @@ mod tests {
         let conn = db::open_connection(&db_path).expect("open db");
         db::init_schema(&conn).expect("init schema");
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let invalid_path = tmp
             .path()
             .join("missing-root")
@@ -244,7 +213,7 @@ mod tests {
         let conn = db::open_connection(&db_path).expect("open db");
         db::init_schema(&conn).expect("init schema");
         drop(conn);
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let missing = tmp
             .path()
             .join("missing-root")
@@ -276,7 +245,7 @@ mod tests {
 
         let scan_root = tmp.path().join("library");
         fs::create_dir_all(&scan_root).expect("create scan root");
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         add_scan_root_service(
             format!(
                 "  {}{}",
@@ -313,10 +282,13 @@ mod tests {
         let thumb_file = thumbs_dir.join("thumb-a.jpg");
         fs::write(&thumb_file, b"thumb").expect("write thumb file");
 
-        db::upsert_asset(&conn, &new_asset(&media_file, 42, Some(&thumb_file)))
-            .expect("upsert asset");
+        db::upsert_asset(
+            &conn,
+            &new_asset(&media_file, "image", 42, Some(&thumb_file)),
+        )
+        .expect("upsert asset");
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let summary = remove_scan_root_service(scan_root.to_string_lossy().to_string(), &state)
             .expect("remove root");
 
@@ -331,5 +303,75 @@ mod tests {
         let page = db::test_support::session_page(&conn, 0, 50, &[], &[], None, false)
             .expect("list assets");
         assert_eq!(page.total, 0);
+    }
+
+    #[test]
+    fn removing_an_overlapping_root_deletes_only_global_orphans_and_bumps_only_when_it_removed() {
+        for outer_first in [false, true] {
+            let tmp = tempdir().expect("tempdir");
+            let db_path = tmp.path().join("media.db");
+            let thumbs_dir = tmp.path().join("thumbs");
+            fs::create_dir_all(&thumbs_dir).expect("create thumbs dir");
+            let outer = tmp.path().join("lib");
+            let inner = outer.join("sub");
+            fs::create_dir_all(&inner).expect("create roots");
+            let outer_root = outer.to_string_lossy().into_owned();
+            let inner_root = inner.to_string_lossy().into_owned();
+            // `a` is mapped to the outer root only, `b` to both.
+            let (a, b) = (outer.join("a.jpg"), inner.join("b.jpg"));
+            let (thumb_a, thumb_b) = (thumbs_dir.join("a.jpg"), thumbs_dir.join("b.jpg"));
+            for path in [&a, &b, &thumb_a, &thumb_b] {
+                fs::write(path, b"bytes").expect("write file");
+            }
+            let conn = db::open_connection(&db_path).expect("open db");
+            db::init_schema(&conn).expect("init schema");
+            db::add_scan_root(&conn, &outer_root).expect("outer root");
+            db::add_scan_root(&conn, &inner_root).expect("inner root");
+            let asset_a = new_asset(&a, "image", 1, Some(&thumb_a));
+            let asset_b = new_asset(&b, "image", 1, Some(&thumb_b));
+            db::upsert_scanned_asset(&conn, &asset_a, 1, &outer_root, 1).expect("a under outer");
+            db::upsert_scanned_asset(&conn, &asset_b, 1, &outer_root, 1).expect("b under outer");
+            db::upsert_scanned_asset(&conn, &asset_b, 1, &inner_root, 1).expect("b under inner");
+            let id_of = |path: &std::path::Path| -> Option<i64> {
+                conn.query_row(
+                    "SELECT id FROM assets WHERE path = ?1",
+                    [path.to_string_lossy()],
+                    |row| row.get(0),
+                )
+                .ok()
+            };
+            let b_id = id_of(&b).expect("b indexed");
+            db::set_asset_tags(&conn, b_id, &["keep".into()]).expect("tag b");
+            let state = app_state_at(&db_path, &thumbs_dir, 1);
+            let revision = db::current_library_revision(&conn).expect("revision");
+
+            let removed_root = if outer_first { outer_root } else { inner_root };
+            let summary = remove_scan_root_service(removed_root, &state).expect("remove root");
+
+            let case = format!("outer_first={outer_first}");
+            let removed = usize::from(outer_first);
+            assert_eq!(summary.removed_assets, removed, "{case}");
+            assert_eq!(summary.removed_thumbnails, removed, "{case}");
+            assert_eq!(
+                db::current_library_revision(&conn).expect("revision"),
+                revision + i64::from(outer_first),
+                "{case}"
+            );
+            assert_eq!(id_of(&a).is_some(), !outer_first, "{case}");
+            assert_eq!(thumb_a.exists(), !outer_first, "{case}");
+            assert!(thumb_b.exists(), "{case}");
+            assert_eq!(
+                db::get_asset_details(&conn, b_id)
+                    .expect("details")
+                    .expect("b stays indexed through its other root")
+                    .tags,
+                vec!["keep"],
+                "{case}"
+            );
+            assert!(
+                a.exists() && b.exists(),
+                "{case}: source files are never touched"
+            );
+        }
     }
 }

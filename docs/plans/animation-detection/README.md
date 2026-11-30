@@ -24,7 +24,7 @@ Zamknąć dwie luki zostawione przez animację GIF, WebP i APNG (E20, ADR 0058):
 
 ### Rdzeń: wykrywanie z nagłówka
 
-- **Jeden parser.** Dziś wykrywanie siedzi w kliencie (`media_tagger_client::animation::is_animated`, `apng_control`, `webp_anim`), a rdzeń nie może importować klienta. Parsery nagłówka (bez IO na bajtach i wariant na `Read + Seek`) przenieść do nowego czystego modułu rdzenia, np. `media_tagger_core::media_header`, a klient i adapter używają go zamiast własnej kopii. Moduł dopisać do listy modułów rdzenia, które klient może importować (`PORT_SHARED_CORE_MODULES` w `tests/architecture_boundaries.rs`, obok `models` i `error`), z komentarzem i zapisem w ADR 0065. Druga kopia parsera jest niedozwolona.
+- **Jeden parser.** Dziś wykrywanie siedzi w kliencie (`media_tagger_client::animation::is_animated`, `apng_control`, `webp_anim`), a rdzeń nie może importować klienta. Parsery nagłówka (bez IO na bajtach i wariant na `Read + Seek`) przenieść do nowego czystego modułu rdzenia, np. `media_tagger_core::media_header`, a klient i adapter używają go zamiast własnej kopii. Moduł dopisać do listy modułów rdzenia, które klient może importować (`PORT_SHARED_CORE_MODULES` w `tests/core/architecture_boundaries.rs`, obok `models` i `error`), z komentarzem i zapisem w ADR 0065. Druga kopia parsera jest niedozwolona.
 - **PNG:** przejść nagłówki chunków od sygnatury (długość + typ, dane pomijane przez `seek`) do `acTL` albo `IDAT`; animowany tylko przy `acTL` przed `IDAT` z `num_frames > 1`. Limit przejścia (np. 64 chunki albo 1 MiB pozycji), po którym wynik to „nieanimowany”. Duży `iCCP` albo `tEXt` przed `acTL` nie może dać fałszywego „nie”.
 - **WebP:** `RIFF`…`WEBP`, `VP8X` z bitem animacji albo chunk `ANIM`; odczyt najwyżej kilkudziesięciu bajtów. `VP8 ` i `VP8L` to nieanimowany.
 - **Indexer** (`indexer.rs`, `build_asset`): dla `kind == "image"` z rozszerzeniem `png` albo `webp` ten sam odczyt co wymiary (jedno otwarcie pliku, jeśli się da; inaczej drugi odczyt kilku kB). `jpg`, `jpeg` i `bmp` od razu dostają `0`. `gif` i `video` mają NULL (nie dotyczy). Błąd odczytu nagłówka daje NULL i nie jest błędem skanu: to opcjonalne metadane jak wymiary, więc nie zmienia kompletności rootu ani `failed` (reguła z `.claude/rules/scanning.md`).
@@ -62,7 +62,7 @@ Zamknąć dwie luki zostawione przez animację GIF, WebP i APNG (E20, ADR 0058):
 
 ### Pomiar
 
-- `tests/animation_measure.rs` (ignorowany, release): drugi przypadek ze 120 kaflami dużych GIF-ów (1920 × 1080, kilkanaście klatek; kilka wygenerowanych plików powtórzonych na kaflach, jeśli wygenerowanie 120 jest za drogie), z limitami z `from_available` dla wstrzykniętego A (np. 4, 8 i 16 GiB) i z rzeczywistego odczytu. Raport: czas kroku UI (średnia, p95), CPU dekodowania, szczyt RSS, bajty dekoderów i klatek, liczba grających animacji i kafli czekających na miejsce. Wynik w `docs/frontend/gpui-architecture.md` („Animated pictures”) i w ADR 0066; na tej podstawie potwierdzone albo zmienione ułamek, sufit i podział.
+- `tests/measure/animation_measure.rs` (ignorowany, release): drugi przypadek ze 120 kaflami dużych GIF-ów (1920 × 1080, kilkanaście klatek; kilka wygenerowanych plików powtórzonych na kaflach, jeśli wygenerowanie 120 jest za drogie), z limitami z `from_available` dla wstrzykniętego A (np. 4, 8 i 16 GiB) i z rzeczywistego odczytu. Raport: czas kroku UI (średnia, p95), CPU dekodowania, szczyt RSS, bajty dekoderów i klatek, liczba grających animacji i kafli czekających na miejsce. Wynik w `docs/frontend/gpui-architecture.md` („Animated pictures”) i w ADR 0066; na tej podstawie potwierdzone albo zmienione ułamek, sufit i podział.
 
 ### Dokumentacja i ADR
 
@@ -86,9 +86,9 @@ Zamknąć dwie luki zostawione przez animację GIF, WebP i APNG (E20, ADR 0058):
 ## Źródła
 
 Kod:
-- `src-gpui/crates/media_tagger_core/src/indexer.rs`, `db/schema.rs`, `db/queries.rs`, `db/scan_membership.rs`, `services/scan_service.rs`, `services/backup_service.rs`, `usecases/assets.rs`, `tests/architecture_boundaries.rs`
+- `src-gpui/crates/media_tagger_core/src/indexer.rs`, `db/schema.rs`, `db/queries.rs`, `db/scan_membership.rs`, `services/scan_service.rs`, `services/backup_service.rs`, `usecases/assets.rs`, `tests/core/architecture_boundaries.rs`
 - `src-gpui/crates/media_tagger_client/src/animation.rs`, `backend.rs`, `backend/core_backend.rs`, `startup_scan.rs`, `runtime.rs`
-- `src-gpui/crates/media_tagger_gpui/src/animations.rs`, `views/gallery.rs`, `media.rs`, `media/animation.rs`, `tests/animation_measure.rs`
+- `src-gpui/crates/media_tagger_gpui/src/animations.rs`, `views/gallery.rs`, `media.rs`, `media/animation.rs`, `tests/measure/animation_measure.rs`
 
 Dokumenty: [ADR 0058](../../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md), [notatki E20](E20-gif-animation.md#notatki-agentów), `docs/subsystems/database.md` („Safe change checklist”), `docs/subsystems/scanning-and-indexing.md` („Safe change checklist”), `docs/subsystems/data-safety-and-portability.md`, `docs/frontend/gpui-architecture.md`.
 
@@ -117,7 +117,7 @@ cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core    
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui
 # pomiar (ignorowany, release, uruchamiany osobno):
-cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test animation_measure -- --ignored --nocapture
+cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --features measure --test measure animation_measure -- --ignored --nocapture
 ```
 
 Na koniec `bun run test:all` jako bramka.

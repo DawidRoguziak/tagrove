@@ -56,7 +56,7 @@ fn boolean_property(mpv: &Mpv, name: &CStr) -> Result<bool, libmpv2::Error> {
 /// The hardware decoding of the GPUI player. The software render API takes frames
 /// in memory, so a decoder's frames are copied back (`-copy`), and only for the
 /// decoders libmpv calls safe. Checked against the real libmpv by
-/// `tests/video_mpv.rs` (ADR 0057).
+/// `tests/measure/video_mpv.rs` (ADR 0057).
 pub const HWDEC: &str = "auto-copy-safe";
 
 /// The startup options of the player: those of the Tauri player

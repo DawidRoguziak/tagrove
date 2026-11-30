@@ -1,6 +1,6 @@
 # Tag-save benchmark
 
-Measured 2026-10-03 with [tag_save_benchmark.rs](../../src-gpui/crates/media_tagger_core/tests/tag_save_benchmark.rs).
+Measured 2026-10-03 with [tag_save_benchmark.rs](../../src-gpui/crates/media_tagger_core/tests/measure/tag_save_benchmark.rs).
 The baseline is `d634c2efad4801747833307dde3f5dc32cb67ae1`; the second run uses the
 uncommitted tag-save changes over that revision. Both runs used the same benchmark
 source, SHA-256 `affba36e0e7d4cb37458b2b3639995a567bdbc831d885db2c55ece3e8e7f0b36`.
@@ -65,7 +65,7 @@ on the host:
 
 ```sh
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core \
-  --test tag_save_benchmark -- --ignored --nocapture
+  --features measure --test measure tag_save_benchmark -- --ignored --nocapture
 ```
 
 The log must report one passed diagnostic test and contain 27 numeric CSV rows. Keep

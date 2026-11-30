@@ -4,10 +4,9 @@
 //!
 //! The catalogue of all scenarios, with a description of each, is `e2e/gpui/scenarios.json`.
 //! Each scenario this crate knows has a counterpart `e2e/gpui/scenarios/<id>.js`,
-//! which holds the window steps of the scenario (the Tauri steps of the removed comparison
-//! harness are frozen in `tests/fixtures/tauri-scenario-steps/`); the tests below keep the
-//! three in step. A UI epic adds its scenarios here together with
-//! the state they need.
+//! which holds the window steps of the scenario; the tests below and
+//! `e2e/gpui/scenarios.test.js` keep the three in step. A new scenario is added here
+//! together with the state it needs.
 //!
 //! This module only describes the states. Whether a process may start in one is decided
 //! by the adapter: only the isolated E2E profile accepts a scenario.
@@ -82,9 +81,8 @@ impl Seed {
 }
 
 /// A media group of a seed: tiles of the unfiltered library, by their index there, in
-/// the order of the group, and the group's key. The Tauri steps make it through the
-/// bulk dock (a click on the first tile, a Control-click on each further one, the key,
-/// Apply; `tauriSteps` of `e2e/gpui/scenarios.js`).
+/// the order of the group, and the group's key. The adapter sets it through the backend
+/// when the scenario starts (`media_tagger_gpui::scenario`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScenarioGroup {
     pub tiles: &'static [usize],
@@ -105,8 +103,7 @@ pub const TIMELINE_GROUP: ScenarioGroup = ScenarioGroup {
 /// scenario (`SCENARIO_MEDIA_VARIABLE` of `e2e/gpui/gpui-control-support.js`).
 pub const SCENARIO_MEDIA_VARIABLE: &str = "MEDIATAGGER_GPUI_SCENARIO_MEDIA";
 
-/// One click on a tile in selection mode, as a scenario's Tauri steps make it
-/// (`click` and `modclick` on `button[data-asset-index="<index>"]`).
+/// One click on a tile in selection mode, with the modifiers held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScenarioClick {
     /// The global index of the tile.
@@ -118,7 +115,7 @@ pub struct ScenarioClick {
 }
 
 /// Tags a scenario gives the tile at `index` of the unfiltered library before the
-/// window opens; the Tauri steps add them through the bulk dock.
+/// window opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScenarioTags {
     pub index: usize,
@@ -150,9 +147,9 @@ impl ScenarioSearch {
 /// The tag list a scenario opens, with tags included and excluded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScenarioTagList {
-    /// Tags included: the Tauri steps click them once.
+    /// Tags included.
     pub include: &'static [&'static str],
-    /// Tags excluded: the Tauri steps double-click them.
+    /// Tags excluded.
     pub exclude: &'static [&'static str],
 }
 
@@ -176,17 +173,17 @@ impl ScenarioTagList {
         inputs
     }
 
-    /// The tag the last Tauri step clicks: a click gives its button the focus, so the
+    /// The tag chosen last: a click gives its button the focus, so the
     /// dialog starts with the focus there instead of in the filter.
     pub fn focused(&self) -> Option<&'static str> {
         self.exclude.last().or_else(|| self.include.last()).copied()
     }
 }
 
-/// What a scenario does in the bulk dock once its clicks are made, as its Tauri steps
-/// do: a tag added with Enter, a tab chosen, a group key typed, the larger order view
-/// opened. No field gets the focus by it: a capture of the Tauri window on its private
-/// display shows neither a caret nor a focus ring.
+/// What a scenario does in the bulk dock once its clicks are made: a tag added with
+/// Enter, a tab chosen, a group key typed, the larger order view opened. No field gets
+/// the focus by it, so a capture on the private display shows neither a caret nor a
+/// focus ring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScenarioDock {
     /// Typed into the tag field and added with Enter.
@@ -235,11 +232,11 @@ pub const SEARCH_SUGGESTION_TAGS: [ScenarioTags; 1] = [ScenarioTags {
     tags: &["camera", "car", "cat"],
 }];
 
-/// The lightbox a scenario opens, as its Tauri steps do: a click on a tile, then
+/// The lightbox a scenario opens: a click on a tile, then
 /// presses of `+`, a drag of the zoomed picture, or the delete button of the action
 /// rail with a word typed into the confirmation. Its controls never fade and none of
-/// its fields has the focus: the Tauri steps park the pointer on the action rail,
-/// which keeps the rail shown, and a capture of the window on the private display
+/// its fields has the focus: the pointer is parked on the action rail, which keeps
+/// the rail shown, and a capture of the window on the private display
 /// shows neither a caret nor a focus ring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScenarioLightbox {
@@ -281,12 +278,11 @@ pub const LIGHTBOX_IMAGE_ZOOMED: ScenarioLightbox = ScenarioLightbox {
     ..LIGHTBOX_IMAGE
 };
 /// `lightbox-gif`: the GIF (epic E20). A scenario's animations stay on their first
-/// frame so that the window comes to rest for the capture; the stage is left out of
-/// the comparison, since the Tauri capture shows whatever frame its GIF had then.
+/// frame so that the window comes to rest for the capture.
 pub const LIGHTBOX_GIF: ScenarioLightbox = ScenarioLightbox::open(CONTROL_GIF_TILE);
 /// `lightbox-video`: the first MP4 (epic E21). The GPUI lightbox pauses a scripted
 /// video on its first frame drawn, so the window's pixels come to rest for the
-/// capture; the comparison's GPUI steps wait for that frame.
+/// capture; the scenario's steps wait for that frame.
 pub const LIGHTBOX_VIDEO: ScenarioLightbox = ScenarioLightbox::open(CONTROL_VIDEO_TILE);
 /// `lightbox-delete-confirm`: the confirmation open on the first PNG with the English
 /// confirmation word typed.
@@ -295,7 +291,7 @@ pub const LIGHTBOX_DELETE_CONFIRM: ScenarioLightbox = ScenarioLightbox {
     ..LIGHTBOX_IMAGE
 };
 
-/// The settings page a scenario opens, as its Tauri steps do: the page opened from the
+/// The settings page a scenario opens: the page opened from the
 /// gallery header, then a click on a navigation link, or the startup-scan switch of the
 /// first root set once the roots are listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -859,7 +855,7 @@ pub fn find(id: &str) -> Option<Scenario> {
 }
 
 /// The board of every shared control in both themes (epic E05, [`crate::kit`]). It
-/// has no Tauri counterpart, so it is no catalogue scenario: it is not in
+/// is no catalogue scenario: it is not in
 /// [`SCENARIOS`], the catalogue `e2e/gpui/scenarios.json` or `e2e/gpui/scenarios`. The E2E
 /// build starts on it with `--scenario kit` for review.
 pub const KIT: &str = "kit";
@@ -876,12 +872,6 @@ mod tests {
 
     fn repository_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
-    }
-
-    /// The scenario files with their Tauri steps, frozen when the Tauri application was
-    /// removed (epic E22): the tests below check the GPUI start states against them.
-    fn frozen_tauri_steps() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tauri-scenario-steps")
     }
 
     #[test]
@@ -928,29 +918,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_scenario_is_in_the_catalogue() {
-        let catalogue = catalogue();
-
-        for scenario in SCENARIOS {
-            assert!(
-                catalogue.contains_key(scenario.id),
-                "{} is missing from e2e/gpui/scenarios.json",
-                scenario.id
-            );
-        }
-    }
-
-    #[test]
-    fn every_scenario_has_its_tauri_steps() {
-        let steps = repository_root().join("e2e/gpui/scenarios");
-
-        for scenario in SCENARIOS {
-            let file = steps.join(format!("{}.js", scenario.id));
-            assert!(file.is_file(), "{} is missing", file.display());
-        }
-    }
-
     /// The value of `field: "value"` in a scenario file of `e2e/gpui/scenarios`.
     fn js_string_field(source: &str, field: &str) -> Option<String> {
         source.lines().find_map(|line| {
@@ -965,12 +932,12 @@ mod tests {
     }
 
     #[test]
-    fn every_scenario_starts_in_the_theme_of_its_tauri_steps() {
+    fn every_scenario_file_has_the_id_theme_and_seed_of_its_start_state() {
         let steps = repository_root().join("e2e/gpui/scenarios");
 
         for scenario in SCENARIOS {
             let file = steps.join(format!("{}.js", scenario.id));
-            let source = std::fs::read_to_string(&file).expect("read the Tauri steps");
+            let source = std::fs::read_to_string(&file).expect("read the scenario file");
             assert_eq!(
                 js_string_field(&source, "id").as_deref(),
                 Some(scenario.id),
@@ -980,13 +947,13 @@ mod tests {
             assert_eq!(
                 js_string_field(&source, "theme").as_deref(),
                 Some(scenario.theme.css_name()),
-                "{}: theme of the Tauri side",
+                "{}: theme of the scenario file",
                 scenario.id
             );
             assert_eq!(
                 js_string_field(&source, "seed").as_deref(),
                 Some(scenario.seed.name()),
-                "{}: seed of the Tauri side",
+                "{}: seed of the scenario file",
                 scenario.id
             );
         }
@@ -994,7 +961,6 @@ mod tests {
 
     #[test]
     fn the_gallery_scenarios_show_the_control_seed_at_three_tile_sizes() {
-        // Parity scenarios of E09.
         for (id, tile_size) in [
             ("gallery-default", DEFAULT_TILE_SIZE),
             ("gallery-tiles-small", TILE_SIZE_MIN),
@@ -1017,8 +983,7 @@ mod tests {
     }
 
     #[test]
-    fn the_selection_scenario_makes_the_clicks_of_its_tauri_steps() {
-        // Parity scenario of E11.
+    fn the_selection_scenario_ends_on_a_range_click_and_is_the_only_one_with_clicks() {
         let scenario = find("gallery-selection").expect("gallery-selection is a scenario");
         assert_eq!(scenario.seed, Seed::Control);
         assert_eq!(scenario.tile_size, DEFAULT_TILE_SIZE);
@@ -1027,7 +992,6 @@ mod tests {
         let (last, earlier) = scenario.selection.split_last().expect("clicks");
         assert!(last.shift && earlier.iter().all(|click| !click.shift));
 
-        assert_steps_in_order("gallery-selection", &selection_steps(scenario.selection));
         for scenario in SCENARIOS {
             if scenario.id != "gallery-selection" && scenario.dock.is_none() {
                 assert!(scenario.selection.is_empty(), "{}", scenario.id);
@@ -1035,37 +999,8 @@ mod tests {
         }
     }
 
-    /// The Tauri steps that turn selection mode on and make `clicks`.
-    fn selection_steps(clicks: &[super::ScenarioClick]) -> Vec<String> {
-        let mut steps = vec![r#"["click", 'button[aria-label="Enable bulk actions"]']"#.to_owned()];
-        for click in clicks {
-            let tile = format!(r#"'button[data-asset-index="{}"]'"#, click.index);
-            steps.push(match (click.ctrl, click.shift) {
-                (false, false) => format!(r#"["click", {tile}]"#),
-                (true, false) => format!(r#"["modclick", "Control", {tile}]"#),
-                (false, true) => format!(r#"["modclick", "Shift", {tile}]"#),
-                (true, true) => format!(r#"["modclick", "Control+Shift", {tile}]"#),
-            });
-        }
-        steps
-    }
-
-    /// Every step is in the Tauri steps of scenario `id`, in this order.
-    fn assert_steps_in_order(id: &str, steps: &[String]) {
-        let file = frozen_tauri_steps().join(format!("{id}.js"));
-        let source = std::fs::read_to_string(&file).expect("read the Tauri steps");
-        let mut from = 0;
-        for step in steps {
-            let at = source[from..].find(step.as_str()).unwrap_or_else(|| {
-                panic!("{id}: {step} is missing, or out of order, in the Tauri steps")
-            });
-            from += at + step.len();
-        }
-    }
-
     #[test]
-    fn the_dock_scenarios_do_in_the_dock_what_their_tauri_steps_do() {
-        // Parity scenarios of E14.
+    fn the_dock_scenarios_start_with_their_tag_tab_and_group_in_the_dock() {
         use crate::bulk::DockTab;
         for (id, tag, tab, group_key, order_modal) in [
             (
@@ -1099,25 +1034,6 @@ mod tests {
                 (tag, tab, group_key, order_modal),
                 "{id}"
             );
-
-            // The clicks, then the dock's steps, in the order the GPUI side makes them.
-            let mut steps = selection_steps(scenario.selection);
-            if let Some(tag) = dock.tag {
-                steps.push(format!(r##"["fill", "#bulk-tag-draft-input", "{tag}"]"##));
-                steps.push(r#"["keys", "Enter"]"#.to_owned());
-            }
-            if dock.tab == DockTab::Group {
-                steps.push(r#"["click", '[data-testid="bulk-tab-group"]']"#.to_owned());
-            }
-            if let Some(key) = dock.group_key {
-                steps.push(format!(r##"["fill", "#bulk-group-key-input", "{key}"]"##));
-                steps.push(r#"["wait", '[data-testid="bulk-inline-order-grid"]']"#.to_owned());
-            }
-            if dock.order_modal {
-                steps.push(r#"["click", '[data-testid="bulk-open-order-modal"]']"#.to_owned());
-                steps.push(r#"["wait", '[data-testid="bulk-order-modal"]']"#.to_owned());
-            }
-            assert_steps_in_order(id, &steps);
         }
         for scenario in SCENARIOS {
             if !["bulk-dock-tags", "bulk-dock-group", "group-order-modal"].contains(&scenario.id) {
@@ -1211,8 +1127,7 @@ mod tests {
     }
 
     #[test]
-    fn the_search_scenarios_type_what_their_tauri_steps_type() {
-        // Parity scenarios of E12.
+    fn the_search_scenarios_start_with_their_query_typed() {
         use crate::{backend::MediaKind, search::SearchCommand};
         let suggestions = find("search-suggestions").expect("a scenario");
         let search = suggestions.search.expect("a search header");
@@ -1229,22 +1144,6 @@ mod tests {
                 SearchCommand::ApplyKind(Some(MediaKind::Image))
             ]
         );
-
-        let steps = frozen_tauri_steps();
-        let source = std::fs::read_to_string(steps.join("search-suggestions.js"))
-            .expect("read the Tauri steps");
-        for tag in super::SEARCH_SUGGESTION_TAGS[0].tags {
-            assert!(
-                source.contains(&format!(r##"["fill", "#bulk-tag-draft-input", "{tag}"]"##)),
-                "{tag} is not added on the Tauri side"
-            );
-        }
-        assert!(source.contains(r#"["click", 'button[data-asset-index="0"]']"#));
-        assert!(source.contains(r#"["fill", ".filter-input", "ca"]"#));
-        let source =
-            std::fs::read_to_string(steps.join("search-applied.js")).expect("read the Tauri steps");
-        assert!(source.contains(r#"["fill", ".filter-input", "-cat"]"#));
-        assert!(source.contains(r#"input[value="image"]"#));
         for scenario in SCENARIOS {
             if !scenario.id.starts_with("search-") {
                 assert!(scenario.search.is_none(), "{}", scenario.id);
@@ -1256,8 +1155,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tag_list_scenario_makes_the_choices_of_its_tauri_steps() {
-        // Parity scenario of E13.
+    fn the_tag_list_scenario_starts_with_one_tag_included_and_one_excluded() {
         use crate::search::tag_list::{TagListInput, TagSelectionMode, TagSelections};
         let scenario = find("tag-list-modal").expect("a scenario");
         assert_eq!(scenario.seed, Seed::Control);
@@ -1277,35 +1175,6 @@ mod tests {
         assert_eq!(selections.included_count() + selections.excluded_count(), 2);
         // The double click on cat is the last step: its button has the focus.
         assert_eq!(tag_list.focused(), Some("cat"));
-
-        let source = std::fs::read_to_string(frozen_tauri_steps().join("tag-list-modal.js"))
-            .expect("read the Tauri steps");
-        for tag in super::SEARCH_SUGGESTION_TAGS[0].tags {
-            assert!(
-                source.contains(&format!(r##"["fill", "#bulk-tag-draft-input", "{tag}"]"##)),
-                "{tag} is not added on the Tauri side"
-            );
-        }
-        for tag in tag_list.include {
-            assert!(source.contains(&format!(
-                r#"["click", 'button[aria-label="{tag}, state: inactive"]']"#
-            )));
-        }
-        for tag in tag_list.exclude {
-            assert!(source.contains(&format!(
-                r#"["dblclick", 'button[aria-label="{tag}, state: inactive"]']"#
-            )));
-        }
-        let focused = tag_list.focused().expect("a clicked tag");
-        let last_click = source
-            .rfind(r#"click", 'button[aria-label=""#)
-            .expect("a click on a tag");
-        assert!(
-            source[last_click..].starts_with(&format!(
-                r#"click", 'button[aria-label="{focused}, state: inactive"]'"#
-            )),
-            "the last Tauri click is not on {focused}"
-        );
         for scenario in SCENARIOS {
             if scenario.id != "tag-list-modal" {
                 assert!(scenario.tag_list.is_none(), "{}", scenario.id);
@@ -1314,8 +1183,7 @@ mod tests {
     }
 
     #[test]
-    fn the_lightbox_scenarios_open_what_their_tauri_steps_open() {
-        // Parity scenarios of E16.
+    fn the_lightbox_scenarios_open_their_tiles() {
         use super::{ScenarioLightbox, CONTROL_GIF_TILE, CONTROL_IMAGE_TILE, CONTROL_VIDEO_TILE};
         for (id, expected) in [
             ("lightbox-image", ScenarioLightbox::open(CONTROL_IMAGE_TILE)),
@@ -1345,29 +1213,6 @@ mod tests {
                 scenario.selection.is_empty() && scenario.dock.is_none(),
                 "{id}"
             );
-
-            let mut steps = vec![format!(
-                r#"["click", 'button[data-asset-index="{}"]']"#,
-                expected.index
-            )];
-            for _ in 0..expected.zoom_in {
-                steps.push(r#"["keys", "+"]"#.to_owned());
-            }
-            if expected.drag != (0, 0) {
-                steps.push(format!(
-                    r#"["drag", '[data-testid="lightbox-image"]', "{:+},{:+}"]"#,
-                    expected.drag.0, expected.drag.1
-                ));
-            }
-            if let Some(word) = expected.delete_confirm {
-                steps.push(r##"["click", "#lightbox-delete-button"]"##.to_owned());
-                steps.push(format!(
-                    r##"["fill", "#lightbox-delete-confirm-input", "{word}"]"##
-                ));
-            }
-            // The pointer is parked on the rail's summary, which keeps the rail shown.
-            steps.push(r#"["click", ".lightbox-media-summary"]"#.to_owned());
-            assert_steps_in_order(id, &steps);
         }
         // The word typed is the English confirmation word: scenarios start in English.
         let i18n = crate::i18n::I18n::new(crate::i18n::Language::En);
@@ -1394,11 +1239,10 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_scenarios_do_on_the_page_what_their_tauri_steps_do() {
-        // Parity scenarios of E17 and E18.
+    fn the_settings_scenarios_start_in_their_page_states() {
         use super::{
-            ScenarioDuplicates, DUPLICATES_RESOLVER, SETTINGS_APPEARANCE_LANGUAGE,
-            SETTINGS_DANGER_ABOUT, SETTINGS_DUPLICATES, SETTINGS_IMPORT_EXPORT, SETTINGS_SCAN,
+            DUPLICATES_RESOLVER, SETTINGS_APPEARANCE_LANGUAGE, SETTINGS_DANGER_ABOUT,
+            SETTINGS_DUPLICATES, SETTINGS_IMPORT_EXPORT, SETTINGS_SCAN,
         };
         for (id, theme, seed, expected) in [
             (
@@ -1442,41 +1286,6 @@ mod tests {
             assert_eq!(scenario.seed, seed, "{id}");
             assert_eq!(scenario.theme, theme, "{id}");
             assert_eq!(scenario.settings, Some(expected), "{id}");
-
-            let mut steps = vec![
-                r#"["click", 'button[aria-label="Open settings"]']"#.to_owned(),
-                r#"["wait", '[data-testid="scan-settings-section"]']"#.to_owned(),
-            ];
-            if let Some(section) = expected.section {
-                steps.push(format!(
-                    r##"["click", 'nav a[href="#settings-{}"]']"##,
-                    section.id()
-                ));
-            }
-            if expected.first_root_auto_scan.is_some() {
-                steps.push(
-                    r#"["click", '//*[@data-testid="scan-settings-section"]//li//input[@type="checkbox"]']"#
-                        .to_owned(),
-                );
-            }
-            if let Some(duplicates) = expected.duplicates {
-                steps.push(
-                    r#"["click", '//*[@id="settings-duplicates"]//button[normalize-space(.)="Start"]']"#
-                        .to_owned(),
-                );
-                // The scan's one group is the seed's duplicate.
-                steps.push(
-                    r#"["wait", '//*[@role="dialog"]//h4[normalize-space(.)="control-1.png"]']"#
-                        .to_owned(),
-                );
-                if duplicates == ScenarioDuplicates::Scanned {
-                    steps.push(
-                        r#"["click", '//*[@role="dialog"][@aria-labelledby="duplicate-resolver-heading"]//button[normalize-space(.)="Close"]']"#
-                            .to_owned(),
-                    );
-                }
-            }
-            assert_steps_in_order(id, &steps);
         }
         // Only the two duplicate scenarios need the seed with a duplicate group.
         let seed = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
@@ -1501,45 +1310,14 @@ mod tests {
 
     #[test]
     fn the_timeline_scenarios_start_on_the_timeline_seed_and_get_their_input_from_the_harness() {
-        // The follow-up to E10: the rail beside the running Tauri application.
         use super::TIMELINE_GROUP;
-        for (id, theme, tauri, gpui) in [
-            (
-                "gallery-timeline",
-                ThemeName::Dark,
-                "TAURI_TIMELINE_REST",
-                "GPUI_TIMELINE_REST",
-            ),
-            (
-                "gallery-timeline-hover",
-                ThemeName::Dark,
-                "TAURI_TIMELINE_HOVER",
-                "GPUI_TIMELINE_HOVER",
-            ),
-            (
-                "gallery-timeline-focus",
-                ThemeName::Dark,
-                "TAURI_TIMELINE_FOCUS",
-                "GPUI_TIMELINE_FOCUS",
-            ),
-            (
-                "gallery-timeline-light",
-                ThemeName::Light,
-                "TAURI_TIMELINE_REST",
-                "GPUI_TIMELINE_REST",
-            ),
-            (
-                "gallery-timeline-light-hover",
-                ThemeName::Light,
-                "TAURI_TIMELINE_HOVER",
-                "GPUI_TIMELINE_HOVER",
-            ),
-            (
-                "gallery-timeline-light-focus",
-                ThemeName::Light,
-                "TAURI_TIMELINE_FOCUS",
-                "GPUI_TIMELINE_FOCUS",
-            ),
+        for (id, theme) in [
+            ("gallery-timeline", ThemeName::Dark),
+            ("gallery-timeline-hover", ThemeName::Dark),
+            ("gallery-timeline-focus", ThemeName::Dark),
+            ("gallery-timeline-light", ThemeName::Light),
+            ("gallery-timeline-light-hover", ThemeName::Light),
+            ("gallery-timeline-light-focus", ThemeName::Light),
         ] {
             let scenario = find(id).unwrap_or_else(|| panic!("{id} is a scenario"));
             assert_eq!(scenario.seed, Seed::Timeline, "{id}");
@@ -1556,10 +1334,6 @@ mod tests {
                     && scenario.settings.is_none(),
                 "{id}"
             );
-            let source = std::fs::read_to_string(frozen_tauri_steps().join(format!("{id}.js")))
-                .expect("read the scenario");
-            assert!(source.contains(&format!("tauri: [...{tauri}]")), "{id}");
-            assert!(source.contains(&format!("gpui: [...{gpui}]")), "{id}");
         }
         for scenario in SCENARIOS {
             assert_eq!(
@@ -1570,7 +1344,7 @@ mod tests {
             );
         }
 
-        // The seed's media group is the one the Tauri steps make through the bulk dock.
+        // The seed's media group is the one `e2e/gpui/seed.js` names.
         assert_eq!(Seed::Timeline.group(), Some(TIMELINE_GROUP));
         for seed in [Seed::Empty, Seed::Control, Seed::Duplicates] {
             assert_eq!(seed.group(), None, "{seed:?}");
@@ -1591,12 +1365,6 @@ mod tests {
             .tiles
             .windows(2)
             .all(|pair| pair[1] == pair[0] + 1));
-        // The Tauri steps grouped them with the dock of the harness, not of a scenario file
-        // (the harness as frozen with the Tauri steps).
-        let harness = std::fs::read_to_string(frozen_tauri_steps().join("scenarios.js.txt"))
-            .expect("read the harness");
-        assert!(harness.contains(r##"["fill", "#bulk-group-key-input", TIMELINE_GROUP_KEY]"##));
-        assert!(harness.contains(r#"["click", '[data-testid="bulk-apply-group"]']"#));
     }
 
     #[test]
@@ -1627,44 +1395,10 @@ mod tests {
     }
 
     #[test]
-    fn every_tauri_scenario_has_a_gpui_start_state() {
-        let steps = repository_root().join("e2e/gpui/scenarios");
-        let mut seen = 0;
-
-        for entry in std::fs::read_dir(&steps).expect("read e2e/gpui/scenarios") {
-            let path = entry.expect("directory entry").path();
-            if path.extension().and_then(|extension| extension.to_str()) != Some("js") {
-                continue;
-            }
-            let id = path
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .expect("a UTF-8 file name");
-            assert!(
-                find(id).is_some(),
-                "{} has Tauri steps and no GPUI start state",
-                id
-            );
-            seen += 1;
-        }
-        assert!(seen >= SCENARIOS.len(), "only {seen} Tauri scenario files");
-    }
-
-    #[test]
     fn the_kit_board_is_no_comparison_scenario() {
         assert_eq!(find(super::KIT), None);
         let steps = repository_root().join("e2e/gpui/scenarios");
         assert!(!steps.join(format!("{}.js", super::KIT)).exists());
         assert!(!catalogue().contains_key(super::KIT));
-    }
-
-    #[test]
-    fn the_harness_starts_with_the_two_empty_shell_scenarios() {
-        // Acceptance criterion of E01: `compare:ui shell-empty` and `shell-empty-light`.
-        assert_eq!(find("shell-empty").map(|s| s.theme), Some(ThemeName::Dark));
-        assert_eq!(
-            find("shell-empty-light").map(|s| s.theme),
-            Some(ThemeName::Light)
-        );
     }
 }

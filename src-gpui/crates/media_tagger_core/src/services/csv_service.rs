@@ -711,4 +711,83 @@ mod tests {
             assert_eq!(std::fs::read(&output).unwrap(), b"previous export");
         }
     }
+
+    #[test]
+    fn a_blank_favorite_an_unmatched_row_and_a_reimported_export_change_nothing() {
+        let root = tempdir().unwrap();
+        let profile = root.path().join("profile");
+        let exports = root.path().join("exports");
+        fs::create_dir_all(&profile).unwrap();
+        fs::create_dir_all(&exports).unwrap();
+        let db_path = profile.join("media.db");
+        let conn = db::open_connection(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        db::upsert_asset(&conn, &asset("/source/a.jpg")).unwrap();
+        db::set_asset_tags(&conn, 1, &["cat".into()]).unwrap();
+        db::set_asset_favorite(&conn, 1, true).unwrap();
+        db::set_asset_media_group(&conn, 1, Some("trip"), Some(1.0)).unwrap();
+        let runtime = crate::services::db_pool::DatabaseRuntime::new(db_path.clone());
+        let import = |name: &str, rows: &str| {
+            let source = exports.join(name);
+            fs::write(&source, format!("{HEADERS}{rows}")).unwrap();
+            super::import_tags_csv(source.to_str().unwrap(), &runtime.admit().unwrap()).unwrap()
+        };
+        let revision = db::current_library_revision(&conn).unwrap();
+        let unchanged = |case: &str| {
+            let details = db::get_asset_details(&conn, 1).unwrap().unwrap();
+            assert!(details.summary.is_favorite, "{case}: favorite kept");
+            assert_eq!(details.tags, vec!["cat"], "{case}");
+            assert_eq!(
+                db::current_library_revision(&conn).unwrap(),
+                revision,
+                "{case}"
+            );
+        };
+
+        // A blank favorite leaves the value alone; the row matched but changed nothing.
+        let summary = import("blank.csv", "a.jpg,cat,,trip,1\n");
+        assert_eq!(
+            (
+                summary.rows_read,
+                summary.rows_applied,
+                summary.assets_matched,
+                summary.assets_updated
+            ),
+            (1, 1, 1, 0)
+        );
+        unchanged("blank favorite");
+
+        // A row that matches no asset is read but not applied.
+        let summary = import("unmatched.csv", "zzz.jpg,dog,1,,\n");
+        assert_eq!(
+            (
+                summary.rows_read,
+                summary.rows_applied,
+                summary.assets_matched,
+                summary.assets_updated
+            ),
+            (1, 0, 0, 0)
+        );
+        unchanged("unmatched row");
+
+        // The library's own export imported back is a no-op.
+        let exported = exports.join("round-trip.csv");
+        export_tags_csv(
+            exported.to_str().unwrap(),
+            &db_path,
+            &runtime.admit().unwrap(),
+        )
+        .unwrap();
+        let summary =
+            super::import_tags_csv(exported.to_str().unwrap(), &runtime.admit().unwrap()).unwrap();
+        assert_eq!(
+            (
+                summary.rows_read,
+                summary.rows_applied,
+                summary.assets_updated
+            ),
+            (1, 1, 0)
+        );
+        unchanged("re-imported export");
+    }
 }

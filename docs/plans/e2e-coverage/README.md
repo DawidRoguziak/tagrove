@@ -20,7 +20,7 @@ Decision: **a** already covered at a lower layer, **b** port to a lower layer, *
 
 | T-id | Dec | Target |
 |---|---|---|
-| SHELL-1 | a | gpui/shell_window::escape_closes_settings_and_the_focus_returns_to_the_settings_button (+ smoke) |
+| SHELL-1 | a | gpui/shell_ported::escape_from_back_returns_the_focus_to_the_settings_button (+ smoke) |
 | SHELL-2 | d | no WebView remount; gpui/shell_ported::the_window_is_drawn_and_usable_before_the_startup_scan_answers, client/app_runtime::a_second_runtime_of_the_same_launch_replays_the_startup_scan_on_the_real_core |
 | SHELL-3 | c | done: spec startup, step "a restart scans the marked root only and indexes a new video with ffprobe" (rows shown during the scan stay covered by gpui/shell_ported::the_window_is_drawn_and_usable_before_the_startup_scan_answers; the window answers only once the scan is done) |
 | GAL-1 | a | gpui/gallery_grid::the_picture_cache_stays_within_its_budget_however_far_the_grid_scrolls, ::a_slot_waits_for_its_page_and_an_evicted_page_is_asked_for_again; gpui/shell_window::models_survive_a_view_switch_and_views_are_made_anew |
@@ -100,7 +100,7 @@ Decision: **a** already covered at a lower layer, **b** port to a lower layer, *
 | SCAN-2 | a | gpui/settings_ported::a_running_operation_disables_the_sections_actions; client/settings_core::a_second_operation_is_refused_in_the_same_turn |
 | SCAN-3 | c | done: spec startup, steps "both roots are indexed and only root-a scans at start-up", "a restart scans the marked root only …", "Rescan all indexes the root that is not scanned at start-up", "the start-up switch is kept and a root switched off is not scanned on restart", "media.db holds what the scans indexed" |
 | THUMB-1 | a | core/thumbnail_clear::rescan_then_clear_all_removes_obsolete_and_current_files_and_regenerates |
-| LANG-1 | a | gpui/shell_window::theme_and_language_switch_live_and_are_saved; client/app_runtime::every_language_is_live_and_stored |
+| LANG-1 | a | gpui/shell_ported::appearance_changes_are_live_and_survive_escape_and_reopening; client/app_runtime::every_language_is_live_and_stored |
 | LANG-2, 3, 5, 6 | b | gpui/settings_window::the_appearance_and_language_cards_fit_1440_and_600_in_english_and_polish, ::the_appearance_and_language_cards_fit_the_minimum_width_in_english_and_polish (new; 320 px is below the 1000 px window minimum) |
 | LANG-4 | c | done: spec appearance, steps "the light theme and Polish are chosen in the settings", "the theme and the language survive a restart" |
 | LANG-7 | a | gpui/bulk_dock_window::the_dock_is_a_chip_until_something_is_selected_and_its_counter_clears |

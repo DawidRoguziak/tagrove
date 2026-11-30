@@ -130,13 +130,13 @@ class ScopeTests(unittest.TestCase):
     def test_categories_follow_the_gpui_layout(self):
         self.git("checkout", "-qb", "feature")
         for path in ("src-gpui/Cargo.lock", "src-gpui/crates/media_tagger_client/locales/pl.json",
-                     "e2e/gpui/specs/smoke.js", "src-gpui/crates/media_tagger_core/tests/backend_e2e.rs"):
+                     "e2e/gpui/specs/smoke.js", "src-gpui/crates/media_tagger_core/tests/core/backend_e2e.rs"):
             self.write(path, "x\n")
         files = self.paths(collect(self.root))
         self.assertEqual(files["src-gpui/Cargo.lock"]["category"], "lockfile")
         self.assertEqual(files["src-gpui/crates/media_tagger_client/locales/pl.json"]["category"], "locales")
         self.assertEqual(files["e2e/gpui/specs/smoke.js"]["category"], "e2e")
-        self.assertEqual(files["src-gpui/crates/media_tagger_core/tests/backend_e2e.rs"]["category"], "tests")
+        self.assertEqual(files["src-gpui/crates/media_tagger_core/tests/core/backend_e2e.rs"]["category"], "tests")
 
     def test_a_driver_change_gets_the_tooling_lens_and_no_frontend_lens(self):
         self.git("checkout", "-qb", "feature")

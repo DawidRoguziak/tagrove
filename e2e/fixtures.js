@@ -21,7 +21,33 @@ export async function copyPngFixtures(root, prefix, count) {
   }
 }
 
-export async function createPlayableFixtures(root, prefix) {
+const TEMPLATE_NAMES = Object.freeze(["playable.gif", "playable-1.mp4", "playable-2.mp4"]);
+const templateBuilds = new Map();
+
+// With `template` (a directory the caller owns, such as one inside a session's scratch root) the
+// three encodes run once per process for that directory and every call copies the files from it.
+// They are copies, never links: a spec may corrupt its own copy.
+export async function createPlayableFixtures(root, prefix, { template = null } = {}) {
+  if (template === null) return encodePlayableFixtures(root, prefix);
+  const key = path.resolve(template);
+  if (!templateBuilds.has(key)) {
+    const build = (async () => {
+      await fs.mkdir(key, { recursive: true });
+      await encodePlayableFixtures(key, "playable");
+    })();
+    templateBuilds.set(key, build);
+    build.catch(() => templateBuilds.delete(key));
+  }
+  await templateBuilds.get(key);
+  const gifPath = path.join(root, `${prefix}.gif`);
+  const videoPaths = [1, 2].map((index) => path.join(root, `${prefix}-${index}.mp4`));
+  const targets = [gifPath, ...videoPaths];
+  for (const [index, name] of TEMPLATE_NAMES.entries())
+    await fs.copyFile(path.join(key, name), targets[index], fs.constants.COPYFILE_EXCL);
+  return { gifPath, videoPaths };
+}
+
+export async function encodePlayableFixtures(root, prefix) {
   const gifPath = path.join(root, `${prefix}.gif`);
   const videoPaths = [1, 2].map((index) => path.join(root, `${prefix}-${index}.mp4`));
   const ffmpeg = process.env.FFMPEG_PATH ?? "ffmpeg";

@@ -262,7 +262,7 @@ impl Pool {
                 drop(state);
                 // A panicking task must not take the worker with it; whoever
                 // waits for the task's reply is answered by its drop guard.
-                let _ = catch_unwind(AssertUnwindSafe(task));
+                let _ = catch_unwind(AssertUnwindSafe(|| super::run_task(task)));
                 state = lock(&self.state);
                 state.busy -= 1;
                 if state.busy == 0 && state.queue.is_empty() {

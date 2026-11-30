@@ -206,10 +206,10 @@ Progress is shared by every subscriber, best effort and not correlated with a ca
 
 ## Tests
 
-- `src-gpui/crates/media_tagger_client/tests/settings_core.rs` and `settings_ported.rs`: the runner, the scan, thumbnail and danger-zone operations, progress filtering, translated lines, refusal while locked, Stop ownership and the startup scan, with `FakeBackend` on `ManualExecutor`.
+- `src-gpui/crates/media_tagger_client/tests/client/settings_core.rs` and `settings_ported.rs`: the runner, the scan, thumbnail and danger-zone operations, progress filtering, translated lines, refusal while locked, Stop ownership and the startup scan, with `FakeBackend` on `ManualExecutor`.
 - `settings_data.rs` (import/export, restore and duplicates, with the scripted backend and, for the destructive flows, the real core on a fresh temporary profile and fresh temporary media) and `settings_data_ported.rs` (the cases of those two sections carried over from the previous interface's suites).
 - The unit tests of `media_tagger_client::settings` (`about.rs`, `scroll.rs`, `transfer.rs`, `duplicates.rs`, `progress.rs`, `status.rs`) and the settings cases of `media_tagger_client/src/runtime/tests.rs`.
-- `src-gpui/crates/media_tagger_gpui/tests/settings_window.rs`, `settings_ported.rs`, `settings_data_window.rs`, `settings_data_ported.rs` and `settings_render.rs`: the page, its navigation, focus, dialogs, scrollbars, tooltips, theme cards and language list in a window on GPUI's test platform.
+- `src-gpui/crates/media_tagger_gpui/tests/views/settings_window.rs`, `settings_ported.rs`, `settings_data_window.rs`, `settings_data_ported.rs` and `settings_render.rs`: the page, its navigation, focus, dialogs, scrollbars, tooltips, theme cards and language list in a window on GPUI's test platform.
 - The scenarios `settings-scan`, `settings-appearance-language`, `settings-danger-about`, `settings-import-export`, `settings-duplicates` and `duplicates-resolver` in a `gpui:control` session ([GPUI window driver](../development/testing.md#gpui-window-driver-and-session-test)). A scenario's navigation click is made once the launch's work has ended and the page it left is laid out (`Runtime::scripted_settings_section`); the two duplicate scenarios then press "Start", and `settings-duplicates` closes the resolver once the scan has answered (`Runtime::scripted_section_clicked`).
 
 Exhaustive focus transitions and every backend partial-failure case remain outside this coverage; desktop verification is needed to prove the native handoff of a link and the portal dialogs.

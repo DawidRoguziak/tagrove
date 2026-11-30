@@ -517,11 +517,11 @@ When changing lightbox behavior:
   selection-wide writes, group drafts, the cached row), the intents and pending writes
   (`intents.rs`), the presentation machines (`presentation.rs`) and the delete confirmation
   with the confirmation word of every language (`delete_confirm.rs`).
-  `src-gpui/crates/media_tagger_client/tests/lightbox_ported.rs` ports the cases of the
+  `src-gpui/crates/media_tagger_client/tests/client/lightbox_ported.rs` ports the cases of the
   former TypeScript suites of the lightbox model on the same fakes (each test names its
   original case); the list is in
   [testing.md](../development/testing.md#gpui-workspace).
-  `src-gpui/crates/media_tagger_client/tests/lightbox_core.rs` runs the model against the real
+  `src-gpui/crates/media_tagger_client/tests/client/lightbox_core.rs` runs the model against the real
   core on a temporary profile: details, tag, favorite and group saves, deleting a file and a
   source that is already missing, and the busy-library refusal with the scan lock held by the
   test (`TempCore::hold_scan_lock`): the answer is `i18n:common.libraryBusy`, the file and
@@ -551,7 +551,7 @@ When changing lightbox behavior:
   (selection-scoped state, adding and removing tags, Escape, a running deletion and a
   refusal, the backdrop, the viewer's keys, fullscreen, the focus after the panel and the
   confirmation, the rail under the pointer, the fades and the slide).
-  `src-gpui/crates/media_tagger_gpui/tests/lightbox_window.rs` opens the lightbox from a
+  `src-gpui/crates/media_tagger_gpui/tests/lightbox/lightbox_window.rs` opens the lightbox from a
   tile in the main window with the scripted backend and synthetic picture files in a
   temporary directory: the decoded picture fitted to the stage, the zoom and arrow keys, a
   zooming click, fullscreen and the two Escapes, the fade-out that keeps the last values,
@@ -565,9 +565,9 @@ When changing lightbox behavior:
   start of the `lightbox-` scenarios (the tile, the zoom and the drag, the confirmation
   with its word typed).
   The remaining cases of the former TypeScript suites are ported in two files, each test
-  naming its original case: `src-gpui/crates/media_tagger_client/tests/lightbox_viewer_ported.rs`
+  naming its original case: `src-gpui/crates/media_tagger_client/tests/client/lightbox_viewer_ported.rs`
   ports the image-control cases (on `ImageControls`) and the keyboard cases (on `Session`)
-  without a window, and `src-gpui/crates/media_tagger_gpui/tests/lightbox_ported.rs` ports
+  without a window, and `src-gpui/crates/media_tagger_gpui/tests/lightbox/lightbox_ported.rs` ports
   the view cases of the modal and the media-group setter, the window halves of the keyboard
   and image-control cases and the window half of the presentation cases; it also checks that `Originals` runs one load at a time, never
   reads a source that was passed by, and gives up a read that does not return once another
@@ -580,7 +580,7 @@ When changing lightbox behavior:
   sliding drawer and a lightbox that fades out take no focus, and that the dialog keeps
   the viewer's keys when its focused control is disabled, and that a picture over the
   decode budget is on the stage, laid out at the size in its file.
-  `src-gpui/crates/media_tagger_gpui/tests/large_pictures.rs` decodes synthetic pictures
+  `src-gpui/crates/media_tagger_gpui/tests/lightbox/large_pictures.rs` decodes synthetic pictures
   made in the test over the budget: every format that has rows or a scale against GPUI's
   own decode (with room) and against the mean of each block (reduced), a size the budget
   does not divide, the lightbox's own longest side for PNG and JPEG, a file read whole or
@@ -598,17 +598,17 @@ When changing lightbox behavior:
   holds its result and under a mebibyte more, a reduced JPEG the scaled picture, a
   decode that was given up nothing, and the decode of a GIF whose first frame declares
   65,535 × 65,535 a row of it; its ignored measurement decodes 400 and 269 megapixels
-  with the lightbox's budget. `tests/lightbox_render.rs` draws a 4 × 4 picture beside
+  with the lightbox's budget. `tests/lightbox/lightbox_render.rs` draws a 4 × 4 picture beside
   thumbnails of another colour with GPUI's renderer and checks that its colour reaches
   every edge of its rectangle and that the stage beside it is the stage.
 - The video: `src-gpui/crates/media_tagger_client/src/lightbox/video/model/tests.rs` and
-  `src-gpui/crates/media_tagger_client/tests/lightbox_video_ported.rs` run the session model
-  with a `FakePlayer`; `src-gpui/crates/media_tagger_gpui/tests/video_window.rs` and
-  `tests/video_ported.rs` drive the video in a window with the scripted backend and a
+  `src-gpui/crates/media_tagger_client/tests/client/lightbox_video_ported.rs` run the session model
+  with a `FakePlayer`; `src-gpui/crates/media_tagger_gpui/tests/lightbox/video_window.rs` and
+  `tests/lightbox/video_ported.rs` drive the video in a window with the scripted backend and a
   `FakePlayer` (opening, cancelling and closing with the lightbox, Retry, metadata reshaping
   the picture, the seek bar before the duration, mute at zero volume, the Escape order,
   window-manager fullscreen, a frame of a retired session, another language). The ignored
-  `tests/video_mpv.rs` runs the real libmpv: the player options with the chosen `hwdec`,
+  `tests/measure/video_mpv.rs` runs the real libmpv: the player options with the chosen `hwdec`,
   frames at the size asked for, looping with volume, mute and speed carried to the next
   file, and the refusal of reference content in a file.
 

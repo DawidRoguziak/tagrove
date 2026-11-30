@@ -22,7 +22,7 @@ import { validateSeed } from "./seed.js";
 // Activation. The private display has no window manager, so a window is inactive until it is
 // given the input focus. A scenario without `gpui` steps shows an inactive window: no caret, no
 // focus ring. The first input command of gpui:control makes the window the active one
-// (`xdotool windowfocus`). `capturesActiveWindows` says which kind a scenario is.
+// (`xdotool windowfocus`), so a scenario whose `gpui` steps send input shows an active window.
 
 export const scenariosDirectory = fileURLToPath(new URL("./scenarios", import.meta.url));
 export const THEMES = Object.freeze(["dark", "light"]);
@@ -74,26 +74,8 @@ export function gpuiSteps(scenario) {
   return (scenario.gpui ?? []).map(validateGpuiStep);
 }
 
-// Whether the scenario's captures show active windows: its GPUI steps send input, and the first
-// input of a launch activates the window.
-export function capturesActiveWindows(scenario) {
-  return gpuiSteps(scenario).some(([command]) => INPUT_COMMANDS.includes(command));
-}
-
 // Where the pointer of a fresh private display rests: the middle of the screen.
 export const POINTER_HOME = Object.freeze([String(SCREEN.width / 2), String(SCREEN.height / 2)]);
-
-// The gpui:control commands sent after the capture of a scenario whose steps sent input: the
-// pointer goes back to where the display had it. One gpui:control session serves every scenario
-// of a run and `scenario <id>` restarts the application, not the display, so a pointer left
-// where this scenario put it would have the next one draw whatever lies there hovered: its
-// capture would depend on the scenarios before it. gpui:control makes the same move at the start
-// of every launch (beginLaunch of gpui-control-support.js), which also covers an application
-// that died before this step, an input command, could reach it; this step leaves the display as
-// the run found it right after the capture.
-export function gpuiRestoreSteps(scenario) {
-  return capturesActiveWindows(scenario) ? [validateGpuiStep(["move", ...POINTER_HOME])] : [];
-}
 
 // Every scenario of the directory, by id, in id order.
 export async function loadCatalog(directory = scenariosDirectory) {

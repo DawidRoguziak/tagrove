@@ -2,7 +2,7 @@
 //! bounded part of the source, never the picture at its full size. And what the
 //! decode of a GIF holds whose first frame declares far more than its screen: a row.
 //!
-//! The process's allocator is counted, as in `tests/million.rs`, so this target
+//! The process's allocator is counted, as in `tests/measure/million.rs`, so this target
 //! holds nothing else and its tests run one at a time ([`SERIAL`]). The checks use
 //! a picture of 4 megapixels and a budget of a quarter of a megapixel and run with
 //! every `cargo test`; the measurement with the lightbox's own budget is ignored:
@@ -15,7 +15,7 @@
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     io::Write as _,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicUsize, Ordering},
         Mutex,
@@ -133,6 +133,36 @@ fn write_jpeg(path: &Path, width: u32, height: u32, data: &[u8], color: Extended
         .expect("a JPEG");
 }
 
+/// The test pictures, encoded once and kept in Cargo's temporary directory for this
+/// target: in debug mode encoding them costs more than the decode under test, and
+/// nextest runs every test in a process of its own. Written to a temporary name and
+/// renamed, so a concurrent test never reads half a file. The names carry the
+/// picture's size; change the name when a generator changes.
+fn cached(name: &str, write: impl FnOnce(&Path)) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("large_picture_memory");
+    let path = dir.join(name);
+    if !path.is_file() {
+        std::fs::create_dir_all(&dir).expect("the fixture directory");
+        let partial = dir.join(format!("{name}.{}.partial", std::process::id()));
+        write(&partial);
+        std::fs::rename(&partial, &path).expect("the fixture in place");
+    }
+    path
+}
+
+fn large_png() -> PathBuf {
+    cached("textured-2048.png", |path| {
+        write_png(path, SIDE, SIDE, |y| textured_row(SIDE, y));
+    })
+}
+
+fn large_jpeg() -> PathBuf {
+    cached("textured-2048.jpg", |path| {
+        let data: Vec<u8> = (0..SIDE).flat_map(|y| textured_row(SIDE, y)).collect();
+        write_jpeg(path, SIDE, SIDE, &data, ExtendedColorType::Rgb8);
+    })
+}
+
 fn load(path: &Path, budget: &DecodeBudget, wanted: &dyn Fn() -> bool) -> Option<Loaded> {
     media::load_file(path, budget, &FileLimits::LIGHTBOX, wanted)
 }
@@ -156,9 +186,7 @@ fn a_reduced_png_holds_its_result_and_a_few_rows() {
     let _serial = SERIAL
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let media = tempfile::tempdir().expect("a temporary media directory");
-    let path = media.path().join("large.png");
-    write_png(&path, SIDE, SIDE, |y| textured_row(SIDE, y));
+    let path = large_png();
 
     let (loaded, peak) = peak_of(|| load(&path, &BUDGET, &|| true));
     let Some(Loaded::Reduced(picture)) = loaded else {
@@ -188,12 +216,7 @@ fn a_reduced_jpeg_holds_the_scaled_picture() {
     let _serial = SERIAL
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let media = tempfile::tempdir().expect("a temporary media directory");
-    let path = media.path().join("large.jpg");
-    {
-        let data: Vec<u8> = (0..SIDE).flat_map(|y| textured_row(SIDE, y)).collect();
-        write_jpeg(&path, SIDE, SIDE, &data, ExtendedColorType::Rgb8);
-    }
+    let path = large_jpeg();
 
     let (loaded, peak) = peak_of(|| load(&path, &BUDGET, &|| true));
     let Some(Loaded::Reduced(picture)) = loaded else {
@@ -225,14 +248,8 @@ fn a_decode_that_is_no_longer_wanted_frees_what_it_held() {
     let _serial = SERIAL
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let media = tempfile::tempdir().expect("a temporary media directory");
-    let png = media.path().join("large.png");
-    write_png(&png, SIDE, SIDE, |y| textured_row(SIDE, y));
-    let jpeg = media.path().join("large.jpg");
-    {
-        let data: Vec<u8> = (0..SIDE).flat_map(|y| textured_row(SIDE, y)).collect();
-        write_jpeg(&jpeg, SIDE, SIDE, &data, ExtendedColorType::Rgb8);
-    }
+    let png = large_png();
+    let jpeg = large_jpeg();
 
     for path in [&png, &jpeg] {
         let before = LIVE_BYTES.load(Ordering::Relaxed);
@@ -286,11 +303,16 @@ fn gif_declaring(screen: (u16, u16), frame: (u16, u16)) -> Vec<u8> {
 /// of which it writes over four before it reads a byte of the frame. The
 /// lightbox decodes such a frame row by row: it holds one row of it and finds that
 /// the file does not hold the rows it declares.
-#[gpui::test]
-fn a_gif_frame_that_declares_gibibytes_holds_one_row(cx: &mut TestAppContext) {
+///
+/// A plain test that builds its GPUI context under [`SERIAL`]: `#[gpui::test]` would
+/// build it before the lock, and with `cargo test` those allocations land in the
+/// count of whichever test holds the lock.
+#[test]
+fn a_gif_frame_that_declares_gibibytes_holds_one_row() {
     let _serial = SERIAL
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let cx = TestAppContext::single();
     let renderer = cx.update(|cx| cx.svg_renderer());
     let budget = DecodeBudget::LIGHTBOX;
     for screen in [(1, 1), (640, 480)] {

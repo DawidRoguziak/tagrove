@@ -1,6 +1,6 @@
 ---
 name: tauri-test-strategy
-description: Entry point for writing, fixing, planning or reviewing tests in Tagrove (Rust workspace src-gpui - core media_tagger_core, client media_tagger_client, GPUI adapter media_tagger_gpui). Picks the lowest test layer that proves the behavior (core unit, core integration target, client port/model test, adapter window test, the gpui:control window session), gives the working loop, the exact bun/cargo commands and a review checklist. Use for "write tests", "add a regression test", "which layer", "napisz testy", "testy jednostkowe/integracyjne/E2E".
+description: Entry point for writing, fixing, planning or reviewing tests in Tagrove (Rust workspace src-gpui - core media_tagger_core, client media_tagger_client, GPUI adapter media_tagger_gpui). Picks the lowest test layer that proves the behavior (core unit, core integration test, client port/model test, adapter window test, the gpui:control window session), gives the working loop, the exact bun/cargo commands and a review checklist. Use for "write tests", "add a regression test", "which layer", "napisz testy", "testy jednostkowe/integracyjne/E2E".
 ---
 
 # Testing strategy for Tagrove
@@ -13,7 +13,7 @@ The owning page is `docs/development/testing.md` (read the section for your laye
 | Change | Layer | Command |
 | --- | --- | --- |
 | SQL, schema, scan/thumbnail/backup code, a use case's validation | Core unit test | `bun run test:backend` |
-| A workflow across core modules | Core integration target | `cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core --test <target>` |
+| A workflow across core modules | Core integration test (a module of `tests/core/`) | `cargo nextest run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core -E 'test(/^<module>::/)'` (or `cargo test … --test core <module>::`) |
 | A use case the interface calls | Port test in `backend/core_tests.rs` | `bun run test:client` |
 | A model and the order of its replies | Client test (`FakeBackend`, `ManualExecutor`) | `bun run test:client` |
 | A view, keys, focus, layout | Adapter window test | `bun run test:gpui` |
@@ -25,7 +25,7 @@ Rust tests skill: `tauri-rust-tests`. There is no Vitest, WebdriverIO or Tauri r
 
 1. Write the failing test at the chosen layer; keep fixtures in temp dirs.
 2. Run the narrowest command (one crate, one target, one filter).
-3. Fix, rerun, then run the crate's suite and `bun run rust:clippy`.
+3. Fix, rerun, then run the crate's suite (`bun run test:backend|test:client|test:gpui`, or `bun run test:rust` for all) and `bun run rust:clippy`.
 4. Report what ran and what remains unverified (a real desktop: testing.md, "Manual checks on a
    real desktop").
 

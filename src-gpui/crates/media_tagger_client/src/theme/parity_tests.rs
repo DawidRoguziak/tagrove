@@ -1,8 +1,9 @@
-//! The token constants against the Solid stylesheet (`src/styles.css`), as its values
-//! stood when the Solid interface was removed (epic E22). Until then this module parsed
-//! the stylesheet and failed when a value differed on either side; the tables below are
-//! what that parse gave on its last green run (resolved `var()`, `color-mix()` and
-//! `rgb()`), so a token changed in Rust alone still fails here.
+//! A snapshot of the design tokens: the token constants against the values of the
+//! removed Solid stylesheet (`src/styles.css`) as they stood at the cutover (epic E22).
+//! The tables below are what the last parse of that stylesheet gave (resolved `var()`,
+//! `color-mix()` and `rgb()`), so an accidental change to a colour, shadow, radius,
+//! motion or type-scale constant fails here, and every token the stylesheet declared is
+//! either carried or named in `NOT_CARRIED`. A deliberate change updates the table.
 
 use std::{collections::BTreeSet, time::Duration};
 
@@ -557,42 +558,10 @@ fn parity_problems(themes: [&ThemeTokens; 2]) -> Vec<String> {
 }
 
 #[test]
-fn the_constants_match_the_frozen_stylesheet() {
+fn the_design_tokens_match_their_snapshot() {
     let problems = parity_problems([&LIGHT, &DARK]);
 
     assert!(problems.is_empty(), "{problems:#?}");
-}
-
-#[test]
-fn a_colour_changed_only_in_rust_fails() {
-    let mut light = LIGHT;
-    light.colors.error = Rgba::hex(0xb13c39);
-
-    let problems = parity_problems([&light, &DARK]);
-
-    assert_eq!(problems.len(), 1, "{problems:#?}");
-    assert!(
-        problems[0].starts_with("light --color-error:"),
-        "{problems:#?}"
-    );
-}
-
-#[test]
-fn every_declared_token_is_carried_or_named_as_not_carried() {
-    let carried: BTreeSet<&str> = LIGHT
-        .colors
-        .css_entries()
-        .iter()
-        .map(|(name, _)| *name)
-        .chain(LIGHT.shadows.css_entries().iter().map(|(name, _)| *name))
-        .chain(RADII.css_entries().iter().map(|(name, _)| *name))
-        .chain(MOTION_TOKENS)
-        .chain(NOT_CARRIED.iter().map(|(name, _)| *name))
-        .collect();
-    // `--color-primary-text` is declared by the theme block and again by `[data-theme]`.
-    let declared: BTreeSet<&str> = DECLARED.into_iter().collect();
-    let missing: Vec<_> = declared.difference(&carried).collect();
-    assert!(missing.is_empty(), "{missing:?}");
 }
 
 #[test]

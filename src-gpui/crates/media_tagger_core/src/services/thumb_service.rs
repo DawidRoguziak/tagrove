@@ -1231,40 +1231,13 @@ mod tests {
         db,
         models::NewAsset,
         services::thumb_scheduler::{ThumbnailScheduler, ThumbnailTask},
+        test_support::{app_state_at, new_asset},
     };
 
     use super::{
         cancel_render_all_thumbnails, delete_thumbnail_files, delete_thumbnail_files_in_root,
         publish_thumbnail_results, wait_next_render_result_with_stall, ThumbnailTaskResult,
     };
-
-    fn create_test_state(db_path: &Path, thumbs_dir: &Path) -> AppState {
-        AppState {
-            database: crate::services::db_pool::DatabaseRuntime::new(db_path.to_path_buf()),
-            db_path: db_path.to_path_buf(),
-            thumbs_dir: thumbs_dir.to_path_buf(),
-            ffmpeg_path: PathBuf::from("ffmpeg"),
-            scan_lock: Mutex::new(()),
-            thumb_lock: RwLock::new(()),
-            thumb_scheduler: ThumbnailScheduler::new(1, PathBuf::from("ffmpeg")),
-            thumbnail_render_all_running: AtomicBool::new(false),
-            thumbnail_render_all_cancel_requested: AtomicBool::new(false),
-            thumbnail_generation: std::sync::atomic::AtomicU64::new(0),
-        }
-    }
-
-    fn new_asset(path: &Path, modified_at: i64, thumb_path: Option<&Path>) -> NewAsset {
-        NewAsset {
-            path: path.to_string_lossy().to_string(),
-            kind: "image".to_string(),
-            size_bytes: 10,
-            modified_at,
-            width: Some(100),
-            height: Some(100),
-            duration_ms: None,
-            thumb_path: thumb_path.map(|value| value.to_string_lossy().to_string()),
-        }
-    }
 
     #[test]
     fn wait_next_render_result_reads_completion_event() {
@@ -1333,7 +1306,7 @@ mod tests {
         db::init_schema(&conn).expect("init schema");
 
         let source_path = tmp.path().join("missing-source.jpg");
-        db::upsert_asset(&conn, &new_asset(&source_path, 77, None)).expect("upsert asset");
+        db::upsert_asset(&conn, &new_asset(&source_path, "image", 77, None)).expect("upsert asset");
         let existing_thumb = crate::thumbs::thumb_target(
             &thumbs_dir,
             &super::source_version_for(&db::get_asset_for_thumbnail(&conn, 1).unwrap().unwrap()),
@@ -1345,7 +1318,7 @@ mod tests {
         )
         .expect("record thumb path");
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let state_ref = &state;
         let served = request_now(state_ref, 1)
             .expect("request thumb")
@@ -1366,7 +1339,7 @@ mod tests {
         let conn = db::open_connection(&db_path).expect("open db");
         db::init_schema(&conn).expect("init schema");
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         let state_ref = &state;
         let accepted = cancel_render_all_thumbnails(state_ref).expect("cancel result");
         assert!(!accepted);
@@ -1385,7 +1358,7 @@ mod tests {
         let conn = db::open_connection(&db_path).expect("open db");
         db::init_schema(&conn).expect("init schema");
 
-        let state = create_test_state(&db_path, &thumbs_dir);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
         state
             .thumbnail_render_all_running
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1433,6 +1406,38 @@ mod tests {
         assert_eq!(fs::read(&outside).expect("outside survives"), b"outside");
     }
 
+    #[test]
+    fn thumbnail_deletion_rejects_traversal_symlinks_and_folders_inside_the_root() {
+        let tmp = tempdir().expect("tempdir");
+        let thumbs = tmp.path().join("thumbs");
+        let photo = tmp.path().join("media/photo.jpg");
+        fs::create_dir_all(thumbs.join("dir")).expect("create thumbs");
+        fs::create_dir_all(photo.parent().expect("parent")).expect("create media");
+        fs::write(&photo, b"photo").expect("write photo");
+        std::os::unix::fs::symlink(&photo, thumbs.join("link.jpg")).expect("symlink");
+        fs::write(thumbs.join("real.jpg"), b"thumb").expect("write thumbnail");
+
+        let in_root = |name: &str| thumbs.join(name).to_string_lossy().into_owned();
+        let removed = delete_thumbnail_files_in_root(
+            &thumbs,
+            vec![
+                in_root("../media/photo.jpg"),
+                in_root("link.jpg"),
+                in_root("dir"),
+                in_root("real.jpg"),
+            ],
+        );
+
+        assert_eq!(removed, 1);
+        assert_eq!(fs::read(&photo).expect("photo survives"), b"photo");
+        assert!(fs::symlink_metadata(thumbs.join("link.jpg"))
+            .expect("link survives")
+            .file_type()
+            .is_symlink());
+        assert!(thumbs.join("dir").is_dir());
+        assert!(!thumbs.join("real.jpg").exists());
+    }
+
     fn controlled_bulk_state(
         retry: bool,
     ) -> (
@@ -1447,14 +1452,14 @@ mod tests {
         for id in 0..60 {
             let source = dir.path().join(format!("source-{id}.png"));
             fs::write(&source, b"controlled processor fixture").unwrap();
-            db::upsert_asset(&conn, &new_asset(&source, 1, None)).unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
         }
         if retry {
             for id in 1..=60 {
                 db::record_thumbnail_failure(&conn, id, 1, Some("retry fixture")).unwrap();
             }
         }
-        let mut state = create_test_state(&db_path, &dir.path().join("thumbs"));
+        let mut state = app_state_at(&db_path, &dir.path().join("thumbs"), 1);
         let (scheduler, started) =
             crate::services::thumb_scheduler::test_support::controlled_scheduler(16);
         state.thumb_scheduler = scheduler;
@@ -1900,7 +1905,7 @@ mod tests {
         db::init_schema(&conn).unwrap();
         insert_scanned_asset(&conn, &source, 6, 1, 1_000_000_000);
         drop(conn);
-        let mut state = create_test_state(&db_path, &thumbs);
+        let mut state = app_state_at(&db_path, &thumbs, 1);
         let worker_db = db_path.clone();
         let first = std::sync::atomic::AtomicBool::new(true);
         state.thumb_scheduler = ThumbnailScheduler::with_processor(
@@ -1937,9 +1942,10 @@ mod tests {
     #[test]
     fn cancellation_reaches_atomics_while_maintenance_and_workflow_locks_are_held() {
         let dir = tempdir().unwrap();
-        let state = Arc::new(create_test_state(
+        let state = Arc::new(app_state_at(
             &dir.path().join("media.db"),
             &dir.path().join("thumbs"),
+            1,
         ));
         state
             .thumbnail_render_all_running
@@ -1998,10 +2004,10 @@ mod tests {
         for name in ["slow.png", "next.png"] {
             let source = dir.path().join(name);
             fs::write(&source, b"source").unwrap();
-            db::upsert_asset(&conn, &new_asset(&source, 1, None)).unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
         }
         drop(conn);
-        let mut state = create_test_state(&db_path, &dir.path().join("thumbs"));
+        let mut state = app_state_at(&db_path, &dir.path().join("thumbs"), 1);
         let (scheduler, started) = controlled_scheduler(16);
         state.thumb_scheduler = scheduler;
         let state = Arc::new(state);
@@ -2138,10 +2144,10 @@ mod tests {
         for name in names {
             let source = dir.path().join(name);
             fs::write(&source, b"source").unwrap();
-            db::upsert_asset(&conn, &new_asset(&source, 1, None)).unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
         }
         drop(conn);
-        let mut state = create_test_state(&db_path, &thumbs);
+        let mut state = app_state_at(&db_path, &thumbs, 1);
         let renders = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counter = renders.clone();
         state.thumb_scheduler = ThumbnailScheduler::with_processor(
@@ -2343,10 +2349,10 @@ mod tests {
         db::init_schema(&conn).unwrap();
         db::upsert_asset(
             &conn,
-            &new_asset(&dir.path().join("source.png"), 1, Some(&existing)),
+            &new_asset(&dir.path().join("source.png"), "image", 1, Some(&existing)),
         )
         .unwrap();
-        let state = create_test_state(&db_path, &thumbs);
+        let state = app_state_at(&db_path, &thumbs, 1);
 
         // Another writer holds the write lock (as a scan batch would).
         conn.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -2367,9 +2373,9 @@ mod tests {
         fs::write(&source, b"source").unwrap();
         let conn = db::open_connection(&db_path).unwrap();
         db::init_schema(&conn).unwrap();
-        db::upsert_asset(&conn, &new_asset(&source, 3, None)).unwrap();
+        db::upsert_asset(&conn, &new_asset(&source, "image", 3, None)).unwrap();
         db::record_thumbnail_failure(&conn, 1, 3, Some("earlier failure")).unwrap();
-        let mut state = create_test_state(&db_path, &thumbs);
+        let mut state = app_state_at(&db_path, &thumbs, 1);
         state.thumb_scheduler = ThumbnailScheduler::with_processor(
             1,
             "ffmpeg".into(),
@@ -2401,8 +2407,8 @@ mod tests {
         fs::write(&source, b"not an image").unwrap();
         let conn = db::open_connection(&db_path).unwrap();
         db::init_schema(&conn).unwrap();
-        db::upsert_asset(&conn, &new_asset(&source, 3, None)).unwrap();
-        let mut state = create_test_state(&db_path, &thumbs);
+        db::upsert_asset(&conn, &new_asset(&source, "image", 3, None)).unwrap();
+        let mut state = app_state_at(&db_path, &thumbs, 1);
         let renders = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counter = renders.clone();
         state.thumb_scheduler = ThumbnailScheduler::with_processor(
@@ -2428,8 +2434,12 @@ mod tests {
         fs::create_dir_all(&thumbs).unwrap();
         let conn = db::open_connection(&db_path).unwrap();
         db::init_schema(&conn).unwrap();
-        db::upsert_asset(&conn, &new_asset(&dir.path().join("gone.png"), 3, None)).unwrap();
-        let state = create_test_state(&db_path, &thumbs);
+        db::upsert_asset(
+            &conn,
+            &new_asset(&dir.path().join("gone.png"), "image", 3, None),
+        )
+        .unwrap();
+        let state = app_state_at(&db_path, &thumbs, 1);
 
         assert_eq!(request_now(&state, 99).unwrap(), None);
         assert_eq!(request_now(&state, 1).unwrap(), None);
@@ -2453,8 +2463,8 @@ mod tests {
         fs::write(&source, b"source").unwrap();
         let conn = db::open_connection(&db_path).unwrap();
         db::init_schema(&conn).unwrap();
-        db::upsert_asset(&conn, &new_asset(&source, 3, None)).unwrap();
-        let mut state = create_test_state(&db_path, &thumbs);
+        db::upsert_asset(&conn, &new_asset(&source, "image", 3, None)).unwrap();
+        let mut state = app_state_at(&db_path, &thumbs, 1);
         state.thumb_scheduler = ThumbnailScheduler::with_processor(
             1,
             "ffmpeg".into(),
@@ -2491,9 +2501,9 @@ mod tests {
         for name in ["a.png", "b.png"] {
             let source = dir.path().join(name);
             fs::write(&source, b"source").unwrap();
-            db::upsert_asset(&conn, &new_asset(&source, 1, None)).unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
         }
-        let mut state = create_test_state(&db_path, &thumbs);
+        let mut state = app_state_at(&db_path, &thumbs, 1);
         state.thumb_scheduler = ThumbnailScheduler::with_processor(
             2,
             "ffmpeg".into(),
@@ -2503,6 +2513,7 @@ mod tests {
             }),
         );
         let permit = state.database.admit().unwrap();
+        let revision = db::current_library_revision(&conn).unwrap();
         let (tx, rx) = mpsc::channel();
         for id in [1, 2] {
             let tx = tx.clone();
@@ -2527,6 +2538,8 @@ mod tests {
                 .thumb_path
                 .is_some());
         }
+        // Publishing thumbnails never bumps the library revision.
+        assert_eq!(db::current_library_revision(&conn).unwrap(), revision);
     }
 
     #[test]
@@ -2543,14 +2556,14 @@ mod tests {
         for name in ["busy.png", "past.png", "ahead.png", "visible.png"] {
             let source = dir.path().join(name);
             fs::write(&source, b"source").unwrap();
-            db::upsert_asset(&conn, &new_asset(&source, 1, None)).unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
         }
         let order = Arc::new(Mutex::new(Vec::new()));
         let (started_tx, started_rx) = mpsc::channel::<()>();
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let release_rx = Mutex::new(release_rx);
         let order_clone = Arc::clone(&order);
-        let mut state = create_test_state(&db_path, &thumbs);
+        let mut state = app_state_at(&db_path, &thumbs, 1);
         state.thumb_scheduler = ThumbnailScheduler::with_processor(
             1,
             "ffmpeg".into(),
@@ -2619,7 +2632,7 @@ mod tests {
         db_path: &Path,
         thumbs: &Path,
     ) -> (AppState, Arc<std::sync::atomic::AtomicUsize>) {
-        let mut state = create_test_state(db_path, thumbs);
+        let mut state = app_state_at(db_path, thumbs, 1);
         let renders = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counter = renders.clone();
         state.thumb_scheduler = ThumbnailScheduler::with_processor(
@@ -2661,7 +2674,7 @@ mod tests {
         fs::write(&source, b"source").unwrap();
         let conn = db::open_connection(&db_path).unwrap();
         db::init_schema(&conn).unwrap();
-        db::upsert_asset(&conn, &new_asset(&source, 1, None)).unwrap();
+        db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
         let (state, renders) = counting_bulk_state(&db_path, &thumbs);
 
         assert_eq!(render_all(&state).generated, 1);
@@ -2712,7 +2725,7 @@ mod tests {
         let conn = db::open_connection(&db_path).unwrap();
         db::init_schema(&conn).unwrap();
         let gone = dir.path().join("offline").join("gone.png");
-        db::upsert_asset(&conn, &new_asset(&gone, 3, Some(&recorded))).unwrap();
+        db::upsert_asset(&conn, &new_asset(&gone, "image", 3, Some(&recorded))).unwrap();
         db::record_thumbnail_failure(&conn, 1, 3, Some("earlier failure")).unwrap();
         let (state, renders) = counting_bulk_state(&db_path, &thumbs);
 
@@ -2741,7 +2754,7 @@ mod tests {
         let vanished = thumbs.join("vanished.jpg");
         db::upsert_asset(
             &conn,
-            &new_asset(&dir.path().join("gone.png"), 3, Some(&vanished)),
+            &new_asset(&dir.path().join("gone.png"), "image", 3, Some(&vanished)),
         )
         .unwrap();
 
@@ -2751,7 +2764,7 @@ mod tests {
         fs::write(&foreign, b"not a cache file").unwrap();
         db::upsert_asset(
             &conn,
-            &new_asset(&dir.path().join("gone-too.png"), 3, Some(&foreign)),
+            &new_asset(&dir.path().join("gone-too.png"), "image", 3, Some(&foreign)),
         )
         .unwrap();
         db::record_thumbnail_failure(&conn, 2, 3, Some("earlier failure")).unwrap();
@@ -2780,7 +2793,7 @@ mod tests {
         for id in 0..3 {
             let source = dir.path().join(format!("source-{id}.png"));
             fs::write(&source, b"source").unwrap();
-            db::upsert_asset(&conn, &new_asset(&source, 1, None)).unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
         }
         let (state, renders) = counting_bulk_state(&db_path, &thumbs);
         assert_eq!(render_all(&state).generated, 3);
@@ -2831,7 +2844,7 @@ mod tests {
         fs::write(&source, b"source").unwrap();
         let conn = db::open_connection(&db_path).unwrap();
         db::init_schema(&conn).unwrap();
-        db::upsert_asset(&conn, &new_asset(&source, 1, None)).unwrap();
+        db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
         let (state, _) = counting_bulk_state(&db_path, &thumbs);
         assert_eq!(render_all(&state).generated, 1);
 
@@ -2879,7 +2892,7 @@ mod tests {
         db::init_schema(&conn).unwrap();
         insert_scanned_asset(&conn, &source, 6, 1, 1_000_000_000);
         drop(conn);
-        let mut state = create_test_state(&db_path, &thumbs);
+        let mut state = app_state_at(&db_path, &thumbs, 1);
         let (scheduler, started) = controlled_scheduler(16);
         state.thumb_scheduler = scheduler;
 
@@ -3040,7 +3053,7 @@ mod tests {
             );
             let old = thumbs.join(format!("legacy-{index}.jpg"));
             fs::write(&old, format!("legacy {index}")).unwrap();
-            db::upsert_asset(&conn, &new_asset(&source, 1, Some(&old))).unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, "image", 1, Some(&old))).unwrap();
             legacy.push(old);
         }
         if with_video {
@@ -3048,7 +3061,7 @@ mod tests {
             fs::write(&source, b"not decoded").unwrap();
             let old = thumbs.join("legacy-video.jpg");
             fs::write(&old, b"legacy video").unwrap();
-            let mut asset = new_asset(&source, 1, Some(&old));
+            let mut asset = new_asset(&source, "image", 1, Some(&old));
             asset.kind = "video".into();
             db::upsert_asset(&conn, &asset).unwrap();
             legacy.push(old);
@@ -3070,7 +3083,7 @@ mod tests {
     fn legacy_thumbnail_of_an_unrotated_image_is_adopted_without_rendering() {
         let library = legacy_library(&[Some(1)], false);
         let conn = db::open_connection(&library.db_path).unwrap();
-        let state = create_test_state(&library.db_path, &library.thumbs);
+        let state = app_state_at(&library.db_path, &library.thumbs, 1);
         let target = current_target(&conn, &library.thumbs, 1);
 
         // A fast-scroll request does not serve the old picture as current.
@@ -3093,7 +3106,7 @@ mod tests {
     fn legacy_thumbnail_of_a_rotated_image_is_rendered_again() {
         let library = legacy_library(&[Some(6)], false);
         let conn = db::open_connection(&library.db_path).unwrap();
-        let state = create_test_state(&library.db_path, &library.thumbs);
+        let state = app_state_at(&library.db_path, &library.thumbs, 1);
         let target = current_target(&conn, &library.thumbs, 1);
 
         let served = request_now(&state, 1).unwrap().expect("served");
@@ -3113,7 +3126,7 @@ mod tests {
     fn render_all_adopts_unchanged_legacy_thumbnails_and_renders_rotated_ones() {
         let library = legacy_library(&[None, Some(8), Some(2)], true);
         let conn = db::open_connection(&library.db_path).unwrap();
-        let state = create_test_state(&library.db_path, &library.thumbs);
+        let state = app_state_at(&library.db_path, &library.thumbs, 1);
 
         let summary = render_all(&state);
         assert_eq!((summary.generated, summary.failed), (4, 0));
@@ -3144,7 +3157,7 @@ mod tests {
         let conn = db::open_connection(&library.db_path).unwrap();
         let source = db::get_asset_for_thumbnail(&conn, 1).unwrap().unwrap().path;
         fs::remove_file(&source).unwrap();
-        let state = create_test_state(&library.db_path, &library.thumbs);
+        let state = app_state_at(&library.db_path, &library.thumbs, 1);
 
         // The source is checked by the worker, outside the read section, so a
         // cached-only request does not look at it.
@@ -3154,10 +3167,8 @@ mod tests {
         drop(permit);
         let served = request_now(&state, 1).unwrap().unwrap();
         assert_eq!(served.bytes, b"legacy 0");
-        // The old picture is never labelled as the current version, so WebKit
-        // does not keep it for the tile's URL once the source is back: the
-        // `thumb://` response for a version mismatch is `no-store`
-        // (`thumb_protocol` tests).
+        // The old picture is never labelled as the current version, so the
+        // client does not keep it for the tile once the source is back.
         let token =
             super::source_version_for(&db::get_asset_for_thumbnail(&conn, 1).unwrap().unwrap());
         assert_ne!(served.version, super::version_token(&token));

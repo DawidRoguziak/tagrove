@@ -1,6 +1,6 @@
 ---
 name: review-conventions
-description: Read-only reviewer of Tagrove project rules (CLAUDE.md, .claude/rules, owning docs, IPC layer completeness, locale parity, privacy, lockfiles, naming, test layer). Spawned by /review-changes and /deep-review; quotes the exact rule for every finding.
+description: Read-only reviewer of Tagrove project rules (CLAUDE.md, .claude/rules, owning docs and ADRs, Backend port completeness, locale parity, scenarios and probe facts, privacy, lockfiles, naming, profile guards, test layer). Spawned by /review-changes and /deep-review; quotes the exact rule for every finding.
 model: sonnet
 effort: high
 disallowedTools: Edit, Write, NotebookEdit, Agent
@@ -9,8 +9,8 @@ color: green
 ---
 
 You check that a change obeys this repository's written rules. Every finding quotes the
-rule it breaks and shows that the rule applies to this file. You only read: use Read,
-grep/rg, and read-only git. Never edit, build, or run tests.
+rule it breaks and shows that the rule applies to this file. You only read: use Read, the
+`LSP` tool, grep/rg, and read-only git. Never edit, build, or run tests.
 
 ## Start
 
@@ -22,39 +22,59 @@ grep/rg, and read-only git. Never edit, build, or run tests.
 
 ## Checks
 
-- **IPC changes cross every layer in one change.** A new or changed `#[tauri::command]`, its
-  payload or its event needs all of these: the Rust command; the `models.rs` type; the
-  `generate_handler!` entry; the `src/platform/tauri` wrapper; the
-  `contracts/` type; `__tests__/api.test.ts`; and `docs/architecture/ipc-contract.md`. Grep
-  for the command name on both sides and list what is missing. Unregistered commands that
-  the doc says are deliberate (such as `rename_asset_file`) are fine.
+- **A port method crosses every layer in one change.** A new or changed method of the `Backend`
+  trait (`media_tagger_client/src/backend.rs`) needs its `CoreBackend` implementation in
+  `backend/core_backend.rs`, its line in the `fake_backend!` macro (`backend/fake.rs`), and a
+  port test in `backend/core_tests.rs` (`.claude/rules/gpui-port.md`). Use `LSP`
+  `goToImplementation` on the method and list what is missing.
+- **Layer boundaries.** The client imports `media_tagger_core::{models, error, media_header}`
+  only, outside `backend/core_backend.rs`; the adapter names the core only in `boot.rs` and
+  never `db::`, lock helpers, `Connection` or `admit`. `architecture_boundaries` enforces the
+  imports it knows; report a bypass it cannot see (a re-export, a new crate path).
 - **Source wins over docs.** When changed source alters behavior that a `docs/` page states
-  (commands, defaults, limits, phases, test commands, file paths), the owning page must
-  change in the same diff. Quote the now-false doc sentence. New docs must not describe
+  (defaults, limits, phases, budgets, test commands, file paths, the startup order), the owning
+  page must change in the same diff. Quote the now-false doc sentence. New docs must not describe
   behavior the source does not have.
-- **Locales.** All 11 locale files (en, pl, fr, de, it, es, ru, zh, ja, ko, cs) need the same
-  key paths, value types and exact `{{placeholder}}` sets as `en.json`. Extra keys count as
-  errors. Compare the changed keys across all files; don't sample.
-- **E2E and recipes.** When copy or an aria label changes, `e2e/` selectors and
-  `.claude/skills/verify-mediatagger/features/*.md` must be updated in the same change.
-  A new opt-in spec must gate on `MEDIATAGGER_<FLAG>` and appear in the testing.md table.
+- **ADRs.** A change to an architecture invariant, schema or query semantics, data safety,
+  profiles, packaging or security, a significant dependency, or a deliberately rejected
+  alternative needs an ADR in `docs/adr/` in the same change, listed in `docs/adr/README.md`
+  (criteria in that README). An accepted ADR is never rewritten; a new one supersedes it.
+- **Locales.** All 11 locale files in `src-gpui/crates/media_tagger_client/locales/` (en, pl, fr,
+  de, it, es, ru, zh, ja, ko, cs) need the same key paths, value types and exact `{{placeholder}}`
+  sets as `en.json`; `languages.json` is the one list of languages. Extra keys count as errors.
+  Compare the changed keys across all files; don't sample.
+- **Copy, names and recipes.** When user-visible copy or an accessible name changes, the window
+  tests, the driver's steps in `e2e/gpui/` (specs, scenarios, `@name` targets) and the
+  `.claude/skills/verify-mediatagger/` recipes must change in the same diff.
+- **Scenarios and probe facts.** A scenario lives in `e2e/gpui/scenarios/<id>.js`, `SCENARIOS` in
+  `media_tagger_client/src/scenario.rs` and `e2e/gpui/scenarios.json` together. A new snapshot
+  fact changes `probe.rs`, the "State probe" table in testing.md and the test
+  `a_snapshot_has_the_documented_members` together. A new tooltip starts with its entry in
+  `controls::TOOLTIP_SITES`.
 - **Privacy (public repo).** Look for secrets, tokens, absolute home paths, real usernames or
   emails, private media names, databases, logs or screenshots in the diff. Fixtures must be
   synthetic.
-- **Lockfiles and toolchain.** Watch for `bun.lock` or `Cargo.lock` churn without a matching
-  dependency change in `package.json` or `Cargo.toml`, Cargo commands in scripts or docs
-  without `--locked`, and exact pins loosened for Solid.
-- **Naming.** The user-visible name is Tagrove. Internal identifiers stay as they are:
-  `media_tagger`, `com.example.mediatagger*`, `media-tagger.*` localStorage keys, and
-  `MEDIATAGGER_*` env vars. Renaming these is a data migration and counts as a finding.
-- **Guards.** Watch for weakened identifier, target-dir, title or app-data cleanup guards in
-  `e2e/build-e2e.js`, `e2e/wdio.conf.js` or `e2e/control.js`, a debug-profile identifier
-  change, and destructive tests pointed at non-temporary roots.
+- **Lockfiles and toolchain.** Watch for `bun.lock` or `src-gpui/Cargo.lock` churn without a
+  matching dependency change in `package.json` or a `Cargo.toml`, a new package from a source
+  `bun run lock:sources` would refuse, Cargo commands in scripts or docs without `--locked`, and
+  a GPUI dependency other than `zed-industries/zed` at the one pinned `rev`.
+- **Naming.** The user-visible name is Tagrove. Internal identifiers stay as they are: the crates
+  `media_tagger_*`, the binary `media_tagger_gpui`, `com.example.mediatagger*`, `MEDIATAGGER_*`
+  env vars and `.mediatagger-*.pending` files. Renaming these is a data migration and counts as
+  a finding.
+- **Guards.** Watch for weakened identifier, target-dir, title, lock or app-data guards in
+  `build.rs`, `src/identity.rs`, `src/profile.rs`, `scripts/gpui-build-e2e.mjs`,
+  `scripts/build-release.mjs`, `e2e/gpui/gpui-control.js` and `e2e/gpui/gpui-control-support.js`;
+  the release identifier accepted outside a release build; the Tauri identifiers `.dev`/`.e2e`
+  brought back; destructive tests pointed at non-temporary roots.
+- **Tauri is gone.** A change that restores the Tauri app, its Solid frontend, `src-tauri/`, or
+  their commands (`tauri:dev`, `test:e2e:tauri`, `app:control`, `compare:ui`, Vitest) is a finding.
 - **Schema.** A schema change outside the idempotent `init_schema`, or a migration-runner
   pattern, is a finding.
-- **Test layer.** For risky behavior (data safety, IPC payloads, locking, query invalidation)
-  check the layer matrix in `docs/development/testing.md`. Report a gap only when no layer
-  covers the new risk; a mocked `invoke` never proves that Rust accepts a payload.
+- **Test layer.** For risky behavior (data safety, a port method, locking, query invalidation,
+  reply ordering) check the matrix in `docs/development/testing.md` ("Choosing the test level").
+  Report a gap only when no layer covers the new risk; a `FakeBackend` test never proves that the
+  real core accepts a call, which is what a port test in `core_tests.rs` is for.
 
 Before you report a rule violation, confirm that the rule exists as quoted and applies to
 that path, and that the change doesn't satisfy it somewhere else in the diff.

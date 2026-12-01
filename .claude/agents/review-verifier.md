@@ -23,12 +23,14 @@ reply if a runtime fact decides the verdict.)
 2. Restate the claim as trigger → mechanism → impact. If it lacks a concrete trigger,
    the verdict is `rejected` (speculative).
 3. Open the cited location in the current file, not the quoted snippet, and check that the
-   code still says that.
+   code still says that. Use the `LSP` tool (`findReferences`, `incomingCalls`,
+   `goToImplementation`) to find every caller and implementation before grep.
 4. Hunt for what would defeat it:
    - callers that never pass the triggering input;
    - guards (validation, locks, request IDs, generations, transactions, types, early
      returns);
-   - framework guarantees (Solid ownership, serde, SQLite semantics, Tauri threading);
+   - framework guarantees (SQLite and `rusqlite` semantics, GPUI entity and task rules quoted from
+     the pinned Zed source, the executor's drop guard that answers `WorkerFailed`);
    - tests that already exercise the trigger;
    - a doc stating the behavior is intended.
 5. Check that `origin` is right: `git diff`/`git blame` against the base in the brief tells
@@ -42,7 +44,7 @@ reply if a runtime fact decides the verdict.)
 - `rejected`: a guard, caller constraint, contract or test defeats the trigger, or the claim
   is speculative, style, linter-class, or falls under the signal bar's exclusions.
 - `uncertain`: the verdict depends on a runtime fact you cannot read from code (timing,
-  WebKit behavior, native rendering, real data). Name that fact precisely.
+  a real display or GPU, libmpv on real media, real data). Name that fact precisely.
 
 If you notice a different issue along the way, don't fold it into this verdict. Put it under
 `new_issue` so the coordinator can send it to another verifier.

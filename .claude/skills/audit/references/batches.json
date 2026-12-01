@@ -3,7 +3,6 @@
   "note": "Static audit batches. Globs are repo-relative (Python glob, ** recursive); tests (__tests__, *.test.*) are excluded unless a batch targets them. Roles resolve through models.json. Critical batches use finder_critical for every lens except conventions.",
   "lens_agents": {
     "rust": "review-rust",
-    "frontend": "review-frontend",
     "perf": "review-performance",
     "stability": "review-stability",
     "conventions": "review-conventions",

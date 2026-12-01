@@ -5,7 +5,8 @@ import subprocess
 import tempfile
 import unittest
 
-from collect_scope import HOT_PATHS, ScopeError, collect, glob_regex, load_rules
+from collect_scope import (GPUI_LENS_PATHS, HOT_PATHS, RUST_LENS_PATHS, TOOLING_LENS_PATHS, ScopeError,
+                           collect, glob_regex, load_rules)
 
 RULE = """---
 paths:
@@ -83,7 +84,7 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(scope["suggested_lenses"],
                          ["review-conventions", "review-rust", "review-gpui", "review-performance"])
 
-    def test_gpui_workspace_is_rust_and_gets_the_gpui_lens(self):
+    def test_the_interface_gets_the_gpui_lens_and_no_rust_lens(self):
         self.git("checkout", "-qb", "feature")
         self.write("src-gpui/crates/media_tagger_gpui/src/main.rs", "fn main() {}\n")
         self.write("src-gpui/crates/media_tagger_client/tests/query.rs", "#[test]\nfn t() {}\n")
@@ -91,7 +92,35 @@ class ScopeTests(unittest.TestCase):
         files = self.paths(scope)
         self.assertEqual(files["src-gpui/crates/media_tagger_gpui/src/main.rs"]["category"], "rust")
         self.assertEqual(files["src-gpui/crates/media_tagger_client/tests/query.rs"]["category"], "tests")
-        self.assertEqual(scope["suggested_lenses"], ["review-conventions", "review-rust", "review-gpui"])
+        self.assertEqual(scope["suggested_lenses"], ["review-conventions", "review-gpui"])
+
+    def test_the_core_gets_the_rust_lens_and_no_gpui_lens(self):
+        self.git("checkout", "-qb", "feature")
+        self.write("src-gpui/crates/media_tagger_core/src/usecases/assets.rs", "pub fn f() {}\n")
+        self.assertEqual(collect(self.root)["suggested_lenses"], ["review-conventions", "review-rust"])
+
+    def test_the_port_adapter_and_video_get_both_rust_lenses(self):
+        for path in ("src-gpui/crates/media_tagger_client/src/backend/core_backend.rs",
+                     "src-gpui/crates/media_tagger_gpui/src/video/player.rs",
+                     "src-gpui/crates/media_tagger_gpui/src/boot.rs"):
+            with self.subTest(path=path):
+                self.git("checkout", "-q", "main")
+                self.git("checkout", "-qB", "feature")
+                self.write(path, "pub fn f() {}\n")
+                self.assertEqual(collect(self.root)["suggested_lenses"],
+                                 ["review-conventions", "review-rust", "review-gpui"])
+                (self.root / path).unlink()
+
+    def test_scripts_and_packaging_get_the_tooling_lens(self):
+        self.git("checkout", "-qb", "feature")
+        self.write("scripts/build-release.mjs", "x\n" * 60)
+        self.write("packaging/flatpak/generate.py", "x\n")
+        self.assertEqual(collect(self.root)["suggested_lenses"], ["review-conventions", "review-tooling"])
+
+    def test_a_lockfile_alone_gets_only_conventions(self):
+        self.git("checkout", "-qb", "feature")
+        self.write("src-gpui/Cargo.lock", "x\n")
+        self.assertEqual(collect(self.root)["suggested_lenses"], ["review-conventions"])
 
     def test_gpui_gallery_grid_and_thumbnails_are_hot_paths(self):
         self.git("checkout", "-qb", "feature")
@@ -103,6 +132,9 @@ class ScopeTests(unittest.TestCase):
             "src-gpui/crates/media_tagger_gpui/src/thumbs.rs",
             "src-gpui/crates/media_tagger_gpui/src/views/gallery.rs",
             "src-gpui/crates/media_tagger_gpui/src/views/gallery/grid.rs",
+            "src-gpui/crates/media_tagger_gpui/src/media/reduce.rs",
+            "src-gpui/crates/media_tagger_gpui/src/animations.rs",
+            "src-gpui/crates/media_tagger_client/src/animation/schedule.rs",
         ]
         cold = [
             "src-gpui/crates/media_tagger_client/src/prefs.rs",
@@ -118,7 +150,7 @@ class ScopeTests(unittest.TestCase):
         for path in cold:
             self.assertFalse(files[path]["hot_path"], path)
         self.assertEqual(scope["suggested_lenses"],
-                         ["review-conventions", "review-rust", "review-gpui", "review-performance"])
+                         ["review-conventions", "review-gpui", "review-performance"])
 
     def test_a_gpui_change_off_the_hot_paths_gets_no_performance_lens(self):
         self.git("checkout", "-qb", "feature")
@@ -220,6 +252,12 @@ class RepositoryPatternTests(unittest.TestCase):
     def test_every_hot_path_matches_a_file(self):
         for pattern in HOT_PATHS:
             self.assert_matches(pattern, "HOT_PATHS")
+
+    def test_every_lens_path_matches_a_file(self):
+        for owner, patterns in (("RUST_LENS_PATHS", RUST_LENS_PATHS), ("GPUI_LENS_PATHS", GPUI_LENS_PATHS),
+                                ("TOOLING_LENS_PATHS", TOOLING_LENS_PATHS)):
+            for pattern in patterns:
+                self.assert_matches(pattern, owner)
 
     def test_every_rule_glob_matches_a_file(self):
         rules = load_rules(REPO)

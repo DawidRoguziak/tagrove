@@ -45,13 +45,17 @@ Use `suggested_lenses` from the scope JSON as the default:
 | Lens agent | Runs when |
 | --- | --- |
 | `review-conventions` | always (unless solo) |
-| `review-rust` | anything under `src-gpui/` changed |
-| `review-tooling` | `e2e/` changed (the window driver and its specs) |
-| `review-gpui` | anything under `src-gpui/` changed (the GPUI port workspace) |
-| `review-performance` | a hot path changed, or more than 300 app source lines |
+| `review-rust` | the core `media_tagger_core`, the port's adapter `backend/` of the client, the adapter's `boot.rs`, `video/`, `build.rs`, `identity.rs`, `profile.rs`, or a `Cargo.toml` changed |
+| `review-gpui` | `media_tagger_client` or `media_tagger_gpui` changed (models, views, executor glue, decodes) |
+| `review-tooling` | `e2e/` (the window driver and its specs), `scripts/`, `packaging/`, `package.json` or the nextest config changed |
+| `review-performance` | a hot path changed (query, page cache, grid, thumbnails, decodes, animations, SQL), or more than 300 Rust source lines |
 
-You may add a lens when the diff warrants it (for example, a tooling script that edits
-locale files). Write down why. An empty list means solo mode: a small docs- or config-only
+You may add a lens when the diff warrants it. Write down why. Typical additions:
+`review-stability` for executor, inbox, lock, worker-thread, ffmpeg or libmpv lifetime
+changes (`exec/`, `model.rs`, `app/locks.rs`, `services/db_pool.rs`, `thumb_scheduler.rs`,
+`video/`); `review-gpui` for a core change that alters what a model receives.
+
+An empty list means solo mode: a small docs- or config-only
 change that matches no rule. Review it yourself against `references/signal-bar.md`, then
 skip to step 7.
 
@@ -70,6 +74,7 @@ Scope: <mode>, base <sha12>, target <target>; <n> files.
 Diff: `<diff_command>` (plus untracked: <list or none>)
 Your files: <all, or the subset for this split>
 Rules to read: <scope.rules[*].rule>   Docs to read: <scope.docs>
+Navigation: use the LSP tool (rust-analyzer) for Rust definitions, references and callers before grep.
 User concerns: <verbatim, or none>
 ```
 
@@ -130,7 +135,7 @@ Print in the terminal, in the user's language and in this order:
 ### Needs a runtime check                        (verdict uncertain; name the missing fact)
 ### Coverage
 Lenses: … · Rejected: n (one line each: id, reason) · Not checked: native rendering, tests not run, …
-Suggested checks: `bun run typecheck`, `bun run lint`, `<targeted test command>`
+Suggested checks: `bun run rust:clippy`, `<targeted nextest command>`, `bun run locale:check` (locales), `bun run test:e2e-tools` (driver)
 ```
 
 - Sort by priority. Keep each finding to 4 lines or fewer, and put the long evidence behind
@@ -148,7 +153,7 @@ succeeds. This is the only file the review creates.
 ## Boundaries
 
 - Never edit source, stage, commit, or create worktrees. Never run builds, tests, E2E,
-  `bun install`, or `cargo`.
+  `gpui:control`, `bun install`, or `cargo`. The LSP tool is reading, not building.
 - Never paste secrets, private paths or media names from the diff into the report. Refer to
   them by `path:line`.
 - If an agent fails or hits `maxTurns`, rerun it once with a narrower file subset. If it

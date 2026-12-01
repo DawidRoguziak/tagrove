@@ -65,12 +65,12 @@ class FakeRepo(unittest.TestCase):
             "qa_tmpdir": str(self.dataset / "for-claude-tests" / "q"),
             "halted": None, "active_session": None, "sessions": [], "model_overrides": {}})
         lib.write_json(self.run_dir / "context" / "batches.json", {
-            "lens_agents": {"rust": "review-rust", "frontend": "review-frontend", "conventions": "review-conventions",
+            "lens_agents": {"rust": "review-rust", "gpui": "review-gpui", "conventions": "review-conventions",
                             "tooling": "review-tooling"},
             "batches": [
                 {"id": "B1", "title": "one", "critical": True, "globs": ["src-gpui/src/*.rs", "src/x/*"],
                  "lenses": ["rust", "conventions"]},
-                {"id": "B2", "title": "two", "critical": False, "globs": ["src/x/*"], "lenses": ["frontend"]},
+                {"id": "B2", "title": "two", "critical": False, "globs": ["src/x/*"], "lenses": ["gpui"]},
                 {"id": "B9", "title": "optional", "optional": True, "globs": ["src/x/*"], "lenses": ["tooling"]},
             ]})
         self.old_cwd = os.getcwd()
@@ -218,7 +218,7 @@ class StaticFlowTests(FakeRepo):
         code, pending = self.cli("pending", "--ids", "static")
         self.assertEqual(code, 0)
         ids = [item["id"] for item in pending["items"]]
-        self.assertEqual(ids, ["tools", "B1:rust", "B1:conventions", "B1:dedup", "B2:frontend"])
+        self.assertEqual(ids, ["tools", "B1:rust", "B1:conventions", "B1:dedup", "B2:gpui"])
         rust = pending["items"][1]
         self.assertEqual(rust["role"], "finder_critical")
         self.assertEqual(pending["items"][2]["role"], "finder_rules")
@@ -231,11 +231,11 @@ class StaticFlowTests(FakeRepo):
                "files_reviewed": ["src-gpui/src/a.rs"]}
         self.assertEqual(self.put("raw", raw)[0], 0)
         self.assertEqual(self.put("raw", raw)[0], 2, "raw results are write-once")
-        self.assertEqual(self.put("raw", {**raw, "lens": "frontend"})[0], 2, "lens not in batch")
+        self.assertEqual(self.put("raw", {**raw, "lens": "gpui"})[0], 2, "lens not in batch")
         self.assertEqual(self.put("raw", {**raw, "batch": "B1", "lens": "conventions",
                                           "findings": [finding(file="/srv/x/a.rs")]})[0], 2, "absolute path")
         self.put("raw", {"batch": "B1", "lens": "conventions", "findings": [finding(title="Same bug again")]})
-        self.put("raw", {"batch": "B2", "lens": "frontend", "findings": []})
+        self.put("raw", {"batch": "B2", "lens": "gpui", "findings": []})
 
         code, result = self.cli("assign-ids", "--kind", "static")
         self.assertEqual(result["waiting"], ["B1"], "B1 waits for its dedup")
@@ -285,10 +285,10 @@ class StaticFlowTests(FakeRepo):
 
     def test_put_replaces_private_paths(self):
         home = str(Path.home())
-        raw = {"batch": "B2", "lens": "frontend", "findings": [],
+        raw = {"batch": "B2", "lens": "gpui", "findings": [],
                "leads": [{"title": f"see {self.dataset}/photos and {home}/notes", "file": "x", "line": 1, "note": "n"}]}
         self.assertEqual(self.put("raw", raw)[0], 0)
-        text = (self.run_dir / "raw" / "B2-frontend.json").read_text()
+        text = (self.run_dir / "raw" / "B2-gpui.json").read_text()
         self.assertNotIn(str(self.dataset), text)
         self.assertNotIn(home + "/", text)
         self.assertIn("$AUDIT_DATASET/photos", text)
@@ -296,7 +296,7 @@ class StaticFlowTests(FakeRepo):
     def test_halted_run_refuses_pending_and_put(self):
         lib.halt(self.run_dir, "guard dirty", "test")
         self.assertEqual(self.cli("pending", "--ids", "static")[0], 2)
-        self.assertEqual(self.put("raw", {"batch": "B2", "lens": "frontend", "findings": []})[0], 2)
+        self.assertEqual(self.put("raw", {"batch": "B2", "lens": "gpui", "findings": []})[0], 2)
         import clear_halt
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             clear_halt.main([])

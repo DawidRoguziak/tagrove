@@ -15,7 +15,7 @@ optional runtime proof, and records that a script can validate. It proposes corr
 never applies them. Reports are written in English.
 
 Examples: `/deep-review` (branch plus uncommitted work), `/deep-review --base origin/main`,
-`/deep-review src/features/lightbox`, `/deep-review whole project`.
+`/deep-review src-gpui/crates/media_tagger_client/src/lightbox`, `/deep-review whole project`.
 
 ## Boundaries
 
@@ -36,7 +36,7 @@ Read [the record contract](references/records.md). Then, from the repository roo
 python3 .claude/skills/deep-review/scripts/init_review.py                          # branch + uncommitted
 python3 .claude/skills/deep-review/scripts/init_review.py --base origin/main       # explicit base
 python3 .claude/skills/deep-review/scripts/init_review.py release --range v1.2..HEAD # committed range only
-python3 .claude/skills/deep-review/scripts/init_review.py lightbox --path src/features/lightbox
+python3 .claude/skills/deep-review/scripts/init_review.py lightbox --path src-gpui/crates/media_tagger_client/src/lightbox
 python3 .claude/skills/deep-review/scripts/init_review.py whole-project --path .
 ```
 
@@ -66,8 +66,9 @@ directory and records the baseline hashes.
 
 | Area content | Lenses (pick at least 2) |
 | --- | --- |
-| Rust, SQLite, IPC, filesystem | `review-rust` + `review-conventions` (+ `review-performance` on hot paths) |
-| Frontend, models, a11y, i18n | `review-frontend` + `review-conventions` (+ `review-performance` for gallery/query) |
+| Core, SQLite, locks, filesystem, the `Backend` port, libmpv | `review-rust` + `review-conventions` (+ `review-stability` for threads, locks and recovery; + `review-performance` on hot paths) |
+| Client models, views, focus and keys, i18n, theme, decodes | `review-gpui` + `review-conventions` (+ `review-performance` for gallery, query, decodes and animations) |
+| Window driver, scripts, packaging | `review-tooling` + `review-conventions` |
 | Hot paths (gallery, query, thumbnails, scan, db) | the domain lens + `review-performance` |
 | Docs, tooling, packaging | `review-conventions` + the domain lens the change affects |
 

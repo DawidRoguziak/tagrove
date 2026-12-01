@@ -21,10 +21,12 @@ A design risk qualifies only with a concrete failure scenario and its consequenc
 
 - Issues the change did not introduce, in the main list. Put them under `pre-existing`, only
   if they are serious (P0/P1) and touched code makes them reachable or worse.
-- Anything `tsc`, Biome, rustfmt or clippy `-D warnings` would reject. The tools catch those.
+- Anything the compiler, rustfmt, clippy `-D warnings`, Biome, `architecture_boundaries` of the
+  core or `bun run locale:check` would reject. The tools catch those.
 - Style, naming taste, formatting, comment wording, "could be cleaner", alternative designs.
 - "Missing tests" alone. A test gap is reportable only when the change's own risk (data
-  safety, IPC payload, concurrency) is left with no layer that could catch it.
+  safety, a `Backend` port method, a reply token, concurrency) is left with no layer that
+  could catch it.
 - Speculation: "might", "could potentially", "if someone later...". Either trace the path
   or drop the claim.
 - Code explicitly silenced (lint-ignore, documented `#[allow]`, a comment stating the
@@ -37,9 +39,11 @@ A design risk qualifies only with a concrete failure scenario and its consequenc
 Read before judging. The diff alone causes most false alarms. For each suspicion:
 
 1. Open the whole changed function and its file, not just the hunk.
-2. Find the callers and the callee's contract (`grep`/`rg` for the symbol).
-3. Look for guards that already prevent the trigger: validation, locks, request IDs,
-   generation checks, transactions, early returns, types.
+2. Find the callers and the callee's contract: the `LSP` tool (`findReferences`,
+   `incomingCalls`, `goToImplementation` for the `Backend` port and its fakes), then `rg`.
+3. Look for guards that already prevent the trigger: validation, locks, request tokens and
+   query generations, the drop guard of `Dispatch::call` (`WorkerFailed`), transactions,
+   early returns, types.
 4. Check the tests that cover this path; a passing test that exercises the trigger is
    counterevidence.
 5. Write the reasoning, then the verdict. If a guard defeats the claim, drop it.
@@ -63,23 +67,23 @@ Return `[]` when nothing qualifies; that is a normal, valuable result.
 ```json
 [
   {
-    "id": "rust-1",
-    "lens": "review-rust",
-    "path": "src-gpui/crates/media_tagger_core/src/services/scan_service.rs",
+    "id": "gpui-1",
+    "lens": "review-gpui",
+    "path": "src-gpui/crates/media_tagger_client/src/library/query.rs",
     "line": 142,
-    "title": "Scan lock held across await while emitting progress",
-    "priority": "P1",
+    "title": "Page reply applied without comparing its query generation",
+    "priority": "P2",
     "confidence": 85,
     "origin": "introduced",
-    "trigger": "Start a scan, then request a thumbnail clear while progress is emitting",
-    "impact": "clear_all_thumbnails waits on thumb_lock behind scan_lock forever; UI hangs",
+    "trigger": "Change the search while the previous query's second page is still in flight",
+    "impact": "The old query's rows fill the new query's page cache; tiles show the wrong assets until the next refresh",
     "evidence": [
-      "scan_service.rs:138-145 `let guard = scan_lock.lock(); ... emit(...).await`",
-      "rules/backend-core.md: 'Take workflow locks inside spawn_blocking, never across an .await'",
-      "Callers checked: usecases/scan.rs:57 (no other guard)"
+      "library/query.rs:138-145 `QueryInput::Page { rows, .. } => self.cache.insert(offset, rows)` (generation ignored)",
+      "docs/frontend/gpui-architecture.md 'One input, one frame' 5: 'A model that has moved on drops the reply'",
+      "Callers checked (LSP findReferences): the only Page input is built in library/runner.rs:57 with the generation it started with"
     ],
-    "counterevidence": "None found; with_scan_and_thumb_lock is not used here",
-    "fix": "Move the locked section into spawn_blocking and emit after the guard drops"
+    "counterevidence": "None found; the cache is not cleared on a new generation before the reply lands",
+    "fix": "Drop the Page input when its generation differs from the model's current generation"
   }
 ]
 ```
@@ -91,4 +95,4 @@ Return `[]` when nothing qualifies; that is a normal, valuable result.
 
 After the array, add 2–5 lines: what you inspected beyond the diff, what you could not check,
 and any cross-lens question for another specialist (for example, "gpui: does the caller
-discard stale results?").
+drop a stale reply by its token?").

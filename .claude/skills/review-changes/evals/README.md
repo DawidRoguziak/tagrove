@@ -6,10 +6,7 @@ and apply to later commits as long as the touched files have not changed. Check 
 `git apply --check` for every patch before a run; regenerate a patch that no longer applies
 (see [Adding a case](#adding-a-case)) and move `base_commit` with it. Two patches
 contain one seeded defect apiece. Patch `06` is a correct change used to measure false
-positives. The former cases 01 (unregistered Tauri command), 04 (stale Solid reply) and 05 (Solid grid
-scan) targeted the removed Tauri application and were retired; add GPUI equivalents (a `Backend` port
-method without its `CoreBackend`/fake line, a model that drops its reply token, a per-tile scan in the
-virtual grid) when needed.
+positives. More cases worth adding: a `Backend` port method without its `CoreBackend`/fake line, a model that drops its reply token, a per-tile scan in the virtual grid.
 
 | Patch | Seeded defect | Should be caught by |
 | --- | --- | --- |

@@ -24,8 +24,8 @@ MAIN_CANDIDATES = ("main", "origin/main", "master", "origin/master")
 # Files that are only scanned for churn, never reviewed line by line.
 LOCKFILES = {"bun.lock", "src-gpui/Cargo.lock", "package-lock.json", "yarn.lock"}
 
-# Paths where cost scales with library size (up to 1M results). Changes here
-# always get the performance lens.
+# Paths where cost scales with library size (up to 1M results), with the frame
+# rate or with the size of a picture. Changes here always get the performance lens.
 HOT_PATHS = (
     # Core: SQL, the connection pool, query sessions, scan, thumbnails.
     "src-gpui/crates/media_tagger_core/src/db.rs",
@@ -51,6 +51,48 @@ HOT_PATHS = (
     "src-gpui/crates/media_tagger_client/src/search/**",
     "src-gpui/crates/media_tagger_gpui/src/views/search.rs",
     "src-gpui/crates/media_tagger_gpui/src/views/tag_list.rs",
+    # Originals and animations decoded off the UI thread within their budgets.
+    "src-gpui/crates/media_tagger_gpui/src/media.rs",
+    "src-gpui/crates/media_tagger_gpui/src/media/**",
+    "src-gpui/crates/media_tagger_gpui/src/animations.rs",
+    "src-gpui/crates/media_tagger_client/src/animation.rs",
+    "src-gpui/crates/media_tagger_client/src/animation/**",
+)
+
+# The core and what drives it directly: the use cases, the port's one adapter file,
+# libmpv, startup composition, profiles and the workspace manifests. Changes here
+# get the Rust lens.
+RUST_LENS_PATHS = (
+    "src-gpui/Cargo.toml",
+    "src-gpui/crates/*/Cargo.toml",
+    "src-gpui/crates/media_tagger_core/**",
+    "src-gpui/crates/media_tagger_client/src/backend.rs",
+    "src-gpui/crates/media_tagger_client/src/backend/**",
+    "src-gpui/crates/media_tagger_gpui/build.rs",
+    "src-gpui/crates/media_tagger_gpui/src/boot.rs",
+    "src-gpui/crates/media_tagger_gpui/src/identity.rs",
+    "src-gpui/crates/media_tagger_gpui/src/profile.rs",
+    "src-gpui/crates/media_tagger_gpui/src/video.rs",
+    "src-gpui/crates/media_tagger_gpui/src/video/**",
+)
+
+# The interface: the client's models and the GPUI adapter. Changes here get the
+# GPUI lens.
+GPUI_LENS_PATHS = (
+    "src-gpui/Cargo.toml",
+    "src-gpui/crates/media_tagger_client/**",
+    "src-gpui/crates/media_tagger_gpui/**",
+)
+
+# What builds, packages and tests the application: the window driver, package
+# scripts, packaging, the test runner. Changes here get the tooling lens.
+TOOLING_LENS_PATHS = (
+    "e2e/**",
+    "scripts/**",
+    "packaging/**",
+    "package.json",
+    "rust-toolchain.toml",
+    "src-gpui/.config/**",
 )
 
 # A change larger than this (in Rust source lines) also gets the
@@ -282,12 +324,11 @@ def collect(root, targets=(), base=None, staged=False):
             not any(f["rules"] for f in files) and "lockfile" not in cats
         if not solo:
             lenses.append("review-conventions")
-            if any(f["path"].startswith("src-gpui/") for f in files):
-                lenses.append("review-rust")
-            if any(f["path"].startswith("src-gpui/") for f in files):
-                lenses.append("review-gpui")
-            if "e2e" in cats:
-                lenses.append("review-tooling")
+            for lens, patterns in (("review-rust", RUST_LENS_PATHS), ("review-gpui", GPUI_LENS_PATHS),
+                                   ("review-tooling", TOOLING_LENS_PATHS)):
+                if any(matches(f["path"], patterns) or (f["old_path"] and matches(f["old_path"], patterns))
+                       for f in files):
+                    lenses.append(lens)
             if any(f["hot_path"] for f in files) or source_lines > PERFORMANCE_LINE_THRESHOLD:
                 lenses.append("review-performance")
 

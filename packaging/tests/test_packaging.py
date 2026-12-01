@@ -407,14 +407,15 @@ class PackageInputTests(unittest.TestCase):
         self.assertFalse([name for name in verify_release.REQUIRED_INPUTS
                           if name.startswith('src-tauri') or name in ('bun.lock', 'package.json', 'bunfig.toml')])
 
-    def run_runtime_check(self, linked):
+    def run_runtime_check(self, linked, decoders=' V..... libdav1d             dav1d AV1 decoder by VideoLAN (codec av1)'):
         with tempfile.TemporaryDirectory() as temporary:
             bin_dir = Path(temporary)
             scripts = {
                 'file': 'echo "$1: ELF 64-bit LSB pie executable, x86-64"',
                 'ldd': 'echo "libmpv.so.2 => /lib/libmpv.so.2"\n'
                        'if [[ "$1" == */app ]]; then printf "%s\\n" "$LINKED"; fi',
-                'app': 'exit 0', 'ffmpeg': 'exit 0', 'ffprobe': 'exit 0',
+                'app': 'exit 0', 'ffprobe': 'exit 0',
+                'ffmpeg': 'if [[ "$2" == -decoders ]]; then printf "%s\\n" "$DECODERS"; fi',
             }
             for name, body in scripts.items():
                 path = bin_dir / name
@@ -423,7 +424,7 @@ class PackageInputTests(unittest.TestCase):
             return subprocess.run(
                 ['bash', str(ROOT / 'packaging/linux/check-runtime.sh'),
                  str(bin_dir / 'app'), str(bin_dir / 'ffmpeg'), str(bin_dir / 'ffprobe')],
-                env={**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'LINKED': linked},
+                env={**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'LINKED': linked, 'DECODERS': decoders},
                 capture_output=True, text=True)
 
     def test_the_runtime_check_refuses_a_binary_that_links_gtk_or_webkitgtk(self):
@@ -432,6 +433,13 @@ class PackageInputTests(unittest.TestCase):
             result = self.run_runtime_check(f'{library} => /lib/{library}')
             self.assertNotEqual(result.returncode, 0, library)
             self.assertIn('GTK or WebKitGTK', result.stderr)
+
+    def test_the_runtime_check_refuses_an_ffmpeg_without_libdav1d(self):
+        # FFmpeg's own av1 decoder works only through a hardware decoder.
+        result = self.run_runtime_check('libc.so.6 => /lib/libc.so.6',
+                                        decoders=' V....D av1                  Alliance for Open Media AV1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('no libdav1d decoder', result.stderr)
 
     def test_no_packaging_script_negates_a_check_that_set_e_would_ignore(self):
         # `set -e` does not stop on a pipeline negated with `!`, so such a line checks nothing.
@@ -503,7 +511,7 @@ class ExportTests(unittest.TestCase):
             (root / name).write_text(contents)
         (root / 'licenses/dependencies').mkdir(parents=True)
         (root / 'licenses/dependencies/index.json').write_text('[{\"fixture\": true}]')
-        for name in ['libass/LICENSE', 'ffmpeg/LICENSE', 'mpv/LICENSE', 'libplacebo/LICENSE',
+        for name in ['libass/LICENSE', 'dav1d/LICENSE', 'ffmpeg/LICENSE', 'mpv/LICENSE', 'libplacebo/LICENSE',
                      'libplacebo/3rdparty/fast_float/LICENSE-MIT', 'libplacebo/3rdparty/glad/LICENSE',
                      'libplacebo/3rdparty/jinja/LICENSE.txt', 'libplacebo/3rdparty/markupsafe/LICENSE.txt',
                      'appimage/AppImage-runtime.txt', 'appimage/AppImageKit.txt', 'appimage/SOURCES.json']:

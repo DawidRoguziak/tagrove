@@ -40,7 +40,7 @@ case "$format" in
     [[ ${#bundles[@]} == 1 && -s "${bundles[0]}" ]]
     test -s flatpak-manifest.json
     grep -qx 'compile-network=none' build-manifest.txt
-    for license in libass/LICENSE ffmpeg/LICENSE mpv/LICENSE libplacebo/LICENSE \
+    for license in libass/LICENSE dav1d/LICENSE ffmpeg/LICENSE mpv/LICENSE libplacebo/LICENSE \
       libplacebo/3rdparty/fast_float/LICENSE-MIT libplacebo/3rdparty/glad/LICENSE \
       libplacebo/3rdparty/jinja/LICENSE.txt libplacebo/3rdparty/markupsafe/LICENSE.txt; do
       test -s "licenses/$license"

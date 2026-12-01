@@ -14,4 +14,9 @@ if ldd "$1" | grep -E 'libgtk-3|libwebkit2gtk'; then
   exit 1
 fi
 "$2" -v error -f lavfi -i color=c=red:s=64x64 -frames:v 1 -y /tmp/tagrove-package-frame.png
+# AV1 decodes in software: the native av1 decoder of FFmpeg needs a hardware decoder.
+if ! "$2" -hide_banner -decoders | grep -q ' libdav1d '; then
+  echo "$2 has no libdav1d decoder (AV1)" >&2
+  exit 1
+fi
 "$3" -v error -show_entries stream=width,height /tmp/tagrove-package-frame.png

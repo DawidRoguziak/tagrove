@@ -16,6 +16,26 @@
     ]
   },
   {
+    "name": "dav1d",
+    "buildsystem": "meson",
+    "config-opts": [
+      "-Denable_tools=false",
+      "-Denable_examples=false",
+      "-Denable_tests=false",
+      "-Denable_docs=false"
+    ],
+    "sources": [
+      {
+        "type": "archive",
+        "url": "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz",
+        "sha256": "ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e"
+      }
+    ],
+    "post-install": [
+      "install -Dm644 ../COPYING /app/share/licenses/dav1d/LICENSE"
+    ]
+  },
+  {
     "name": "ffmpeg",
     "config-opts": [
       "--disable-static",
@@ -25,6 +45,7 @@
       "--enable-gpl",
       "--enable-version3",
       "--enable-libass",
+      "--enable-libdav1d",
       "--enable-libopus",
       "--enable-libvorbis",
       "--enable-gnutls",

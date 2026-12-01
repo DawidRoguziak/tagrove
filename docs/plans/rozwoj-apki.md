@@ -21,6 +21,8 @@ Możliwość przypisania do taga zdjęcia (miniaturki), które wyświetla się p
 
 Obsługa wideo AV1 (odtwarzanie, miniatury, probing przez ffmpeg/ffprobe).
 
+Stan: lokalny build, AppImage i paczka natywna biorą ffmpeg/libmpv z dystrybucji, które mają `libdav1d`. Flatpak budował ffmpeg bez dekodera programowego AV1 (`--disable-autodetect`, bez dav1d), więc AV1 tam nie działało; teraz buduje dav1d i włącza `--enable-libdav1d`, a `check-runtime.sh` sprawdza, że dekoder jest. Nie sprawdzone jeszcze budową Flatpaka w Dockerze.
+
 ## 5. Lokalny model AI do pomocy w tagowaniu
 
 Zbadać, czy da się dołączyć mały, open-source'owy model, który na żywo podpowiada tagi podczas tagowania (działający lokalnie, bez wysyłania mediów na zewnątrz).

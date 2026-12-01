@@ -493,13 +493,9 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
             rgb(rail_visuals.label_fill),
             "the label's first row inside the viewport",
         );
-        for above in [1.0, 4.0, 8.0] {
-            assert_eq!(
-                at(&first, label_right - 4.0, viewport_top - above),
-                at(&idle, label_right - 4.0, viewport_top - above),
-                "the tools row {above} px above the viewport is as at rest"
-            );
-        }
+        // The viewport starts at the window's top (the floating header lies over
+        // it, inside the tiles' columns), so the cut is the window's edge.
+        assert_eq!(viewport_top, 0.0);
     }
 }
 

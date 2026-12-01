@@ -3,13 +3,13 @@
 // hover and to the keyboard focus the captures are about. The window is active in those captures
 // (scenarios.js, "Activation").
 
-// The rail in both applications at every tile size: 10 px wide, 24 px from the right edge of the
-// window, from 4 px below the top of the gallery (y 97) to 4 px above the bottom of the window
-// (`TIMELINE_WIDTH`, `TIMELINE_RIGHT` and `INSET` of the Solid gallery and of
-// `media_tagger_client::gallery::timeline`).
-export const TIMELINE_RAIL = Object.freeze({ left: 1406, width: 10, top: 101, height: 795 });
+// The rail at every tile size: 10 px wide, 24 px from the right edge of the window, from 4 px
+// below the top of the viewport, which is the window's (the header floats over the grid, ADR
+// 0070), to 4 px above the bottom of the window (`TIMELINE_WIDTH`, `TIMELINE_RIGHT` and `INSET`
+// of `media_tagger_client::gallery::timeline`).
+export const TIMELINE_RAIL = Object.freeze({ left: 1406, width: 10, top: 4, height: 892 });
 
-// The pointer rests at 40% of the rail's height, 2 px further down: 320 px below its top, which is
+// The pointer rests at 40% of the rail's height, 2 px further down: 359 px below its top, which is
 // 48.3 of the seed's 120 files, well inside the share of the 49th and not on the border between
 // two files, so no rounding decides which month the label names. That file is the first of
 // August 2022 (`timelineSeedFiles` of seed.js; seed.test.js keeps the two in step).

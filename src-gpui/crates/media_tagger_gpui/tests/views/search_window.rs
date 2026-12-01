@@ -477,10 +477,10 @@ fn a_scenario_focus_opens_the_list_in_an_inactive_window(cx: &mut TestAppContext
 }
 
 /// The input's box (and the list hanging below it) starts after the 20 pixel
-/// magnifier, 37 pixels into the field.
+/// magnifier, 41 pixels into the field.
 #[gpui::test]
-fn the_input_and_the_list_start_37_pixels_into_the_field(cx: &mut TestAppContext) {
-    // Measured in the Tauri capture: frame at x 216, input box and list at x 253.
+fn the_input_and_the_list_start_41_pixels_into_the_field(cx: &mut TestAppContext) {
+    // The border, the pill's padding, the magnifier and the gap.
     assert_eq!(media_tagger_client::search::layout::field::ICON_SIZE, 20.0);
     let fixture = Fixture::new(&["camera", "car", "cat"]);
     let (_window, mut cx) = open(&fixture, cx);
@@ -494,7 +494,7 @@ fn the_input_and_the_list_start_37_pixels_into_the_field(cx: &mut TestAppContext
     let hint = cx.debug_bounds(search::HINT_SELECTOR).expect("the hint");
     assert_eq!(f32::from(hint.size.height), 16.0);
     let offset = f32::from(input.origin.x - field.origin.x);
-    assert_eq!(offset, 37.0);
+    assert_eq!(offset, 41.0);
     assert_eq!(
         offset,
         media_tagger_client::search::layout::field::input_left()
@@ -540,12 +540,13 @@ fn the_tools_divider_is_drawn() {
     let scale = (image.width() as f32 / WINDOW_SIZE.0).round() as u32;
     let strong = ThemeName::Dark.tokens().colors.border_strong;
     let strong = [strong.r, strong.g, strong.b, 0xff];
-    // The tools row runs from y 53 to 96; the favourites button ends at x 277 and
-    // the divider follows a gap of 8 and its margin of 4 (x 289 or 290 with the
-    // segmented control's text width). In device pixels the divider must fill its
+    // The tools row of the floating header runs from y 56 to 92 (island at 10, its
+    // border, the 44 px search row and the line between the rows); the island starts
+    // at x 44, the borderless favourites button ends near x 318, and the divider
+    // follows a gap of 8 and its margin of 4. In device pixels the divider must fill its
     // whole logical pixel: a left border on a box that narrow is drawn on at most
     // its left half (and not at all at scale 1, as in the comparison capture).
-    let columns: Vec<u32> = (280 * scale..300 * scale)
+    let columns: Vec<u32> = (320 * scale..345 * scale)
         .filter(|x| (66 * scale..83 * scale).all(|y| image.get_pixel(*x, y).0 == strong))
         .collect();
     assert_eq!(

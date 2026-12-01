@@ -7,7 +7,7 @@
 //! focus and ask for the segment they land on.
 
 use super::FocusRing;
-use crate::theme::{Rgba, ThemeTokens, RADII, TYPOGRAPHY};
+use crate::theme::{Rgba, ThemeTokens, TYPOGRAPHY};
 
 /// The keys of a radio group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -167,12 +167,13 @@ pub fn segmented_visuals(tokens: &ThemeTokens) -> SegmentedVisuals {
     SegmentedVisuals {
         background: colors.surface_muted,
         ring: colors.border_strong,
-        radius: RADII.control,
+        // Pills, like the other controls of the floating header (ADR 0070).
+        radius: crate::shell::island::PILL_RADIUS,
         padding: 3.0,
         gap: 2.0,
         label_padding_x: 12.0,
         label_padding_y: 3.0,
-        label_radius: 6.0,
+        label_radius: crate::shell::island::PILL_RADIUS,
         font_size: 12.0,
         line_height: 20.0,
         text: colors.base_content,

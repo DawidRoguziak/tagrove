@@ -51,6 +51,10 @@ pub struct GridGeometry {
     pub lead: f64,
     /// What scrolls below the last row: the status footer.
     pub trail: f64,
+    /// The band at the top of the viewport that the floating header covers: tiles
+    /// scroll under it, but a row there is not in view. `lead` includes it, so at the
+    /// top of the result nothing lies under the header.
+    pub cover: f64,
 }
 
 /// An end of the scroll range (Home and End).
@@ -210,6 +214,11 @@ impl VirtualGrid {
         row_top(&self.layout, index_to_row(&self.layout, index))
     }
 
+    /// The height of the viewport below the covered band: what is in view.
+    pub fn visible_height(&self) -> f64 {
+        (self.geometry.viewport - self.geometry.cover).max(0.0)
+    }
+
     /// Most rows the viewport can render at once.
     pub fn pool_rows(&self) -> usize {
         pool_rows(&self.layout, self.geometry.viewport, OVERSCAN_ROWS)
@@ -224,12 +233,24 @@ impl VirtualGrid {
     }
 
     fn publish(&mut self) {
+        // Rows under the covered band are rendered (they show through as they
+        // scroll under the header) but are not in view.
+        let cover = self.geometry.cover;
         self.rows = row_range(
             &self.layout,
             self.offset,
             self.geometry.viewport,
             OVERSCAN_ROWS,
-        );
+        )
+        .map(|mut rows| {
+            if let Some(visible) =
+                row_range(&self.layout, self.offset + cover, self.visible_height(), 0)
+            {
+                rows.visible_first = visible.visible_first.max(rows.first);
+                rows.visible_last = visible.visible_last.max(rows.visible_first);
+            }
+            rows
+        });
     }
 
     fn idle_timer(&mut self) -> GridEffect {
@@ -287,8 +308,10 @@ impl VirtualGrid {
         // The scroll position (`scrollTop`) is what stays when only the margin
         // above the grid changes.
         let mut offset = self.scroll_top() - geometry.lead;
-        if (prior.columns != next.columns || prior.size != next.size) && self.offset > 0.0 {
-            offset = anchor_for_resize(&prior, &next, self.offset);
+        // The first index in view, just below the covered band, stays in view.
+        let seen = self.offset + self.geometry.cover;
+        if (prior.columns != next.columns || prior.size != next.size) && seen > 0.0 {
+            offset = anchor_for_resize(&prior, &next, seen) - geometry.cover;
         }
         self.geometry = geometry;
         self.tile_size = tile_size;
@@ -335,7 +358,15 @@ impl Model for VirtualGrid {
                 self.scroll(target, at)
             }
             GridInput::JumpToIndex(index) => {
-                self.jump(self.offset_of_index(index));
+                // The row lands just below the covered band; the first row goes back
+                // to the top, where it rests below the margin.
+                let row_top = self.offset_of_index(index);
+                let target = if row_top <= 0.0 {
+                    self.min_offset()
+                } else {
+                    row_top - self.geometry.cover
+                };
+                self.jump(target);
                 Vec::new()
             }
             GridInput::HoldDemand => {
@@ -374,6 +405,7 @@ mod tests {
         viewport: 600.0,
         lead: 20.0,
         trail: 137.0,
+        cover: 0.0,
     };
 
     fn grid(count: usize) -> VirtualGrid {
@@ -563,6 +595,48 @@ mod tests {
         });
         assert_eq!(grid.scroll_top(), scroll_top);
         assert_eq!(grid.offset(), 16.0 * 200.0 - 50.0);
+    }
+
+    /// The floating header covers the top of the viewport: rows scroll under it and
+    /// are rendered there, but the first row in view is the one just below it.
+    #[test]
+    fn rows_under_the_covered_band_are_rendered_but_not_in_view() {
+        let covered = GridGeometry {
+            lead: 100.0,
+            cover: 80.0,
+            ..GEOMETRY
+        };
+        let mut grid = VirtualGrid::new();
+        grid.handle(GridInput::Layout {
+            geometry: covered,
+            count: 10_000,
+            tile_size: 188.0,
+        });
+        // At the top, the first row starts 20 px below the band.
+        assert_eq!(grid.offset(), -100.0);
+        assert_eq!(grid.row_y(0), 100.0);
+        assert_eq!(grid.visible_height(), 520.0);
+        assert_eq!(grid.range().expect("rows").visible_start_index, 0);
+
+        // A jump puts the row just below the band; the rows above it stay rendered.
+        grid.handle(GridInput::JumpToIndex(50));
+        assert_eq!(grid.offset(), 2_000.0 - 80.0);
+        assert_eq!(grid.row_y(10), 80.0);
+        let range = grid.range().expect("rows");
+        assert_eq!(range.visible_start_index, 50);
+        assert!(range.start_index < 45, "the row under the band is rendered");
+
+        // Three columns: index 50 is the first of row 16, again just below the band.
+        grid.handle(GridInput::Layout {
+            geometry: GridGeometry {
+                width: 588.0,
+                ..covered
+            },
+            count: 10_000,
+            tile_size: 188.0,
+        });
+        assert_eq!(grid.offset(), 16.0 * 200.0 - 80.0);
+        assert_eq!(grid.range().expect("rows").visible_start_index, 48);
     }
 
     #[test]

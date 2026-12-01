@@ -178,11 +178,17 @@ fn the_bar_spans_the_viewport_at_the_right_edge_and_only_when_it_scrolls(cx: &mu
     let (_, mut cx) = open(&fixture, cx);
 
     let viewport = viewport(&mut cx);
+    // The whole height of the viewport, beside the floating header.
     let bar = bounds(gallery::SCROLLBAR_SELECTOR, &mut cx).expect("the position bar");
     assert_eq!(f(bar.right()), f(viewport.right()) - 4.0);
     assert_eq!(f(bar.size.width), 10.0);
     assert_eq!(f(bar.top()), f(viewport.top()) + 4.0);
     assert_eq!(f(bar.size.height), f(viewport.size.height) - 8.0);
+    let header = bounds(gallery::HEADER_SELECTOR, &mut cx).expect("the header");
+    assert!(
+        header.right() < bar.left() - px(30.0),
+        "the header keeps clear of the bar"
+    );
     let thumb = bounds(gallery::SCROLLBAR_THUMB_SELECTOR, &mut cx).expect("the thumb");
     assert_eq!((f(thumb.top()), f(thumb.size.height)), (f(bar.top()), 32.0));
     // Without sections there is no timeline.
@@ -251,7 +257,7 @@ fn the_focused_bar_scrolls_by_row_page_and_to_the_ends(cx: &mut TestAppContext) 
     let focus = read(&window, &cx, |g| g.scrollbar_focus().clone());
     cx.update(|window, cx| window.focus(&focus, cx));
     let (stride, viewport) = read(&window, &cx, |g| {
-        (g.grid().layout().stride, g.grid().geometry().viewport)
+        (g.grid().layout().stride, g.grid().visible_height())
     });
     let start = read(&window, &cx, |g| g.grid().offset());
 
@@ -443,7 +449,7 @@ fn the_focused_bar_pages_up_by_one_viewport(cx: &mut TestAppContext) {
     let (window, mut cx) = open(&fixture, cx);
     let focus = read(&window, &cx, |g| g.scrollbar_focus().clone());
     cx.update(|window, cx| window.focus(&focus, cx));
-    let viewport = read(&window, &cx, |g| g.grid().geometry().viewport);
+    let viewport = read(&window, &cx, |g| g.grid().visible_height());
 
     cx.simulate_keystrokes("pagedown");
     cx.executor().advance_clock(Duration::from_millis(200));
@@ -480,6 +486,24 @@ fn tab_reaches_the_bar_and_then_the_timeline(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("tab");
     cx.run_until_parked();
     assert!(cx.update(|window, _| rail.is_focused(window)));
+}
+
+/// The header is drawn after the viewport, to float over the grid (ADR 0070), yet it
+/// keeps the first Tab stops: from the window root, Tab leaves the viewport alone.
+#[gpui::test]
+fn the_first_tab_from_the_window_root_goes_to_the_header(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(100_000, months());
+    let (window, mut cx) = open(&fixture, cx);
+    let grid = read(&window, &cx, |g| g.grid_focus().clone());
+    cx.update(layers::focus_root);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(cx.update(|window, cx| {
+        window
+            .focused(cx)
+            .is_some_and(|focused| !grid.contains(&focused, window))
+    }));
 }
 
 /// "takes keyboard focus on a mouse press even though pointerdown is
@@ -681,9 +705,14 @@ fn a_press_under_the_rail_s_layer_reaches_the_tile(cx: &mut TestAppContext) {
         .read_with(&cx, |shell, cx| shell.lightbox().read(cx).is_open())
         .expect("the window is open"));
 
-    // The middle of the first tile, far left of the rail and inside the layer.
+    // The middle of the first tile, far left of the rail and inside the layer, below
+    // the floating header.
     let viewport = viewport(&mut cx);
-    let tile = point(viewport.left() + px(100.0), viewport.top() + px(100.0));
+    let below = read(&window, &cx, |g| g.cover()) + 20.0;
+    let tile = point(
+        viewport.left() + px(100.0),
+        viewport.top() + px(below + 100.0),
+    );
     assert!(tile.x < rail.left());
     cx.simulate_click(tile, Modifiers::none());
     settle(&fixture, &mut cx);

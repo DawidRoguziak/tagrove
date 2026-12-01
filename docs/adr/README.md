@@ -107,3 +107,4 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0067](0067-animated-webp-and-png-told-by-their-header-at-indexing.md) | Animated WebP and PNG files are told by their header when they are indexed | Accepted | 2026-12-01 |
 | [0068](0068-gpui-animation-budgets-from-the-memory-the-machine-has.md) | The animations' budgets come from the memory the machine has | Accepted | 2026-12-01 |
 | [0069](0069-gpui-lightbox-pointer-leaves-the-arrows-to-the-results.md) | In the lightbox a pointer leaves the arrows to the results | Accepted | 2026-12-01 |
+| [0070](0070-gpui-floating-header-and-rounded-window.md) | A floating header over the gallery and a rounded window with its own shadow | Accepted | 2026-12-01 |

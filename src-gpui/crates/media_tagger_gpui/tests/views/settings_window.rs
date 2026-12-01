@@ -1134,21 +1134,23 @@ fn tab_goes_through_the_header_the_navigation_and_then_the_sections(cx: &mut Tes
     assert!(focused(&field, &mut cx), "the section's first control");
 }
 
-/// The settings header of `SettingsPage.tsx`: `py-3` around the heading block
+/// The settings header is a floating island like the gallery's (ADR 0070): 10 px
+/// from the top and 20 px from the sides, `8 px` of padding around the heading block
 /// (`text-2xl leading-tight` 30 px, `mt-0.5`, and a `text-xs` description of 16 px
-/// line height) and its `border-b`, so its bottom border is the pixel row at y 72,
-/// not 74 (epic E19). The
-/// heading block starts at the padding.
+/// line height) inside its 1 px border. The heading block starts at the padding.
 #[gpui::test]
-fn the_settings_header_is_73_pixels_high_with_its_border(cx: &mut TestAppContext) {
+fn the_settings_header_is_a_66_pixel_island(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (_window, mut cx) = open_settings(&fixture, cx);
     let header = bounds(settings::HEADER_SELECTOR, &mut cx);
     let heading = bounds(settings::HEADING_SELECTOR, &mut cx);
-    // 12 + 30 + 2 + 16 + 12, and the 1 px border.
-    assert_eq!(header.size.height, gpui::px(73.), "{header:?}");
-    assert_eq!(header.bottom() - gpui::px(1.), header.top() + gpui::px(72.));
-    assert_eq!(heading.top(), header.top() + gpui::px(12.));
+    // 1 + 8 + 30 + 2 + 16 + 8 + 1.
+    assert_eq!(header.size.height, gpui::px(66.), "{header:?}");
+    assert_eq!(
+        (header.left(), header.top()),
+        (gpui::px(20.), gpui::px(10.))
+    );
+    assert_eq!(heading.top(), header.top() + gpui::px(9.));
     assert_eq!(heading.size.height, gpui::px(30.));
     // The page below starts under the header.
     let body = bounds(settings::BODY_SELECTOR, &mut cx);

@@ -94,6 +94,50 @@ fn each_profile_opens_a_window_with_its_own_title_and_client_decorations(cx: &mu
     }
 }
 
+/// A window that floats freely and draws its own frame is rounded (ADR 0070): its
+/// box lies inside a margin for its shadow, which the resize grips cover. The
+/// headless platform grants no client decorations, so the shape is forced here.
+#[gpui::test]
+fn a_rounded_window_lies_inside_its_shadow_margin(cx: &mut TestAppContext) {
+    use media_tagger_client::window_chrome::{WindowShape, CLIENT_INSET};
+    cx.update(|cx| ui::window_frame::force_shape(Some(WindowShape::ROUNDED), cx));
+    let fixture = Fixture::empty();
+    let (_window, mut cx) = open(&fixture, ThemeName::Dark, cx);
+    cx.run_until_parked();
+
+    let inset = CLIENT_INSET;
+    let bounds = cx.update(|window, cx| ui::window_frame::content_bounds(window, cx));
+    assert_eq!(
+        (f32::from(bounds.left()), f32::from(bounds.top())),
+        (inset, inset)
+    );
+    assert_eq!(f32::from(bounds.size.width), WINDOW_SIZE.0 - 2.0 * inset);
+    // The floating header keeps its place inside the window's box and its 1 px
+    // outline.
+    let header = cx
+        .debug_bounds(gallery::HEADER_SELECTOR)
+        .expect("the header");
+    assert_eq!(
+        (f32::from(header.left()), f32::from(header.top())),
+        (inset + 1.0 + 44.0, inset + 1.0 + 10.0)
+    );
+    // The top grip spans the margin and 4 px of the window.
+    let north = cx
+        .debug_bounds(Box::leak(
+            chrome::grip_selector(ResizeDirection::North).into_boxed_str(),
+        ))
+        .expect("the north grip");
+    assert_eq!(f32::from(north.top()), 0.0);
+    assert_eq!(f32::from(north.size.height), inset + 4.0);
+
+    // Maximised, the window is square again.
+    cx.update(|_, cx| ui::window_frame::force_shape(Some(WindowShape::SQUARE), cx));
+    cx.run_until_parked();
+    let bounds = cx.update(|window, cx| ui::window_frame::content_bounds(window, cx));
+    assert_eq!(f32::from(bounds.left()), 0.0);
+    cx.update(|_, cx| ui::window_frame::force_shape(None, cx));
+}
+
 #[gpui::test]
 fn the_shell_starts_once_and_shows_the_empty_gallery(cx: &mut TestAppContext) {
     let fixture = Fixture::empty();
@@ -435,9 +479,10 @@ fn the_empty_shell_renders_through_the_headless_renderer() {
         let pixel = |x: f32, y: f32| image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
         let chrome = colors.window_chrome_bg;
         let background = colors.bg_1;
-        // Above the search field, which fills the middle of the first row.
+        // Inside the floating header (10 px from the top, a 1 px border), above the
+        // search field, which fills the middle of the first row.
         assert_eq!(
-            pixel(600.0, 3.0),
+            pixel(600.0, 12.5),
             [chrome.r, chrome.g, chrome.b, 0xff],
             "{name}: the header"
         );

@@ -30,7 +30,8 @@ use crate::{
     runtime::{self, Runtime},
     ui::{
         layers::{self, LayerOptions},
-        theme::{self, app_root},
+        theme::{self, app_root, box_shadows, color},
+        window_frame,
     },
 };
 
@@ -247,17 +248,37 @@ impl Render for ShellView {
             .on_action(
                 cx.listener(|shell, _: &FocusSearch, window, cx| shell.focus_search(window, cx)),
             );
-        app_root(root, theme).child(
-            div()
-                .relative()
-                .size_full()
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .child(content)
-                // In a box of no size: the lightbox draws itself over the window.
-                .child(div().absolute().size_0().child(self.lightbox.clone()))
-                .children(chrome::resize_grips(chrome::window_state(window))),
-        )
+        // A rounded window draws its outline and shadow inside a transparent margin
+        // of its surface; the grips lie over that margin (ADR 0070).
+        let shape = window_frame::shape(window, cx);
+        window.set_client_inset(gpui::px(shape.inset));
+        let tokens = theme.tokens();
+        let frame = div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(color(tokens.colors.bg_1))
+            .when(shape.is_rounded(), |frame| {
+                frame
+                    .rounded(gpui::px(shape.radius))
+                    .border_1()
+                    .border_color(color(tokens.colors.border_strong))
+                    .shadow(box_shadows(tokens.shadows.floating))
+            })
+            .child(content)
+            // In a box of no size: the lightbox draws itself over the window.
+            .child(div().absolute().size_0().child(self.lightbox.clone()));
+        app_root(root, theme)
+            .relative()
+            .when(shape.is_rounded(), |root| {
+                root.bg(gpui::transparent_black()).p(gpui::px(shape.inset))
+            })
+            .child(frame)
+            .children(chrome::resize_grips(
+                chrome::window_state(window),
+                shape.inset,
+            ))
     }
 }

@@ -60,6 +60,8 @@ pub struct Button {
     inert: bool,
     tooltip: Option<SharedString>,
     owns_pointer: bool,
+    radius: Option<f32>,
+    borderless: bool,
     on_click: Option<ClickHandler>,
 }
 
@@ -88,8 +90,25 @@ impl Button {
             inert: false,
             tooltip: None,
             owns_pointer: false,
+            radius: None,
+            borderless: false,
             on_click: None,
         }
+    }
+
+    /// No border and no shadow; a plain icon button also shows its fill only under
+    /// the pointer (the quiet buttons of the floating header). A pressed or active
+    /// button keeps its fill.
+    pub fn borderless(mut self, borderless: bool) -> Self {
+        self.borderless = borderless;
+        self
+    }
+
+    /// The radius of the corners in place of the variant's (the round controls of
+    /// the floating header).
+    pub fn radius(mut self, radius: f32) -> Self {
+        self.radius = Some(radius);
+        self
     }
 
     /// The text the button shows while the pointer rests on it (`title`), also when
@@ -279,6 +298,23 @@ impl Button {
         }
         if let Some(size) = self.text_size {
             visuals.font_size = size;
+        }
+        if self.borderless {
+            visuals.border = media_tagger_client::theme::Rgba::TRANSPARENT;
+            visuals.shadows = &[];
+            let plain = matches!(
+                self.content,
+                Content::Icon {
+                    kind: IconButtonKind::Plain,
+                    ..
+                }
+            );
+            if plain && !hovered {
+                visuals.background = media_tagger_client::theme::Rgba::TRANSPARENT;
+            }
+        }
+        if let Some(radius) = self.radius {
+            visuals.radius = radius.min(visuals.height / 2.0);
         }
         if self.transparent {
             visuals.border = media_tagger_client::theme::Rgba::TRANSPARENT;

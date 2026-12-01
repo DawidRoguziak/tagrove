@@ -369,6 +369,30 @@ fn a_primary_drag_on_the_header_starts_a_window_move(cx: &mut TestAppContext) {
     );
 }
 
+/// The floating settings header (ADR 0070): the strip above the island moves the
+/// window as the island does, below the top resize grip. GPUI's test window answers
+/// a move with `unimplemented!`.
+#[gpui::test]
+#[should_panic(expected = "not implemented")]
+fn a_primary_drag_above_the_settings_header_starts_a_window_move(cx: &mut TestAppContext) {
+    let fixture = Fixture::empty();
+    let (window, mut cx) = open_settled(&fixture, cx);
+    send(&window, RuntimeInput::OpenSettings, &mut cx);
+    assert_eq!(view(&window, &cx), View::Settings);
+    let island = cx
+        .debug_bounds(settings::HEADER_SELECTOR)
+        .expect("the settings header is drawn");
+    // Between the 4 px grip at the top edge and the island 10 px below it.
+    let above = Point::new(island.center().x, island.top() - gpui::px(3.));
+
+    cx.simulate_mouse_down(above, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        Point::new(above.x + gpui::px(30.), above.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+}
+
 /// The drag region: a double click on the header maximises or restores, as a native
 /// title bar does. GPUI's test window answers a zoom with `unimplemented!`.
 #[gpui::test]

@@ -20,7 +20,7 @@
 use std::time::Duration;
 
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, AnyElement, App, Context, ElementId, Entity,
+    anchored, deferred, div, prelude::*, px, AnyElement, App, Context, ElementId, Entity,
     EventEmitter, FocusHandle, Focusable, MouseButton, Role, SharedString, Task, Window,
 };
 use media_tagger_client::{
@@ -286,7 +286,10 @@ impl RenderOnce for Modal {
             window.request_animation_frame();
         }
         let focus_handle = state.focus_handle.clone();
-        let viewport = window.viewport_size();
+        // The window's own box, inside the shadow margin of a rounded window.
+        let window_box = super::window_frame::content_bounds(window, cx);
+        let radius = super::window_frame::shape(window, cx).radius;
+        let viewport = window_box.size;
         let width = f32::from(viewport.width);
 
         let content = modal_surface(theme, width)
@@ -317,6 +320,7 @@ impl RenderOnce for Modal {
             .occlude()
             .w(viewport.width)
             .h(viewport.height)
+            .rounded(px(radius))
             .flex()
             .items_center()
             .justify_center()
@@ -327,7 +331,7 @@ impl RenderOnce for Modal {
                 state.update(cx, |state, cx| state.backdrop_pressed(cx));
             })
             .child(content);
-        deferred(anchored().position(point(px(0.), px(0.))).child(overlay))
+        deferred(anchored().position(window_box.origin).child(overlay))
             .with_priority(1)
             .into_any_element()
     }

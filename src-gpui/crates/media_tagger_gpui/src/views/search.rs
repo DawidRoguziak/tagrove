@@ -393,6 +393,8 @@ impl SearchBar {
                 Target::Button(label),
                 Button::icon(FAVORITES_ID, IconName::Heart, i18n.t(label))
                     .size(tools::FAVORITES_SIZE)
+                    .borderless(true)
+                    .radius(media_tagger_client::shell::island::PILL_RADIUS)
                     .tooltip(i18n.t(title))
                     .active(favorites)
                     .pressed(favorites)
@@ -666,6 +668,7 @@ impl Render for SearchBar {
         let submit = Button::new(SUBMIT_ID, i18n.t("workspace.search"))
             .variant(ButtonVariant::Primary)
             .height(field::SUBMIT_HEIGHT)
+            .radius(media_tagger_client::shell::island::PILL_RADIUS)
             .text_size(field::SUBMIT_FONT_SIZE)
             .debug_selector(SUBMIT_ID)
             .on_click(move |_, _, cx| {
@@ -695,8 +698,9 @@ impl Render for SearchBar {
             .flex()
             .items_center()
             .gap(px(field::GAP))
-            .px(px(field::PADDING_X))
-            .rounded(px(RADII.control))
+            .pl(px(field::PADDING_X))
+            .pr(px(field::SUBMIT_INSET))
+            .rounded(px(media_tagger_client::shell::island::PILL_RADIUS))
             .border_1()
             .border_color(color(if focused {
                 colors.primary

@@ -18,11 +18,19 @@ pub const MAXIMIZE_LABEL_KEY: &str = "window.maximize";
 pub const RESTORE_LABEL_KEY: &str = "window.restore";
 pub const CLOSE_LABEL_KEY: &str = "window.close";
 
-/// `.window-controls > button`: 32 × 32 ghost buttons, 2 px apart, after a 10 px
-/// padding and a soft border on the left.
-pub const CONTROL_SIZE: f32 = 32.0;
-pub const CONTROLS_GAP: f32 = 2.0;
-pub const CONTROLS_PADDING_LEFT: f32 = 10.0;
+/// The window buttons at the end of the floating header (ADR 0070): round 28 × 28
+/// ghost buttons with 14 px icons, 4 px apart, after an 8 px padding and a soft
+/// border on the left.
+pub const CONTROL_SIZE: f32 = 28.0;
+pub const CONTROL_ICON_SIZE: f32 = 14.0;
+pub const CONTROLS_GAP: f32 = 4.0;
+pub const CONTROLS_PADDING_LEFT: f32 = 8.0;
+
+/// The radius of the corners of a window that is neither maximised, fullscreen nor
+/// tiled, and the margin around it where the window draws its own shadow and its
+/// resize grips (ADR 0070).
+pub const CORNER_RADIUS: f32 = 12.0;
+pub const CLIENT_INSET: f32 = 10.0;
 
 /// The thickness of an edge and the size of a corner of the resize frame.
 pub const EDGE_THICKNESS: f32 = 4.0;
@@ -56,6 +64,43 @@ impl WindowState {
                 icon: IconName::WindowMaximize,
             }
         }
+    }
+}
+
+/// The outline of the window: rounded with a shadow margin around it, or a plain
+/// rectangle that fills the window's surface.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct WindowShape {
+    /// The radius of the corners.
+    pub radius: f32,
+    /// The transparent margin between the surface's edge and the window's outline.
+    pub inset: f32,
+}
+
+impl WindowShape {
+    pub const SQUARE: Self = Self {
+        radius: 0.0,
+        inset: 0.0,
+    };
+    pub const ROUNDED: Self = Self {
+        radius: CORNER_RADIUS,
+        inset: CLIENT_INSET,
+    };
+
+    /// The shape of a window in `state`. `client_decorations`: the platform let the
+    /// window draw its own frame (it does not on X11 without a compositor, where
+    /// transparent pixels would show black); `tiled`: an edge of the window lies
+    /// against a tile or a screen edge. Only a free floating window is rounded.
+    pub fn of(state: WindowState, client_decorations: bool, tiled: bool) -> Self {
+        if client_decorations && !tiled && state.shows_resize_edges() {
+            Self::ROUNDED
+        } else {
+            Self::SQUARE
+        }
+    }
+
+    pub fn is_rounded(self) -> bool {
+        self.radius > 0.0
     }
 }
 
@@ -172,7 +217,13 @@ impl ResizeDirection {
     }
 
     pub fn rect(self) -> EdgeRect {
-        let (edge, corner) = (Some(EDGE_THICKNESS), Some(CORNER_SIZE));
+        self.rect_with_inset(0.0)
+    }
+
+    /// The grip of a window whose outline lies `inset` inside its surface: the
+    /// grip covers the margin and reaches as far into the window as without one.
+    pub fn rect_with_inset(self, inset: f32) -> EdgeRect {
+        let (edge, corner) = (Some(inset + EDGE_THICKNESS), Some(inset + CORNER_SIZE));
         let zero = Some(0.0);
         match self {
             Self::North => EdgeRect {
@@ -312,7 +363,7 @@ impl DragSurface {
 mod tests {
     use super::{
         resize_edges, DragAction, DragSurface, ResizeCursor, ResizeDirection, WindowControl,
-        WindowState,
+        WindowShape, WindowState, CLIENT_INSET,
     };
     use crate::{icons::IconName, theme::ThemeName};
 
@@ -356,6 +407,38 @@ mod tests {
             "window.minimize"
         );
         assert_eq!(WindowControl::Close.icon(NORMAL), IconName::Close);
+    }
+
+    #[test]
+    fn only_a_free_floating_window_with_its_own_frame_is_rounded() {
+        assert_eq!(WindowShape::of(NORMAL, true, false), WindowShape::ROUNDED);
+        assert!(WindowShape::ROUNDED.is_rounded());
+        for (state, client, tiled) in [
+            (MAXIMIZED, true, false),
+            (FULLSCREEN, true, false),
+            (NORMAL, true, true),
+            (NORMAL, false, false),
+        ] {
+            assert_eq!(
+                WindowShape::of(state, client, tiled),
+                WindowShape::SQUARE,
+                "{state:?} client {client} tiled {tiled}"
+            );
+        }
+    }
+
+    #[test]
+    fn grips_of_a_rounded_window_cover_its_shadow_margin() {
+        let north = ResizeDirection::North.rect_with_inset(CLIENT_INSET);
+        assert_eq!(north.top, Some(0.0));
+        assert_eq!(north.height, Some(CLIENT_INSET + 4.0));
+        assert_eq!(north.left, Some(CLIENT_INSET + 8.0));
+        let corner = ResizeDirection::SouthWest.rect_with_inset(CLIENT_INSET);
+        assert_eq!((corner.width, corner.height), (Some(18.0), Some(18.0)));
+        assert_eq!(
+            ResizeDirection::East.rect(),
+            ResizeDirection::East.rect_with_inset(0.0)
+        );
     }
 
     #[test]

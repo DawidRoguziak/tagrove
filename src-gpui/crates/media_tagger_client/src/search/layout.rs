@@ -7,7 +7,8 @@
 /// focus-within:border-primary`.
 pub mod field {
     pub const GAP: f32 = 8.0;
-    pub const PADDING_X: f32 = 8.0;
+    /// Wider than the Tauri field's 8 px: the frame is a pill in the floating header.
+    pub const PADDING_X: f32 = 12.0;
     /// The frame's border (`border`).
     pub const BORDER: f32 = 1.0;
     /// The magnifier. Its `h-4 w-4` loses to `UiIcon`'s own `h-5 w-5` (both
@@ -23,6 +24,8 @@ pub mod field {
     /// The Search button (`h-7 text-xs`).
     pub const SUBMIT_HEIGHT: f32 = 28.0;
     pub const SUBMIT_FONT_SIZE: f32 = 12.0;
+    /// The Search button sits this far from the pill's right end.
+    pub const SUBMIT_INSET: f32 = 3.0;
 
     /// Where the input's box starts, from the frame's left edge: border, padding,
     /// magnifier and gap. The suggestion list hangs below this box, so it starts
@@ -131,12 +134,11 @@ mod tests {
     use super::{field, highlight_runs, list};
 
     #[test]
-    fn the_input_starts_37_pixels_into_the_field_as_in_the_tauri_header() {
-        // Measured in the `search-applied` capture of the Tauri application: the
-        // field's frame starts at x 216, the magnifier covers 225 to 245 and the
-        // input's box (and the suggestion list under it) starts at 253.
+    fn the_input_starts_41_pixels_into_the_pill() {
+        // The border, the pill's 12 px padding (the Tauri field had 8), the 20 px
+        // magnifier and the gap: the input's box and the suggestion list under it.
         assert_eq!(field::ICON_SIZE, 20.0);
-        assert_eq!(field::input_left(), 253.0 - 216.0);
+        assert_eq!(field::input_left(), 1.0 + 12.0 + 20.0 + 8.0);
     }
 
     #[test]

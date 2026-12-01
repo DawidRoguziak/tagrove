@@ -64,7 +64,7 @@ use media_tagger_client::{
     probe::Busy,
     runtime::{RuntimeInput, TILE_SIZE_MAX, TILE_SIZE_MIN, TILE_SIZE_STEP},
     shell::{
-        count_chip, empty_state, identity, item_count, search_row, tools_row, EmptyState,
+        count_chip, empty_state, identity, island, item_count, search_row, tools_row, EmptyState,
         PRODUCT_NAME,
     },
     shortcuts::KeyContext,
@@ -101,7 +101,7 @@ use crate::{
         layers,
         logo::logo,
         slider::{Slider, SliderEvent},
-        theme::{self, color, weight},
+        theme::{self, box_shadows, color, weight},
     },
 };
 
@@ -142,6 +142,9 @@ pub struct GalleryView {
     /// The size of the scrolling viewport as last laid out; `None` before the first
     /// frame.
     viewport_size: Option<Size<Pixels>>,
+    /// The height of the floating header as last laid out; `None` before the first
+    /// frame, when its estimate stands in.
+    header_height: Option<f32>,
     /// When the view was made, on the executor's clock: scroll steps are timed from
     /// it, so tests time them with the test clock.
     started: Instant,
@@ -308,6 +311,7 @@ impl GalleryView {
             drag: Rc::default(),
             grid: VirtualGrid::new(),
             viewport_size: None,
+            header_height: None,
             started: cx.background_executor().now(),
             idle_timer: None,
             motion: 0,
@@ -441,8 +445,9 @@ impl GalleryView {
                 geometry: GridGeometry {
                     width: f64::from(width),
                     viewport: f64::from(f32::from(size.height)),
-                    lead: f64::from(gallery_layout::lead(load_failed)),
+                    lead: f64::from(self.cover() + gallery_layout::lead(load_failed)),
                     trail: f64::from(gallery_layout::trail(total > 0, selection_mode)),
+                    cover: f64::from(self.cover()),
                 },
                 count: total,
                 tile_size: f64::from(tile_size),
@@ -623,6 +628,20 @@ impl GalleryView {
         }));
     }
 
+    /// The band at the top of the viewport the floating header covers: its distance
+    /// from the top and its height.
+    pub fn cover(&self) -> f32 {
+        island::TOP + self.header_height.unwrap_or(island::ESTIMATED_HEIGHT)
+    }
+
+    /// The floating header was laid out `height` high.
+    fn header_measured(&mut self, height: f32, cx: &mut Context<Self>) {
+        if self.header_height != Some(height) {
+            self.header_height = Some(height);
+            self.refresh(cx);
+        }
+    }
+
     /// The viewport was laid out at `size`.
     fn measured(&mut self, size: Size<Pixels>, cx: &mut Context<Self>) {
         if self.viewport_size != Some(size) {
@@ -663,10 +682,16 @@ impl GalleryView {
     }
 
     fn page(&self) -> f64 {
-        self.grid.geometry().viewport * area::PAGE_FRACTION
+        self.grid.visible_height() * area::PAGE_FRACTION
     }
 
-    fn header(&self, i18n: &I18n<'_>, theme: ThemeName, window: &Window, cx: &App) -> AnyElement {
+    fn header(
+        &self,
+        i18n: &I18n<'_>,
+        theme: ThemeName,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let colors = &theme.tokens().colors;
         let model = self.runtime.read(cx).model();
         let runtime = self.runtime.downgrade();
@@ -675,7 +700,6 @@ impl GalleryView {
             .debug_selector(|| IDENTITY_SELECTOR.to_owned())
             .flex()
             .flex_none()
-            .w(px(search_row::IDENTITY_WIDTH))
             .self_stretch()
             .items_center()
             .gap(px(identity::GAP))
@@ -692,6 +716,9 @@ impl GalleryView {
                 i18n.t("topBar.openSettings"),
             )
             .tooltip(i18n.t("topBar.openSettings"))
+            .size(search_row::SETTINGS_SIZE)
+            .borderless(true)
+            .radius(island::PILL_RADIUS)
             .track_focus(&self.settings_opener)
             .on_click(move |_, _, cx| runtime::send(&runtime, RuntimeInput::OpenSettings, cx))
         };
@@ -791,8 +818,6 @@ impl GalleryView {
             .min_h(px(tools_row::MIN_HEIGHT))
             .py(px(tools_row::PADDING_Y))
             .px(px(tools_row::PADDING_X))
-            .border_t_1()
-            .border_color(color(colors.border_soft))
             // Media kind and favourites, then the tag list's place (E13).
             .children(self.search.read(cx).tools(i18n, theme, cx))
             .child(count)
@@ -809,14 +834,55 @@ impl GalleryView {
                     .child(tile_size),
             );
 
+        // The line between the rows stops short of the island's sides.
+        let divider = div()
+            .mx(px(island::DIVIDER_INSET))
+            .h(px(1.0))
+            .bg(color(colors.border_soft));
+
+        // Reports the island's height after layout, applied after this frame. An
+        // absolute child is laid out from the padding box, inside the borders, so the
+        // canvas is the island less its top and bottom borders.
+        let measure = {
+            let view = cx.entity().downgrade();
+            let known = self.header_height;
+            canvas(
+                move |bounds, window, cx| {
+                    let height = f32::from(bounds.size.height) + 2.0 * island::BORDER;
+                    if known != Some(height) {
+                        window.defer(cx, move |_, cx| {
+                            view.update(cx, |view, cx| view.header_measured(height, cx))
+                                .ok();
+                        });
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
+
+        // The floating island (ADR 0070): over the grid, which scrolls under it. It
+        // takes the pointer from what lies beneath, but not the wheel: the wheel over
+        // it scrolls the grid.
         div()
             .debug_selector(|| HEADER_SELECTOR.to_owned())
-            .relative()
-            .flex_none()
+            .absolute()
+            // Inside the tiles' columns, not flush with them.
+            .top(px(island::TOP))
+            .left(px(area::PADDING_LEFT + island::TILE_INSET))
+            .right(px(area::PADDING_RIGHT + island::TILE_INSET))
+            .rounded(px(island::RADIUS))
             .bg(color(colors.window_chrome_bg))
-            .border_b_1()
-            .border_color(color(colors.border_strong))
+            .border_1()
+            .border_color(color(colors.border_soft))
+            .shadow(box_shadows(theme.tokens().shadows.floating))
+            .block_mouse_except_scroll()
+            .child(measure)
             .child(search)
+            .child(divider)
             .child(tools)
             .children(self.search.read(cx).validation(i18n, cx))
             .into_any_element()
@@ -934,7 +1000,7 @@ impl GalleryView {
             .size_full()
             .flex()
             .flex_col()
-            .pt(px(area::PADDING_TOP))
+            .pt(px(self.cover() + area::PADDING_TOP))
             .pl(px(area::PADDING_LEFT))
             .pr(px(area::PADDING_RIGHT))
             .when(load_failed, |body| {
@@ -1068,7 +1134,9 @@ impl GalleryView {
                 self.load_error(i18n, theme)
                     .absolute()
                     .left(px(area::PADDING_LEFT))
-                    .top(px(self.grid.lead_y() as f32 + area::PADDING_TOP))
+                    .top(px(self.grid.lead_y() as f32
+                        + self.cover()
+                        + area::PADDING_TOP))
                     .w(px(width))
                     .into_any_element(),
             );
@@ -1084,7 +1152,8 @@ impl GalleryView {
             elements.push(
                 grid::selection_rectangle(rectangle.width as f32, rectangle.height as f32, theme)
                     .left(px(rectangle.left as f32))
-                    .top(px(rectangle.top as f32))
+                    // The gesture measures from the bottom of the floating header.
+                    .top(px(rectangle.top as f32 + self.cover()))
                     .into_any_element(),
             );
         }
@@ -1128,6 +1197,8 @@ impl Render for GalleryView {
                 // The position bar and the month timeline first: their tab stops come
                 // before the banner's Retry, as in the Solid DOM. Nothing of the grid
                 // lies under them (the tile area keeps clear of the right 34 px).
+                // Both run the viewport's whole height, beside the floating header,
+                // which lies inside the tiles' columns.
                 let mut body: Vec<AnyElement> = Vec::new();
                 body.extend(self.scrollbar(&i18n, theme, window, cx));
                 body.extend(self.timeline_rail(&i18n, theme, window, cx));
@@ -1159,8 +1230,24 @@ impl Render for GalleryView {
             .left_0()
             .size_full()
         };
+        // The strip above the floating header moves the window, as the header does. It
+        // lies over the rows under the covered band, so it keeps the press as the island
+        // does; the wheel still scrolls the grid.
+        let drag_strip = drag_surface(
+            div()
+                .absolute()
+                .top_0()
+                // Only above the island: the margins beside it hold the position bar and
+                // the timeline, which start 4 px below the top.
+                .left(px(area::PADDING_LEFT + island::TILE_INSET))
+                .right(px(area::PADDING_RIGHT + island::TILE_INSET))
+                .h(px(island::TOP))
+                .block_mouse_except_scroll(),
+            &self.drag,
+        );
         div()
             .key_context(KeyContext::Gallery.name())
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -1204,12 +1291,15 @@ impl Render for GalleryView {
                     this.select_all(window, cx)
                 }
             }))
-            .child(header)
             .child(
                 div()
                     .id("workspace-viewport")
                     .debug_selector(|| VIEWPORT_SELECTOR.to_owned())
                     .track_focus(&self.grid_focus)
+                    // The header is drawn after the viewport, to lie above the grid;
+                    // the group keeps the viewport's stops (bar, rail, Retry) after
+                    // the header's in the Tab order.
+                    .tab_group()
                     .relative()
                     .flex_1()
                     .min_h_0()
@@ -1240,5 +1330,7 @@ impl Render for GalleryView {
                             .child(dock)
                     })),
             )
+            .child(drag_strip)
+            .child(header)
     }
 }

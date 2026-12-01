@@ -280,7 +280,7 @@ test("an answer that comes before the next control's tooltip fails the hover ste
   assert.equal(outcome.results.length, 2);
   assert.equal(outcome.results[1].ok, false);
   assert.match(outcome.results[1].error, /Minimize window/);
-  assert.deepEqual(window.commands.at(-1), ["move", "1340", "26"]);
+  assert.deepEqual(window.commands.at(-1), ["move", "1291", "26"]);
 });
 
 test("evidence that cannot be taken never hides the step's own error", async () => {

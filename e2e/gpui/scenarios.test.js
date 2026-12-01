@@ -122,7 +122,7 @@ test("a scenario file is validated whole", () => {
 test("GPUI steps may send input and wait, never manage the session", () => {
   assert.deepEqual(GPUI_STEP_COMMANDS, [...INPUT_COMMANDS, "wait"]);
   for (const step of [
-    ["move", "1411", "421"],
+    ["move", "1411", "363"],
     ["click", "700", "75"],
     ["keys", "Tab"],
     ["keys", "Control", "a"],

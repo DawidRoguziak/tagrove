@@ -14,10 +14,10 @@ export const SEEDED_FILES = 7;
 // no DOM to look a control up in; these places are fixed by the layout of that start state.
 export const TARGETS = Object.freeze({
   searchField: Object.freeze({ x: 600, y: 26 }),
-  settingsButton: Object.freeze({ x: 1284, y: 26 }),
+  settingsButton: Object.freeze({ x: 1244, y: 26 }),
   // The first window control, beside the settings button.
-  minimizeButton: Object.freeze({ x: 1340, y: 26 }),
-  bulkActionsButton: Object.freeze({ x: 1158, y: 74 }),
+  minimizeButton: Object.freeze({ x: 1291, y: 26 }),
+  bulkActionsButton: Object.freeze({ x: 1103, y: 74 }),
   // The second tile of the control seed's pinned order: control-1.png.
   secondTile: Object.freeze({ x: 363, y: 227 }),
   // Below the tiles: nothing to press and no tooltip.

@@ -70,21 +70,24 @@ impl GalleryView {
         self.runtime.read(cx).model().selection().enabled()
     }
 
-    /// Where the grid lies in the viewport now.
+    /// Where the grid lies in the viewport now. The gesture's frame is the part of
+    /// the viewport in view, below the floating header: a rectangle stops at the
+    /// header and scrolls the grid when it is held against it.
     fn gesture_frame(&self) -> GestureFrame {
+        let cover = f64::from(self.cover());
         let (width, height) = self
             .viewport_size
             .map(|size| {
                 (
                     f64::from(f32::from(size.width)),
-                    f64::from(f32::from(size.height)),
+                    (f64::from(f32::from(size.height)) - cover).max(0.0),
                 )
             })
             .unwrap_or_default();
         GestureFrame {
             origin: GesturePoint {
                 x: f64::from(media_tagger_client::gallery::layout::area::PADDING_LEFT),
-                y: self.grid.row_y(0),
+                y: self.grid.row_y(0) - cover,
             },
             width,
             height,
@@ -92,13 +95,13 @@ impl GalleryView {
         }
     }
 
-    /// A window position relative to the viewport's top-left corner; `None` before
-    /// the viewport was laid out.
+    /// A window position relative to the top-left corner of the part of the viewport
+    /// in view (below the floating header); `None` before the viewport was laid out.
     fn viewport_point(&self, position: gpui::Point<Pixels>) -> Option<GesturePoint> {
         let origin = self.viewport_origin.get()?;
         Some(GesturePoint {
             x: f64::from(f32::from(position.x - origin.x)),
-            y: f64::from(f32::from(position.y - origin.y)),
+            y: f64::from(f32::from(position.y - origin.y)) - f64::from(self.cover()),
         })
     }
 
@@ -190,7 +193,9 @@ impl GalleryView {
             let enabled = model.selection().enabled()
                 && !on_control
                 && model.query().total() > 0
-                && point.y < self.grid.trail_y();
+                // The point is measured from the bottom of the covered band, the footer
+                // from the viewport's top.
+                && point.y < self.grid.trail_y() - f64::from(self.cover());
             // Modifier presses are range and toggle gestures: they never open a tile.
             let long_press = (enabled && !event.modifiers.modified())
                 .then(|| tile_index_at(frame.to_grid(point), &frame.grid))
@@ -406,6 +411,7 @@ impl GalleryView {
         let (label, name) = bulk_toggle_keys(enabled);
         let runtime = self.runtime.downgrade();
         Button::new(BULK_TOGGLE_ID, SharedString::from(i18n.t(label)))
+            .radius(media_tagger_client::shell::island::PILL_RADIUS)
             .variant(if enabled {
                 ButtonVariant::Primary
             } else {

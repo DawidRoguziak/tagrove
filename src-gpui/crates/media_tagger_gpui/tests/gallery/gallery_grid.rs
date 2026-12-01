@@ -275,10 +275,14 @@ fn tiles_fill_the_width_in_square_rows_below_the_header(cx: &mut TestAppContext)
 
     let viewport = rect(viewport_bounds(&mut cx));
     assert_eq!((viewport.0, viewport.2), (0.0, 1440.0));
+    // The viewport reaches under the floating header, whose band is `cover` high.
+    assert_eq!(viewport.1, 0.0);
+    let cover = gallery_view(&window, &cx).read_with(&cx, |gallery, _| gallery.cover());
+    assert!(cover > 80.0 && cover < 100.0, "{cover}");
     // 1386 px of tiles: six columns of 221 px with 12 px gaps, 20 px from the left
-    // and from the header.
+    // and 20 px below the header.
     let first = rect(tile(0, &mut cx).expect("the first tile"));
-    assert_eq!(first, (20.0, viewport.1 + 20.0, 221.0, 221.0));
+    assert_eq!(first, (20.0, viewport.1 + cover + 20.0, 221.0, 221.0));
     let sixth = rect(tile(5, &mut cx).expect("the sixth tile"));
     assert_eq!((sixth.0, sixth.1), (20.0 + 5.0 * 233.0, first.1));
     assert_eq!(
@@ -617,19 +621,21 @@ fn a_tile_size_change_keeps_the_first_visible_asset_at_the_top(cx: &mut TestAppC
     });
     settle(&fixture, &mut cx);
 
-    // Nine columns: index 60 is in the row that starts with 54, now at the top.
-    let (range, row_y) = gallery.read_with(&cx, |gallery, _| {
+    // Nine columns: index 60 is in the row that starts with 54, now at the top of
+    // what is in view, just below the floating header.
+    let (range, row_y, cover) = gallery.read_with(&cx, |gallery, _| {
         (
             gallery.grid().range().expect("rows"),
             gallery.grid().row_y(6),
+            gallery.cover(),
         )
     });
     assert_eq!(range.visible_start_index, 54);
-    assert_eq!(row_y, 0.0);
+    assert_eq!(row_y, f64::from(cover));
     let viewport = viewport_bounds(&mut cx);
     assert_eq!(
         tile(54, &mut cx).expect("the row's first tile").top(),
-        viewport.top()
+        viewport.top() + px(cover)
     );
 }
 
@@ -649,7 +655,9 @@ fn keys_scroll_by_lines_pages_and_to_the_ends(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("up");
     assert_eq!(scroll_top(&cx), 0.0);
 
-    let page = f32::from(viewport_bounds(&mut cx).size.height) * 0.875;
+    // A page is 7/8 of what is in view, below the floating header.
+    let cover = gallery.read_with(&cx, |gallery, _| gallery.cover());
+    let page = (f32::from(viewport_bounds(&mut cx).size.height) - cover) * 0.875;
     cx.simulate_keystrokes("pagedown");
     assert_eq!(scroll_top(&cx), f64::from(page));
     cx.simulate_keystrokes("pageup");
@@ -690,9 +698,10 @@ fn a_failed_load_shows_a_banner_whose_retry_starts_the_query_again(cx: &mut Test
         .debug_bounds(gallery::LOAD_ERROR_SELECTOR)
         .expect("the load error banner");
     let viewport = viewport_bounds(&mut cx);
+    let cover = gallery_view(&window, &cx).read_with(&cx, |gallery, _| gallery.cover());
     assert_eq!(
         (f32::from(banner.left()), banner.top() - viewport.top()),
-        (20.0, px(20.0))
+        (20.0, px(cover + 20.0))
     );
     assert_eq!(f32::from(banner.right()), 1440.0 - 34.0);
     assert!(cx.debug_bounds(gallery::EMPTY_STATE_SELECTOR).is_some());
@@ -1930,4 +1939,45 @@ mod measure {
             );
         }
     }
+}
+
+/// The floating header (ADR 0070) lies over the grid: the wheel over it scrolls the
+/// grid, and a press on it never reaches the tiles beneath.
+#[gpui::test]
+fn the_wheel_over_the_floating_header_scrolls_the_grid_under_it(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(10_000);
+    let (window, mut cx) = open(&fixture, cx);
+    let gallery = gallery_view(&window, &cx);
+    let header = bounds(gallery::HEADER_SELECTOR.to_owned(), &mut cx).expect("the header");
+    // Inside the tiles' columns (20 px from the left, 34 px from the right) by 24 px.
+    assert_eq!(
+        (f32::from(header.left()), f32::from(header.top())),
+        (44.0, 10.0)
+    );
+    assert_eq!(f32::from(header.right()), 1440.0 - 58.0);
+    // The covered band ends where the island does, borders included.
+    assert_eq!(
+        gallery.read_with(&cx, |gallery, _| gallery.cover()),
+        f32::from(header.bottom())
+    );
+
+    // A press on the tools row's empty middle, over the grid: no tile is selected and
+    // the lightbox stays closed.
+    let empty = point(header.center().x, header.bottom() - px(8.0));
+    cx.simulate_click(empty, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(!window
+        .read_with(&cx, |shell, cx| shell.lightbox().read(cx).is_open())
+        .expect("the window is open"));
+
+    let before = gallery.read_with(&cx, |gallery, _| gallery.grid().scroll_top());
+    cx.simulate_event(ScrollEvent {
+        position: point(header.center().x, header.center().y),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-120.0))),
+        modifiers: Modifiers::none(),
+        ..Default::default()
+    });
+    settle(&fixture, &mut cx);
+    let after = gallery.read_with(&cx, |gallery, _| gallery.grid().scroll_top());
+    assert_eq!(after, before + 120.0);
 }

@@ -28,6 +28,7 @@ pub mod switch;
 pub mod text_input;
 pub mod theme;
 pub mod tooltip;
+pub mod window_frame;
 
 use gpui::App;
 

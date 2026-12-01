@@ -16,8 +16,8 @@ use std::{
 };
 
 use gpui::{
-    point, px, Bounds, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext,
-    WindowHandle,
+    point, px, Bounds, Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent,
+    TestAppContext, VisualTestContext, WindowHandle,
 };
 use media_tagger_client::{
     backend::{fake::Call, AssetIdRange, BackendError, FakeBackend},
@@ -492,9 +492,10 @@ fn dragging_near_the_bottom_edge_scrolls_the_gallery_and_the_rectangle_grows_wit
         "{before:?} -> {after:?}: more rows are under the rectangle"
     );
     // The pressed point scrolled out of view with its tile; the rectangle is clipped
-    // to the viewport.
+    // to what is in view, below the floating header.
     let drawn = rectangle(&mut cx).expect("the selection rectangle");
-    assert_eq!(drawn.top(), viewport.top());
+    let cover = gallery.read_with(&cx, |gallery, _| gallery.cover());
+    assert_eq!(drawn.top(), viewport.top() + px(cover));
     assert_eq!(drawn.bottom(), near_bottom.y);
 
     cx.simulate_mouse_up(near_bottom, MouseButton::Left, Modifiers::none());
@@ -1245,4 +1246,67 @@ fn ctrl_a_selects_a_million_results_without_reading_their_ids(cx: &mut TestAppCo
         settle(&fixture, &mut cx);
         assert!(!marked(MILLION - 1, &mut cx));
     }
+}
+
+#[gpui::test]
+fn a_press_on_the_status_footer_starts_no_rectangle(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(7);
+    let (window, mut cx) = open(&fixture, cx);
+    toggle_mode(&fixture, &mut cx);
+    let footer = cx
+        .debug_bounds(gallery::FOOTER_SELECTOR)
+        .expect("the status footer");
+    let first = tile(0, &mut cx);
+    // The top of the footer, which lies within the covered band's height of it.
+    let on_footer = point(first.center().x, footer.top() + px(5.0));
+
+    drag(on_footer, first.center(), Modifiers::none(), &mut cx);
+    assert!(
+        rectangle(&mut cx).is_none(),
+        "a press on the footer draws no rectangle"
+    );
+    cx.simulate_mouse_up(first.center(), MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(ids(&window, &cx).is_empty());
+}
+
+#[gpui::test]
+fn a_press_on_the_strip_above_the_header_reaches_no_tile_under_it(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(200);
+    let (window, mut cx) = open(&fixture, cx);
+    let viewport = cx
+        .debug_bounds(gallery::VIEWPORT_SELECTOR)
+        .expect("the gallery viewport");
+    // Rows under the covered band are drawn: scroll one under the strip.
+    cx.simulate_event(ScrollEvent {
+        position: viewport.center(),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-300.0))),
+        modifiers: Modifiers::none(),
+        ..Default::default()
+    });
+    settle(&fixture, &mut cx);
+    let strip_y = viewport.top() + px(5.0);
+    let under = (0..60)
+        .filter_map(|index| bounds(gallery::tile_selector(index), &mut cx))
+        .find(|tile| tile.top() < strip_y && strip_y < tile.bottom())
+        .expect("a tile lies under the strip");
+    let on_strip = point(under.center().x, strip_y);
+    let lightbox = |cx: &VisualTestContext| {
+        runtime(&window, cx).read_with(cx, |runtime, _| {
+            runtime
+                .model()
+                .lightbox()
+                .selected()
+                .map(|selected| selected.id())
+        })
+    };
+
+    cx.simulate_click(on_strip, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(lightbox(&cx), None, "the strip opens no tile");
+
+    toggle_mode(&fixture, &mut cx);
+    cx.simulate_click(on_strip, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(ids(&window, &cx).is_empty(), "the strip selects no tile");
 }

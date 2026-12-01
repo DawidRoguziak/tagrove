@@ -360,6 +360,8 @@ impl TagListModal {
         let runtime = self.runtime.downgrade();
         Button::icon(LAUNCHER_ID, IconName::Tag, i18n.t("tagList.open"))
             .size(tools::FAVORITES_SIZE)
+            .borderless(true)
+            .radius(media_tagger_client::shell::island::PILL_RADIUS)
             .tooltip(i18n.t("tagList.open"))
             .track_focus(&self.launcher_focus)
             .debug_selector(LAUNCHER_ID)

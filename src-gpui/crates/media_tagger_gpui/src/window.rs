@@ -14,7 +14,8 @@ use std::{
 
 use gpui::{
     point, px, size, AnyWindowHandle, App, AppContext as _, Application, Bounds, Pixels, QuitMode,
-    Size, TitlebarOptions, WindowBounds, WindowDecorations, WindowHandle, WindowOptions,
+    Size, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
+    WindowHandle, WindowOptions,
 };
 use media_tagger_client::{
     runtime::{RuntimeInput, DEFAULT_TILE_SIZE},
@@ -307,6 +308,9 @@ pub fn main_window_options(profile: Profile, cx: &App) -> WindowOptions {
         app_id: Some(profile.identifier.to_owned()),
         window_min_size: Some(pixels(WINDOW_MIN_SIZE)),
         window_decorations: Some(WindowDecorations::Client),
+        // The corners of a rounded window and its shadow margin show what lies
+        // behind it (ADR 0070); a square window paints every pixel.
+        window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     }
 }

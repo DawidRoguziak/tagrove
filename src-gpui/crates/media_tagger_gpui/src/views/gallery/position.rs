@@ -34,7 +34,8 @@ use gpui::{
 use media_tagger_client::{
     gallery::{
         scrollbar::{
-            visuals::scrollbar_visuals, SCROLLBAR_INSET, SCROLLBAR_RIGHT, SCROLLBAR_WIDTH,
+            visuals::scrollbar_visuals, SCROLLBAR_INSET, SCROLLBAR_MIN_THUMB, SCROLLBAR_RIGHT,
+            SCROLLBAR_WIDTH,
         },
         scrollbar_key_target, scrollbar_value_now, scrollbar_visible,
         timeline::{
@@ -161,8 +162,12 @@ fn rail_layer(
 impl GalleryView {
     /// The bar for the grid's current position.
     fn scrollbar_metrics(&self) -> ScrollbarMetrics {
-        ScrollbarMetrics::new(
-            self.grid.geometry().viewport,
+        // The track runs the viewport's height beside the floating header; a page is
+        // what is in view below it.
+        ScrollbarMetrics::with_track(
+            self.grid.geometry().viewport - 2.0 * SCROLLBAR_INSET,
+            SCROLLBAR_MIN_THUMB,
+            self.grid.visible_height(),
             self.grid.offset(),
             self.grid.min_offset(),
             self.grid.max_offset(),
@@ -181,7 +186,7 @@ impl GalleryView {
             key,
             self.grid.offset(),
             self.grid.layout().stride,
-            self.grid.geometry().viewport,
+            self.grid.visible_height(),
         );
         let at = self.now(cx);
         let input = match target {

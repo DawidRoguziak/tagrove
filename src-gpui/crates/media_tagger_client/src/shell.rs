@@ -17,33 +17,60 @@ use crate::{
 /// header writes it literally as well.
 pub const PRODUCT_NAME: &str = "Tagrove";
 
-/// `.workspace-search`: the first header row.
+/// The floating header (ADR 0070): an island over the top of the view, inset from
+/// the window's sides and top, with rounded corners, a border and a shadow. What
+/// lies under it scrolls under it.
+pub mod island {
+    /// The distance from the top of the view.
+    pub const TOP: f32 = 10.0;
+    /// The distance from the left and the right side of the settings page.
+    pub const SIDE: f32 = 20.0;
+    /// The gallery's island lies this far inside the tiles' columns on both sides,
+    /// so that its edges do not run along the edges of the tiles.
+    pub const TILE_INSET: f32 = 24.0;
+    pub const RADIUS: f32 = 14.0;
+    /// The width of the island's border, on each side.
+    pub const BORDER: f32 = 1.0;
+    /// The height of the gallery's island before it was measured: both rows at
+    /// their minimum height, the line between them and the top and bottom borders.
+    pub const ESTIMATED_HEIGHT: f32 =
+        super::search_row::MIN_HEIGHT + super::tools_row::MIN_HEIGHT + 1.0 + 2.0 * BORDER;
+    /// The line between the rows stops this far from the island's sides.
+    pub const DIVIDER_INSET: f32 = 12.0;
+    /// The pill shape of the controls inside the island.
+    pub const PILL_RADIUS: f32 = 999.0;
+}
+
+/// The first row of the island: identity, search, settings and window buttons.
 pub mod search_row {
-    pub const MIN_HEIGHT: f32 = 52.0;
-    pub const PADDING_Y: f32 = 6.0;
-    pub const PADDING_X: f32 = 16.0;
-    /// The identity column (`grid-template-columns: 180px …`).
-    pub const IDENTITY_WIDTH: f32 = 180.0;
-    pub const COLUMN_GAP: f32 = 20.0;
-    /// The settings button and the window controls (`gap-3`).
-    pub const ACTIONS_GAP: f32 = 12.0;
+    pub const MIN_HEIGHT: f32 = 44.0;
+    pub const PADDING_Y: f32 = 4.0;
+    pub const PADDING_X: f32 = 12.0;
+    /// Between the identity (as wide as the logo and the name), the search field and
+    /// the buttons: the same gap on both sides of the field.
+    pub const COLUMN_GAP: f32 = 16.0;
+    /// The settings button and the window controls.
+    pub const ACTIONS_GAP: f32 = 8.0;
+    /// The settings button: a round 32 px icon button.
+    pub const SETTINGS_SIZE: f32 = 32.0;
 }
 
 /// `.workspace-identity`: logo and name.
 pub mod identity {
-    pub const LOGO_SIZE: f32 = 32.0;
-    pub const GAP: f32 = 10.0;
-    pub const FONT_SIZE: f32 = 18.0;
+    pub const LOGO_SIZE: f32 = 28.0;
+    pub const GAP: f32 = 8.0;
+    pub const FONT_SIZE: f32 = 16.0;
     pub const FONT_WEIGHT: f32 = 600.0;
     /// `letter-spacing: -0.02em` at 18 px.
     pub const LETTER_SPACING: f32 = -0.36;
 }
 
-/// `.workspace-tools`: the second header row.
+/// The second row of the island: media kind, favourites, tag list, count, bulk
+/// actions and tile size.
 pub mod tools_row {
-    pub const MIN_HEIGHT: f32 = 44.0;
-    pub const PADDING_Y: f32 = 5.0;
-    pub const PADDING_X: f32 = 16.0;
+    pub const MIN_HEIGHT: f32 = 36.0;
+    pub const PADDING_Y: f32 = 2.0;
+    pub const PADDING_X: f32 = 12.0;
     pub const GAP: f32 = 8.0;
     /// `.workspace-sizing`: bulk toggle and tile size, pushed to the right.
     pub const SIZING_GAP: f32 = 16.0;
@@ -51,7 +78,7 @@ pub mod tools_row {
     pub const TILE_SIZE_GAP: f32 = 12.0;
     pub const TILE_SIZE_PADDING_LEFT: f32 = 16.0;
     pub const SLIDER_WIDTH: f32 = 112.0;
-    pub const SLIDER_PADDING_Y: f32 = 12.0;
+    pub const SLIDER_PADDING_Y: f32 = 8.0;
     /// The bulk-actions toggle: `gap-2` between its icon and its label. The icon is
     /// 20 px: the `h-4 w-4` the toggle gives `UiIcon` loses to the icon's own
     /// `h-5 w-5`, which comes later in the stylesheet.
@@ -76,17 +103,17 @@ pub fn bulk_toggle_keys(selection_mode: bool) -> (&'static str, &'static str) {
 pub mod count_chip {
     pub const GAP: f32 = 8.0;
     pub const PADDING_Y: f32 = 2.0;
-    pub const PADDING_X: f32 = 8.0;
-    pub const RADIUS: f32 = 4.0;
+    pub const PADDING_X: f32 = 10.0;
+    /// A pill, like the other controls of the island.
+    pub const RADIUS: f32 = super::island::PILL_RADIUS;
     pub const FONT_SIZE: f32 = 12.0;
     pub const DOT_SIZE: f32 = 6.0;
 }
 
-/// The settings page header (`px-4 py-3 sm:px-6`, `gap-4`).
+/// The settings page header: a floating island like the gallery's (ADR 0070).
 pub mod settings_header {
-    pub const PADDING_Y: f32 = 12.0;
-    /// `sm:px-6`: the window is never narrower than its 1000 px minimum.
-    pub const PADDING_X: f32 = 24.0;
+    pub const PADDING_Y: f32 = 8.0;
+    pub const PADDING_X: f32 = 12.0;
     pub const GAP: f32 = 16.0;
     pub const LOGO_SIZE: f32 = 28.0;
     /// The heading block: `border-l pl-4`.
@@ -105,7 +132,7 @@ pub mod settings_header {
     pub const BODY_PADDING_TOP: f32 = 20.0;
 }
 
-/// The gallery section around the grid and the empty state (`sm:pt-5`).
+/// The gallery section around the grid and the empty state, below the island.
 pub const GALLERY_PADDING_TOP: f32 = 20.0;
 
 /// `GalleryEmptyState`.

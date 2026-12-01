@@ -57,7 +57,7 @@ use media_tagger_client::{
         status::progress_bar,
         OperationSection, SectionStatus, SettingsCommand, SettingsSection,
     },
-    shell::{settings_header, PRODUCT_NAME},
+    shell::{island, settings_header, PRODUCT_NAME},
     shortcuts::KeyContext,
     theme::{Rgba, ThemeName, RADII, TYPOGRAPHY},
     window_chrome::DragSurface,
@@ -2185,73 +2185,77 @@ impl Render for SettingsView {
             self.scripted_page_laid_out = false;
         }
 
-        let header = drag_surface(
-            div()
-                .debug_selector(|| HEADER_SELECTOR.to_owned())
-                .flex_none()
-                .bg(color(colors.window_chrome_bg))
-                .border_b_1()
-                .border_color(color(colors.border_soft))
-                .px(px(settings_header::PADDING_X))
-                .py(px(settings_header::PADDING_Y)),
-            &self.drag,
-        )
-        .child(
-            div()
-                .flex()
-                .w_full()
-                .items_center()
-                .gap(px(settings_header::GAP))
-                .child(
-                    no_drag(
-                        div()
-                            .id("settings-back-slot")
-                            .debug_selector(|| BACK_ID.to_owned()),
-                    )
+        // The same floating island as the gallery's header (ADR 0070). The page
+        // does not scroll under it: it keeps its place above the page. The strip
+        // above it moves the window, as the island does.
+        let island_box = div()
+            .debug_selector(|| HEADER_SELECTOR.to_owned())
+            .mx(px(island::SIDE))
+            .rounded(px(island::RADIUS))
+            .bg(color(colors.window_chrome_bg))
+            .border_1()
+            .border_color(color(colors.border_soft))
+            .shadow(box_shadows(theme.tokens().shadows.floating))
+            .px(px(settings_header::PADDING_X))
+            .py(px(settings_header::PADDING_Y))
+            .child(
+                div()
+                    .flex()
+                    .w_full()
+                    .items_center()
+                    .gap(px(settings_header::GAP))
                     .child(
-                        Button::new(BACK_ID, back.clone())
-                            .variant(ButtonVariant::Ghost)
-                            .leading_icon(IconName::ArrowLeft, settings_header::BACK_ICON_SIZE)
-                            .gap(settings_header::BACK_GAP)
-                            .tooltip(back.clone())
-                            .aria_label(back)
-                            .on_click(move |_, _, cx| {
-                                runtime::send(&runtime, RuntimeInput::CloseSettings, cx)
-                            }),
-                    ),
-                )
-                .child(logo(settings_header::LOGO_SIZE))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .border_l_1()
-                        .border_color(color(colors.border_soft))
-                        .pl(px(settings_header::HEADING_PADDING_LEFT))
-                        .child(
+                        no_drag(
                             div()
-                                .debug_selector(|| HEADING_SELECTOR.to_owned())
-                                .truncate()
-                                .text_size(px(settings_header::HEADING_SIZE))
-                                .line_height(relative(settings_header::HEADING_LINE_HEIGHT))
-                                .font_weight(weight(TYPOGRAPHY.heading_weight))
-                                .child(i18n.t("settings.page.heading")),
+                                .id("settings-back-slot")
+                                .debug_selector(|| BACK_ID.to_owned()),
                         )
                         .child(
-                            div()
-                                .mt(px(settings_header::DESCRIPTION_MARGIN_TOP))
-                                .text_size(px(TYPOGRAPHY.xs.size))
-                                .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                                .text_color(color(colors.text_muted))
-                                .child(i18n.t("settings.page.description")),
+                            Button::new(BACK_ID, back.clone())
+                                .variant(ButtonVariant::Ghost)
+                                .leading_icon(IconName::ArrowLeft, settings_header::BACK_ICON_SIZE)
+                                .gap(settings_header::BACK_GAP)
+                                .tooltip(back.clone())
+                                .aria_label(back)
+                                .on_click(move |_, _, cx| {
+                                    runtime::send(&runtime, RuntimeInput::CloseSettings, cx)
+                                }),
                         ),
-                )
-                .child(chrome::window_controls(
-                    &i18n,
-                    theme,
-                    chrome::window_state(window),
-                )),
-        );
+                    )
+                    .child(logo(settings_header::LOGO_SIZE))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .border_l_1()
+                            .border_color(color(colors.border_soft))
+                            .pl(px(settings_header::HEADING_PADDING_LEFT))
+                            .child(
+                                div()
+                                    .debug_selector(|| HEADING_SELECTOR.to_owned())
+                                    .truncate()
+                                    .text_size(px(settings_header::HEADING_SIZE))
+                                    .line_height(relative(settings_header::HEADING_LINE_HEIGHT))
+                                    .font_weight(weight(TYPOGRAPHY.heading_weight))
+                                    .child(i18n.t("settings.page.heading")),
+                            )
+                            .child(
+                                div()
+                                    .mt(px(settings_header::DESCRIPTION_MARGIN_TOP))
+                                    .text_size(px(TYPOGRAPHY.xs.size))
+                                    .line_height(px(TYPOGRAPHY.xs.line_height_px()))
+                                    .text_color(color(colors.text_muted))
+                                    .child(i18n.t("settings.page.description")),
+                            ),
+                    )
+                    .child(chrome::window_controls(
+                        &i18n,
+                        theme,
+                        chrome::window_state(window),
+                    )),
+            );
+        let header =
+            drag_surface(div().flex_none().pt(px(island::TOP)), &self.drag).child(island_box);
 
         let sections = [
             self.scan_section(&i18n, theme, cx),

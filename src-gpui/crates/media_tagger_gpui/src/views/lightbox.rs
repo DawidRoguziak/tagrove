@@ -44,10 +44,10 @@ use std::{
 };
 
 use gpui::{
-    actions, anchored, canvas, deferred, div, point, prelude::*, px, relative, AnyElement, App,
-    Bounds, ClickEvent, ClipboardItem, Context, CursorStyle, DispatchPhase, Entity, FocusHandle,
-    Focusable, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Role, SharedString, Subscription, Task, WeakFocusHandle, Window,
+    actions, anchored, canvas, deferred, div, prelude::*, px, relative, AnyElement, App, Bounds,
+    ClickEvent, ClipboardItem, Context, CursorStyle, DispatchPhase, Entity, FocusHandle, Focusable,
+    KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Role, SharedString, Subscription, Task, WeakFocusHandle, Window,
 };
 use media_tagger_client::{
     bulk::{parse_media_group_order, GroupOrderDraft},
@@ -270,6 +270,10 @@ struct Frame {
     window_cursor: Option<StageCursor>,
     viewport_width: f32,
     viewport_height: f32,
+    /// Where the window's own box starts and how round its corners are: the
+    /// lightbox covers the window inside its shadow margin (ADR 0070).
+    window_origin: gpui::Point<Pixels>,
+    window_radius: f32,
     shell_width: f32,
 }
 
@@ -1738,9 +1742,12 @@ impl LightboxView {
         let content = self.stage_content(&shown, cx);
         let i18n = self.runtime.read(cx).i18n();
         let fading = self.modal.read(cx).is_fading(cx);
-        let viewport = window.viewport_size();
-        let (viewport_width, viewport_height) =
-            (f32::from(viewport.width), f32::from(viewport.height));
+        let window_box = crate::ui::window_frame::content_bounds(window, cx);
+        let window_radius = crate::ui::window_frame::shape(window, cx).radius;
+        let (viewport_width, viewport_height) = (
+            f32::from(window_box.size.width),
+            f32::from(window_box.size.height),
+        );
         let session = self.session.as_mut()?;
         if session.animate(now) || fading {
             window.request_animation_frame();
@@ -1782,6 +1789,8 @@ impl LightboxView {
             window_cursor: session.controls().window_cursor(),
             viewport_width,
             viewport_height,
+            window_origin: window_box.origin,
+            window_radius,
             shell_width,
             i18n,
             shown,
@@ -1936,6 +1945,7 @@ impl Render for LightboxView {
             .occlude()
             .w(px(frame.viewport_width))
             .h(px(frame.viewport_height))
+            .rounded(px(frame.window_radius))
             .flex()
             .items_center()
             .justify_center()
@@ -1959,8 +1969,7 @@ impl Render for LightboxView {
             .child(dialog);
         div()
             .child(
-                deferred(anchored().position(point(px(0.), px(0.))).child(overlay))
-                    .with_priority(1),
+                deferred(anchored().position(frame.window_origin).child(overlay)).with_priority(1),
             )
             .child(notice)
             .into_any_element()

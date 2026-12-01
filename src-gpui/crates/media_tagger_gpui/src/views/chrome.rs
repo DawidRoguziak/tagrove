@@ -17,11 +17,11 @@ use gpui::{
 use media_tagger_client::{
     controls::{button_visuals, ButtonState, ButtonVariant},
     i18n::I18n,
-    theme::{ThemeName, RADII},
+    theme::ThemeName,
     window_chrome::{
         resize_edges, DragAction, DragSurface, ResizeCursor, ResizeDirection, WindowControl,
-        WindowState, CONTROLS_GAP, CONTROLS_LABEL_KEY, CONTROLS_PADDING_LEFT, CONTROL_SIZE,
-        EDGE_THICKNESS,
+        WindowState, CONTROLS_GAP, CONTROLS_LABEL_KEY, CONTROLS_PADDING_LEFT, CONTROL_ICON_SIZE,
+        CONTROL_SIZE, EDGE_THICKNESS,
     },
 };
 
@@ -126,7 +126,7 @@ impl RenderOnce for WindowButton {
             .items_center()
             .justify_center()
             .size(px(CONTROL_SIZE))
-            .rounded(px(RADII.control))
+            .rounded_full()
             .bg(color(rest.background))
             .cursor_pointer()
             .hover(move |style| style.bg(color(hover.background)))
@@ -134,12 +134,12 @@ impl RenderOnce for WindowButton {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, window, _| activate(control, window))
             .when(focus_visible, |button| {
-                button.child(focus_ring(ring, RADII.control, RingBorder::NONE))
+                button.child(focus_ring(ring, CONTROL_SIZE / 2.0, RingBorder::NONE))
             })
             .child(
                 svg()
                     .path(control.icon(state).asset_path(false))
-                    .size(px(crate::ui::icon::ICON_SIZE))
+                    .size(px(CONTROL_ICON_SIZE))
                     .flex_none()
                     .text_color(color(rest.foreground))
                     .group_hover(group, move |style| {
@@ -172,12 +172,13 @@ fn cursor(cursor: ResizeCursor) -> CursorStyle {
 }
 
 /// The resize grips of `state`, each absolutely placed over the window's content.
-/// A primary press hands the resize to the window manager.
-pub fn resize_grips(state: WindowState) -> Vec<AnyElement> {
+/// A primary press hands the resize to the window manager. `inset` is the shadow
+/// margin of a rounded window, which the grips cover.
+pub fn resize_grips(state: WindowState, inset: f32) -> Vec<AnyElement> {
     resize_edges(state)
         .iter()
         .map(|&direction| {
-            let rect = direction.rect();
+            let rect = direction.rect_with_inset(inset);
             let mut grip = div()
                 .id(SharedString::from(grip_selector(direction)))
                 .debug_selector(move || grip_selector(direction))

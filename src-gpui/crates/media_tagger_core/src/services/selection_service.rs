@@ -9,8 +9,6 @@
 
 use std::{sync::Arc, time::Instant};
 
-use serde::Deserialize;
-
 use crate::{
     db,
     error::AppResult,
@@ -20,15 +18,13 @@ use crate::{
 };
 
 /// The metadata change applied to every selected asset.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub enum SelectionMutation {
     /// Adds tags (never removes any), like `merge_asset_tags_bulk`.
     MergeTags { tags: Vec<String> },
     /// Favorites all selected assets unless all already are, then clears all.
     ToggleFavorite,
     /// Assigns the group key with orders 1..n in selection order, or clears it.
-    #[serde(rename_all = "camelCase")]
     SetMediaGroup { media_group_key: Option<String> },
 }
 

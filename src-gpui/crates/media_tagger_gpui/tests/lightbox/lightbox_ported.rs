@@ -1533,6 +1533,57 @@ fn keeps_the_confirmation_and_the_tag_field_focus_across_writes(cx: &mut TestApp
     assert_eq!(selected_id(&window, &cx), None);
 }
 
+/// After a tag is added the field keeps the focus for the next one and holds the
+/// arrows; Escape, or a press on the stage, takes the focus out of it, and the arrows
+/// go to the previous and next result again. A second Escape closes the lightbox.
+#[gpui::test]
+fn escape_or_a_press_beside_the_tag_field_gives_the_arrows_back_to_the_results(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    focus(&view, FocusTarget::TagInput, &mut cx);
+    cx.simulate_input("dog");
+    cx.simulate_keystrokes("enter");
+    settle(&fixture, &mut cx);
+    settle(&fixture, &mut cx);
+    assert_eq!(shown_tags(&view, &cx), ["cat", "dog"]);
+    assert!(focused(&view, FocusTarget::TagInput, &mut cx));
+    cx.simulate_keystrokes("right");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        selected_id(&window, &cx),
+        Some(1),
+        "the field holds the arrows"
+    );
+
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert!(
+        view.read_with(&cx, |view, _| view.is_open()),
+        "only the field let go"
+    );
+    assert!(!focused(&view, FocusTarget::TagInput, &mut cx));
+    assert!(focused(&view, FocusTarget::Shell, &mut cx));
+    cx.simulate_keystrokes("right");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(2));
+
+    focus(&view, FocusTarget::TagInput, &mut cx);
+    click(&fixture, lightbox::STAGE_SELECTOR, &mut cx);
+    assert!(!focused(&view, FocusTarget::TagInput, &mut cx));
+    assert!(focused(&view, FocusTarget::Shell, &mut cx));
+    cx.simulate_keystrokes("left");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(1));
+
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), None);
+}
+
 /// LightboxModal.test.tsx, "still resets the confirmation and Information when the
 /// selected ID changes": the view half.
 #[gpui::test]

@@ -112,6 +112,9 @@ pub struct VideoParts {
     pub rate_button: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The layer of the open speed menu.
     pub rate_menu: Option<LayerId>,
+    /// The open speed menu was opened by a pointer press: a focus inside it goes to
+    /// the dialog when it closes, not back to the speed button.
+    pub rate_menu_by_pointer: bool,
     /// The render size last sent.
     pub render_size: Option<(u32, u32)>,
     /// A comparison scenario's video was paused on its first frame.
@@ -137,6 +140,7 @@ impl VideoParts {
             volume_track: Rc::default(),
             rate_button: Rc::default(),
             rate_menu: None,
+            rate_menu_by_pointer: false,
             render_size: None,
             scripted_pause: false,
         }
@@ -266,17 +270,42 @@ impl LightboxView {
         });
     }
 
+    /// Flips the pause of the video.
+    pub(super) fn toggle_pause(&mut self, cx: &mut Context<Self>) {
+        self.video_control(vec![PlayerCommand::TogglePause], cx);
+    }
+
     fn seek_by(&mut self, seconds: f64, cx: &mut Context<Self>) {
         self.video_control(vec![PlayerCommand::SeekRelative(seconds)], cx);
     }
 
-    /// A left click on the picture: the player takes the focus and the pause flips.
+    /// A left click on the picture flips the pause. The dialog takes the focus, not
+    /// the player: a pointer leaves the arrows to the previous and next result, and
+    /// Space on the dialog flips the pause as well (`dialog_key`).
     fn player_clicked(&mut self, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(event, ClickEvent::Keyboard(_)) {
             return;
         }
-        window.focus(&self.video.player_focus, cx);
+        self.focus_dialog(window, cx);
         self.video_control(vec![PlayerCommand::TogglePause], cx);
+    }
+
+    /// Whether a control of the video has the focus: the picture, a slider or a
+    /// button of the bar. A pointer press on one of them leaves the focus to the
+    /// dialog (`LightboxView::dialog_pressed`); Tab still reaches each of them.
+    pub(super) fn video_control_focused(&self, window: &Window) -> bool {
+        let parts = &self.video;
+        [
+            &parts.player_focus,
+            &parts.seek_focus,
+            &parts.play_focus,
+            &parts.mute_focus,
+            &parts.volume_focus,
+            &parts.rate_focus,
+            &parts.fullscreen_focus,
+        ]
+        .into_iter()
+        .any(|focus| focus.is_focused(window))
     }
 
     /// Space and Enter on the focused picture flip the pause; a held key repeats
@@ -351,11 +380,9 @@ impl LightboxView {
         if track == Track::Seek && !can_seek {
             return;
         }
-        let focus = match track {
-            Track::Seek => self.video.seek_focus.clone(),
-            Track::Volume => self.video.volume_focus.clone(),
-        };
-        window.focus(&focus, cx);
+        // The dialog keeps the focus: after a drag the arrows go to the previous and
+        // next result, not to the slider. Tab still focuses the slider and its keys.
+        self.focus_dialog(window, cx);
         match track {
             Track::Seek => self.video.seek_drag.press(fraction),
             Track::Volume => self.video.volume_drag.press(fraction),
@@ -405,10 +432,11 @@ impl LightboxView {
         self.video.rate_menu.is_some()
     }
 
-    fn open_rate_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_rate_menu(&mut self, pointer: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.video.rate_menu.is_some() {
             return;
         }
+        self.video.rate_menu_by_pointer = pointer;
         let view = cx.entity().downgrade();
         self.video.rate_menu = Some(layers::register(
             LayerOptions::nonmodal(move |window, cx| {
@@ -437,9 +465,17 @@ impl LightboxView {
 
     /// Closes the speed menu; the focus goes back to its button if it was inside.
     pub(super) fn close_rate_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_rate_menu_by(false, window, cx);
+    }
+
+    /// Closes the speed menu. A focus that was inside goes back to the speed button
+    /// after a key, and to the dialog after a pointer press, whose arrows then go to
+    /// the previous and next result.
+    fn close_rate_menu_by(&mut self, pointer: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(layer) = self.video.rate_menu.take() else {
             return;
         };
+        let pointer = pointer || std::mem::take(&mut self.video.rate_menu_by_pointer);
         let inside = self
             .video
             .rate_entries
@@ -447,16 +483,29 @@ impl LightboxView {
             .any(|entry| entry.is_focused(window));
         layers::release(
             layer,
-            inside.then(|| self.video.rate_focus.clone()),
+            inside.then(|| {
+                if pointer {
+                    self.dialog_focus(cx)
+                } else {
+                    self.video.rate_focus.clone()
+                }
+            }),
             window,
             cx,
         );
         cx.notify();
     }
 
-    fn rate_chosen(&mut self, rate: f64, window: &mut Window, cx: &mut Context<Self>) {
+    fn rate_chosen(
+        &mut self,
+        rate: f64,
+        event: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.video_control(vec![PlayerCommand::SetRate(rate)], cx);
-        self.close_rate_menu(window, cx);
+        let pointer = !matches!(event, ClickEvent::Keyboard(_));
+        self.close_rate_menu_by(pointer, window, cx);
     }
 
     // ----- drawing -----
@@ -1023,11 +1072,12 @@ impl LightboxView {
                 window,
                 cx,
             )
-            .on_click(cx.listener(|this, _, window, cx| {
+            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                let pointer = !matches!(event, ClickEvent::Keyboard(_));
                 if this.rate_menu_open() {
-                    this.close_rate_menu(window, cx);
+                    this.close_rate_menu_by(pointer, window, cx);
                 } else {
-                    this.open_rate_menu(window, cx);
+                    this.open_rate_menu(pointer, window, cx);
                 }
             }));
         let fullscreen_button = self
@@ -1089,9 +1139,16 @@ impl LightboxView {
             .w(px(bar.width as f32))
             .h(px(bar.height as f32))
             .overflow_hidden()
-            // Over the picture: a press on the bar is not a click on the video.
+            // Over the picture: a press on the bar is not a click on the video. It goes
+            // no further, so the dialog's own press (the focus) is made here.
             .block_mouse_except_scroll()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.dialog_pressed(window, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .bg(gpui::linear_gradient(
                 180.,
                 gpui::linear_color_stop(color(style::GRADIENT_END.with_alpha_percent(0)), 0.),
@@ -1156,9 +1213,9 @@ impl LightboxView {
                             .border_color(color(style::FOCUS_RING)),
                     )
                 })
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.rate_chosen(choice, window, cx)),
-                )
+                .on_click(cx.listener(move |this, event, window, cx| {
+                    this.rate_chosen(choice, event, window, cx)
+                }))
         });
         let menu = div()
             .id(VIDEO_RATE_MENU_SELECTOR)
@@ -1182,7 +1239,7 @@ impl LightboxView {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();
-                    this.close_rate_menu(window, cx);
+                    this.close_rate_menu_by(true, window, cx);
                 }),
             )
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())

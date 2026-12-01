@@ -40,6 +40,18 @@ const video = (snapshot) => {
   return snapshot.lightbox.video;
 };
 const last = (snapshot) => snapshot.focus.at(-1);
+// The key context of the lightbox's dialog: where a pointer press on the video leaves the focus.
+const DIALOG = "UiModal Lightbox";
+
+// Tab until the focus is in `context` for the `nth` time; the snapshot then.
+async function tabTo(command, context, nth = 1, max = 30) {
+  let seen = 0;
+  for (let step = 0; step < max; step++) {
+    const snapshot = (await command("keys", "Tab")).snapshot;
+    if (last(snapshot) === context && ++seen === nth) return snapshot;
+  }
+  assert.fail(`Tab did not reach ${context} #${nth} within ${max} steps`);
+}
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // A point on the picture of the video: above the middle of its control bar, which lies over the
@@ -186,13 +198,15 @@ export const VIDEO_STEPS = Object.freeze([
       const session = video(open).session;
       assert.equal(video(open).state, "playing");
       const picture = at(await picturePoint(command, "lightbox.videoControls.pause"));
-      // A click on the picture focuses the player and flips the pause.
+      // A click on the picture flips the pause and leaves the focus to the dialog (ADR 0069),
+      // where Space flips it too.
       const paused = (await command("click", ...picture)).snapshot;
       assert.equal(video(paused).state, "paused");
-      assert.equal(last(paused), "VideoPlayer");
-      assert.equal(video((await command("click", ...picture)).snapshot).state, "playing");
+      assert.equal(last(paused), DIALOG);
+      assert.equal(video((await command("keys", "space")).snapshot).state, "playing");
       assert.equal(video((await command("click", ...picture)).snapshot).state, "paused");
-      // The arrows of the focused player seek by five seconds, within the video.
+      // The arrows of the player, focused by Tab, seek by five seconds, within the video.
+      await tabTo(command, "VideoPlayer");
       await command("keys", "Left");
       const start = video((await command("keys", "Left")).snapshot);
       close(start.time, 0, "two seeks back reach the start");
@@ -209,8 +223,9 @@ export const VIDEO_STEPS = Object.freeze([
       // Mute, then the volume slider beside it (PageDown is a tenth), which unmutes; mute again.
       const muted = (await command("click", "@button:lightbox.videoControls.mute")).snapshot;
       assert.equal(video(muted).muted, true);
-      assert.equal(last(muted), "VideoControl");
-      assert.equal(last((await command("keys", "Tab")).snapshot), "UiSlider");
+      assert.equal(last(muted), DIALOG, "a press on the bar leaves the focus to the dialog");
+      // The volume slider is the second slider in the Tab order, after the seek bar.
+      await tabTo(command, "UiSlider", 2);
       let lowered;
       for (let step = 0; step < 6; step++) lowered = (await command("keys", "Next")).snapshot;
       close(video(lowered).volume, 0.4, "six pages down", 0.001);

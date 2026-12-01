@@ -309,7 +309,10 @@ fn suppresses_held_keys_and_modifiers_on_the_player(cx: &mut TestAppContext) {
     let fixture = Fixture::new();
     let player = Arc::new(FakePlayer::new());
     let (window, mut cx) = playing(&fixture, &player, 0, cx);
-    click(lightbox::VIDEO_PLAYER_SELECTOR, &mut cx);
+    // The player as Tab reaches it: a press leaves the focus to the dialog.
+    let view = view(&window, &cx);
+    let focus = view.read_with(&cx, |view, _| view.video_player_focus().clone());
+    cx.update(|window, cx| window.focus(&focus, cx));
     settle(&fixture, &mut cx);
     player.take_calls();
 

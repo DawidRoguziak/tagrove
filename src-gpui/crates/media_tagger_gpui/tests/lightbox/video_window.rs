@@ -145,6 +145,9 @@ fn the_speed_menu_closes_with_escape_or_a_press_beside_it_and_sets_the_rate(
         Some(1),
         "Escape closed the menu only"
     );
+    // The menu was opened by a press: the focus goes to the dialog, not the button.
+    let dialog = view.read_with(&cx, |view, cx| view.focus_handle_of(FocusTarget::Shell, cx));
+    assert!(cx.update(|window, _| dialog.is_focused(window)));
 
     click(lightbox::VIDEO_RATE_ID, &mut cx);
     settle(&fixture, &mut cx);
@@ -167,17 +170,66 @@ fn the_speed_menu_closes_with_escape_or_a_press_beside_it_and_sets_the_rate(
     assert_eq!(player.controls(), [(1, PlayerCommand::SetRate(1.5))]);
     assert!(!menu_open(&cx));
 
-    // The choice gives the focus back to the speed button, whose arrows neither seek
-    // nor go to another result.
+    // A choice by the pointer leaves the focus to the dialog, not to the speed
+    // button, whose arrows neither seek nor go to another result.
     let rate_focus = view.read_with(&cx, |view, _| view.video_rate_focus().clone());
-    assert!(cx.update(|window, _| rate_focus.is_focused(window)));
+    assert!(!cx.update(|window, _| rate_focus.is_focused(window)));
     player.take_calls();
-    for key in ["right", "left"] {
-        cx.simulate_keystrokes(key);
-        settle(&fixture, &mut cx);
-        assert!(player.controls().is_empty(), "{key} did not seek");
-        assert_eq!(selected_id(&window, &cx), Some(1), "{key} did not navigate");
-    }
+    cx.simulate_keystrokes("right");
+    settle(&fixture, &mut cx);
+    assert!(player.controls().is_empty(), "{:?}", player.controls());
+    assert_eq!(selected_id(&window, &cx), Some(2));
+}
+
+/// A press or a drag on the seek bar seeks and leaves the focus to the dialog: the
+/// arrows go to the next result, not to the slider, which only Tab focuses.
+#[gpui::test]
+fn a_press_on_the_seek_bar_leaves_the_arrows_to_the_results(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let player = Arc::new(FakePlayer::new());
+    let (window, mut cx) = playing(&fixture, &player, 0, cx);
+    let view = view(&window, &cx);
+    let seek_focus = view.read_with(&cx, |view, _| view.video_seek_focus().clone());
+    let dialog = view.read_with(&cx, |view, cx| view.focus_handle_of(FocusTarget::Shell, cx));
+    player.take_calls();
+
+    let seek = cx
+        .debug_bounds(lightbox::VIDEO_SEEK_SELECTOR)
+        .expect("seek bar");
+    cx.simulate_click(seek.center(), Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(
+        matches!(player.controls().last(), Some((1, PlayerCommand::Seek(_)))),
+        "{:?}",
+        player.controls()
+    );
+    assert!(!cx.update(|window, _| seek_focus.is_focused(window)));
+    assert!(cx.update(|window, _| dialog.is_focused(window)));
+    player.take_calls();
+    cx.simulate_keystrokes("right");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(2));
+    assert!(player.controls().is_empty(), "{:?}", player.controls());
+}
+
+/// The seek bar as Tab reaches it keeps its own keys.
+#[gpui::test]
+fn the_seek_bar_focused_by_tab_keeps_its_arrows(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let player = Arc::new(FakePlayer::new());
+    let (window, mut cx) = playing(&fixture, &player, 0, cx);
+    let view = view(&window, &cx);
+    let seek_focus = view.read_with(&cx, |view, _| view.video_seek_focus().clone());
+    cx.update(|window, cx| window.focus(&seek_focus, cx));
+    player.take_calls();
+    cx.simulate_keystrokes("right");
+    settle(&fixture, &mut cx);
+    assert!(
+        matches!(player.controls().last(), Some((1, PlayerCommand::Seek(_)))),
+        "{:?}",
+        player.controls()
+    );
+    assert_eq!(selected_id(&window, &cx), Some(1));
 }
 
 #[gpui::test]
@@ -188,11 +240,27 @@ fn the_arrows_seek_on_the_player_and_navigate_elsewhere(cx: &mut TestAppContext)
     let view = view(&window, &cx);
     player.take_calls();
 
-    // A click on the picture focuses the player and flips the pause.
+    // A click on the picture flips the pause and leaves the focus to the dialog,
+    // where Space flips it again.
     click(lightbox::VIDEO_PLAYER_SELECTOR, &mut cx);
     settle(&fixture, &mut cx);
     let focus = view.read_with(&cx, |view, _| view.video_player_focus().clone());
-    assert!(cx.update(|window, _| focus.is_focused(window)));
+    let dialog = view.read_with(&cx, |view, cx| view.focus_handle_of(FocusTarget::Shell, cx));
+    assert!(!cx.update(|window, _| focus.is_focused(window)));
+    assert!(cx.update(|window, _| dialog.is_focused(window)));
+    cx.simulate_keystrokes("space");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        player.controls(),
+        [
+            (1, PlayerCommand::TogglePause),
+            (1, PlayerCommand::TogglePause)
+        ]
+    );
+    player.take_calls();
+
+    // The player as Tab reaches it seeks with the arrows.
+    cx.update(|window, cx| window.focus(&focus, cx));
     for key in ["right", "left", "space", "enter"] {
         cx.simulate_keystrokes(key);
     }
@@ -200,7 +268,6 @@ fn the_arrows_seek_on_the_player_and_navigate_elsewhere(cx: &mut TestAppContext)
     assert_eq!(
         player.controls(),
         [
-            (1, PlayerCommand::TogglePause),
             (1, PlayerCommand::SeekRelative(5.0)),
             (1, PlayerCommand::SeekRelative(-5.0)),
             (1, PlayerCommand::TogglePause),
@@ -213,16 +280,19 @@ fn the_arrows_seek_on_the_player_and_navigate_elsewhere(cx: &mut TestAppContext)
         "the arrows did not navigate"
     );
 
-    // The play button takes the arrows too.
-    click(lightbox::VIDEO_PLAY_ID, &mut cx);
+    // The play button as Tab reaches it takes the arrows too.
+    let play = view.read_with(&cx, |view, _| view.video_play_focus().clone());
+    cx.update(|window, cx| window.focus(&play, cx));
     player.take_calls();
     cx.simulate_keystrokes("right");
     settle(&fixture, &mut cx);
     assert_eq!(player.controls(), [(1, PlayerCommand::SeekRelative(5.0))]);
 
-    // Outside the player the arrows go to the next result.
-    let dialog = view.read_with(&cx, |view, cx| view.focus_handle_of(FocusTarget::Shell, cx));
-    cx.update(|window, cx| window.focus(&dialog, cx));
+    // A click on a button of the bar leaves the focus to the dialog: the arrows go
+    // to the next result.
+    click(lightbox::VIDEO_PLAY_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(cx.update(|window, _| dialog.is_focused(window)));
     cx.simulate_keystrokes("right");
     settle(&fixture, &mut cx);
     assert_eq!(selected_id(&window, &cx), Some(2));

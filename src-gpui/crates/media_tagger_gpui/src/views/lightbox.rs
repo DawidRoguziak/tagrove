@@ -46,8 +46,8 @@ use std::{
 use gpui::{
     actions, anchored, canvas, deferred, div, point, prelude::*, px, relative, AnyElement, App,
     Bounds, ClickEvent, ClipboardItem, Context, CursorStyle, DispatchPhase, Entity, FocusHandle,
-    Focusable, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role,
-    SharedString, Subscription, Task, WeakFocusHandle, Window,
+    Focusable, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Role, SharedString, Subscription, Task, WeakFocusHandle, Window,
 };
 use media_tagger_client::{
     bulk::{parse_media_group_order, GroupOrderDraft},
@@ -595,6 +595,16 @@ impl LightboxView {
         &self.video.player_focus
     }
 
+    /// The focus handle of the video's play button (`KeyContext::VideoControl`).
+    pub fn video_play_focus(&self) -> &FocusHandle {
+        &self.video.play_focus
+    }
+
+    /// The focus handle of the video's seek bar.
+    pub fn video_seek_focus(&self) -> &FocusHandle {
+        &self.video.seek_focus
+    }
+
     /// The focus handle of the video's speed button (`KeyContext::VideoControl`).
     pub fn video_rate_focus(&self) -> &FocusHandle {
         &self.video.rate_focus
@@ -689,9 +699,72 @@ impl LightboxView {
     /// focus while the lightbox is the top layer.
     pub fn focus_lost(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_open() && self.is_top(cx) {
-            let dialog = self.modal.focus_handle(cx);
-            window.focus(&dialog, cx);
+            self.focus_dialog(window, cx);
         }
+    }
+
+    /// The dialog's own focus handle: in the lightbox's key context, where the arrows
+    /// go to the previous and next result and no control or field holds them.
+    fn dialog_focus(&self, cx: &App) -> FocusHandle {
+        self.modal.focus_handle(cx)
+    }
+
+    /// Gives the focus to the dialog itself.
+    fn focus_dialog(&self, window: &mut Window, cx: &mut App) {
+        let dialog = self.dialog_focus(cx);
+        window.focus(&dialog, cx);
+    }
+
+    /// A left press inside the dialog, after its controls had it. A press that no
+    /// control took (the stage, the picture, a text, a blank part of the side panel, a
+    /// disabled button) takes the focus out of a field or a control, as a press on a
+    /// part of the page that cannot be focused does in a browser; the dialog gets it,
+    /// so the arrows go to the previous and next result again. A press on a control
+    /// of the video does the same: the pointer never leaves the arrows to the player,
+    /// a slider or a button of the bar, which only Tab focuses.
+    fn dialog_pressed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.session.as_ref().is_some_and(Session::is_active) {
+            return;
+        }
+        if !window.default_prevented() || self.video_control_focused(window) {
+            self.focus_dialog(window, cx);
+        }
+    }
+
+    /// Space on the dialog itself flips the pause of the video: the focus a press on
+    /// the picture or a control of the bar leaves. A held key repeats nothing.
+    fn dialog_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        if keystroke.modifiers.modified() || keystroke.key != "space" {
+            return;
+        }
+        if !self.dialog_focus(cx).is_focused(window) {
+            return;
+        }
+        let top = self.is_top(cx);
+        let video = self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.kind().is_video());
+        let enabled = self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.keyboard_enabled(top));
+        if !(video && enabled) {
+            return;
+        }
+        cx.stop_propagation();
+        if !event.is_held {
+            self.toggle_pause(cx);
+        }
+    }
+
+    /// Whether a text field of the side panel has the focus: the tag editor's or a
+    /// field of the media group.
+    fn side_field_focused(&self, window: &Window, cx: &App) -> bool {
+        self.editor.focus_handle(cx).is_focused(window)
+            || self.group_key.focus_handle(cx).is_focused(window)
+            || self.group_order.focus_handle(cx).is_focused(window)
     }
 
     /// The notice the dialog shows: that of an accepted deletion that had one (a
@@ -1355,6 +1428,17 @@ impl LightboxView {
     /// Escape, with the lightbox as the top layer.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.now(cx);
+        // Escape in a field of the side panel takes the focus out of it first: the
+        // arrows go to the previous and next result then, and the next Escape goes on.
+        // An open confirmation and fullscreen still go first, as before.
+        let field_first = self.session.as_ref().is_some_and(|session| {
+            session.is_active() && !session.confirm().is_open() && !session.is_fullscreen()
+        });
+        if field_first && self.side_field_focused(window, cx) {
+            self.focus_dialog(window, cx);
+            self.after_change(window, cx);
+            return;
+        }
         let Some(session) = &mut self.session else {
             return;
         };
@@ -1773,7 +1857,13 @@ impl Render for LightboxView {
             // which keeps this order its own.
             .tab_group()
             // A press inside the dialog never reaches the backdrop.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.dialog_pressed(window, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .map(|dialog| {
                 if frame.video_fullscreen {
                     dialog.size_full().bg(color(colors.neutral))
@@ -1811,6 +1901,7 @@ impl Render for LightboxView {
                         &Params::new().with("name", &name),
                     )))
                     .on_scroll(cx.listener(|this, _, window, cx| this.activity(window, cx)))
+                    .on_key_down(cx.listener(Self::dialog_key))
                     .on_action(cx.listener(|this, _: &Previous, window, cx| {
                         this.key(ViewerKey::Previous, window, cx)
                     }))

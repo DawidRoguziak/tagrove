@@ -94,7 +94,10 @@ use std::{sync::Arc, time::Duration};
 
 use media_tagger_core::models::{ScanRoot, ScanSummary};
 
+use media_tagger_core::models::AnimationBackfill;
+
 use crate::{
+    animation_backfill::{BackfillRun, BackfillStep},
     backend::{Backend, BackendError, BackendResult},
     bulk::{Bulk, BulkCommand, BulkEffect, BulkEnv, BulkEvent, BulkInput, BulkView, SummaryLoad},
     gallery::selection::{QuerySnapshot, Selection, SelectionEffect, SelectionInput},
@@ -273,6 +276,11 @@ pub enum RuntimeInput {
     StartupScanFinished {
         result: BackendResult<Option<ScanSummary>>,
     },
+    /// A batch of the backfill of animation flags answered
+    /// ([`crate::animation_backfill`]).
+    AnimationBackfilled {
+        result: BackendResult<AnimationBackfill>,
+    },
     /// A preference save ended; `Err` holds why it failed.
     PrefsSaved {
         result: Result<(), String>,
@@ -330,6 +338,11 @@ pub enum RuntimeEffect {
     ScanStartupRoots {
         progress: Option<OperationId>,
     },
+    /// `backfill_animation_flags` after this cursor, answered with
+    /// [`RuntimeInput::AnimationBackfilled`].
+    BackfillAnimationFlags {
+        cursor: i64,
+    },
     SavePrefs(Prefs),
 }
 
@@ -365,6 +378,8 @@ pub struct AppRuntime {
     /// The refreshes after the startup scan are the runtime's own: another operation
     /// held the settings runner when the runtime started.
     startup_refresh_own: bool,
+    /// The backfill of animation flags ([`crate::animation_backfill`]).
+    animation_backfill: BackfillRun,
     prefs_saving: bool,
     prefs_dirty: bool,
     prefs_error: Option<String>,
@@ -404,6 +419,7 @@ impl AppRuntime {
             scan_roots_request: RequestSlot::default(),
             startup_scan: StartupScanPhase::default(),
             startup_refresh_own: false,
+            animation_backfill: BackfillRun::default(),
             prefs_saving: false,
             prefs_dirty: false,
             prefs_error: None,
@@ -868,8 +884,37 @@ impl AppRuntime {
     }
 
     /// Hands `input` to the settings model and applies what it asks of the runtime.
+    /// Whether the backfill of animation flags is on its way.
+    pub fn animation_backfill_running(&self) -> bool {
+        self.animation_backfill.is_running()
+    }
+
+    /// Asks for a run of the backfill of animation flags.
+    fn request_animation_backfill(&mut self, effects: &mut Vec<RuntimeEffect>) {
+        let step = self.animation_backfill.request();
+        self.animation_backfill_step(step, effects);
+    }
+
+    fn animation_backfill_step(&mut self, step: BackfillStep, effects: &mut Vec<RuntimeEffect>) {
+        match step {
+            BackfillStep::Batch(cursor) => {
+                effects.push(RuntimeEffect::BackfillAnimationFlags { cursor })
+            }
+            BackfillStep::Done { refresh: true } => effects.extend(self.refresh_library()),
+            BackfillStep::Done { refresh: false } | BackfillStep::Wait => {}
+        }
+    }
+
     fn settings_input(&mut self, input: SettingsInput) -> Vec<RuntimeEffect> {
         let mut effects = Vec::new();
+        // A scan or a restore that went through may leave rows without a flag.
+        if let SettingsInput::Reply {
+            reply: SettingsReply::Scanned(Ok(_)) | SettingsReply::BundleImported(Ok(_)),
+            ..
+        } = &input
+        {
+            self.request_animation_backfill(&mut effects);
+        }
         let asked = self.settings.handle(input);
         self.run_settings(asked, &mut effects);
         effects
@@ -1055,6 +1100,14 @@ impl AppRuntime {
                     effects.push(self.refresh_scan_roots());
                 }
                 self.run_settings(asked, &mut effects);
+                // After the refreshes: rows the launch left without a flag.
+                self.request_animation_backfill(&mut effects);
+                effects
+            }
+            RuntimeInput::AnimationBackfilled { result } => {
+                let mut effects = Vec::new();
+                let step = self.animation_backfill.answered(&result);
+                self.animation_backfill_step(step, &mut effects);
                 effects
             }
             RuntimeInput::PrefsSaved { result } => {
@@ -1366,6 +1419,14 @@ impl Runner<AppRuntime> for RuntimeRunner {
                         backend.scan_startup_roots()
                     },
                     |result| RuntimeInput::StartupScanFinished { result },
+                );
+            }
+            RuntimeEffect::BackfillAnimationFlags { cursor } => {
+                let backend = Arc::clone(&self.backend);
+                dispatch.call(
+                    "backfill_animation_flags",
+                    move || backend.backfill_animation_flags(cursor),
+                    |result| RuntimeInput::AnimationBackfilled { result },
                 );
             }
             RuntimeEffect::Settings(call) => self.run_settings_call(call, dispatch),

@@ -12,6 +12,8 @@ mod scan_membership;
 pub use scan_membership::*;
 mod thumbnails;
 pub use thumbnails::*;
+mod animation_flags;
+pub use animation_flags::*;
 mod query_sections;
 
 use std::{

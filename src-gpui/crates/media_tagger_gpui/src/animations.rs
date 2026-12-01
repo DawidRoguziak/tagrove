@@ -14,7 +14,8 @@
 //!   the order the grid listed them. A task whose animation was stopped meanwhile is
 //!   dropped by its id when it comes back.
 //! - **Memory.** Every decoded frame is charged to one [`FrameBudget`] of
-//!   [`FRAME_BUDGET`] bytes, apart from the thumbnails' cache. An animation keeps its
+//!   the frame budget ([`crate::memory::animation_memory`], at least
+//!   [`media_tagger_client::animation::FRAME_BUDGET`]) bytes, apart from the thumbnails' cache. An animation keeps its
 //!   whole first play while that fits its share of the budget ([`CycleChoice`]): once
 //!   the play is complete its frames stay as they were decoded, each a picture the
 //!   atlas took once, and later plays only draw them. Otherwise it streams: the frame
@@ -42,8 +43,7 @@ use std::{
 
 use gpui::{App, AppContext as _, Context, RenderImage, Task, Window};
 use media_tagger_client::animation::{
-    decoder_bytes, parallel_decodes, AnimationId, CycleChoice, FrameBudget, Schedule, FRAME_BUDGET,
-    TILE_DECODER_BUDGET,
+    parallel_decodes, AnimationId, CycleChoice, FrameBudget, Schedule, TILE_DECODER_BUDGET,
 };
 
 use crate::media::{
@@ -154,8 +154,10 @@ struct Player {
     decoder: bool,
     decoder_bytes: usize,
     /// A tile whose decoder found no room: it shows its thumbnail (`Phase::Failed`)
-    /// until it comes into view again, and its file is not remembered as settled.
+    /// until the room it needs (`declined_need`) is free or it comes into view
+    /// again, and its file is not remembered as settled.
     declined: bool,
+    declined_need: usize,
 }
 
 /// A decoded frame on its way into the budget.
@@ -177,9 +179,12 @@ enum Outcome {
     },
     /// The first play ended; the source is not read again.
     End,
-    /// A tile's decoder would not fit the room left among [`TILE_DECODER_BUDGET`]:
-    /// found from the canvas before the file was scanned or a frame decoded.
-    Declined,
+    /// A tile's decoder would not fit the room left for the tiles' decoders: found
+    /// from the canvas before the file was scanned or a frame decoded. `needed`: the
+    /// bytes it would hold.
+    Declined {
+        needed: usize,
+    },
     Failed,
 }
 
@@ -273,8 +278,11 @@ pub struct Animations {
 }
 
 impl Animations {
+    /// Animations within the budgets the start took from the machine's memory
+    /// ([`crate::memory::animation_memory`], ADR 0068).
     pub fn new(cx: &mut Context<Self>) -> Self {
-        Self::with_budget(FRAME_BUDGET, cx)
+        let memory = crate::memory::animation_memory();
+        Self::with_budgets(memory.frames, memory.tile_decoders, cx)
     }
 
     /// Animations whose frames hold at most `budget` bytes together.
@@ -397,6 +405,7 @@ impl Animations {
                 decoder: false,
                 decoder_bytes: 0,
                 declined: false,
+                declined_need: 0,
             },
         );
         self.pump(cx);
@@ -625,6 +634,11 @@ impl Animations {
         self.budget.limit()
     }
 
+    /// What the tiles' decoders may hold together.
+    pub fn decoder_budget(&self) -> usize {
+        self.decoder_budget
+    }
+
     /// Pictures that hold frames now (each a texture once drawn).
     pub fn pictures(&self) -> usize {
         self.players
@@ -830,6 +844,7 @@ impl Animations {
 
     /// Starts decodes while there is room for them, the lightbox's first.
     fn pump(&mut self, cx: &mut Context<Self>) {
+        self.retry_declined();
         while self.running < self.parallel {
             let next = self
                 .players
@@ -841,6 +856,25 @@ impl Animations {
                 break;
             };
             self.start(owner, cx);
+        }
+    }
+
+    /// Tiles in view whose decoder found no room open again once the room they need
+    /// is free: the decoders of animations that keep their whole cycle, or rest on
+    /// their last frame, are given back after their first play, so a tile further
+    /// down the grid would otherwise show its thumbnail until it left the view.
+    fn retry_declined(&mut self) {
+        let free = self
+            .decoder_budget
+            .saturating_sub(self.tile_decoder_bytes());
+        for player in self.players.values_mut() {
+            if player.declined && player.playing && !player.busy && player.declined_need <= free {
+                player.declined = false;
+                player.phase = Phase::Opening;
+                player.choice = CycleChoice::Whole;
+                player.decoded = 0;
+                player.cycle = false;
+            }
         }
     }
 
@@ -878,7 +912,7 @@ impl Animations {
                     timed(Box::new(move || {
                         match FrameSource::open_within(&path, area, fit, room) {
                             Opened::Source(source) => Some(step(source, false)),
-                            Opened::NoRoom => Some(Outcome::Declined),
+                            Opened::NoRoom { needed } => Some(Outcome::Declined { needed }),
                             Opened::Refused => None,
                         }
                     }))
@@ -922,7 +956,7 @@ impl Animations {
                     self.take_frame(owner, source, frame, replayed, cx)
                 }
                 Outcome::End => self.end_of_play(owner, cx),
-                Outcome::Declined => self.decline(owner, cx),
+                Outcome::Declined { needed } => self.decline(owner, needed, cx),
                 Outcome::Failed => self.failed(owner, cx),
             }
             self.release_finished();
@@ -948,10 +982,10 @@ impl Animations {
                 return;
             };
             if player.playing && !player.decoder {
-                let bytes = decoder_bytes(source.info().canvas);
+                let bytes = source.decoder_bytes();
                 if held.saturating_add(bytes) > self.decoder_budget {
                     drop(source);
-                    self.decline(owner, cx);
+                    self.decline(owner, bytes, cx);
                     return;
                 }
                 player.decoder = true;
@@ -1187,10 +1221,11 @@ impl Animations {
         cx.notify();
     }
 
-    /// A tile's decoder found no room among [`TILE_DECODER_BUDGET`]: the tile shows
-    /// its thumbnail, and its frames go back. It tries again once it has left the view
-    /// and comes back (`Self::release_idle_tile` does not remember it as settled).
-    fn decline(&mut self, owner: Owner, cx: &mut Context<Self>) {
+    /// A tile's decoder found no room for its `needed` bytes: the tile shows its
+    /// thumbnail, and its frames go back. It tries again once that much room is free
+    /// ([`Self::retry_declined`]), or once it has left the view and comes back
+    /// (`Self::release_idle_tile` does not remember it as settled).
+    fn decline(&mut self, owner: Owner, needed: usize, cx: &mut Context<Self>) {
         let Some(player) = self.players.get_mut(&owner) else {
             return;
         };
@@ -1200,6 +1235,7 @@ impl Animations {
         player.decoder = false;
         player.phase = Phase::Failed;
         player.declined = true;
+        player.declined_need = needed;
         player.cycle = false;
         let pictures: Vec<Picture> = player
             .singles

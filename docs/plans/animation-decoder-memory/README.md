@@ -1,6 +1,6 @@
 # Mniejsza pamięć dekoderów animacji na kafelkach
 
-Status: plan, nieuruchomiony (2026-11-29). Samodzielny plan, nie epik portu GPUI. Uzupełnia [animation-detection](../animation-detection/README.md), który zmniejszanie pamięci dekodera zostawił poza zakresem.
+Status: zrealizowany 2026-12-01 (wariant W2/W1 zamiast W3, zob. notatki). Pierwotny plan z 2026-11-29. Samodzielny plan, nie epik portu GPUI. Uzupełnia [animation-detection](../animation-detection/README.md), który zmniejszanie pamięci dekodera zostawił poza zakresem.
 
 Przed startem przeczytaj `CLAUDE.md` i [ADR 0058](../../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md).
 
@@ -105,4 +105,11 @@ Na koniec `bun run test:all` jako bramka.
 
 ## Status
 
-Plan, nieuruchomiony. Notatki z realizacji dopisywać na końcu tego pliku.
+Zrealizowany 2026-12-01.
+
+## Notatki z realizacji
+
+- **Krok 0 i bramka.** `gif` 0.14 (`ColorOutput::Indexed`, `read_next_frame`: klatka w rozmiarze prostokąta, już w kolejności wierszy przy przeplocie, paleta lokalna widoczna także przy `skip_frame_decoding`) i `png` 0.18 (`next_frame` w rozmiarze `fcTL`, `frame_control` po klatce, `frame_control` równe `None` przed pierwszą klatką, gdy obraz domyślny nie należy do animacji) potwierdzone testami w projekcie. W3 zaimplementowany i porównany z W0: na syntetycznych wzorach z gęstą przezroczystością średni błąd 1,3–2,4/255, a na GIF-ie zoptymalizowanym tak, jak robią to optymalizatory (tylko zmienione piksele, reszta przezroczysta), widoczna smuga za poruszającym się obiektem i błąd do 51/255. Bramka nie przeszła, więc zgodnie z planem przyjęty został wariant dokładny.
+- **Wdrożone: W2 + W1** (`CompactCanvas` w `media_tagger_client::animation`, kompozytory w `media_tagger_gpui::media::animation`). GIF bez palet lokalnych: indeks i bit „narysowany” na piksel (1,125 B/px, 2,3 MB dla 1080p). GIF z paletą lokalną i APNG: RGBA (4 B/px, 8,3 MB). Klatka redukowana tym samym `AreaReducer`. Tylko kafel (`Fit::Cover`) i tylko płótno, które przez `image` zajęłoby co najmniej 1 MiB (`COMPACT_FROM`); lightbox, małe płótna i WebP zostają przy `image`. Porównanie z `image`: każda klatka różni się najwyżej o 1/255 (zaokrąglenie mieszania APNG).
+- **ADR:** numer 0065 był zajęty, więc decyzja jest w [ADR 0066](../../adr/0066-gpui-tiles-compose-large-gifs-on-a-compact-canvas.md). W3 jest tam opisany jako odrzucony.
+- **Pomiar** (`animation_measure`, 120 GIF-ów 1920 × 1080, 12 klatek): przy budżetach z E20 gra 57 kafli (przez `image` około 7), a przy limitach z planu animation-detection dla 4, 8 i 16 GiB wszystkie 120. Tabela w `docs/frontend/gpui-architecture.md` („Animated pictures”).

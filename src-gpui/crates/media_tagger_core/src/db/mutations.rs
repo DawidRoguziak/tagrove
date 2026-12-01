@@ -1,7 +1,12 @@
 use super::*;
 
 pub fn upsert_asset(conn: &Connection, asset: &NewAsset) -> anyhow::Result<()> {
-    upsert_asset_with_fingerprint(conn, asset, asset.modified_at.saturating_mul(1_000_000_000))
+    upsert_asset_with_fingerprint(
+        conn,
+        asset,
+        asset.modified_at.saturating_mul(1_000_000_000),
+        None,
+    )
 }
 
 pub fn delete_assets_by_prefix_with_thumbs(

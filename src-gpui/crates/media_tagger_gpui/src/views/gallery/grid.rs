@@ -222,7 +222,8 @@ pub fn tile(
         .id(("gallery-tile", index))
         .debug_selector(|| tile_selector(index))
         .role(Role::Button)
-        // The file name only: `preview_path` is the full source path of videos and GIFs.
+        // The file name only: `preview_path` is the full source path of videos, GIFs and
+        // animated WebP and APNG pictures.
         .aria_label(SharedString::from(asset.file_name.clone()))
         // `aria-pressed`: whether the tile is selected.
         .aria_toggled(if selected {

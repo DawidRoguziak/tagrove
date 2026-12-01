@@ -17,11 +17,11 @@ use crate::{
     db::{self, AssetMetaFilter},
     error::AppResult,
     models::{
-        AssetDetails, AssetQueryPageResult, AssetQueryPositionResult, AssetQuerySectionsResult,
-        AssetSummary, BulkFavoriteSummary, BulkMediaGroupSummary, BulkTagMergeSummary,
-        DeleteAssetSummary, DuplicateResolutionBatchInput, DuplicateResolutionBatchSummary,
-        DuplicateScanSummary, RenameAssetSummary, SetAssetTagsSummary, StartAssetQueryResult,
-        TagListPage,
+        AnimationBackfill, AssetDetails, AssetQueryPageResult, AssetQueryPositionResult,
+        AssetQuerySectionsResult, AssetSummary, BulkFavoriteSummary, BulkMediaGroupSummary,
+        BulkTagMergeSummary, DeleteAssetSummary, DuplicateResolutionBatchInput,
+        DuplicateResolutionBatchSummary, DuplicateScanSummary, RenameAssetSummary,
+        SetAssetTagsSummary, StartAssetQueryResult, TagListPage,
     },
     services::{
         asset_mutation_service, asset_query_service,
@@ -710,5 +710,154 @@ mod tests {
             .expect_err("pipe")
             .to_string()
             .contains("invalid characters"));
+    }
+}
+
+/// Rows of one batch of [`backfill_animation_flags_service`].
+pub const ANIMATION_BACKFILL_BATCH: usize = 512;
+
+/// One batch of the backfill of animation flags (ADR 0067): rows of kind `image`
+/// indexed before the column existed, or restored without it, get the flag the
+/// indexer gives a new file. Rows of formats that are never animated are marked
+/// without reading a file; then the headers of up to [`ANIMATION_BACKFILL_BATCH`]
+/// PNG and WebP files after `cursor` are read outside a transaction and written
+/// in one, each only while its row still shows the fingerprint it was read for.
+///
+/// No workflow lock: the fingerprint condition keeps a scan's newer value, and the
+/// maintenance gate (an operation permit) keeps backup and restore out. A file that
+/// cannot be read keeps no flag and is read again by a later run; the cursor ends
+/// this run after one pass.
+pub fn backfill_animation_flags_service(
+    database: &Arc<DatabaseRuntime>,
+    cursor: i64,
+) -> AppResult<AnimationBackfill> {
+    let permit = database.admit()?;
+    permit.yield_to_user_writes();
+    let marked = db::mark_still_unprobed_assets(&*permit.connection()?, ANIMATION_BACKFILL_BATCH)?;
+    let candidates =
+        db::unprobed_animation_assets(&*permit.connection()?, cursor, ANIMATION_BACKFILL_BATCH)?;
+    let next_cursor = candidates.last().map_or(cursor, |row| row.id);
+    let probed: Vec<_> = candidates
+        .into_iter()
+        .filter_map(|row| {
+            let flag = crate::indexer::animation_flag(std::path::Path::new(&row.path))?;
+            Some((row, flag))
+        })
+        .collect();
+    let read = probed.len();
+    let more = marked == ANIMATION_BACKFILL_BATCH || next_cursor != cursor;
+    if probed.is_empty() {
+        return Ok(AnimationBackfill {
+            next_cursor,
+            probed: 0,
+            animated: 0,
+            more,
+        });
+    }
+    permit.yield_to_user_writes();
+    let mut conn = permit.connection()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let animated = db::record_animation_flags(&tx, &probed)?;
+    tx.commit()?;
+    Ok(AnimationBackfill {
+        next_cursor,
+        probed: read,
+        animated,
+        more,
+    })
+}
+
+#[cfg(test)]
+mod animation_backfill_tests {
+    use crate::{db, test_support::app_state};
+
+    use super::backfill_animation_flags_service;
+
+    fn png(frames: u32) -> Vec<u8> {
+        let chunk = |name: &[u8], data: &[u8]| {
+            let mut bytes = (data.len() as u32).to_be_bytes().to_vec();
+            bytes.extend_from_slice(name);
+            bytes.extend_from_slice(data);
+            bytes.extend_from_slice(&[0; 4]);
+            bytes
+        };
+        let mut bytes = crate::media_header::PNG_SIGNATURE.to_vec();
+        bytes.extend(chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]));
+        let mut control = frames.to_be_bytes().to_vec();
+        control.extend_from_slice(&[0; 4]);
+        bytes.extend(chunk(b"acTL", &control));
+        bytes.extend(chunk(b"IDAT", &[]));
+        bytes
+    }
+
+    #[test]
+    fn a_backfill_reads_unknown_flags_in_batches_and_ends_after_one_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = tempfile::tempdir().unwrap();
+        let state = app_state(dir.path(), 1);
+        let conn = db::open_connection(&state.db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        db::add_scan_root(&conn, "/").unwrap();
+        let mut rows = Vec::new();
+        for (name, bytes) in [
+            ("a.png", Some(png(2))),
+            ("b.png", Some(png(1))),
+            ("c.png", None),
+            ("d.jpg", Some(b"\xff\xd8".to_vec())),
+        ] {
+            let path = media.path().join(name);
+            if let Some(bytes) = bytes {
+                std::fs::write(&path, bytes).unwrap();
+            }
+            let asset = crate::test_support::new_asset(&path, "image", 1, None);
+            db::upsert_scanned_asset(&conn, &asset, 1_000_000_000, "/", 1).unwrap();
+            rows.push(path);
+        }
+        // The rows show the fingerprint of the files as they are now.
+        for path in &rows[..2] {
+            let fingerprint = crate::indexer::read_file_fingerprint(path).unwrap();
+            conn.execute(
+                "UPDATE assets SET size_bytes = ?1, fingerprint_mtime_ns = ?2 WHERE path = ?3",
+                rusqlite::params![
+                    fingerprint.size_bytes,
+                    fingerprint.modified_at_ns,
+                    path.to_string_lossy()
+                ],
+            )
+            .unwrap();
+        }
+        let flags = || -> Vec<Option<i64>> {
+            conn.prepare("SELECT is_animated FROM assets ORDER BY id")
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        let mut cursor = 0;
+        let mut batches = 0;
+        let mut animated = 0;
+        loop {
+            let batch = backfill_animation_flags_service(&state.database, cursor).unwrap();
+            batches += 1;
+            animated += batch.animated;
+            cursor = batch.next_cursor;
+            if !batch.more {
+                break;
+            }
+            assert!(batches < 10, "the run ends");
+        }
+        assert_eq!(animated, 1);
+        assert_eq!(
+            flags(),
+            [Some(1), Some(0), None, Some(0)],
+            "the missing file stays unknown"
+        );
+        let again = backfill_animation_flags_service(&state.database, 0).unwrap();
+        assert_eq!(
+            (again.probed, again.animated),
+            (0, 0),
+            "the missing file is tried again"
+        );
     }
 }

@@ -932,6 +932,8 @@ pub struct WindowFacts {
     pub lightbox_frame: Option<usize>,
     /// Animations that play in the window: the lightbox's and the tiles' (epic E20).
     pub animations: usize,
+    /// The bytes the animations' frames and the tiles' decoders may hold (ADR 0068).
+    pub animation_memory: (usize, usize),
     /// The text of the tooltip the last frame drew.
     pub tooltip: Option<String>,
     /// The overlay scrollbars of the scrollers that are drawn.
@@ -1147,6 +1149,13 @@ impl Snapshot {
         );
         root.insert("frames".into(), json!(window.frames));
         root.insert("animations".into(), json!(window.animations));
+        root.insert(
+            "animationMemory".into(),
+            json!({
+                "frames": window.animation_memory.0,
+                "tileDecoders": window.animation_memory.1,
+            }),
+        );
         root.insert(
             "renderer".into(),
             window.renderer.as_ref().map_or(Value::Null, |renderer| {
@@ -1876,6 +1885,7 @@ mod tests {
                 }),
                 lightbox_frame: Some(2),
                 animations: 3,
+                animation_memory: (268_435_456, 134_217_728),
                 tooltip: Some("Open settings".to_owned()),
                 scrollbars: vec![ScrollbarFacts {
                     name: super::scroller::SETTINGS_PAGE,
@@ -2020,6 +2030,7 @@ mod tests {
                 ],
                 "frames": 42,
                 "animations": 3,
+                "animationMemory": { "frames": 268_435_456, "tileDecoders": 134_217_728 },
                 "renderer": {
                     "device": "llvmpipe (LLVM 23.1, 256 bits)",
                     "driver": "llvmpipe",
@@ -2078,6 +2089,7 @@ mod tests {
                 "scrollbars": [],
                 "frames": 0,
                 "animations": 0,
+                "animationMemory": { "frames": 0, "tileDecoders": 0 },
                 "renderer": null,
                 "dialogAnswers": 0
             })

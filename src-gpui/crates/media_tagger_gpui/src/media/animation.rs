@@ -32,7 +32,8 @@ use image::{
 };
 use media_tagger_client::{
     animation::{
-        apng_plays, decoder_bytes, frame_delay_ms, gif_plays, is_animated, webp_plays, Plays,
+        apng_plays, composes_compact, decoder_bytes, frame_delay_ms, gif_plays, is_animated,
+        webp_plays, Blend, CanvasKind, CompactCanvas, FrameRect, Plays,
     },
     lightbox::{
         edge_border, sniff_format, with_edge_border, AreaReducer, DecodeBudget, PictureFormat,
@@ -150,8 +151,11 @@ pub fn info_of_head(head: &[u8]) -> Option<(PictureFormat, Plays)> {
 /// What [`FrameSource::open_within`] found.
 pub enum Opened {
     Source(FrameSource),
-    /// The decoder of the animation would hold more than the room it was given.
-    NoRoom,
+    /// The decoder of the animation would hold more than the room it was given:
+    /// `needed` bytes, as far as they are known before its frames are read.
+    NoRoom {
+        needed: usize,
+    },
     /// No regular file, no animation, or a canvas or frame over the budget.
     Refused,
 }
@@ -167,16 +171,45 @@ fn stamp_of(file: &File) -> Option<Stamp> {
 
 /// The frames of one animation, decoded one at a time.
 pub struct FrameSource {
-    frames: SendFrames,
+    frames: FrameKind,
     info: Info,
     /// The size every frame is reduced to.
     target: (u32, u32),
+    /// The area and fit the source was opened for, for a stream's next play.
+    area: (u32, u32),
+    fit: Fit,
     /// The file, read again for every play of a stream.
     path: Option<PathBuf>,
     /// The file as it was when its GIF frame descriptors were read: a stream that
     /// reads it again for its next play does not read them again while it shows the
     /// same.
     scanned: Option<Stamp>,
+    /// Whether a frame of the GIF has a palette of its own, as its descriptors said.
+    local_palettes: bool,
+}
+
+/// Where the frames of a source come from.
+enum FrameKind {
+    /// `image`'s decoders, which compose every frame on the whole canvas.
+    Image(SendFrames),
+    /// A GIF composed on a compact canvas (ADR 0066).
+    Gif(Box<GifComposer>),
+    /// An APNG composed on a compact canvas.
+    Apng(Box<ApngComposer>),
+}
+
+/// A reader the composers own: the file, or the bytes of a test.
+trait ReadSeek: BufRead + Seek + Send {}
+impl<T: BufRead + Seek + Send> ReadSeek for T {}
+type Reader = Box<dyn ReadSeek>;
+
+/// The decoders of the composers are `Send` with the reader given to them; a change
+/// of `gif` or `png` that breaks it stops the build here.
+#[allow(dead_code)]
+fn assert_composers_send() {
+    fn send<T: Send>() {}
+    send::<GifComposer>();
+    send::<ApngComposer>();
 }
 
 impl FrameSource {
@@ -187,12 +220,12 @@ impl FrameSource {
     pub fn open(path: &Path, area: (u32, u32), fit: Fit) -> Option<Self> {
         match Self::open_within(path, area, fit, usize::MAX) {
             Opened::Source(source) => Some(source),
-            Opened::NoRoom | Opened::Refused => None,
+            Opened::NoRoom { .. } | Opened::Refused => None,
         }
     }
 
     /// As [`Self::open`], for a decoder that may hold at most `room` bytes
-    /// ([`decoder_bytes`] of its canvas). The canvas a GIF declares in its first
+    /// ([`FrameSource::decoder_bytes`]). The canvas a GIF declares in its first
     /// bytes is weighed before its frame descriptors are read (which reads the whole
     /// file), and every canvas before a frame is decoded, so that a decoder without
     /// room costs neither.
@@ -214,15 +247,19 @@ impl FrameSource {
             if !canvas_within(screen) {
                 return None;
             }
-            if decoder_bytes(screen) > room {
-                return Some(Opened::NoRoom);
+            let needed = least_decoder_bytes(format, screen, fit);
+            if needed > room {
+                return Some(Opened::NoRoom { needed });
             }
         }
-        let (frames, canvas) = frames_of(BufReader::new(file), format, true)?;
-        if decoder_bytes(canvas) > room {
-            return Some(Opened::NoRoom);
+        let (frames, canvas, target, local_palettes) =
+            frames_of(BufReader::new(file), format, None, area, fit)?;
+        let mut source = Self::with_frames(frames, canvas, target, format, plays, area, fit);
+        source.local_palettes = local_palettes;
+        let needed = source.decoder_bytes();
+        if needed > room {
+            return Some(Opened::NoRoom { needed });
         }
-        let mut source = Self::with_frames(frames, canvas, format, plays, area, fit)?;
         source.path = Some(path.to_owned());
         source.scanned = stamp.filter(|_| format == PictureFormat::Gif);
         Some(Opened::Source(source))
@@ -236,20 +273,22 @@ impl FrameSource {
         area: (u32, u32),
         fit: Fit,
     ) -> Option<Self> {
-        let (frames, canvas) = frames_of(reader, format, true)?;
-        Self::with_frames(frames, canvas, format, plays, area, fit)
+        let (frames, canvas, target, _) = frames_of(reader, format, None, area, fit)?;
+        Some(Self::with_frames(
+            frames, canvas, target, format, plays, area, fit,
+        ))
     }
 
     fn with_frames(
-        frames: SendFrames,
+        frames: FrameKind,
         canvas: (u32, u32),
+        target: (u32, u32),
         format: PictureFormat,
         plays: Plays,
         area: (u32, u32),
         fit: Fit,
-    ) -> Option<Self> {
-        let target = frame_size(canvas, area, fit)?;
-        Some(Self {
+    ) -> Self {
+        Self {
             frames,
             info: Info {
                 format,
@@ -257,9 +296,12 @@ impl FrameSource {
                 plays,
             },
             target,
+            area,
+            fit,
             path: None,
             scanned: None,
-        })
+            local_palettes: false,
+        }
     }
 
     pub fn info(&self) -> Info {
@@ -269,6 +311,22 @@ impl FrameSource {
     /// The size of every frame, without its border.
     pub fn target(&self) -> (u32, u32) {
         self.target
+    }
+
+    /// Whether its frames are composed on a [`CompactCanvas`] (ADR 0066) rather than
+    /// by `image`.
+    pub fn composes_compact(&self) -> bool {
+        !matches!(self.frames, FrameKind::Image(_))
+    }
+
+    /// The bytes its decoder holds between frames: two pictures of the canvas for
+    /// `image`'s decoders ([`decoder_bytes`]), the compact canvas of a composer.
+    pub fn decoder_bytes(&self) -> usize {
+        match &self.frames {
+            FrameKind::Image(_) => decoder_bytes(self.info.canvas),
+            FrameKind::Gif(composer) => composer.canvas.bytes(),
+            FrameKind::Apng(composer) => composer.canvas.bytes(),
+        }
     }
 
     /// The bytes one frame takes with its border.
@@ -286,36 +344,49 @@ impl FrameSource {
         let path = self.path.as_ref()?;
         let (file, _) = super::open_regular(path, &|| true)?;
         let stamp = stamp_of(&file);
-        let scan = stamp.is_none() || stamp != self.scanned;
-        let (frames, canvas) = frames_of(BufReader::new(file), self.info.format, scan)?;
-        (canvas == self.info.canvas).then(|| Self {
+        let scanned = (stamp.is_some() && stamp == self.scanned).then_some(self.local_palettes);
+        let (frames, canvas, target, local_palettes) = frames_of(
+            BufReader::new(file),
+            self.info.format,
+            scanned,
+            self.area,
+            self.fit,
+        )?;
+        (canvas == self.info.canvas && target == self.target).then(|| Self {
             frames,
             info: self.info,
             target: self.target,
+            area: self.area,
+            fit: self.fit,
             path: self.path.clone(),
             scanned: stamp.filter(|_| self.info.format == PictureFormat::Gif),
+            local_palettes,
         })
     }
 
     /// Decodes the next frame.
     pub fn decode_next(&mut self) -> Step {
-        match self.frames.0.next() {
-            None => Step::End,
-            Some(Err(_)) => Step::Failed,
-            Some(Ok(frame)) => {
-                let (numerator, denominator) = frame.delay().numer_denom_ms();
-                let delay = frame_delay_ms(numerator, denominator);
-                let buffer = frame.into_buffer();
-                match reduced(buffer.as_raw(), self.info.canvas, self.target) {
-                    Some((bitmap, border)) => Step::Frame(AnimationFrame {
-                        bitmap,
-                        pixels: self.target,
-                        border,
-                        delay,
-                    }),
-                    None => Step::Failed,
+        match &mut self.frames {
+            FrameKind::Gif(composer) => composer.step(),
+            FrameKind::Apng(composer) => composer.step(),
+            FrameKind::Image(frames) => match frames.0.next() {
+                None => Step::End,
+                Some(Err(_)) => Step::Failed,
+                Some(Ok(frame)) => {
+                    let (numerator, denominator) = frame.delay().numer_denom_ms();
+                    let delay = frame_delay_ms(numerator, denominator);
+                    let buffer = frame.into_buffer();
+                    match reduced(buffer.as_raw(), self.info.canvas, self.target) {
+                        Some((bitmap, border)) => Step::Frame(AnimationFrame {
+                            bitmap,
+                            pixels: self.target,
+                            border,
+                            delay,
+                        }),
+                        None => Step::Failed,
+                    }
                 }
-            }
+            },
         }
     }
 }
@@ -335,21 +406,79 @@ fn gif_screen(head: &[u8]) -> Option<(u32, u32)> {
     Some((side(6), side(8)))
 }
 
-/// The frames of the animation `reader` holds and its canvas, if that is within the
-/// lightbox's budget for one picture. `scan`: the frame descriptors of a GIF are
-/// read first ([`gif_frames_within`]); `false` only for a file whose descriptors were
-/// read before and that did not change since.
+/// The canvas a PNG declares in its `IHDR` chunk, which comes first.
+fn png_canvas(head: &[u8]) -> Option<(u32, u32)> {
+    if head.len() < 24 || &head[12..16] != b"IHDR" {
+        return None;
+    }
+    let side = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    Some((side(16), side(20)))
+}
+
+/// Whether the frames of a `format` on `canvas`, drawn as `fit` says, are composed on a
+/// [`CompactCanvas`] (ADR 0066): only on a tile (the lightbox's one decoder keeps
+/// `image`'s), only a GIF or an APNG (`image-webp` hands out no raw frames), and only
+/// a canvas large enough for it to matter ([`composes_compact`]).
+fn compacts(format: PictureFormat, canvas: (u32, u32), fit: Fit) -> bool {
+    fit == Fit::Cover
+        && matches!(format, PictureFormat::Gif | PictureFormat::Png)
+        && composes_compact(canvas)
+}
+
+/// The least the decoder of an animation of `format` on `canvas` drawn as `fit` says
+/// may hold between frames, known before its frames are read: a GIF composed
+/// compactly may turn out to need colours rather than indexes.
+fn least_decoder_bytes(format: PictureFormat, canvas: (u32, u32), fit: Fit) -> usize {
+    match format {
+        PictureFormat::Gif if compacts(format, canvas, fit) => CanvasKind::Indexed.bytes(canvas),
+        PictureFormat::Png if compacts(format, canvas, fit) => CanvasKind::Rgba.bytes(canvas),
+        _ => decoder_bytes(canvas),
+    }
+}
+
+/// What [`frames_of`] opens: the frames, the canvas, the size the frames are reduced
+/// to, and whether a frame of a GIF has a palette of its own.
+type FramesOf = (FrameKind, (u32, u32), (u32, u32), bool);
+
+/// The frames of the animation `reader` holds, its canvas, if that is within the
+/// lightbox's budget for one picture, the size its frames are reduced to fill `area`
+/// as `fit` says, and whether a frame of a GIF has a palette of its own. `scanned`:
+/// the frame descriptors of a GIF are read first ([`gif_frames_within`]) unless they
+/// were read before, of a file that did not change since, and said this of its
+/// palettes.
 fn frames_of<R: BufRead + Seek + Send + 'static>(
     reader: R,
     format: PictureFormat,
-    scan: bool,
-) -> Option<(SendFrames, (u32, u32))> {
+    scanned: Option<bool>,
+    area: (u32, u32),
+    fit: Fit,
+) -> Option<FramesOf> {
     let within = canvas_within;
-    match format {
+    let mut reader = reader;
+    let declared = match format {
+        PictureFormat::Gif => gif_screen(reader.fill_buf().ok()?),
+        PictureFormat::Png => png_canvas(reader.fill_buf().ok()?),
+        _ => None,
+    };
+    let compact = declared.and_then(|canvas| {
+        let target = frame_size(canvas, area, fit)?;
+        (within(canvas) && compacts(format, canvas, fit)).then_some((canvas, target))
+    });
+    let mut local_palettes = false;
+    let frames = match format {
         PictureFormat::Gif => {
-            let mut reader = reader;
-            if scan && !gif_frames_within(&mut reader) {
-                return None;
+            local_palettes = match scanned {
+                Some(local_palettes) => local_palettes,
+                None => gif_frames_within(&mut reader)?,
+            };
+            if let Some((canvas, target)) = compact {
+                let composer = GifComposer::new(Box::new(reader), canvas, target, local_palettes)?;
+                return Some((
+                    FrameKind::Gif(Box::new(composer)),
+                    canvas,
+                    target,
+                    local_palettes,
+                ));
             }
             let decoder = GifDecoder::new(reader).ok()?;
             let canvas = decoder.dimensions();
@@ -367,6 +496,10 @@ fn frames_of<R: BufRead + Seek + Send + 'static>(
             within(canvas).then(|| (SendFrames(decoder.into_frames()), canvas))
         }
         PictureFormat::Png => {
+            if let Some((canvas, target)) = compact {
+                let composer = ApngComposer::new(Box::new(reader), canvas, target)?;
+                return Some((FrameKind::Apng(Box::new(composer)), canvas, target, false));
+            }
             let decoder = PngDecoder::new(reader).ok()?;
             if !decoder.is_apng().ok()? {
                 return None;
@@ -378,7 +511,10 @@ fn frames_of<R: BufRead + Seek + Send + 'static>(
             Some((SendFrames(decoder.apng().ok()?.into_frames()), canvas))
         }
         PictureFormat::Jpeg | PictureFormat::Bmp => None,
-    }
+    };
+    let (frames, canvas) = frames?;
+    let target = frame_size(canvas, area, fit)?;
+    Some((FrameKind::Image(frames), canvas, target, local_palettes))
 }
 
 /// Whether every frame of the GIF `reader` holds declares a size within the
@@ -386,11 +522,11 @@ fn frames_of<R: BufRead + Seek + Send + 'static>(
 /// size its descriptor declares, up to 65,535 a side, before it reads a pixel of it,
 /// whatever the canvas (ADR 0051), so the descriptors are read first, without
 /// decoding a frame. A file that breaks off is played as far as it goes. The reader
-/// is back at its start afterwards.
-fn gif_frames_within<R: BufRead + Seek>(reader: &mut R) -> bool {
-    let Ok(start) = reader.stream_position() else {
-        return false;
-    };
+/// is back at its start afterwards. `Some`: every frame is within the budget, and
+/// whether one has a palette of its own.
+fn gif_frames_within<R: BufRead + Seek>(reader: &mut R) -> Option<bool> {
+    let start = reader.stream_position().ok()?;
+    let mut local_palettes = false;
     let within = {
         let mut options = gif::DecodeOptions::new();
         options.skip_frame_decoding(true);
@@ -403,13 +539,251 @@ fn gif_frames_within<R: BufRead + Seek>(reader: &mut R) -> bool {
                         if !DecodeBudget::LIGHTBOX.holds(width, height, 1) {
                             break false;
                         }
+                        local_palettes |= frame.palette.is_some();
                     }
                     Ok(None) | Err(_) => break true,
                 }
             },
         }
     };
-    within && reader.seek(SeekFrom::Start(start)).is_ok()
+    (within && reader.seek(SeekFrom::Start(start)).is_ok()).then_some(local_palettes)
+}
+
+/// The frame a composer's canvas shows now, reduced to `target`, with its border.
+fn snapshot(canvas: &CompactCanvas, target: (u32, u32), delay: Duration) -> Step {
+    match canvas
+        .reduced(target)
+        .and_then(|bgra| bordered(bgra, target))
+    {
+        Some((bitmap, border)) => Step::Frame(AnimationFrame {
+            bitmap,
+            pixels: target,
+            border,
+            delay,
+        }),
+        None => Step::Failed,
+    }
+}
+
+/// A GIF composed on a [`CompactCanvas`]: its frames come from `gif` as indexes into
+/// their palette, at the size of their own rectangle. Indexes into the global palette
+/// when no frame has a palette of its own, colours otherwise.
+struct GifComposer {
+    decoder: gif::Decoder<Reader>,
+    canvas: CompactCanvas,
+    target: (u32, u32),
+}
+
+impl GifComposer {
+    fn new(
+        reader: Reader,
+        canvas: (u32, u32),
+        target: (u32, u32),
+        local_palettes: bool,
+    ) -> Option<Self> {
+        let mut options = gif::DecodeOptions::new();
+        options.set_color_output(gif::ColorOutput::Indexed);
+        let decoder = options.read_info(reader).ok()?;
+        let screen = (u32::from(decoder.width()), u32::from(decoder.height()));
+        if screen != canvas {
+            return None;
+        }
+        let canvas = match decoder.global_palette() {
+            Some(palette) if !local_palettes => CompactCanvas::indexed(canvas, palette)?,
+            _ => CompactCanvas::rgba(canvas)?,
+        };
+        Some(Self {
+            decoder,
+            canvas,
+            target,
+        })
+    }
+
+    fn step(&mut self) -> Step {
+        let global = match self.canvas.kind() {
+            // The canvas holds indexes into the global palette: none to give.
+            CanvasKind::Indexed => None,
+            CanvasKind::Rgba => self.decoder.global_palette().map(<[u8]>::to_vec),
+        };
+        let frame = match self.decoder.read_next_frame() {
+            Ok(Some(frame)) => frame,
+            Ok(None) => return Step::End,
+            Err(_) => return Step::Failed,
+        };
+        let palette = match self.canvas.kind() {
+            CanvasKind::Indexed => None,
+            CanvasKind::Rgba => match frame.palette.as_deref().or(global.as_deref()) {
+                Some(palette) => Some(palette),
+                None => return Step::Failed,
+            },
+        };
+        let rect = FrameRect {
+            left: u32::from(frame.left),
+            top: u32::from(frame.top),
+            width: u32::from(frame.width),
+            height: u32::from(frame.height),
+        };
+        let width = usize::from(frame.width);
+        if width == 0 || frame.buffer.len() < width * usize::from(frame.height) {
+            return Step::Failed;
+        }
+        let saved = (frame.dispose == gif::DisposalMethod::Previous)
+            .then(|| self.canvas.save(rect))
+            .flatten();
+        for (row, indexes) in frame.buffer.chunks_exact(width).enumerate() {
+            if !self
+                .canvas
+                .draw_indexed_row(rect, row as u32, indexes, palette, frame.transparent)
+            {
+                return Step::Failed;
+            }
+        }
+        let delay = frame_delay_ms(u32::from(frame.delay) * 10, 1);
+        let dispose = frame.dispose;
+        let step = snapshot(&self.canvas, self.target, delay);
+        match dispose {
+            gif::DisposalMethod::Background => self.canvas.clear(rect),
+            gif::DisposalMethod::Previous => {
+                if let Some(saved) = saved {
+                    self.canvas.restore(saved);
+                }
+            }
+            gif::DisposalMethod::Any | gif::DisposalMethod::Keep => {}
+        }
+        step
+    }
+}
+
+/// An APNG composed on a [`CompactCanvas`] of colours: its frames come from `png`
+/// at the size of their own rectangle (`fcTL`), with how they blend and are disposed.
+struct ApngComposer {
+    reader: png::Reader<Reader>,
+    canvas: CompactCanvas,
+    target: (u32, u32),
+    /// The frames of the animation (`acTL`) and how many were composed.
+    frames: u32,
+    composed: u32,
+    /// The default image (`IDAT`) is no frame of the animation and is skipped.
+    skip_default: bool,
+}
+
+impl ApngComposer {
+    fn new(reader: Reader, canvas: (u32, u32), target: (u32, u32)) -> Option<Self> {
+        let mut decoder = png::Decoder::new(reader);
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
+        let reader = decoder.read_info().ok()?;
+        let info = reader.info();
+        if (info.width, info.height) != canvas {
+            return None;
+        }
+        let frames = info
+            .animation_control
+            .filter(|control| control.num_frames > 1)?
+            .num_frames;
+        let skip_default = info.frame_control.is_none();
+        Some(Self {
+            canvas: CompactCanvas::rgba(canvas)?,
+            target,
+            reader,
+            frames,
+            composed: 0,
+            skip_default,
+        })
+    }
+
+    fn step(&mut self) -> Step {
+        if self.composed >= self.frames {
+            return Step::End;
+        }
+        let Some(size) = self.reader.output_buffer_size() else {
+            return Step::Failed;
+        };
+        let mut buffer = Vec::new();
+        if buffer.try_reserve_exact(size).is_err() {
+            return Step::Failed;
+        }
+        buffer.resize(size, 0);
+        if std::mem::take(&mut self.skip_default) && self.reader.next_frame(&mut buffer).is_err() {
+            return Step::Failed;
+        }
+        let Ok(output) = self.reader.next_frame(&mut buffer) else {
+            return Step::Failed;
+        };
+        let Some(control) = self.reader.info().frame_control else {
+            return Step::Failed;
+        };
+        let first = self.composed == 0;
+        self.composed += 1;
+        let rect = FrameRect {
+            left: control.x_offset,
+            top: control.y_offset,
+            width: output.width,
+            height: output.height,
+        };
+        let dispose = match control.dispose_op {
+            // The first frame has nothing to go back to: it is cleared.
+            png::DisposeOp::Previous if first => png::DisposeOp::Background,
+            dispose => dispose,
+        };
+        let saved = (dispose == png::DisposeOp::Previous)
+            .then(|| self.canvas.save(rect))
+            .flatten();
+        let blend = match control.blend_op {
+            png::BlendOp::Over => Blend::Over,
+            png::BlendOp::Source => Blend::Source,
+        };
+        let samples = match output.color_type {
+            png::ColorType::Grayscale => 1,
+            png::ColorType::GrayscaleAlpha => 2,
+            png::ColorType::Rgb => 3,
+            png::ColorType::Rgba => 4,
+            png::ColorType::Indexed => return Step::Failed,
+        };
+        let width = output.width as usize;
+        let Some(lines) = buffer.get(..output.line_size * output.height as usize) else {
+            return Step::Failed;
+        };
+        let mut row = vec![0u8; width * 4];
+        for (index, line) in lines.chunks_exact(output.line_size.max(1)).enumerate() {
+            let Some(line) = line.get(..width * samples) else {
+                return Step::Failed;
+            };
+            for (pixel, sample) in row
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(line.chunks_exact(samples))
+            {
+                *pixel = match *sample {
+                    [gray] => [gray, gray, gray, 255],
+                    [gray, alpha] => [gray, gray, gray, alpha],
+                    [red, green, blue] => [red, green, blue, 255],
+                    [red, green, blue, alpha] => [red, green, blue, alpha],
+                    _ => [0, 0, 0, 0],
+                };
+            }
+            if !self.canvas.draw_rgba_row(rect, index as u32, &row, blend) {
+                return Step::Failed;
+            }
+        }
+        let denominator = if control.delay_den == 0 {
+            100
+        } else {
+            u32::from(control.delay_den)
+        };
+        let delay = frame_delay_ms(u32::from(control.delay_num) * 1000, denominator);
+        let step = snapshot(&self.canvas, self.target, delay);
+        match dispose {
+            png::DisposeOp::Background => self.canvas.clear(rect),
+            png::DisposeOp::Previous => {
+                if let Some(saved) = saved {
+                    self.canvas.restore(saved);
+                }
+            }
+            png::DisposeOp::None => {}
+        }
+        step
+    }
 }
 
 /// A frame of `canvas` pixels (red, green, blue, alpha) reduced to `target`, with
@@ -425,7 +799,12 @@ fn reduced(rgba: &[u8], canvas: (u32, u32), target: (u32, u32)) -> Option<(Bitma
             return None;
         }
     }
-    let bgra = reducer.finish()?;
+    bordered(reducer.finish()?, target)
+}
+
+/// A reduced frame (blue, green, red, alpha) of `target` pixels with the border a
+/// picture of that size gets.
+fn bordered(bgra: Vec<u8>, target: (u32, u32)) -> Option<(Bitmap, u32)> {
     let border = edge_border(target.0, target.1);
     let bitmap = if border == 0 {
         Bitmap {
@@ -449,7 +828,9 @@ mod tests {
 
     use media_tagger_client::{animation::Plays, lightbox::PictureFormat};
 
-    use super::{frame_size, info_of_head, Fit, FrameSource, Opened, Step};
+    use media_tagger_client::animation::CanvasKind;
+
+    use super::{frame_size, info_of_head, Fit, FrameKind, FrameSource, Opened, Step};
 
     const RED: [u8; 3] = [255, 0, 0];
     const GREEN: [u8; 3] = [0, 255, 0];
@@ -875,7 +1256,7 @@ mod tests {
         std::fs::write(&path, b"GIF89a\x04\x00\x04\x00\x00\x00\x00").unwrap();
         assert!(matches!(
             FrameSource::open_within(&path, (4, 4), Fit::Cover, 127),
-            Opened::NoRoom
+            Opened::NoRoom { needed: 128 }
         ));
         assert!(matches!(
             FrameSource::open_within(&path, (4, 4), Fit::Cover, 128),
@@ -924,5 +1305,445 @@ mod tests {
         );
         assert_eq!(frame_size((40, 20), (100, 100), Fit::Cover), Some((40, 20)));
         assert_eq!(frame_size((0, 20), (100, 100), Fit::Cover), None);
+    }
+
+    // The composition on a compact canvas (ADR 0066) against `image`'s: the same
+    // frames, delays and end, and the same pixels up to rounding.
+
+    /// The side of the comparison canvases: large enough to be composed compactly.
+    const SIDE: u16 = 400;
+
+    /// A frame of the comparison GIFs: its rectangle, how it is disposed, whether index
+    /// 0 is transparent, whether it is interlaced, whether it has a palette of its own.
+    struct Patch {
+        rect: (u16, u16, u16, u16),
+        dispose: gif::DisposalMethod,
+        transparent: bool,
+        interlaced: bool,
+        local: bool,
+    }
+
+    fn patch(rect: (u16, u16, u16, u16), dispose: gif::DisposalMethod) -> Patch {
+        Patch {
+            rect,
+            dispose,
+            transparent: false,
+            interlaced: false,
+            local: false,
+        }
+    }
+
+    fn whole() -> (u16, u16, u16, u16) {
+        (0, 0, SIDE, SIDE)
+    }
+
+    /// A GIF of [`SIDE`] x [`SIDE`] pixels with a palette of 256 colours whose frames
+    /// show a pattern that changes with every frame.
+    fn patterned_gif(patches: &[Patch]) -> Vec<u8> {
+        let palette: Vec<u8> = (0..=255u8)
+            .flat_map(|value| [value, value.wrapping_mul(7), 255 - value])
+            .collect();
+        let local: Vec<u8> = (0..=255u8)
+            .flat_map(|value| [255 - value, value, value.wrapping_mul(3)])
+            .collect();
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = gif::Encoder::new(&mut bytes, SIDE, SIDE, &palette).unwrap();
+            encoder.set_repeat(gif::Repeat::Infinite).unwrap();
+            for (index, patch) in patches.iter().enumerate() {
+                let (left, top, width, height) = patch.rect;
+                let buffer: Vec<u8> = (0..usize::from(height))
+                    .flat_map(|y| {
+                        (0..usize::from(width)).map(move |x| {
+                            let value = (x * 5 + y * 3 + index * 41) % 256;
+                            // Index 0 (transparent when asked) in a checkered part.
+                            if (x / 3 + y / 2) % 4 == 0 {
+                                0
+                            } else {
+                                value.max(1) as u8
+                            }
+                        })
+                    })
+                    .collect();
+                encoder
+                    .write_frame(&gif::Frame {
+                        left,
+                        top,
+                        width,
+                        height,
+                        delay: 4 + index as u16,
+                        dispose: patch.dispose,
+                        transparent: patch.transparent.then_some(0),
+                        interlaced: patch.interlaced,
+                        palette: patch.local.then(|| local.clone()),
+                        buffer: Cow::Owned(buffer),
+                        ..gif::Frame::default()
+                    })
+                    .unwrap();
+            }
+        }
+        bytes
+    }
+
+    type Decoded = Vec<(Vec<u8>, Duration)>;
+
+    /// Every frame of `bytes` decoded both ways for an area of `area` pixels: by
+    /// `image` and composed compactly; and the kind of the compact canvas.
+    fn both_ways(bytes: &[u8], area: (u32, u32)) -> (Decoded, Decoded, CanvasKind) {
+        let (format, plays) = info_of_head(bytes).expect("an animation");
+        let all = |mut source: FrameSource| {
+            let mut frames = Vec::new();
+            loop {
+                match source.decode_next() {
+                    Step::Frame(frame) => frames.push((frame.bitmap.bgra, frame.delay)),
+                    Step::End => break,
+                    Step::Failed => panic!("a frame failed"),
+                }
+            }
+            frames
+        };
+        let open = |fit| {
+            FrameSource::from_reader(Cursor::new(bytes.to_vec()), format, plays, area, fit)
+                .expect("a decoder")
+        };
+        let whole = open(Fit::Contain);
+        assert!(!whole.composes_compact());
+        let compact = open(Fit::Cover);
+        assert!(
+            compact.composes_compact(),
+            "a canvas this large is composed compactly"
+        );
+        assert_eq!(whole.target(), compact.target());
+        let kind = match &compact.frames {
+            FrameKind::Gif(composer) => composer.canvas.kind(),
+            FrameKind::Apng(composer) => composer.canvas.kind(),
+            FrameKind::Image(_) => unreachable!(),
+        };
+        (all(whole), all(compact), kind)
+    }
+
+    /// The largest difference of any channel of two frames.
+    fn difference(expected: &[u8], got: &[u8]) -> u8 {
+        assert_eq!(expected.len(), got.len());
+        expected
+            .iter()
+            .zip(got)
+            .map(|(want, have)| want.abs_diff(*have))
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Compares every frame: the largest difference.
+    fn compare(bytes: &[u8], area: (u32, u32)) -> (u8, CanvasKind) {
+        let (whole, compact, kind) = both_ways(bytes, area);
+        assert_eq!(whole.len(), compact.len(), "the same frames");
+        let mut most = 0;
+        for ((expected, delay), (got, compact_delay)) in whole.iter().zip(&compact) {
+            assert_eq!(delay, compact_delay);
+            most = most.max(difference(expected, got));
+        }
+        (most, kind)
+    }
+
+    #[test]
+    fn gif_frames_composed_compactly_match_image() {
+        use gif::DisposalMethod::{Background, Keep, Previous};
+        let mut transparent = patch((30, 54, 240, 180), Keep);
+        transparent.transparent = true;
+        let mut interlaced = patch(whole(), Keep);
+        interlaced.interlaced = true;
+        let cases: Vec<(&str, Vec<Patch>)> = vec![
+            (
+                "whole frames",
+                vec![patch(whole(), Keep), patch(whole(), Keep)],
+            ),
+            (
+                "small deltas",
+                vec![
+                    patch(whole(), Keep),
+                    patch((18, 42, 78, 66), Keep),
+                    patch((180, 186, 126, 102), Keep),
+                ],
+            ),
+            ("transparency", vec![patch(whole(), Keep), transparent]),
+            (
+                "to previous",
+                vec![
+                    patch(whole(), Keep),
+                    patch((54, 54, 138, 114), Previous),
+                    patch((240, 12, 60, 300), Keep),
+                ],
+            ),
+            (
+                "to background",
+                vec![
+                    patch(whole(), Keep),
+                    patch((54, 54, 138, 114), Background),
+                    patch((240, 12, 60, 300), Keep),
+                ],
+            ),
+            ("interlaced", vec![interlaced, patch((6, 6, 30, 30), Keep)]),
+            (
+                "past the canvas",
+                vec![patch(whole(), Keep), patch((300, 300, 180, 180), Keep)],
+            ),
+        ];
+        for (name, patches) in cases {
+            let bytes = patterned_gif(&patches);
+            for area in [(50, 50), (47, 47)] {
+                let (most, kind) = compare(&bytes, area);
+                assert_eq!(kind, CanvasKind::Indexed, "{name}");
+                assert!(most <= 1, "{name} at {area:?}: {most}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_gif_with_a_palette_of_its_own_is_composed_in_colours() {
+        use gif::DisposalMethod::Keep;
+        let mut local = patch((30, 30, 200, 100), Keep);
+        local.local = true;
+        let bytes = patterned_gif(&[patch(whole(), Keep), local]);
+        let (most, kind) = compare(&bytes, (50, 50));
+        assert_eq!(kind, CanvasKind::Rgba);
+        assert!(most <= 1, "{most}");
+    }
+
+    /// An APNG of [`SIDE`] x [`SIDE`] pixels whose frames are blended and disposed as
+    /// `ops` says.
+    /// How a frame of [`patterned_apng`] blends, is disposed, and its rectangle.
+    type ApngOp = (png::BlendOp, png::DisposeOp, (u32, u32, u32, u32));
+
+    fn patterned_apng(ops: &[ApngOp]) -> Vec<u8> {
+        let side = u32::from(SIDE);
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, side, side);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_animated(ops.len() as u32, 0).unwrap();
+            let mut writer = encoder.write_header().unwrap();
+            for (index, (blend, dispose, (left, top, width, height))) in ops.iter().enumerate() {
+                writer.set_frame_dimension(*width, *height).unwrap();
+                writer.set_frame_position(*left, *top).unwrap();
+                writer.set_blend_op(*blend).unwrap();
+                writer.set_dispose_op(*dispose).unwrap();
+                writer.set_frame_delay(1, 25).unwrap();
+                let data: Vec<u8> = (0..*height as usize)
+                    .flat_map(|y| {
+                        (0..*width as usize).flat_map(move |x| {
+                            let value = ((x * 5 + y * 3 + index * 41) % 256) as u8;
+                            let alpha = [255, 128, 0, 255][(x / 3 + y / 2) % 4];
+                            [value, value.wrapping_mul(7), 255 - value, alpha]
+                        })
+                    })
+                    .collect();
+                writer.write_image_data(&data).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        bytes
+    }
+
+    #[test]
+    fn apng_frames_composed_compactly_match_image() {
+        use png::{BlendOp::*, DisposeOp::*};
+        let all = (0, 0, u32::from(SIDE), u32::from(SIDE));
+        let cases = [
+            (
+                "over",
+                vec![(Source, None, all), (Over, None, (30, 54, 240, 180))],
+            ),
+            (
+                "source",
+                vec![(Source, None, all), (Source, None, (30, 54, 240, 180))],
+            ),
+            (
+                "to previous",
+                vec![
+                    (Source, None, all),
+                    (Over, Previous, (54, 54, 138, 114)),
+                    (Over, None, (240, 12, 60, 300)),
+                ],
+            ),
+            (
+                "to background",
+                vec![
+                    (Source, Background, all),
+                    (Over, Background, (54, 54, 138, 114)),
+                    (Over, None, (240, 12, 60, 300)),
+                ],
+            ),
+        ];
+        for (name, ops) in cases {
+            let bytes = patterned_apng(&ops);
+            for area in [(50, 50), (47, 47)] {
+                let (most, kind) = compare(&bytes, area);
+                assert_eq!(kind, CanvasKind::Rgba);
+                assert!(most <= 1, "{name} at {area:?}: {most}");
+            }
+        }
+    }
+
+    /// A stream's next play reads the file again composed the same way, and a file
+    /// that breaks off plays up to the break, as it does through `image`.
+    #[test]
+    fn a_compact_gif_rewinds_and_breaks_off_as_image_does() {
+        use gif::DisposalMethod::Keep;
+        let bytes = patterned_gif(&[
+            patch(whole(), Keep),
+            patch((3, 3, 9, 9), Keep),
+            patch(whole(), Keep),
+        ]);
+        let media = tempfile::tempdir().unwrap();
+        let path = media.path().join("animation.gif");
+        std::fs::write(&path, &bytes).unwrap();
+        let source = FrameSource::open(&path, (50, 50), Fit::Cover).expect("an animation");
+        assert!(source.composes_compact());
+        assert_eq!(
+            source.decoder_bytes(),
+            CanvasKind::Indexed.bytes((400, 400))
+        );
+        let mut again = source.rewind().expect("the same file plays again");
+        assert!(again.composes_compact());
+        let mut count = 0;
+        while let Step::Frame(_) = again.decode_next() {
+            count += 1;
+        }
+        assert_eq!(count, 3);
+
+        let mut broken = bytes.clone();
+        broken.truncate(bytes.len() - 40);
+        let (format, plays) = info_of_head(&broken).unwrap();
+        let mut source =
+            FrameSource::from_reader(Cursor::new(broken), format, plays, (50, 50), Fit::Cover)
+                .unwrap();
+        let mut frames = 0;
+        let last = loop {
+            match source.decode_next() {
+                Step::Frame(_) => frames += 1,
+                other => break other,
+            }
+        };
+        assert!((1..3).contains(&frames), "{frames}");
+        assert!(matches!(last, Step::Failed));
+    }
+
+    /// The room a tile's decoder needs is that of its compact canvas: a GIF whose
+    /// decoder through `image` would not fit plays.
+    #[test]
+    fn a_large_gif_finds_room_composed_compactly() {
+        use gif::DisposalMethod::Keep;
+        let media = tempfile::tempdir().unwrap();
+        let path = media.path().join("animation.gif");
+        std::fs::write(
+            &path,
+            patterned_gif(&[patch(whole(), Keep), patch(whole(), Keep)]),
+        )
+        .unwrap();
+        let room = CanvasKind::Indexed.bytes((400, 400));
+        assert!(room * 7 < media_tagger_client::animation::decoder_bytes((400, 400)));
+        assert!(matches!(
+            FrameSource::open_within(&path, (50, 50), Fit::Cover, room),
+            Opened::Source(_)
+        ));
+        assert!(matches!(
+            FrameSource::open_within(&path, (50, 50), Fit::Cover, room - 1),
+            Opened::NoRoom { .. }
+        ));
+        assert!(
+            matches!(
+                FrameSource::open_within(&path, (50, 50), Fit::Contain, room),
+                Opened::NoRoom { .. }
+            ),
+            "the lightbox keeps image's decoder"
+        );
+    }
+
+    /// A GIF as optimisers write it (a smooth background, a ball that moves, every
+    /// frame after the first only the pixels that changed and the rest transparent) is
+    /// composed exactly: a composition on a reduced canvas left a trail of the ball
+    /// here (ADR 0066, "Rejected").
+    #[test]
+    fn an_optimised_gif_composed_compactly_leaves_no_trail() {
+        let side = usize::from(SIDE);
+        let palette: Vec<u8> = (0..=255u8)
+            .flat_map(|value| [value, (value / 2).wrapping_add(60), 255 - value / 3])
+            .collect();
+        let picture = |frame: usize| -> Vec<u8> {
+            let (cx, cy) = (60 + frame * 12, 100 + (frame * 9) % 200);
+            (0..side)
+                .flat_map(|y| {
+                    (0..side).map(move |x| {
+                        let (dx, dy) = (x as i64 - cx as i64, y as i64 - cy as i64);
+                        if dx * dx + dy * dy < 40 * 40 {
+                            250
+                        } else {
+                            ((x + y) * 200 / (2 * side)) as u8 + 20
+                        }
+                    })
+                })
+                .collect()
+        };
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = gif::Encoder::new(&mut bytes, SIDE, SIDE, &palette).unwrap();
+            encoder.set_repeat(gif::Repeat::Infinite).unwrap();
+            let mut before: Option<Vec<u8>> = None;
+            for frame in 0..24 {
+                let now = picture(frame);
+                let buffer = match &before {
+                    None => now.clone(),
+                    Some(before) => now
+                        .iter()
+                        .zip(before)
+                        .map(|(now, before)| if now == before { 0 } else { *now })
+                        .collect(),
+                };
+                encoder
+                    .write_frame(&gif::Frame {
+                        width: SIDE,
+                        height: SIDE,
+                        delay: 5,
+                        transparent: before.is_some().then_some(0),
+                        buffer: Cow::Owned(buffer),
+                        ..gif::Frame::default()
+                    })
+                    .unwrap();
+                before = Some(now);
+            }
+        }
+        for area in [(56, 56), (128, 128)] {
+            let (most, kind) = compare(&bytes, area);
+            assert_eq!(kind, CanvasKind::Indexed);
+            assert!(most <= 1, "{area:?}: {most}");
+        }
+    }
+
+    /// An APNG whose default image is no frame of the animation: the frames are
+    /// those after it, as through `image`.
+    #[test]
+    fn an_apng_default_image_outside_the_animation_is_skipped() {
+        let side = u32::from(SIDE);
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, side, side);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_animated(2, 0).unwrap();
+            encoder.set_sep_def_img(true).unwrap();
+            let mut writer = encoder.write_header().unwrap();
+            for color in [[9u8, 9, 9], [255, 0, 0], [0, 0, 255]] {
+                writer
+                    .write_image_data(&color.repeat((side * side) as usize))
+                    .unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        let (most, _) = compare(&bytes, (50, 50));
+        assert!(most <= 1, "{most}");
+        let (_, compact, _) = both_ways(&bytes, (50, 50));
+        assert_eq!(compact.len(), 2);
+        assert_eq!(&compact[0].0[..4], &[0, 0, 255, 255], "red first");
     }
 }

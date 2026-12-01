@@ -13,6 +13,7 @@ pub mod cli;
 pub mod control;
 pub mod identity;
 pub mod media;
+pub mod memory;
 pub mod opener;
 pub mod profile;
 pub mod runtime;
@@ -114,6 +115,8 @@ pub fn run_started_with(
     // instance lock. It does not stop the thumbnail workers: the core's scheduler has
     // no shutdown, so its idle threads end with the process.
     let mut boot = boot::start(&data_dir, &boot::resource_dir()?)?;
+    // The animations' budgets from the memory the machine has (ADR 0068).
+    memory::configure();
     // Backend calls run here, never on the UI thread; replies wake the UI thread.
     let pool = Arc::new(ThreadExecutor::new());
     // With the control surface the models get the pool wrapped, so that it counts

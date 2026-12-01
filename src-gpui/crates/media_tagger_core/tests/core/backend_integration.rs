@@ -2369,3 +2369,123 @@ mod sections_during_a_scan {
         );
     }
 }
+
+/// The backfill of animation flags across the indexer, the schema, the query sessions
+/// and the revision (ADR 0067): a library indexed before the column existed gets the
+/// flag of its APNG, the session it had turns stale, and the refreshed summary has the
+/// path its tile plays from.
+mod animation_flag_backfill {
+    use media_tagger_core::{
+        db,
+        media_header::PNG_SIGNATURE,
+        models::{AssetQueryPageResult, ScanCompletion, StartAssetQueryResult},
+        services::{asset_query_service::AssetQueryFilters, scan_service},
+        usecases::assets::backfill_animation_flags_service,
+    };
+    use tempfile::tempdir;
+
+    fn apng() -> Vec<u8> {
+        let chunk = |name: &[u8], data: &[u8]| {
+            let mut bytes = (data.len() as u32).to_be_bytes().to_vec();
+            bytes.extend_from_slice(name);
+            bytes.extend_from_slice(data);
+            bytes.extend_from_slice(&[0; 4]);
+            bytes
+        };
+        let mut bytes = PNG_SIGNATURE.to_vec();
+        bytes.extend(chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]));
+        bytes.extend(chunk(b"acTL", &[0, 0, 0, 2, 0, 0, 0, 0]));
+        bytes.extend(chunk(b"IDAT", &[]));
+        bytes
+    }
+
+    #[test]
+    fn a_backfill_marks_an_old_library_and_its_session_refreshes_to_the_animation() {
+        let dir = tempdir().expect("tempdir");
+        let root = dir.path().join("media");
+        std::fs::create_dir_all(&root).expect("root");
+        std::fs::write(root.join("moving.png"), apng()).expect("apng");
+        std::fs::write(root.join("still.jpg"), b"still").expect("jpeg");
+        let state = media_tagger_core::test_support::app_state(dir.path(), 1);
+        let root_text = root.to_str().expect("UTF-8 root").to_string();
+        let connection = || {
+            state
+                .database
+                .admit()
+                .expect("admit")
+                .connection()
+                .expect("connection")
+        };
+        {
+            let conn = connection();
+            db::init_schema(&conn).expect("schema");
+            db::add_scan_root(&conn, &root_text).expect("add root");
+        }
+        let permit = state.database.admit().expect("admit");
+        let summary =
+            scan_service::scan_roots(std::slice::from_ref(&root_text), &state, &permit, &|_| {
+                Ok(())
+            })
+            .expect("scan");
+        drop(permit);
+        assert!(matches!(summary.completion, ScanCompletion::Complete));
+        // As a library indexed before the column: no flag anywhere.
+        connection()
+            .execute("UPDATE assets SET is_animated = NULL", [])
+            .expect("forget the flags");
+
+        let queries = &state.database.queries;
+        let filters = AssetQueryFilters {
+            tags_and: vec![],
+            tags_not: vec![],
+            kind: None,
+            favorites_only: false,
+            meta_filter: None,
+        };
+        let start = |generation| {
+            let request = queries.begin_request("animation-backfill-test", generation);
+            match queries
+                .start(
+                    &state.database.admit().expect("admit"),
+                    filters.clone(),
+                    16,
+                    request,
+                    generation,
+                )
+                .expect("start")
+            {
+                StartAssetQueryResult::Ready {
+                    session_id, items, ..
+                } => (session_id, items),
+                StartAssetQueryResult::Superseded => panic!("superseded"),
+            }
+        };
+        let (session_id, items) = start(1);
+        assert!(items.iter().all(|item| item.preview_path.is_none()));
+
+        let batch = backfill_animation_flags_service(&state.database, 0).expect("a batch");
+        assert_eq!((batch.probed, batch.animated), (1, 1));
+        let page = queries
+            .page(&state.database.admit().expect("admit"), session_id, 0, 16)
+            .expect("page");
+        assert!(
+            matches!(page, AssetQueryPageResult::Stale),
+            "the revision moved"
+        );
+
+        let (_, items) = start(2);
+        let moving = items
+            .iter()
+            .find(|item| item.file_name == "moving.png")
+            .expect("the APNG");
+        assert!(moving
+            .preview_path
+            .as_deref()
+            .is_some_and(|path| path.ends_with("moving.png")));
+        let still = items
+            .iter()
+            .find(|item| item.file_name == "still.jpg")
+            .expect("the JPEG");
+        assert_eq!(still.preview_path, None);
+    }
+}

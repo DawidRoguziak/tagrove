@@ -309,7 +309,18 @@ Measured with `tests/measure/animation_measure.rs` (ignored; `cargo test --manif
 | Modes | all 120 stream: one cycle of 24 frames of 299 × 224 pixels (6.4 MiB) is over the share of 2.1 MiB |
 | Peak resident memory of the test process | 316 MiB |
 
-So the budget stays at 256 MiB and the decodes at the executor's threads less one, at most four (`parallel_decodes`): the budget is never exceeded and the UI thread stays well inside a frame; what 120 large streamed animations cost is decode time on the background threads, about two cores here, which the limit spreads over at most four threads. Smaller or fewer animations keep their whole cycle and decode nothing after their first play. The decoders of the tiles hold their canvases outside the frame budget, two pictures of each (here 120 × 0.6 MiB); larger canvases are capped together at 128 MiB (`TILE_DECODER_BUDGET`), past which a tile shows its thumbnail, so 1080p recordings play on about seven tiles at once. Not measured: rasterization and presentation by a real GPU, and a real display's frame pacing.
+So the budget stays at 256 MiB and the decodes at the executor's threads less one, at most four (`parallel_decodes`): the budget is never exceeded and the UI thread stays well inside a frame; what 120 large streamed animations cost is decode time on the background threads, about two cores here, which the limit spreads over at most four threads. Smaller or fewer animations keep their whole cycle and decode nothing after their first play. The decoders of the tiles hold their canvases outside the frame budget, two pictures of each through `image` (here 120 × 0.6 MiB); past their room a tile shows its thumbnail. Not measured: rasterization and presentation by a real GPU, and a real display's frame pacing.
+
+Since 2026-12-01 a tile's decoder of a GIF or an APNG whose canvas would take 1 MiB or more through `image` composes on a `CompactCanvas` of the client ([ADR 0066](../adr/0066-gpui-tiles-compose-large-gifs-on-a-compact-canvas.md)): exactly as `image` does, but one picture of the canvas, an index and a bit a pixel for a GIF without local palettes (2.3 MB for 1920 × 1080 instead of 16.6 MB), colours otherwise (8.3 MB). A composition at the tile's size was tried and rejected: it left a trail behind what moved on a GIF that only stores changed pixels. And the budgets are no longer fixed ([ADR 0068](../adr/0068-gpui-animation-budgets-from-the-memory-the-machine-has.md)): `memory::configure` takes them at start from the memory available (`MemAvailable`, or a cgroup v2 limit), a pool of 35 % within 384 MiB and 4 GiB, 60 % of what lies above the floor to the decoders and 40 % to the frames (`AnimationMemory`; `MEDIATAGGER_ANIMATION_MEMORY_MIB` replaces the pool; the probe reports it as `animationMemory`). Measured the same way with 120 GIFs of 1920 × 1080 pixels and 12 frames (four files, each on 30 tiles), 3 s of the test clock:
+
+| Budgets | Tiles that play | Waiting for a decoder's room | Frames held | UI thread a step (p95) |
+| --- | --- | --- | --- | --- |
+| Floor (256 + 128 MiB, as ADR 0058) | 57 | 63 | 138 MiB, all stream | 0.79 ms |
+| 4 GiB available (676 + 758 MiB) | 120 | 0 | 498 MiB, all keep their cycle | 0.36 ms |
+| 8 GiB available (1,249 + 1,618 MiB) | 120 | 0 | 498 MiB, all keep their cycle | 0.36 ms |
+| 16 GiB available (1,741 + 2,355 MiB) | 120 | 0 | 498 MiB, all keep their cycle | 0.35 ms |
+
+A 1080p frame takes about 9.2 ms of decode (composition and reduction). Through `image` the floor would have played about seven of these tiles. With a cycle kept, the decoders are dropped after the first play and no frame is decoded again; the first play of 120 large GIFs is the cost (13.3 s of CPU here, spread by the background executor in the application, all on the test's thread in the measurement).
 
 ## Open items
 

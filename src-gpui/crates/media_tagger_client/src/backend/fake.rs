@@ -27,14 +27,14 @@ use std::{
 };
 
 use media_tagger_core::models::{
-    AssetDetails, AssetQueryPageResult, AssetQueryPositionResult, AssetQuerySectionsResult,
-    AssetSummary, BulkFavoriteSummary, BulkMediaGroupSummary, BulkTagMergeSummary,
-    ClearLibrarySummary, CsvExportSummary, CsvImportSummary, DbBundleExportSummary,
-    DbBundleImportSummary, DbBundleInspection, DbRootMapping, DeleteAssetSummary,
-    DuplicateResolutionBatchInput, DuplicateResolutionBatchSummary, DuplicateScanSummary,
-    RemoveRootSummary, ScanProgress, ScanRoot, ScanSummary, SelectionMutationResult,
-    SetAssetTagsSummary, StartAssetQueryResult, TagListPage, ThumbnailRenderSummary,
-    VideoToolStatus,
+    AnimationBackfill, AssetDetails, AssetQueryPageResult, AssetQueryPositionResult,
+    AssetQuerySectionsResult, AssetSummary, BulkFavoriteSummary, BulkMediaGroupSummary,
+    BulkTagMergeSummary, ClearLibrarySummary, CsvExportSummary, CsvImportSummary,
+    DbBundleExportSummary, DbBundleImportSummary, DbBundleInspection, DbRootMapping,
+    DeleteAssetSummary, DuplicateResolutionBatchInput, DuplicateResolutionBatchSummary,
+    DuplicateScanSummary, RemoveRootSummary, ScanProgress, ScanRoot, ScanSummary,
+    SelectionMutationResult, SetAssetTagsSummary, StartAssetQueryResult, TagListPage,
+    ThumbnailRenderSummary, VideoToolStatus,
 };
 
 use super::{
@@ -185,6 +185,7 @@ fake_backend! {
     scan_startup_roots / on_scan_startup_roots / ScanStartupRoots() -> Option<ScanSummary>;
     get_video_tool_status / on_get_video_tool_status / GetVideoToolStatus() -> VideoToolStatus;
     resolve_video_source / on_resolve_video_source / ResolveVideoSource(asset_id: i64) -> PathBuf;
+    backfill_animation_flags / on_backfill_animation_flags / BackfillAnimationFlags(cursor: i64) -> AnimationBackfill;
     render_all_thumbnails / on_render_all_thumbnails / RenderAllThumbnails() -> ThumbnailRenderSummary;
     render_failed_thumbnails / on_render_failed_thumbnails / RenderFailedThumbnails() -> ThumbnailRenderSummary;
     cancel_render_all_thumbnails / on_cancel_render_all_thumbnails / CancelRenderAllThumbnails() -> bool;

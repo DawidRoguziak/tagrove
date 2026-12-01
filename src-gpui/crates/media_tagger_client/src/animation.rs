@@ -23,6 +23,12 @@
 
 use std::{collections::HashMap, time::Duration};
 
+pub use media_tagger_core::media_header::{self, is_animated};
+
+mod compose;
+
+pub use compose::{Blend, CanvasKind, CompactCanvas, FrameRect, SavedPixels};
+
 /// The delays below this one are not taken as they are (WebKitGTK,
 /// `ImageFrame`/`BitmapImageSource`: "many annoying ads specify a 0 duration").
 pub const SHORTEST_DELAY: Duration = Duration::from_millis(11);
@@ -67,149 +73,34 @@ impl Plays {
     }
 }
 
-fn le16(bytes: &[u8], at: usize) -> Option<u32> {
-    let pair = bytes.get(at..at.checked_add(2)?)?;
-    Some(u32::from(u16::from_le_bytes([pair[0], pair[1]])))
-}
-
-fn le32(bytes: &[u8], at: usize) -> Option<u32> {
-    let quad = bytes.get(at..at.checked_add(4)?)?;
-    Some(u32::from_le_bytes([quad[0], quad[1], quad[2], quad[3]]))
-}
-
-fn be32(bytes: &[u8], at: usize) -> Option<u32> {
-    let quad = bytes.get(at..at.checked_add(4)?)?;
-    Some(u32::from_be_bytes([quad[0], quad[1], quad[2], quad[3]]))
-}
-
-/// The size of a GIF colour table from the packed byte that announces it.
-fn gif_color_table_len(packed: u8) -> usize {
-    if packed & 0x80 == 0 {
-        0
-    } else {
-        3 << ((packed & 0x07) + 1)
-    }
-}
-
 /// The plays of a GIF as WebKitGTK reads them: the loop count of its
 /// `NETSCAPE2.0` (or `ANIMEXTS1.0`) extension counts the repetitions after the first
-/// play, 0 is forever, and a GIF without one plays once. Only the extensions before
-/// the first picture are read, where every encoder writes the loop count.
+/// play, 0 is forever, and a GIF without one plays once
+/// ([`media_header::gif_loop_count`]).
 pub fn gif_plays(bytes: &[u8]) -> Plays {
-    gif_loop_count(bytes).map_or(Plays::Times(1), |count| match count {
+    media_header::gif_loop_count(bytes).map_or(Plays::Times(1), |count| match count {
         0 => Plays::Forever,
         count => Plays::Times(count.saturating_add(1)),
     })
 }
 
-fn gif_loop_count(bytes: &[u8]) -> Option<u32> {
-    if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
-        return None;
-    }
-    let mut at = 13 + gif_color_table_len(*bytes.get(10)?);
-    loop {
-        match *bytes.get(at)? {
-            // An extension: its label and its sub-blocks.
-            0x21 => {
-                let label = *bytes.get(at + 1)?;
-                let mut block = at + 2;
-                let first = block;
-                loop {
-                    let length = usize::from(*bytes.get(block)?);
-                    if length == 0 {
-                        block += 1;
-                        break;
-                    }
-                    block = block.checked_add(1 + length)?;
-                }
-                if label == 0xff {
-                    let identifier = bytes.get(first + 1..first + 12)?;
-                    let netscape = identifier == b"NETSCAPE2.0" || identifier == b"ANIMEXTS1.0";
-                    // The data sub-block: its length 3, the id 1 and the count.
-                    let data = first + 12;
-                    if netscape && *bytes.get(data)? == 3 && *bytes.get(data + 1)? == 1 {
-                        return le16(bytes, data + 2);
-                    }
-                }
-                at = block;
-            }
-            // The first picture or the trailer: no loop count before it.
-            _ => return None,
-        }
-    }
-}
-
-const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-
-/// The `acTL` chunk of a PNG before its first `IDAT`: frames and plays.
-fn apng_control(bytes: &[u8]) -> Option<(u32, u32)> {
-    if !bytes.starts_with(PNG_SIGNATURE) {
-        return None;
-    }
-    let mut at = PNG_SIGNATURE.len();
-    loop {
-        let length = usize::try_from(be32(bytes, at)?).ok()?;
-        let name = bytes.get(at + 4..at + 8)?;
-        match name {
-            b"acTL" => return Some((be32(bytes, at + 8)?, be32(bytes, at + 12)?)),
-            b"IDAT" | b"IEND" => return None,
-            _ => at = at.checked_add(12)?.checked_add(length)?,
-        }
-    }
-}
-
 /// The plays of an APNG: `num_plays` of its `acTL` chunk, 0 forever. A PNG without the
 /// chunk plays once.
 pub fn apng_plays(bytes: &[u8]) -> Plays {
-    match apng_control(bytes) {
+    match media_header::apng_control(bytes) {
         Some((_, 0)) => Plays::Forever,
         Some((_, plays)) => Plays::Times(plays),
         None => Plays::Times(1),
     }
 }
 
-/// The `ANIM` chunk of a WebP: its loop count.
-fn webp_anim(bytes: &[u8]) -> Option<u32> {
-    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
-        return None;
-    }
-    let mut at = 12;
-    loop {
-        let name = bytes.get(at..at + 4)?;
-        let size = usize::try_from(le32(bytes, at + 4)?).ok()?;
-        if name == b"ANIM" {
-            // The background colour, then the loop count.
-            return le16(bytes, at + 12);
-        }
-        if name == b"ANMF" {
-            return None;
-        }
-        at = at.checked_add(8 + size + (size & 1))?;
-    }
-}
-
 /// The plays of an animated WebP: the loop count of its `ANIM` chunk, 0 forever.
 pub fn webp_plays(bytes: &[u8]) -> Plays {
-    match webp_anim(bytes) {
+    match media_header::webp_loop_count(bytes) {
         Some(0) => Plays::Forever,
         Some(count) => Plays::Times(count),
         None => Plays::Times(1),
     }
-}
-
-/// Whether the first bytes of a file (its head) declare an animation: an `ANIM` chunk
-/// of a WebP (or its VP8X animation flag), an `acTL` chunk of a PNG with more than one
-/// frame. A GIF is not told by its head (its frames come after the first picture);
-/// its kind says it may be one, and its decoder finds out.
-pub fn is_animated(head: &[u8]) -> bool {
-    if head.starts_with(PNG_SIGNATURE) {
-        return apng_control(head).is_some_and(|(frames, _)| frames > 1);
-    }
-    if head.len() >= 21 && &head[0..4] == b"RIFF" && &head[8..12] == b"WEBP" {
-        // The VP8X header's flags: bit 1 is the animation.
-        return (&head[12..16] == b"VP8X" && head[20] & 0x02 != 0) || webp_anim(head).is_some();
-    }
-    false
 }
 
 /// One animation of the window, as the [`Schedule`] and the [`FrameBudget`] name it.
@@ -572,12 +463,90 @@ pub const FRAME_BUDGET: usize = 256 * 1024 * 1024;
 /// not counted: the decode budget of a picture caps its canvas.
 pub const TILE_DECODER_BUDGET: usize = 128 * 1024 * 1024;
 
+/// The least of the pool of [`AnimationMemory`]: the budgets of E20 (ADR 0058),
+/// [`FRAME_BUDGET`] and [`TILE_DECODER_BUDGET`] together.
+pub const ANIMATION_POOL_FLOOR: usize = FRAME_BUDGET + TILE_DECODER_BUDGET;
+/// The most of the pool, whatever the machine has.
+pub const ANIMATION_POOL_CEILING: usize = 4 * 1024 * 1024 * 1024;
+/// The part of the available memory the pool takes, in percent.
+pub const ANIMATION_POOL_PERCENT: usize = 35;
+/// The part of the pool above its floor that goes to the tiles' decoders, in percent;
+/// the rest goes to the frames.
+pub const TILE_DECODER_SHARE_PERCENT: usize = 60;
+
+/// The memory the animations of a window may hold (ADR 0068): the budget of their
+/// frames and the room of the tiles' decoders, taken once at start from the memory
+/// the machine has available, never below the budgets of E20 nor above a ceiling.
+/// The values are where tuning starts: they live here, and
+/// `MEDIATAGGER_ANIMATION_MEMORY_MIB` replaces the pool for an experiment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnimationMemory {
+    /// The bytes of decoded frames ([`FrameBudget`]).
+    pub frames: usize,
+    /// The bytes the tiles' decoders hold together.
+    pub tile_decoders: usize,
+}
+
+impl Default for AnimationMemory {
+    fn default() -> Self {
+        Self::FLOOR
+    }
+}
+
+impl AnimationMemory {
+    /// The budgets of E20, for a machine whose memory is not known.
+    pub const FLOOR: Self = Self {
+        frames: FRAME_BUDGET,
+        tile_decoders: TILE_DECODER_BUDGET,
+    };
+
+    /// The memory of a machine with `available` bytes available (`None`: not known),
+    /// or a pool of `override_mib` MiB when one is given. The pool is
+    /// [`ANIMATION_POOL_PERCENT`] of what is available, within
+    /// [`ANIMATION_POOL_FLOOR`] and [`ANIMATION_POOL_CEILING`] (an override only keeps
+    /// the floor); what lies above the floor is shared
+    /// [`TILE_DECODER_SHARE_PERCENT`] to the decoders, the rest to the frames.
+    pub fn from_available(available: Option<u64>, override_mib: Option<u64>) -> Self {
+        let pool = match (override_mib, available) {
+            (Some(mib), _) => usize::try_from(mib.saturating_mul(1024 * 1024))
+                .unwrap_or(usize::MAX)
+                .max(ANIMATION_POOL_FLOOR),
+            (None, Some(bytes)) => (usize::try_from(bytes).unwrap_or(usize::MAX) / 100)
+                .saturating_mul(ANIMATION_POOL_PERCENT)
+                .clamp(ANIMATION_POOL_FLOOR, ANIMATION_POOL_CEILING),
+            (None, None) => ANIMATION_POOL_FLOOR,
+        };
+        let above = pool - ANIMATION_POOL_FLOOR;
+        let decoders = above / 100 * TILE_DECODER_SHARE_PERCENT;
+        Self {
+            frames: FRAME_BUDGET + (above - decoders),
+            tile_decoders: TILE_DECODER_BUDGET + decoders,
+        }
+    }
+
+    /// Both together.
+    pub fn pool(&self) -> usize {
+        self.frames + self.tile_decoders
+    }
+}
+
 /// The bytes the decoder of an animation on a `canvas` holds: two pictures of it
 /// (the canvas the frames are composed on and the frame it hands out).
 pub fn decoder_bytes(canvas: (u32, u32)) -> usize {
     (canvas.0 as usize)
         .saturating_mul(canvas.1 as usize)
         .saturating_mul(8)
+}
+
+/// A tile's decoder of a GIF or an APNG composes on a [`CompactCanvas`] (ADR 0066)
+/// rather than through `image` once [`decoder_bytes`] of its canvas reach this: a small
+/// canvas costs little either way, and keeps `image`'s decoder.
+pub const COMPACT_FROM: usize = 1024 * 1024;
+
+/// Whether a tile's decoder of a GIF or an APNG on `canvas` composes on a
+/// [`CompactCanvas`].
+pub fn composes_compact(canvas: (u32, u32)) -> bool {
+    decoder_bytes(canvas) >= COMPACT_FROM
 }
 
 /// How many frames are decoded at once, at most: one thread of the background
@@ -792,7 +761,7 @@ mod tests {
     }
 
     fn png(actl: Option<(u32, u32)>) -> Vec<u8> {
-        let mut bytes = PNG_SIGNATURE.to_vec();
+        let mut bytes = media_header::PNG_SIGNATURE.to_vec();
         bytes.extend(chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]));
         if let Some((frames, plays)) = actl {
             let mut data = frames.to_be_bytes().to_vec();
@@ -1177,5 +1146,52 @@ mod tests {
         assert_eq!(parallel_decodes(1), 1);
         assert_eq!(parallel_decodes(4), 3);
         assert_eq!(parallel_decodes(32), 4);
+    }
+
+    const MIB: u64 = 1024 * 1024;
+    const GIB: u64 = 1024 * MIB;
+
+    #[test]
+    fn animation_memory_takes_a_share_of_what_is_available_within_its_floor_and_ceiling() {
+        assert_eq!(
+            AnimationMemory::from_available(None, None),
+            AnimationMemory::FLOOR
+        );
+        assert_eq!(
+            AnimationMemory::from_available(Some(0), None),
+            AnimationMemory::FLOOR
+        );
+        assert_eq!(
+            AnimationMemory::from_available(Some(GIB), None),
+            AnimationMemory::FLOOR,
+            "35 % of 1 GiB is below the floor"
+        );
+        let ten = AnimationMemory::from_available(Some(10 * GIB), None);
+        assert_eq!(ten.pool(), (10 * GIB as usize) / 100 * 35);
+        let above = ten.pool() - ANIMATION_POOL_FLOOR;
+        assert_eq!(ten.tile_decoders, TILE_DECODER_BUDGET + above / 100 * 60);
+        assert_eq!(ten.frames + ten.tile_decoders, ten.pool());
+        assert!(
+            ten.tile_decoders > 120 * decoder_bytes((1920, 1080)),
+            "{ten:?}"
+        );
+        let huge = AnimationMemory::from_available(Some(64 * GIB), None);
+        assert_eq!(huge.pool(), ANIMATION_POOL_CEILING);
+    }
+
+    #[test]
+    fn an_override_replaces_the_pool_but_keeps_its_floor() {
+        let four = AnimationMemory::from_available(Some(GIB), Some(4096));
+        assert_eq!(four.pool(), 4 * GIB as usize);
+        let eight = AnimationMemory::from_available(None, Some(8192));
+        assert_eq!(
+            eight.pool(),
+            8 * GIB as usize,
+            "beyond the ceiling on purpose"
+        );
+        assert_eq!(
+            AnimationMemory::from_available(Some(64 * GIB), Some(1)),
+            AnimationMemory::FLOOR
+        );
     }
 }

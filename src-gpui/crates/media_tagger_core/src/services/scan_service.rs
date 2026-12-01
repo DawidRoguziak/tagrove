@@ -522,10 +522,11 @@ fn flush_scan_batch(
     let bump = writer.revisions.due(Instant::now());
     let tx = writer.begin_immediate()?;
     for item in pending.iter() {
-        db::upsert_scanned_asset(
+        db::upsert_indexed_asset(
             &tx,
             &item.asset,
             item.fingerprint_mtime_ns,
+            item.is_animated,
             root,
             generation,
         )?;

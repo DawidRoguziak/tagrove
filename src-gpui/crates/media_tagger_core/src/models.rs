@@ -435,3 +435,17 @@ pub struct ThumbnailAsset {
     pub fingerprint_mtime_ns: i64,
     pub record_version: i64,
 }
+
+/// One batch of the backfill of animation flags (ADR 0067,
+/// `backfill_animation_flags_service`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AnimationBackfill {
+    /// The id to pass to the next batch.
+    pub next_cursor: i64,
+    /// Files whose header this batch read.
+    pub probed: usize,
+    /// Rows that became animated.
+    pub animated: usize,
+    /// Whether another batch may find work.
+    pub more: bool,
+}

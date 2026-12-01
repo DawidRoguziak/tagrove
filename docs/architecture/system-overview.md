@@ -74,7 +74,7 @@ The normal request path: a view sends an input to its model in the client; the m
 The boundaries are enforced as follows:
 
 - **By the compiler.** The core has no GUI dependency, so naming one in it does not compile. `cargo tree --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core -e normal` lists no `gpui`, `wgpu`, `tauri`, `gtk`, `webkit` or `libmpv` package.
-- **By `architecture_boundaries`** (`src-gpui/crates/media_tagger_core/tests/core/architecture_boundaries.rs`): the core manifest names no GUI crate (`tauri*`, `gtk`, `gdk`, `glib`, `webkit2gtk`, `libmpv2*`, `async-channel`, `libloading`, `wry`, `tao`, and the GPUI stack); `db.rs` and `db/*` reference no `services`, `app` or `usecases`; `app/bootstrap.rs` references no `usecases`; the client names no GUI crate and reaches the core beyond `models` and `error` only in `backend/core_backend.rs`; the adapter reaches it only in `boot.rs` and no file of it names `db::`, a `with_*lock` helper, `Connection`, `admit` or `locks`.- **By use-case tests** for the validation error texts: the query owner ID, the 256-ID summary batch, the `hasNoTags` filter, a missing scan folder and the busy-library key are compared as literals.
+- **By `architecture_boundaries`** (`src-gpui/crates/media_tagger_core/tests/core/architecture_boundaries.rs`): the core manifest names no GUI crate (`tauri*`, `gtk`, `gdk`, `glib`, `webkit2gtk`, `libmpv2*`, `async-channel`, `libloading`, `wry`, `tao`, and the GPUI stack); `db.rs` and `db/*` reference no `services`, `app` or `usecases`; `app/bootstrap.rs` references no `usecases`; the client names no GUI crate and reaches the core beyond `models`, `error` and the pure header parser `media_header` only in `backend/core_backend.rs`; the adapter reaches it only in `boot.rs` and no file of it names `db::`, a `with_*lock` helper, `Connection`, `admit` or `locks`.- **By use-case tests** for the validation error texts: the query owner ID, the 256-ID summary batch, the `hasNoTags` filter, a missing scan folder and the busy-library key are compared as literals.
 
 ### Shared state
 
@@ -100,8 +100,8 @@ The display check (`window::require_display`) runs before the profile is opened 
 Boundaries that the compiler cannot see are checked by `architecture_boundaries` of the core, which scans the three crates:
 
 - the manifest of `media_tagger_client` names no GUI crate (the `GUI_CRATES` list plus `gpui*`, `wgpu*`, `blade*` and `media_tagger_gpui`);
-- outside `backend/core_backend.rs` (`CoreBackend`, the adapter of the client's `Backend` port) the client names only `media_tagger_core::{models, error}`;
-- outside `boot.rs` the GPUI adapter names only `media_tagger_core::{models, error}` and no use case, and no file of it, `boot.rs` included, contains a `db::` path, a lock helper, `Connection` or `admit`;
+- outside `backend/core_backend.rs` (`CoreBackend`, the adapter of the client's `Backend` port) the client names only `media_tagger_core::{models, error, media_header}` (`media_header`: the pure parser of animation headers the indexer shares, [ADR 0067](../adr/0067-animated-webp-and-png-told-by-their-header-at-indexing.md));
+- outside `boot.rs` the GPUI adapter names only `media_tagger_core::{models, error, media_header}` and no use case, and no file of it, `boot.rs` included, contains a `db::` path, a lock helper, `Connection` or `admit`;
 - the core manifest names neither new crate.
 
 ### The `Backend` port and the model convention

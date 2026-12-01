@@ -27,14 +27,14 @@ use media_tagger_core::{
     app::state::AppState,
     error::AppResult,
     models::{
-        AssetDetails, AssetQueryPageResult, AssetQueryPositionResult, AssetQuerySectionsResult,
-        AssetSummary, BulkFavoriteSummary, BulkMediaGroupSummary, BulkTagMergeSummary,
-        ClearLibrarySummary, CsvExportSummary, CsvImportSummary, DbBundleExportSummary,
-        DbBundleImportSummary, DbBundleInspection, DbRootMapping, DeleteAssetSummary,
-        DuplicateResolutionBatchInput, DuplicateResolutionBatchSummary, DuplicateScanSummary,
-        RemoveRootSummary, ScanProgress, ScanRoot, ScanSummary, SelectionMutationResult,
-        SetAssetTagsSummary, StartAssetQueryResult, TagListPage, ThumbnailRenderSummary,
-        VideoToolStatus,
+        AnimationBackfill, AssetDetails, AssetQueryPageResult, AssetQueryPositionResult,
+        AssetQuerySectionsResult, AssetSummary, BulkFavoriteSummary, BulkMediaGroupSummary,
+        BulkTagMergeSummary, ClearLibrarySummary, CsvExportSummary, CsvImportSummary,
+        DbBundleExportSummary, DbBundleImportSummary, DbBundleInspection, DbRootMapping,
+        DeleteAssetSummary, DuplicateResolutionBatchInput, DuplicateResolutionBatchSummary,
+        DuplicateScanSummary, RemoveRootSummary, ScanProgress, ScanRoot, ScanSummary,
+        SelectionMutationResult, SetAssetTagsSummary, StartAssetQueryResult, TagListPage,
+        ThumbnailRenderSummary, VideoToolStatus,
     },
     services::{
         asset_query_service, selection_service,
@@ -495,6 +495,11 @@ impl Backend for CoreBackend {
     fn resolve_video_source(&self, asset_id: i64) -> BackendResult<PathBuf> {
         let database = &self.state()?.database;
         Ok(video::open_video_service(database, asset_id)?)
+    }
+
+    fn backfill_animation_flags(&self, cursor: i64) -> BackendResult<AnimationBackfill> {
+        let database = &self.state()?.database;
+        Ok(assets::backfill_animation_flags_service(database, cursor)?)
     }
 
     fn render_all_thumbnails(&self) -> BackendResult<ThumbnailRenderSummary> {

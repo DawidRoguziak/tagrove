@@ -16,10 +16,14 @@ pub(super) fn root_descendant_like_pattern(root: &str) -> String {
     format!("{escaped}{separator}%")
 }
 
+/// `is_animated`: what the indexer read from the header of a picture of kind
+/// `image` (ADR 0067). `None` (not read) keeps the flag of a row whose file did not
+/// change and leaves that of a changed one to the backfill.
 pub(super) fn upsert_asset_with_fingerprint(
     conn: &Connection,
     asset: &NewAsset,
     fingerprint_mtime_ns: i64,
+    is_animated: Option<bool>,
 ) -> anyhow::Result<()> {
     let file_name = extract_file_name(&asset.path);
     let file_name_key = canonical_key(&file_name);
@@ -27,8 +31,8 @@ pub(super) fn upsert_asset_with_fingerprint(
     // it, which would otherwise be repeated for every scanned file.
     conn.prepare_cached(
         "
-        INSERT INTO assets(path, file_name, file_name_key, kind, size_bytes, modified_at, width, height, duration_ms, thumb_path, fingerprint_mtime_ns, indexed_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, unixepoch())
+        INSERT INTO assets(path, file_name, file_name_key, kind, size_bytes, modified_at, width, height, duration_ms, thumb_path, fingerprint_mtime_ns, is_animated, indexed_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, unixepoch())
         ON CONFLICT(path) DO UPDATE SET
           file_name=excluded.file_name,
           file_name_key=excluded.file_name_key,
@@ -48,6 +52,11 @@ pub(super) fn upsert_asset_with_fingerprint(
             assets.modified_at IS NOT excluded.modified_at OR
             assets.fingerprint_mtime_ns IS NOT excluded.fingerprint_mtime_ns
           THEN assets.record_version + 1 ELSE assets.record_version END,
+          is_animated=CASE
+            WHEN excluded.is_animated IS NULL AND assets.kind IS excluded.kind AND assets.size_bytes IS excluded.size_bytes
+              AND assets.fingerprint_mtime_ns IS excluded.fingerprint_mtime_ns THEN assets.is_animated
+            ELSE excluded.is_animated
+          END,
           fingerprint_mtime_ns=excluded.fingerprint_mtime_ns,
           indexed_at=unixepoch();
         ",
@@ -63,7 +72,8 @@ pub(super) fn upsert_asset_with_fingerprint(
             asset.height,
             asset.duration_ms,
             asset.thumb_path,
-            fingerprint_mtime_ns
+            fingerprint_mtime_ns,
+            is_animated
         ],
     )?;
 
@@ -230,7 +240,20 @@ pub fn upsert_scanned_asset(
     root: &str,
     generation: i64,
 ) -> anyhow::Result<()> {
-    upsert_asset_with_fingerprint(conn, asset, fingerprint_mtime_ns)?;
+    upsert_indexed_asset(conn, asset, fingerprint_mtime_ns, None, root, generation)
+}
+
+/// As [`upsert_scanned_asset`], with the animation flag the indexer read
+/// (`indexer::IndexedItem::is_animated`).
+pub fn upsert_indexed_asset(
+    conn: &Connection,
+    asset: &NewAsset,
+    fingerprint_mtime_ns: i64,
+    is_animated: Option<bool>,
+    root: &str,
+    generation: i64,
+) -> anyhow::Result<()> {
+    upsert_asset_with_fingerprint(conn, asset, fingerprint_mtime_ns, is_animated)?;
     conn.prepare_cached(
         "INSERT INTO asset_scan_roots(asset_id, root_path, last_seen_generation)
          SELECT id, ?1, ?2 FROM assets WHERE path = ?3

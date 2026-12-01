@@ -1,6 +1,6 @@
 # Wykrywanie animacji przy skanie i limity pamięci animacji kafelków
 
-Status: plan, nieuruchomiony (2026-11-29). Samodzielny plan, nie epik portu GPUI. Port zakończył się przełączeniem E22.
+Status: zrealizowany 2026-12-01. Pierwotny plan z 2026-11-29. Samodzielny plan, nie epik portu GPUI. Port zakończył się przełączeniem E22.
 
 Przed startem przeczytaj `CLAUDE.md`, [ADR 0058](../../adr/0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md). Tauri, Solid i kontrakt wire już nie istnieją, więc `AssetSummary` jest modelem rdzenia czytanym tylko przez port `Backend` klienta.
 
@@ -144,4 +144,14 @@ Testy do napisania (najniższa warstwa, która dowodzi):
 
 ## Status
 
-Plan, nieuruchomiony. Notatki z realizacji dopisywać na końcu tego pliku.
+Zrealizowany 2026-12-01.
+
+## Notatki z realizacji
+
+- **Numery ADR:** 0065 był już zajęty (profil testów), więc kolumna i wykrywanie są w [ADR 0067](../../adr/0067-animated-webp-and-png-told-by-their-header-at-indexing.md), a limity z pamięci w [ADR 0068](../../adr/0068-gpui-animation-budgets-from-the-memory-the-machine-has.md). Zwarte płótno z planu animation-decoder-memory ma ADR 0066.
+- **Parser:** `media_tagger_core::media_header` (liczniki pętli, `is_animated` nagłówka, `read_is_animated` z przejściem po chunkach PNG przez `seek`, limit 64 chunków). Klient i adapter używają go przez `media_tagger_client::animation`; `PORT_SHARED_CORE_MODULES` = `models`, `error`, `media_header`.
+- **Zapis przy skanie:** flaga jest w `IndexedItem::is_animated`, a nie w `NewAsset`, żeby nie zmieniać kilkudziesięciu literałów. `upsert_indexed_asset` ją zapisuje; `upsert_scanned_asset` i `upsert_asset` przekazują `None`, co zostawia flagę niezmienionego pliku.
+- **Backfill:** `backfill_animation_flags_service` (partie po 512) i runner `media_tagger_client::animation_backfill` w `AppRuntime`. Start po odpowiedzi skanu startowego (po odświeżeniach), po każdym udanym skanie (`SettingsReply::Scanned`) i po przywróceniu (`BundleImported`). Przebieg, który oznaczył animację, kończy się `refresh_library`, bo sama podbita rewizja odświeża dopiero przy następnym odczycie strony. Praca liczy się w `exec/watch.rs` sama, bo idzie przez wykonawcę.
+- **Zgodność wstecz, poprawka:** starsza wersja aplikacji po zmianie pliku zostawia starą flagę, a obecna nie poprawi jej, dopóki plik nie zmieni się znowu (wiersz ma już nowy odcisk). Zapisane w ADR 0067.
+- **Pomiar:** `animation_measure` ma przypadki 120 × GIF 1920 × 1080 przy podłodze oraz przy 4, 8 i 16 GiB. Od 4 GiB nie czeka żaden kafel, bajty klatek i dekoderów mieszczą się w limitach. Ułamek 35 %, sufit 4 GiB i podział 60/40 zostają jako wartości startowe.
+- **Nie zrobione:** seed `control` z animowanym WebP/APNG dla testu w prawdziwym oknie (plan oznaczał go jako opcjonalny).

@@ -11,6 +11,11 @@ use crate::models::NewAsset;
 pub struct IndexedItem {
     pub asset: NewAsset,
     pub fingerprint_mtime_ns: i64,
+    /// Whether a picture of kind `image` is animated (ADR 0067): read from the header
+    /// of a PNG or a WebP, `false` for the other formats of the kind, `None` for
+    /// `gif` and `video` and for a header that could not be read (optional metadata,
+    /// like the dimensions: neither a failure nor a partial root).
+    pub is_animated: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -193,6 +198,9 @@ fn build_asset(
     let mut width = None;
     let mut height = None;
     let mut duration_ms = None;
+    let is_animated = (kind == "image")
+        .then(|| animation_flag(filesystem_path))
+        .flatten();
 
     if kind == "image" || kind == "gif" {
         if let Ok((w, h)) = image::image_dimensions(filesystem_path) {
@@ -215,7 +223,27 @@ fn build_asset(
             thumb_path: None,
         },
         fingerprint_mtime_ns: fingerprint.modified_at_ns,
+        is_animated,
     })
+}
+
+/// Whether the picture of kind `image` at `path` is animated: only a PNG or a WebP
+/// may be, told by its header (`media_header::read_is_animated`); `None` when the
+/// header cannot be read.
+pub fn animation_flag(path: &Path) -> Option<bool> {
+    if !may_be_animated(path) {
+        return Some(false);
+    }
+    let mut file = fs::File::open(path).ok()?;
+    crate::media_header::read_is_animated(&mut file).ok()
+}
+
+/// Whether a picture of kind `image` at `path` may be animated: a PNG or a WebP, by
+/// its extension as [`detect_kind`] tells kinds.
+pub fn may_be_animated(path: &Path) -> bool {
+    path.extension()
+        .map(|extension| extension.to_string_lossy().to_lowercase())
+        .is_some_and(|extension| extension == "png" || extension == "webp")
 }
 
 pub fn read_file_fingerprint(path: &Path) -> anyhow::Result<FileFingerprint> {

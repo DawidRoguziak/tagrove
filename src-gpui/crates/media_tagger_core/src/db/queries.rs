@@ -782,7 +782,7 @@ pub fn list_asset_summaries_by_ids(
             .expect("chunk fits the largest size");
         let placeholders = vec!["?"; size].join(",");
         let sql = format!(
-            "SELECT id, file_name, CASE WHEN kind IN ('gif', 'video') THEN path ELSE NULL END, kind,
+            "SELECT id, file_name, CASE WHEN kind IN ('gif', 'video') OR (kind = 'image' AND is_animated = 1) THEN path ELSE NULL END, kind,
                     modified_at, width, height, duration_ms, path, size_bytes, fingerprint_mtime_ns,
                     is_favorite, media_group_key, media_group_order
              FROM assets WHERE id IN ({placeholders})"
@@ -808,7 +808,7 @@ pub fn list_asset_summaries_by_ids(
 pub fn get_asset_details(conn: &Connection, asset_id: i64) -> anyhow::Result<Option<AssetDetails>> {
     let row = conn
         .query_row(
-            "SELECT id, file_name, CASE WHEN kind = 'gif' THEN path ELSE NULL END, kind,
+            "SELECT id, file_name, CASE WHEN kind = 'gif' OR (kind = 'image' AND is_animated = 1) THEN path ELSE NULL END, kind,
                     modified_at, width, height, duration_ms, path, size_bytes, fingerprint_mtime_ns,
                     is_favorite, media_group_key, media_group_order, thumb_path
              FROM assets WHERE id = ?1",

@@ -11,6 +11,10 @@
 //! (textures) held, the process's peak resident memory, and how many animations keep
 //! their whole cycle or stream. The result is recorded in
 //! `docs/frontend/gpui-architecture.md` ("Animated pictures").
+//!
+//! The second case (ADR 0066, ADR 0068) plays 120 GIFs of 1920 x 1080 pixels with
+//! the budgets [`AnimationMemory::from_available`] gives a machine with 4, 8 and 16 GiB
+//! available, and says how many tiles play and how many wait for a decoder's room.
 
 use std::{
     borrow::Cow,
@@ -22,6 +26,7 @@ use gpui::{
     canvas, div, prelude::*, px, size, Context, Corners, Entity, TestAppContext, VisualTestContext,
     Window,
 };
+use media_tagger_client::animation::AnimationMemory;
 use media_tagger_gpui::animations::{Animations, Owner, TileAnimation};
 
 const ANIMATIONS: usize = 120;
@@ -78,24 +83,29 @@ impl Render for Grid {
 /// A GIF of 320 x 240 pixels and 24 frames of moving stripes, looping forever, with
 /// a delay of its own.
 fn gif(index: usize) -> Vec<u8> {
+    gif_of(WIDTH, HEIGHT, FRAMES, index)
+}
+
+/// A GIF of `width` x `height` pixels and `frames` frames of moving stripes.
+fn gif_of(width: u16, height: u16, frames: usize, index: usize) -> Vec<u8> {
     let palette: Vec<u8> = (0..=255u8)
         .flat_map(|value| [value, value.wrapping_mul(3), 255 - value])
         .collect();
     let delay = [4, 5, 6, 7, 8, 10][index % 6];
     let mut bytes = Vec::new();
     {
-        let mut encoder = gif::Encoder::new(&mut bytes, WIDTH, HEIGHT, &palette).unwrap();
+        let mut encoder = gif::Encoder::new(&mut bytes, width, height, &palette).unwrap();
         encoder.set_repeat(gif::Repeat::Infinite).unwrap();
-        for frame in 0..FRAMES {
-            let buffer: Vec<u8> = (0..usize::from(HEIGHT))
+        for frame in 0..frames {
+            let buffer: Vec<u8> = (0..usize::from(height))
                 .flat_map(|y| {
-                    (0..usize::from(WIDTH))
+                    (0..usize::from(width))
                         .map(move |x| ((x + y / 2 + frame * 9 + index) % 256) as u8)
                 })
                 .collect();
             let frame = gif::Frame {
-                width: WIDTH,
-                height: HEIGHT,
+                width,
+                height,
                 delay,
                 buffer: Cow::Owned(buffer),
                 ..gif::Frame::default()
@@ -144,7 +154,72 @@ fn a_hundred_and_twenty_gifs_on_tiles(cx: &mut TestAppContext) {
             path
         })
         .collect();
-    let animations = cx.new(Animations::new);
+    let label = format!("{ANIMATIONS} GIFs of {WIDTH} x {HEIGHT} px and {FRAMES} frames");
+    let playing = measure(cx, &paths, &label, AnimationMemory::FLOOR, SECONDS);
+    assert_eq!(playing, ANIMATIONS);
+}
+
+/// 120 tiles of GIFs of 1920 x 1080 pixels (a few files, each on several tiles) with
+/// the budgets of a machine with `gib` GiB available.
+fn large_gifs(cx: &mut TestAppContext, gib: Option<u64>) {
+    const FILES: usize = 4;
+    let media = tempfile::tempdir().unwrap();
+    let files: Vec<PathBuf> = (0..FILES)
+        .map(|index| {
+            let path = media.path().join(format!("large-{index}.gif"));
+            std::fs::write(&path, gif_of(1920, 1080, 12, index)).unwrap();
+            path
+        })
+        .collect();
+    let paths: Vec<PathBuf> = (0..ANIMATIONS)
+        .map(|index| {
+            let path = media.path().join(format!("animation-{index}.gif"));
+            std::fs::hard_link(&files[index % FILES], &path).unwrap();
+            path
+        })
+        .collect();
+    let memory = AnimationMemory::from_available(gib.map(|gib| gib * 1024 * 1024 * 1024), None);
+    let available = gib.map_or("the budgets of E20".to_owned(), |gib| {
+        format!("{gib} GiB available")
+    });
+    let label = format!("{ANIMATIONS} GIFs of 1920 x 1080 px and 12 frames, {available}");
+    measure(cx, &paths, &label, memory, 3);
+}
+
+#[gpui::test]
+#[ignore = "a measurement; run it on its own with --release --ignored --nocapture"]
+fn large_gifs_with_4_gib_available(cx: &mut TestAppContext) {
+    large_gifs(cx, Some(4));
+}
+
+#[gpui::test]
+#[ignore = "a measurement; run it on its own with --release --ignored --nocapture"]
+fn large_gifs_at_the_floor(cx: &mut TestAppContext) {
+    large_gifs(cx, None);
+}
+
+#[gpui::test]
+#[ignore = "a measurement; run it on its own with --release --ignored --nocapture"]
+fn large_gifs_with_8_gib_available(cx: &mut TestAppContext) {
+    large_gifs(cx, Some(8));
+}
+
+#[gpui::test]
+#[ignore = "a measurement; run it on its own with --release --ignored --nocapture"]
+fn large_gifs_with_16_gib_available(cx: &mut TestAppContext) {
+    large_gifs(cx, Some(16));
+}
+
+/// Plays the GIFs at `paths` on tiles for `seconds` of the test clock within
+/// `memory` and prints what it took.
+fn measure(
+    cx: &mut TestAppContext,
+    paths: &[PathBuf],
+    label: &str,
+    memory: AnimationMemory,
+    seconds: u64,
+) -> usize {
+    let animations = cx.new(|cx| Animations::with_budgets(memory.frames, memory.tile_decoders, cx));
     let window = cx.add_window({
         let animations = animations.clone();
         move |_, cx| {
@@ -178,7 +253,8 @@ fn a_hundred_and_twenty_gifs_on_tiles(cx: &mut TestAppContext) {
     let mut most_bytes = 0;
     let mut most_pictures = 0;
     let (mut drawn_changes, mut last_frames) = (0, Vec::new());
-    let steps = (SECONDS * 1000 / STEP.as_millis() as u64) as usize;
+    let steps = (seconds * 1000 / STEP.as_millis() as u64) as usize;
+    let mut most_decoders = 0;
     for _ in 0..steps {
         let (decode_before, _) =
             animations.read_with(&cx, |animations, _| animations.decode_work());
@@ -193,6 +269,7 @@ fn a_hundred_and_twenty_gifs_on_tiles(cx: &mut TestAppContext) {
         ui.push(elapsed.saturating_sub(decode_after - decode_before));
         let shown: Vec<Option<usize>> = animations.read_with(&cx, |animations, _| {
             most_bytes = most_bytes.max(animations.frame_bytes());
+            most_decoders = most_decoders.max(animations.tile_decoder_bytes());
             most_pictures = most_pictures.max(animations.pictures());
             (0..ANIMATIONS)
                 .map(|index| animations.frame_index(Owner::Tile(index as i64)))
@@ -212,8 +289,7 @@ fn a_hundred_and_twenty_gifs_on_tiles(cx: &mut TestAppContext) {
         )
     });
     println!(
-        "{ANIMATIONS} GIFs of {WIDTH} x {HEIGHT} px and {FRAMES} frames on tiles of {side} device px, \
-         {SECONDS} s at a frame every {} ms:",
+        "{label} on tiles of {side} device px, {seconds} s at a frame every {} ms:",
         STEP.as_millis()
     );
     println!("  window frame with decodes: {}", spread(frames));
@@ -221,7 +297,7 @@ fn a_hundred_and_twenty_gifs_on_tiles(cx: &mut TestAppContext) {
     println!(
         "  decodes: {decoded} frames, {:.0} ms of CPU in all, {:.1} % of one core, {:.2} ms a frame",
         decode.as_secs_f64() * 1000.0,
-        decode.as_secs_f64() * 100.0 / SECONDS as f64,
+        decode.as_secs_f64() * 100.0 / seconds as f64,
         decode.as_secs_f64() * 1000.0 / decoded.max(1) as f64
     );
     println!(
@@ -230,12 +306,20 @@ fn a_hundred_and_twenty_gifs_on_tiles(cx: &mut TestAppContext) {
         budget as f64 / 1_048_576.0
     );
     println!(
-        "  playing {playing}: {whole} keep their cycle, {stream} stream; window frames that changed a tile: {drawn_changes}"
+        "  tile decoders: at most {:.1} MiB of their room of {:.0} MiB",
+        most_decoders as f64 / 1_048_576.0,
+        memory.tile_decoders as f64 / 1_048_576.0
+    );
+    println!(
+        "  playing {playing}, waiting for a decoder's room {}: {whole} keep their cycle, {stream} stream; \
+         window frames that changed a tile: {drawn_changes}",
+        ANIMATIONS - playing
     );
     println!(
         "  peak resident memory: {} MiB (before: {started} MiB)",
         peak_mib()
     );
     assert!(most_bytes <= budget);
-    assert_eq!(playing, ANIMATIONS);
+    assert!(most_decoders <= memory.tile_decoders);
+    playing
 }

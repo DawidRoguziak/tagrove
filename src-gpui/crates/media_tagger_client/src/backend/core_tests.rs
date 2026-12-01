@@ -1614,3 +1614,41 @@ fn the_synthetic_library_is_queried_like_an_indexed_one() {
         .expect("list the tags");
     assert_eq!(tags.total, 2_002);
 }
+
+/// `backfill_animation_flags` is the core's backfill (ADR 0067): a scanned library
+/// already has every flag, so a batch finds no work; an APNG has the path to play
+/// from in its summary, and a still PNG none.
+#[test]
+fn backfill_animation_flags_finds_no_work_after_a_scan_that_read_the_flags() {
+    let core = TempCore::start();
+    core.write_image("still.png");
+    let chunk = |name: &[u8], data: &[u8]| {
+        let mut bytes = (data.len() as u32).to_be_bytes().to_vec();
+        bytes.extend_from_slice(name);
+        bytes.extend_from_slice(data);
+        bytes.extend_from_slice(&[0; 4]);
+        bytes
+    };
+    let mut apng = media_tagger_core::media_header::PNG_SIGNATURE.to_vec();
+    apng.extend(chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]));
+    apng.extend(chunk(b"acTL", &[0, 0, 0, 2, 0, 0, 0, 0]));
+    apng.extend(chunk(b"IDAT", &[]));
+    fs::write(core.media_dir().join("moving.png"), apng).expect("write the APNG");
+    let backend = core.backend();
+    backend
+        .scan_folder(TempCore::text(&core.media_dir()))
+        .expect("scan the media directory");
+    let items = everything(backend, "image").items;
+    let preview = |name: &str| {
+        items
+            .iter()
+            .find(|asset| asset.file_name == name)
+            .expect("indexed")
+            .preview_path
+            .clone()
+    };
+    assert!(preview("moving.png").is_some_and(|path| path.ends_with("moving.png")));
+    assert_eq!(preview("still.png"), None);
+    let batch = backend.backfill_animation_flags(0).expect("a batch");
+    assert_eq!((batch.probed, batch.animated, batch.more), (0, 0, false));
+}

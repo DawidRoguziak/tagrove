@@ -525,9 +525,10 @@ impl GalleryView {
     /// The animated pictures among the tiles in view play once scrolling has
     /// stopped (`ScrollIdle`): a fast scroll pauses them all and asks for no decode,
     /// and while a slower one goes on, the tiles that played keep playing as long as
-    /// they stay in view, but none that came into view starts. A GIF plays from its
-    /// summary's path, an animated WebP or APNG once its original was read (epic
-    /// E20).
+    /// they stay in view, but none that came into view starts. A GIF and an animated
+    /// WebP or APNG play from their summary's path (the index tells the latter by
+    /// their header, ADR 0067); a picture the index has not read yet plays once the
+    /// lightbox read its original (epic E20).
     fn sync_animations(&mut self, cx: &mut Context<Self>) {
         let side = (self.grid.layout().size as f32 * self.scale)
             .round()
@@ -542,7 +543,12 @@ impl GalleryView {
                         let asset = query.asset_at(index)?;
                         let path = match asset.kind.as_str() {
                             "gif" => std::path::PathBuf::from(asset.preview_path.as_ref()?),
-                            "image" => animations.animated_path(asset.id)?.to_owned(),
+                            // Animated by its header (`is_animated`, ADR 0067), or
+                            // found to be by the lightbox before the backfill read it.
+                            "image" => match &asset.preview_path {
+                                Some(path) => std::path::PathBuf::from(path),
+                                None => animations.animated_path(asset.id)?.to_owned(),
+                            },
                             _ => return None,
                         };
                         Some(TileAnimation {

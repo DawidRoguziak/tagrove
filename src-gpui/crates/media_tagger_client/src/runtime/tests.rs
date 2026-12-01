@@ -198,8 +198,9 @@ fn the_scan_stays_running_until_both_refreshes_answered() {
     ));
 
     // The first refresh also asked for the timeline sections of its session; the
-    // refresh after the scan made that read obsolete.
-    assert_eq!(fx.executor.pending(), 4);
+    // refresh after the scan made that read obsolete. The backfill of animation flags
+    // comes last.
+    assert_eq!(fx.executor.pending(), 5);
     assert!(fx.executor.run_next());
     fx.driver.pump();
     assert!(fx.runtime().maintenance_loading());
@@ -1337,4 +1338,75 @@ fn the_tag_list_falls_back_to_the_known_tags_of_the_library() {
     assert_eq!(fx.runtime().tag_list().page().items, ["alpha", "beta"]);
     fx.settle();
     assert_eq!(fx.runtime().tag_list().page().items, ["alpha", "beta"]);
+}
+
+/// The backfill of animation flags runs once the startup scan answered, batch after
+/// batch until the core has no more, and a run that made a picture animated refreshes
+/// the library so its tile plays (ADR 0067).
+#[test]
+fn the_animation_backfill_runs_after_the_startup_scan_and_refreshes_when_a_picture_became_animated()
+{
+    use media_tagger_core::models::AnimationBackfill;
+    let mut fx = Fixture::new();
+    fx.backend
+        .on_start_asset_query(|_| Ok(ready(1)))
+        .on_scan_startup_roots(|| Ok(None))
+        .on_list_scan_roots(|| Ok(Vec::new()))
+        .on_backfill_animation_flags({
+            let mut next = sequence([
+                Ok(AnimationBackfill {
+                    next_cursor: 512,
+                    probed: 512,
+                    animated: 1,
+                    more: true,
+                }),
+                Ok(AnimationBackfill {
+                    next_cursor: 600,
+                    probed: 88,
+                    animated: 0,
+                    more: true,
+                }),
+                Ok(AnimationBackfill {
+                    next_cursor: 600,
+                    probed: 0,
+                    animated: 0,
+                    more: false,
+                }),
+            ]);
+            move |_| next()
+        });
+    fx.send(RuntimeInput::Start);
+    fx.settle();
+    assert_eq!(fx.calls("backfill_animation_flags"), 3);
+    let cursors: Vec<i64> = fx
+        .backend
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            crate::backend::fake::Call::BackfillAnimationFlags { cursor } => Some(cursor),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(cursors, [0, 512, 600]);
+    assert_eq!(
+        fx.calls("start_asset_query"),
+        2,
+        "the refresh after the run"
+    );
+    assert!(!fx.runtime().animation_backfill_running());
+}
+
+#[test]
+fn a_run_without_a_new_animation_refreshes_nothing() {
+    use media_tagger_core::models::AnimationBackfill;
+    let mut fx = Fixture::new();
+    fx.backend
+        .on_start_asset_query(|_| Ok(ready(1)))
+        .on_scan_startup_roots(|| Ok(None))
+        .on_list_scan_roots(|| Ok(Vec::new()))
+        .on_backfill_animation_flags(|_| Ok(AnimationBackfill::default()));
+    fx.send(RuntimeInput::Start);
+    fx.settle();
+    assert_eq!(fx.calls("backfill_animation_flags"), 1);
+    assert_eq!(fx.calls("start_asset_query"), 1);
 }

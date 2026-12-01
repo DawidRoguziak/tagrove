@@ -129,6 +129,8 @@ The binary links the system's libmpv; GPUI loads Vulkan (with an EGL fallback) a
 
 ## Performance diagnostics
 
+`MEDIATAGGER_ANIMATION_MEMORY_MIB` replaces the pool of memory the animated pictures may hold (frames and the tiles' decoders), which the application otherwise takes at start from the memory available ([ADR 0068](../adr/0068-gpui-animation-budgets-from-the-memory-the-machine-has.md)); a line on stderr at start says the values in use. It is for experiments with the budgets.
+
 `MEDIATAGGER_PERF` enables stderr timings of the core for scans, asset queries and thumbnail pages; the core checks only whether it exists, so an empty value or `0` enables it as well. The measurement tools of the interface are in [testing](testing.md) (`gpui:control start --release --frame-log`, `bun run measure`, the ignored `million` of the binary `measure`, built with `--features measure`, and `large_picture_memory`).
 
 ## Dependency updates

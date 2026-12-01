@@ -57,6 +57,7 @@
 //!   key contexts and shortcuts.
 
 pub mod animation;
+pub mod animation_backfill;
 pub mod backend;
 pub mod bulk;
 pub mod controls;

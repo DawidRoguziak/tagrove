@@ -23,13 +23,14 @@ use std::{
 };
 
 use media_tagger_core::models::{
-    AssetDetails, AssetQueryPageResult, AssetQueryPositionResult, AssetQuerySectionsResult,
-    AssetSummary, BulkFavoriteSummary, BulkMediaGroupSummary, BulkTagMergeSummary,
-    ClearLibrarySummary, CsvExportSummary, CsvImportSummary, DbBundleExportSummary,
-    DbBundleImportSummary, DbBundleInspection, DbRootMapping, DeleteAssetSummary,
-    DuplicateResolutionBatchInput, DuplicateResolutionBatchSummary, DuplicateScanSummary,
-    RemoveRootSummary, ScanRoot, ScanSummary, SelectionMutationResult, SetAssetTagsSummary,
-    StartAssetQueryResult, TagListPage, ThumbnailRenderSummary, VideoToolStatus,
+    AnimationBackfill, AssetDetails, AssetQueryPageResult, AssetQueryPositionResult,
+    AssetQuerySectionsResult, AssetSummary, BulkFavoriteSummary, BulkMediaGroupSummary,
+    BulkTagMergeSummary, ClearLibrarySummary, CsvExportSummary, CsvImportSummary,
+    DbBundleExportSummary, DbBundleImportSummary, DbBundleInspection, DbRootMapping,
+    DeleteAssetSummary, DuplicateResolutionBatchInput, DuplicateResolutionBatchSummary,
+    DuplicateScanSummary, RemoveRootSummary, ScanRoot, ScanSummary, SelectionMutationResult,
+    SetAssetTagsSummary, StartAssetQueryResult, TagListPage, ThumbnailRenderSummary,
+    VideoToolStatus,
 };
 
 use crate::progress::{ProgressListener, ProgressSubscription};
@@ -364,6 +365,14 @@ pub trait Backend: Send + Sync + 'static {
     /// roots (`usecases::video::open_video_service`, the core part of the Tauri
     /// command `open_video`). A refusal carries the core's text unchanged.
     fn resolve_video_source(&self, asset_id: i64) -> BackendResult<PathBuf>;
+
+    // Animation flags.
+
+    /// One batch of the backfill of animation flags after `cursor` (ADR 0067,
+    /// `usecases::assets::backfill_animation_flags_service`): reads the headers of
+    /// PNG and WebP pictures indexed without the flag. Run batch after batch by
+    /// [`crate::animation_backfill`].
+    fn backfill_animation_flags(&self, cursor: i64) -> BackendResult<AnimationBackfill>;
     /// Renders every missing thumbnail, with progress.
     fn render_all_thumbnails(&self) -> BackendResult<ThumbnailRenderSummary>;
     /// Renders the thumbnails that failed before, with progress.

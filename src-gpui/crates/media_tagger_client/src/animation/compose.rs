@@ -1,0 +1,519 @@
+//! The canvas of an animation on a tile, composed exactly but held compactly
+//! (ADR 0066).
+//!
+//! `image`'s animation decoders compose every frame on the file's whole canvas and
+//! hand it out whole: two pictures of the canvas, eight bytes a pixel, about 16.6 MB
+//! for a GIF of 1920 x 1080. A [`CompactCanvas`] composes the same frames on the same
+//! canvas, pixel for pixel, but holds one picture of it and no more than it needs:
+//!
+//! - a GIF whose frames all take the global palette: the index of every pixel and
+//!   one bit of whether anything was drawn there, 1.125 bytes a pixel (2.3 MB for
+//!   1920 x 1080);
+//! - any other GIF, and an APNG: red, green, blue and alpha, four bytes a pixel.
+//!
+//! The frame a tile shows is reduced from it with [`crate::lightbox::AreaReducer`], as
+//! `image`'s are. A canvas composed at the reduced size instead, mixing every frame
+//! into blocks of pixels, was tried and rejected: where a frame covers part of a block
+//! the rest of the block can only be taken as its mean, and a GIF that an optimiser
+//! wrote (only the pixels that changed, the others transparent) leaves a visible trail
+//! of what moved over it (ADR 0066, "Rejected").
+//!
+//! Disposal is the caller's: [`CompactCanvas::clear`] for "to background",
+//! [`CompactCanvas::save`] before a frame and [`CompactCanvas::restore`] after it for
+//! "to previous".
+
+use crate::lightbox::{AreaReducer, RowOrder, Samples};
+
+/// The rectangle of a frame on the canvas, in its pixels. It may reach past the
+/// canvas: what lies outside is cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameRect {
+    pub left: u32,
+    pub top: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// How a frame's pixels meet what lies under them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Blend {
+    /// Over what is there, by the pixel's alpha (a GIF; an APNG's `APNG_BLEND_OP_OVER`).
+    Over,
+    /// In place of what is there (an APNG's `APNG_BLEND_OP_SOURCE`).
+    Source,
+}
+
+/// How a [`CompactCanvas`] holds its pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CanvasKind {
+    /// Indexes into one palette, and a bit of whether a pixel was drawn.
+    Indexed,
+    /// Red, green, blue, alpha.
+    Rgba,
+}
+
+impl CanvasKind {
+    /// The bytes a canvas of this kind and `size` holds.
+    pub fn bytes(self, size: (u32, u32)) -> usize {
+        let pixels = (size.0 as usize).saturating_mul(size.1 as usize);
+        match self {
+            Self::Indexed => pixels.saturating_add(pixels.div_ceil(8)),
+            Self::Rgba => pixels.saturating_mul(4),
+        }
+    }
+}
+
+enum Pixels {
+    Indexed {
+        indexes: Vec<u8>,
+        /// One bit a pixel: drawn (opaque) or transparent.
+        drawn: Vec<u8>,
+        /// Red, green, blue of every index.
+        palette: Vec<[u8; 3]>,
+    },
+    Rgba(Vec<u8>),
+}
+
+/// The canvas of one animation at its file's size.
+pub struct CompactCanvas {
+    size: (u32, u32),
+    pixels: Pixels,
+}
+
+/// The pixels of a rectangle as they were before a frame ([`CompactCanvas::save`]).
+pub struct SavedPixels {
+    clip: Clip,
+    indexes: Vec<u8>,
+    drawn: Vec<bool>,
+    rgba: Vec<u8>,
+}
+
+/// A rectangle cut to the canvas: `x0..x1`, `y0..y1`.
+#[derive(Debug, Clone, Copy)]
+struct Clip {
+    x0: u32,
+    x1: u32,
+    y0: u32,
+    y1: u32,
+}
+
+fn zeroed(bytes: usize) -> Option<Vec<u8>> {
+    let mut buffer = Vec::new();
+    buffer.try_reserve_exact(bytes).ok()?;
+    buffer.resize(bytes, 0);
+    Some(buffer)
+}
+
+/// One pixel over another, both red, green, blue and alpha, not premultiplied.
+fn over(source: [u8; 4], below: [u8; 4]) -> [u8; 4] {
+    match (source[3], below[3]) {
+        (255, _) | (_, 0) => source,
+        (0, _) => below,
+        (alpha, below_alpha) => {
+            let (alpha, below_alpha) = (f32::from(alpha) / 255.0, f32::from(below_alpha) / 255.0);
+            let kept = below_alpha * (1.0 - alpha);
+            let out = alpha + kept;
+            let mix = |front: u8, back: u8| {
+                ((f32::from(front) * alpha + f32::from(back) * kept) / out).round() as u8
+            };
+            [
+                mix(source[0], below[0]),
+                mix(source[1], below[1]),
+                mix(source[2], below[2]),
+                (out * 255.0).round() as u8,
+            ]
+        }
+    }
+}
+
+impl CompactCanvas {
+    /// A transparent canvas of `size` whose pixels are indexes into `palette` (red,
+    /// green, blue a colour). `None` for a side of zero or memory not to be had.
+    pub fn indexed(size: (u32, u32), palette: &[u8]) -> Option<Self> {
+        let pixels = (size.0 as usize).checked_mul(size.1 as usize)?;
+        if pixels == 0 {
+            return None;
+        }
+        Some(Self {
+            size,
+            pixels: Pixels::Indexed {
+                indexes: zeroed(pixels)?,
+                drawn: zeroed(pixels.div_ceil(8))?,
+                palette: palette.as_chunks::<3>().0.to_vec(),
+            },
+        })
+    }
+
+    /// A transparent canvas of `size` of red, green, blue and alpha.
+    pub fn rgba(size: (u32, u32)) -> Option<Self> {
+        let pixels = (size.0 as usize).checked_mul(size.1 as usize)?;
+        if pixels == 0 {
+            return None;
+        }
+        Some(Self {
+            size,
+            pixels: Pixels::Rgba(zeroed(pixels.checked_mul(4)?)?),
+        })
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    pub fn kind(&self) -> CanvasKind {
+        match self.pixels {
+            Pixels::Indexed { .. } => CanvasKind::Indexed,
+            Pixels::Rgba(_) => CanvasKind::Rgba,
+        }
+    }
+
+    /// The bytes it holds.
+    pub fn bytes(&self) -> usize {
+        self.kind().bytes(self.size)
+    }
+
+    fn clip(&self, rect: FrameRect) -> Option<Clip> {
+        let x1 = u64::from(rect.left) + u64::from(rect.width);
+        let y1 = u64::from(rect.top) + u64::from(rect.height);
+        let clip = Clip {
+            x0: rect.left,
+            x1: x1.min(u64::from(self.size.0)) as u32,
+            y0: rect.top,
+            y1: y1.min(u64::from(self.size.1)) as u32,
+        };
+        (clip.x0 < clip.x1 && clip.y0 < clip.y1).then_some(clip)
+    }
+
+    /// The canvas pixels row `row` of `rect` lands on, as a range of pixel numbers,
+    /// and how many pixels of the row lie within the canvas.
+    fn landing(&self, rect: FrameRect, row: u32) -> Option<(usize, usize)> {
+        let clip = self.clip(rect)?;
+        let y = u64::from(rect.top) + u64::from(row);
+        if y >= u64::from(clip.y1) || row >= rect.height {
+            return None;
+        }
+        let start = y as usize * self.size.0 as usize + clip.x0 as usize;
+        Some((start, (clip.x1 - clip.x0) as usize))
+    }
+
+    /// Draws row `row` of a GIF frame of `rect`: `indexes` into `palette` (the
+    /// frame's own, or `None` for the global one), `transparent` showing what lies
+    /// below. `false` when the row has another length, or the frame has a palette of
+    /// its own and the canvas holds indexes into the global one.
+    pub fn draw_indexed_row(
+        &mut self,
+        rect: FrameRect,
+        row: u32,
+        indexes: &[u8],
+        palette: Option<&[u8]>,
+        transparent: Option<u8>,
+    ) -> bool {
+        if indexes.len() != rect.width as usize {
+            return false;
+        }
+        let Some((start, count)) = self.landing(rect, row) else {
+            return true;
+        };
+        match &mut self.pixels {
+            Pixels::Indexed {
+                indexes: canvas,
+                drawn,
+                ..
+            } => {
+                if palette.is_some() {
+                    return false;
+                }
+                for (offset, index) in indexes[..count].iter().enumerate() {
+                    if transparent == Some(*index) {
+                        continue;
+                    }
+                    let at = start + offset;
+                    canvas[at] = *index;
+                    drawn[at / 8] |= 1 << (at % 8);
+                }
+                true
+            }
+            Pixels::Rgba(canvas) => {
+                let Some(palette) = palette else {
+                    return false;
+                };
+                for (offset, index) in indexes[..count].iter().enumerate() {
+                    if transparent == Some(*index) {
+                        continue;
+                    }
+                    let at = (start + offset) * 4;
+                    let color = usize::from(*index) * 3;
+                    canvas[at..at + 4].copy_from_slice(&match palette.get(color..color + 3) {
+                        Some(color) => [color[0], color[1], color[2], 255],
+                        None => [0, 0, 0, 0],
+                    });
+                }
+                true
+            }
+        }
+    }
+
+    /// Draws row `row` of a frame of `rect` given as red, green, blue and alpha.
+    /// `false` when the row has another length or the canvas holds indexes.
+    pub fn draw_rgba_row(&mut self, rect: FrameRect, row: u32, rgba: &[u8], blend: Blend) -> bool {
+        if rgba.len() != rect.width as usize * 4 {
+            return false;
+        }
+        let landing = self.landing(rect, row);
+        let Pixels::Rgba(canvas) = &mut self.pixels else {
+            return false;
+        };
+        let Some((start, count)) = landing else {
+            return true;
+        };
+        let target = &mut canvas[start * 4..(start + count) * 4];
+        for (pixel, source) in target
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(rgba.as_chunks::<4>().0)
+        {
+            *pixel = match blend {
+                Blend::Source => *source,
+                Blend::Over => over(*source, *pixel),
+            };
+        }
+        true
+    }
+
+    /// Clears `rect` to transparent (a frame disposed "to background").
+    pub fn clear(&mut self, rect: FrameRect) {
+        let Some(clip) = self.clip(rect) else {
+            return;
+        };
+        let width = self.size.0 as usize;
+        for y in clip.y0..clip.y1 {
+            let row = y as usize * width;
+            let (from, to) = (row + clip.x0 as usize, row + clip.x1 as usize);
+            match &mut self.pixels {
+                Pixels::Indexed { drawn, .. } => {
+                    for at in from..to {
+                        drawn[at / 8] &= !(1 << (at % 8));
+                    }
+                }
+                Pixels::Rgba(canvas) => canvas[from * 4..to * 4].fill(0),
+            }
+        }
+    }
+
+    /// The pixels of `rect` as they are now, for [`Self::restore`].
+    pub fn save(&self, rect: FrameRect) -> Option<SavedPixels> {
+        let clip = self.clip(rect)?;
+        let width = self.size.0 as usize;
+        let mut saved = SavedPixels {
+            clip,
+            indexes: Vec::new(),
+            drawn: Vec::new(),
+            rgba: Vec::new(),
+        };
+        for y in clip.y0..clip.y1 {
+            let row = y as usize * width;
+            let (from, to) = (row + clip.x0 as usize, row + clip.x1 as usize);
+            match &self.pixels {
+                Pixels::Indexed { indexes, drawn, .. } => {
+                    saved.indexes.extend_from_slice(&indexes[from..to]);
+                    saved
+                        .drawn
+                        .extend((from..to).map(|at| drawn[at / 8] & (1 << (at % 8)) != 0));
+                }
+                Pixels::Rgba(canvas) => saved.rgba.extend_from_slice(&canvas[from * 4..to * 4]),
+            }
+        }
+        Some(saved)
+    }
+
+    /// Puts back what [`Self::save`] kept (a frame disposed "to previous").
+    pub fn restore(&mut self, saved: SavedPixels) {
+        let clip = saved.clip;
+        let width = self.size.0 as usize;
+        let span = (clip.x1 - clip.x0) as usize;
+        for (line, y) in (clip.y0..clip.y1).enumerate() {
+            let from = y as usize * width + clip.x0 as usize;
+            match &mut self.pixels {
+                Pixels::Indexed { indexes, drawn, .. } => {
+                    indexes[from..from + span]
+                        .copy_from_slice(&saved.indexes[line * span..(line + 1) * span]);
+                    for offset in 0..span {
+                        let at = from + offset;
+                        if saved.drawn[line * span + offset] {
+                            drawn[at / 8] |= 1 << (at % 8);
+                        } else {
+                            drawn[at / 8] &= !(1 << (at % 8));
+                        }
+                    }
+                }
+                Pixels::Rgba(canvas) => canvas[from * 4..(from + span) * 4]
+                    .copy_from_slice(&saved.rgba[line * span * 4..(line + 1) * span * 4]),
+            }
+        }
+    }
+
+    /// The canvas reduced to `target` (blue, green, red, alpha, as
+    /// [`AreaReducer::finish`] gives it). `None` for a target larger than the canvas
+    /// or memory not to be had.
+    pub fn reduced(&self, target: (u32, u32)) -> Option<Vec<u8>> {
+        let mut reducer = AreaReducer::new(self.size, target, RowOrder::TopDown)?;
+        let width = self.size.0 as usize;
+        match &self.pixels {
+            Pixels::Rgba(canvas) => {
+                for line in canvas.chunks_exact(width * 4) {
+                    reducer.push_row(line, Samples::Rgba);
+                }
+            }
+            Pixels::Indexed {
+                indexes,
+                drawn,
+                palette,
+            } => {
+                let mut row = zeroed(width * 4)?;
+                for (y, line) in indexes.chunks_exact(width).enumerate() {
+                    for (x, (pixel, index)) in
+                        row.as_chunks_mut::<4>().0.iter_mut().zip(line).enumerate()
+                    {
+                        let at = y * width + x;
+                        *pixel = match palette.get(usize::from(*index)) {
+                            Some([red, green, blue]) if drawn[at / 8] & (1 << (at % 8)) != 0 => {
+                                [*red, *green, *blue, 255]
+                            }
+                            _ => [0, 0, 0, 0],
+                        };
+                    }
+                    reducer.push_row(&row, Samples::Rgba);
+                }
+            }
+        }
+        reducer.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const CLEAR: [u8; 4] = [0, 0, 0, 0];
+    /// Red, green, blue.
+    const PALETTE: [u8; 9] = [255, 0, 0, 0, 255, 0, 0, 0, 255];
+
+    fn rect(left: u32, top: u32, width: u32, height: u32) -> FrameRect {
+        FrameRect {
+            left,
+            top,
+            width,
+            height,
+        }
+    }
+
+    /// The canvas, not reduced, as red, green, blue, alpha.
+    fn pixels(canvas: &CompactCanvas) -> Vec<[u8; 4]> {
+        canvas
+            .reduced(canvas.size())
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|[blue, green, red, alpha]| [*red, *green, *blue, *alpha])
+            .collect()
+    }
+
+    fn fill_indexed(canvas: &mut CompactCanvas, at: FrameRect, index: u8, transparent: Option<u8>) {
+        for row in 0..at.height {
+            assert!(canvas.draw_indexed_row(
+                at,
+                row,
+                &vec![index; at.width as usize],
+                None,
+                transparent
+            ));
+        }
+    }
+
+    #[test]
+    fn an_indexed_canvas_holds_a_byte_and_a_bit_a_pixel() {
+        assert_eq!(CanvasKind::Indexed.bytes((1920, 1080)), 1920 * 1080 * 9 / 8);
+        assert_eq!(CanvasKind::Rgba.bytes((1920, 1080)), 1920 * 1080 * 4);
+        let canvas = CompactCanvas::indexed((3, 3), &PALETTE).unwrap();
+        assert_eq!(canvas.bytes(), 9 + 2);
+        assert!(CompactCanvas::indexed((0, 3), &PALETTE).is_none());
+        assert!(CompactCanvas::rgba((3, 0)).is_none());
+    }
+
+    #[test]
+    fn an_indexed_canvas_starts_transparent_and_keeps_what_transparent_pixels_show() {
+        let mut canvas = CompactCanvas::indexed((2, 2), &PALETTE).unwrap();
+        assert_eq!(pixels(&canvas), [CLEAR; 4]);
+        fill_indexed(&mut canvas, rect(0, 0, 2, 2), 0, None);
+        fill_indexed(&mut canvas, rect(1, 0, 1, 2), 2, Some(2));
+        assert_eq!(
+            pixels(&canvas),
+            [RED; 4],
+            "the transparent index draws nothing"
+        );
+        fill_indexed(&mut canvas, rect(1, 1, 5, 5), 1, None);
+        assert_eq!(pixels(&canvas)[3], [0, 255, 0, 255], "cut at the canvas");
+    }
+
+    #[test]
+    fn a_local_palette_is_refused_by_an_indexed_canvas_and_drawn_by_an_rgba_one() {
+        let mut indexed = CompactCanvas::indexed((1, 1), &PALETTE).unwrap();
+        assert!(!indexed.draw_indexed_row(rect(0, 0, 1, 1), 0, &[0], Some(&PALETTE), None));
+        let mut rgba = CompactCanvas::rgba((1, 1)).unwrap();
+        assert!(rgba.draw_indexed_row(rect(0, 0, 1, 1), 0, &[2], Some(&PALETTE), None));
+        assert_eq!(pixels(&rgba), [[0, 0, 255, 255]]);
+        assert!(!rgba.draw_indexed_row(rect(0, 0, 1, 1), 0, &[2], None, None));
+        assert!(!indexed.draw_rgba_row(rect(0, 0, 1, 1), 0, &RED, Blend::Over));
+    }
+
+    #[test]
+    fn over_and_source_blend_as_apng_says() {
+        let mut canvas = CompactCanvas::rgba((2, 1)).unwrap();
+        assert!(canvas.draw_rgba_row(rect(0, 0, 2, 1), 0, &RED.repeat(2), Blend::Source));
+        let half_blue = [0, 0, 255, 128];
+        assert!(canvas.draw_rgba_row(rect(0, 0, 1, 1), 0, &half_blue, Blend::Over));
+        assert!(canvas.draw_rgba_row(rect(1, 0, 1, 1), 0, &half_blue, Blend::Source));
+        assert_eq!(pixels(&canvas), [[127, 0, 128, 255], half_blue]);
+        assert!(canvas.draw_rgba_row(rect(0, 0, 1, 1), 0, &CLEAR, Blend::Over));
+        assert_eq!(pixels(&canvas)[0], [127, 0, 128, 255], "nothing over it");
+    }
+
+    #[test]
+    fn clear_and_restore_bring_back_transparency_and_what_was_saved() {
+        for mut canvas in [
+            CompactCanvas::indexed((3, 3), &PALETTE).unwrap(),
+            CompactCanvas::rgba((3, 3)).unwrap(),
+        ] {
+            let palette = (canvas.kind() == CanvasKind::Rgba).then_some(&PALETTE[..]);
+            for row in 0..3 {
+                canvas.draw_indexed_row(rect(0, 0, 3, 3), row, &[0, 0, 0], palette, None);
+            }
+            let frame = rect(1, 1, 4, 4);
+            let saved = canvas.save(frame).unwrap();
+            for row in 0..4 {
+                canvas.draw_indexed_row(frame, row, &[2; 4], palette, None);
+            }
+            canvas.clear(rect(0, 0, 1, 1));
+            assert_eq!(pixels(&canvas)[0], CLEAR);
+            assert_eq!(pixels(&canvas)[4], [0, 0, 255, 255]);
+            canvas.restore(saved);
+            assert_eq!(pixels(&canvas)[4], RED);
+            assert_eq!(pixels(&canvas)[8], RED);
+            assert!(
+                canvas.save(rect(3, 0, 1, 1)).is_none(),
+                "outside the canvas"
+            );
+        }
+    }
+
+    #[test]
+    fn a_row_of_another_length_is_refused_and_rows_past_the_canvas_are_cut() {
+        let mut canvas = CompactCanvas::rgba((2, 2)).unwrap();
+        assert!(!canvas.draw_rgba_row(rect(0, 0, 2, 1), 0, &RED, Blend::Over));
+        assert!(canvas.draw_rgba_row(rect(0, 1, 2, 3), 2, &RED.repeat(2), Blend::Over));
+        assert_eq!(pixels(&canvas), [CLEAR; 4]);
+    }
+}

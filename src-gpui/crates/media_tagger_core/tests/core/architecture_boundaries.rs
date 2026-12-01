@@ -700,8 +700,11 @@ fn bootstrap_does_not_import_usecases() {
 // ---------------------------------------------------------------------------
 
 const CORE_CRATE: &str = "media_tagger_core";
-/// Core modules every file of the GPUI port may name.
-const PORT_SHARED_CORE_MODULES: &[&str] = &["models", "error"];
+/// Core modules every file of the GPUI port may name: the models and errors of the
+/// `Backend` port, and the pure parser of animation headers that the indexer, the
+/// client and the adapter share (`media_header`, ADR 0067; it names nothing else of
+/// the core).
+const PORT_SHARED_CORE_MODULES: &[&str] = &["models", "error", "media_header"];
 /// The one client file that reaches the core's use cases, services and state:
 /// the adapter of the client's `Backend` port.
 const CLIENT_CORE_BACKEND: &str = "backend/core_backend.rs";

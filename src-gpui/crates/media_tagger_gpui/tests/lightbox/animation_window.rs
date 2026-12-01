@@ -1384,6 +1384,58 @@ fn a_tile_whose_decoder_has_no_room_decodes_no_frame(cx: &mut TestAppContext) {
     });
 }
 
+/// Tiles start in the grid's order, so with room for one decoder the second tile
+/// finds none; once the first has decoded its whole cycle and given its decoder
+/// back, the second opens again by itself and plays, without leaving the view.
+#[gpui::test]
+fn a_tile_without_room_plays_once_another_gives_its_decoder_back(cx: &mut TestAppContext) {
+    // A decoder of a 4 x 4 canvas holds 128 bytes: room for one.
+    let (_first_media, first) = gif_file(&[0, 1, 2]);
+    let (_second_media, second) = gif_file(&[2, 1, 0]);
+    let animations = cx.new(|cx| Animations::with_budgets(10 * 144, 128, cx));
+    let window = cx.add_window({
+        let animations = animations.clone();
+        move |_, cx| {
+            cx.observe(&animations, |_, _, cx| cx.notify()).detach();
+            Stage {
+                animations,
+                media_frames: 0,
+            }
+        }
+    });
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    animations.update(&mut cx, |animations, cx| {
+        animations.sync_tiles(
+            [(1, first), (2, second)]
+                .into_iter()
+                .map(|(asset_id, path)| TileAnimation {
+                    asset_id,
+                    version: String::new(),
+                    path,
+                    area: (32, 32),
+                })
+                .collect(),
+            cx,
+        )
+    });
+    frame(&mut cx);
+    frame(&mut cx);
+    for _ in 0..12 {
+        step(100, &mut cx);
+        animations.read_with(&cx, |animations, _| {
+            assert!(animations.tile_decoder_bytes() <= 128);
+        });
+    }
+    animations.read_with(&cx, |animations, _| {
+        assert!(animations.frame(Owner::Tile(1)).is_some());
+        assert!(
+            animations.frame(Owner::Tile(2)).is_some(),
+            "the second tile plays once the first gave its decoder back"
+        );
+        assert_eq!(animations.playing(), 2);
+    });
+}
+
 // ----- The window of the application: the lightbox's stage and the grid's tiles -----
 
 /// A library of synthetic files in a fresh directory, one per asset, answered by the
@@ -1424,8 +1476,9 @@ impl Library {
             rows.push(AssetSummary {
                 id,
                 file_name: name,
-                preview_path: (*kind == "gif").then(|| path.clone()),
-                kind: (*kind).to_owned(),
+                // `image+`: a picture the index found animated (ADR 0067).
+                preview_path: (*kind == "gif" || *kind == "image+").then(|| path.clone()),
+                kind: kind.trim_end_matches('+').to_owned(),
                 modified_at: 0,
                 width: Some(4),
                 height: Some(4),
@@ -1918,6 +1971,33 @@ fn an_animated_webp_or_apng_tile_plays_once_the_lightbox_has_read_it(cx: &mut Te
         assert!(index_of(Owner::Tile(index as i64 + 1), &animations, &cx).is_some());
     }
     assert!(!drawn(gallery::animation_selector(2), &mut cx));
+}
+
+/// ADR 0067: a WebP or an APNG the index found animated has the path to play from in
+/// its summary, so its tile plays without the lightbox; a picture without one opens
+/// no decoder.
+#[gpui::test]
+fn an_animated_webp_or_apng_the_index_marked_plays_on_its_tile_at_once(cx: &mut TestAppContext) {
+    let library = Library::new(vec![
+        ("image+", webp_bytes(&COLORS)),
+        ("image+", apng_bytes(&COLORS)),
+        ("image", apng_bytes(&COLORS)),
+    ]);
+    let (window, mut cx) = open_shell(&library, cx);
+    let animations = animations_of(&window, &cx);
+    pass(300, &library, &mut cx);
+    for index in 0..2 {
+        assert!(
+            drawn(gallery::animation_selector(index), &mut cx),
+            "tile {index} plays"
+        );
+        assert!(index_of(Owner::Tile(index as i64 + 1), &animations, &cx).is_some());
+    }
+    assert!(!drawn(gallery::animation_selector(2), &mut cx));
+    assert!(
+        index_of(Owner::Tile(3), &animations, &cx).is_none(),
+        "no decoder for a picture the index did not mark"
+    );
 }
 
 /// Epic E20, "Lightbox": a GIF whose animation cannot be decoded shows its first

@@ -115,6 +115,7 @@ pub fn init_schema(conn: &Connection) -> anyhow::Result<()> {
     ensure_assets_media_group_key_column(conn)?;
     ensure_assets_media_group_order_column(conn)?;
     ensure_assets_file_name_column(conn)?;
+    ensure_assets_is_animated_column(conn)?;
     ensure_performance_columns(conn)?;
 
     let performance_schema_version = conn.query_row(
@@ -760,6 +761,20 @@ pub(super) fn validate_backup_data(
             invalid_current_assets == 0,
             "backup contains invalid current-schema asset values"
         );
+        // Optional (ADR 0067): a bundle of an older build has no such column.
+        if assets_has_column(conn, "is_animated")? {
+            let invalid_animation_flags = conn.query_row(
+                "SELECT COUNT(*) FROM assets
+                 WHERE is_animated IS NOT NULL
+                   AND (typeof(is_animated) <> 'integer' OR is_animated NOT IN (0, 1))",
+                [],
+                |row| row.get::<_, i64>(0),
+            )?;
+            anyhow::ensure!(
+                invalid_animation_flags == 0,
+                "backup contains invalid animation flags"
+            );
+        }
         let performance_schema_version = conn.query_row(
             "SELECT value FROM library_metadata WHERE key = 'performance_schema_version'",
             [],
@@ -889,6 +904,37 @@ pub(super) fn ensure_performance_columns(conn: &Connection) -> anyhow::Result<()
             )?;
         }
     }
+    Ok(())
+}
+
+/// Whether `assets` has the column `name`.
+fn assets_has_column(conn: &Connection, name: &str) -> anyhow::Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('assets') WHERE name = ?1)",
+        [name],
+        |row| row.get::<_, bool>(0),
+    )?)
+}
+
+/// `is_animated` (ADR 0067): whether a picture of kind `image` (a PNG or a WebP)
+/// is animated, read from its header by the indexer or the backfill
+/// (`usecases::assets::backfill_animation_flags_service`); 0 for every other
+/// picture of kind `image`, NULL while it is not known and for `gif` and `video`.
+/// Nullable and added without a new `performance_schema_version`, so older builds and
+/// their backup validation take a database that has it. The partial index keeps
+/// finding the rows the backfill has yet to read a bounded search.
+pub(super) fn ensure_assets_is_animated_column(conn: &Connection) -> anyhow::Result<()> {
+    if !assets_has_column(conn, "is_animated")? {
+        conn.execute(
+            "ALTER TABLE assets ADD COLUMN is_animated INTEGER CHECK(is_animated IN (0, 1))",
+            [],
+        )?;
+    }
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_assets_animation_unprobed ON assets(id)
+         WHERE kind = 'image' AND is_animated IS NULL",
+        [],
+    )?;
     Ok(())
 }
 

@@ -133,6 +133,7 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
     let runtime = shell.runtime().read(cx);
     let animations = runtime.animations().read(cx);
     facts.animations = animations.playing();
+    facts.animation_memory = (animations.budget(), animations.decoder_budget());
     if let Some(gallery) = shell.gallery() {
         let gallery = gallery.read(cx);
         let grid = gallery.grid();

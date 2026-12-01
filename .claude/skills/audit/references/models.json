@@ -4,7 +4,7 @@
   "models": ["fable", "opus", "sonnet", "haiku"],
   "efforts": ["low", "medium", "high", "xhigh", "max"],
   "roles": {
-    "finder_critical": { "model": "fable", "effort": "high", "use": "rust/frontend/perf/stability lenses in critical batches (B3a, B3b, B4a, B4b, B5)" },
+    "finder_critical": { "model": "fable", "effort": "high", "use": "rust/frontend/perf/stability lenses in critical batches (B3a, B3b, B4, B5)" },
     "finder": { "model": "opus", "effort": "high", "use": "rust/frontend/perf/stability lenses elsewhere" },
     "finder_rules": { "model": "sonnet", "effort": "high", "use": "conventions and tooling lenses" },
     "static_refuter_high": { "model": "fable", "effort": "high", "use": "review-verifier for P0/P1 candidates" },

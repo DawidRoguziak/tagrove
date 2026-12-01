@@ -13,409 +13,160 @@
   "batches": [
     {
       "id": "B1",
-      "title": "Scanning and indexing",
+      "title": "Core: scanning and indexing",
       "critical": false,
       "globs": [
-        "src-tauri/crates/media_tagger_core/src/indexer.rs",
-        "src-tauri/crates/media_tagger_core/src/services/scan_service.rs",
-        "src-tauri/src/commands/scan.rs",
-        "src-tauri/crates/media_tagger_core/src/usecases/scan.rs",
-        "src-tauri/crates/media_tagger_core/src/db/scan_membership.rs",
-        "src-tauri/crates/media_tagger_core/src/services/progress.rs",
-        "src-tauri/src/adapter/events.rs",
-        "src-tauri/src/adapter/startup_scan.rs",
-        "src-tauri/crates/media_tagger_core/src/utils/paths.rs",
-        "src-tauri/crates/media_tagger_core/src/utils/text.rs"
+        "src-gpui/crates/media_tagger_core/src/indexer.rs",
+        "src-gpui/crates/media_tagger_core/src/services/scan_service.rs",
+        "src-gpui/crates/media_tagger_core/src/usecases/scan.rs",
+        "src-gpui/crates/media_tagger_core/src/db/scan_membership.rs",
+        "src-gpui/crates/media_tagger_core/src/services/progress.rs",
+        "src-gpui/crates/media_tagger_core/src/utils/paths.rs",
+        "src-gpui/crates/media_tagger_core/src/utils/text.rs"
       ],
       "lenses": ["rust", "stability", "perf"]
     },
     {
-      "id": "B2a",
-      "title": "Thumbnails: rendering and database",
+      "id": "B2",
+      "title": "Core: thumbnails (rendering, database, scheduler)",
       "critical": false,
       "globs": [
-        "src-tauri/crates/media_tagger_core/src/services/thumb_service.rs",
-        "src-tauri/crates/media_tagger_core/src/thumbs.rs",
-        "src-tauri/crates/media_tagger_core/src/db/thumbnails.rs",
-        "src-tauri/src/commands/thumbs.rs",
-        "src-tauri/crates/media_tagger_core/src/usecases/thumbs.rs"
+        "src-gpui/crates/media_tagger_core/src/services/thumb_service.rs",
+        "src-gpui/crates/media_tagger_core/src/services/thumb_scheduler.rs",
+        "src-gpui/crates/media_tagger_core/src/thumbs.rs",
+        "src-gpui/crates/media_tagger_core/src/db/thumbnails.rs",
+        "src-gpui/crates/media_tagger_core/src/usecases/thumbs.rs"
       ],
       "lenses": ["rust", "stability", "perf"]
-    },
-    {
-      "id": "B2b",
-      "title": "Thumbnails: serving (thumb:// scheduler and frontend image)",
-      "critical": false,
-      "globs": [
-        "src-tauri/crates/media_tagger_core/src/services/thumb_scheduler.rs",
-        "src-tauri/crates/media_tagger_core/src/services/thumb_protocol.rs",
-        "src-tauri/src/adapter/thumb_scheme.rs",
-        "src/ui/controls/ThumbnailImage.tsx",
-        "src/platform/tauri/thumbnails.ts",
-        "src/platform/tauri/contracts/thumbnails.ts"
-      ],
-      "lenses": ["rust", "frontend", "perf", "stability"]
     },
     {
       "id": "B3a",
-      "title": "Database core: connections, schema, revisions, pool",
+      "title": "Core database: connections, schema, revisions, pool",
       "critical": true,
       "globs": [
-        "src-tauri/crates/media_tagger_core/src/db.rs",
-        "src-tauri/crates/media_tagger_core/src/db/connections.rs",
-        "src-tauri/crates/media_tagger_core/src/db/schema.rs",
-        "src-tauri/crates/media_tagger_core/src/db/query_revisions.rs",
-        "src-tauri/crates/media_tagger_core/src/services/db_pool.rs"
+        "src-gpui/crates/media_tagger_core/src/db.rs",
+        "src-gpui/crates/media_tagger_core/src/db/connections.rs",
+        "src-gpui/crates/media_tagger_core/src/db/schema.rs",
+        "src-gpui/crates/media_tagger_core/src/db/query_revisions.rs",
+        "src-gpui/crates/media_tagger_core/src/services/db_pool.rs"
       ],
       "lenses": ["rust", "stability", "perf"]
     },
     {
       "id": "B3b",
-      "title": "Query sessions, page cache, timeline sections",
+      "title": "Core: query sessions and timeline sections",
       "critical": true,
       "globs": [
-        "src-tauri/crates/media_tagger_core/src/db/queries.rs",
-        "src-tauri/crates/media_tagger_core/src/db/query_sections.rs",
-        "src-tauri/crates/media_tagger_core/src/services/asset_query_service.rs",
-        "src/library/query/createAssetQuery.ts",
-        "src/library/createLibrary.ts"
+        "src-gpui/crates/media_tagger_core/src/db/queries.rs",
+        "src-gpui/crates/media_tagger_core/src/db/query_sections.rs",
+        "src-gpui/crates/media_tagger_core/src/services/asset_query_service.rs"
       ],
-      "lenses": ["rust", "frontend", "perf", "stability"]
+      "lenses": ["rust", "perf", "stability"]
     },
     {
-      "id": "B4a",
-      "title": "Mutations and the file-mutation journal",
+      "id": "B4",
+      "title": "Core: mutations, selection writes, file-mutation journal, tags",
       "critical": true,
       "globs": [
-        "src-tauri/crates/media_tagger_core/src/db/mutations.rs",
-        "src-tauri/crates/media_tagger_core/src/services/asset_mutation_service.rs"
+        "src-gpui/crates/media_tagger_core/src/db/mutations.rs",
+        "src-gpui/crates/media_tagger_core/src/services/asset_mutation_service.rs",
+        "src-gpui/crates/media_tagger_core/src/services/selection_service.rs",
+        "src-gpui/crates/media_tagger_core/src/usecases/assets.rs",
+        "src-gpui/crates/media_tagger_core/src/utils/tags.rs"
       ],
       "lenses": ["rust", "stability"]
-    },
-    {
-      "id": "B4b",
-      "title": "Metadata write queue and asset commands",
-      "critical": true,
-      "globs": [
-        "src/library/metadata/*.ts",
-        "src-tauri/src/commands/assets.rs",
-        "src-tauri/crates/media_tagger_core/src/usecases/assets.rs"
-      ],
-      "lenses": ["frontend", "rust", "stability"]
     },
     {
       "id": "B5",
-      "title": "Backup, CSV, danger zone",
+      "title": "Core: backup, CSV, export targets",
       "critical": true,
       "globs": [
-        "src-tauri/crates/media_tagger_core/src/services/backup_service.rs",
-        "src-tauri/crates/media_tagger_core/src/services/csv_service.rs",
-        "src-tauri/crates/media_tagger_core/src/services/export_target.rs",
-        "src-tauri/src/commands/import_export.rs",
-        "src-tauri/crates/media_tagger_core/src/usecases/import_export.rs",
-        "src/features/settings/createImportExportSettings.ts",
-        "src/features/settings/createDangerZoneSettings.ts",
-        "src/features/settings/ImportDbOverwriteConfirmDialog.tsx",
-        "src/features/settings/ClearLibraryConfirmDialog.tsx",
-        "src/features/settings/sections/ImportExportSection.tsx",
-        "src/features/settings/sections/DangerZoneSection.tsx",
-        "src/platform/tauri/maintenance.ts",
-        "src/platform/tauri/contracts/maintenance.ts"
+        "src-gpui/crates/media_tagger_core/src/services/backup_service.rs",
+        "src-gpui/crates/media_tagger_core/src/services/csv_service.rs",
+        "src-gpui/crates/media_tagger_core/src/services/export_target.rs",
+        "src-gpui/crates/media_tagger_core/src/usecases/import_export.rs"
       ],
-      "lenses": ["rust", "frontend", "stability", "conventions"]
+      "lenses": ["rust", "stability", "conventions"]
     },
     {
-      "id": "B6a",
-      "title": "Video: native surface and sources",
+      "id": "B6",
+      "title": "Core: video sources and test support",
       "critical": false,
       "globs": [
-        "src-tauri/src/video/surface.rs",
-        "src-tauri/src/video/mpv_events.rs",
-        "src-tauri/src/video/types.rs",
-        "src-tauri/crates/media_tagger_core/src/test_support.rs",
-        "src-tauri/crates/media_tagger_core/src/services/video_source_service.rs",
-        "src-tauri/crates/media_tagger_core/src/usecases/video.rs"
+        "src-gpui/crates/media_tagger_core/src/services/video_source_service.rs",
+        "src-gpui/crates/media_tagger_core/src/usecases/video.rs",
+        "src-gpui/crates/media_tagger_core/src/test_support.rs"
       ],
       "lenses": ["rust", "stability"]
     },
     {
-      "id": "B6b",
-      "title": "Video: player service and lightbox video UI",
+      "id": "B7",
+      "title": "Core: startup, app state, locks, models, errors",
       "critical": false,
       "globs": [
-        "src-tauri/src/video/player.rs",
-        "src-tauri/src/video/mod.rs",
-        "src-tauri/src/commands/video.rs",
-        "src/features/lightbox/video/*",
-        "src/platform/tauri/video.ts",
-        "src/platform/tauri/contracts/video.ts"
+        "src-gpui/crates/media_tagger_core/src/app/*.rs",
+        "src-gpui/crates/media_tagger_core/src/lib.rs",
+        "src-gpui/crates/media_tagger_core/src/models.rs",
+        "src-gpui/crates/media_tagger_core/src/error.rs",
+        "src-gpui/crates/media_tagger_core/Cargo.toml"
       ],
-      "lenses": ["rust", "frontend", "stability"]
+      "lenses": ["rust", "stability", "conventions"]
     },
     {
-      "id": "B7a",
-      "title": "Gallery grid, windowed scroll, timeline",
-      "critical": false,
-      "globs": [
-        "src/features/gallery/createVirtualGrid.ts",
-        "src/features/gallery/gridGeometry.ts",
-        "src/features/gallery/GalleryGrid.tsx",
-        "src/features/gallery/GalleryScrollbar.tsx",
-        "src/features/gallery/GalleryTimelineScrubber.tsx",
-        "src/features/gallery/timeline.ts",
-        "src/features/gallery/GalleryTile.tsx",
-        "src/features/gallery/GalleryStatusFooter.tsx",
-        "src/features/gallery/GalleryEmptyState.tsx",
-        "src/features/gallery/TileSizeSlider.tsx",
-        "src/features/gallery/tileSizeService.ts",
-        "src/ui/dom/createVirtualList.ts",
-        "src/app/AppGalleryView.tsx"
-      ],
-      "lenses": ["frontend", "perf", "stability"]
-    },
-    {
-      "id": "B7b",
-      "title": "Selection and bulk actions",
-      "critical": false,
-      "globs": [
-        "src/features/gallery/createGridHandlers.ts",
-        "src/features/gallery/createSelection.ts",
-        "src/features/gallery/selectionGeometry.ts",
-        "src/features/gallery/selection.ts",
-        "src/features/bulk/*",
-        "src-tauri/crates/media_tagger_core/src/services/selection_service.rs"
-      ],
-      "lenses": ["frontend", "rust", "perf", "stability"]
-    },
-    {
-      "id": "B8",
-      "title": "Search, tags, vocabulary",
-      "critical": false,
-      "globs": [
-        "src/features/search/**/*",
-        "src/features/tagging/*",
-        "src/library/vocabulary/*",
-        "src/utils/media.ts",
-        "src/utils/searchTokens.ts",
-        "src-tauri/crates/media_tagger_core/src/utils/tags.rs",
-        "src/platform/tauri/tags.ts",
-        "src/platform/tauri/contracts/tags.ts"
-      ],
-      "lenses": ["frontend", "perf", "stability", "conventions"]
-    },
-    {
-      "id": "B9",
-      "title": "Lightbox (without video)",
-      "critical": false,
-      "globs": [
-        "src/features/lightbox/*",
-        "src/features/lightbox/image/*",
-        "src/app/LightboxBoundary.tsx"
-      ],
-      "lenses": ["frontend", "perf", "stability"]
-    },
-    {
-      "id": "B10",
-      "title": "Settings operations (rest)",
-      "critical": false,
-      "globs": [
-        "src/features/settings/**/*",
-        "src/app/AppSettingsView.tsx"
-      ],
-      "exclude": [
-        "src/features/settings/createImportExportSettings.ts",
-        "src/features/settings/createDangerZoneSettings.ts",
-        "src/features/settings/ImportDbOverwriteConfirmDialog.tsx",
-        "src/features/settings/ClearLibraryConfirmDialog.tsx",
-        "src/features/settings/sections/ImportExportSection.tsx",
-        "src/features/settings/sections/DangerZoneSection.tsx"
-      ],
-      "lenses": ["frontend", "stability", "conventions"]
-    },
-    {
-      "id": "B11",
-      "title": "IPC surface, models, configuration",
-      "critical": false,
-      "globs": [
-        "src-tauri/src/lib.rs",
-        "src-tauri/crates/media_tagger_core/src/lib.rs",
-        "src-tauri/crates/media_tagger_core/src/models.rs",
-        "src-tauri/crates/media_tagger_core/src/error.rs",
-        "src-tauri/src/main.rs",
-        "src-tauri/src/commands/mod.rs",
-        "src-tauri/src/commands/window.rs",
-        "src/platform/tauri/assets.ts",
-        "src/platform/tauri/scanning.ts",
-        "src/platform/tauri/dialogs.ts",
-        "src/platform/tauri/events.ts",
-        "src/platform/tauri/window.ts",
-        "src/platform/tauri/contracts/assets.ts",
-        "src/platform/tauri/contracts/scanning.ts",
-        "src-tauri/capabilities/*.json",
-        "src-tauri/tauri.conf.json",
-        "src-tauri/Cargo.toml",
-        "src-tauri/crates/media_tagger_core/Cargo.toml",
-        "src-tauri/build.rs"
-      ],
-      "lenses": ["rust", "frontend", "conventions"]
-    },
-    {
-      "id": "B12",
-      "title": "Bootstrap, runtime, UI kit, i18n",
-      "critical": false,
-      "globs": [
-        "src-tauri/src/app/*.rs",
-        "src-tauri/crates/media_tagger_core/src/app/*.rs",
-        "src/app/*",
-        "src/ui/controls/*",
-        "src/ui/dom/*",
-        "src/ui/overlays/*",
-        "src/i18n/*.ts",
-        "src/i18n/*.tsx",
-        "src/i18n/locales/*.json",
-        "src/styles.css"
-      ],
-      "exclude": [
-        "src/ui/controls/ThumbnailImage.tsx",
-        "src/ui/dom/createVirtualList.ts",
-        "src/app/AppGalleryView.tsx",
-        "src/app/AppSettingsView.tsx",
-        "src/app/LightboxBoundary.tsx"
-      ],
-      "lenses": ["frontend", "rust", "stability", "conventions"]
-    },
-    {
-      "id": "B13a",
-      "title": "E2E harness and controller",
+      "id": "B8a",
+      "title": "Window driver and E2E harness",
       "critical": false,
       "globs": [
         "e2e/*.js",
-        "e2e/*.py",
-        "e2e/gallery-scale/*"
+        "e2e/gpui/*.js",
+        "e2e/gpui/scenarios.json",
+        "e2e/gpui/scenarios/*.js"
       ],
       "lenses": ["stability", "tooling", "conventions"]
     },
     {
-      "id": "B13b",
+      "id": "B8b",
       "title": "Packaging and distribution configuration",
       "critical": false,
       "globs": [
         "packaging/**/*",
-        "Dockerfile.*",
-        "src-tauri/tauri.*.conf.json",
-        "src-tauri/linux/*"
+        "Dockerfile.*"
       ],
-      "exclude": ["src-tauri/tauri.conf.e2e.json", "src-tauri/tauri.conf.dev.json"],
       "lenses": ["tooling"]
     },
     {
-      "id": "B13c",
+      "id": "B8c",
       "title": "Scripts and build tooling",
       "critical": false,
       "globs": [
         "scripts/*",
-        "package.json",
-        "vite.config.ts",
-        "vitest.config.ts",
-        "src-tauri/tauri.conf.e2e.json",
-        "src-tauri/tauri.conf.dev.json"
+        "package.json"
       ],
       "lenses": ["tooling", "conventions"]
     },
     {
-      "id": "B14a",
-      "title": "Specs: gallery and performance",
+      "id": "B9",
+      "title": "Window-driver specs",
       "critical": false,
       "tests": true,
       "globs": [
-        "e2e/specs/gallery-100k.e2e.js",
-        "e2e/specs/gallery-browsing.e2e.js",
-        "e2e/specs/gallery.performance.e2e.js",
-        "e2e/specs/gallery-selection.e2e.js",
-        "e2e/specs/gallery-timeline.e2e.js",
-        "e2e/specs/grid-baseline.e2e.js",
-        "e2e/specs/thumbnail-fade.e2e.js",
-        "e2e/specs/selection-recovery.e2e.js"
+        "e2e/gpui/specs/*.js"
       ],
       "lenses": ["tooling"]
     },
     {
-      "id": "B14b",
-      "title": "Specs: workflows, startup, maintenance",
-      "critical": false,
-      "tests": true,
-      "globs": [
-        "e2e/specs/app.smoke.e2e.js",
-        "e2e/specs/app.workflows.e2e.js",
-        "e2e/specs/group-order.e2e.js",
-        "e2e/specs/review-fixes.e2e.js",
-        "e2e/specs/startup-scan.e2e.js",
-        "e2e/specs/startup-scan-remount.e2e.js",
-        "e2e/specs/settings-maintenance.e2e.js"
-      ],
-      "lenses": ["tooling"]
-    },
-    {
-      "id": "B14c",
-      "title": "Specs: lightbox, video, tags, search",
-      "critical": false,
-      "tests": true,
-      "globs": [
-        "e2e/specs/lightbox-activity.e2e.js",
-        "e2e/specs/lightbox-images.e2e.js",
-        "e2e/specs/lightbox-recovery.e2e.js",
-        "e2e/specs/native-video-escape.e2e.js",
-        "e2e/specs/video-speed.e2e.js",
-        "e2e/specs/tag-editor.e2e.js",
-        "e2e/specs/search-recovery.e2e.js"
-      ],
-      "lenses": ["tooling"]
-    },
-    {
-      "id": "B14d",
-      "title": "Specs: UI, animations, about, language",
-      "critical": false,
-      "tests": true,
-      "globs": [
-        "e2e/specs/ui.redesign.e2e.js",
-        "e2e/specs/animations.e2e.js",
-        "e2e/specs/about.e2e.js",
-        "e2e/specs/settings-language.e2e.js"
-      ],
-      "lenses": ["tooling"]
-    },
-    {
-      "id": "B15a",
-      "title": "Rust integration tests (part 1)",
+      "id": "B10",
+      "title": "Core integration tests",
       "critical": false,
       "optional": true,
       "tests": true,
       "globs": [
-        "src-tauri/tests/backend_integration.rs",
-        "src-tauri/tests/support/*.rs"
+        "src-gpui/crates/media_tagger_core/tests/**/*.rs"
       ],
       "lenses": ["tooling"]
     },
     {
-      "id": "B15b",
-      "title": "Rust integration tests (part 2)",
-      "critical": false,
-      "optional": true,
-      "tests": true,
-      "globs": [
-        "src-tauri/tests/architecture_boundaries.rs",
-        "src-tauri/tests/backend_e2e.rs",
-        "src-tauri/tests/backend_runtime.rs",
-        "src-tauri/tests/grid_baseline.rs",
-        "src-tauri/tests/tag_save_benchmark.rs",
-        "src-tauri/tests/tag_vocabulary.rs",
-        "src-tauri/tests/thumbnail_bulk.rs",
-        "src-tauri/tests/thumbnail_clear.rs"
-      ],
-      "lenses": ["tooling"]
-    },
-    {
-      "id": "B16a",
+      "id": "B11a",
       "title": "GPUI client: Backend port, executors, runtime",
       "critical": false,
       "globs": [
@@ -427,6 +178,7 @@
         "src-gpui/crates/media_tagger_client/src/model.rs",
         "src-gpui/crates/media_tagger_client/src/progress.rs",
         "src-gpui/crates/media_tagger_client/src/startup_scan.rs",
+        "src-gpui/crates/media_tagger_client/src/probe.rs",
         "src-gpui/crates/media_tagger_client/src/runtime.rs",
         "src-gpui/crates/media_tagger_client/src/runtime/*.rs",
         "src-gpui/crates/media_tagger_client/src/scenario.rs",
@@ -438,7 +190,7 @@
       "lenses": ["rust", "stability", "gpui"]
     },
     {
-      "id": "B16b",
+      "id": "B11b",
       "title": "GPUI client: query model, page cache, metadata writes, vocabulary",
       "critical": false,
       "globs": [
@@ -448,18 +200,19 @@
       "lenses": ["rust", "perf", "stability"]
     },
     {
-      "id": "B16c",
+      "id": "B11c",
       "title": "GPUI client: gallery grid, selection, timeline, thumbnail pipeline",
       "critical": false,
       "globs": [
         "src-gpui/crates/media_tagger_client/src/gallery.rs",
         "src-gpui/crates/media_tagger_client/src/gallery/**/*.rs",
-        "src-gpui/crates/media_tagger_client/src/thumbs.rs"
+        "src-gpui/crates/media_tagger_client/src/thumbs.rs",
+        "src-gpui/crates/media_tagger_client/src/animation.rs"
       ],
       "lenses": ["rust", "perf", "stability"]
     },
     {
-      "id": "B16d",
+      "id": "B11d",
       "title": "GPUI client: search, tag list, tagging, bulk dock",
       "critical": false,
       "globs": [
@@ -472,7 +225,7 @@
       "lenses": ["rust", "perf", "stability"]
     },
     {
-      "id": "B16e",
+      "id": "B11e",
       "title": "GPUI client: lightbox model and viewer",
       "critical": false,
       "globs": [
@@ -482,7 +235,7 @@
       "lenses": ["rust", "stability"]
     },
     {
-      "id": "B16f",
+      "id": "B11f",
       "title": "GPUI client: settings operations, transfer, duplicates",
       "critical": false,
       "globs": [
@@ -492,7 +245,7 @@
       "lenses": ["rust", "stability"]
     },
     {
-      "id": "B16g",
+      "id": "B11g",
       "title": "GPUI client: i18n, theme, preferences, text editing, controls, overlays",
       "critical": false,
       "globs": [
@@ -514,7 +267,7 @@
       "lenses": ["rust", "conventions"]
     },
     {
-      "id": "B17a",
+      "id": "B12a",
       "title": "GPUI adapter: startup, profile, runtime glue, thumbnails, originals",
       "critical": false,
       "globs": [
@@ -530,12 +283,16 @@
         "src-gpui/crates/media_tagger_gpui/src/scenario.rs",
         "src-gpui/crates/media_tagger_gpui/src/window.rs",
         "src-gpui/crates/media_tagger_gpui/src/thumbs.rs",
-        "src-gpui/crates/media_tagger_gpui/src/media.rs"
+        "src-gpui/crates/media_tagger_gpui/src/media.rs",
+        "src-gpui/crates/media_tagger_gpui/src/identity.rs",
+        "src-gpui/crates/media_tagger_gpui/src/opener.rs",
+        "src-gpui/crates/media_tagger_gpui/src/animations.rs",
+        "src-gpui/crates/media_tagger_gpui/src/media/*.rs"
       ],
       "lenses": ["gpui", "rust", "stability"]
     },
     {
-      "id": "B17b",
+      "id": "B12b",
       "title": "GPUI adapter: UI primitives, text field, layers, modal",
       "critical": false,
       "globs": [
@@ -546,7 +303,7 @@
       "lenses": ["gpui", "stability"]
     },
     {
-      "id": "B17c",
+      "id": "B12c",
       "title": "GPUI adapter: shell, gallery, search, tag list, bulk dock views",
       "critical": false,
       "globs": [
@@ -565,7 +322,7 @@
       "lenses": ["gpui", "perf", "stability"]
     },
     {
-      "id": "B17d",
+      "id": "B12d",
       "title": "GPUI adapter: lightbox and settings views",
       "critical": false,
       "globs": [
@@ -577,18 +334,19 @@
       "lenses": ["gpui", "stability"]
     },
     {
-      "id": "B17e",
-      "title": "Comparison harness Tauri and GPUI",
+      "id": "B12e",
+      "title": "GPUI adapter: video player and E2E control surface",
       "critical": false,
-      "tests": true,
       "globs": [
-        "e2e/compare/*.js",
-        "e2e/compare/scenarios/*.js"
+        "src-gpui/crates/media_tagger_gpui/src/video.rs",
+        "src-gpui/crates/media_tagger_gpui/src/video/*.rs",
+        "src-gpui/crates/media_tagger_gpui/src/control.rs",
+        "src-gpui/crates/media_tagger_gpui/src/control/*.rs"
       ],
-      "lenses": ["tooling", "stability"]
+      "lenses": ["gpui", "rust", "stability"]
     },
     {
-      "id": "B17f",
+      "id": "B12f",
       "title": "GPUI test targets",
       "critical": false,
       "optional": true,

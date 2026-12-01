@@ -151,9 +151,7 @@ class ModelTests(unittest.TestCase):
                 self.assertTrue(matched, f"{batch['id']}: {pattern!r} matches no file")
             batched.update(state.batch_files(REPO, {**batch, "tests": True}))
         sources = [
-            REPO / "src-tauri/src",
-            REPO / "src-tauri/crates/media_tagger_core/src",
-            # The GPUI port: both crates of the workspace src-gpui/.
+            REPO / "src-gpui/crates/media_tagger_core/src",
             REPO / "src-gpui/crates/media_tagger_client/src",
             REPO / "src-gpui/crates/media_tagger_gpui/src",
         ]
@@ -187,7 +185,7 @@ class ModelTests(unittest.TestCase):
                 with_lens.update(state.batch_files(REPO, batch))
         self.assertEqual([path for path in adapter if path not in with_lens], [],
                          "adapter sources without the gpui lens")
-        # The integration tests of both crates are an optional batch, like the Tauri ones.
+        # The integration tests of the workspace are optional batches.
         optional = [batch for batch in config["batches"] if batch.get("optional")]
         tests = set()
         for batch in optional:

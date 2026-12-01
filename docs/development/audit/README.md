@@ -15,7 +15,7 @@ A third pass assembles a report with coverage and gaps.
 
 The audit was built for the Tauri application, which epic E22 removed ([ADR 0059](../../adr/0059-release-profile-opens-the-tauri-library-without-migration.md)). Its configuration and scripts have not moved to the GPUI build yet:
 
-- **Static stage: partial.** In `batches.json`, B1 to B12, B14a to B15b and B17e still name paths of the removed application (`src-tauri/`, the Solid `src/`, `e2e/specs/`, `e2e/compare/`) and match no file, so the core (`src-gpui/crates/media_tagger_core`) is in no batch. Only B13a to B13c (harness, packaging, scripts) and B16a to B17d, B17f (the two GPUI crates and their tests) have files to read. `test_audit_scripts.py` fails on this until the batches are re-pointed.
+- **Static stage: ready.** `batches.json` covers the three crates of `src-gpui/`, the window driver, packaging and scripts; `recon-candidates.json` keeps only the observation that still applies to the GPUI build. `test_audit_scripts.py` checks that every glob matches a file and every Rust source of the three crates is in a batch. Its two QA tests (`test_sweep_items_cover_every_spec`, `test_coverage_inventory`) still fail, because the sweep and the coverage inventory read the removed `e2e/specs/` and Solid `src/`.
 - **QA stages: unavailable.** `qa_session.py` starts `bun run app:control`, and the qa-prep sweep (`run_e2e_sweep.py`) runs the desktop E2E specs of `e2e/specs/` and Rust diagnostics from `src-tauri/Cargo.toml`; all of these left with the Tauri application. The [scenario catalog](qa-scenarios.md) is written in the DOM selectors of the Tauri window. QA needs a port to `gpui:control` ([testing](../testing.md#bun-run-gpuicontrol)) before it can run.
 
 The rest of this page describes the process as designed.
@@ -45,7 +45,7 @@ Rules that hold for the verification stages:
 - The judge's static verdicts are `confirmed`, `rejected`, `duplicate`, `known`, and `unproven`. `known` needs a `known_source` (see known-sources.md). `unproven` needs a `missing_fact`: it means a runtime fact is missing, it is final for statics, and it **feeds the QA planner**, which turns such records (and confirmed findings visible in the UI) into targeted `QA-T*` suites. QA verdicts are `confirmed`, `rejected`, `not-reproducible`, `duplicate`, and `known`.
 - A **dispute** is a record where the refuter answered `uncertain`, or `rejected` a P0/P1 finding, or proposed a priority at least two levels away from the finder's (`is_dispute` in `audit_state.py`). Disputes and P0/P1 records get the strongest judge (`judge_high`).
 - Judges open the decisive evidence of both sides themselves and do not run a new investigation. Neither refuter nor judge sees the finder's notes beyond the record.
-- Static batches are in `batches.json` (39 batches; the optional test batches B15a, B15b and B17f run only with `--include-optional`). B1 to B15b were written for the Tauri application, its core and its tooling (most of their paths are gone, see [status](#status-after-the-cutover)); B16a to B16g cover the client crate `media_tagger_client`, B17a to B17d the adapter `media_tagger_gpui`, B17e the removed comparison harness and B17f the test targets of the workspace. The `gpui` lens (the `review-gpui` agent) runs on B16a and on B17a to B17d; the other client batches get the Rust, performance, stability and conventions lenses. `test_audit_scripts.py` fails when a glob matches no file or a Rust source of the directories it lists (still the Tauri adapter and core under `src-tauri/`, and both GPUI crates) is in no batch. Test files are excluded unless a batch sets `tests`.
+- Static batches are in `batches.json` (26 batches; the optional test batches B10 and B12f run only with `--include-optional`). B1 to B7 cover the core `media_tagger_core` (B3a, B3b, B4 and B5 are critical), B8a to B8c the window driver, packaging and scripts, B9 the window-driver specs, B10 the core integration tests, B11a to B11g the client crate `media_tagger_client`, B12a to B12e the adapter `media_tagger_gpui` and B12f the test targets of the client and the adapter. The `gpui` lens (the `review-gpui` agent) runs on B11a and on B12a to B12e; the other client batches get the Rust, performance, stability and conventions lenses. `test_audit_scripts.py` fails when a glob matches no file or a Rust source of the three crates is in no batch. Test files are excluded unless a batch sets `tests`.
 - QA blocks are in `qa-blocks.json` and run strictly one after another: S1 scale (QA-01..09, QA-09 needs a separate `VITE_MEDIATAGGER_PERF=1` build), S2 mutations and data safety (QA-10..14, all destructive, edge-file creation allowed), S3 media (QA-15), S4 keyboard, accessibility, window (QA-16), plus targeted `QA-T*` suites from the plan. A tool-runner failure or failing test is itself a candidate finding.
 
 ## Roles and models
@@ -54,9 +54,9 @@ Roles resolve through [`models.json`](../../../.claude/skills/audit/references/m
 
 | Role | Model | Effort | Used for | Approximate count |
 | --- | --- | --- | --- | --- |
-| `finder_critical` | fable | high | rust, frontend, perf, stability lenses in B3a, B3b, B4a, B4b, B5 | 15 |
-| `finder` | opus | high | the same lenses and the gpui lens in all other batches | 64 |
-| `finder_rules` | sonnet | high | conventions and tooling lenses | 16 |
+| `finder_critical` | fable | high | rust, frontend, perf, stability lenses in B3a, B3b, B4, B5 | 10 |
+| `finder` | opus | high | the same lenses and the gpui lens in all other batches | 41 |
+| `finder_rules` | sonnet | high | conventions and tooling lenses | 9 |
 | `static_refuter_high` | fable | high | `review-verifier` for P0/P1 candidates | share of candidates |
 | `static_refuter_low` | sonnet | high | `review-verifier` for P2/P3 candidates | rest of candidates |
 | `judge_high` | fable | high | `audit-judge` for P0/P1 or a dispute (static and QA) | share of candidates |
@@ -72,7 +72,7 @@ Roles resolve through [`models.json`](../../../.claude/skills/audit/references/m
 
 ### Agent count for a full run
 
-- **Finders: 95** (without B15a, B15b and B17f): 15 on Fable (the 15 non-conventions lenses in the five critical batches), 64 on Opus (non-critical rust, frontend, perf, stability and gpui lenses; 28 of them in the GPUI batches), 16 on Sonnet (conventions and tooling lenses). With `--include-optional`, three more tooling finders on Sonnet.
+- **Finders: 60** (without B10 and B12f): 10 on Fable (the 10 non-conventions lenses in the four critical batches), 41 on Opus (non-critical rust, perf, stability and gpui lenses; 30 of them in the client and adapter batches), 9 on Sonnet (conventions and tooling lenses). With `--include-optional`, two more tooling finders on Sonnet.
 - **Refuters and judges:** one of each per candidate record, so with `N` candidates after dedup there are `N` refuters and `N` judges. Refuters: P0/P1 candidates on Fable, the rest on Sonnet (QA: Opus, Fable for S2 and data-safety). Judges: Fable for P0/P1 and disputes, Opus for the rest. Expect roughly 10-20% of candidates on Fable refuters and 20-30% on Fable judges. Total verification agents = `2 * (N_static + N_qa)`. The number is not known before the finders finish.
 - **QA:** 1 planner (Fable); 11 base Sonnet tester suites (S1 nine, S3 one, S4 one) and 5 Fable tester suites (S2), plus the targeted `QA-T*` suites the planner adds; narrative dedup on Sonnet; clerks on Haiku for the sweep, every session start/wait/copy/stop/guard, and triage; 1 report editor.
 
@@ -117,7 +117,7 @@ writes `report.md`, without asking anything. The dataset path is stored only in 
 - **Resuming.** `/audit` without `--new` resumes the latest unfinished run where it stopped;
   every step is idempotent and results are write-once. `--new` starts a new run.
   `--models role=model[:effort]` points roles at other models.
-- **Scale.** Invoking `/audit` is the explicit request for full scale (about 95 finders in the
+- **Scale.** Invoking `/audit` is the explicit request for full scale (about 60 finders in the
   static stage). Raising "Dynamic workflow size" in `/config` is optional; per-workflow
   concurrency is `min(16, CPUs - 2)`, 14 on a 16-CPU host.
 - **Single stages** stay available for debugging: `/audit init|static|static-verify|qa-prep|qa-run [S1-S4]|qa-verify|report|status`.

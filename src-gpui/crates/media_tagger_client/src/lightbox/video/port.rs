@@ -1,5 +1,5 @@
 //! The player port: what the lightbox asks of a native video player and what the
-//! player reports (`src-tauri/src/video/player.rs` without its IPC channel).
+//! player reports (the Tauri player without its IPC channel).
 //!
 //! One player serves the whole process. Its methods are called on the UI thread and
 //! must not block it: they only queue work for the player's own threads (the

@@ -1,7 +1,7 @@
 //! The behaviour tests of the lightbox's video (epic E21) on the client side, ported
 //! from the Solid suite (\`src/features/lightbox/video/__tests__/createNativeVideoSession.test.ts\`
 //! and \`LightboxVideo.test.tsx\`) and from the unit tests of the Tauri player
-//! (\`src-tauri/src/video/player.rs\`, \`surface.rs\`). Each test names the case it ports
+//! (\`player.rs\`, \`surface.rs\`). Each test names the case it ports
 //! in its doc comment.
 //!
 //! The session model runs on the deterministic executor with a [\`FakeBackend\`] and a

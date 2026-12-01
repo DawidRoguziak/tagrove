@@ -50,7 +50,7 @@ class PrivacyTests(unittest.TestCase):
                 source.privacy.scan_secrets(self.root, self.root / 'config')
 
     def test_nested_configuration_database_key_and_archives(self):
-        for name in ['src/.env', 'nested/.env.production', 'src/.npmrc', 'src-tauri/media.db',
+        for name in ['src/.env', 'nested/.env.production', 'src/.npmrc', 'nested/media.db',
                      'private.key', 'nested/id_ed25519', 'backup.zip', 'nested/media.sqlite-wal']:
             with self.subTest(name=name):
                 self.write(name, 'synthetic local data')
@@ -62,9 +62,8 @@ class PrivacyTests(unittest.TestCase):
                 self.git('reset', '-q', 'HEAD', '--', name)
                 (self.root / name).unlink()
 
-    def test_build_output_of_both_cargo_workspaces(self):
-        for name in ['src-tauri/target/debug/media_tagger', 'src-tauri/target-e2e/debug/media_tagger',
-                     'src-gpui/target/debug/media_tagger_gpui', 'src-gpui/target-e2e/debug/media_tagger_gpui']:
+    def test_build_output_of_the_cargo_workspace(self):
+        for name in ['src-gpui/target/debug/media_tagger_gpui', 'src-gpui/target-e2e/debug/media_tagger_gpui']:
             with self.subTest(name=name):
                 self.write(name, 'synthetic build output')
                 self.assertEqual(self.git('check-ignore', name), name)

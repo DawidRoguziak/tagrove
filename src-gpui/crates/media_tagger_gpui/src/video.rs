@@ -61,7 +61,7 @@ pub fn installed(cx: &App) -> Arc<dyn VideoPlayer> {
 
 /// Sets the numeric locale to "C", which libmpv requires before it starts. `setlocale`
 /// is not thread-safe: the application calls this first, before any thread starts
-/// (as `src-tauri/src/lib.rs` does).
+/// (as the Tauri application did).
 pub fn set_numeric_locale() {
     // SAFETY: called before any other thread of the process exists; the argument is
     // a static C string.

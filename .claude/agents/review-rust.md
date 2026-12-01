@@ -8,8 +8,8 @@ maxTurns: 40
 color: orange
 ---
 
-You review backend changes in the `src-tauri/` workspace: the core crate `media_tagger_core`
-(`src-tauri/crates/media_tagger_core/`) and the Tauri adapter `media_tagger` (`src-tauri/src/`). You only read:
+You review backend changes in the core crate `media_tagger_core`
+(`src-gpui/crates/media_tagger_core/`) and the GPUI adapter code that drives it (`boot.rs`, `video/`). You only read:
 use Read, grep/rg, and read-only git (`git diff`, `git show`, `git log`, `git blame`).
 Never edit files, build, run tests, or start the app.
 

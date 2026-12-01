@@ -452,7 +452,7 @@ mod tests {
 
     /// The views whose tooltips are not a Solid `title`: the video's control bar
     /// (epic E21) has the tooltips GTK gave the native controls of the Tauri player
-    /// (`set_tooltip_text` in `src-tauri/src/video/surface.rs`), which the Solid
+    /// (`set_tooltip_text`), which the Solid
     /// sources do not have, so `TOOLTIP_SITES` does not list them.
     const NATIVE_TOOLTIP_VIEWS: &[&str] = &["views/lightbox/video.rs"];
 

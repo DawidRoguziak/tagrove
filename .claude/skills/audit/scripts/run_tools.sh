@@ -12,7 +12,7 @@ case "$run_dir" in
   *) echo "run directory must be docs/review/<run>" >&2; exit 2 ;;
 esac
 [ -f "$run_dir/run.json" ] || { echo "missing $run_dir/run.json" >&2; exit 2; }
-[ -f .git/HEAD ] && [ -d src-tauri ] || { echo "run from the repository root" >&2; exit 2; }
+[ -f .git/HEAD ] && [ -d src-gpui ] || { echo "run from the repository root" >&2; exit 2; }
 if [ -e artifacts/app-control/active.lock ]; then
   echo "an app:control session owns the checkout; run the tools later" >&2
   exit 2
@@ -56,7 +56,7 @@ check lint 600 bun run lint
 check format 600 bun run format:check
 check rust-fmt 600 bun run rust:fmt
 check clippy 3600 bun run rust:clippy
-check clippy-extra 3600 cargo clippy --manifest-path src-tauri/Cargo.toml --lib --bins --locked \
+check clippy-extra 3600 cargo clippy --manifest-path src-gpui/Cargo.toml --workspace --lib --bins --locked \
   --message-format=json -- -W clippy::unwrap_used -W clippy::expect_used \
   -W clippy::indexing_slicing -W clippy::await_holding_lock
 if command -v cargo-audit > /dev/null 2>&1; then

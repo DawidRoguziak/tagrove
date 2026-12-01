@@ -1,6 +1,6 @@
 //! Owned libmpv event client. All access stays on the playback worker.
 //!
-//! The file of the Tauri adapter (`src-tauri/src/video/mpv_events.rs`) without a
+//! The file of the Tauri adapter (`mpv_events.rs`) without a
 //! change of logic (epic E21): libmpv2 6's create_client uses unchecked NonNull
 //! construction. The native API explicitly permits a null result, so handle creation
 //! and events are checked here, and everything an event carries is copied before the

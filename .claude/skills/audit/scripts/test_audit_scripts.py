@@ -31,7 +31,7 @@ REPO = HERE.parents[3]
 RUN = "20261108-1200-test"
 
 
-def finding(title="Lock held across await", file="src-tauri/src/a.rs", line=10, priority="P2", **extra):
+def finding(title="Lock held across await", file="src-gpui/src/a.rs", line=10, priority="P2", **extra):
     return {"title": title, "file": file, "line": line, "category": "bug", "priority": priority,
             "origin": "pre-existing", "trigger": "t", "mechanism": "m", "impact": "i",
             "evidence": [f"{file}:{line}"], **extra}
@@ -50,9 +50,9 @@ class FakeRepo(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="audit-test-"))
         self.repo = self.tmp / "repo"
         (self.repo / ".git").mkdir(parents=True)
-        (self.repo / "src-tauri" / "src").mkdir(parents=True)
+        (self.repo / "src-gpui" / "src").mkdir(parents=True)
         (self.repo / "src" / "x").mkdir(parents=True)
-        (self.repo / "src-tauri" / "src" / "a.rs").write_text("fn a() {}\n")
+        (self.repo / "src-gpui" / "src" / "a.rs").write_text("fn a() {}\n")
         (self.repo / "src" / "x" / "b.ts").write_text("export {}\n")
         (self.repo / "src" / "x" / "b.test.ts").write_text("test\n")
         self.run_dir = self.repo / "docs" / "review" / RUN
@@ -68,7 +68,7 @@ class FakeRepo(unittest.TestCase):
             "lens_agents": {"rust": "review-rust", "frontend": "review-frontend", "conventions": "review-conventions",
                             "tooling": "review-tooling"},
             "batches": [
-                {"id": "B1", "title": "one", "critical": True, "globs": ["src-tauri/src/*.rs", "src/x/*"],
+                {"id": "B1", "title": "one", "critical": True, "globs": ["src-gpui/src/*.rs", "src/x/*"],
                  "lenses": ["rust", "conventions"]},
                 {"id": "B2", "title": "two", "critical": False, "globs": ["src/x/*"], "lenses": ["frontend"]},
                 {"id": "B9", "title": "optional", "optional": True, "globs": ["src/x/*"], "lenses": ["tooling"]},
@@ -222,13 +222,13 @@ class StaticFlowTests(FakeRepo):
         rust = pending["items"][1]
         self.assertEqual(rust["role"], "finder_critical")
         self.assertEqual(pending["items"][2]["role"], "finder_rules")
-        self.assertEqual(rust["files"], ["src-tauri/src/a.rs", "src/x/b.ts"], "tests are excluded")
+        self.assertEqual(rust["files"], ["src-gpui/src/a.rs", "src/x/b.ts"], "tests are excluded")
         self.assertEqual(pending["models"]["finder_critical"]["model"], "fable")
         code, all_items = self.cli("pending", "--ids", "static", "--include-optional")
         self.assertIn("B9:tooling", [item["id"] for item in all_items["items"]])
 
         raw = {"batch": "B1", "lens": "rust", "findings": [finding(), finding(title="Other", line=40)],
-               "files_reviewed": ["src-tauri/src/a.rs"]}
+               "files_reviewed": ["src-gpui/src/a.rs"]}
         self.assertEqual(self.put("raw", raw)[0], 0)
         self.assertEqual(self.put("raw", raw)[0], 2, "raw results are write-once")
         self.assertEqual(self.put("raw", {**raw, "lens": "frontend"})[0], 2, "lens not in batch")

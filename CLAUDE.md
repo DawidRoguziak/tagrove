@@ -13,7 +13,7 @@ Tagrove is a Linux desktop app for browsing and tagging very large local collect
 - **Display-bound runs go one at a time.** `bun run gpui:control` and `bun run test:e2e:gpui` each start a private Xvfb and share `src-gpui/target-e2e` and the lock `artifacts/gpui-control/active.lock`; never start one while that lock exists. Never kill processes by name, and never delete a lock just because a client cannot connect.
 - **Tauri is gone.** The Tauri application, its Solid frontend, its desktop E2E and the comparison harness were removed in epic E22 (ADR 0059–0061). Don't restore them, and don't run their old commands (`tauri:dev`, `test:e2e:tauri`, `tauri:build:e2e`, `app:control`, `compare:ui`, Vitest).
 - **Lockfiles:** Cargo commands always use `--locked`. Don't rewrite `bun.lock` or `src-gpui/Cargo.lock` as a side effect, and use `bun install --frozen-lockfile` unless you are changing dependencies.
-- **Leave alone** the root-owned leftovers `.dist.root-stage*`, `.node_modules.root-stage*`, and `src-tauri/.target-*-root-stage*`, plus the ignored output folders `artifacts/`, `raports/`, `output/` and the old build outputs under `src-tauri/`. They are not sources; never `rm -rf src-tauri`.
+- **Leave alone** the ignored output folders `artifacts/`, `raports/` and `output/`. They are not sources.
 - **Source wins over docs.** Source, executable config, and tests define current behavior; `docs/` explains it. When they disagree, fix the owning doc page in the same change. Keep intended conventions separate from what is enforced and what is tested.
 
 ## Naming

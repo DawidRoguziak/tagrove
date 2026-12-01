@@ -1,5 +1,5 @@
 //! The process-wide libmpv player of the GPUI lightbox: the playback worker of the
-//! Tauri adapter (`src-tauri/src/video/player.rs`) behind the client's
+//! Tauri adapter behind the client's
 //! [`VideoPlayer`] port, with libmpv's software render API in place of the GTK
 //! surface (ADR 0057).
 //!
@@ -60,7 +60,7 @@ fn boolean_property(mpv: &Mpv, name: &CStr) -> Result<bool, libmpv2::Error> {
 pub const HWDEC: &str = "auto-copy-safe";
 
 /// The startup options of the player: those of the Tauri player
-/// (`src-tauri/src/video/player.rs`, ADR 0028) except [`HWDEC`]. See there for why
+/// (ADR 0028) except [`HWDEC`]. See there for why
 /// each is set; in short, `video-timing-offset=0` belongs to the render call that
 /// does not wait for the frame's time, `audio-fallback-to-null` plays a file
 /// silently without an audio device, and the rest keeps the player on the one

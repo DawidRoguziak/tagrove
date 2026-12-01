@@ -1,6 +1,6 @@
 //! The startup scan as a single flight, without a framework runtime.
 //!
-//! The counterpart of `src-tauri/src/adapter/startup_scan.rs`: the roots with
+//! The counterpart of the Tauri adapter's startup scan: the roots with
 //! "scan on startup" are a snapshot taken when the profile was opened; the first
 //! caller scans them, every caller meanwhile waits for that same scan, and the
 //! result (success, failure or a worker panic) is kept for the rest of the

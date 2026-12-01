@@ -2,8 +2,7 @@
 //! the frames it hands over, the session machine and the rules of its controls.
 //!
 //! The Tauri interface plays a video with one process-wide libmpv player drawn on a
-//! GTK surface above the webview (`src-tauri/src/video`); its Solid side is
-//! `src/features/lightbox/video`. The GPUI adapter keeps the same player and draws
+//! GTK surface above the webview. The GPUI adapter keeps the same player and draws
 //! its frames itself, as pictures of the window (ADR 0057). What is the same in both
 //! lives here:
 //!

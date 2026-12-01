@@ -1,5 +1,5 @@
-//! The rules of the video's control bar (`NativeVideoControls` of
-//! `src-tauri/src/video/surface.rs`) and where the frame is drawn.
+//! The rules of the video's control bar (`NativeVideoControls` of the Tauri player)
+//! and where the frame is drawn.
 //!
 //! The bar lies over the bottom of the video's rectangle, [`CONTROLS_HEIGHT`] high and
 //! never higher than the video ([`controls_bounds`]): the seek slider across its whole

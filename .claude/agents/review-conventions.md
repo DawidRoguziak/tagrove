@@ -24,7 +24,7 @@ grep/rg, and read-only git. Never edit, build, or run tests.
 
 - **IPC changes cross every layer in one change.** A new or changed `#[tauri::command]`, its
   payload or its event needs all of these: the Rust command; the `models.rs` type; the
-  `generate_handler!` entry in `src-tauri/src/lib.rs`; the `src/platform/tauri` wrapper; the
+  `generate_handler!` entry; the `src/platform/tauri` wrapper; the
   `contracts/` type; `__tests__/api.test.ts`; and `docs/architecture/ipc-contract.md`. Grep
   for the command name on both sides and list what is missing. Unregistered commands that
   the doc says are deliberate (such as `rename_asset_file`) are fine.

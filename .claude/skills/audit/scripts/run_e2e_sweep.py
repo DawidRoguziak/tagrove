@@ -60,12 +60,12 @@ def items(repo: Path, perf: bool) -> list[dict]:
                        "env": {} if mode == "default" else {mode: "1"}})
     if perf:
         result.append({"item": "rust-grid-baseline", "kind": "cargo",
-                       "argv": ["cargo", "test", "--manifest-path", "src-tauri/Cargo.toml", "--locked", "--release",
-                                "--test", "grid_baseline", "--", "--ignored", "--nocapture", "--test-threads=1"],
+                       "argv": ["cargo", "test", "--manifest-path", "src-gpui/Cargo.toml", "--locked", "--release",
+                                "-p", "media_tagger_core", "--features", "measure", "--test", "measure", "grid_baseline", "--", "--ignored", "--nocapture", "--test-threads=1"],
                        "env": {"TMPDIR": "/var/tmp"}})
         result.append({"item": "rust-tag-save-benchmark", "kind": "cargo",
-                       "argv": ["cargo", "test", "--manifest-path", "src-tauri/Cargo.toml", "--locked",
-                                "--test", "tag_save_benchmark", "--", "--ignored", "--nocapture", "--test-threads=1"],
+                       "argv": ["cargo", "test", "--manifest-path", "src-gpui/Cargo.toml", "--locked",
+                                "-p", "media_tagger_core", "--features", "measure", "--test", "measure", "tag_save_benchmark", "--", "--ignored", "--nocapture", "--test-threads=1"],
                        "env": {}})
     return result
 

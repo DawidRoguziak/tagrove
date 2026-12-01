@@ -54,7 +54,7 @@ open = "5.3.2"
 chrono = { version = "0.4.42", default-features = false, features = ["clock"] }
 
 # Native video in the lightbox (epic E21, ADR 0057): the libmpv player of the Tauri
-# adapter at the same versions and checksums as src-tauri/Cargo.lock. Frames come from
+# adapter at the same versions and checksums as its Cargo.lock had. Frames come from
 # libmpv's software render API (src/video/render.rs), which goes through
 # `libmpv2-sys`; `libmpv2` keeps the player's initialisation and properties. Both
 # link the system's libmpv. `libc` (in Cargo.lock already, at this version) only sets

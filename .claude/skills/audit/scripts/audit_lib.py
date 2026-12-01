@@ -35,7 +35,7 @@ def now() -> str:
 def repo_root(start: Path | None = None) -> Path:
     path = (start or Path.cwd()).resolve()
     for candidate in (path, *path.parents):
-        if (candidate / ".git").exists() and (candidate / "src-tauri").is_dir():
+        if (candidate / ".git").exists() and (candidate / "src-gpui").is_dir():
             return candidate
     raise AuditError("Run from inside the Tagrove repository.")
 

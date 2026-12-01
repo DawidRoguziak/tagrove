@@ -1,5 +1,5 @@
 //! The video of the lightbox's stage (epic E21; `LightboxVideoPlayer.tsx` and the
-//! native controls of `src-tauri/src/video/surface.rs`): the frame in the video's
+//! native controls of the Tauri player): the frame in the video's
 //! rectangle, the thumbnail as its poster until the first frame, the control bar over
 //! the bottom of the rectangle, the speed menu, the notice of a control that failed
 //! and the error state with Retry.

@@ -20,8 +20,8 @@ and inspect the current package scripts first.
 ## Serialization
 
 `run.json.runtime_owner` names the one owner. It serializes every desktop session and shared
-frontend or E2E build, because these share `dist/`, `src-tauri/target-e2e` and ports
-4444/4446/4447. Other agents request runtime evidence through the coordinator. Never kill
+frontend or E2E build, because these share `src-gpui/target-e2e` and the lock
+`artifacts/gpui-control/active.lock`. Other agents request runtime evidence through the coordinator. Never kill
 processes by name, and never delete a lock just because a client can't connect.
 
 ## Desktop checks

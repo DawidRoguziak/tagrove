@@ -16,7 +16,7 @@ A third pass assembles a report with coverage and gaps.
 The audit was built for the Tauri application, which epic E22 removed ([ADR 0059](../../adr/0059-release-profile-opens-the-tauri-library-without-migration.md)). Its configuration and scripts have not moved to the GPUI build yet:
 
 - **Static stage: ready.** `batches.json` covers the three crates of `src-gpui/`, the window driver, packaging and scripts; `recon-candidates.json` keeps only the observation that still applies to the GPUI build. `test_audit_scripts.py` checks that every glob matches a file and every Rust source of the three crates is in a batch. Its two QA tests (`test_sweep_items_cover_every_spec`, `test_coverage_inventory`) still fail, because the sweep and the coverage inventory read the removed `e2e/specs/` and Solid `src/`.
-- **QA stages: unavailable.** `qa_session.py` starts `bun run app:control`, and the qa-prep sweep (`run_e2e_sweep.py`) runs the desktop E2E specs of `e2e/specs/` and Rust diagnostics from `src-tauri/Cargo.toml`; all of these left with the Tauri application. The [scenario catalog](qa-scenarios.md) is written in the DOM selectors of the Tauri window. QA needs a port to `gpui:control` ([testing](../testing.md#bun-run-gpuicontrol)) before it can run.
+- **QA stages: unavailable.** `qa_session.py` starts `bun run app:control`, and the qa-prep sweep (`run_e2e_sweep.py`) runs the desktop E2E specs of `e2e/specs/`; these left with the Tauri application. The [scenario catalog](qa-scenarios.md) is written in the DOM selectors of the Tauri window. QA needs a port to `gpui:control` ([testing](../testing.md#bun-run-gpuicontrol)) before it can run.
 
 The rest of this page describes the process as designed.
 

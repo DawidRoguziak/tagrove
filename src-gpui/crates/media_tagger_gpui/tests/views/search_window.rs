@@ -418,18 +418,31 @@ fn the_suggestion_list_renders_below_the_field() {
             .expect("the window is open")
     });
     assert_eq!(open, (true, 3));
-    // The first option is active: its fill is the active suggestion colour, just
-    // inside the list below the field (the field's frame starts at x 216, the input
-    // after the magnifier).
-    let active = media_tagger_client::theme::Theme::from(ThemeName::Dark)
+    // The first option is active: its fill is `primary` at 12 % over the list's
+    // `surface_container_low`, just inside the list below the capsule.
+    let roles = media_tagger_client::theme::Theme::from(ThemeName::Dark)
         .tokens()
-        .colors
-        .tagator_suggestion_active_bg;
+        .roles;
+    let over = |top: u8, under: u8| {
+        let alpha = f32::from(roles.primary.with_alpha_percent(12).a) / 255.0;
+        f32::from(top) * alpha + f32::from(under) * (1.0 - alpha)
+    };
+    let under = roles.surface_container_low;
+    let active = [
+        over(roles.primary.r, under.r),
+        over(roles.primary.g, under.g),
+        over(roles.primary.b, under.b),
+    ];
     let scale = image.width() as f32 / WINDOW_SIZE.0;
     let pixel = image
         .get_pixel((600.0 * scale) as u32, (75.0 * scale) as u32)
         .0;
-    assert_eq!(pixel, [active.r, active.g, active.b, 0xff]);
+    for (drawn, expected) in pixel.iter().zip(active) {
+        assert!(
+            (f32::from(*drawn) - expected).abs() <= 2.0,
+            "{pixel:?} against {active:?}"
+        );
+    }
 }
 
 /// The `search-suggestions` start state in a window that never becomes active, as on
@@ -480,12 +493,12 @@ fn a_scenario_focus_opens_the_list_in_an_inactive_window(cx: &mut TestAppContext
     assert_eq!(options(&mut cx), 3, "the activation keeps the list");
 }
 
-/// The input's box (and the list hanging below it) starts after the 20 pixel
-/// magnifier, 41 pixels into the field.
+/// The input's box (and the list hanging below it) starts after the 16 pixel
+/// magnifier, 37 pixels into the capsule (design v2).
 #[gpui::test]
-fn the_input_and_the_list_start_41_pixels_into_the_field(cx: &mut TestAppContext) {
-    // The border, the pill's padding, the magnifier and the gap.
-    assert_eq!(media_tagger_client::search::layout::field::ICON_SIZE, 20.0);
+fn the_input_and_the_list_start_37_pixels_into_the_field(cx: &mut TestAppContext) {
+    // The border, the capsule's padding, the magnifier and the gap.
+    assert_eq!(media_tagger_client::search::layout::field::ICON_SIZE, 16.0);
     let fixture = Fixture::new(&["camera", "car", "cat"]);
     let (_window, mut cx) = open(&fixture, cx);
     key(&fixture, "ctrl-k", &mut cx);
@@ -494,11 +507,13 @@ fn the_input_and_the_list_start_41_pixels_into_the_field(cx: &mut TestAppContext
     let field = cx.debug_bounds(search::FIELD_SELECTOR).expect("the field");
     let input = cx.debug_bounds(search::INPUT_SELECTOR).expect("the input");
     let list = cx.debug_bounds(search::LIST_SELECTOR).expect("the list");
-    // The Ctrl K hint is 16 pixels high (line height `normal`, not the root's 1.5).
+    // The Ctrl K hint is a 20 pixel pill: one `mono-sm` line and `py-0.5`.
     let hint = cx.debug_bounds(search::HINT_SELECTOR).expect("the hint");
-    assert_eq!(f32::from(hint.size.height), 16.0);
+    assert_eq!(f32::from(hint.size.height), 20.0);
+    // The capsule is at most 576 pixels wide (`max-w-xl`).
+    assert!(f32::from(field.size.width) <= 576.0, "{field:?}");
     let offset = f32::from(input.origin.x - field.origin.x);
-    assert_eq!(offset, 41.0);
+    assert_eq!(offset, 37.0);
     assert_eq!(
         offset,
         media_tagger_client::search::layout::field::input_left()
@@ -507,9 +522,9 @@ fn the_input_and_the_list_start_41_pixels_into_the_field(cx: &mut TestAppContext
     assert_eq!(list.size.width, input.size.width);
 }
 
-/// The divider before the tag list's button is drawn: a one pixel line in the strong
-/// border colour, 20 pixels high, in the middle of the tools row. Skipped without a
-/// GPU or software driver.
+/// The dividers between the groups of the tools row are drawn: one pixel lines in
+/// `outline_variant`, 14 pixels high, in the middle of the row. Skipped without a GPU or
+/// software driver.
 #[test]
 fn the_tools_divider_is_drawn() {
     if gpui_platform::current_headless_renderer().is_err() {
@@ -542,30 +557,38 @@ fn the_tools_divider_is_drawn() {
         .capture_screenshot(window.into())
         .expect("capture the window");
     let scale = (image.width() as f32 / WINDOW_SIZE.0).round() as u32;
-    let strong = media_tagger_client::theme::Theme::from(ThemeName::Dark)
+    let line = media_tagger_client::theme::Theme::from(ThemeName::Dark)
         .tokens()
-        .colors
-        .border_strong;
-    let strong = [strong.r, strong.g, strong.b, 0xff];
-    // The tools row of the floating header runs from y 56 to 92 (island at 10, its
-    // border, the 44 px search row and the line between the rows); the island starts
-    // at x 44, the borderless favourites button ends near x 318, and the divider
-    // follows a gap of 8 and its margin of 4. In device pixels the divider must fill its
-    // whole logical pixel: a left border on a box that narrow is drawn on at most
-    // its left half (and not at all at scale 1, as in the comparison capture).
-    let columns: Vec<u32> = (320 * scale..345 * scale)
-        .filter(|x| (66 * scale..83 * scale).all(|y| image.get_pixel(*x, y).0 == strong))
+        .roles
+        .outline_variant;
+    let line = [line.r, line.g, line.b, 0xff];
+    // The tools row of the floating header runs from y 66 to 92 (island at 10, its
+    // border and padding, the 38 px search row, the gaps and the line between the
+    // rows), its dividers from 72 to 86. The island starts at x 208. In device pixels a
+    // divider must fill its whole logical pixel: a left border on a box that narrow is
+    // drawn on at most its left half (and not at all at scale 1).
+    let columns: Vec<u32> = (210 * scale..900 * scale)
+        .filter(|x| {
+            (74 * scale..84 * scale).all(|y| image.get_pixel(*x, y).0 == line)
+                && image.get_pixel(*x, 69 * scale).0 != line
+        })
         .collect();
-    assert_eq!(
-        columns.len() as u32,
-        scale,
-        "one logical divider column, filled: {columns:?}"
-    );
-    let above = image.get_pixel(columns[0], 62 * scale).0;
-    assert_ne!(
-        above, strong,
-        "the divider is 20 pixels high, not the row's height"
-    );
+    // Runs of adjacent columns: one per divider.
+    let mut runs: Vec<Vec<u32>> = Vec::new();
+    for x in &columns {
+        match runs.last_mut() {
+            Some(run) if run.last() == Some(&(x - 1)) => run.push(*x),
+            _ => runs.push(vec![*x]),
+        }
+    }
+    assert_eq!(runs.len(), 2, "two dividers: {columns:?}");
+    for run in &runs {
+        assert_eq!(
+            run.len() as u32,
+            scale,
+            "one logical divider column, filled: {columns:?}"
+        );
+    }
 }
 
 /// `role="listbox"` with `aria-label={listboxAriaLabel}` of `SearchSuggestionsList`: the

@@ -13,8 +13,7 @@ use media_tagger_client::{
     gallery::{
         anchor_for_resize, grid_layout, layout::result_count, pool_rows, row_range, row_top,
         to_library_range, GridEffect, GridGeometry, GridInput, GridLayout, LibraryRange,
-        ScrollEdge, ThumbnailDemand, TileRequest, TileThumbnail, VirtualGrid, GRID_GAP,
-        OVERSCAN_ROWS,
+        ScrollEdge, ThumbnailDemand, TileRequest, TileThumbnail, VirtualGrid, OVERSCAN_ROWS,
     },
     i18n::{
         format_count, interpolate::interpolate, plural_category, I18n, Language, Locales,
@@ -27,12 +26,18 @@ use media_tagger_client::{
     thumbs::{ThumbnailEvent, ThumbnailInput, ThumbnailKey, ThumbnailMode},
 };
 
+/// The gap of the TypeScript grid these cases were written for. The gap is a parameter
+/// of the layout and of [`VirtualGrid::with_gap`]; the gallery's own 16 px (design v2,
+/// D13) is pinned by the unit tests of `gallery::geometry`, `gallery::layout` and
+/// `gallery::virtual_grid`.
+const SOLID_GAP: f64 = 12.0;
+
 // ---------------------------------------------------------------------------
 // gridGeometry.test.ts
 // ---------------------------------------------------------------------------
 
 fn layout(count: usize, width: f64, tile_min: f64) -> GridLayout {
-    grid_layout(width, tile_min, GRID_GAP, count)
+    grid_layout(width, tile_min, SOLID_GAP, count)
 }
 
 /// "stretches tiles to the width and keeps one column for narrow widths"
@@ -154,7 +159,7 @@ const GEOMETRY: GridGeometry = GridGeometry {
 };
 
 fn laid_out(count: usize, geometry: GridGeometry, tile_size: f64) -> VirtualGrid {
-    let mut grid = VirtualGrid::new();
+    let mut grid = VirtualGrid::with_gap(SOLID_GAP);
     assert!(grid
         .handle(GridInput::Layout {
             geometry,
@@ -207,7 +212,7 @@ fn every_initial_and_remount_range_is_bounded() {
     for count in [10_000, 26_000] {
         for pass in 0..2 {
             // Before the first measurement there is nothing to ask for.
-            let mut grid = VirtualGrid::new();
+            let mut grid = VirtualGrid::with_gap(SOLID_GAP);
             assert_eq!(grid.range(), None, "{count}, pass {pass}");
             assert_eq!(grid.viewport(), None);
             relayout(&mut grid, GEOMETRY, count, 188.0);

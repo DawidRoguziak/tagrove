@@ -2242,6 +2242,7 @@ impl Render for SettingsView {
                         &i18n,
                         theme,
                         chrome::window_state(window),
+                        true,
                     )),
             );
         let header =

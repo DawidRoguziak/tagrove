@@ -16,8 +16,8 @@
 use std::{rc::Rc, sync::Arc};
 
 use gpui::{
-    actions, deferred, div, point, prelude::*, px, relative, AnyElement, App, BoxShadow, Context,
-    Div, Entity, FocusHandle, Focusable, FontWeight, HighlightStyle, KeyBinding, MouseButton, Role,
+    actions, deferred, div, prelude::*, px, relative, AnyElement, App, Context, Div, Entity,
+    FocusHandle, Focusable, FontWeight, HighlightStyle, KeyBinding, MouseButton, Role,
     SharedString, Stateful, StyledText, Subscription, Window,
 };
 use media_tagger_client::{
@@ -26,13 +26,14 @@ use media_tagger_client::{
     icons::IconName,
     runtime::RuntimeInput,
     search::{
-        layout::{self, field, highlight_runs, list, shortcut_hint, tools},
+        layout::{self, field, highlight_runs, list, shortcut_hint},
         media_kind_label_key, media_kind_value, parse_media_kind_value, Combobox, ComboboxConfig,
         ComboboxEffect, ComboboxKey, EditorId, SearchCommand, TagSuggestion, MEDIA_KIND_OPTIONS,
     },
+    shell::{search_row, tools_row},
     shortcuts::{ShortcutCommand, SHORTCUTS},
     text::FieldChrome,
-    theme::{Theme, RADII, TYPOGRAPHY},
+    theme::{Theme, ThemeName, RADII, TYPOGRAPHY},
 };
 
 use super::tag_list::TagListModal;
@@ -373,8 +374,8 @@ impl SearchBar {
         handled
     }
 
-    /// The media kind and favourites of the tools row, the divider and the tag list's
-    /// launcher.
+    /// The search part of the tools row: the media kind, a divider, then the tag list's
+    /// launcher and the favourites toggle, both quiet pills with an icon and a text.
     pub fn tools(&self, i18n: &I18n<'_>, theme: Theme, cx: &App) -> Vec<AnyElement> {
         let favorites = self.runtime.read(cx).model().search().favorites_only();
         let runtime = self.runtime.downgrade();
@@ -387,47 +388,49 @@ impl SearchBar {
         } else {
             ("search.favoritesOnly.enable", "search.favoritesOnly.label")
         };
+        let favorites_button = Button::new(FAVORITES_ID, i18n.t("search.favoritesOnly.label"))
+            .variant(ButtonVariant::Ghost)
+            .height(tools_row::PILL_HEIGHT)
+            .padding_x(tools_row::QUIET_PILL_PADDING_X)
+            .leading_icon(IconName::Heart, tools_row::PILL_ICON_SIZE)
+            .leading_icon_filled(favorites)
+            .gap(tools_row::QUIET_PILL_GAP)
+            // On: the favourite's colour, as a standalone icon and text (D22).
+            .tint(favorites.then(|| theme.tokens().favorite_ink()))
+            .aria_label(i18n.t(label))
+            .tooltip(i18n.t(title))
+            .pressed(favorites)
+            .debug_selector(FAVORITES_ID)
+            .on_click(move |_, _, cx| {
+                crate::runtime::send(
+                    &runtime,
+                    RuntimeInput::Search(SearchCommand::ApplyFavorites(!favorites)),
+                    cx,
+                )
+            });
         vec![
             hooks::target(Target::Button("search.mediaKind"), self.kind.clone()).into_any_element(),
-            hooks::target(
-                Target::Button(label),
-                Button::icon(FAVORITES_ID, IconName::Heart, i18n.t(label))
-                    .size(tools::FAVORITES_SIZE)
-                    .borderless(true)
-                    .radius(media_tagger_client::shell::island::PILL_RADIUS)
-                    .tooltip(i18n.t(title))
-                    .active(favorites)
-                    .pressed(favorites)
-                    .debug_selector(FAVORITES_ID)
-                    .on_click(move |_, _, cx| {
-                        crate::runtime::send(
-                            &runtime,
-                            RuntimeInput::Search(SearchCommand::ApplyFavorites(!favorites)),
-                            cx,
-                        )
-                    }),
-            )
-            .into_any_element(),
-            div()
+            tools_divider(theme)
                 .debug_selector(|| DIVIDER_SELECTOR.to_owned())
-                .flex_none()
-                .mx(px(tools::DIVIDER_MARGIN_X))
-                .w(px(tools::DIVIDER_WIDTH))
-                .h(px(tools::DIVIDER_HEIGHT))
-                .bg(color(theme.tokens().colors.border_strong))
                 .into_any_element(),
-            self.tag_list.read(cx).launcher(i18n).into_any_element(),
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(tools_row::GROUP_GAP))
+                .child(self.tag_list.read(cx).launcher(i18n))
+                .child(hooks::target(Target::Button(label), favorites_button))
+                .into_any_element(),
         ]
     }
 
-    /// The validation message under the header, while a submit was refused.
+    /// The validation message at the bottom of the island, while a submit was refused.
     pub fn validation(&self, i18n: &I18n<'_>, cx: &App) -> Option<AnyElement> {
         let error = self.runtime.read(cx).model().search().validation_error()?;
         Some(
             div()
                 .debug_selector(|| VALIDATION_SELECTOR.to_owned())
-                .px(px(layout::alert::PADDING_X))
-                .pb(px(layout::alert::PADDING_BOTTOM))
+                .pt(px(layout::alert::PADDING_TOP))
                 .child(
                     Alert::new(VALIDATION_SELECTOR, i18n.t(error.i18n_key()))
                         .tone(AlertTone::Error),
@@ -471,6 +474,17 @@ impl SearchBar {
     }
 }
 
+/// A thin vertical line between the groups of the tools row (`h-3.5 w-px
+/// bg-outline-variant`). It is a filled box one pixel wide: GPUI draws no left border
+/// on a box only as wide as that border.
+pub fn tools_divider(theme: Theme) -> Div {
+    div()
+        .flex_none()
+        .w(px(tools_row::DIVIDER_WIDTH))
+        .h(px(tools_row::DIVIDER_HEIGHT))
+        .bg(color(theme.tokens().roles.outline_variant))
+}
+
 /// What a press on the option at an index does.
 pub(crate) type PickHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -497,9 +511,10 @@ pub(crate) fn suggestion_list_body(
     scroll: &ScrollArea,
     on_pick: PickHandler,
 ) -> Stateful<Div> {
-    let colors = &theme.tokens().colors;
+    let tokens = theme.tokens();
+    let roles = &tokens.roles;
     let highlight = HighlightStyle {
-        color: Some(color(colors.primary_text)),
+        color: Some(color(roles.primary)),
         font_weight: Some(FontWeight::BOLD),
         ..HighlightStyle::default()
     };
@@ -523,25 +538,19 @@ pub(crate) fn suggestion_list_body(
             .w_full()
             .px(px(list::OPTION_PADDING_X))
             .py(px(list::OPTION_PADDING_Y))
-            .rounded(px(RADII.control))
-            .text_color(color(colors.base_content))
+            .rounded(px(RADII.sm))
+            .text_color(color(roles.on_surface))
             .cursor_pointer()
             .map(|option| {
                 if is_active {
-                    option
-                        .bg(color(colors.tagator_suggestion_active_bg))
-                        .shadow(vec![BoxShadow {
-                            color: color(colors.tagator_suggestion_active_ring),
-                            offset: point(px(0.), px(0.)),
-                            blur_radius: px(0.),
-                            spread_radius: px(list::ACTIVE_RING_WIDTH),
-                            inset: true,
-                        }])
+                    option.bg(color(
+                        roles.primary.with_alpha_percent(list::ACTIVE_FILL_PERCENT),
+                    ))
                 } else {
                     option.hover(|style| {
                         style.bg(color(
-                            colors
-                                .base_content
+                            roles
+                                .on_surface
                                 .with_alpha_percent(list::HOVER_FILL_PERCENT),
                         ))
                     })
@@ -561,7 +570,7 @@ pub(crate) fn suggestion_list_body(
         .role(Role::ListBox)
         .aria_label(ids.label)
         .occlude()
-        // The options use the application's font; the mono font is the input's.
+        // A deferred list is painted with the window's defaults: the font is set here.
         .font_family(fonts::SANS)
         .text_size(px(TYPOGRAPHY.body_size))
         .track_scroll(&scroll.handle)
@@ -570,11 +579,14 @@ pub(crate) fn suggestion_list_body(
         .flex_col()
         .gap(px(list::ITEM_GAP))
         .p(px(list::PADDING))
-        .rounded(px(RADII.control))
+        .rounded(px(RADII.md))
         .border_1()
-        .border_color(color(colors.border_soft))
-        .bg(color(colors.surface_raised))
-        .shadow(theme::box_shadows(theme.tokens().shadows.popover))
+        .border_color(color(roles.outline_variant))
+        .bg(color(match tokens.name {
+            ThemeName::Light => roles.surface_container_lowest,
+            ThemeName::Dark => roles.surface_container_low,
+        }))
+        .shadow(theme::box_shadows(tokens.shadows.popover))
         .children(options)
         .child(scroll.bar_element())
 }
@@ -582,7 +594,7 @@ pub(crate) fn suggestion_list_body(
 impl Render for SearchBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme::active(cx);
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         let i18n = self.runtime.read(cx).i18n();
         let focused = self.frame_highlighted(window, cx);
         let runtime = self.runtime.downgrade();
@@ -599,8 +611,7 @@ impl Render for SearchBar {
             .relative()
             .flex_1()
             .min_w_0()
-            .font_family(fonts::MONO)
-            .text_size(px(TYPOGRAPHY.base.size))
+            .text_size(px(TYPOGRAPHY.body_sm.size))
             .on_action(cx.listener(|this, _: &field_actions::Confirm, window, cx| {
                 if !this.key(ComboboxKey::Enter, window, cx) {
                     cx.propagate();
@@ -635,11 +646,11 @@ impl Render for SearchBar {
         let hint = div()
             .debug_selector(|| HINT_SELECTOR.to_owned())
             .flex_none()
-            .rounded(px(shortcut_hint::RADIUS))
+            .rounded(px(RADII.full))
             .px(px(shortcut_hint::PADDING_X))
             .py(px(shortcut_hint::PADDING_Y))
-            .bg(color(colors.surface_raised))
-            .text_color(color(colors.text_muted))
+            .bg(color(roles.surface_container_high))
+            .text_color(color(roles.on_surface_variant))
             .font_family(fonts::MONO)
             .text_size(px(shortcut_hint::FONT_SIZE))
             .line_height(px(shortcut_hint::LINE_HEIGHT))
@@ -650,6 +661,7 @@ impl Render for SearchBar {
             let this = this.clone();
             Button::icon(CLEAR_ID, IconName::Reset, i18n.t("search.clearFilters"))
                 .size(field::CLEAR_SIZE)
+                .icon_size(field::CLEAR_ICON_SIZE)
                 .tooltip(i18n.t("search.clear"))
                 // Inside the field, which has the syntax hint as its tooltip.
                 .owns_pointer(true)
@@ -668,7 +680,6 @@ impl Render for SearchBar {
         let submit = Button::new(SUBMIT_ID, i18n.t("workspace.search"))
             .variant(ButtonVariant::Primary)
             .height(field::SUBMIT_HEIGHT)
-            .radius(media_tagger_client::shell::island::PILL_RADIUS)
             .text_size(field::SUBMIT_FONT_SIZE)
             .debug_selector(SUBMIT_ID)
             .on_click(move |_, _, cx| {
@@ -698,20 +709,21 @@ impl Render for SearchBar {
             .flex()
             .items_center()
             .gap(px(field::GAP))
-            .pl(px(field::PADDING_X))
+            .pl(px(field::PADDING_LEFT))
             .pr(px(field::SUBMIT_INSET))
-            .rounded(px(media_tagger_client::shell::island::PILL_RADIUS))
+            .py(px(field::PADDING_Y))
+            .rounded(px(RADII.full))
             .border_1()
             .border_color(color(if focused {
-                colors.primary
+                roles.primary
             } else {
-                colors.border_strong
+                roles.outline_variant
             }))
-            .bg(color(colors.surface_muted))
+            .bg(color(roles.surface_container_low))
             .child(
                 Icon::new(IconName::Search)
                     .size(field::ICON_SIZE)
-                    .color(color(colors.text_muted)),
+                    .color(color(roles.on_surface_variant)),
             )
             .child(hooks::target(Target::SearchField, input))
             .children(retry)
@@ -725,6 +737,7 @@ impl Render for SearchBar {
             .relative()
             .flex_1()
             .min_w_0()
+            .max_w(px(search_row::SEARCH_MAX_WIDTH))
             .child(frame)
             // Draws itself over the window while open; nothing otherwise.
             .child(self.tag_list.clone())

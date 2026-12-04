@@ -17,7 +17,7 @@ use media_tagger_client::{
         IconButtonKind, ICON_BUTTON_ICON_SIZE, ICON_BUTTON_SIZE,
     },
     icons::IconName,
-    theme::Theme,
+    theme::{Rgba, Theme},
 };
 
 use super::focus_visible;
@@ -62,6 +62,10 @@ pub struct Button {
     owns_pointer: bool,
     radius: Option<f32>,
     borderless: bool,
+    tint: Option<Rgba>,
+    leading_icon_filled: bool,
+    padding_x: Option<f32>,
+    icon_size: Option<f32>,
     on_click: Option<ClickHandler>,
 }
 
@@ -92,8 +96,40 @@ impl Button {
             owns_pointer: false,
             radius: None,
             borderless: false,
+            tint: None,
+            leading_icon_filled: false,
+            padding_x: None,
+            icon_size: None,
             on_click: None,
         }
+    }
+
+    /// Draws a text button as an active toggle tinted with `ink`: the label and icon in
+    /// it, the fill `ink` at 12 % and the edge at 40 % (the active icon button's look).
+    /// `None` leaves the variant's colours.
+    pub fn tint(mut self, ink: Option<Rgba>) -> Self {
+        self.tint = ink;
+        self
+    }
+
+    /// The inline padding of a text button in place of the variant's (`px-2` of the
+    /// quiet pills in the gallery's tools row).
+    pub fn padding_x(mut self, padding: f32) -> Self {
+        self.padding_x = Some(padding);
+        self
+    }
+
+    /// The side of an icon button's icon in place of the 20 px default (the 16 px
+    /// icons of the gallery island's round buttons).
+    pub fn icon_size(mut self, size: f32) -> Self {
+        self.icon_size = Some(size);
+        self
+    }
+
+    /// Fills the leading icon (the heart of an active favourites toggle).
+    pub fn leading_icon_filled(mut self, filled: bool) -> Self {
+        self.leading_icon_filled = filled;
+        self
     }
 
     /// No border and no shadow; a plain icon button also shows its fill only under
@@ -300,8 +336,11 @@ impl Button {
         if let Some(size) = self.text_size {
             visuals.font_size = size;
         }
+        if let (Some(padding), Content::Label(_)) = (self.padding_x, &self.content) {
+            visuals.padding_x = padding;
+        }
         if self.borderless {
-            visuals.border = media_tagger_client::theme::Rgba::TRANSPARENT;
+            visuals.border = Rgba::TRANSPARENT;
             visuals.shadows = &[];
             let plain = matches!(
                 self.content,
@@ -311,8 +350,13 @@ impl Button {
                 }
             );
             if plain && !hovered {
-                visuals.background = media_tagger_client::theme::Rgba::TRANSPARENT;
+                visuals.background = Rgba::TRANSPARENT;
             }
+        }
+        if let Some(ink) = self.tint {
+            visuals.text = ink;
+            visuals.background = ink.with_alpha_percent(12);
+            visuals.border = ink.with_alpha_percent(40);
         }
         if let Some(radius) = self.radius {
             visuals.radius = radius;
@@ -324,8 +368,8 @@ impl Button {
         };
         visuals.radius = visuals.radius.min(shorter / 2.0);
         if self.transparent {
-            visuals.border = media_tagger_client::theme::Rgba::TRANSPARENT;
-            visuals.background = media_tagger_client::theme::Rgba::TRANSPARENT;
+            visuals.border = Rgba::TRANSPARENT;
+            visuals.background = Rgba::TRANSPARENT;
             visuals.shadows = &[];
         }
         visuals
@@ -396,13 +440,18 @@ impl RenderOnce for Button {
         let button = match self.content {
             Content::Label(label) => button
                 .when_some(self.leading_icon, |button, (icon, size)| {
-                    button.child(Icon::new(icon).size(size).color(color(rest.text)))
+                    button.child(
+                        Icon::new(icon)
+                            .size(size)
+                            .filled(self.leading_icon_filled)
+                            .color(color(rest.text)),
+                    )
                 })
                 .child(label),
             Content::Icon { icon, kind } => {
                 button.w(px(self.size.unwrap_or(ICON_BUTTON_SIZE))).child(
                     Icon::new(icon)
-                        .size(ICON_BUTTON_ICON_SIZE)
+                        .size(self.icon_size.unwrap_or(ICON_BUTTON_ICON_SIZE))
                         .filled(
                             icon == IconName::Heart
                                 && matches!(kind, IconButtonKind::Active { .. }),

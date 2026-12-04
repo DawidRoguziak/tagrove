@@ -285,10 +285,10 @@ impl Headless {
 }
 
 /// The idle bar and rail, the rail under the pointer with its month label and year
-/// labels, and both focus rings after the keyboard, against the Solid classes:
-/// `bg-base-content/5` (`/10` on hover) track, `--border-strong` thumb of at least
-/// 32 px, `bg-primary/70` marker, `bg-base-content/30` ticks, a 26 px
-/// `--surface-solid` label with a `--border-strong` border, and a 2 px primary ring
+/// labels, and both focus rings after the keyboard, against the roles of design v2: an
+/// 8 px track of `on_surface` at 5 % (10 % on hover) with a thumb of at least 32 px, a
+/// `primary` marker, ticks of `on_surface_variant` at 40 %, a 26 px pill label on
+/// `surface_container_high` with an `outline_variant` border, and a 2 px primary ring
 /// 2 px outside.
 #[test]
 fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
@@ -298,8 +298,7 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
     for theme in [ThemeName::Dark, ThemeName::Light] {
         let name = |state: &str| format!("gallery-position-{state}-{theme:?}.png").to_lowercase();
         let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
-        let colors = tokens.colors;
-        let background = colors.bg_1;
+        let background = tokens.roles.surface;
         let bar_visuals = scrollbar_visuals(tokens);
         let rail_visuals = rail::timeline_visuals(tokens);
         // The thumb is translucent: drawn over the track, which lies over the gallery.
@@ -319,7 +318,7 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
         let (width, height) = WINDOW_SIZE;
         // Both run from 4 px below the viewport's top to 4 px above the window's bottom.
         let top = height - 4.0 - track;
-        let bar_x = width - 4.0 - 5.0;
+        let bar_x = width - 4.0 - 4.0;
         let rail_left = width - TIMELINE_RIGHT - TIMELINE_WIDTH;
         let rail_x = rail_left + 5.0;
         assert!(ticks.len() >= 5, "a tick per year: {ticks:?}");
@@ -328,9 +327,9 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
         let idle = app.capture(&name("idle"));
         let at = |shot: &Shot, x: f32, y: f32| shot.at(x, y);
         close(
-            at(&idle, width - 19.0, 500.0),
+            at(&idle, width - 13.0, 500.0),
             rgb(background),
-            "the gallery beside the rail",
+            "the gap between the bar and the rail",
         );
         close(
             at(&idle, bar_x, top + 40.0),
@@ -455,12 +454,12 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
         );
         let ring = bar_visuals.focus_ring;
         close(
-            at(&end, width - 4.0 - 10.0 - ring.outset() + 1.0, 500.0),
+            at(&end, width - 4.0 - 8.0 - ring.outset() + 1.0, 500.0),
             rgb(ring.color),
             "the bar's ring",
         );
         close(
-            at(&end, width - 4.0 - 10.0 - 1.0, 500.0),
+            at(&end, width - 4.0 - 8.0 - 1.0, 500.0),
             rgb(background),
             "the ring's offset",
         );

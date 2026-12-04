@@ -63,8 +63,15 @@ pub fn activate(control: WindowControl, window: &mut Window) {
     }
 }
 
-/// `WindowControls`: minimise, maximise or restore, close.
-pub fn window_controls(i18n: &I18n<'_>, theme: Theme, state: WindowState) -> AnyElement {
+/// `WindowControls`: minimise, maximise or restore, close. `divided` sets them apart
+/// from what comes before with a line (the settings header); without it they join a
+/// cluster of round buttons (the gallery's island, design v2 D11).
+pub fn window_controls(
+    i18n: &I18n<'_>,
+    theme: Theme,
+    state: WindowState,
+    divided: bool,
+) -> AnyElement {
     let tokens = theme.tokens();
     div()
         .id("window-controls")
@@ -74,9 +81,12 @@ pub fn window_controls(i18n: &I18n<'_>, theme: Theme, state: WindowState) -> Any
         .flex_none()
         .items_center()
         .gap(px(CONTROLS_GAP))
-        .pl(px(CONTROLS_PADDING_LEFT))
-        .border_l_1()
-        .border_color(color(tokens.colors.border_soft))
+        .when(divided, |group| {
+            group
+                .pl(px(CONTROLS_PADDING_LEFT))
+                .border_l_1()
+                .border_color(color(tokens.roles.outline_variant))
+        })
         .children(WindowControl::ALL.into_iter().map(|control| WindowButton {
             control,
             state,

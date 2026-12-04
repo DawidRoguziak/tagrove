@@ -28,20 +28,18 @@ use gpui::{
     Subscription, TextRun, TextStyle, Toggled, Window,
 };
 use media_tagger_client::{
+    controls::ButtonVariant,
     i18n::{I18n, Language, Params},
     icons::IconName,
     overlay::ModalSize,
     runtime::RuntimeInput,
-    search::{
-        layout::tools,
-        tag_list::{
-            layout::{
-                chip, chip_visuals, content_max_height, dialog, key_scroll_top, reveal_scroll_top,
-                state_key, ListScrollKey,
-            },
-            rows::{ChipRows, ChipSize},
-            ListMetrics, TagListInput, TagSelectionMode, TagSelections,
+    search::tag_list::{
+        layout::{
+            chip, chip_visuals, content_max_height, dialog, key_scroll_top, reveal_scroll_top,
+            state_key, ListScrollKey,
         },
+        rows::{ChipRows, ChipSize},
+        ListMetrics, TagListInput, TagSelectionMode, TagSelections,
     },
     text::FieldChrome,
     theme::{RADII, TYPOGRAPHY},
@@ -124,7 +122,7 @@ struct ChipRow {
 }
 
 /// The text run of a tag button's label: the root's family (`theme::app_root`) at
-/// `text-xs font-medium`.
+/// `label-md`'s size, medium.
 fn chip_text_run(len: usize) -> TextRun {
     TextStyle {
         font_family: fonts::SANS.into(),
@@ -138,7 +136,7 @@ fn chip_text_run(len: usize) -> TextRun {
 fn chip_text_width(tag: &SharedString, window: &Window) -> f32 {
     let line = window.text_system().shape_line(
         tag.clone(),
-        px(TYPOGRAPHY.xs.size),
+        px(TYPOGRAPHY.label_md.size),
         &[chip_text_run(tag.len())],
         None,
     );
@@ -156,7 +154,7 @@ fn chip_text_height(
         .text_system()
         .shape_text(
             tag.clone(),
-            px(TYPOGRAPHY.xs.size),
+            px(TYPOGRAPHY.label_md.size),
             &[chip_text_run(tag.len())],
             Some(px(wrap_width)),
             None,
@@ -355,13 +353,18 @@ impl TagListModal {
         });
     }
 
-    /// The launcher of the tools row (`TagListSearchLauncher`): `h-8 w-8`.
+    /// The launcher of the tools row: a quiet pill with the tag icon and the list's
+    /// title; its accessible name and title still say what a click does.
     pub fn launcher(&self, i18n: &I18n<'_>) -> Button {
+        use media_tagger_client::shell::tools_row;
         let runtime = self.runtime.downgrade();
-        Button::icon(LAUNCHER_ID, IconName::Tag, i18n.t("tagList.open"))
-            .size(tools::FAVORITES_SIZE)
-            .borderless(true)
-            .radius(media_tagger_client::shell::island::PILL_RADIUS)
+        Button::new(LAUNCHER_ID, i18n.t("tagList.modalTitle"))
+            .variant(ButtonVariant::Ghost)
+            .height(tools_row::PILL_HEIGHT)
+            .padding_x(tools_row::QUIET_PILL_PADDING_X)
+            .leading_icon(IconName::Tag, tools_row::PILL_ICON_SIZE)
+            .gap(tools_row::QUIET_PILL_GAP)
+            .aria_label(i18n.t("tagList.open"))
             .tooltip(i18n.t("tagList.open"))
             .track_focus(&self.launcher_focus)
             .debug_selector(LAUNCHER_ID)
@@ -570,13 +573,13 @@ impl TagListModal {
             .max_w_full()
             .px(px(chip::PADDING_X))
             .py(px(chip::PADDING_Y))
-            .rounded(px(RADII.control))
+            .rounded(px(RADII.md))
             .border_1()
             .border_color(color(visuals.border))
             .bg(color(visuals.background))
             .text_color(color(visuals.text))
-            .text_size(px(TYPOGRAPHY.xs.size))
-            .line_height(px(TYPOGRAPHY.xs.line_height_px()))
+            .text_size(px(TYPOGRAPHY.label_md.size))
+            .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
             .font_weight(weight(TYPOGRAPHY.weight_medium))
             .when(focus_visible, |chip| {
                 chip.shadow(vec![BoxShadow {
@@ -612,7 +615,7 @@ impl TagListModal {
             return;
         }
         self.packed_for = Some(key);
-        let line_height = window.pixel_snap(px(TYPOGRAPHY.xs.line_height_px()));
+        let line_height = window.pixel_snap(px(TYPOGRAPHY.label_md.line_height_px()));
         let frame_x = 2.0 * (chip::PADDING_X + chip::BORDER);
         let frame_y = 2.0 * (chip::PADDING_Y + chip::BORDER);
         let one_line = f32::from(line_height) + frame_y;
@@ -739,7 +742,7 @@ fn list_metrics(scroll: &ScrollHandle) -> Option<ListMetrics> {
 impl Render for TagListModal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme::active(cx);
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         let i18n = self.runtime.read(cx).i18n();
         let (applying, placeholder, loading_more, included, excluded) = {
             let list = self.runtime.read(cx).model().tag_list();
@@ -756,7 +759,7 @@ impl Render for TagListModal {
         }
         let viewport = window.viewport_size();
         let max_height = content_max_height(f32::from(viewport.width), f32::from(viewport.height));
-        let muted = color(colors.text_muted);
+        let muted = color(roles.on_surface_variant);
         let close = {
             let this = cx.entity().downgrade();
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -786,23 +789,26 @@ impl Render for TagListModal {
             .gap(px(dialog::FIELD_GAP))
             .child(
                 div()
-                    .text_size(px(TYPOGRAPHY.xs.size))
-                    .line_height(px(TYPOGRAPHY.xs.line_height_px()))
+                    .text_size(px(TYPOGRAPHY.label_md.size))
+                    .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
                     .text_color(muted)
                     .child(i18n.t("tagList.filterLabel")),
             )
             .child(
-                // `text-sm` of the filter.
+                // `body-sm` of the filter.
                 div()
-                    .text_size(px(TYPOGRAPHY.sm.size))
-                    .line_height(px(TYPOGRAPHY.sm.line_height_px()))
+                    .text_size(px(TYPOGRAPHY.body_sm.size))
+                    .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
                     .child(self.input.clone()),
             );
 
+        // The counts in mono (design v2, D8).
         let summary = div()
             .debug_selector(|| SUMMARY_SELECTOR.to_owned())
-            .text_size(px(TYPOGRAPHY.xs.size))
-            .line_height(px(TYPOGRAPHY.xs.line_height_px()))
+            .font_family(fonts::MONO)
+            .text_size(px(TYPOGRAPHY.mono_sm.size))
+            .line_height(px(TYPOGRAPHY.mono_sm.line_height_px()))
+            .font_weight(weight(TYPOGRAPHY.weight_medium))
             .text_color(muted)
             .child(
                 i18n.t_with(
@@ -831,8 +837,8 @@ impl Render for TagListModal {
                 self.drawn_chips = 0;
                 message(
                     i18n.t(key),
-                    TYPOGRAPHY.sm.size,
-                    TYPOGRAPHY.sm.line_height_px(),
+                    TYPOGRAPHY.body_sm.size,
+                    TYPOGRAPHY.body_sm.line_height_px(),
                     MESSAGE_SELECTOR,
                 )
                 .into_any_element()
@@ -963,13 +969,13 @@ impl Render for TagListModal {
             .min_h_0()
             .flex_shrink_1()
             .p(px(dialog::LIST_PADDING))
-            .rounded(px(RADII.control))
+            .rounded(px(RADII.md))
             .child(body)
             .when(loading_more, |list| {
                 list.child(message(
                     i18n.t("tagList.loadingMore"),
-                    TYPOGRAPHY.xs.size,
-                    TYPOGRAPHY.xs.line_height_px(),
+                    TYPOGRAPHY.label_md.size,
+                    TYPOGRAPHY.label_md.line_height_px(),
                     LOADING_MORE_SELECTOR,
                 ))
             })
@@ -988,6 +994,8 @@ impl Render for TagListModal {
                     "common.apply"
                 }),
             )
+            // The dialog's primary action (design v2, E4).
+            .variant(ButtonVariant::Primary)
             .disabled(applying)
             .debug_selector(APPLY_ID)
             .on_click(move |_, _, cx| {

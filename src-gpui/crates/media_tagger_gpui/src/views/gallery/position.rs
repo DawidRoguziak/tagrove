@@ -58,7 +58,7 @@ use crate::control::hooks::{self, Target};
 use crate::ui::focus_visible;
 use crate::ui::{
     fonts,
-    theme::{box_shadows, color, focus_ring, RingBorder},
+    theme::{box_shadows, color, focus_ring, weight, RingBorder},
 };
 
 /// Debug selectors (`VisualTestContext::debug_bounds`).
@@ -451,13 +451,16 @@ impl GalleryView {
                 .right(px(timeline_visuals::LABEL_RIGHT))
                 .top(px(label.y as f32 - height / 2.0))
                 .whitespace_nowrap()
-                .rounded(px(RADII.surface))
+                .rounded(px(RADII.full))
                 .border_1()
                 .border_color(color(visuals.label_border))
                 .bg(color(visuals.label_fill))
+                .text_color(color(visuals.label_text))
                 .px(px(timeline_visuals::LABEL_PADDING_X))
                 .py(px(timeline_visuals::LABEL_PADDING_Y))
-                .text_size(px(TYPOGRAPHY.xs.size))
+                .font_family(fonts::SANS)
+                .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                .text_size(px(TYPOGRAPHY.label_md.size))
                 .line_height(px(timeline_visuals::label_line_height()))
                 .shadow(box_shadows(visuals.label_shadow))
                 .child(text)

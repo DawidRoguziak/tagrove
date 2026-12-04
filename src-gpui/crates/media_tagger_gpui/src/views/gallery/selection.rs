@@ -405,20 +405,22 @@ impl GalleryView {
         .size_0()
     }
 
-    /// The bulk-actions toggle of the tools row: primary while selection mode is on.
+    /// The bulk-actions toggle of the tools row: a secondary pill with the checklist
+    /// icon, primary while selection mode is on.
     pub(super) fn bulk_toggle(&self, i18n: &I18n<'_>, cx: &App) -> Button {
         let enabled = self.selection_enabled(cx);
         let (label, name) = bulk_toggle_keys(enabled);
         let runtime = self.runtime.downgrade();
         Button::new(BULK_TOGGLE_ID, SharedString::from(i18n.t(label)))
-            .radius(media_tagger_client::shell::island::PILL_RADIUS)
             .variant(if enabled {
                 ButtonVariant::Primary
             } else {
-                ButtonVariant::Ghost
+                ButtonVariant::Secondary
             })
-            .leading_icon(IconName::BulkActions, tools_row::BULK_TOGGLE_ICON_SIZE)
-            .gap(tools_row::BULK_TOGGLE_GAP)
+            .height(tools_row::PILL_HEIGHT)
+            .padding_x(tools_row::PILL_PADDING_X)
+            .leading_icon(IconName::Checklist, tools_row::PILL_ICON_SIZE)
+            .gap(tools_row::PILL_GAP)
             .aria_label(SharedString::from(i18n.t(name)))
             // The title says what a click does, as the accessible name.
             .tooltip(i18n.t(name))

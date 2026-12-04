@@ -182,7 +182,7 @@ fn the_bar_spans_the_viewport_at_the_right_edge_and_only_when_it_scrolls(cx: &mu
     // The whole height of the viewport, beside the floating header.
     let bar = bounds(gallery::SCROLLBAR_SELECTOR, &mut cx).expect("the position bar");
     assert_eq!(f(bar.right()), f(viewport.right()) - 4.0);
-    assert_eq!(f(bar.size.width), 10.0);
+    assert_eq!(f(bar.size.width), 8.0);
     assert_eq!(f(bar.top()), f(viewport.top()) + 4.0);
     assert_eq!(f(bar.size.height), f(viewport.size.height) - 8.0);
     let header = bounds(gallery::HEADER_SELECTOR, &mut cx).expect("the header");
@@ -288,7 +288,7 @@ fn the_timeline_sits_beside_the_bar_and_steps_months_with_the_keys(cx: &mut Test
 
     let viewport = viewport(&mut cx);
     let rail = bounds(gallery::TIMELINE_SELECTOR, &mut cx).expect("the timeline");
-    assert_eq!(f(rail.right()), f(viewport.right()) - 24.0);
+    assert_eq!(f(rail.right()), f(viewport.right()) - 14.0);
     assert_eq!(f(rail.size.width), 10.0);
     assert_eq!(f(rail.size.height), f(viewport.size.height) - 8.0);
     let (now, max) = read(&window, &cx, |g| {

@@ -279,20 +279,21 @@ fn tiles_fill_the_width_in_square_rows_below_the_header(cx: &mut TestAppContext)
     // The viewport reaches under the floating header, whose band is `cover` high.
     assert_eq!(viewport.1, 0.0);
     let cover = gallery_view(&window, &cx).read_with(&cx, |gallery, _| gallery.cover());
-    assert!(cover > 80.0 && cover < 100.0, "{cover}");
-    // 1386 px of tiles: six columns of 221 px with 12 px gaps, 20 px from the left
-    // and 20 px below the header.
+    // 10 px from the top, then the island: its borders and padding, the 38 px search
+    // row, the line between the rows with a 4 px gap on each side, the 26 px tools row.
+    assert_eq!(cover, 10.0 + 2.0 + 16.0 + 38.0 + 4.0 + 1.0 + 4.0 + 26.0);
+    // 1392 px of tiles (design v2, D13): six columns of 218 px with 16 px gaps, 24 px
+    // from the left and 24 px below the header.
     let first = rect(tile(0, &mut cx).expect("the first tile"));
-    assert_eq!(first, (20.0, viewport.1 + cover + 20.0, 221.0, 221.0));
+    assert_eq!(first, (24.0, viewport.1 + cover + 24.0, 218.0, 218.0));
     let sixth = rect(tile(5, &mut cx).expect("the sixth tile"));
-    assert_eq!((sixth.0, sixth.1), (20.0 + 5.0 * 233.0, first.1));
-    assert_eq!(
-        sixth.0 + sixth.2,
-        1440.0 - 34.0,
-        "clear of the timeline rail"
+    assert_eq!((sixth.0, sixth.1), (24.0 + 5.0 * 234.0, first.1));
+    assert!(
+        sixth.0 + sixth.2 <= 1440.0 - 24.0,
+        "clear of the timeline rail: {sixth:?}"
     );
     let seventh = rect(tile(6, &mut cx).expect("the seventh tile"));
-    assert_eq!((seventh.0, seventh.1), (20.0, first.1 + 233.0));
+    assert_eq!((seventh.0, seventh.1), (24.0, first.1 + 234.0));
 
     // Rows in view and four rows of overscan are elements; nothing beyond them.
     let range = gallery_view(&window, &cx)
@@ -513,10 +514,10 @@ fn a_tile_shows_its_picture_once_decoded_and_videos_and_gifs_a_chip(cx: &mut Tes
     let frame = tile(3, &mut cx).expect("the video tile");
     assert_eq!(
         frame.right() - chip.right(),
-        px(5.0),
-        "4 px inside the border"
+        px(11.0),
+        "10 px inside the border"
     );
-    assert_eq!(frame.bottom() - chip.bottom(), px(5.0));
+    assert_eq!(frame.bottom() - chip.bottom(), px(11.0));
 }
 
 #[gpui::test]
@@ -590,15 +591,15 @@ fn ctrl_and_the_wheel_change_the_tile_size_instead_of_scrolling(cx: &mut TestApp
     wheel(-100.0, Modifiers::control(), &mut cx);
     assert_eq!(tile_size(&cx), DEFAULT_TILE_SIZE + TILE_SIZE_STEP);
 
-    // The grid follows: 196 px tiles still fit six times, 13 px larger each.
+    // The grid follows: 196 px tiles still fit six times, stretched to 218 px.
     let first = rect(tile(0, &mut cx).expect("the first tile"));
-    assert_eq!((first.2, first.3), (221.0, 221.0));
+    assert_eq!((first.2, first.3), (218.0, 218.0));
     let send = RuntimeInput::SetTileSize(340.0);
     runtime(&window, &cx).update(&mut cx, |runtime, cx| runtime.send(send, cx));
     cx.run_until_parked();
     let first = rect(tile(0, &mut cx).expect("the first tile"));
-    assert_eq!((first.2, first.3), (454.0, 454.0), "three columns");
-    assert!(tile(3, &mut cx).is_some_and(|fourth| rect(fourth).0 == 20.0));
+    assert_eq!((first.2, first.3), (453.0, 453.0), "three columns");
+    assert!(tile(3, &mut cx).is_some_and(|fourth| rect(fourth).0 == 24.0));
 }
 
 #[gpui::test]
@@ -702,9 +703,9 @@ fn a_failed_load_shows_a_banner_whose_retry_starts_the_query_again(cx: &mut Test
     let cover = gallery_view(&window, &cx).read_with(&cx, |gallery, _| gallery.cover());
     assert_eq!(
         (f32::from(banner.left()), banner.top() - viewport.top()),
-        (20.0, px(cover + 20.0))
+        (24.0, px(cover + 24.0))
     );
-    assert_eq!(f32::from(banner.right()), 1440.0 - 34.0);
+    assert_eq!(f32::from(banner.right()), 1440.0 - 24.0);
     assert!(cx.debug_bounds(gallery::EMPTY_STATE_SELECTOR).is_some());
     assert!(tile(0, &mut cx).is_none());
 
@@ -1404,10 +1405,10 @@ mod ported {
         assert_eq!(
             plate,
             (
-                first.0 - 4.0,
-                first.1 - 4.0,
-                2.0 * 221.0 + 12.0 + 8.0,
-                221.0 + 8.0
+                first.0 - 6.0,
+                first.1 - 6.0,
+                2.0 * 218.0 + 16.0 + 12.0,
+                218.0 + 12.0
             )
         );
         for index in 1..60 {
@@ -1733,7 +1734,7 @@ mod ported {
         settle(&fixture, &mut cx);
         assert_eq!(tile_size(&cx), TILE_SIZE_MAX);
         let first = rect(tile(0, &mut cx).expect("the first tile"));
-        assert_eq!((first.2, first.3), (454.0, 454.0), "three columns");
+        assert_eq!((first.2, first.3), (453.0, 453.0), "three columns");
         assert_eq!(
             grid_state(&window, &cx, |grid| grid.scroll_top()),
             0.0,
@@ -1950,12 +1951,14 @@ fn the_wheel_over_the_floating_header_scrolls_the_grid_under_it(cx: &mut TestApp
     let (window, mut cx) = open(&fixture, cx);
     let gallery = gallery_view(&window, &cx);
     let header = bounds(gallery::HEADER_SELECTOR.to_owned(), &mut cx).expect("the header");
-    // Inside the tiles' columns (20 px from the left, 34 px from the right) by 24 px.
+    // At most 1024 px wide and centred over the tiles (24 px from either side of the
+    // window): 160 px beyond the 24 px inset on each side (design v2, D11).
     assert_eq!(
         (f32::from(header.left()), f32::from(header.top())),
-        (44.0, 10.0)
+        (208.0, 10.0)
     );
-    assert_eq!(f32::from(header.right()), 1440.0 - 58.0);
+    assert_eq!(f32::from(header.size.width), 1024.0);
+    assert_eq!(f32::from(header.right()), 1440.0 - 208.0);
     // The covered band ends where the island does, borders included.
     assert_eq!(
         gallery.read_with(&cx, |gallery, _| gallery.cover()),

@@ -1,10 +1,10 @@
-//! The square-tile grid (`src/features/gallery/gridGeometry.ts`).
+//! The square-tile grid.
 //!
 //! Every function is pure and O(1): rows have one height, so the row of an offset and
 //! the offset of an index are divisions, at any result size.
 
-/// The gap between tiles, horizontally and vertically.
-pub const GRID_GAP: f64 = 12.0;
+/// The gap between tiles, horizontally and vertically (`gap-4` of design v2, D13).
+pub const GRID_GAP: f64 = 16.0;
 /// Rows rendered above and below the rows in view.
 pub const OVERSCAN_ROWS: usize = 4;
 
@@ -167,20 +167,21 @@ mod tests {
     };
 
     fn layout(count: usize) -> GridLayout {
-        grid_layout(988.0, 188.0, GRID_GAP, count)
+        grid_layout(1004.0, 188.0, GRID_GAP, count)
     }
 
     #[test]
     fn a_million_slots_lay_out_in_exact_square_rows() {
+        assert_eq!(GRID_GAP, 16.0);
         for (count, rows) in [(10_000, 2_000), (26_000, 5_200), (1_000_000, 200_000)] {
             let grid = layout(count);
-            assert_eq!((grid.columns, grid.size, grid.stride), (5, 188.0, 200.0));
+            assert_eq!((grid.columns, grid.size, grid.stride), (5, 188.0, 204.0));
             assert_eq!(grid.rows, rows);
-            assert_eq!(grid.content_height, rows as f64 * 200.0 - 12.0);
+            assert_eq!(grid.content_height, rows as f64 * 204.0 - 16.0);
         }
         let one_column = grid_layout(588.0, 340.0, GRID_GAP, 1_000_000);
         assert_eq!((one_column.columns, one_column.size), (1, 588.0));
-        assert_eq!(one_column.content_height, 1_000_000.0 * 600.0 - 12.0);
+        assert_eq!(one_column.content_height, 1_000_000.0 * 604.0 - 16.0);
     }
 
     #[test]
@@ -194,7 +195,7 @@ mod tests {
     #[test]
     fn a_middle_offset_maps_to_global_indexes_with_overscan() {
         let grid = layout(26_000);
-        let rows = row_range(&grid, 20_000.0, 600.0, OVERSCAN_ROWS).expect("rows");
+        let rows = row_range(&grid, 20_400.0, 600.0, OVERSCAN_ROWS).expect("rows");
         assert_eq!(
             rows,
             RowRange {

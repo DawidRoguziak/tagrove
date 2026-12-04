@@ -1,5 +1,5 @@
-//! Measures and colours of the tag list dialog (`TagListModal.tsx`,
-//! `TagListChipList.tsx`), in CSS pixels.
+//! Measures and colours of the tag list dialog, in CSS pixels (design v2: the dialog of
+//! E4, tag buttons with a 12 px radius coloured from the palette's roles).
 
 use super::{ListMetrics, TagSelectionMode};
 use crate::{
@@ -30,8 +30,8 @@ pub mod dialog {
     pub const FOOTER_GAP: f32 = 8.0;
     /// The filter: `border px-3 py-2.5 text-sm`: one `text-sm` line (`body-sm`, 13 px
     /// on 18 px), 10 px above and below it, and the border.
-    pub const INPUT_HEIGHT: f32 = crate::theme::TYPOGRAPHY.sm.size
-        * crate::theme::TYPOGRAPHY.sm.line_height
+    pub const INPUT_HEIGHT: f32 = crate::theme::TYPOGRAPHY.body_sm.size
+        * crate::theme::TYPOGRAPHY.body_sm.line_height
         + 2.0 * 10.0
         + 2.0;
 }
@@ -46,8 +46,8 @@ pub fn content_max_height(viewport_width: f32, viewport_height: f32) -> f32 {
         .max(0.0)
 }
 
-/// A tag button: `inline-flex rounded-[var(--radius-control)] border px-3 py-1 text-xs
-/// font-medium`, in a `flex flex-wrap gap-1.5`.
+/// A tag button: `inline-flex rounded-md border px-3 py-1`, `label-md`'s size at medium,
+/// in a `flex flex-wrap gap-1.5`.
 pub mod chip {
     pub const GAP: f32 = 6.0;
     pub const PADDING_X: f32 = 12.0;
@@ -70,36 +70,37 @@ pub struct ChipVisuals {
     pub focus_ring: Rgba,
 }
 
-/// `tagClasses` of `TagListChipList`.
+/// The colours of a tag button: included tinted `primary`, excluded tinted `error`,
+/// neither on `surface_container` with an `outline_variant` edge.
 pub fn chip_visuals(tokens: &ThemeTokens, mode: Option<TagSelectionMode>) -> ChipVisuals {
-    let colors = &tokens.colors;
-    let focus_ring = colors.primary.with_alpha_percent(chip::FOCUS_RING_PERCENT);
+    let roles = &tokens.roles;
+    let focus_ring = roles.primary.with_alpha_percent(chip::FOCUS_RING_PERCENT);
     match mode {
         Some(TagSelectionMode::Include) => {
-            let border = colors.primary.with_alpha_percent(45);
+            let border = roles.primary.with_alpha_percent(40);
             ChipVisuals {
                 border,
-                background: colors.primary.with_alpha_percent(12),
-                text: colors.primary_text,
+                background: roles.primary.with_alpha_percent(12),
+                text: roles.primary,
                 hover_border: border,
-                hover_background: colors.primary.with_alpha_percent(20),
+                hover_background: roles.primary.with_alpha_percent(20),
                 focus_ring,
             }
         }
         Some(TagSelectionMode::Exclude) => ChipVisuals {
-            border: colors.error.with_alpha_percent(45),
-            background: colors.error.with_alpha_percent(12),
-            text: colors.error,
-            hover_border: colors.error.with_alpha_percent(60),
-            hover_background: colors.error.with_alpha_percent(18),
+            border: roles.error.with_alpha_percent(40),
+            background: roles.error.with_alpha_percent(12),
+            text: roles.error,
+            hover_border: roles.error.with_alpha_percent(60),
+            hover_background: roles.error.with_alpha_percent(18),
             focus_ring,
         },
         None => ChipVisuals {
-            border: colors.base_content.with_alpha_percent(12),
-            background: colors.base_100,
-            text: colors.base_content,
-            hover_border: colors.base_content.with_alpha_percent(24),
-            hover_background: colors.base_100.with_alpha_percent(80),
+            border: roles.outline_variant,
+            background: roles.surface_container,
+            text: roles.on_surface,
+            hover_border: roles.outline,
+            hover_background: roles.surface_container_high,
             focus_ring,
         },
     }
@@ -169,23 +170,25 @@ mod tests {
     use super::*;
     use crate::theme::Theme;
 
-    /// The classes of the Solid `TagListChipList.tsx` this module copies, as they stood at the cutover (E22):
-    /// - `rounded-[var(--radius-control)] border px-3 py-1 text-xs font-medium`
-    /// - `focus-visible:ring-2 focus-visible:ring-primary/35`
-    /// - `border-primary/45 bg-primary/12 text-primary-text hover:bg-primary/20`
-    /// - `border-error/45 bg-error/12 text-error hover:border-error/60 hover:bg-error/18`
-    /// - `border-base-content/12 bg-base-100 text-base-content hover:border-base-content/24 hover:bg-base-100/80`
-    /// - `flex flex-wrap gap-1.5`
     #[test]
     fn each_mode_has_its_colours() {
         for theme in Theme::ALL {
             let tokens = theme.tokens();
+            let roles = &tokens.roles;
             let include = chip_visuals(tokens, Some(TagSelectionMode::Include));
-            assert_eq!(include.text, tokens.colors.primary_text);
+            assert_eq!(include.text, roles.primary);
+            assert_eq!(include.background, roles.primary.with_alpha_percent(12));
             let exclude = chip_visuals(tokens, Some(TagSelectionMode::Exclude));
-            assert_eq!(exclude.text, tokens.colors.error);
+            assert_eq!(exclude.text, roles.error);
             let inactive = chip_visuals(tokens, None);
-            assert_eq!(inactive.background, tokens.colors.base_100);
+            assert_eq!(
+                (inactive.background, inactive.border, inactive.text),
+                (
+                    roles.surface_container,
+                    roles.outline_variant,
+                    roles.on_surface
+                )
+            );
         }
         assert_eq!(state_key(None), "tagList.states.inactive");
     }

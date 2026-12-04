@@ -594,7 +594,7 @@ impl BulkDock {
 
     /// The collapsed dock: a chip that says what to do.
     fn chip(&self, i18n: &I18n<'_>, theme: Theme) -> gpui::Div {
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         div()
             .debug_selector(|| CHIP_SELECTOR.to_owned())
             .flex()
@@ -603,11 +603,11 @@ impl BulkDock {
             .gap(px(dock_layout::CHIP_GAP))
             .min_h(px(dock_layout::CHIP_MIN_HEIGHT))
             .text_size(px(dock_layout::CHIP_FONT_SIZE))
-            .text_color(color(colors.text_muted))
+            .text_color(color(roles.on_surface_variant))
             .child(
                 Icon::new(IconName::BulkActions)
                     .size(dock_layout::CHIP_ICON_SIZE)
-                    .color(color(colors.text_muted)),
+                    .color(color(roles.on_surface_variant)),
             )
             .child(
                 div()
@@ -626,7 +626,7 @@ impl BulkDock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         let label = SharedString::from(i18n.t_with(
             "bulk.dock.clearSelectionAria",
             &Params::new().with_count(count as i64),
@@ -635,7 +635,7 @@ impl BulkDock {
         let focus = keyed_focus_handle(&id, window, cx);
         let focus_visible = focus_visible::ring_shows(&focus, window, cx);
         let disabled = count == 0;
-        let (error, error_content) = (colors.error, colors.error_content);
+        let (error, error_content) = (roles.error, roles.on_error);
         let button = div()
             .id(id)
             .debug_selector(|| CLEAR_ID.to_owned())
@@ -652,11 +652,11 @@ impl BulkDock {
             .h(px(header::COUNT_HEIGHT))
             .min_w(px(header::COUNT_MIN_WIDTH))
             .px(px(header::COUNT_PADDING_X))
-            .rounded(px(RADII.control))
+            .rounded(px(RADII.md))
             .border_1()
-            .border_color(color(colors.border_soft))
-            .bg(color(colors.surface_raised))
-            .text_color(color(colors.primary_text))
+            .border_color(color(roles.outline_variant))
+            .bg(color(roles.surface_container_high))
+            .text_color(color(roles.primary))
             .font_family(fonts::MONO)
             .text_size(px(header::COUNT_FONT_SIZE))
             .font_weight(weight(TYPOGRAPHY.weight_semibold))
@@ -666,7 +666,7 @@ impl BulkDock {
                 Icon::new(IconName::Close)
                     .size(header::COUNT_ICON_SIZE)
                     .heavy(true)
-                    .color(color(colors.primary_text)),
+                    .color(color(roles.primary)),
             );
         if disabled {
             return button
@@ -686,7 +686,7 @@ impl BulkDock {
             .when(focus_visible, |button| {
                 button.child(focus_ring(
                     FocusRing::base(theme.tokens()),
-                    RADII.control,
+                    RADII.md,
                     // `.bulk-dock-count`: `border: 1px solid`.
                     RingBorder::all(1.0),
                 ))
@@ -706,7 +706,7 @@ impl BulkDock {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         let selected = self.dock.tab();
         for tab in DockTab::ALL {
             let handle = &mut self.tab_focus[tab.index()];
@@ -717,7 +717,7 @@ impl BulkDock {
             let is_selected = tab == selected;
             let focus = &self.tab_focus[tab.index()];
             let focus_visible = keyboard && focus.is_focused(window);
-            let base_content = colors.base_content;
+            let base_content = roles.on_surface;
             hooks::target(
                 Target::Button(tab.label_key()),
                 div()
@@ -733,14 +733,14 @@ impl BulkDock {
                     .py(px(tabs::PADDING_Y))
                     .border_b_2()
                     .border_color(if is_selected {
-                        color(colors.primary)
+                        color(roles.primary)
                     } else {
                         gpui::transparent_black()
                     })
                     .text_color(color(if is_selected {
-                        colors.primary_text
+                        roles.primary
                     } else {
-                        colors.text_muted
+                        roles.on_surface_variant
                     }))
                     .text_size(px(tabs::FONT_SIZE))
                     .cursor_pointer()
@@ -788,7 +788,7 @@ impl BulkDock {
                     .right_0()
                     .bottom_0()
                     .h(px(tabs::RULE))
-                    .bg(color(colors.border_soft)),
+                    .bg(color(roles.outline_variant)),
             )
             .children(buttons)
             .into_any_element()
@@ -796,7 +796,7 @@ impl BulkDock {
 
     /// The feedback of the header's controls, shown on either tab.
     fn feedback(&self, i18n: &I18n<'_>, theme: Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         let (favorite_failed, details_failed, tag_failed, partial) = {
             let runtime = self.runtime.read(cx);
             let view = runtime.model().bulk();
@@ -874,7 +874,7 @@ impl BulkDock {
                     .id(PARTIAL_SELECTOR)
                     .debug_selector(|| PARTIAL_SELECTOR.to_owned())
                     .role(Role::Status)
-                    .text_color(color(colors.base_content))
+                    .text_color(color(roles.on_surface))
                     .child(
                         i18n.t_with(
                             "bulk.panel.partialResult",
@@ -897,7 +897,7 @@ impl BulkDock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         struct Shown {
             controls_disabled: bool,
             apply_disabled: bool,
@@ -1055,23 +1055,23 @@ impl BulkDock {
                     .gap(px(2.0))
                     .child(
                         div()
-                            .text_size(px(TYPOGRAPHY.sm.size))
-                            .line_height(px(TYPOGRAPHY.sm.line_height_px()))
+                            .text_size(px(TYPOGRAPHY.body_sm.size))
+                            .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
                             .font_family(fonts::DISPLAY)
                             .font_weight(weight(TYPOGRAPHY.heading_weight))
                             .child(i18n.t("bulk.panel.orderHeading")),
                     )
                     .child(
                         div()
-                            .text_size(px(TYPOGRAPHY.xs.size))
-                            .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                            .text_color(color(colors.text_muted))
+                            .text_size(px(TYPOGRAPHY.label_md.size))
+                            .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                            .text_color(color(roles.on_surface_variant))
                             .child(i18n.t("bulk.panel.orderDescription")),
                     ),
             )
             .child(
                 Button::new(OPEN_ORDER_MODAL_ID, i18n.t("bulk.orderModal.open"))
-                    .text_size(TYPOGRAPHY.xs.size)
+                    .text_size(TYPOGRAPHY.label_md.size)
                     .track_focus(&self.open_modal_focus)
                     .debug_selector(OPEN_ORDER_MODAL_ID)
                     .disabled(shown.open_disabled)
@@ -1119,7 +1119,7 @@ impl BulkDock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         let open = self.modal.read(cx).is_open();
         let (blocked, save_disabled) = self.with_view(cx, |dock, view| {
             (dock.modal_locked(view), dock.modal_save_disabled(view))
@@ -1141,8 +1141,8 @@ impl BulkDock {
             .flex_none()
             .child(
                 div()
-                    .text_size(px(TYPOGRAPHY.lg.size))
-                    .line_height(px(TYPOGRAPHY.lg.line_height_px()))
+                    .text_size(px(TYPOGRAPHY.title.size))
+                    .line_height(px(TYPOGRAPHY.title.line_height_px()))
                     .font_weight(weight(TYPOGRAPHY.weight_semibold))
                     .child(i18n.t("bulk.orderModal.title")),
             )
@@ -1152,9 +1152,9 @@ impl BulkDock {
                     .debug_selector(|| ORDER_SUMMARY_SELECTOR.to_owned())
                     .min_w_0()
                     .truncate()
-                    .text_size(px(TYPOGRAPHY.sm.size))
-                    .line_height(px(TYPOGRAPHY.sm.line_height_px()))
-                    .text_color(color(colors.text_muted))
+                    .text_size(px(TYPOGRAPHY.body_sm.size))
+                    .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+                    .text_color(color(roles.on_surface_variant))
                     // The whole key, which the line may cut short (`title={visible().key}`).
                     .text_tooltip(key.clone(), cx)
                     .child(summary),
@@ -1162,9 +1162,9 @@ impl BulkDock {
             .child(
                 div()
                     .mt(px(4.0))
-                    .text_size(px(TYPOGRAPHY.xs.size))
-                    .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                    .text_color(color(colors.text_muted))
+                    .text_size(px(TYPOGRAPHY.label_md.size))
+                    .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                    .text_color(color(roles.on_surface_variant))
                     .child(i18n.t("bulk.orderModal.instructions")),
             );
         let board = self.board(
@@ -1213,7 +1213,7 @@ impl BulkDock {
             .gap(px(order_modal::FOOTER_GAP))
             .pt(px(order_modal::FOOTER_PADDING_TOP))
             .border_t_1()
-            .border_color(color(colors.border_soft))
+            .border_color(color(roles.outline_variant))
             .children(outcome)
             .child(
                 div()
@@ -1265,7 +1265,7 @@ impl Render for BulkDock {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme::active(cx);
         let tokens = theme.tokens();
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         let i18n = self.runtime.read(cx).i18n();
         struct Shown {
             expanded: bool,
@@ -1328,10 +1328,11 @@ impl Render for BulkDock {
             .flex_none()
             .gap(px(dock_layout::GAP))
             .max_h(px(dock_layout::max_height(viewport_height)))
+            // A floating island like the gallery's header (design v2, D11).
             .border_1()
-            .border_color(color(colors.border_strong))
-            .bg(color(colors.surface_solid))
-            .shadow(box_shadows(tokens.shadows.popover))
+            .border_color(color(roles.outline_variant))
+            .bg(color(tokens.island_fill()))
+            .shadow(box_shadows(tokens.island_shadow()))
             // A press or the wheel on the dock is none on the grid beneath it. A press
             // that no control of the dock took (a blank part, a text, a disabled
             // button) takes the focus out of the dock's field, as a press on a part of
@@ -1400,9 +1401,9 @@ impl Render for BulkDock {
                     .debug_selector(|| TAGS_PANEL_SELECTOR.to_owned())
                     .role(Role::TabPanel)
                     .flex_none()
-                    .text_size(px(TYPOGRAPHY.xs.size))
+                    .text_size(px(TYPOGRAPHY.label_md.size))
                     .line_height(gpui::relative(1.625))
-                    .text_color(color(colors.text_muted))
+                    .text_color(color(roles.on_surface_variant))
                     .child(i18n.t(shown.tags_description))
                     .into_any_element()
             }
@@ -1418,7 +1419,7 @@ impl Render for BulkDock {
                 surface.h(px(dock_layout::tall_height(viewport_height)))
             })
             .p(px(dock_layout::PADDING))
-            .rounded(px(RADII.panel))
+            .rounded(px(RADII.lg))
             .children(shown.notice.map(|description| {
                 Self::alert(
                     NOTICE_SELECTOR,

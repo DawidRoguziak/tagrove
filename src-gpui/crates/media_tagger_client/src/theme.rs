@@ -280,6 +280,34 @@ impl ThemeTokens {
             ThemeName::Dark => self.roles.surface_container_lowest,
         }
     }
+
+    /// The shadow of a floating island (the gallery's header, the bulk dock; plan
+    /// new-design-v2, D11): Tailwind's `shadow-xl` in the dark mode and `shadow-lg` in
+    /// the light one.
+    pub const fn island_shadow(&self) -> &'static [Shadow] {
+        const BLACK_10: Rgba = Rgba::hex(0x000000).with_alpha_percent(10);
+        const XL: [Shadow; 2] = [
+            Shadow::ambient(20.0, 25.0, -5.0, BLACK_10),
+            Shadow::ambient(8.0, 10.0, -6.0, BLACK_10),
+        ];
+        const LG: [Shadow; 2] = [
+            Shadow::ambient(10.0, 15.0, -3.0, BLACK_10),
+            Shadow::ambient(4.0, 6.0, -4.0, BLACK_10),
+        ];
+        match self.name {
+            ThemeName::Light => &LG,
+            ThemeName::Dark => &XL,
+        }
+    }
+
+    /// The opaque fill of a floating island: `surface_container` in the dark mode,
+    /// `surface_container_lowest` in the light one (D11).
+    pub const fn island_fill(&self) -> Rgba {
+        match self.name {
+            ThemeName::Light => self.roles.surface_container_lowest,
+            ThemeName::Dark => self.roles.surface_container,
+        }
+    }
 }
 
 /// The colour roles of one palette and mode, named as in the design system (Material 3):
@@ -1154,6 +1182,21 @@ mod tests {
             names.sort_unstable();
             names.dedup();
             assert_eq!(names.len(), count, "{:?}", tokens.theme());
+        }
+    }
+
+    /// D11: `shadow-xl` dark, `shadow-lg` light, on an opaque island fill.
+    #[test]
+    fn an_island_takes_the_shadow_and_fill_of_its_mode() {
+        for tokens in ThemeTokens::ALL {
+            let (offset, fill) = match tokens.name {
+                ThemeName::Light => (10.0, tokens.roles.surface_container_lowest),
+                ThemeName::Dark => (20.0, tokens.roles.surface_container),
+            };
+            assert_eq!(tokens.island_shadow()[0].offset_y, offset);
+            assert_eq!(tokens.island_shadow().len(), 2);
+            assert_eq!(tokens.island_fill(), fill);
+            assert!(fill.is_opaque());
         }
     }
 }

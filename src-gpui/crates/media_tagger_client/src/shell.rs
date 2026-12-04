@@ -1,7 +1,8 @@
-//! What the shell shows around the views: the gallery header (`AppGalleryView.tsx`), the
-//! settings page header (`AppSettingsView.tsx`) and the gallery's empty state
-//! (`GalleryEmptyState.tsx`). Texts come from the shared locale files; measures are
-//! the CSS pixels of `src/styles.css` and the Tailwind classes of those components.
+//! What the shell shows around the views: the gallery header, the settings page header
+//! and the gallery's empty state. Texts come from the shared locale files; the gallery's
+//! measures are those of design v2 (`docs/design/mockups/gallery-*.html`, plan
+//! new-design-v2, D11 and D12), the settings header's still the CSS pixels of the
+//! Tauri interface (E7 of that plan moves it).
 //!
 //! The header has slots that later epics fill: the search field and its toolbar
 //! (media kind, favourites, tag list; E12, E13). The shell draws the identity, the
@@ -19,71 +20,103 @@ pub const PRODUCT_NAME: &str = "Tagrove";
 
 /// The floating header (ADR 0070): an island over the top of the view, inset from
 /// the window's sides and top, with rounded corners, a border and a shadow. What
-/// lies under it scrolls under it.
+/// lies under it scrolls under it. Design v2 (D11): at most [`island::MAX_WIDTH`] wide
+/// and centred; a narrower window keeps it inside the tiles' columns.
 pub mod island {
     /// The distance from the top of the view.
     pub const TOP: f32 = 10.0;
     /// The distance from the left and the right side of the settings page.
     pub const SIDE: f32 = 20.0;
-    /// The gallery's island lies this far inside the tiles' columns on both sides,
-    /// so that its edges do not run along the edges of the tiles.
+    /// The gallery's island lies at least this far inside the tiles' columns on both
+    /// sides, so that its edges do not run along the edges of the tiles.
     pub const TILE_INSET: f32 = 24.0;
-    pub const RADIUS: f32 = 14.0;
+    /// The gallery's island is never wider than this (`max-w-5xl`); a wider window
+    /// centres it.
+    pub const MAX_WIDTH: f32 = 1024.0;
+    /// `rounded-lg`.
+    pub const RADIUS: f32 = 16.0;
     /// The width of the island's border, on each side.
     pub const BORDER: f32 = 1.0;
+    /// `px-4 py-2` of the gallery's island.
+    pub const PADDING_X: f32 = 16.0;
+    pub const PADDING_Y: f32 = 8.0;
+    /// `gap-1` between the rows, and again between the line and the tools row
+    /// (`pt-1 border-t`).
+    pub const ROW_GAP: f32 = 4.0;
+    /// The line between the rows, across the island's content box.
+    pub const DIVIDER: f32 = 1.0;
     /// The height of the gallery's island before it was measured: both rows at
-    /// their minimum height, the line between them and the top and bottom borders.
-    pub const ESTIMATED_HEIGHT: f32 =
-        super::search_row::MIN_HEIGHT + super::tools_row::MIN_HEIGHT + 1.0 + 2.0 * BORDER;
-    /// The line between the rows stops this far from the island's sides.
-    pub const DIVIDER_INSET: f32 = 12.0;
+    /// their minimum height, the gaps, the line, the padding and the borders.
+    pub const ESTIMATED_HEIGHT: f32 = 2.0 * BORDER
+        + 2.0 * PADDING_Y
+        + super::search_row::MIN_HEIGHT
+        + 2.0 * ROW_GAP
+        + DIVIDER
+        + super::tools_row::MIN_HEIGHT;
     /// The pill shape of the controls inside the island.
     pub const PILL_RADIUS: f32 = 999.0;
+
+    /// The left edge and the width of the gallery's island over a tile area that starts
+    /// `tiles_left` from the view's left edge and is `tiles_width` wide.
+    pub fn span(tiles_left: f32, tiles_width: f32) -> (f32, f32) {
+        let room = (tiles_width - 2.0 * TILE_INSET).max(0.0);
+        let width = room.min(MAX_WIDTH);
+        (tiles_left + TILE_INSET + (room - width) / 2.0, width)
+    }
 }
 
-/// The first row of the island: identity, search, settings and window buttons.
+/// The first row of the island: identity, the search capsule and the cluster of the
+/// settings button and the window buttons.
 pub mod search_row {
-    pub const MIN_HEIGHT: f32 = 44.0;
-    pub const PADDING_Y: f32 = 4.0;
-    pub const PADDING_X: f32 = 12.0;
-    /// Between the identity (as wide as the logo and the name), the search field and
-    /// the buttons: the same gap on both sides of the field.
+    /// The search capsule's height: its 28 px Search button, `py-1` and the border.
+    pub const MIN_HEIGHT: f32 = 38.0;
+    /// `gap-4` between the identity, the search capsule and the cluster.
     pub const COLUMN_GAP: f32 = 16.0;
-    /// The settings button and the window controls.
-    pub const ACTIONS_GAP: f32 = 8.0;
-    /// The settings button: a round 32 px icon button.
-    pub const SETTINGS_SIZE: f32 = 32.0;
+    /// The capsule is at most `max-w-xl` wide.
+    pub const SEARCH_MAX_WIDTH: f32 = 576.0;
+    /// The cluster: `p-0.5 gap-1 rounded-full border`, round 28 px buttons.
+    pub const CLUSTER_PADDING: f32 = 2.0;
+    pub const CLUSTER_GAP: f32 = 4.0;
+    pub const SETTINGS_SIZE: f32 = 28.0;
+    /// The icons of the cluster's buttons.
+    pub const ICON_SIZE: f32 = 16.0;
 }
 
-/// `.workspace-identity`: logo and name.
+/// The logo and the product name.
 pub mod identity {
     pub const LOGO_SIZE: f32 = 28.0;
+    /// `gap-2`.
     pub const GAP: f32 = 8.0;
-    pub const FONT_SIZE: f32 = 16.0;
+    /// `title-md` in the display family (Sora).
+    pub const FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.title.size;
     pub const FONT_WEIGHT: f32 = 600.0;
-    /// `letter-spacing: -0.02em` at 18 px.
-    pub const LETTER_SPACING: f32 = -0.36;
 }
 
-/// The second row of the island: media kind, favourites, tag list, count, bulk
-/// actions and tile size.
+/// The second row of the island: media kind, tag list, favourites, count, bulk
+/// actions and tile size, in groups between thin dividers.
 pub mod tools_row {
-    pub const MIN_HEIGHT: f32 = 36.0;
-    pub const PADDING_Y: f32 = 2.0;
-    pub const PADDING_X: f32 = 12.0;
-    pub const GAP: f32 = 8.0;
-    /// `.workspace-sizing`: bulk toggle and tile size, pushed to the right.
-    pub const SIZING_GAP: f32 = 16.0;
-    /// The tile-size group: `gap-3 border-l pl-4`, slider `w-28 py-3`.
-    pub const TILE_SIZE_GAP: f32 = 12.0;
-    pub const TILE_SIZE_PADDING_LEFT: f32 = 16.0;
-    pub const SLIDER_WIDTH: f32 = 112.0;
-    pub const SLIDER_PADDING_Y: f32 = 8.0;
-    /// The bulk-actions toggle: `gap-2` between its icon and its label. The icon is
-    /// 20 px: the `h-4 w-4` the toggle gives `UiIcon` loses to the icon's own
-    /// `h-5 w-5`, which comes later in the stylesheet.
-    pub const BULK_TOGGLE_GAP: f32 = 8.0;
-    pub const BULK_TOGGLE_ICON_SIZE: f32 = 20.0;
+    /// The segmented control's height; the row's pills are as high.
+    pub const MIN_HEIGHT: f32 = 26.0;
+    /// The pills of the row (tag list, favourites, bulk actions).
+    pub const PILL_HEIGHT: f32 = 26.0;
+    /// `px-2` of the tag list and favourites pills, `px-3` of bulk actions.
+    pub const QUIET_PILL_PADDING_X: f32 = 8.0;
+    pub const PILL_PADDING_X: f32 = 12.0;
+    /// The icon of a pill and its gap to the label (`gap-1`, `gap-1.5`).
+    pub const PILL_ICON_SIZE: f32 = 16.0;
+    pub const QUIET_PILL_GAP: f32 = 4.0;
+    pub const PILL_GAP: f32 = 6.0;
+    /// `gap-3` between the groups, `gap-1` inside the tag list and favourites group.
+    pub const GAP: f32 = 12.0;
+    pub const GROUP_GAP: f32 = 4.0;
+    /// The vertical divider between groups: `h-3.5 w-px`.
+    pub const DIVIDER_HEIGHT: f32 = 14.0;
+    pub const DIVIDER_WIDTH: f32 = 1.0;
+    /// The tile-size group: `gap-1.5`, the grid icon, the label and a 96 px slider.
+    pub const TILE_SIZE_GAP: f32 = 6.0;
+    pub const TILE_SIZE_ICON_SIZE: f32 = 16.0;
+    pub const SLIDER_WIDTH: f32 = 96.0;
+    pub const SLIDER_PADDING_Y: f32 = 4.0;
 }
 
 /// The text of the bulk-actions toggle and its accessible name, which says what a
@@ -99,14 +132,10 @@ pub fn bulk_toggle_keys(selection_mode: bool) -> (&'static str, &'static str) {
     )
 }
 
-/// `.workspace-count`: the item count chip.
+/// The item count: a 6 px dot in `accent` and the count in `mono-sm`, without a chip.
 pub mod count_chip {
-    pub const GAP: f32 = 8.0;
-    pub const PADDING_Y: f32 = 2.0;
-    pub const PADDING_X: f32 = 10.0;
-    /// A pill, like the other controls of the island.
-    pub const RADIUS: f32 = super::island::PILL_RADIUS;
-    pub const FONT_SIZE: f32 = 12.0;
+    /// `gap-1.5`.
+    pub const GAP: f32 = 6.0;
     pub const DOT_SIZE: f32 = 6.0;
 }
 
@@ -132,35 +161,28 @@ pub mod settings_header {
     pub const BODY_PADDING_TOP: f32 = 20.0;
 }
 
-/// The gallery section around the grid and the empty state, below the island.
-pub const GALLERY_PADDING_TOP: f32 = 20.0;
-
-/// `GalleryEmptyState`.
+/// The gallery's empty state, centred below the island.
 pub mod empty_state {
-    /// `min-h-[calc(100dvh-180px)]`: the height the state is centred in is the window's
-    /// minus this.
+    /// The height the state is centred in is the window's minus this.
     pub const VIEWPORT_INSET: f32 = 180.0;
     pub const MAX_WIDTH: f32 = 540.0;
     pub const PADDING: f32 = 28.0;
     pub const GAP: f32 = 12.0;
-    /// The icon tile: `mb-1 h-16 w-16` with a 32 px icon, `bg-primary/10 ring-primary/15`.
+    /// The icon tile: 64 px with a 32 px icon, `primary` at 10 % with a ring of
+    /// `primary` at 15 %.
     pub const ICON_TILE_SIZE: f32 = 64.0;
     pub const ICON_TILE_MARGIN_BOTTOM: f32 = 4.0;
     pub const ICON_SIZE: f32 = 32.0;
     pub const ICON_TILE_FILL_PERCENT: u8 = 10;
     pub const ICON_TILE_RING_PERCENT: u8 = 15;
-    /// `ring-1` is a box shadow: it lies outside the 64 px tile and takes no room. The
-    /// corners of a spread shadow are the element's radius plus the spread, so the ring
-    /// around the `rounded-[var(--radius-control)]` tile has a radius of 6 + 1 px.
+    /// The ring lies outside the tile and takes no room; its radius is the tile's
+    /// (`RADII.lg`) plus its width.
     pub const ICON_TILE_RING_WIDTH: f32 = 1.0;
-    /// `text-2xl leading-tight`.
-    pub const TITLE_SIZE: f32 = 24.0;
-    pub const TITLE_LINE_HEIGHT: f32 = 1.25;
-    /// `max-w-[420px] text-sm leading-[1.45]`. `src/styles.css` sets `--text-sm` to
-    /// 13 px, not Tailwind's default 14 px.
+    /// `headline-lg` in the display family.
+    pub const TITLE: crate::theme::TextStep = crate::theme::TYPOGRAPHY.heading_page;
+    /// `body-sm`, at most 420 px wide.
     pub const DESCRIPTION_MAX_WIDTH: f32 = 420.0;
-    pub const DESCRIPTION_SIZE: f32 = crate::theme::TYPOGRAPHY.sm.size;
-    pub const DESCRIPTION_LINE_HEIGHT: f32 = 1.45;
+    pub const DESCRIPTION: crate::theme::TextStep = crate::theme::TYPOGRAPHY.body_sm;
 }
 
 /// What the gallery shows when it has nothing to list.
@@ -262,14 +284,13 @@ mod tests {
         assert!(item_count(&polish, 5).starts_with('5'));
     }
 
-    /// The icon tile of the Solid `GalleryEmptyState.tsx`, as it stood at the cutover (E22):
-    /// `mb-1 grid h-16 w-16 place-items-center rounded-[var(--radius-control)] bg-primary/10
-    /// text-primary-text ring-1 ring-primary/15`, the icon `className="h-8 w-8"` and
-    /// `--radius-control: 6px;` in the stylesheet.
+    /// The icon tile keeps the measures of the Tauri empty state, on the design's
+    /// card radius.
     #[test]
-    fn the_icon_tile_of_the_empty_state_keeps_the_copied_classes() {
+    fn the_icon_tile_of_the_empty_state_keeps_its_measures() {
         use super::empty_state as layout;
-        assert_eq!(crate::theme::RADII.control, 6.0);
+        assert_eq!(crate::theme::RADII.lg, 16.0);
+        assert_eq!((layout::TITLE.size, layout::DESCRIPTION.size), (24.0, 13.0));
         assert_eq!(
             (
                 layout::ICON_TILE_SIZE,
@@ -281,6 +302,29 @@ mod tests {
             ),
             (64.0, 4.0, 32.0, 10, 15, 1.0)
         );
+    }
+
+    /// D11: at most 1024 px wide and centred over the tiles; a narrower tile area
+    /// keeps the island 24 px inside its columns (ADR 0070).
+    #[test]
+    fn the_island_is_capped_at_1024_and_centred_or_inset_in_a_narrow_window() {
+        use super::island::{span, ESTIMATED_HEIGHT, MAX_WIDTH, TILE_INSET};
+        // 1440 px window: 1392 px of tiles from x = 24.
+        assert_eq!(
+            span(24.0, 1392.0),
+            (24.0 + (1392.0 - 1024.0) / 2.0, MAX_WIDTH)
+        );
+        assert_eq!(span(24.0, 1392.0).0, 208.0);
+        // The 1000 px minimum: 952 px of tiles, the island 24 px inside them.
+        assert_eq!(
+            span(24.0, 952.0),
+            (24.0 + TILE_INSET, 952.0 - 2.0 * TILE_INSET)
+        );
+        // Exactly at the cap.
+        assert_eq!(span(0.0, 1072.0), (24.0, 1024.0));
+        assert_eq!(span(0.0, 10.0), (24.0, 0.0));
+        // Border, padding, the 38 px search row, gap, line, gap, the 26 px tools row.
+        assert_eq!(ESTIMATED_HEIGHT, 2.0 + 16.0 + 38.0 + 4.0 + 1.0 + 4.0 + 26.0);
     }
 
     #[test]

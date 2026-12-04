@@ -1,4 +1,4 @@
-//! The position bar beside the grid (`GalleryScrollbar.tsx`).
+//! The position bar beside the grid.
 //!
 //! The Solid gallery draws this bar only when its grid is taller than WebKit's
 //! physical scroll window; otherwise the webview's native bar shows the position. The
@@ -24,8 +24,9 @@ pub const SCROLLBAR_MIN_THUMB: f64 = 32.0;
 /// The track starts this far below the top of the viewport and ends as far above its
 /// bottom (`INSET`).
 pub const SCROLLBAR_INSET: f64 = 4.0;
-/// `w-2.5`
-pub const SCROLLBAR_WIDTH: f32 = 10.0;
+/// `w-2`: narrower than the Tauri bar's 10 px, so that the bar and the timeline fit in
+/// the grid's 24 px page margin.
+pub const SCROLLBAR_WIDTH: f32 = 8.0;
 /// `right-1`
 pub const SCROLLBAR_RIGHT: f32 = 4.0;
 
@@ -102,25 +103,25 @@ pub mod visuals {
 
     #[derive(Debug, Clone, Copy, PartialEq)]
     pub struct ScrollbarVisuals {
-        /// `bg-base-content/5`
+        /// `on_surface` at 5 %.
         pub track: Rgba,
-        /// `hover:bg-base-content/10`
+        /// `on_surface` at 10 %.
         pub track_hover: Rgba,
         /// The overlay scrollbars' thumb
         /// ([`crate::controls::overlay_scrollbar_visuals`]).
         pub thumb: Rgba,
-        /// `focus-visible:outline-2 focus-visible:outline-primary outline-offset-2`
+        /// A 2px `primary` outline at 2px.
         pub focus_ring: FocusRing,
     }
 
     pub fn scrollbar_visuals(tokens: &ThemeTokens) -> ScrollbarVisuals {
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         ScrollbarVisuals {
-            track: colors.base_content.with_alpha_percent(5),
-            track_hover: colors.base_content.with_alpha_percent(10),
+            track: roles.on_surface.with_alpha_percent(5),
+            track_hover: roles.on_surface.with_alpha_percent(10),
             thumb: crate::controls::overlay_scrollbar_visuals(tokens.theme()).thumb,
             focus_ring: FocusRing {
-                color: colors.primary,
+                color: roles.primary,
                 width: 2.0,
                 offset: 2.0,
             },
@@ -132,14 +133,13 @@ pub mod visuals {
 mod tests {
     use super::*;
 
-    /// What the Solid `GalleryScrollbar.tsx` declared, as it stood at the cutover (E22):
-    /// `const MIN_THUMB = 32;`, `const INSET = 4;`, the track
-    /// `absolute right-1 w-2.5 touch-none rounded-full bg-base-content/5 outline-offset-2
-    /// hover:bg-base-content/10 focus-visible:outline-2 focus-visible:outline-primary` and the
-    /// thumb `absolute inset-x-0 top-0 rounded-full bg-[var(--border-strong)]`.
+    /// The Solid bar's `MIN_THUMB = 32` and `INSET = 4`; design v2 narrows the track to
+    /// 8 px so that it and the timeline fit in the 24 px page margin.
     #[test]
     fn the_thumb_is_proportional_with_a_minimum_and_follows_the_offset() {
         assert_eq!((SCROLLBAR_MIN_THUMB, SCROLLBAR_INSET), (32.0, 4.0));
+        assert_eq!((SCROLLBAR_RIGHT, SCROLLBAR_WIDTH), (4.0, 8.0));
+        const { assert!(SCROLLBAR_RIGHT + SCROLLBAR_WIDTH < crate::gallery::timeline::TIMELINE_RIGHT) };
         // 600 px viewport over a million pixels: the minimum thumb.
         let bar = ScrollbarMetrics::new(600.0, 0.0, 0.0, 1_000_000.0);
         assert_eq!((bar.track, bar.thumb, bar.travel), (592.0, 32.0, 560.0));

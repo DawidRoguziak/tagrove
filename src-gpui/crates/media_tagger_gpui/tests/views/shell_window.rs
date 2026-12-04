@@ -113,14 +113,13 @@ fn a_rounded_window_lies_inside_its_shadow_margin(cx: &mut TestAppContext) {
     );
     assert_eq!(f32::from(bounds.size.width), WINDOW_SIZE.0 - 2.0 * inset);
     // The floating header keeps its place inside the window's box and its 1 px
-    // outline.
+    // outline: 1024 px wide, centred.
     let header = cx
         .debug_bounds(gallery::HEADER_SELECTOR)
         .expect("the header");
-    assert_eq!(
-        (f32::from(header.left()), f32::from(header.top())),
-        (inset + 1.0 + 44.0, inset + 1.0 + 10.0)
-    );
+    assert_eq!(f32::from(header.top()), inset + 1.0 + 10.0);
+    assert_eq!(f32::from(header.size.width), 1024.0);
+    assert_eq!(f32::from(header.center().x), WINDOW_SIZE.0 / 2.0);
     // The top grip spans the margin and 4 px of the window.
     let north = cx
         .debug_bounds(Box::leak(
@@ -168,13 +167,14 @@ fn the_shell_starts_once_and_shows_the_empty_gallery(cx: &mut TestAppContext) {
         assert!(cx.debug_bounds(Box::leak(grip.into_boxed_str())).is_some());
     }
     // The header sits above the empty state, which is centred in the gallery section:
-    // 20 px of padding on the left and 34 px on the right (the timeline rail's
-    // clearance), so 7 px left of the window's centre, as in the Tauri window.
+    // 24 px of padding on both sides (the right one holds the timeline rail), so in
+    // the window's centre, as the header is.
     let header = cx.debug_bounds(gallery::HEADER_SELECTOR).unwrap();
     let empty = cx.debug_bounds(gallery::EMPTY_STATE_SELECTOR).unwrap();
     assert!(empty.top() >= header.bottom());
     let off_center = f32::from(empty.center().x) - WINDOW_SIZE.0 / 2.0;
-    assert!((off_center + 7.0).abs() <= 1.0, "{empty:?}");
+    assert!(off_center.abs() <= 1.0, "{empty:?}");
+    assert!((f32::from(header.center().x) - WINDOW_SIZE.0 / 2.0).abs() <= 1.0);
     // The start preferences are stored, as the Solid frontend stores them at boot.
     assert_eq!(
         fixture.prefs.load(),

@@ -140,19 +140,19 @@ impl WindowControl {
     /// Background and icon colour: a ghost button, except that close turns red under
     /// the pointer (`.window-close:hover`).
     pub fn colors(self, tokens: &ThemeTokens, hovered: bool) -> ControlColors {
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         match (self, hovered) {
             (Self::Close, true) => ControlColors {
-                background: colors.error,
-                foreground: colors.error_content,
+                background: roles.error,
+                foreground: roles.on_error,
             },
             (_, true) => ControlColors {
-                background: colors.base_content.with_alpha_percent(10),
-                foreground: colors.base_content,
+                background: roles.surface_container_high,
+                foreground: roles.on_surface,
             },
             (_, false) => ControlColors {
                 background: Rgba::TRANSPARENT,
-                foreground: colors.text_muted,
+                foreground: roles.on_surface_variant,
             },
         }
     }
@@ -551,10 +551,11 @@ mod tests {
     fn close_turns_red_only_under_the_pointer() {
         let tokens = Theme::from(ThemeName::Dark).tokens();
         let close = WindowControl::Close.colors(tokens, true);
-        assert_eq!(close.background, tokens.colors.error);
-        assert_eq!(close.foreground, tokens.colors.error_content);
+        assert_eq!(close.background, tokens.roles.error);
+        assert_eq!(close.foreground, tokens.roles.on_error);
         let minimize = WindowControl::Minimize.colors(tokens, true);
-        assert_ne!(minimize.background, tokens.colors.error);
+        assert_eq!(minimize.background, tokens.roles.surface_container_high);
+        assert_ne!(minimize.background, tokens.roles.error);
         assert_eq!(
             WindowControl::Close.colors(tokens, false),
             WindowControl::Minimize.colors(tokens, false)

@@ -24,9 +24,9 @@ use crate::{
 /// Hit width of the rail (`TIMELINE_WIDTH`); the grid reserves it, plus
 /// [`TIMELINE_RIGHT`], as its right padding.
 pub const TIMELINE_WIDTH: f32 = 10.0;
-/// The rail's distance from the right edge (`TIMELINE_RIGHT`), clear of the position
-/// bar.
-pub const TIMELINE_RIGHT: f32 = 24.0;
+/// The rail's distance from the right edge, clear of the position bar (`SCROLLBAR_RIGHT`
+/// 4 + `SCROLLBAR_WIDTH` 8, and 2 px between them).
+pub const TIMELINE_RIGHT: f32 = 14.0;
 /// The rail starts this far below the top of the viewport and ends as far above its
 /// bottom (`INSET`).
 pub const TIMELINE_INSET: f64 = 4.0;
@@ -520,19 +520,19 @@ pub mod visuals {
     pub const TICK_LABEL_RIGHT: f32 = 12.0;
     pub const TICK_LABEL_TOP: f32 = -6.0;
     pub const TICK_LABEL_SIZE: f32 = 10.0;
-    /// The month label: `right-5` of the rail, centred on its `y`, `px-2 py-1
-    /// text-xs` with a 1 px border.
+    /// The month label: a pill `right-5` of the rail, centred on its `y`, `px-2.5 py-1
+    /// label-md` with a 1 px border.
     pub const LABEL_RIGHT: f32 = 20.0;
-    pub const LABEL_PADDING_X: f32 = 8.0;
+    pub const LABEL_PADDING_X: f32 = 10.0;
     pub const LABEL_PADDING_Y: f32 = 4.0;
     pub const LABEL_BORDER: f32 = 1.0;
 
-    /// The month label's line: `text-xs`, 12 px on a 16 px line. [`TextStep::line_height`]
+    /// The month label's line: `label-md`, 12 px on a 16 px line. [`TextStep::line_height`]
     /// is a ratio, so the label draws with this and never with the ratio itself.
     ///
     /// [`TextStep::line_height`]: crate::theme::TextStep::line_height
     pub fn label_line_height() -> f32 {
-        TYPOGRAPHY.xs.line_height_px()
+        TYPOGRAPHY.label_md.line_height_px()
     }
 
     /// The month label's height (26 px): its line, `py-1` and the border. The label is
@@ -571,35 +571,37 @@ pub mod visuals {
 
     #[derive(Debug, Clone, Copy, PartialEq)]
     pub struct TimelineVisuals {
-        /// `hover:bg-base-content/5`
+        /// `on_surface` at 5 % under the pointer.
         pub rail_hover: Rgba,
-        /// `bg-primary/70`
+        /// `primary`.
         pub marker: Rgba,
-        /// `bg-base-content/30`
+        /// `on_surface_variant` at 40 %.
         pub tick: Rgba,
-        /// `text-base-content/60`
+        /// `on_surface_variant`.
         pub tick_label: Rgba,
-        /// `border-[var(--border-strong)] bg-[var(--surface-solid)]`
+        /// The month label: a pill on `surface_container_high` with an `outline_variant`
+        /// edge and `on_surface` text.
         pub label_border: Rgba,
         pub label_fill: Rgba,
-        /// `shadow-[var(--shadow-popover)]`
+        pub label_text: Rgba,
         pub label_shadow: &'static [Shadow],
-        /// `focus-visible:outline-2 focus-visible:outline-primary outline-offset-2`
+        /// A 2px `primary` outline at 2px.
         pub focus_ring: FocusRing,
     }
 
     pub fn timeline_visuals(tokens: &ThemeTokens) -> TimelineVisuals {
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         TimelineVisuals {
-            rail_hover: colors.base_content.with_alpha_percent(5),
-            marker: colors.primary.with_alpha_percent(70),
-            tick: colors.base_content.with_alpha_percent(30),
-            tick_label: colors.base_content.with_alpha_percent(60),
-            label_border: colors.border_strong,
-            label_fill: colors.surface_solid,
+            rail_hover: roles.on_surface.with_alpha_percent(5),
+            marker: roles.primary,
+            tick: roles.on_surface_variant.with_alpha_percent(40),
+            tick_label: roles.on_surface_variant,
+            label_border: roles.outline_variant,
+            label_fill: roles.surface_container_high,
+            label_text: roles.on_surface,
             label_shadow: tokens.shadows.popover,
             focus_ring: FocusRing {
-                color: colors.primary,
+                color: roles.primary,
                 width: 2.0,
                 offset: 2.0,
             },
@@ -817,14 +819,16 @@ mod tests {
     /// - `absolute right-5 -translate-y-1/2 whitespace-nowrap rounded-[var(--radius-surface)] border border-[var(--border-strong)] bg-[var(--surface-solid)] px-2 py-1 text-xs shadow-[var(--shadow-popover)]`
     #[test]
     fn the_rail_keeps_the_measures_copied_from_solid() {
-        assert_eq!((TIMELINE_WIDTH, TIMELINE_RIGHT), (10.0, 24.0));
+        // Design v2 moves the rail 10 px closer to the edge, so that it and the
+        // position bar fit in the grid's 24 px page margin.
+        assert_eq!((TIMELINE_WIDTH, TIMELINE_RIGHT), (10.0, 14.0));
         assert_eq!(
             TIMELINE_RIGHT + TIMELINE_WIDTH,
             crate::gallery::layout::area::PADDING_RIGHT
         );
     }
 
-    /// `text-xs` is 12 px on a 16 px line; with `py-1` and a 1 px border the month
+    /// `label-md` is 12 px on a 16 px line; with `py-1` and a 1 px border the month
     /// label is 26 px high. The type scale keeps line heights as ratios (16 / 12), so
     /// using the ratio as pixels drew a label 11.5 px high with its text spilling out.
     #[test]
@@ -834,7 +838,7 @@ mod tests {
     }
 
     /// The rail's layer is cut where the Solid scroller cuts it: at the viewport, which
-    /// begins 4 px above the rail, ends 4 px below it and 24 px right of it, and reaches
+    /// begins 4 px above the rail, ends 4 px below it and 14 px right of it, and reaches
     /// left to its own edge.
     ///
     /// The Solid layer lived inside the scroller, a sticky box at its top
@@ -847,9 +851,9 @@ mod tests {
             clip,
             visuals::RailClip {
                 top: 4.0,
-                right: 24.0,
+                right: 14.0,
                 bottom: 4.0,
-                left: 1406.0,
+                left: 1416.0,
             }
         );
         // The four offsets and the rail's own width make up the viewport's width.

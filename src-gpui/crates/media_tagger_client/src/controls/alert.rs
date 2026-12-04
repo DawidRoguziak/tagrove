@@ -1,5 +1,4 @@
-//! `UiAlert`: an inline message with an optional title, on the container role of its
-//! tone (design v2).
+//! `UiAlert`: an inline message with an optional title, tinted by its tone (design v2).
 
 use crate::theme::{Rgba, ThemeTokens, RADII, TYPOGRAPHY};
 
@@ -13,12 +12,14 @@ pub enum AlertTone {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AlertVisuals {
-    /// The tone's container: `tertiary_container` (info), `error_container` (error);
-    /// the palette has no warning container, so a warning is `warning` at 16 %.
+    /// An error takes `error_container`. Info and warning are a tint of their colour
+    /// over the surface (`primary` at 12 %, `warning` at 16 %): a full container would
+    /// shout for a message that only informs.
     pub background: Rgba,
-    /// The 1px edge: the fill's colour for a container, `warning` at 50 % for a warning.
+    /// The 1px edge: the fill's colour for an error, the tint's colour at 40 % (info)
+    /// or 50 % (warning).
     pub border: Rgba,
-    /// The title: `on_*_container` (`on_surface` for a warning).
+    /// The title: `on_error_container` for an error, `on_surface` otherwise.
     pub title: Rgba,
     /// The message, in the title's colour.
     pub body: Rgba,
@@ -41,9 +42,9 @@ pub fn alert_visuals(tokens: &ThemeTokens, tone: AlertTone) -> AlertVisuals {
     let roles = &tokens.roles;
     let (background, border, text) = match tone {
         AlertTone::Info => (
-            roles.tertiary_container,
-            roles.tertiary_container,
-            roles.on_tertiary_container,
+            roles.primary.with_alpha_percent(12),
+            roles.primary.with_alpha_percent(40),
+            roles.on_surface,
         ),
         AlertTone::Error => (
             roles.error_container,
@@ -77,26 +78,26 @@ mod tests {
     use crate::theme::Theme;
 
     #[test]
-    fn each_tone_takes_its_container_role() {
+    fn an_error_takes_its_container_and_info_and_warning_a_tint() {
         for theme in Theme::ALL {
             let tokens = theme.tokens();
             let roles = &tokens.roles;
-            for (tone, fill, text) in [
-                (
-                    AlertTone::Info,
-                    roles.tertiary_container,
-                    roles.on_tertiary_container,
-                ),
-                (
-                    AlertTone::Error,
-                    roles.error_container,
-                    roles.on_error_container,
-                ),
-            ] {
-                let visuals = alert_visuals(tokens, tone);
-                assert_eq!((visuals.background, visuals.border), (fill, fill));
-                assert_eq!((visuals.title, visuals.body), (text, text));
-            }
+            let error = alert_visuals(tokens, AlertTone::Error);
+            assert_eq!(
+                (error.background, error.border),
+                (roles.error_container, roles.error_container)
+            );
+            assert_eq!(
+                (error.title, error.body),
+                (roles.on_error_container, roles.on_error_container)
+            );
+            let info = alert_visuals(tokens, AlertTone::Info);
+            assert_eq!(info.background, roles.primary.with_alpha_percent(12));
+            assert_eq!(info.border, roles.primary.with_alpha_percent(40));
+            assert_eq!(
+                (info.title, info.body),
+                (roles.on_surface, roles.on_surface)
+            );
             let warning = alert_visuals(tokens, AlertTone::Warning);
             assert_eq!(warning.background, roles.warning.with_alpha_percent(16));
             assert_eq!(warning.border, roles.warning.with_alpha_percent(50));

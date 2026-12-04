@@ -43,7 +43,7 @@ use std::{
 };
 
 use gpui::{
-    canvas, div, prelude::*, px, relative, AnyElement, ClickEvent, Context, Entity, EventEmitter,
+    canvas, div, prelude::*, px, AnyElement, ClickEvent, Context, Div, Entity, EventEmitter,
     FocusHandle, MouseButton, MouseDownEvent, Pixels, ScrollEvent, SharedString, Size,
     Subscription, Task, Window,
 };
@@ -692,7 +692,8 @@ impl GalleryView {
         window: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let colors = &theme.tokens().colors;
+        let tokens = theme.tokens();
+        let roles = &tokens.roles;
         let model = self.runtime.read(cx).model();
         let runtime = self.runtime.downgrade();
 
@@ -704,8 +705,10 @@ impl GalleryView {
             .items_center()
             .gap(px(identity::GAP))
             .text_size(px(identity::FONT_SIZE))
+            .line_height(px(TYPOGRAPHY.title.line_height_px()))
             .font_family(fonts::DISPLAY)
             .font_weight(weight(identity::FONT_WEIGHT))
+            .text_color(color(roles.on_surface))
             .child(logo(theme.palette, identity::LOGO_SIZE))
             .child(PRODUCT_NAME);
 
@@ -718,20 +721,46 @@ impl GalleryView {
             )
             .tooltip(i18n.t("topBar.openSettings"))
             .size(search_row::SETTINGS_SIZE)
+            .icon_size(search_row::ICON_SIZE)
             .borderless(true)
-            .radius(island::PILL_RADIUS)
             .track_focus(&self.settings_opener)
             .on_click(move |_, _, cx| runtime::send(&runtime, RuntimeInput::OpenSettings, cx))
         };
+
+        // The settings button and the window buttons: round 28 px buttons in one pill.
+        let cluster = no_drag(
+            div()
+                .id("workspace-cluster")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(search_row::CLUSTER_GAP))
+                .p(px(search_row::CLUSTER_PADDING))
+                .rounded(px(RADII.full))
+                .border_1()
+                .border_color(color(roles.outline_variant))
+                .bg(color(roles.surface_container_low)),
+        )
+        .child(
+            div()
+                .id("open-settings-slot")
+                .debug_selector(|| OPEN_SETTINGS_ID.to_owned())
+                .child(hooks::target(hooks::Target::SettingsButton, open_settings)),
+        )
+        .child(chrome::window_controls(
+            i18n,
+            theme,
+            chrome::window_state(window),
+            false,
+        ));
 
         let search = drag_surface(
             div()
                 .flex()
                 .items_center()
+                .justify_between()
                 .gap(px(search_row::COLUMN_GAP))
-                .min_h(px(search_row::MIN_HEIGHT))
-                .py(px(search_row::PADDING_Y))
-                .px(px(search_row::PADDING_X)),
+                .min_h(px(search_row::MIN_HEIGHT)),
             &self.drag,
         )
         .child(identity)
@@ -742,50 +771,31 @@ impl GalleryView {
                     .debug_selector(|| SEARCH_SLOT_SELECTOR.to_owned())
                     .flex()
                     .flex_1()
+                    .justify_center()
                     .min_w_0(),
             )
             .child(self.search.clone()),
         )
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(search_row::ACTIONS_GAP))
-                .child(
-                    no_drag(
-                        div()
-                            .id("open-settings-slot")
-                            .debug_selector(|| OPEN_SETTINGS_ID.to_owned()),
-                    )
-                    .child(hooks::target(hooks::Target::SettingsButton, open_settings)),
-                )
-                .child(chrome::window_controls(
-                    i18n,
-                    theme,
-                    chrome::window_state(window),
-                )),
-        );
+        .child(cluster);
 
+        // The item count: a dot and the count in mono, without a chip.
         let count = div()
             .debug_selector(|| COUNT_SELECTOR.to_owned())
             .flex()
             .flex_none()
             .items_center()
             .gap(px(count_chip::GAP))
-            .py(px(count_chip::PADDING_Y))
-            .px(px(count_chip::PADDING_X))
-            .rounded(px(count_chip::RADIUS))
-            .bg(color(colors.surface_muted))
             .font_family(fonts::MONO)
-            .text_size(px(count_chip::FONT_SIZE))
-            .text_color(color(colors.text_muted))
+            .text_size(px(TYPOGRAPHY.mono_sm.size))
+            .line_height(px(TYPOGRAPHY.mono_sm.line_height_px()))
+            .font_weight(weight(TYPOGRAPHY.weight_medium))
+            .text_color(color(roles.on_surface_variant))
             .child(
                 div()
                     .size(px(count_chip::DOT_SIZE))
                     .flex_none()
                     .rounded_full()
-                    .bg(color(colors.primary)),
+                    .bg(color(roles.accent)),
             )
             .child(item_count(i18n, model.query().total()));
 
@@ -793,13 +803,17 @@ impl GalleryView {
             .flex()
             .items_center()
             .gap(px(tools_row::TILE_SIZE_GAP))
-            .border_l_1()
-            .border_color(color(colors.border_soft))
-            .pl(px(tools_row::TILE_SIZE_PADDING_LEFT))
+            .child(
+                Icon::new(media_tagger_client::icons::IconName::Grid)
+                    .size(tools_row::TILE_SIZE_ICON_SIZE)
+                    .color(color(roles.on_surface_variant)),
+            )
             .child(
                 div()
-                    .text_size(px(TYPOGRAPHY.xs.size))
-                    .text_color(color(colors.text_muted))
+                    .text_size(px(TYPOGRAPHY.label_md.size))
+                    .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                    .text_color(color(roles.on_surface_variant))
                     .child(i18n.t("controls.tileSize")),
             )
             .child(
@@ -817,17 +831,16 @@ impl GalleryView {
             .items_center()
             .gap(px(tools_row::GAP))
             .min_h(px(tools_row::MIN_HEIGHT))
-            .py(px(tools_row::PADDING_Y))
-            .px(px(tools_row::PADDING_X))
-            // Media kind and favourites, then the tag list's place (E13).
+            // Media kind, the tag list and favourites, then the count.
             .children(self.search.read(cx).tools(i18n, theme, cx))
+            .child(super::search::tools_divider(theme))
             .child(count)
             .child(
                 div()
                     .ml_auto()
                     .flex()
                     .items_center()
-                    .gap(px(tools_row::SIZING_GAP))
+                    .gap(px(tools_row::GAP))
                     .child(hooks::target(
                         hooks::Target::BulkToggle,
                         self.bulk_toggle(i18n, cx),
@@ -835,11 +848,10 @@ impl GalleryView {
                     .child(tile_size),
             );
 
-        // The line between the rows stops short of the island's sides.
+        // The line between the rows, across the island's content box (`border-t`).
         let divider = div()
-            .mx(px(island::DIVIDER_INSET))
-            .h(px(1.0))
-            .bg(color(colors.border_soft));
+            .h(px(island::DIVIDER))
+            .bg(color(roles.outline_variant));
 
         // Reports the island's height after layout, applied after this frame. An
         // absolute child is laid out from the padding box, inside the borders, so the
@@ -865,28 +877,54 @@ impl GalleryView {
             .size_full()
         };
 
-        // The floating island (ADR 0070): over the grid, which scrolls under it. It
-        // takes the pointer from what lies beneath, but not the wheel: the wheel over
-        // it scrolls the grid.
-        div()
-            .debug_selector(|| HEADER_SELECTOR.to_owned())
-            .absolute()
-            // Inside the tiles' columns, not flush with them.
-            .top(px(island::TOP))
-            .left(px(area::PADDING_LEFT + island::TILE_INSET))
-            .right(px(area::PADDING_RIGHT + island::TILE_INSET))
-            .rounded(px(island::RADIUS))
-            .bg(color(colors.window_chrome_bg))
-            .border_1()
-            .border_color(color(colors.border_soft))
-            .shadow(box_shadows(theme.tokens().shadows.floating))
-            .block_mouse_except_scroll()
-            .child(measure)
-            .child(search)
-            .child(divider)
-            .child(tools)
-            .children(self.search.read(cx).validation(i18n, cx))
-            .into_any_element()
+        // The floating island (ADR 0070, design v2 D11): over the grid, which scrolls
+        // under it. It takes the pointer from what lies beneath, but not the wheel: the
+        // wheel over it scrolls the grid.
+        self.across_island(
+            div()
+                .debug_selector(|| HEADER_SELECTOR.to_owned())
+                .absolute()
+                .top(px(island::TOP)),
+        )
+        .flex()
+        .flex_col()
+        .gap(px(island::ROW_GAP))
+        .px(px(island::PADDING_X))
+        .py(px(island::PADDING_Y))
+        .rounded(px(island::RADIUS))
+        .bg(color(tokens.island_fill()))
+        .border_1()
+        .border_color(color(roles.outline_variant))
+        .shadow(box_shadows(tokens.island_shadow()))
+        .block_mouse_except_scroll()
+        .child(measure)
+        .child(search)
+        .child(divider)
+        .child(tools)
+        .children(self.search.read(cx).validation(i18n, cx))
+        .into_any_element()
+    }
+
+    /// Where the floating header lies: its left edge in the viewport and its width,
+    /// at most `island::MAX_WIDTH` and centred over the tiles (D11). `None` before the
+    /// viewport was measured, when the island spans the tiles' columns less the inset.
+    pub fn island_span(&self) -> Option<(f32, f32)> {
+        self.viewport_size.map(|size| {
+            island::span(
+                area::PADDING_LEFT,
+                gallery_layout::tile_area_width(f32::from(size.width)),
+            )
+        })
+    }
+
+    /// Places `element` across the island's span.
+    fn across_island(&self, element: Div) -> Div {
+        match self.island_span() {
+            Some((left, width)) => element.left(px(left)).w(px(width)),
+            None => element
+                .left(px(area::PADDING_LEFT + island::TILE_INSET))
+                .right(px(area::PADDING_RIGHT + island::TILE_INSET)),
+        }
     }
 
     fn empty_state(
@@ -897,7 +935,7 @@ impl GalleryView {
         window: &Window,
     ) -> AnyElement {
         use media_tagger_client::shell::empty_state as layout;
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         let height = (f32::from(window.viewport_size().height) - layout::VIEWPORT_INSET).max(0.0);
         let runtime = self.runtime.downgrade();
         div()
@@ -922,9 +960,9 @@ impl GalleryView {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .rounded(px(RADII.control))
+                    .rounded(px(RADII.lg))
                     .bg(color(
-                        colors
+                        roles
                             .primary
                             .with_alpha_percent(layout::ICON_TILE_FILL_PERCENT),
                     ))
@@ -939,10 +977,10 @@ impl GalleryView {
                             .left(px(-layout::ICON_TILE_RING_WIDTH))
                             .right(px(-layout::ICON_TILE_RING_WIDTH))
                             .bottom(px(-layout::ICON_TILE_RING_WIDTH))
-                            .rounded(px(RADII.control + layout::ICON_TILE_RING_WIDTH))
+                            .rounded(px(RADII.lg + layout::ICON_TILE_RING_WIDTH))
                             .border_1()
                             .border_color(color(
-                                colors
+                                roles
                                     .primary
                                     .with_alpha_percent(layout::ICON_TILE_RING_PERCENT),
                             )),
@@ -950,25 +988,25 @@ impl GalleryView {
                     .child(
                         Icon::new(state.icon())
                             .size(layout::ICON_SIZE)
-                            .color(color(colors.primary_text)),
+                            .color(color(roles.primary)),
                     ),
             )
             .child(
                 div()
                     .debug_selector(|| EMPTY_STATE_TITLE_SELECTOR.to_owned())
-                    .text_size(px(layout::TITLE_SIZE))
-                    .line_height(relative(layout::TITLE_LINE_HEIGHT))
+                    .text_size(px(layout::TITLE.size))
+                    .line_height(px(layout::TITLE.line_height_px()))
                     .font_family(fonts::DISPLAY)
                     .font_weight(weight(TYPOGRAPHY.heading_weight))
-                    .text_color(color(colors.base_content))
+                    .text_color(color(roles.on_surface))
                     .child(i18n.t(state.title_key())),
             )
             .child(
                 div()
                     .max_w(px(layout::DESCRIPTION_MAX_WIDTH))
-                    .text_size(px(layout::DESCRIPTION_SIZE))
-                    .line_height(relative(layout::DESCRIPTION_LINE_HEIGHT))
-                    .text_color(color(colors.text_muted))
+                    .text_size(px(layout::DESCRIPTION.size))
+                    .line_height(px(layout::DESCRIPTION.line_height_px()))
+                    .text_color(color(roles.on_surface_variant))
                     .child(i18n.t(state.description_key())),
             )
             .when_some(state.action_key(), |element, key| {
@@ -1232,17 +1270,17 @@ impl Render for GalleryView {
             .left_0()
             .size_full()
         };
-        // The strip above the floating header moves the window, as the header does. It
-        // lies over the rows under the covered band, so it keeps the press as the island
-        // does; the wheel still scrolls the grid.
+        // The strip above the floating header, across the tiles' columns, moves the
+        // window, as the header does. It lies over the rows under the covered band, so it
+        // keeps the press as the island does; the wheel still scrolls the grid.
         let drag_strip = drag_surface(
             div()
                 .absolute()
                 .top_0()
-                // Only above the island: the margins beside it hold the position bar and
-                // the timeline, which start 4 px below the top.
-                .left(px(area::PADDING_LEFT + island::TILE_INSET))
-                .right(px(area::PADDING_RIGHT + island::TILE_INSET))
+                // Across the tiles' columns, beside the island too: the margins hold the
+                // position bar and the timeline, which start 4 px below the top.
+                .left(px(area::PADDING_LEFT))
+                .right(px(area::PADDING_RIGHT))
                 .h(px(island::TOP))
                 .block_mouse_except_scroll(),
             &self.drag,

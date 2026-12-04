@@ -1,79 +1,62 @@
-//! Measures of the search header and its suggestion list, in CSS pixels, from
-//! `SearchTagatorWrapper.tsx`, `SearchSuggestionsList.tsx`,
-//! `SearchSuggestionOption.tsx` and `src/styles.css`.
+//! Measures of the search capsule in the gallery's island and of its suggestion list,
+//! in CSS pixels, from the gallery mockups of design v2 (`docs/design/mockups`,
+//! "Unified Spotlight Search Capsule").
 
-/// `.workspace-search-field`: `gap-2 rounded-[var(--radius-control)] border
-/// border-[var(--border-strong)] bg-[var(--surface-muted)] px-2
-/// focus-within:border-primary`.
+/// The capsule: `flex-1 max-w-xl gap-2 pl-3 pr-1 py-1 rounded-full border
+/// bg-surface-container-low`, the border `primary` while the focus is in it.
 pub mod field {
     pub const GAP: f32 = 8.0;
-    /// Wider than the Tauri field's 8 px: the frame is a pill in the floating header.
-    pub const PADDING_X: f32 = 12.0;
-    /// The frame's border (`border`).
+    /// `pl-3`.
+    pub const PADDING_LEFT: f32 = 12.0;
+    /// `py-1`.
+    pub const PADDING_Y: f32 = 4.0;
+    /// The capsule's border (`border`).
     pub const BORDER: f32 = 1.0;
-    /// The magnifier. Its `h-4 w-4` loses to `UiIcon`'s own `h-5 w-5` (both
-    /// classes are on the element and Tailwind emits `h-5` later), so the Tauri
-    /// application draws it 20 pixels square.
-    pub const ICON_SIZE: f32 = 20.0;
-    /// The input (`filter-input font-mono h-8 px-1 py-2`).
-    pub const INPUT_HEIGHT: f32 = 32.0;
-    /// The clear button (`h-8 w-8`, transparent).
-    pub const CLEAR_SIZE: f32 = 32.0;
-    /// The clear button's icon (`UiIconButton`'s `h-5 w-5`).
-    pub const CLEAR_ICON_SIZE: f32 = 20.0;
-    /// The Search button (`h-7 text-xs`).
+    /// The magnifier, 16 px.
+    pub const ICON_SIZE: f32 = 16.0;
+    /// The input, as high as the Search button.
+    pub const INPUT_HEIGHT: f32 = 28.0;
+    /// The clear button: a round 28 px transparent button with a 16 px icon.
+    pub const CLEAR_SIZE: f32 = 28.0;
+    pub const CLEAR_ICON_SIZE: f32 = 16.0;
+    /// The Search button (`h-7 px-3.5 label-md`).
     pub const SUBMIT_HEIGHT: f32 = 28.0;
-    pub const SUBMIT_FONT_SIZE: f32 = 12.0;
-    /// The Search button sits this far from the pill's right end.
-    pub const SUBMIT_INSET: f32 = 3.0;
+    pub const SUBMIT_FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.label_md.size;
+    /// The Search button sits this far from the pill's right end (`pr-1`).
+    pub const SUBMIT_INSET: f32 = 4.0;
 
     /// Where the input's box starts, from the frame's left edge: border, padding,
     /// magnifier and gap. The suggestion list hangs below this box, so it starts
     /// there too.
     pub fn input_left() -> f32 {
-        BORDER + PADDING_X + ICON_SIZE + GAP
+        BORDER + PADDING_LEFT + ICON_SIZE + GAP
     }
 }
 
-/// `.search-shortcut`: the key hint.
+/// The key hint: `px-1.5 py-0.5 rounded-full bg-surface-container-high mono-sm`.
 pub mod shortcut_hint {
-    pub const RADIUS: f32 = 3.0;
-    pub const PADDING_Y: f32 = 1.0;
-    pub const PADDING_X: f32 = 5.0;
-    pub const FONT_SIZE: f32 = 11.0;
-    /// The `font` shorthand resets the line height to `normal`: JetBrains Mono's
-    /// ascent and descent at 11 pixels, rounded each (11 + 3), not the root's 1.5.
-    /// The hint is 16 pixels high in the Tauri capture.
-    pub const LINE_HEIGHT: f32 = 14.0;
-    /// The hint of a platform that is not macOS (`navigator.platform`); key names
-    /// are not translated in the Tauri interface either.
+    pub const PADDING_Y: f32 = 2.0;
+    pub const PADDING_X: f32 = 6.0;
+    /// `mono-sm`: 12/16.
+    pub const FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.mono_sm.size;
+    pub const LINE_HEIGHT: f32 = 16.0;
+    /// The hint of a platform that is not macOS; key names are not translated.
     pub const TEXT: &str = "Ctrl K";
 }
 
-/// The tools row's own part: media kind, favourites and the divider before the tag
-/// list (`.workspace-tools` children).
-pub mod tools {
-    /// The favourites button (`h-8 w-8`).
-    pub const FAVORITES_SIZE: f32 = 32.0;
-    /// The divider: `mx-1 h-5 border-l`. It is drawn as a filled box one pixel
-    /// wide: GPUI draws no left border on a box only as wide as that border (its
-    /// quad shader picks the right border, of width 0, for the middle column).
-    pub const DIVIDER_MARGIN_X: f32 = 4.0;
-    pub const DIVIDER_HEIGHT: f32 = 20.0;
-    pub const DIVIDER_WIDTH: f32 = 1.0;
-}
-
-/// The validation alert under the header (`px-5 pb-2`).
+/// The validation alert inside the island, below the tools row.
 pub mod alert {
-    pub const PADDING_X: f32 = 20.0;
-    pub const PADDING_BOTTOM: f32 = 8.0;
+    /// Between the tools row and the alert (the island's row gap).
+    pub const PADDING_TOP: f32 = 4.0;
 }
 
-/// The suggestion list (`SearchSuggestionsList`, inline strategy, below the input).
+/// The suggestion list below the input: a `rounded-md` popover on
+/// `surface_container_lowest` (light) or `surface_container_low` (dark), the active row
+/// `primary` at 12 %.
 pub mod list {
-    /// `top-[calc(100%+8px)]`.
+    /// Between the capsule and the list.
     pub const GAP: f32 = 8.0;
-    /// `max-h-[min(18rem,45vh)]`: 288 px or 45 % of the window's height.
+    /// 288 px or 45 % of the window's height.
     pub const MAX_HEIGHT: f32 = 288.0;
     pub const MAX_HEIGHT_VIEWPORT_FRACTION: f32 = 0.45;
     /// `p-1.5`, `gap-0.5`.
@@ -82,10 +65,10 @@ pub mod list {
     /// An option: `px-2.5 py-[7px]`.
     pub const OPTION_PADDING_X: f32 = 10.0;
     pub const OPTION_PADDING_Y: f32 = 7.0;
-    /// The active option's `inset 0 0 0 1px` ring.
-    pub const ACTIVE_RING_WIDTH: f32 = 1.0;
-    /// `hover:bg-base-content/12`.
-    pub const HOVER_FILL_PERCENT: u8 = 12;
+    /// The active option's fill: `primary` at 12 %.
+    pub const ACTIVE_FILL_PERCENT: u8 = 12;
+    /// An option under the pointer: `on_surface` at 8 %.
+    pub const HOVER_FILL_PERCENT: u8 = 8;
 
     /// The list's height limit in a window `viewport_height` tall.
     pub fn max_height(viewport_height: f32) -> f32 {
@@ -134,17 +117,23 @@ mod tests {
     use super::{field, highlight_runs, list};
 
     #[test]
-    fn the_input_starts_41_pixels_into_the_pill() {
-        // The border, the pill's 12 px padding (the Tauri field had 8), the 20 px
-        // magnifier and the gap: the input's box and the suggestion list under it.
-        assert_eq!(field::ICON_SIZE, 20.0);
-        assert_eq!(field::input_left(), 1.0 + 12.0 + 20.0 + 8.0);
+    fn the_input_starts_37_pixels_into_the_capsule() {
+        // The border, the capsule's 12 px padding, the 16 px magnifier and the gap: the
+        // input's box and the suggestion list under it.
+        assert_eq!(field::ICON_SIZE, 16.0);
+        assert_eq!(field::input_left(), 1.0 + 12.0 + 16.0 + 8.0);
+        // The capsule is as high as the island's first row.
+        assert_eq!(
+            field::SUBMIT_HEIGHT + 2.0 * (field::PADDING_Y + field::BORDER),
+            crate::shell::search_row::MIN_HEIGHT
+        );
     }
 
     #[test]
-    fn the_key_hint_is_16_pixels_high_as_in_the_tauri_header() {
-        use super::shortcut_hint::{LINE_HEIGHT, PADDING_Y};
-        assert_eq!(LINE_HEIGHT + 2.0 * PADDING_Y, 16.0);
+    fn the_key_hint_is_a_20_pixel_pill_in_mono() {
+        use super::shortcut_hint::{FONT_SIZE, LINE_HEIGHT, PADDING_Y};
+        assert_eq!(LINE_HEIGHT + 2.0 * PADDING_Y, 20.0);
+        assert_eq!(FONT_SIZE, 12.0);
     }
 
     #[test]

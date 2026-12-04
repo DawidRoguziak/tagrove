@@ -41,7 +41,7 @@ use crate::{
         fonts,
         icon::Icon,
         spinner::Spinner,
-        theme::{box_shadow, box_shadows, color, focus_ring, weight, RingBorder},
+        theme::{box_shadow, color, focus_ring, weight, RingBorder},
     },
     views::lightbox::texture_bounds,
 };
@@ -170,12 +170,12 @@ pub enum GalleryEvent {
     OpenAsset { asset_id: i64, index: usize },
 }
 
-/// The ring of a selected tile or slot: `0 0 0 2px var(--color-primary)`.
+/// The ring of a selected tile or slot: 2px of `primary` around it.
 fn selection_ring(theme: Theme) -> Shadow {
     Shadow::ring(
         false,
         tile_layout::SELECTION_RING_WIDTH,
-        theme.tokens().colors.primary,
+        theme.tokens().roles.primary,
     )
 }
 
@@ -197,8 +197,11 @@ pub fn cover_bounds(bounds: Bounds<Pixels>, pixels: (u32, u32)) -> Bounds<Pixels
     }
 }
 
-/// One tile: the thumbnail, the delayed loader while it is on its way, the chip of a
-/// video or a GIF and, when it is selected, the primary ring and the check mark.
+/// One tile (design v2, D13): `rounded-lg` on `surface_container` with a 1px
+/// `outline_variant` edge that turns `primary` under the pointer (no zoom: every hover
+/// would raster the thumbnail anew). It holds the thumbnail, the delayed loader while
+/// it is on its way, the chip of a video or a GIF and, when it is selected, the
+/// primary ring and the check mark.
 #[allow(clippy::too_many_arguments)]
 pub fn tile(
     asset: &AssetSummary,
@@ -212,12 +215,9 @@ pub fn tile(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let tokens = theme.tokens();
-    let colors = &tokens.colors;
-    let fill = colors
-        .base_300
-        .with_alpha_percent(tile_layout::FILL_PERCENT);
-    let hover_shadow = box_shadows(tokens.shadows.tile_hover);
-    let inner_radius = (RADII.tile - 1.0).max(0.0);
+    let roles = &tokens.roles;
+    let inner_radius = (RADII.lg - 1.0).max(0.0);
+    let hover_edge = color(roles.primary);
     let tile = div()
         .id(("gallery-tile", index))
         .debug_selector(|| tile_selector(index))
@@ -233,21 +233,19 @@ pub fn tile(
         })
         .absolute()
         .size(px(size))
-        .rounded(px(RADII.tile))
+        .rounded(px(RADII.lg))
         .border_1()
-        .border_color(color(colors.border_soft))
-        .bg(color(fill))
+        .border_color(color(roles.outline_variant))
+        .bg(color(roles.surface_container))
         .overflow_hidden()
         .on_click(on_click);
-    // A selected tile keeps the hover edge under its ring
-    // (`shadow-[0_0_0_2px_var(--color-primary),var(--shadow-tile-hover)]`); the ring is
-    // drawn last, so it lies on top.
+    // A selected tile has the primary edge and the ring around it; the hover edge
+    // shows on the others.
     let tile = if selected {
-        let mut shadows = hover_shadow;
-        shadows.push(box_shadow(&selection_ring(theme)));
-        tile.shadow(shadows)
+        tile.border_color(hover_edge)
+            .shadow(vec![box_shadow(&selection_ring(theme))])
     } else {
-        tile.hover(move |style| style.shadow(hover_shadow.clone()))
+        tile.hover(move |style| style.border_color(hover_edge))
     };
     // Once the tile's animation has a frame, the frame alone shows, on the tile's
     // fill as on the lightbox's stage: the thumbnail is its first frame flattened to
@@ -286,8 +284,8 @@ pub fn tile(
                     .justify_center()
                     .rounded(px(inner_radius))
                     .bg(color(
-                        colors
-                            .base_100
+                        roles
+                            .surface_container_lowest
                             .with_alpha_percent(tile_layout::LOADER_VEIL_PERCENT),
                     ))
                     .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme))
@@ -346,12 +344,12 @@ pub fn tile(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(RADII.tile))
-                .bg(color(colors.primary))
+                .rounded_full()
+                .bg(color(roles.primary))
                 .child(
-                    Icon::new(IconName::CheckSquare)
+                    Icon::new(IconName::CheckCircle)
                         .size(tile_layout::SELECTION_MARK_ICON_SIZE)
-                        .color(color(colors.primary_content)),
+                        .color(color(roles.on_primary)),
                 ),
         )
     } else {
@@ -375,8 +373,8 @@ pub fn tile(
 }
 
 /// A slot whose asset is not loaded yet. It pulses unless fast scrolling paused
-/// demand, when nothing is on its way. Inside a selected range it has the ring of a
-/// selected tile (`ring-2 ring-primary`).
+/// demand, when nothing is on its way. It is a tile's shape on
+/// `surface_container_high`; inside a selected range it has the ring of a selected tile.
 pub fn placeholder(
     index: usize,
     size: f32,
@@ -384,27 +382,23 @@ pub fn placeholder(
     selected: bool,
     theme: Theme,
 ) -> AnyElement {
-    let colors = &theme.tokens().colors;
+    let roles = &theme.tokens().roles;
     let slot = div()
         .debug_selector(|| placeholder_selector(index))
         .absolute()
         .size(px(size))
-        .rounded(px(RADII.surface))
-        .bg(color(
-            colors
-                .base_300
-                .with_alpha_percent(tile_layout::PLACEHOLDER_FILL_PERCENT),
-        ))
+        .rounded(px(RADII.lg))
+        .bg(color(roles.surface_container_high))
         // A ring around the slot, not a shadow: GPUI draws a shadow beneath the whole
         // element, and the slot's fill lets it through.
         .when(selected, |slot| {
             slot.child(focus_ring(
                 FocusRing {
-                    color: colors.primary,
+                    color: roles.primary,
                     width: tile_layout::SELECTION_RING_WIDTH,
                     offset: 0.0,
                 },
-                RADII.surface,
+                RADII.lg,
                 RingBorder::NONE,
             ))
         });
@@ -420,30 +414,35 @@ pub fn placeholder(
     }
 }
 
-/// The backplate behind a run of `lanes` adjacent tiles of one media group.
+/// The backplate behind a run of `lanes` adjacent tiles of one media group: `primary`
+/// at 16 % with an `outline` edge.
 pub fn group_plate(lanes: usize, size: f32, gap: f32, theme: Theme) -> Div {
-    let colors = &theme.tokens().colors;
+    let roles = &theme.tokens().roles;
     let outset = tile_layout::GROUP_PLATE_OUTSET;
     let width = lanes as f32 * size + lanes.saturating_sub(1) as f32 * gap + 2.0 * outset;
     div()
         .absolute()
         .w(px(width))
         .h(px(size + 2.0 * outset))
-        .rounded(px(RADII.surface + outset))
-        .bg(color(colors.gallery_group_bg))
+        .rounded(px(RADII.lg + outset))
+        .bg(color(
+            roles
+                .primary
+                .with_alpha_percent(tile_layout::GROUP_PLATE_FILL_PERCENT),
+        ))
         .border_1()
-        .border_color(color(colors.gallery_group_edge))
+        .border_color(color(roles.outline))
 }
 
-/// The end of the result with its count (`GalleryStatusFooter`).
+/// The end of the result with its count.
 pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
-    let colors = &theme.tokens().colors;
+    let roles = &theme.tokens().roles;
     let rule = || {
         div()
             .h(px(1.0))
             .flex_1()
             .min_w_0()
-            .bg(color(colors.border_soft))
+            .bg(color(roles.outline_variant))
     };
     div()
         .debug_selector(|| FOOTER_SELECTOR.to_owned())
@@ -474,21 +473,22 @@ pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
                         .justify_center()
                         .size(px(footer::MARK_SIZE))
                         .rounded_full()
-                        .bg(color(colors.surface_raised))
+                        .bg(color(roles.surface_container_high))
                         .child(
                             Icon::new(IconName::CheckCircle)
                                 .size(footer::MARK_ICON_SIZE)
-                                .color(color(colors.success)),
+                                .color(color(roles.success)),
                         ),
                 )
                 .child(rule()),
         )
         .child(
             div()
-                .text_size(px(footer::TITLE_SIZE))
-                .line_height(px(footer::TITLE_LINE_HEIGHT))
-                .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                .text_color(color(colors.base_content))
+                .text_size(px(footer::TITLE.size))
+                .line_height(px(footer::TITLE.line_height_px()))
+                .font_family(fonts::DISPLAY)
+                .font_weight(weight(TYPOGRAPHY.heading_weight))
+                .text_color(color(roles.on_surface))
                 .child(i18n.t("gallery.endOfResults")),
         )
         .child(
@@ -498,24 +498,25 @@ pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
                 .justify_center()
                 .gap(px(footer::GAP))
                 .font_family(fonts::MONO)
-                .text_size(px(footer::COUNT_SIZE))
-                .line_height(px(footer::COUNT_LINE_HEIGHT))
-                .text_color(color(colors.text_muted))
+                .text_size(px(footer::COUNT.size))
+                .line_height(px(footer::COUNT.line_height_px()))
+                .font_weight(weight(TYPOGRAPHY.weight_medium))
+                .text_color(color(roles.on_surface_variant))
                 .child(
                     div()
                         .size(px(footer::DOT_SIZE))
                         .flex_none()
                         .rounded_full()
-                        .bg(color(colors.success)),
+                        .bg(color(roles.success)),
                 )
                 .child(result_count(i18n, total)),
         )
 }
 
-/// The rectangle of a drag selection, `width` by `height`
-/// (`border border-primary bg-primary/20`). It takes no input.
+/// The rectangle of a drag selection, `width` by `height`: a `primary` edge on
+/// `primary` at 20 %. It takes no input.
 pub fn selection_rectangle(width: f32, height: f32, theme: Theme) -> Div {
-    let primary = theme.tokens().colors.primary;
+    let primary = theme.tokens().roles.primary;
     div()
         .debug_selector(|| SELECTION_RECTANGLE_SELECTOR.to_owned())
         .absolute()
@@ -537,7 +538,7 @@ pub fn load_error_banner(
     control_pressed: Rc<Cell<bool>>,
     on_retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let colors = &theme.tokens().colors;
+    let roles = &theme.tokens().roles;
     div()
         .id("gallery-load-error")
         .debug_selector(|| LOAD_ERROR_SELECTOR.to_owned())
@@ -549,17 +550,13 @@ pub fn load_error_banner(
         .justify_between()
         .gap(px(error_banner::GAP))
         .px(px(error_banner::PADDING_X))
-        .rounded(px(RADII.surface))
+        .rounded(px(RADII.md))
         .border_1()
-        .border_color(color(
-            colors
-                .error
-                .with_alpha_percent(error_banner::BORDER_PERCENT),
-        ))
-        .bg(color(
-            colors.error.with_alpha_percent(error_banner::FILL_PERCENT),
-        ))
-        .text_size(px(TYPOGRAPHY.sm.size))
+        .border_color(color(roles.error_container))
+        .bg(color(roles.error_container))
+        .text_color(color(roles.on_error_container))
+        .text_size(px(TYPOGRAPHY.body_sm.size))
+        .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
         .child(i18n.t("gallery.loadError"))
         .child(RetryButton {
             label: SharedString::from(i18n.t("gallery.retry")),
@@ -571,7 +568,7 @@ pub fn load_error_banner(
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// The banner's Retry button (`btn btn-xs btn-outline`). Like the kit's buttons it is a
+/// The banner's Retry button: a secondary pill, 28 px high. Like the kit's buttons it is a
 /// tab stop that Enter and Space activate (GPUI's keyboard click), with the focus
 /// handle in its element state and the button outline while the keyboard focused it.
 #[derive(IntoElement)]
@@ -585,10 +582,15 @@ struct RetryButton {
 impl RenderOnce for RetryButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tokens = self.theme.tokens();
-        let content = tokens.colors.base_content;
-        let inverse = tokens.colors.base_100;
-        let ring =
-            button_visuals(tokens, ButtonVariant::Secondary, ButtonState::default()).focus_ring;
+        let rest = button_visuals(tokens, ButtonVariant::Secondary, ButtonState::default());
+        let hover = button_visuals(
+            tokens,
+            ButtonVariant::Secondary,
+            ButtonState {
+                hovered: true,
+                disabled: false,
+            },
+        );
         let id = ElementId::from(LOAD_RETRY_ID);
         let focus_handle = keyed_focus_handle(&id, window, cx);
         let focus_visible = focus_visible::ring_shows(&focus_handle, window, cx);
@@ -602,15 +604,16 @@ impl RenderOnce for RetryButton {
             .flex_none()
             .items_center()
             .h(px(error_banner::BUTTON_HEIGHT))
-            .px(px(error_banner::BUTTON_PADDING_X))
-            .rounded(px(RADII.field))
+            .px(px(rest.padding_x))
+            .rounded(px(error_banner::BUTTON_HEIGHT / 2.0))
             .border_1()
-            .border_color(color(content))
-            .text_color(color(content))
-            .text_size(px(error_banner::BUTTON_FONT_SIZE))
-            .font_weight(weight(TYPOGRAPHY.weight_semibold))
+            .border_color(color(rest.border))
+            .bg(color(rest.background))
+            .text_color(color(rest.text))
+            .text_size(px(rest.font_size))
+            .font_weight(weight(rest.font_weight))
             .cursor_pointer()
-            .hover(move |style| style.bg(color(content)).text_color(color(inverse)))
+            .hover(move |style| style.bg(color(hover.background)))
             // Seen before the viewport's own press handler, which lies beneath.
             .on_mouse_down(MouseButton::Left, {
                 let control_pressed = self.control_pressed;
@@ -618,8 +621,11 @@ impl RenderOnce for RetryButton {
             })
             .on_click(self.on_click)
             .when(focus_visible, |button| {
-                // `btn-outline`: a 1 px border.
-                button.child(focus_ring(ring, RADII.field, RingBorder::all(1.0)))
+                button.child(focus_ring(
+                    rest.focus_ring,
+                    error_banner::BUTTON_HEIGHT / 2.0,
+                    RingBorder::all(rest.border_width),
+                ))
             })
             .child(self.label)
     }

@@ -113,8 +113,10 @@ struct MotionSample {
     distance: f64,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct VirtualGrid {
+    /// The gap between tiles: [`GRID_GAP`] unless made with [`Self::with_gap`].
+    gap: f64,
     geometry: GridGeometry,
     tile_size: f64,
     count: usize,
@@ -129,9 +131,34 @@ pub struct VirtualGrid {
     idle: Option<RequestToken>,
 }
 
+impl Default for VirtualGrid {
+    fn default() -> Self {
+        Self::with_gap(GRID_GAP)
+    }
+}
+
 impl VirtualGrid {
+    /// A grid with the gallery's gap ([`GRID_GAP`]).
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A grid whose tiles lie `gap` apart. The gallery uses [`Self::new`]; tests that
+    /// pin the numbers of another gap make their grid with this.
+    pub fn with_gap(gap: f64) -> Self {
+        Self {
+            gap,
+            geometry: GridGeometry::default(),
+            tile_size: 0.0,
+            count: 0,
+            layout: GridLayout::default(),
+            offset: 0.0,
+            rows: None,
+            paused: false,
+            motion: VecDeque::new(),
+            tokens: Tokens::default(),
+            idle: None,
+        }
     }
 
     pub fn geometry(&self) -> GridGeometry {
@@ -301,7 +328,7 @@ impl VirtualGrid {
         let next = grid_layout(
             geometry.width,
             tile_size,
-            GRID_GAP,
+            self.gap,
             if geometry.width > 0.0 { count } else { 0 },
         );
         let prior = self.layout;
@@ -400,6 +427,12 @@ mod tests {
         model::{Model, RequestToken},
     };
 
+    /// The tests below pin the numbers of the Solid grid, whose tiles were 12 px apart.
+    /// The gap is a parameter of the layout; design v2's 16 px is pinned by
+    /// `the_gallery_s_grid_lays_tiles_16_pixels_apart_under_the_island` and the
+    /// geometry and layout tests.
+    const SOLID_GAP: f64 = 12.0;
+
     const GEOMETRY: GridGeometry = GridGeometry {
         width: 988.0,
         viewport: 600.0,
@@ -409,7 +442,7 @@ mod tests {
     };
 
     fn grid(count: usize) -> VirtualGrid {
-        let mut grid = VirtualGrid::new();
+        let mut grid = VirtualGrid::with_gap(SOLID_GAP);
         grid.handle(GridInput::Layout {
             geometry: GEOMETRY,
             count,
@@ -439,6 +472,38 @@ mod tests {
         (first..=last)
             .map(|page| page * DEFAULT_QUERY_PAGE_SIZE)
             .collect()
+    }
+
+    /// Design v2 (D13): 16 px between tiles; under the floating island the first row
+    /// lies the lead below the viewport's top, and the rows in view start below the
+    /// covered band (ADR 0070).
+    #[test]
+    fn the_gallery_s_grid_lays_tiles_16_pixels_apart_under_the_island() {
+        use crate::gallery::GRID_GAP;
+        let cover = 10.0 + 90.0;
+        let mut grid = VirtualGrid::new();
+        grid.handle(GridInput::Layout {
+            geometry: GridGeometry {
+                width: 1392.0,
+                viewport: 900.0,
+                lead: cover + 24.0,
+                trail: 132.0,
+                cover,
+            },
+            count: 10_000,
+            tile_size: 188.0,
+        });
+        let layout = *grid.layout();
+        assert_eq!(GRID_GAP, 16.0);
+        assert_eq!((layout.columns, layout.size, layout.gap), (6, 218.0, 16.0));
+        assert_eq!(layout.stride, 234.0);
+        // The first row lies 24 px below the island at the top of the result.
+        assert_eq!(grid.row_y(0), cover + 24.0);
+        assert_eq!(grid.row_y(1), cover + 24.0 + 234.0);
+        // A jump puts the row at the island's bottom edge, not under it.
+        grid.handle(GridInput::JumpToIndex(600));
+        assert_eq!(grid.row_y(100), cover);
+        assert_eq!(grid.range().expect("rows").visible_start_index, 600);
     }
 
     #[test]
@@ -497,7 +562,7 @@ mod tests {
 
     #[test]
     fn the_offset_is_exact_at_the_millionth_slot() {
-        let mut grid = VirtualGrid::new();
+        let mut grid = VirtualGrid::with_gap(SOLID_GAP);
         grid.handle(GridInput::Layout {
             geometry: GridGeometry {
                 width: 588.0,
@@ -606,7 +671,7 @@ mod tests {
             cover: 80.0,
             ..GEOMETRY
         };
-        let mut grid = VirtualGrid::new();
+        let mut grid = VirtualGrid::with_gap(SOLID_GAP);
         grid.handle(GridInput::Layout {
             geometry: covered,
             count: 10_000,

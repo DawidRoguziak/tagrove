@@ -53,10 +53,16 @@ async function tagOneTile(command) {
   assert.deepEqual(saved.notices, []);
 }
 
-// A search for the tag: the first Enter may take a suggestion, a later one applies the text.
+// A search for the tag: the first Enter may take a suggestion, a later one applies the text. A
+// picked suggestion is a chip (ADR 0072): Ctrl+A and BackSpace empty the input, and BackSpace in
+// the empty input pulls the last chip back, so the pair repeats until the draft is empty.
 async function searchTag(command) {
   await command("click", "@search-field");
-  await command("keys", "Control", "a");
+  for (let round = 0; round < 32; round += 1) {
+    await command("keys", "Control", "a");
+    const { snapshot } = await command("keys", "BackSpace");
+    if (snapshot.search.text === "") break;
+  }
   await command("type", TAG);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const { snapshot } = await command("keys", "Enter");

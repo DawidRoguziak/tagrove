@@ -62,6 +62,7 @@
     "placeholder": "Tagy: kočka dovolená -pes",
     "syntaxHint": "kočka dovolená -pes\ntags\ntags:3\ngN:Výlet 2026",
     "tagSuggestions": "Návrhy tagů",
+    "removeToken": "Odebrat {{tag}}",
     "mediaKind": "Typ média",
     "mediaKinds": {
       "all": "Vše",

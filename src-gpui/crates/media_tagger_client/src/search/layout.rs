@@ -33,6 +33,48 @@ pub mod field {
     }
 }
 
+/// A chip of the field (plan new-design-v2, D16; ADR 0072): `inline-flex gap-1 pl-2 pr-1
+/// py-0.5 rounded-full label-sm`, its × a round 14 px button with a 12 px icon. The
+/// chips stand 4 px apart and 4 px before the input, on one line that never wraps.
+pub mod chip {
+    use crate::{
+        search::ChipKind,
+        theme::{ColorRoles, Rgba},
+    };
+
+    pub const PADDING_LEFT: f32 = 8.0;
+    pub const PADDING_RIGHT: f32 = 4.0;
+    pub const PADDING_Y: f32 = 2.0;
+    /// Between the label and the ×.
+    pub const GAP: f32 = 4.0;
+    /// `label-sm`: 11/14 at semibold.
+    pub const FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.label_sm.size;
+    pub const LINE_HEIGHT: f32 = 14.0;
+    /// The × (`w-3.5 h-3.5`) and its icon.
+    pub const REMOVE_SIZE: f32 = 14.0;
+    pub const REMOVE_ICON_SIZE: f32 = 12.0;
+    /// Between two chips, and between the last chip and the input (`gap-1`).
+    pub const ROW_GAP: f32 = 4.0;
+    /// The input keeps this much room (`min-w-[80px]`); the chips before it give way
+    /// and show their end.
+    pub const INPUT_MIN_WIDTH: f32 = 80.0;
+
+    /// The fill and the ink of a chip: a tag on `surface_container_high`, an excluded
+    /// tag on `error_container`, an operator on `surface_variant` (in mono).
+    pub fn colors(roles: &ColorRoles, kind: ChipKind) -> (Rgba, Rgba) {
+        match kind {
+            ChipKind::Tag => (roles.surface_container_high, roles.on_surface),
+            ChipKind::NegatedTag => (roles.error_container, roles.on_error_container),
+            ChipKind::Operator => (roles.surface_variant, roles.on_surface_variant),
+        }
+    }
+
+    /// A chip is 18 px high: one `label-sm` line and `py-0.5`.
+    pub fn height() -> f32 {
+        LINE_HEIGHT + 2.0 * PADDING_Y
+    }
+}
+
 /// The key hint: `px-1.5 py-0.5 rounded-full bg-surface-container-high mono-sm`.
 pub mod shortcut_hint {
     pub const PADDING_Y: f32 = 2.0;
@@ -56,6 +98,9 @@ pub mod alert {
 pub mod list {
     /// Between the capsule and the list.
     pub const GAP: f32 = 8.0;
+    /// The list hangs below the input, which chips can make narrow: it is at least
+    /// this wide.
+    pub const MIN_WIDTH: f32 = 240.0;
     /// 288 px or 45 % of the window's height.
     pub const MAX_HEIGHT: f32 = 288.0;
     pub const MAX_HEIGHT_VIEWPORT_FRACTION: f32 = 0.45;
@@ -127,6 +172,35 @@ mod tests {
             field::SUBMIT_HEIGHT + 2.0 * (field::PADDING_Y + field::BORDER),
             crate::shell::search_row::MIN_HEIGHT
         );
+    }
+
+    #[test]
+    fn a_chip_is_an_18_pixel_pill_with_a_14_pixel_remove_button() {
+        use super::chip;
+        use crate::{search::ChipKind, theme::Theme};
+        assert_eq!(chip::height(), 18.0);
+        assert_eq!(chip::FONT_SIZE, 11.0);
+        assert!(chip::REMOVE_SIZE <= chip::height());
+        // The chip fits the input's line.
+        assert!(chip::height() <= field::INPUT_HEIGHT);
+        for theme in [
+            Theme::from(crate::theme::ThemeName::Light),
+            Theme::from(crate::theme::ThemeName::Dark),
+        ] {
+            let roles = &theme.tokens().roles;
+            assert_eq!(
+                chip::colors(roles, ChipKind::Tag),
+                (roles.surface_container_high, roles.on_surface)
+            );
+            assert_eq!(
+                chip::colors(roles, ChipKind::NegatedTag),
+                (roles.error_container, roles.on_error_container)
+            );
+            assert_eq!(
+                chip::colors(roles, ChipKind::Operator).1,
+                roles.on_surface_variant
+            );
+        }
     }
 
     #[test]

@@ -62,6 +62,7 @@
     "placeholder": "Теги: кот отпуск -собака",
     "syntaxHint": "кот отпуск -собака\ntags\ntags:3\ngN:Поездка 2026",
     "tagSuggestions": "Подсказки тегов",
+    "removeToken": "Убрать {{tag}}",
     "mediaKind": "Тип медиа",
     "mediaKinds": {
       "all": "Все",

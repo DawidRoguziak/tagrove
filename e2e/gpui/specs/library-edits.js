@@ -39,10 +39,20 @@ async function addTag(command, field, tag) {
   return (await command("keys", "Enter")).snapshot;
 }
 
-async function search(command, text) {
+// Empties the search field: Ctrl+A and BackSpace empty its input, and a BackSpace in the empty
+// input pulls the last chip back as text (ADR 0072), so the pair repeats until the draft is empty.
+async function clearSearchField(command) {
   await command("click", "@search-field");
-  await command("keys", "Control", "a");
-  await command("keys", "BackSpace");
+  for (let round = 0; round < 32; round += 1) {
+    await command("keys", "Control", "a");
+    const { snapshot } = await command("keys", "BackSpace");
+    if (snapshot.search.text === "") return;
+  }
+  throw new Error("the search field did not empty");
+}
+
+async function search(command, text) {
+  await clearSearchField(command);
   if (text) await command("type", text);
   // The search field picks its first suggestion on Enter once one has arrived; the Search
   // button submits the typed draft itself.
@@ -107,6 +117,13 @@ export const steps = Object.freeze([
     async run(command) {
       assert.equal((await search(command, LIGHTBOX_TAG)).library.results, 1);
       assert.equal((await search(command, `-${DOCK_TAG}`)).library.results, SEEDED - 2);
+      // A token followed by a space is a chip; its × takes the token out of the draft and
+      // searches at once (ADR 0072).
+      assert.equal((await search(command, `-${DOCK_TAG} `)).library.results, SEEDED - 2);
+      const removed = (await command("click", "@button:search.removeToken.0")).snapshot;
+      assert.equal(removed.search.text, "");
+      assert.deepEqual(removed.search.applied.exclude, []);
+      assert.equal(removed.library.results, SEEDED);
       assert.equal((await search(command, "")).library.results, SEEDED);
       const favorites = (await command("click", "@button:search.favoritesOnly.enable")).snapshot;
       assert.equal(favorites.search.favoritesOnly, true);

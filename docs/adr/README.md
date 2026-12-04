@@ -108,3 +108,4 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0068](0068-gpui-animation-budgets-from-the-memory-the-machine-has.md) | The animations' budgets come from the memory the machine has | Accepted | 2026-12-01 |
 | [0069](0069-gpui-lightbox-pointer-leaves-the-arrows-to-the-results.md) | In the lightbox a pointer leaves the arrows to the results | Accepted | 2026-12-01 |
 | [0070](0070-gpui-floating-header-and-rounded-window.md) | A floating header over the gallery and a rounded window with its own shadow | Accepted | 2026-12-01 |
+| [0072](0072-search-field-chips-are-a-view-of-the-draft.md) | The search field's chips are a view of the draft, and a chip's × submits | Accepted | 2026-12-04 |

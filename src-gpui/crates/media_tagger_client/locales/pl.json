@@ -62,6 +62,7 @@
     "placeholder": "Tagi: kot wakacje -pies",
     "syntaxHint": "kot wakacje -pies\ntags\ntags:3\ngN:Wakacje 2026",
     "tagSuggestions": "Podpowiedzi tagów",
+    "removeToken": "Usuń {{tag}}",
     "mediaKind": "Typ mediów",
     "mediaKinds": {
       "all": "Wszystkie",

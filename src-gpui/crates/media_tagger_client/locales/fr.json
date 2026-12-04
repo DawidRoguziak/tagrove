@@ -62,6 +62,7 @@
     "placeholder": "Tags : chat vacances -chien",
     "syntaxHint": "chat vacances -chien\ntags\ntags:3\ngN:Vacances 2026",
     "tagSuggestions": "Suggestions de tags",
+    "removeToken": "Retirer {{tag}}",
     "mediaKind": "Type de média",
     "mediaKinds": {
       "all": "Tout",

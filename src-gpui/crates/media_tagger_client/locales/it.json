@@ -62,6 +62,7 @@
     "placeholder": "Tag: gatto vacanza -cane",
     "syntaxHint": "gatto vacanza -cane\ntags\ntags:3\ngN:Viaggio 2026",
     "tagSuggestions": "Suggerimenti tag",
+    "removeToken": "Rimuovi {{tag}}",
     "mediaKind": "Tipo di media",
     "mediaKinds": {
       "all": "Tutti",

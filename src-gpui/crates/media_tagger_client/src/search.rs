@@ -13,6 +13,7 @@
 //! - [`suggestions`]: the application's one suggestion client (`SuggestionClient`):
 //!   one search at a time on the executor, the latest request per editor, obsolete
 //!   answers dropped;
+//! - [`chips`]: the completed tokens of the draft the search field draws as chips;
 //! - [`combobox`]: one suggesting text field (`SearchTagator` with
 //!   `createSuggestions`): when it asks for suggestions, which it shows, the keys of
 //!   its list, picking and Retry;
@@ -23,6 +24,7 @@
 //! See `docs/subsystems/search-tags-and-media-groups.md`, "GPUI port: search".
 
 pub mod active_token;
+pub mod chips;
 pub mod combobox;
 pub mod filters;
 pub mod grammar;
@@ -38,6 +40,7 @@ pub use active_token::{
     apply_suggestion_to_value, collect_used_tags, normalize_tag_token, read_active_token,
     ActiveToken,
 };
+pub use chips::{remove_chip, split_draft, unchip_last, Chip, ChipKind, DraftChips};
 pub use combobox::{Combobox, ComboboxConfig, ComboboxEffect, ComboboxKey};
 pub use filters::{
     build_filter_descriptor, media_kind_label_key, media_kind_value, meta_filter_key,

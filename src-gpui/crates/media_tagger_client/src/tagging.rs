@@ -39,6 +39,7 @@ pub const TAG_EDITOR_COMBOBOX: ComboboxConfig = ComboboxConfig {
     auto_select_first: false,
     pick_to_owner: true,
     keep_open_on_pick: true,
+    chip_on_pick: false,
 };
 
 /// Where the suggestion list opens (`suggestionsPlacement`).
@@ -252,6 +253,7 @@ mod tests {
                 auto_select_first: false,
                 pick_to_owner: true,
                 keep_open_on_pick: true,
+                chip_on_pick: false,
             }
         );
     }

@@ -51,14 +51,19 @@ pub struct ComboboxConfig {
     /// With [`Self::pick_to_owner`]: the list stays open after a pick
     /// (`keepSuggestionsOpenOnPick`).
     pub keep_open_on_pick: bool,
+    /// A tag picked for the last token of the value is followed by a space, so the
+    /// search field shows it as a chip (plan new-design-v2, D15; ADR 0072).
+    pub chip_on_pick: bool,
 }
 
 impl ComboboxConfig {
-    /// The search field: picks replace the token, the first item is active.
+    /// The search field: picks replace the token and make the last one a chip, the
+    /// first item is active.
     pub const SEARCH: Self = Self {
         auto_select_first: true,
         pick_to_owner: false,
         keep_open_on_pick: false,
+        chip_on_pick: true,
     };
 }
 
@@ -451,10 +456,16 @@ impl Combobox {
         let Some(token) = read_active_token(&self.value, self.caret) else {
             return Vec::new();
         };
-        let (value, caret) = apply_suggestion_to_value(&self.value, &token, tag);
+        let (mut value, mut caret) = apply_suggestion_to_value(&self.value, &token, tag);
+        let mut text = suggestion_replacement(&token, tag);
+        if self.config.chip_on_pick && token.end == self.value.len() {
+            text.push(' ');
+            value.push(' ');
+            caret += 1;
+        }
         effects.push(ComboboxEffect::ReplaceToken {
             range: token.start..token.end,
-            text: suggestion_replacement(&token, tag),
+            text,
             value: value.clone(),
             caret,
         });

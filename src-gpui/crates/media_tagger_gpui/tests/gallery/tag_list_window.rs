@@ -252,7 +252,7 @@ fn clicks_choose_tags_and_apply_searches_closes_and_restores_the_focus(cx: &mut 
     let filter = window
         .update(&mut cx, |shell, _, cx| {
             let gallery = shell.gallery().expect("the gallery").read(cx);
-            gallery.search().read(cx).input().read(cx).text().to_owned()
+            gallery.search().read(cx).field_text(cx)
         })
         .unwrap();
     assert_eq!(filter, "camera -cat");
@@ -598,7 +598,7 @@ fn shift_enter_excludes_literal_names_and_apply_searches_for_them(cx: &mut TestA
     let filter = window
         .update(&mut cx, |shell, _, cx| {
             let gallery = shell.gallery().expect("the gallery").read(cx);
-            gallery.search().read(cx).input().read(cx).text().to_owned()
+            gallery.search().read(cx).field_text(cx)
         })
         .unwrap();
     assert_eq!(filter, "-__proto__ -constructor");

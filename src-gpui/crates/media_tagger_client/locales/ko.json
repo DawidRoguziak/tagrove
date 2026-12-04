@@ -62,6 +62,7 @@
     "placeholder": "태그: cat vacation -dog",
     "syntaxHint": "cat vacation -dog\ntags\ntags:3\ngN:Trip 2026",
     "tagSuggestions": "태그 제안",
+    "removeToken": "{{tag}} 제거",
     "mediaKind": "미디어 종류",
     "mediaKinds": {
       "all": "전체",

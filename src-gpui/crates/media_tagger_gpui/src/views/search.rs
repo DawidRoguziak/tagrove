@@ -10,6 +10,12 @@
 //! A change of the draft that did not come from the field (Clear) is written back into
 //! it.
 //!
+//! The completed tokens of the draft are drawn as chips before the input, which holds
+//! only the rest ([`split_draft`]; plan new-design-v2, D14–D16; ADR 0072). The
+//! suggestion session works on the whole draft, so its offsets are offsets into the
+//! draft; the view moves them by where the input's text starts. A chip's × removes its
+//! token and submits; Backspace in the empty input pulls the last chip back as text.
+//!
 //! The view lives as long as the gallery view; its session state (focus, open list,
 //! active item) goes with it, the draft stays in the runtime.
 
@@ -18,21 +24,22 @@ use std::{rc::Rc, sync::Arc};
 use gpui::{
     actions, deferred, div, prelude::*, px, relative, AnyElement, App, Context, Div, Entity,
     FocusHandle, Focusable, FontWeight, HighlightStyle, KeyBinding, MouseButton, Role,
-    SharedString, Stateful, StyledText, Subscription, Window,
+    SharedString, Stateful, StyledText, Subscription, WeakEntity, Window,
 };
 use media_tagger_client::{
     controls::{AlertTone, ButtonVariant},
-    i18n::{I18n, Language},
+    i18n::{I18n, Language, Params},
     icons::IconName,
     runtime::RuntimeInput,
     search::{
-        layout::{self, field, highlight_runs, list, shortcut_hint},
-        media_kind_label_key, media_kind_value, parse_media_kind_value, Combobox, ComboboxConfig,
-        ComboboxEffect, ComboboxKey, EditorId, SearchCommand, TagSuggestion, MEDIA_KIND_OPTIONS,
+        layout::{self, chip as chip_layout, field, highlight_runs, list, shortcut_hint},
+        media_kind_label_key, media_kind_value, parse_media_kind_value, split_draft, unchip_last,
+        Chip, ChipKind, Combobox, ComboboxConfig, ComboboxEffect, ComboboxKey, EditorId,
+        SearchCommand, TagSuggestion, MEDIA_KIND_OPTIONS,
     },
     shell::{search_row, tools_row},
     shortcuts::{ShortcutCommand, SHORTCUTS},
-    text::FieldChrome,
+    text::{Edit, FieldChrome},
     theme::{Theme, ThemeName, RADII, TYPOGRAPHY},
 };
 
@@ -48,7 +55,7 @@ use crate::{
         scrollbar::ScrollArea,
         segmented::{SegmentedControl, SegmentedEvent, SegmentedOption},
         text_input::{actions as field_actions, TextInput, TextInputEvent},
-        theme::{self, color},
+        theme::{self, color, weight},
         tooltip::TooltipExt,
     },
 };
@@ -78,6 +85,24 @@ pub const SUBMIT_ID: &str = "search-submit";
 pub const RETRY_ID: &str = "search-suggestions-retry";
 pub const FAVORITES_ID: &str = "search-favorites";
 pub const VALIDATION_SELECTOR: &str = "search-validation";
+/// The box of the chips before the input; drawn only while there are chips.
+pub const CHIPS_SELECTOR: &str = "search-chips";
+
+/// The debug selector of the chip at `index`.
+pub fn chip_selector(index: usize) -> String {
+    format!("search-chip-{index}")
+}
+
+/// The debug selector of the × of the chip at `index`.
+pub fn chip_remove_selector(index: usize) -> String {
+    format!("search-chip-remove-{index}")
+}
+
+/// The window driver's name for the × of the chip at `index`
+/// (`@button:search.removeToken.<index>`).
+pub fn chip_remove_target(index: usize) -> String {
+    format!("search.removeToken.{index}")
+}
 
 /// The debug selector of the suggestion at `index`.
 pub fn option_selector(index: usize) -> String {
@@ -117,6 +142,8 @@ pub struct SearchBar {
     /// focus is anywhere in it (`focus-within`).
     frame_focus: FocusHandle,
     language: Language,
+    /// The draft has chips, so the input shows no placeholder.
+    chips_shown: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -142,13 +169,17 @@ impl SearchBar {
                 model.library().known_tags().clone(),
             )
         };
+        let split = split_draft(&draft);
+        let chips_shown = !split.chips.is_empty();
         let input = cx.new(|cx| {
             let mut input = TextInput::themed(window, cx);
             input.set_chrome(FieldChrome::Bare, cx);
             input.set_height(Some(field::INPUT_HEIGHT), cx);
-            input.set_placeholder(i18n.t("search.placeholder"), cx);
+            if !chips_shown {
+                input.set_placeholder(i18n.t("search.placeholder"), cx);
+            }
             input.set_label(i18n.t("search.placeholder"), cx);
-            input.set_text(&draft, cx);
+            input.set_text(split.remainder(&draft), cx);
             input
         });
         let kind = cx.new(|cx| {
@@ -166,19 +197,29 @@ impl SearchBar {
         let input_focus = input.focus_handle(cx);
         let subscriptions = vec![
             cx.subscribe_in(&input, window, |this, input, event, window, cx| {
-                let (text, caret) = {
+                // The draft is the chips' part of the runtime's draft and the input's
+                // text; the caret is an offset into it.
+                let draft = this.draft(cx);
+                let start = split_draft(&draft).remainder_start;
+                let (value, caret) = {
                     let input = input.read(cx);
-                    (input.text().to_owned(), input.selection_start())
+                    let mut value = String::with_capacity(start + input.text().len());
+                    value.push_str(&draft[..start]);
+                    value.push_str(input.text());
+                    (value, start + input.selection_start())
                 };
                 let effects = match event {
                     // A change the combobox made itself (a picked suggestion, a draft
-                    // written back) is no typing.
-                    TextInputEvent::Changed if text != this.combobox.value() => {
+                    // written back, the input's text moved into chips) is no typing.
+                    TextInputEvent::Changed if value != this.combobox.value() => {
                         this.send(
-                            RuntimeInput::Search(SearchCommand::Change(text.clone())),
+                            RuntimeInput::Search(SearchCommand::Change(value.clone())),
                             cx,
                         );
-                        this.combobox.input(&text, caret)
+                        let effects = this.combobox.input(&value, caret);
+                        // A token that whitespace completed becomes a chip.
+                        this.show_draft(&value, caret, cx);
+                        effects
                     }
                     _ => this.combobox.caret_moved(caret),
                 };
@@ -232,6 +273,7 @@ impl SearchBar {
             suggestions_scroll: ScrollArea::new(),
             frame_focus: cx.focus_handle(),
             language,
+            chips_shown,
             _subscriptions: subscriptions,
         }
     }
@@ -248,8 +290,75 @@ impl SearchBar {
         self.frame_focus.contains_focused(window, cx) && window.is_window_active()
     }
 
+    /// The input: the draft's text after its chips.
     pub fn input(&self) -> &Entity<TextInput> {
         &self.input
+    }
+
+    /// The runtime's draft.
+    fn draft(&self, cx: &App) -> String {
+        self.runtime
+            .read(cx)
+            .model()
+            .search()
+            .filter_input()
+            .to_owned()
+    }
+
+    /// The text the field shows: the chips' part of the draft, then the input's text.
+    /// It is the draft whenever the view is in step with the runtime.
+    pub fn field_text(&self, cx: &App) -> String {
+        let draft = self.draft(cx);
+        let start = split_draft(&draft).remainder_start;
+        format!("{}{}", &draft[..start], self.input.read(cx).text())
+    }
+
+    /// Shows `draft` in the field: `render` draws its chips, the input gets the rest
+    /// with the caret at `caret` (an offset into the draft), and the placeholder only
+    /// while there is no chip.
+    fn show_draft(&mut self, draft: &str, caret: usize, cx: &mut Context<Self>) {
+        let split = split_draft(draft);
+        let remainder = split.remainder(draft);
+        if self.input.read(cx).text() != remainder {
+            let at = caret
+                .saturating_sub(split.remainder_start)
+                .min(remainder.len());
+            self.input.update(cx, |input, cx| {
+                input.set_text(remainder, cx);
+                input.set_selection(at..at, cx);
+            });
+        }
+        let chips_shown = !split.chips.is_empty();
+        if chips_shown != self.chips_shown {
+            self.chips_shown = chips_shown;
+            let placeholder = if chips_shown {
+                String::new()
+            } else {
+                self.runtime.read(cx).i18n().t("search.placeholder")
+            };
+            self.input
+                .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+        }
+        cx.notify();
+    }
+
+    /// Backspace in the empty input: the last chip becomes the input's text, not
+    /// submitted (D15). `false` when there is nothing to pull back, so the key goes on.
+    fn unchip(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        {
+            let input = self.input.read(cx);
+            if !input.text().is_empty() || input.is_composing() {
+                return false;
+            }
+        }
+        let Some(next) = unchip_last(&self.draft(cx)) else {
+            return false;
+        };
+        self.send(RuntimeInput::Search(SearchCommand::UnchipLast), cx);
+        let effects = self.combobox.input(&next, next.len());
+        self.show_draft(&next, next.len(), cx);
+        self.run(effects, window, cx);
+        true
     }
 
     pub fn kind_control(&self) -> &Entity<SegmentedControl> {
@@ -292,11 +401,23 @@ impl SearchBar {
             match effect {
                 ComboboxEffect::Suggest(input) => self.send(RuntimeInput::Suggestions(input), cx),
                 ComboboxEffect::ReplaceToken {
-                    range, text, value, ..
+                    range,
+                    text,
+                    value,
+                    caret,
                 } => {
+                    // The token is in the input: its range moves by the chips' part of
+                    // the draft before the change.
+                    let start = split_draft(&self.draft(cx)).remainder_start;
+                    let range = range.start.saturating_sub(start)..range.end.saturating_sub(start);
                     self.input
                         .update(cx, |input, cx| input.replace_range(range, &text, cx));
-                    self.send(RuntimeInput::Search(SearchCommand::Change(value)), cx);
+                    self.send(
+                        RuntimeInput::Search(SearchCommand::Change(value.clone())),
+                        cx,
+                    );
+                    // A pick for the last token ends in a space: it becomes a chip.
+                    self.show_draft(&value, caret, cx);
                 }
                 ComboboxEffect::Submit => {
                     self.send(RuntimeInput::Search(SearchCommand::Submit), cx)
@@ -345,19 +466,23 @@ impl SearchBar {
         for event in events {
             effects.extend(self.combobox.receive(event));
         }
-        if draft != self.input.read(cx).text() {
+        if draft != self.combobox.value() {
             effects.extend(self.combobox.set_value(&draft, draft.len()));
-            self.input
-                .update(cx, |input, cx| input.set_text(&draft, cx));
         }
+        self.show_draft(&draft, draft.len(), cx);
         self.kind.update(cx, |control, cx| {
             control.set_value(Some(media_kind_value(kind).into()), cx)
         });
         if language != self.language {
             self.language = language;
             let i18n = I18n::new(language);
+            let placeholder = if self.chips_shown {
+                String::new()
+            } else {
+                i18n.t("search.placeholder")
+            };
             self.input.update(cx, |input, cx| {
-                input.set_placeholder(i18n.t("search.placeholder"), cx);
+                input.set_placeholder(placeholder, cx);
                 input.set_label(i18n.t("search.placeholder"), cx);
             });
             self.kind.update(cx, |control, cx| {
@@ -465,6 +590,7 @@ impl SearchBar {
             body.absolute()
                 .left_0()
                 .right_0()
+                .min_w(px(list::MIN_WIDTH))
                 .top(relative(1.))
                 .mt(px(list::GAP))
                 .max_h(px(max_height)),
@@ -472,6 +598,68 @@ impl SearchBar {
         .with_priority(1)
         .into_any_element()
     }
+}
+
+/// One chip (D16): the token as written on a pill coloured by its kind, an operator in
+/// mono, and a × that removes the token and submits. The × has an accessible name and
+/// no tooltip of its own.
+fn chip_element(
+    index: usize,
+    chip: &Chip,
+    i18n: &I18n<'_>,
+    theme: Theme,
+    bar: WeakEntity<SearchBar>,
+    runtime: WeakEntity<Runtime>,
+) -> AnyElement {
+    let (fill, ink) = chip_layout::colors(&theme.tokens().roles, chip.kind);
+    let name = i18n.t_with(
+        "search.removeToken",
+        &Params::new().with("tag", chip.label.as_str()),
+    );
+    let remove = Button::icon(("search-chip-remove", index), IconName::Close, name)
+        .size(chip_layout::REMOVE_SIZE)
+        .icon_size(chip_layout::REMOVE_ICON_SIZE)
+        .transparent(true)
+        .tint(Some(ink))
+        .debug_selector(chip_remove_selector(index))
+        .on_click(move |_, window, cx| {
+            crate::runtime::send(
+                &runtime,
+                RuntimeInput::Search(SearchCommand::RemoveChip(index)),
+                cx,
+            );
+            // The focus stays in the field, as after Clear.
+            if let Some(bar) = bar.upgrade() {
+                let handle = bar.read(cx).input.focus_handle(cx);
+                window.focus(&handle, cx);
+            }
+        });
+    let target = chip_remove_target(index);
+    div()
+        .id(("search-chip", index))
+        .debug_selector(move || chip_selector(index))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(chip_layout::GAP))
+        .pl(px(chip_layout::PADDING_LEFT))
+        .pr(px(chip_layout::PADDING_RIGHT))
+        .py(px(chip_layout::PADDING_Y))
+        .rounded(px(RADII.full))
+        .bg(color(fill))
+        .text_color(color(ink))
+        .font_family(if chip.kind == ChipKind::Operator {
+            fonts::MONO
+        } else {
+            fonts::SANS
+        })
+        .text_size(px(chip_layout::FONT_SIZE))
+        .line_height(px(chip_layout::LINE_HEIGHT))
+        .font_weight(weight(TYPOGRAPHY.weight_semibold))
+        .whitespace_nowrap()
+        .child(SharedString::from(chip.label.clone()))
+        .child(hooks::target(Target::Button(&target), remove))
+        .into_any_element()
 }
 
 /// A thin vertical line between the groups of the tools row (`h-3.5 w-px
@@ -610,8 +798,16 @@ impl Render for SearchBar {
             .debug_selector(|| INPUT_SELECTOR.to_owned())
             .relative()
             .flex_1()
-            .min_w_0()
+            .min_w(px(chip_layout::INPUT_MIN_WIDTH))
             .text_size(px(TYPOGRAPHY.body_sm.size))
+            // Backspace at the start of the empty input pulls the last chip back.
+            .capture_action(
+                cx.listener(|this, action: &field_actions::EditText, window, cx| {
+                    if action.0 == Edit::DeleteBackward && this.unchip(window, cx) {
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .on_action(cx.listener(|this, _: &field_actions::Confirm, window, cx| {
                 if !this.key(ComboboxKey::Enter, window, cx) {
                     cx.propagate();
@@ -642,6 +838,41 @@ impl Render for SearchBar {
             )
             .child(self.input.clone())
             .children(list);
+
+        // The chips stand before the input on one line. When they do not fit, their box
+        // gives way down to nothing and shows their end, so the last chips and the
+        // caret stay in view; arrows never enter them.
+        let draft = self.draft(cx);
+        let split = split_draft(&draft);
+        let chips = (!split.chips.is_empty()).then(|| {
+            div()
+                .debug_selector(|| CHIPS_SELECTOR.to_owned())
+                .flex()
+                .min_w_0()
+                .overflow_hidden()
+                .justify_end()
+                .items_center()
+                .gap(px(chip_layout::ROW_GAP))
+                // A press on a chip only puts the focus in the input (D15).
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        window.prevent_default();
+                        this.focus(window, cx);
+                    }),
+                )
+                .children(split.chips.iter().enumerate().map(|(index, chip)| {
+                    chip_element(index, chip, &i18n, theme, this.clone(), runtime.clone())
+                }))
+        });
+        let tokens = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(chip_layout::ROW_GAP))
+            .children(chips)
+            .child(hooks::target(Target::SearchField, input));
 
         let hint = div()
             .debug_selector(|| HINT_SELECTOR.to_owned())
@@ -725,7 +956,7 @@ impl Render for SearchBar {
                     .size(field::ICON_SIZE)
                     .color(color(roles.on_surface_variant)),
             )
-            .child(hooks::target(Target::SearchField, input))
+            .child(tokens)
             .children(retry)
             .child(hint)
             .child(clear)

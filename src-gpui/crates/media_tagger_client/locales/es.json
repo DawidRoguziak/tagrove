@@ -62,6 +62,7 @@
     "placeholder": "Etiquetas: gato vacaciones -perro",
     "syntaxHint": "gato vacaciones -perro\ntags\ntags:3\ngN:Viaje 2026",
     "tagSuggestions": "Sugerencias de etiquetas",
+    "removeToken": "Quitar {{tag}}",
     "mediaKind": "Tipo de medio",
     "mediaKinds": {
       "all": "Todo",

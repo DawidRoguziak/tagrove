@@ -52,6 +52,12 @@ Aim at named targets instead of pixels with `@name` (`click <session> @search-fi
 `testing.md`, "Named targets" (`tile:<n>`, `search-field`, `settings-button`, `bulk-toggle`,
 `button:<i18n-key>`, `field:<id>`, `timeline-rail`, ...).
 
+The search field draws each token followed by a space as a chip before its input (ADR 0072):
+`type <session> "cat -dog "` gives two chips and an empty input (`search.text` is the whole
+draft), `click <session> @button:search.removeToken.<n>` removes chip `n` and searches at once,
+and `keys <session> BackSpace` in the empty input pulls the last chip back as text. Ctrl+A selects
+only the input, so emptying the field takes Ctrl+A and BackSpace until `search.text` is `""`.
+
 ```sh
 bun run gpui:control click <session> @settings-button
 bun run gpui:control click <session> @button:settings.scan.chooseFolder

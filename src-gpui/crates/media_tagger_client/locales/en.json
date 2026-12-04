@@ -62,6 +62,7 @@
     "placeholder": "Tags: cat vacation -dog",
     "syntaxHint": "cat vacation -dog\ntags\ntags:3\ngN:Trip 2026",
     "tagSuggestions": "Tag suggestions",
+    "removeToken": "Remove {{tag}}",
     "mediaKind": "Media kind",
     "mediaKinds": {
       "all": "All",

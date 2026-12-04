@@ -137,7 +137,8 @@ pub mod search_helpers {
         window
             .update(cx, |shell, _, cx| {
                 let gallery = shell.gallery().expect("the gallery").read(cx);
-                gallery.search().read(cx).input().read(cx).text().to_owned()
+                // The chips and the input together (ADR 0072).
+                gallery.search().read(cx).field_text(cx)
             })
             .unwrap()
     }

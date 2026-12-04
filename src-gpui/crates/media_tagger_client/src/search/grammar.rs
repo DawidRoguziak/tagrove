@@ -125,7 +125,7 @@ pub fn read_group_name_filter_value(input: &str) -> Option<&str> {
 }
 
 /// `/^tags(?::.*)?$/i` for one whitespace-free token.
-fn is_tags_operator(token: &str) -> bool {
+pub(super) fn is_tags_operator(token: &str) -> bool {
     starts_with_ignore_ascii_case(token, "tags")
         && (token.len() == 4 || token[4..].starts_with(':'))
 }

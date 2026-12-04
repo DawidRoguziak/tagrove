@@ -179,14 +179,54 @@ fn arrows_wrap_and_enter_replaces_the_token_keeping_its_sign() {
             value,
             caret,
         }, ComboboxEffect::Suggest(SuggestionInput::Cancel { .. })] => {
-            assert_eq!((range.clone(), text.as_str()), (4..7, "-cat"));
-            assert_eq!((value.as_str(), *caret), ("dog -cat", 8));
+            // The last token: a space follows, so the field shows it as a chip.
+            assert_eq!((range.clone(), text.as_str()), (4..7, "-cat "));
+            assert_eq!((value.as_str(), *caret), ("dog -cat ", 9));
         }
         other => panic!("{other:?}"),
     }
-    assert_eq!(h.combobox.value(), "dog -cat");
+    assert_eq!(h.combobox.value(), "dog -cat ");
     assert!(!h.combobox.session_open());
     assert_eq!(h.submits, 0);
+}
+
+/// D15: a pick replaces a token before others without adding whitespace, and a
+/// combobox without `chip_on_pick` never adds any.
+#[test]
+fn only_a_pick_for_the_last_token_adds_a_space() {
+    let mut h = Harness::new(&["cat"], ComboboxConfig::SEARCH);
+    h.focus();
+    h.type_text("ca dog");
+    let effects = h.combobox.caret_moved(1);
+    h.apply(effects);
+    h.settle();
+    assert_eq!(h.values(), ["cat"]);
+    let (_, effects) = h.combobox.key(ComboboxKey::Enter);
+    assert!(
+        matches!(
+            &effects[..],
+            [ComboboxEffect::ReplaceToken { text, value, caret, .. }, ..]
+                if text == "cat" && value == "cat dog" && *caret == 3
+        ),
+        "{effects:?}"
+    );
+
+    let config = ComboboxConfig {
+        chip_on_pick: false,
+        ..ComboboxConfig::SEARCH
+    };
+    let mut h = Harness::new(&["cat"], config);
+    h.focus();
+    h.type_text("ca");
+    h.settle();
+    let (_, effects) = h.combobox.key(ComboboxKey::Enter);
+    assert!(
+        matches!(
+            &effects[..],
+            [ComboboxEffect::ReplaceToken { value, .. }, ..] if value == "cat"
+        ),
+        "{effects:?}"
+    );
 }
 
 #[test]
@@ -205,6 +245,7 @@ fn a_pick_for_the_owner_can_keep_the_list_open_on_the_same_item() {
         auto_select_first: true,
         pick_to_owner: true,
         keep_open_on_pick: true,
+        chip_on_pick: false,
     };
     let mut h = Harness::new(&["cat", "car", "castle"], config);
     h.focus();
@@ -225,6 +266,7 @@ fn without_auto_selection_enter_submits_until_an_arrow_key() {
         auto_select_first: false,
         pick_to_owner: true,
         keep_open_on_pick: false,
+        chip_on_pick: false,
     };
     let mut h = Harness::new(&["cat", "car"], config);
     h.focus();

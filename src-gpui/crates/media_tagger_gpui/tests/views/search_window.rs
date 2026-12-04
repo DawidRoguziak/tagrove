@@ -14,7 +14,7 @@ use media_tagger_client::{
     prefs::MemoryPrefsStore,
     runtime::RuntimeConfig,
     scenario::ScenarioSearch,
-    search::SearchFilterValidationError,
+    search::{split_draft, ChipKind, SearchFilterValidationError},
     theme::ThemeName,
 };
 use media_tagger_core::models::{StartAssetQueryResult, TagListPage};
@@ -114,6 +114,10 @@ fn settle(fixture: &Fixture, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+fn selector(name: String) -> &'static str {
+    Box::leak(name.into_boxed_str())
+}
+
 fn options(cx: &mut VisualTestContext) -> usize {
     (0..10)
         .take_while(|index| {
@@ -158,9 +162,10 @@ fn ctrl_k_focuses_the_field_and_typing_opens_the_suggestions(cx: &mut TestAppCon
     assert_eq!(text(&window, &mut cx), "ca");
 }
 
-/// Tab into the field selects the whole draft, as WebKit does for an `input`, and the
+/// Tab into the field selects the whole input, as WebKit does for an `input`, and the
 /// list shows the suggestions of the token at the start of the selection: the Tauri
-/// field reads its caret from `selectionStart`.
+/// field reads its caret from `selectionStart`. The open quote keeps both tokens in the
+/// input instead of making the first a chip.
 #[gpui::test]
 fn tab_into_the_field_selects_the_draft_and_the_list_follows_the_selection_start(
     cx: &mut TestAppContext,
@@ -176,7 +181,8 @@ fn tab_into_the_field_selects_the_draft_and_the_list_follows_the_selection_start
             .unwrap()
     };
     key(&fixture, "ctrl-k", &mut cx);
-    type_text(&fixture, "ca do", &mut cx);
+    type_text(&fixture, "\"ca do", &mut cx);
+    assert!(cx.debug_bounds(search::CHIPS_SELECTOR).is_none());
     assert_eq!(options(&mut cx), 2, "dog and door");
 
     key(&fixture, "tab", &mut cx);
@@ -185,7 +191,7 @@ fn tab_into_the_field_selects_the_draft_and_the_list_follows_the_selection_start
     key(&fixture, "shift-tab", &mut cx);
 
     assert!(field_focused(&window, &mut cx));
-    assert_eq!(selection(&mut cx).range(), 0..5);
+    assert_eq!(selection(&mut cx).range(), 0..6);
     assert_eq!(
         options(&mut cx),
         3,
@@ -196,7 +202,7 @@ fn tab_into_the_field_selects_the_draft_and_the_list_follows_the_selection_start
     key(&fixture, "end", &mut cx);
     assert_eq!(options(&mut cx), 2);
     key(&fixture, "ctrl-a", &mut cx);
-    assert_eq!(selection(&mut cx).range(), 0..5);
+    assert_eq!(selection(&mut cx).range(), 0..6);
     assert_eq!(options(&mut cx), 3);
 
     // Ctrl+K is a focus from code: the draft stays as it was left.
@@ -204,7 +210,7 @@ fn tab_into_the_field_selects_the_draft_and_the_list_follows_the_selection_start
     key(&fixture, "tab", &mut cx);
     key(&fixture, "ctrl-k", &mut cx);
     assert!(field_focused(&window, &mut cx));
-    assert_eq!(selection(&mut cx).range(), 5..5);
+    assert_eq!(selection(&mut cx).range(), 6..6);
     assert_eq!(options(&mut cx), 2);
 
     // Typing over the selection Tab made replaces the draft.
@@ -224,7 +230,7 @@ fn arrows_and_enter_pick_a_suggestion_and_a_second_enter_submits(cx: &mut TestAp
 
     key(&fixture, "down", &mut cx);
     key(&fixture, "enter", &mut cx);
-    assert_eq!(text(&window, &mut cx), "dog -car");
+    assert_eq!(text(&window, &mut cx), "dog -car ");
     assert!(cx.debug_bounds(search::LIST_SELECTOR).is_none());
     assert_eq!(fixture.queries().len(), 1);
 
@@ -249,7 +255,11 @@ fn a_press_on_a_suggestion_picks_it_and_keeps_the_focus(cx: &mut TestAppContext)
         .center();
     cx.simulate_click(third, Modifiers::none());
     settle(&fixture, &mut cx);
-    assert_eq!(text(&window, &mut cx), "cat");
+    // The picked tag ends the draft, so a space follows and it is a chip (D15).
+    assert_eq!(text(&window, &mut cx), "cat ");
+    assert!(cx
+        .debug_bounds(selector(search::chip_selector(0)))
+        .is_some());
     assert!(field_focused(&window, &mut cx));
 }
 
@@ -753,4 +763,247 @@ fn a_suggestion_list_that_scrolls_has_an_overlay_scrollbar(cx: &mut TestAppConte
     key(&fixture, "escape", &mut cx);
     assert_eq!(scroll.bar.frame(), None);
     assert_eq!(scroll.handle.offset().y, px(0.0));
+}
+
+// --- Chips (plan new-design-v2, D14–D16; ADR 0072) ------------------------------------
+
+/// The chips the window draws.
+fn drawn_chips(cx: &mut VisualTestContext) -> usize {
+    (0..64)
+        .take_while(|index| {
+            cx.debug_bounds(selector(search::chip_selector(*index)))
+                .is_some()
+        })
+        .count()
+}
+
+/// The kinds of the draft's chips.
+fn chip_kinds(window: &WindowHandle<ShellView>, cx: &mut VisualTestContext) -> Vec<ChipKind> {
+    let draft = window
+        .update(cx, |shell, _, cx| {
+            shell
+                .runtime()
+                .read(cx)
+                .model()
+                .search()
+                .filter_input()
+                .to_owned()
+        })
+        .unwrap();
+    split_draft(&draft)
+        .chips
+        .into_iter()
+        .map(|chip| chip.kind)
+        .collect()
+}
+
+/// The input's own text and the start of its selection.
+fn input_state(window: &WindowHandle<ShellView>, cx: &mut VisualTestContext) -> (String, usize) {
+    window
+        .update(cx, |shell, _, cx| {
+            let gallery = shell.gallery().expect("the gallery").read(cx);
+            let input = gallery.search().read(cx).input().read(cx);
+            (input.text().to_owned(), input.selection_start())
+        })
+        .unwrap()
+}
+
+fn click_at(fixture: &Fixture, point: gpui::Point<gpui::Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_click(point, Modifiers::none());
+    settle(fixture, cx);
+}
+
+#[gpui::test]
+fn completed_tokens_become_chips_and_the_rest_stays_in_the_input(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&[]);
+    let (window, mut cx) = open(&fixture, cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    type_text(&fixture, "cat -dog ", &mut cx);
+
+    assert_eq!(drawn_chips(&mut cx), 2);
+    assert_eq!(
+        chip_kinds(&window, &mut cx),
+        [ChipKind::Tag, ChipKind::NegatedTag]
+    );
+    assert_eq!(input_state(&window, &mut cx), (String::new(), 0));
+    assert_eq!(text(&window, &mut cx), "cat -dog ");
+    assert!(
+        field_focused(&window, &mut cx),
+        "the focus stays in the input"
+    );
+    assert_eq!(fixture.queries().len(), 1, "typing applies nothing");
+
+    type_text(&fixture, "bi", &mut cx);
+    assert_eq!(input_state(&window, &mut cx), ("bi".to_owned(), 2));
+    assert_eq!(text(&window, &mut cx), "cat -dog bi");
+    // One line: the chips in order, then the input; each chip an 18 pixel pill.
+    let first = cx.debug_bounds(selector(search::chip_selector(0))).unwrap();
+    let second = cx.debug_bounds(selector(search::chip_selector(1))).unwrap();
+    let input = cx.debug_bounds(search::INPUT_SELECTOR).unwrap();
+    assert!(first.right() <= second.left() && second.right() <= input.left());
+    assert_eq!(f32::from(first.size.height), 18.0);
+    assert_eq!(first.center().y, input.center().y);
+    let remove = cx
+        .debug_bounds(selector(search::chip_remove_selector(0)))
+        .unwrap();
+    assert_eq!(f32::from(remove.size.width), 14.0);
+}
+
+#[gpui::test]
+fn the_remove_button_takes_the_token_out_and_submits_once(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&[]);
+    let (window, mut cx) = open(&fixture, cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    type_text(&fixture, "cat -dog ", &mut cx);
+    let remove = cx
+        .debug_bounds(selector(search::chip_remove_selector(0)))
+        .expect("the first chip's remove button")
+        .center();
+    click_at(&fixture, remove, &mut cx);
+
+    assert_eq!(fixture.queries().len(), 2, "one submit");
+    let query = fixture.queries().pop().expect("a query");
+    assert_eq!(
+        (query.tags_and, query.tags_not),
+        (Vec::<String>::new(), vec!["dog".to_owned()])
+    );
+    assert_eq!(text(&window, &mut cx), "-dog ");
+    assert_eq!(drawn_chips(&mut cx), 1);
+    assert!(field_focused(&window, &mut cx), "the focus is in the input");
+}
+
+#[gpui::test]
+fn backspace_in_the_empty_input_pulls_the_last_chip_back_without_a_submit(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&[]);
+    let (window, mut cx) = open(&fixture, cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    type_text(&fixture, "cat -dog ", &mut cx);
+
+    key(&fixture, "backspace", &mut cx);
+    assert_eq!(input_state(&window, &mut cx), ("-dog".to_owned(), 4));
+    assert_eq!(text(&window, &mut cx), "cat -dog");
+    assert_eq!(drawn_chips(&mut cx), 1);
+    assert_eq!(fixture.queries().len(), 1, "nothing is submitted");
+
+    // With text in the input Backspace edits it, also at its start.
+    key(&fixture, "backspace", &mut cx);
+    assert_eq!(input_state(&window, &mut cx), ("-do".to_owned(), 3));
+    key(&fixture, "home", &mut cx);
+    key(&fixture, "backspace", &mut cx);
+    assert_eq!(input_state(&window, &mut cx), ("-do".to_owned(), 0));
+    assert_eq!(text(&window, &mut cx), "cat -do");
+    assert_eq!(drawn_chips(&mut cx), 1);
+}
+
+#[gpui::test]
+fn an_operator_chip_still_has_to_stand_alone(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&[]);
+    let (window, mut cx) = open(&fixture, cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    type_text(&fixture, "tags cat ", &mut cx);
+    assert_eq!(
+        chip_kinds(&window, &mut cx),
+        [ChipKind::Operator, ChipKind::Tag]
+    );
+    key(&fixture, "enter", &mut cx);
+    assert!(cx.debug_bounds(search::VALIDATION_SELECTOR).is_some());
+    assert_eq!(fixture.queries().len(), 1);
+
+    // Removing the tag leaves the operator alone, which applies.
+    let remove = cx
+        .debug_bounds(selector(search::chip_remove_selector(1)))
+        .expect("the tag's remove button")
+        .center();
+    click_at(&fixture, remove, &mut cx);
+    assert!(cx.debug_bounds(search::VALIDATION_SELECTOR).is_none());
+    assert_eq!(
+        fixture.queries().pop().expect("a query").meta_filter,
+        Some(MetaFilter::HasNoTags { tag_count: 0 })
+    );
+    assert_eq!(text(&window, &mut cx), "tags ");
+}
+
+#[gpui::test]
+fn a_picked_suggestion_becomes_a_chip_without_a_submit(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&["camera", "car", "cat"]);
+    let (window, mut cx) = open(&fixture, cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    type_text(&fixture, "dog ca", &mut cx);
+    assert_eq!(options(&mut cx), 3);
+    // The list hangs below the input, which starts after the chip, and keeps a width
+    // of its own.
+    let input = cx.debug_bounds(search::INPUT_SELECTOR).expect("the input");
+    let chip = cx
+        .debug_bounds(selector(search::chip_selector(0)))
+        .expect("the chip");
+    let list = cx.debug_bounds(search::LIST_SELECTOR).expect("the list");
+    assert!(chip.right() < input.left());
+    assert_eq!(list.left(), input.left());
+    assert!(f32::from(list.size.width) >= 240.0, "{list:?}");
+
+    key(&fixture, "down", &mut cx);
+    key(&fixture, "enter", &mut cx);
+    assert_eq!(text(&window, &mut cx), "dog car ");
+    assert_eq!(drawn_chips(&mut cx), 2);
+    assert_eq!(input_state(&window, &mut cx), (String::new(), 0));
+    assert!(cx.debug_bounds(search::LIST_SELECTOR).is_none());
+    assert_eq!(fixture.queries().len(), 1, "a pick submits nothing");
+    assert!(field_focused(&window, &mut cx));
+
+    key(&fixture, "enter", &mut cx);
+    let query = fixture.queries().pop().expect("a query");
+    assert_eq!(query.tags_and, ["car".to_owned(), "dog".to_owned()]);
+}
+
+#[gpui::test]
+fn a_press_on_a_chip_only_puts_the_focus_in_the_input(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&[]);
+    let (window, mut cx) = open(&fixture, cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    type_text(&fixture, "cat do", &mut cx);
+    key(&fixture, "tab", &mut cx);
+    assert!(!field_focused(&window, &mut cx));
+
+    let chip = cx
+        .debug_bounds(selector(search::chip_selector(0)))
+        .expect("the chip");
+    // On the label, not on the ×.
+    let label = gpui::point(chip.left() + gpui::px(10.0), chip.center().y);
+    click_at(&fixture, label, &mut cx);
+    assert!(field_focused(&window, &mut cx));
+    assert_eq!(text(&window, &mut cx), "cat do");
+    assert_eq!(fixture.queries().len(), 1, "nothing is submitted");
+}
+
+#[gpui::test]
+fn chips_that_do_not_fit_show_their_end_and_arrows_stay_in_the_input(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&[]);
+    let (window, mut cx) = open(&fixture, cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    let draft: String = (1..=24).map(|index| format!("tag{index:02} ")).collect();
+    type_text(&fixture, &draft, &mut cx);
+    type_text(&fixture, "x", &mut cx);
+    assert_eq!(drawn_chips(&mut cx), 24);
+
+    let field = cx.debug_bounds(search::FIELD_SELECTOR).expect("the field");
+    let chips = cx.debug_bounds(search::CHIPS_SELECTOR).expect("the chips");
+    let first = cx.debug_bounds(selector(search::chip_selector(0))).unwrap();
+    let last = cx
+        .debug_bounds(selector(search::chip_selector(23)))
+        .unwrap();
+    let input = cx.debug_bounds(search::INPUT_SELECTOR).unwrap();
+    // The field keeps its width, the input its room, and the chips their end.
+    assert!(field.right() >= input.right(), "{field:?} {input:?}");
+    assert!(f32::from(input.size.width) >= 80.0, "{input:?}");
+    assert!(first.left() < chips.left(), "the first chips are cut off");
+    assert!(
+        (f32::from(last.right()) - f32::from(chips.right())).abs() <= 0.5,
+        "{last:?} {chips:?}"
+    );
+
+    // The caret never leaves the input: Home and Left stop at its start.
+    key(&fixture, "home", &mut cx);
+    key(&fixture, "left", &mut cx);
+    assert_eq!(input_state(&window, &mut cx), ("x".to_owned(), 0));
+    assert_eq!(text(&window, &mut cx), format!("{draft}x"));
 }

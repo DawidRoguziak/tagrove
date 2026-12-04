@@ -44,7 +44,7 @@ use media_tagger_client::{
         DuplicateAction, DuplicateResolver, OperationSection, SettingsCommand,
     },
     text::FieldChrome,
-    theme::{ThemeName, RADII, TYPOGRAPHY},
+    theme::{Theme, RADII, TYPOGRAPHY},
     thumbs::ThumbnailKey,
 };
 use media_tagger_core::models::DuplicateAsset;
@@ -195,7 +195,7 @@ fn count(value: usize) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
-fn small_muted(theme: ThemeName) -> gpui::Div {
+fn small_muted(theme: Theme) -> gpui::Div {
     div()
         .text_size(px(measures::SMALL_SIZE))
         .line_height(px(TYPOGRAPHY.xs.line_height_px()))
@@ -204,7 +204,7 @@ fn small_muted(theme: ThemeName) -> gpui::Div {
 
 /// The preview of an asset, covering its box, or the delayed loader while it is on
 /// its way.
-fn preview(asset_id: i64, picture: TilePicture, theme: ThemeName) -> AnyElement {
+fn preview(asset_id: i64, picture: TilePicture, theme: Theme) -> AnyElement {
     let colors = &theme.tokens().colors;
     match picture {
         TilePicture::Ready(picture) => img(picture)
@@ -434,7 +434,7 @@ impl SettingsView {
         &self,
         asset_id: i64,
         input: Entity<TextInput>,
-        theme: ThemeName,
+        theme: Theme,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
@@ -510,7 +510,7 @@ impl SettingsView {
     pub(super) fn duplicates_section(
         &self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let settings = self.runtime.read(cx).model().settings();
@@ -741,7 +741,7 @@ impl SettingsView {
         locked: bool,
         two_columns: bool,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -908,7 +908,7 @@ impl SettingsView {
     pub(super) fn duplicate_resolver_dialog(
         &mut self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1090,7 +1090,7 @@ impl SettingsView {
     pub(super) fn duplicate_delete_dialog(
         &mut self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let settings = self.runtime.read(cx).model().settings();

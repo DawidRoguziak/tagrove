@@ -58,7 +58,7 @@ pub fn alert_visuals(tokens: &ThemeTokens, tone: AlertTone) -> AlertVisuals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::ThemeName;
+    use crate::theme::Theme;
 
     /// The classes of the Solid `UiAlert.tsx` this control copies, as they stood at the cutover (E22):
     /// - `rounded-[var(--radius-control)] border px-3.5 py-3 text-base-content`
@@ -71,7 +71,7 @@ mod tests {
     /// - `tone: "info"`
     #[test]
     fn each_tone_tints_border_and_background() {
-        for theme in ThemeName::ALL {
+        for theme in Theme::ALL {
             let tokens = theme.tokens();
             for (tone, tint) in [
                 (AlertTone::Info, tokens.colors.info),

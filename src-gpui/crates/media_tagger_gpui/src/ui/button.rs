@@ -17,7 +17,7 @@ use media_tagger_client::{
         IconButtonKind, ICON_BUTTON_ICON_SIZE, ICON_BUTTON_SIZE,
     },
     icons::IconName,
-    theme::ThemeName,
+    theme::Theme,
 };
 
 use super::focus_visible;
@@ -43,7 +43,7 @@ pub struct Button {
     content: Content,
     variant: ButtonVariant,
     disabled: bool,
-    theme: Option<ThemeName>,
+    theme: Option<Theme>,
     focus_handle: Option<FocusHandle>,
     aria_label: Option<SharedString>,
     leading_icon: Option<(IconName, f32)>,
@@ -231,8 +231,8 @@ impl Button {
     }
 
     /// Draws with these tokens instead of the active theme's.
-    pub fn theme(mut self, theme: ThemeName) -> Self {
-        self.theme = Some(theme);
+    pub fn theme(mut self, theme: impl Into<Theme>) -> Self {
+        self.theme = Some(theme.into());
         self
     }
 
@@ -283,7 +283,7 @@ impl Button {
         self
     }
 
-    fn visuals(&self, theme: ThemeName, hovered: bool) -> ButtonVisuals {
+    fn visuals(&self, theme: Theme, hovered: bool) -> ButtonVisuals {
         let state = ButtonState {
             hovered,
             disabled: self.disabled,

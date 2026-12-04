@@ -1,7 +1,8 @@
-//! UI preferences: the theme and the language, the only two settings the Solid
-//! frontend keeps outside the database (`localStorage` keys `media-tagger.theme` and
-//! `media-tagger.language`). The GPUI port keeps them in a file of the profile
-//! directory behind the [`PrefsStore`] port.
+//! UI preferences: the theme (light or dark), the palette (design v2) and the language,
+//! the settings kept outside the database. The first two and the language were the
+//! Solid frontend's `localStorage` keys `media-tagger.theme` and `media-tagger.language`;
+//! the palette came with design v2 (plan new-design-v2, D5). The GPUI application keeps
+//! them in a file of the profile directory behind the [`PrefsStore`] port.
 //!
 //! Like `localStorage` in the Solid frontend, the store is best effort: reading never
 //! fails (an unreadable or damaged file reads as "nothing stored"), and a failed save
@@ -24,25 +25,32 @@ pub use memory::MemoryPrefsStore;
 
 use crate::{
     i18n::{initial_language, Language, LocaleEnvironment},
-    theme::ThemeName,
+    theme::{Palette, ThemeName},
 };
 
 /// The stored preferences; `None` is "not stored", which falls back to the default
-/// theme or to the system language.
+/// theme, the default palette or the system language.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Prefs {
     pub theme: Option<ThemeName>,
+    pub palette: Option<Palette>,
     pub language: Option<Language>,
 }
 
 /// The member names of the preferences file.
 const THEME_KEY: &str = "theme";
+const PALETTE_KEY: &str = "palette";
 const LANGUAGE_KEY: &str = "language";
 
 impl Prefs {
     /// `readInitialTheme`: the stored theme, else dark.
     pub fn theme_or_default(&self) -> ThemeName {
         self.theme.unwrap_or_default()
+    }
+
+    /// The stored palette, else Indigo. A file written before design v2 has none.
+    pub fn palette_or_default(&self) -> Palette {
+        self.palette.unwrap_or_default()
     }
 
     /// `resolveInitialLanguage`: the stored language, else the system locale, else
@@ -58,6 +66,13 @@ impl Prefs {
         }
     }
 
+    pub fn with_palette(self, palette: Palette) -> Self {
+        Self {
+            palette: Some(palette),
+            ..self
+        }
+    }
+
     pub fn with_language(self, language: Language) -> Self {
         Self {
             language: Some(language),
@@ -67,7 +82,7 @@ impl Prefs {
 
     /// The preferences of a file's text. Each member is read on its own, as the two
     /// `localStorage` keys are: a theme other than exactly `light` or `dark` is not
-    /// stored, a language is normalized like a stored one in `core.ts`, unknown
+    /// stored, nor is a palette other than exactly one of [`Palette::css_name`], a language is normalized like a stored one in `core.ts`, unknown
     /// members are ignored, and text that is not a JSON object stores nothing.
     pub fn parse(text: &str) -> Self {
         let Ok(Value::Object(members)) = serde_json::from_str::<Value>(text) else {
@@ -76,6 +91,7 @@ impl Prefs {
         let text_of = |key| members.get(key).and_then(Value::as_str);
         Self {
             theme: text_of(THEME_KEY).and_then(ThemeName::from_css_name),
+            palette: text_of(PALETTE_KEY).and_then(Palette::from_css_name),
             language: text_of(LANGUAGE_KEY).and_then(Language::normalize),
         }
     }
@@ -85,6 +101,9 @@ impl Prefs {
         let mut members = Map::new();
         if let Some(theme) = self.theme {
             members.insert(THEME_KEY.to_owned(), theme.css_name().into());
+        }
+        if let Some(palette) = self.palette {
+            members.insert(PALETTE_KEY.to_owned(), palette.css_name().into());
         }
         if let Some(language) = self.language {
             members.insert(LANGUAGE_KEY.to_owned(), language.code().into());
@@ -148,7 +167,7 @@ mod tests {
     use super::Prefs;
     use crate::{
         i18n::{Language, LocaleEnvironment},
-        theme::ThemeName,
+        theme::{Palette, ThemeName},
     };
 
     #[test]
@@ -156,6 +175,11 @@ mod tests {
         for prefs in [
             Prefs::default(),
             Prefs::default().with_theme(ThemeName::Light),
+            Prefs::default().with_palette(Palette::TealCoral),
+            Prefs::default()
+                .with_theme(ThemeName::Light)
+                .with_palette(Palette::Obsidian)
+                .with_language(Language::De),
             Prefs::default().with_language(Language::Cs),
             Prefs::default()
                 .with_theme(ThemeName::Dark)
@@ -168,13 +192,20 @@ mod tests {
         // in which `Map` writes its members.
         let text = Prefs::default()
             .with_theme(ThemeName::Light)
+            .with_palette(Palette::Primer)
             .with_language(Language::Pl)
             .to_json();
         assert!(text.ends_with('\n'), "{text:?}");
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&text).unwrap(),
-            serde_json::json!({"language": "pl", "theme": "light"})
+            serde_json::json!({"language": "pl", "palette": "primer", "theme": "light"})
         );
+        for palette in Palette::ALL {
+            assert_eq!(
+                Prefs::parse(&Prefs::default().with_palette(palette).to_json()).palette,
+                Some(palette)
+            );
+        }
         assert_eq!(Prefs::default().to_json(), "{}\n");
     }
 
@@ -210,6 +241,26 @@ mod tests {
             "the theme is matched exactly; a language must be text"
         );
         assert_eq!(
+            Prefs::parse(r#"{"palette": "solarized", "theme": "light"}"#),
+            Prefs::default().with_theme(ThemeName::Light),
+            "an unknown palette does not discard the theme"
+        );
+        assert_eq!(
+            Prefs::parse(r#"{"palette": "Teal-Coral", "language": "pl"}"#),
+            Prefs::default().with_language(Language::Pl),
+            "the palette is matched exactly"
+        );
+        assert_eq!(
+            Prefs::parse(r#"{"palette": 2, "theme": "dark"}"#),
+            Prefs::default().with_theme(ThemeName::Dark),
+            "a palette must be text"
+        );
+        assert_eq!(
+            Prefs::parse(r#"{"palette": "obsidian", "theme": "solarized"}"#),
+            Prefs::default().with_palette(Palette::Obsidian),
+            "an unknown theme does not discard the palette"
+        );
+        assert_eq!(
             Prefs::parse(r#"{"language": " fr-FR ", "extra": true}"#),
             Prefs::default().with_language(Language::Fr),
             "a stored language is normalized like the one in localStorage"
@@ -224,6 +275,18 @@ mod tests {
         };
 
         assert_eq!(Prefs::default().theme_or_default(), ThemeName::Dark);
+        assert_eq!(Prefs::default().palette_or_default(), Palette::Indigo);
+        assert_eq!(
+            Prefs::parse(r#"{"theme": "light"}"#).palette_or_default(),
+            Palette::Indigo,
+            "a file from before design v2 opens on Indigo"
+        );
+        assert_eq!(
+            Prefs::default()
+                .with_palette(Palette::Primer)
+                .palette_or_default(),
+            Palette::Primer
+        );
         assert_eq!(Prefs::default().language_or_system(&polish), Language::Pl);
         assert_eq!(
             Prefs::default()

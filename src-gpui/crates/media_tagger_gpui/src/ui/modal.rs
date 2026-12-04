@@ -26,7 +26,7 @@ use gpui::{
 use media_tagger_client::{
     overlay::{LayerId, ModalMotion, ModalPresence, ModalSize, Phase},
     probe::Busy,
-    theme::{ThemeName, RADII},
+    theme::{Theme, RADII},
 };
 
 use super::{
@@ -201,7 +201,7 @@ impl ModalState {
 /// The dialog surface of `UiModal`: `rounded-[var(--radius-panel)] border
 /// border-[var(--border-soft)] bg-[var(--surface-solid)] p-5 shadow-[var(--shadow-modal)]
 /// sm:p-6`.
-pub fn modal_surface(theme: ThemeName, viewport_width: f32) -> gpui::Div {
+pub fn modal_surface(theme: Theme, viewport_width: f32) -> gpui::Div {
     let tokens = theme.tokens();
     div()
         .rounded(px(RADII.panel))
@@ -213,7 +213,7 @@ pub fn modal_surface(theme: ThemeName, viewport_width: f32) -> gpui::Div {
 }
 
 /// The backdrop colour: `bg-neutral/58`.
-pub fn backdrop_color(theme: ThemeName) -> gpui::Hsla {
+pub fn backdrop_color(theme: Theme) -> gpui::Hsla {
     color(theme.tokens().colors.neutral.with_alpha_percent(58))
 }
 
@@ -226,7 +226,7 @@ pub struct Modal {
     label: Option<SharedString>,
     size: ModalSize,
     height: Option<f32>,
-    theme: Option<ThemeName>,
+    theme: Option<Theme>,
     children: Vec<AnyElement>,
 }
 
@@ -254,8 +254,8 @@ impl Modal {
         self
     }
 
-    pub fn theme(mut self, theme: ThemeName) -> Self {
-        self.theme = Some(theme);
+    pub fn theme(mut self, theme: impl Into<Theme>) -> Self {
+        self.theme = Some(theme.into());
         self
     }
 

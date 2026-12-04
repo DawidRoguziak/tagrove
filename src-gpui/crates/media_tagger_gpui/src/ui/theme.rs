@@ -1,28 +1,29 @@
 //! The active theme as a GPUI global, and the conversions from the client's tokens to
 //! GPUI values. The tokens themselves are `media_tagger_client::theme`.
 //!
-//! Every control reads the active theme when it renders, unless it is given one
-//! (the `kit` board draws both themes side by side). [`set_active`] redraws every
-//! window; a text field made with `TextInput::themed` follows it as well.
+//! The active theme is a palette in a mode (`Theme`). Every control reads it when it
+//! renders, unless it is given one (the `kit` board draws both modes side by side).
+//! [`set_active`] redraws every window; a text field made with `TextInput::themed`
+//! follows it as well.
 
 use gpui::{
     div, point, prelude::*, px, relative, rgba, App, BoxShadow, Div, FontWeight, Global, Hsla,
 };
 
-/// The application background (`--bg-1`) of `theme`.
-pub fn background(theme: ThemeName) -> Hsla {
-    color(theme.tokens().colors.bg_1)
+/// The application background (`surface`) of `theme`.
+pub fn background(theme: Theme) -> Hsla {
+    color(theme.tokens().roles.surface)
 }
 use media_tagger_client::{
     controls::FocusRing,
-    theme::{Rgba, Shadow, ThemeName, TYPOGRAPHY},
+    theme::{Rgba, Shadow, Theme, TYPOGRAPHY},
 };
 
 use super::fonts;
 
-/// The theme the application draws with.
+/// The theme the application draws with: the palette and the mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ActiveTheme(pub ThemeName);
+pub struct ActiveTheme(pub Theme);
 
 impl Global for ActiveTheme {}
 
@@ -33,15 +34,16 @@ pub fn init(cx: &mut App) {
     }
 }
 
-/// The active theme; dark before [`init`].
-pub fn active(cx: &App) -> ThemeName {
+/// The active theme; the default palette in the dark mode before [`init`].
+pub fn active(cx: &App) -> Theme {
     cx.try_global::<ActiveTheme>()
         .map(|theme| theme.0)
         .unwrap_or_default()
 }
 
-/// Switches the theme of every window.
-pub fn set_active(theme: ThemeName, cx: &mut App) {
+/// Switches the theme of every window; a bare mode takes the default palette.
+pub fn set_active(theme: impl Into<Theme>, cx: &mut App) {
+    let theme = theme.into();
     if cx.try_global::<ActiveTheme>().map(|active| active.0) == Some(theme) {
         return;
     }
@@ -86,15 +88,16 @@ pub fn weight(weight: f32) -> FontWeight {
 }
 
 /// Styles `root`, a window's root element, in `theme`: the font, size, line height and
-/// colours of `:root` and `body` (Inter, 13px, line height 1.5, `--bg-1`).
-pub fn app_root(root: Div, theme: ThemeName) -> Div {
-    let colors = &theme.tokens().colors;
+/// colours of `:root` and `body` (Inter, 13px, line height 1.5, `on_surface` on
+/// `surface`). A bare mode takes the default palette.
+pub fn app_root(root: Div, theme: impl Into<Theme>) -> Div {
+    let roles = &theme.into().tokens().roles;
     root.size_full()
         .font_family(fonts::SANS)
         .text_size(px(TYPOGRAPHY.body_size))
         .line_height(relative(TYPOGRAPHY.root_line_height))
-        .text_color(color(colors.base_content))
-        .bg(color(colors.bg_1))
+        .text_color(color(roles.on_surface))
+        .bg(color(roles.surface))
 }
 
 /// The widths of the borders of the element a [`focus_ring`] is drawn around, in
@@ -175,14 +178,14 @@ pub fn square_focus_ring(ring: FocusRing, border: RingBorder) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use media_tagger_client::theme::{Rgba, Shadow, ThemeName};
+    use media_tagger_client::theme::{Rgba, Shadow, LIGHT};
 
     use super::shadows_beneath;
 
     #[test]
     fn a_see_through_element_keeps_only_its_inset_shadows() {
-        let colors = ThemeName::Light.tokens().colors;
-        let outer = ThemeName::Light.tokens().shadows.control;
+        let colors = LIGHT.colors;
+        let outer = LIGHT.shadows.control;
         assert!(!outer.is_empty() && outer.iter().all(|shadow| !shadow.inset));
         assert_eq!(
             shadows_beneath(outer, colors.primary, 1.0).len(),

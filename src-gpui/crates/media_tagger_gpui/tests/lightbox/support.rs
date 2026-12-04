@@ -234,6 +234,7 @@ pub mod video_helpers {
             RuntimeParts {
                 config: RuntimeConfig {
                     theme: ThemeName::Dark,
+                    palette: Default::default(),
                     language: Language::En,
                 },
                 backend: self.backend.clone(),

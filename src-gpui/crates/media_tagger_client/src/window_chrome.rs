@@ -365,7 +365,10 @@ mod tests {
         resize_edges, DragAction, DragSurface, ResizeCursor, ResizeDirection, WindowControl,
         WindowShape, WindowState, CLIENT_INSET,
     };
-    use crate::{icons::IconName, theme::ThemeName};
+    use crate::{
+        icons::IconName,
+        theme::{Theme, ThemeName},
+    };
 
     const NORMAL: WindowState = WindowState {
         maximized: false,
@@ -546,7 +549,7 @@ mod tests {
 
     #[test]
     fn close_turns_red_only_under_the_pointer() {
-        let tokens = ThemeName::Dark.tokens();
+        let tokens = Theme::from(ThemeName::Dark).tokens();
         let close = WindowControl::Close.colors(tokens, true);
         assert_eq!(close.background, tokens.colors.error);
         assert_eq!(close.foreground, tokens.colors.error_content);

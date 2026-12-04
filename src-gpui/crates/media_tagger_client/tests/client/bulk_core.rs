@@ -100,6 +100,7 @@ impl Fixture {
         let driver = Driver::new(
             AppRuntime::new(RuntimeConfig {
                 theme: ThemeName::Dark,
+                palette: Default::default(),
                 language: Language::En,
             }),
             RuntimeRunner::new(backend.clone(), Arc::new(MemoryPrefsStore::default())),
@@ -567,6 +568,7 @@ fn the_dock_writes_tags_favorites_and_groups_on_the_real_core() {
     let mut driver = Driver::new(
         AppRuntime::new(RuntimeConfig {
             theme: ThemeName::Dark,
+            palette: Default::default(),
             language: Language::En,
         }),
         RuntimeRunner::new(core.shared(), Arc::new(MemoryPrefsStore::default())),

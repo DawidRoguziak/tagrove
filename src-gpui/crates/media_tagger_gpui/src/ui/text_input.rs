@@ -130,7 +130,7 @@ use media_tagger_client::{
         Command, DragAutoscroll, Edit, FieldChrome, FieldState, FieldVisuals, FocusCause,
         LineEditor, Selection, CARET_WIDTH, KEYMAP,
     },
-    theme::{Rgba, Shadow, ThemeName},
+    theme::{Rgba, Shadow, Theme},
 };
 
 use crate::ui::layers::TabArrival;
@@ -246,7 +246,7 @@ pub struct TextInput {
     placeholder: SharedString,
     label: Option<SharedString>,
     disabled: bool,
-    theme: ThemeName,
+    theme: Theme,
     chrome: FieldChrome,
     height: Option<f32>,
     /// How far the line is shifted to the left, in pixels.
@@ -283,8 +283,10 @@ impl Focusable for TextInput {
 }
 
 impl TextInput {
-    /// An empty field drawn with the tokens of `theme`.
-    pub fn new(theme: ThemeName, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// An empty field drawn with the tokens of `theme` (a bare mode takes the default
+    /// palette).
+    pub fn new(theme: impl Into<Theme>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let theme = theme.into();
         let focus_handle = cx.focus_handle().tab_stop(true);
         let focus_subscriptions = [
             cx.on_focus(&focus_handle, window, |_, _, cx| cx.notify()),
@@ -352,7 +354,7 @@ impl TextInput {
     }
 
     /// The theme the field draws with.
-    pub fn theme(&self) -> ThemeName {
+    pub fn theme(&self) -> Theme {
         self.theme
     }
 
@@ -475,7 +477,7 @@ impl TextInput {
         }
     }
 
-    pub fn set_theme(&mut self, theme: ThemeName, cx: &mut Context<Self>) {
+    pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         self.theme = theme;
         cx.notify();
     }

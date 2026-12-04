@@ -215,7 +215,7 @@ pub fn list_placement(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::ThemeName;
+    use crate::theme::{Theme, ThemeName};
 
     /// The classes of the Solid `TagEditor.tsx` this module copies, as they stood at the cutover (E22):
     /// - `flex max-h-[200px] min-h-[48px] flex-wrap items-start gap-1.5 overflow-auto rounded-[var(--radius-control)] border border-[var(--border-soft)] bg-base-200/38 p-2`
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn the_variants_differ_in_height_and_background() {
-        let tokens = ThemeName::Dark.tokens();
+        let tokens = Theme::from(ThemeName::Dark).tokens();
         let lightbox = editor_visuals(tokens, TagEditorVariant::Lightbox);
         let bulk = editor_visuals(tokens, TagEditorVariant::Bulk);
         assert_eq!((lightbox.max_height, lightbox.min_height), (200.0, 48.0));

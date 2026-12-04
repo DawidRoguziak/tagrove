@@ -12,7 +12,7 @@ use gpui::{
 };
 use media_tagger_client::{
     controls::{slider_visuals, SliderKey, SliderRange},
-    theme::ThemeName,
+    theme::Theme,
 };
 
 use super::focus_visible;
@@ -65,7 +65,7 @@ pub struct Slider {
     value: f64,
     label: SharedString,
     disabled: bool,
-    theme: Option<ThemeName>,
+    theme: Option<Theme>,
     focus_handle: FocusHandle,
     /// Where the thumb's centre can go, as the last frame drew the track.
     thumb_span: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -139,7 +139,7 @@ impl Slider {
         cx.notify();
     }
 
-    pub fn set_theme(&mut self, theme: Option<ThemeName>, cx: &mut Context<Self>) {
+    pub fn set_theme(&mut self, theme: Option<Theme>, cx: &mut Context<Self>) {
         self.theme = theme;
         cx.notify();
     }

@@ -8,7 +8,7 @@ use gpui::{
 };
 use media_tagger_client::{
     controls::{progress_visuals, ProgressValue},
-    theme::ThemeName,
+    theme::Theme,
 };
 
 use super::theme::{self, color};
@@ -18,7 +18,7 @@ pub struct ProgressBar {
     id: ElementId,
     value: ProgressValue,
     label: Option<SharedString>,
-    theme: Option<ThemeName>,
+    theme: Option<Theme>,
 }
 
 impl ProgressBar {
@@ -37,8 +37,8 @@ impl ProgressBar {
         self
     }
 
-    pub fn theme(mut self, theme: ThemeName) -> Self {
-        self.theme = Some(theme);
+    pub fn theme(mut self, theme: impl Into<Theme>) -> Self {
+        self.theme = Some(theme.into());
         self
     }
 }

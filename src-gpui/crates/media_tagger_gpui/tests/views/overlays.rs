@@ -9,7 +9,7 @@ use gpui::{
     div, point, prelude::*, px, Context, Entity, FocusHandle, KeyUpEvent, Keystroke, Modifiers,
     MouseButton, Subscription, TestAppContext, VisualTestContext, Window,
 };
-use media_tagger_client::overlay::Phase;
+use media_tagger_client::{overlay::Phase, theme::MOTION};
 use media_tagger_gpui::ui::{
     self,
     button::Button,
@@ -273,7 +273,7 @@ fn a_closing_dialog_stays_drawn_for_the_exit_and_ignores_the_backdrop(cx: &mut T
     let (shell, mut cx) = open(cx);
     shell.update(&mut cx, |shell, _| shell.close_on_dismiss = false);
     set_open(&shell, "lower", true, &mut cx);
-    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.executor().advance_clock(MOTION.entrance);
     cx.run_until_parked();
     let lower = shell.read_with(&cx, |shell, _| shell.lower.clone());
     assert_eq!(lower.read_with(&cx, |modal, _| modal.phase()), Phase::Open);
@@ -286,7 +286,8 @@ fn a_closing_dialog_stays_drawn_for_the_exit_and_ignores_the_backdrop(cx: &mut T
     cx.simulate_mouse_down(point(px(4.), px(4.)), MouseButton::Left, Modifiers::none());
     assert!(shell.read_with(&cx, |shell, _| shell.dismissed.is_empty()));
 
-    cx.executor().advance_clock(Duration::from_millis(99));
+    cx.executor()
+        .advance_clock(MOTION.exit - Duration::from_millis(1));
     cx.run_until_parked();
     assert!(lower.read_with(&cx, |modal, _| modal.is_present()));
     cx.executor().advance_clock(Duration::from_millis(1));
@@ -406,6 +407,7 @@ mod nonmodal_layers {
     use media_tagger_client::{
         overlay::{LayerId, Phase},
         text::Selection,
+        theme::MOTION,
     };
     use media_tagger_gpui::ui::{
         self,
@@ -1022,12 +1024,10 @@ mod nonmodal_layers {
             .expect("mounted");
         let opacity = |cx: &mut VisualTestContext| cx.update(|_, cx| modal.read(cx).opacity(cx));
         assert_eq!(opacity(&mut cx), 0.0);
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(75));
+        cx.executor().advance_clock(MOTION.entrance / 2);
         let midway = opacity(&mut cx);
         assert!(midway > 0.0 && midway < 1.0, "{midway}");
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(75));
+        cx.executor().advance_clock(MOTION.entrance / 2);
         cx.run_until_parked();
         assert_eq!(opacity(&mut cx), 1.0);
         assert_eq!(modal.read_with(&cx, |modal, _| modal.phase()), Phase::Open);
@@ -1040,12 +1040,10 @@ mod nonmodal_layers {
             1.0,
             "the exit starts from the open opacity"
         );
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
+        cx.executor().advance_clock(MOTION.exit / 2);
         let fading = opacity(&mut cx);
         assert!(fading > 0.0 && fading < 1.0, "{fading}");
-        cx.executor()
-            .advance_clock(std::time::Duration::from_millis(50));
+        cx.executor().advance_clock(MOTION.exit / 2);
         cx.run_until_parked();
         assert!(!modal.read_with(&cx, |modal, _| modal.is_present()));
     }

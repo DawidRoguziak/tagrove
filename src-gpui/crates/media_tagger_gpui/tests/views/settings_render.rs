@@ -113,6 +113,7 @@ fn parts(theme: ThemeName, executor: Arc<ManualExecutor>) -> RuntimeParts {
     RuntimeParts {
         config: RuntimeConfig {
             theme,
+            palette: Default::default(),
             language: Language::En,
         },
         backend,
@@ -318,7 +319,10 @@ fn the_settings_page_draws_its_sections_and_marks_the_one_in_view() {
         // The current link is drawn in the active suggestion colour: the navigation
         // starts 24 px from the left and 96 px from the top, its first link 9 px in.
         let link = headless.pixel(&format!("settings-scan-{name}.png"), 200.0, 115.0);
-        let Rgba { r, g, b, .. } = theme.tokens().colors.tagator_suggestion_active_bg;
+        let Rgba { r, g, b, .. } = media_tagger_client::theme::Theme::from(theme)
+            .tokens()
+            .colors
+            .tagator_suggestion_active_bg;
         for (channel, want) in link.iter().zip([r, g, b]) {
             assert!(
                 (i32::from(*channel) - i32::from(want)).abs() <= 3,
@@ -344,7 +348,9 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
         return;
     }
     for theme in [ThemeName::Dark, ThemeName::Light] {
-        let colors = &theme.tokens().colors;
+        let colors = &media_tagger_client::theme::Theme::from(theme)
+            .tokens()
+            .colors;
         let name = theme.css_name();
         let mut headless = Headless::open(theme);
         headless.send(RuntimeInput::OpenSettings);
@@ -445,7 +451,9 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
         return;
     }
     for theme in [ThemeName::Dark, ThemeName::Light] {
-        let colors = &theme.tokens().colors;
+        let colors = &media_tagger_client::theme::Theme::from(theme)
+            .tokens()
+            .colors;
         let name = theme.css_name();
         let mut headless = Headless::open(theme);
         headless.send(RuntimeInput::OpenSettings);
@@ -538,7 +546,9 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
 /// focused field shows; without one nothing is drawn around the field.
 fn check_resolver(frame: &Frame, theme: ThemeName, page_corner: [u8; 3], outline: Option<[u8; 3]>) {
     use layout::resolver;
-    let colors = &theme.tokens().colors;
+    let colors = &media_tagger_client::theme::Theme::from(theme)
+        .tokens()
+        .colors;
     let name = theme.css_name();
     let dialog_top = (WINDOW_SIZE.1 - resolver::height(WINDOW_SIZE.1)) / 2.0;
     let surface = opaque(colors.surface_solid);

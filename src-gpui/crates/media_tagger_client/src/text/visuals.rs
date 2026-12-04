@@ -159,7 +159,7 @@ pub fn field_visuals(tokens: &ThemeTokens, chrome: FieldChrome, state: FieldStat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{ThemeName, DARK, LIGHT};
+    use crate::theme::{Theme, DARK, LIGHT};
 
     const FOCUSED: FieldState = FieldState {
         focused: true,
@@ -182,7 +182,7 @@ mod tests {
     /// - `::selection { background: var(--color-primary); color: var(--color-primary-content); }`
     #[test]
     fn a_boxed_field_uses_the_input_tokens_of_its_theme() {
-        for theme in ThemeName::ALL {
+        for theme in Theme::ALL {
             let tokens = theme.tokens();
             let visuals = field_visuals(tokens, FieldChrome::Boxed, FieldState::default());
 
@@ -235,7 +235,7 @@ mod tests {
     /// - `focus-visible:shadow-[var(--field-shadow-focus)]`
     #[test]
     fn an_outlined_field_has_a_border_on_the_base_background() {
-        for theme in ThemeName::ALL {
+        for theme in Theme::ALL {
             let tokens = theme.tokens();
             let colors = &tokens.colors;
             let rest = field_visuals(tokens, FieldChrome::Outlined, FieldState::default());
@@ -268,7 +268,7 @@ mod tests {
     /// input (`class="input input-sm …"`) at the cutover (E22).
     #[test]
     fn a_framed_field_takes_the_disabled_colours_of_the_daisy_input_and_no_opacity() {
-        for theme in ThemeName::ALL {
+        for theme in Theme::ALL {
             let tokens = theme.tokens();
             let content = tokens.colors.base_content;
             let bare = field_visuals(tokens, FieldChrome::Bare, FieldState::default());

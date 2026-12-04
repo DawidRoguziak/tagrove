@@ -301,7 +301,7 @@ fn a_tooltip_shows_once_the_pointer_has_rested_for_the_delay(cx: &mut TestAppCon
     wait(Duration::from_millis(1), &mut cx);
 
     let panel = tooltip(SETTINGS, &mut cx).expect("the tooltip of the button");
-    let visuals = tooltip_visuals(ThemeName::default().tokens());
+    let visuals = tooltip_visuals(media_tagger_client::theme::Theme::default().tokens());
     // Right of the pointer and below it, clear of the arrow.
     assert_eq!(
         panel.origin,
@@ -913,7 +913,7 @@ fn long_text_wraps_at_the_widest_a_tooltip_gets(cx: &mut TestAppContext) {
     let (_board, mut cx) = open(cx);
     rest_on("path", &mut cx);
 
-    let visuals = tooltip_visuals(ThemeName::default().tokens());
+    let visuals = tooltip_visuals(media_tagger_client::theme::Theme::default().tokens());
     let panel = tooltip(LONG, &mut cx).expect("the whole path");
     assert_eq!(panel.size.width, px(visuals.max_width));
     let lines = (f32::from(panel.size.height) - 2.0 * (visuals.padding_y + visuals.border_width))

@@ -3,7 +3,7 @@
 use gpui::{div, prelude::*, px, App, SharedString, Window};
 use media_tagger_client::{
     controls::{chip_visuals, ChipTone},
-    theme::ThemeName,
+    theme::Theme,
 };
 
 use super::{
@@ -15,7 +15,7 @@ use super::{
 pub struct Chip {
     label: SharedString,
     tone: ChipTone,
-    theme: Option<ThemeName>,
+    theme: Option<Theme>,
 }
 
 impl Chip {
@@ -32,8 +32,8 @@ impl Chip {
         self
     }
 
-    pub fn theme(mut self, theme: ThemeName) -> Self {
-        self.theme = Some(theme);
+    pub fn theme(mut self, theme: impl Into<Theme>) -> Self {
+        self.theme = Some(theme.into());
         self
     }
 }

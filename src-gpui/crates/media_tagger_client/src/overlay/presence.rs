@@ -19,13 +19,16 @@ pub enum Phase {
     Hidden,
 }
 
-/// The durations of the fade: `--modal-entrance` and `--modal-exit` when set (the
-/// lightbox backdrop), else `--motion-entrance` and `--motion-exit`.
+/// The durations and curves of the fade: the lightbox backdrop's own timings, else the
+/// design system's entrance and exit (`MOTION`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModalMotion {
     pub entrance: Duration,
     pub exit: Duration,
+    /// The curve of fading in.
     pub ease: CubicBezier,
+    /// The curve of fading out.
+    pub exit_ease: CubicBezier,
 }
 
 impl ModalMotion {
@@ -34,12 +37,15 @@ impl ModalMotion {
         entrance: MOTION.entrance,
         exit: MOTION.exit,
         ease: MOTION.ease,
+        exit_ease: MOTION.exit_ease,
     };
     /// `[data-lightbox-backdrop]`.
     pub const LIGHTBOX: Self = Self {
         entrance: MOTION.lightbox_entrance,
         exit: MOTION.lightbox_exit,
+        // The lightbox keeps one curve both ways (plan new-design-v2, D19).
         ease: MOTION.ease,
+        exit_ease: MOTION.ease,
     };
 }
 
@@ -184,7 +190,12 @@ impl ModalPresence {
         } else {
             now.saturating_sub(current.started).as_secs_f32() / duration.as_secs_f32()
         };
-        let eased = self.motion.ease.sample(progress);
+        let curve = if current.open {
+            self.motion.ease
+        } else {
+            self.motion.exit_ease
+        };
+        let eased = curve.sample(progress);
         current.from + (target - current.from) * eased
     }
 
@@ -278,27 +289,31 @@ mod tests {
         assert!(!presence.is_present());
 
         let timer = presence.set_open(true, MS(10));
-        assert_eq!(timer, Some((2, MS(150))));
+        assert_eq!(timer, Some((2, MS(220))));
         assert_eq!(presence.phase(), Phase::Opening);
         assert_eq!(presence.opacity(MS(10)), 0.0);
-        assert!(presence.opacity(MS(85)) > 0.5);
+        assert!(presence.opacity(MS(120)) > 0.8, "the entrance decelerates");
         assert!(presence.finish(2));
         assert_eq!(presence.phase(), Phase::Open);
         assert_eq!(presence.opacity(MS(500)), 1.0);
     }
 
-    /// Port of "retains visible values for 100 ms".
+    /// Port of "retains visible values for 100 ms", with the exit of design v2 (150 ms).
     #[test]
     fn closing_stays_present_for_the_exit_duration() {
         let mut presence = ModalPresence::new(true, false, ModalMotion::DEFAULT, MS(0));
         presence.finish(presence.generation());
         let (generation, duration) = presence.set_open(false, MS(150)).expect("a fade");
-        assert_eq!(duration, MS(100));
+        assert_eq!(duration, MS(150));
         assert_eq!(presence.phase(), Phase::Closing);
         assert!(presence.is_present());
         assert_eq!(presence.opacity(MS(150)), 1.0);
-        assert!(!presence.is_settled(MS(249)));
-        assert!(presence.is_settled(MS(250)));
+        assert!(
+            presence.opacity(MS(225)) > 0.5,
+            "the exit accelerates: half its time leaves most of the opacity"
+        );
+        assert!(!presence.is_settled(MS(299)));
+        assert!(presence.is_settled(MS(300)));
         assert!(presence.finish(generation));
         assert!(!presence.is_present());
     }

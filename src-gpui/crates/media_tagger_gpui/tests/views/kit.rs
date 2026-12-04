@@ -58,8 +58,8 @@ fn a_dialog_of_the_board_draws_over_the_whole_window() {
     window
         .update(&mut cx, |kit, window, cx| kit.open_dialog(1, window, cx))
         .expect("the window is open");
-    // Past the 150 ms entrance.
-    cx.advance_clock(std::time::Duration::from_millis(200));
+    // Past the entrance.
+    cx.advance_clock(media_tagger_client::theme::MOTION.entrance * 2);
     cx.run_until_parked();
     let image = cx
         .capture_screenshot(window.into())
@@ -69,7 +69,9 @@ fn a_dialog_of_the_board_draws_over_the_whole_window() {
         eprintln!("screenshot: {}", target.display());
     }
 
-    let light = ThemeName::Light.tokens().colors;
+    let light = media_tagger_client::theme::Theme::from(ThemeName::Light)
+        .tokens()
+        .colors;
     let scale = image.width() as f32 / WINDOW_SIZE.0;
     // Inside the small dialog's left padding, centred in the window.
     let x = ((WINDOW_SIZE.0 - 460.0) / 2.0 + 10.0) * scale;
@@ -107,8 +109,14 @@ fn the_board_renders_through_the_headless_renderer() {
         .expect("capture the window");
 
     // The left half is the dark theme's background, the right half the light one's.
-    let dark = ThemeName::Dark.tokens().colors.bg_1;
-    let light = ThemeName::Light.tokens().colors.bg_1;
+    let dark = media_tagger_client::theme::Theme::from(ThemeName::Dark)
+        .tokens()
+        .colors
+        .bg_1;
+    let light = media_tagger_client::theme::Theme::from(ThemeName::Light)
+        .tokens()
+        .colors
+        .bg_1;
     let at = |x: u32, y: u32| image.get_pixel(x, y).0;
     assert_eq!(at(2, image.height() - 2), [dark.r, dark.g, dark.b, 0xff]);
     assert_eq!(
@@ -174,7 +182,9 @@ fn a_translucent_button_shows_the_background_and_not_its_shadow() {
         .capture_screenshot(window.into())
         .expect("capture the window");
     let at = |x: f32, y: f32| image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
-    let colors = ThemeName::Light.tokens().colors;
+    let colors = media_tagger_client::theme::Theme::from(ThemeName::Light)
+        .tokens()
+        .colors;
     // `fill` at `alpha` (0..=1) over the background.
     let over = |fill: Rgba, alpha: f32| {
         let mix = |top: u8, bottom: u8| {

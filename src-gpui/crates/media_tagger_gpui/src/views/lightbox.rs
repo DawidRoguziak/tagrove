@@ -65,7 +65,7 @@ use media_tagger_client::{
     shortcuts::{types_a_character, KeyContext, ShortcutCommand, SHORTCUTS},
     tagging::{SuggestionPlacement, TagEditorVariant},
     text::FieldChrome,
-    theme::{ThemeName, RADII, TYPOGRAPHY},
+    theme::{Theme, RADII, TYPOGRAPHY},
 };
 
 use super::tag_editor::{RemoveLabel, TagEditor, TagEditorEvent, TagEditorProps};
@@ -236,7 +236,7 @@ struct EditorStamp {
 
 /// Everything one frame draws, read once.
 struct Frame {
-    theme: ThemeName,
+    theme: Theme,
     i18n: I18n<'static>,
     shown: Shown,
     kind: StageKind,
@@ -1892,8 +1892,8 @@ impl Render for LightboxView {
                         .map(|dialog| {
                             if video {
                                 dialog
-                                    .border_color(color(layout::video::SHELL_BORDER))
-                                    .bg(color(layout::video::SURFACE))
+                                    .border_color(color(layout::video::shell_border(frame.theme)))
+                                    .bg(color(layout::video::surface(frame.theme)))
                             } else {
                                 dialog
                                     .border_color(color(colors.border_soft))

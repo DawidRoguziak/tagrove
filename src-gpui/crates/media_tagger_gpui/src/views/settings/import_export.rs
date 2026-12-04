@@ -11,7 +11,7 @@ use media_tagger_client::{
     overlay::ModalSize,
     runtime::RuntimeInput,
     settings::{layout, OperationSection, SettingsCommand},
-    theme::ThemeName,
+    theme::Theme,
 };
 
 use super::{
@@ -39,7 +39,7 @@ impl SettingsView {
     pub(super) fn import_export_section(
         &self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = &theme.tokens().colors;
@@ -116,7 +116,7 @@ impl SettingsView {
     pub(super) fn import_overwrite_dialog(
         &self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let locked = self.runtime.read(cx).model().settings().is_locked();

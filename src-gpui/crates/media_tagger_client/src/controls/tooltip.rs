@@ -389,12 +389,12 @@ mod tests {
     use super::*;
     use crate::{
         i18n::{I18n, Language, Params},
-        theme::{ThemeName, DARK, LIGHT},
+        theme::{Theme, DARK, LIGHT},
     };
 
     #[test]
     fn a_tooltip_is_drawn_from_the_tokens_of_its_theme() {
-        for theme in ThemeName::ALL {
+        for theme in Theme::ALL {
             let tokens = theme.tokens();
             let visuals = tooltip_visuals(tokens);
             assert_eq!(visuals.background, tokens.colors.surface_solid);

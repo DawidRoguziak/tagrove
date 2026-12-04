@@ -91,6 +91,7 @@ pub mod shell_helpers {
             RuntimeParts {
                 config: RuntimeConfig {
                     theme,
+                    palette: Default::default(),
                     language: Language::En,
                 },
                 backend: self.backend.clone(),

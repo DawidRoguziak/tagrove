@@ -12,6 +12,7 @@ use std::time::Duration;
 
 pub const DARK_EN: RuntimeConfig = RuntimeConfig {
     theme: ThemeName::Dark,
+    palette: media_tagger_client::theme::Palette::Indigo,
     language: Language::En,
 };
 

@@ -7,7 +7,7 @@ use gpui::{
 };
 use media_tagger_client::{
     controls::{spinner_visuals, DelayedReveal, SpinnerSize},
-    theme::ThemeName,
+    theme::Theme,
 };
 
 use super::theme::{self, color};
@@ -24,7 +24,7 @@ pub struct Spinner {
     size: SpinnerSize,
     reveal: Option<DelayedReveal>,
     color: Option<Hsla>,
-    theme: Option<ThemeName>,
+    theme: Option<Theme>,
 }
 
 impl Spinner {
@@ -51,8 +51,8 @@ impl Spinner {
         self
     }
 
-    pub fn theme(mut self, theme: ThemeName) -> Self {
-        self.theme = Some(theme);
+    pub fn theme(mut self, theme: impl Into<Theme>) -> Self {
+        self.theme = Some(theme.into());
         self
     }
 }

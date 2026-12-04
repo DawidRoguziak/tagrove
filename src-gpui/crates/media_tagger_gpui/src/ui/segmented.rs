@@ -15,7 +15,7 @@ use gpui::{
 };
 use media_tagger_client::{
     controls::{segmented_visuals, HighlightTrack, Measure, Rect, SegmentedKey},
-    theme::{ThemeName, MOTION},
+    theme::{Theme, MOTION},
 };
 
 use super::focus_visible;
@@ -85,7 +85,7 @@ pub struct SegmentedControl {
     options: Vec<SegmentedOption>,
     value: Option<SharedString>,
     label: SharedString,
-    theme: Option<ThemeName>,
+    theme: Option<Theme>,
     handles: Vec<FocusHandle>,
     track: HighlightTrack,
     highlight: Highlight,
@@ -162,7 +162,7 @@ impl SegmentedControl {
         cx.notify();
     }
 
-    pub fn set_theme(&mut self, theme: Option<ThemeName>, cx: &mut Context<Self>) {
+    pub fn set_theme(&mut self, theme: Option<Theme>, cx: &mut Context<Self>) {
         self.theme = theme;
         cx.notify();
     }

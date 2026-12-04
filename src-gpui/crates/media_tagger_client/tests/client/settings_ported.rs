@@ -125,6 +125,7 @@ impl Fixture {
         let driver = Driver::new(
             AppRuntime::new(RuntimeConfig {
                 theme: ThemeName::Dark,
+                palette: Default::default(),
                 language: Language::En,
             }),
             RuntimeRunner::new(backend.clone(), Arc::new(MemoryPrefsStore::default())),
@@ -1619,6 +1620,7 @@ fn clear_library_on_a_fresh_temporary_profile_empties_the_library_and_keeps_the_
     let mut driver = Driver::new(
         AppRuntime::new(RuntimeConfig {
             theme: ThemeName::Dark,
+            palette: Default::default(),
             language: Language::En,
         }),
         RuntimeRunner::new(core.shared(), Arc::new(MemoryPrefsStore::default())),

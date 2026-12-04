@@ -68,7 +68,7 @@ use media_tagger_client::{
         PRODUCT_NAME,
     },
     shortcuts::KeyContext,
-    theme::{ThemeName, RADII, TYPOGRAPHY},
+    theme::{Theme, RADII, TYPOGRAPHY},
     window_chrome::DragSurface,
 };
 
@@ -688,7 +688,7 @@ impl GalleryView {
     fn header(
         &self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -892,7 +892,7 @@ impl GalleryView {
         &self,
         state: EmptyState,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &Window,
     ) -> AnyElement {
         use media_tagger_client::shell::empty_state as layout;
@@ -993,7 +993,7 @@ impl GalleryView {
         state: EmptyState,
         load_failed: bool,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &Window,
     ) -> AnyElement {
         div()
@@ -1013,7 +1013,7 @@ impl GalleryView {
             .into_any_element()
     }
 
-    fn load_error(&self, i18n: &I18n<'_>, theme: ThemeName) -> gpui::Stateful<gpui::Div> {
+    fn load_error(&self, i18n: &I18n<'_>, theme: Theme) -> gpui::Stateful<gpui::Div> {
         let runtime = self.runtime.downgrade();
         let grid_focus = self.grid_focus.clone();
         let control_pressed = self.control_pressed.clone();
@@ -1034,7 +1034,7 @@ impl GalleryView {
         &self,
         load_failed: bool,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         cx: &Context<Self>,
     ) -> Vec<AnyElement> {
         let model = self.runtime.read(cx).model();

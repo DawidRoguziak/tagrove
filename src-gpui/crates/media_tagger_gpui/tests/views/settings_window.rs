@@ -73,6 +73,7 @@ impl Fixture {
         RuntimeParts {
             config: RuntimeConfig {
                 theme: ThemeName::Dark,
+                palette: Default::default(),
                 language: Language::En,
             },
             backend: self.backend.clone(),
@@ -234,6 +235,7 @@ fn cards_fit_the_window(widths: &[f32], cx: &mut TestAppContext) {
             stored,
             Prefs::default()
                 .with_theme(ThemeName::Dark)
+                .with_palette(media_tagger_client::theme::Palette::Indigo)
                 .with_language(language)
         );
         assert!(!view.read_with(&cx, |view, _| view.language_list_open()));

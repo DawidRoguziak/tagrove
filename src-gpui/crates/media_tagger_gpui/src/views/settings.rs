@@ -59,7 +59,7 @@ use media_tagger_client::{
     },
     shell::{island, settings_header, PRODUCT_NAME},
     shortcuts::KeyContext,
-    theme::{Rgba, ThemeName, RADII, TYPOGRAPHY},
+    theme::{Theme, ThemeName, RADII, TYPOGRAPHY},
     window_chrome::DragSurface,
 };
 
@@ -878,11 +878,8 @@ fn language_index(language: Language) -> usize {
 }
 
 /// The chevron of the language select: `m6 9 6 6 6-6` on a 24-unit box.
-fn chevron(theme: ThemeName) -> impl IntoElement {
-    let stroke = color(Rgba::hex(match theme {
-        ThemeName::Light => layout::select::CHEVRON_LIGHT,
-        ThemeName::Dark => layout::select::CHEVRON_DARK,
-    }));
+fn chevron(theme: Theme) -> impl IntoElement {
+    let stroke = color(theme.tokens().roles.on_surface_variant);
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
@@ -932,7 +929,7 @@ fn disclosure_marker(open: bool, fill: gpui::Hsla) -> impl IntoElement {
 }
 
 /// A section card: `grid gap-5 rounded border bg-[var(--surface-solid)] p-5`.
-fn card(theme: ThemeName) -> gpui::Div {
+fn card(theme: Theme) -> gpui::Div {
     let colors = &theme.tokens().colors;
     div()
         .flex()
@@ -954,7 +951,7 @@ fn heading(text: impl Into<SharedString>) -> gpui::Div {
         .child(text.into())
 }
 
-fn description(theme: ThemeName, text: impl Into<SharedString>) -> gpui::Div {
+fn description(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
     div()
         .mt(px(layout::card::DESCRIPTION_MARGIN_TOP))
         .text_size(px(layout::card::DESCRIPTION_SIZE))
@@ -965,7 +962,7 @@ fn description(theme: ThemeName, text: impl Into<SharedString>) -> gpui::Div {
 
 /// `.settings-operation`: a row with a description and, added by the caller, its
 /// actions.
-fn operation_row(theme: ThemeName, text: String) -> gpui::Div {
+fn operation_row(theme: Theme, text: String) -> gpui::Div {
     let colors = &theme.tokens().colors;
     div()
         .flex()
@@ -995,7 +992,7 @@ fn dialog_heading(text: String) -> gpui::Div {
 }
 
 /// A paragraph of a confirmation: `text-[13px] leading-[1.4] text-[var(--text-muted)]`.
-fn confirm_text(theme: ThemeName, text: String) -> gpui::Div {
+fn confirm_text(theme: Theme, text: String) -> gpui::Div {
     div()
         .text_size(px(layout::confirm::DESCRIPTION_SIZE))
         .line_height(relative(layout::confirm::DESCRIPTION_LINE_HEIGHT))
@@ -1018,7 +1015,7 @@ fn status_block(
     selector: &'static str,
     status: &SectionStatus,
     i18n: &I18n<'_>,
-    theme: ThemeName,
+    theme: Theme,
 ) -> gpui::Div {
     let muted = color(theme.tokens().colors.text_muted);
     let text = status.message.resolve(i18n);
@@ -1080,7 +1077,7 @@ impl SettingsView {
     fn nav(
         &self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1169,12 +1166,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn scan_section(
-        &self,
-        i18n: &I18n<'_>,
-        theme: ThemeName,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn scan_section(&self, i18n: &I18n<'_>, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let tokens = theme.tokens();
         let colors = &tokens.colors;
         let model = self.runtime.read(cx).model();
@@ -1474,14 +1466,14 @@ impl SettingsView {
     fn appearance_section(
         &self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = theme.tokens();
         let colors = &tokens.colors;
-        // The chosen theme is the active one.
-        let current = theme;
+        // The chosen mode is the active one; the previews are drawn in the active palette.
+        let current = theme.mode;
         let keyboard = focus_visible::is_visible(window, cx);
         let cards = THEME_CHOICES.map(|choice| {
             let checked = choice == current;
@@ -1490,11 +1482,14 @@ impl SettingsView {
                 .clone()
                 .tab_stop(checked);
             let focus_visible = keyboard && handle.is_focused(window);
-            let [workspace, panel, tile, border] = match choice {
-                ThemeName::Light => layout::theme_choice::LIGHT,
-                ThemeName::Dark => layout::theme_choice::DARK,
-            }
-            .map(|hex| color(Rgba::hex(hex)));
+            let preview_colors = &Theme::new(theme.palette, choice).tokens().colors;
+            let [workspace, panel, tile, border] = [
+                preview_colors.base_200,
+                preview_colors.base_100,
+                preview_colors.base_300,
+                preview_colors.border_strong,
+            ]
+            .map(color);
             let stripes = (0..3).map(|stripe| {
                 div()
                     .absolute()
@@ -1651,7 +1646,7 @@ impl SettingsView {
     fn language_section(
         &self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1786,12 +1781,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn danger_section(
-        &self,
-        i18n: &I18n<'_>,
-        theme: ThemeName,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn danger_section(&self, i18n: &I18n<'_>, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let colors = &theme.tokens().colors;
         let settings = self.runtime.read(cx).model().settings();
         let locked = settings.is_locked();
@@ -1863,7 +1853,7 @@ impl SettingsView {
     fn about_section(
         &self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2023,7 +2013,7 @@ impl SettingsView {
     fn dialogs(
         &mut self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         cx: &mut Context<Self>,
     ) -> [AnyElement; 2] {
         let colors = &theme.tokens().colors;

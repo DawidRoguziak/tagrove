@@ -3,8 +3,8 @@
 //!
 //! Views come and go: switching between the gallery and the settings page drops the
 //! view that is left and every bit of state local to it (scroll position, focus,
-//! hover). What must survive lives here: the current view, the theme and the
-//! language, the tile size, the library model ([`Library`]: the query with its
+//! hover). What must survive lives here: the current view, the theme, the palette
+//! and the language, the tile size, the library model ([`Library`]: the query with its
 //! session, page cache and applied filters, the canonical tags, the details cache,
 //! the known tags and the metadata writes), the bulk selection ([`Selection`]), the
 //! bulk model, the lightbox model ([`Lightbox`]: the selected asset), the startup
@@ -71,8 +71,9 @@
 //! `createAppRuntime().start` does: it refreshes the library (the query model's
 //! refresh, with its own owner ID and generations, and the known tags), joins the
 //! startup scan
-//! and lists the scan roots, all at once, and stores the start theme and language
-//! (the Solid frontend writes both to `localStorage` when it boots). The startup scan is
+//! and lists the scan roots, all at once, and stores the start theme, palette and
+//! language (the Solid frontend wrote theme and language to `localStorage` when it
+//! booted). The startup scan is
 //! single-flight in the backend as well (`scan_startup_roots` joins the one scan of the
 //! launch); here it is requested once. Its outcome never blocks the window: while
 //! it runs, [`AppRuntime::maintenance_loading`] is set; when it found work, or failed,
@@ -128,7 +129,7 @@ use crate::{
         FolderPickerRequest, OperationId, PathDialogRequest, Settings, SettingsCall,
         SettingsCommand, SettingsEffect, SettingsInput, SettingsReply,
     },
-    theme::ThemeName,
+    theme::{Palette, Theme, ThemeName},
 };
 
 #[cfg(test)]
@@ -214,6 +215,8 @@ impl StartupScanPhase {
 pub struct RuntimeConfig {
     /// The start theme: stored, else dark (or the scenario's).
     pub theme: ThemeName,
+    /// The start palette: stored, else Indigo (a scenario starts on Indigo).
+    pub palette: Palette,
     /// The start language: stored, else the system's, else English.
     pub language: Language,
 }
@@ -229,6 +232,8 @@ pub enum RuntimeInput {
     /// "Add first folder": the settings page with the scan section highlighted.
     OpenFirstFolderSettings,
     SetTheme(ThemeName),
+    /// The palette of design v2, stored and published like the theme.
+    SetPalette(Palette),
     SetLanguage(Language),
     /// The slider's value (`setTileSize`).
     SetTileSize(f64),
@@ -352,6 +357,7 @@ pub struct AppRuntime {
     view: View,
     highlight_scan: bool,
     theme: ThemeName,
+    palette: Palette,
     language: Language,
     tile_size: u32,
     started: bool,
@@ -399,6 +405,7 @@ impl AppRuntime {
             view: View::default(),
             highlight_scan: false,
             theme: config.theme,
+            palette: config.palette,
             language: config.language,
             tile_size: DEFAULT_TILE_SIZE,
             started: false,
@@ -438,6 +445,15 @@ impl AppRuntime {
 
     pub fn theme(&self) -> ThemeName {
         self.theme
+    }
+
+    pub fn palette(&self) -> Palette {
+        self.palette
+    }
+
+    /// What the application draws with: the palette in the theme's mode.
+    pub fn active_theme(&self) -> Theme {
+        Theme::new(self.palette, self.theme)
     }
 
     pub fn language(&self) -> Language {
@@ -607,10 +623,11 @@ impl AppRuntime {
         self.prefs_error.as_deref()
     }
 
-    /// The preferences this runtime stores: the current theme and language.
+    /// The preferences this runtime stores: the current theme, palette and language.
     pub fn prefs(&self) -> Prefs {
         Prefs::default()
             .with_theme(self.theme)
+            .with_palette(self.palette)
             .with_language(self.language)
     }
 
@@ -1014,6 +1031,13 @@ impl AppRuntime {
                     return Vec::new();
                 }
                 self.theme = theme;
+                self.save_prefs()
+            }
+            RuntimeInput::SetPalette(palette) => {
+                if palette == self.palette {
+                    return Vec::new();
+                }
+                self.palette = palette;
                 self.save_prefs()
             }
             RuntimeInput::SetLanguage(language) => {

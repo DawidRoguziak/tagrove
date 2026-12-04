@@ -130,11 +130,9 @@ pub mod theme_choice {
     pub const PREVIEW_TILE_FRACTION: f32 = 0.28;
     pub const PREVIEW_TILE_STEP: f32 = 0.33;
     pub const PREVIEW_TILE_RADIUS: f32 = 3.0;
-
-    /// The colours of `.theme-preview--light` and `--dark`: workspace, panel, tile,
-    /// border.
-    pub const LIGHT: [u32; 4] = [0xf4f6f5, 0xffffff, 0xe8eeeb, 0xccd7d0];
-    pub const DARK: [u32; 4] = [0x141618, 0x202224, 0x232528, 0x2c2e31];
+    // The colours of a preview are those of its mode in the active palette: the
+    // workspace `base_200`, the panel `base_100`, the tile `base_300` and the border
+    // `border_strong` of `theme::ThemeColors`.
 }
 
 /// The language select (`.theme-select h-9 w-full max-w-[480px] text-sm` over the
@@ -150,10 +148,7 @@ pub mod select {
     pub const FONT_SIZE: f32 = 13.0;
     /// The open list's rows.
     pub const OPTION_HEIGHT: f32 = 28.0;
-    /// The chevron's stroke (`--select-chevron` of each theme), drawn at 1.8 on a
-    /// 24-unit box.
-    pub const CHEVRON_LIGHT: u32 = 0x455460;
-    pub const CHEVRON_DARK: u32 = 0xadb8c0;
+    /// The chevron's stroke, drawn at 1.8 on a 24-unit box in `on_surface_variant`.
     pub const CHEVRON_STROKE: f32 = 1.8;
 }
 

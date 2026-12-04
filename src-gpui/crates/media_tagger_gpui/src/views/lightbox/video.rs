@@ -44,7 +44,7 @@ use crate::{
         focus_visible, fonts, layers,
         layers::LayerOptions,
         slider,
-        theme::{color, weight},
+        theme::{self, color, weight},
         tooltip::TooltipExt,
     },
     video::VideoPlayback,
@@ -660,7 +660,7 @@ impl LightboxView {
                         .absolute()
                         .inset_0()
                         .border_2()
-                        .border_color(color(style::FOCUS_RING)),
+                        .border_color(color(style::highlight(theme::active(cx)))),
                 )
             })
             .when(frame.active, |player| {
@@ -776,7 +776,7 @@ impl LightboxView {
                         .inset_0()
                         .rounded(px(style::BUTTON_RADIUS))
                         .border_2()
-                        .border_color(color(style::FOCUS_RING)),
+                        .border_color(color(style::highlight(theme::active(cx)))),
                 )
             })
             .text_tooltip(tooltip, cx)
@@ -873,7 +873,7 @@ impl LightboxView {
                             .bottom(-overhang)
                             .w(gpui::relative(fraction))
                             .rounded(px(style::SLIDER_RADIUS))
-                            .bg(color(style::TROUGH_FILL)),
+                            .bg(color(style::highlight(theme::active(cx)))),
                     ),
             )
             .child(lane)
@@ -884,7 +884,7 @@ impl LightboxView {
                         .inset_0()
                         .rounded(px(style::SLIDER_RADIUS))
                         .border_2()
-                        .border_color(color(style::FOCUS_RING)),
+                        .border_color(color(style::highlight(theme::active(cx)))),
                 )
             })
             .text_tooltip(tooltip, cx);
@@ -1210,7 +1210,7 @@ impl LightboxView {
                             .inset_0()
                             .rounded(px(style::BUTTON_RADIUS))
                             .border_2()
-                            .border_color(color(style::FOCUS_RING)),
+                            .border_color(color(style::highlight(theme::active(cx)))),
                     )
                 })
                 .on_click(cx.listener(move |this, event, window, cx| {

@@ -119,6 +119,7 @@ fn parts(
     RuntimeParts {
         config: RuntimeConfig {
             theme,
+            palette: Default::default(),
             language: Language::En,
         },
         backend,
@@ -296,7 +297,7 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
     }
     for theme in [ThemeName::Dark, ThemeName::Light] {
         let name = |state: &str| format!("gallery-position-{state}-{theme:?}.png").to_lowercase();
-        let tokens = theme.tokens();
+        let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
         let colors = tokens.colors;
         let background = colors.bg_1;
         let bar_visuals = scrollbar_visuals(tokens);
@@ -379,8 +380,9 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
         );
         let label_right = width - TIMELINE_RIGHT - rail::LABEL_RIGHT;
         let label_top = pointer - rail::label_height() / 2.0;
-        // Clear of the 8 px corners for the borders, inside the right padding for the fill.
-        let label_x = label_right - 12.0;
+        // Clear of the rounded ends (a pill: the radius is half the label's height) for
+        // the borders, inside the right padding for the fill.
+        let label_x = label_right - (rail::label_height() / 2.0 + 6.0);
         close(
             at(&hover, label_x, label_top),
             rgb(rail_visuals.label_border),

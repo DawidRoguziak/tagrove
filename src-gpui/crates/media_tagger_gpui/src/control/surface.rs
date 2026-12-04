@@ -452,6 +452,7 @@ mod tests {
         let parts = RuntimeParts {
             config: RuntimeConfig {
                 theme: ThemeName::Dark,
+                palette: Default::default(),
                 language: Language::En,
             },
             backend,

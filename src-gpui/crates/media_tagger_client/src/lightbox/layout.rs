@@ -59,10 +59,28 @@ pub mod shell {
 /// `.lightbox-shell--video`.
 pub mod video {
     use super::Rgba;
+    use crate::theme::{Theme, ThemeName};
 
-    pub const SURFACE: Rgba = Rgba::hex(0x0b0b0b);
-    /// `rgb(240 240 232 / 0.14)`.
-    pub const SHELL_BORDER: Rgba = Rgba::hex(0xf0f0e8).with_alpha_percent(14);
+    /// The surface behind a video, dark in both modes: the palette's darkest
+    /// container of the dark mode (the stylesheet had `#0b0b0b`).
+    pub const fn surface(theme: Theme) -> Rgba {
+        theme
+            .palette
+            .tokens(ThemeName::Dark)
+            .roles
+            .surface_container_lowest
+    }
+
+    /// The border of a windowed video's shell: the dark mode's `on_surface` at 14 %
+    /// (the stylesheet had `rgb(240 240 232 / 0.14)`).
+    pub const fn shell_border(theme: Theme) -> Rgba {
+        theme
+            .palette
+            .tokens(ThemeName::Dark)
+            .roles
+            .on_surface
+            .with_alpha_percent(14)
+    }
     /// `pt-11`: the strip above a windowed video that keeps the floating buttons
     /// clear of the surface.
     pub const TOP_RESERVE: f32 = 44.0;
@@ -305,8 +323,19 @@ mod tests {
     }
 
     #[test]
-    fn the_video_surface_is_the_stylesheets() {
-        assert_eq!(video::SURFACE.to_rgb_u32(), 0x0b0b0b);
-        assert_eq!(video::SHELL_BORDER.a, 36);
+    fn the_video_surface_is_dark_in_both_modes() {
+        use crate::theme::{Palette, Theme, ThemeName};
+
+        for theme in Theme::ALL {
+            let dark = theme.palette.tokens(ThemeName::Dark).roles;
+            assert_eq!(video::surface(theme), dark.surface_container_lowest);
+            assert_eq!(
+                video::shell_border(theme),
+                dark.on_surface.with_alpha_percent(14)
+            );
+            assert_eq!(video::shell_border(theme).a, 36);
+        }
+        let indigo = Theme::new(Palette::Indigo, ThemeName::Light);
+        assert_eq!(video::surface(indigo).to_rgb_u32(), 0x0e0d16);
     }
 }

@@ -358,6 +358,11 @@ fn a_library_of_the_tauri_release_opens_unchanged() {
     let stored = prefs.load();
     assert_eq!(stored.theme_or_default(), ThemeName::Dark);
     assert_eq!(
+        stored.palette_or_default(),
+        media_tagger_client::theme::Palette::Indigo,
+        "a library from before design v2 opens on the default palette"
+    );
+    assert_eq!(
         stored.language_or_system(&media_tagger_client::i18n::LocaleEnvironment::read(
             &|name| (name == "LANG").then(|| "pl_PL.UTF-8".into())
         )),
@@ -387,5 +392,17 @@ fn a_library_of_the_tauri_release_opens_unchanged() {
         .save(&stored.with_theme(ThemeName::Light))
         .expect("save the preferences");
     assert!(data_dir.join(PREFS_FILE_NAME).is_file());
+    assert_eq!(prefs.load().theme_or_default(), ThemeName::Light);
+    prefs
+        .save(
+            &prefs
+                .load()
+                .with_palette(media_tagger_client::theme::Palette::Obsidian),
+        )
+        .expect("save the palette");
+    assert_eq!(
+        prefs.load().palette_or_default(),
+        media_tagger_client::theme::Palette::Obsidian
+    );
     assert_eq!(prefs.load().theme_or_default(), ThemeName::Light);
 }

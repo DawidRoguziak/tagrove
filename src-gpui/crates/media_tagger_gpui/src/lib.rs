@@ -32,6 +32,7 @@ use media_tagger_client::{
     i18n::{Language, LocaleEnvironment},
     prefs::{FilePrefsStore, PrefsStore},
     runtime::RuntimeConfig,
+    theme::{Palette, Theme},
 };
 use runtime::RuntimeParts;
 use scenario::StartScreen;
@@ -46,8 +47,9 @@ use window::{MainScreen, ShellStart};
 /// identifier, scenario and control guards have passed, and nothing opens the profile
 /// before a display server has answered.
 ///
-/// The start theme and language are the stored preferences (else dark, and the
-/// system's language). A scenario starts in its own theme and in English, as the
+/// The start theme, palette and language are the stored preferences (else dark,
+/// Indigo, and the system's language). A scenario starts in its own theme, on the
+/// default palette and in English, as the
 /// Tauri E2E specs start, with its own tile size and, when it has media, with the
 /// directory its harness seeded indexed as the one scan root.
 ///
@@ -129,12 +131,14 @@ pub fn run_started_with(
             let config = if scenario.is_some() {
                 RuntimeConfig {
                     theme: start.theme,
+                    palette: Palette::default(),
                     language: Language::En,
                 }
             } else {
                 let stored = prefs.load();
                 RuntimeConfig {
                     theme: stored.theme_or_default(),
+                    palette: stored.palette_or_default(),
                     language: stored.language_or_system(&LocaleEnvironment::read(env)),
                 }
             };
@@ -157,7 +161,7 @@ pub fn run_started_with(
                 executor: executor.clone(),
             };
             (
-                config.theme,
+                Theme::new(config.palette, config.theme),
                 MainScreen::Shell(
                     parts,
                     ShellStart {
@@ -177,7 +181,7 @@ pub fn run_started_with(
                 ),
             )
         }
-        StartScreen::Kit => (start.theme, MainScreen::Kit),
+        StartScreen::Kit => (Theme::from(start.theme), MainScreen::Kit),
     };
 
     let outcome = window::run_until_closed(profile, theme, screen, display, after_open);

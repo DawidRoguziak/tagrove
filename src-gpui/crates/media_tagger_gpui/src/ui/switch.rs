@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui::{div, prelude::*, px, App, ElementId, Role, SharedString, Toggled, Window};
 use media_tagger_client::{
     controls::{switch_visuals, SwitchState},
-    theme::ThemeName,
+    theme::Theme,
 };
 
 use super::focus_visible;
@@ -25,7 +25,7 @@ pub struct Switch {
     disabled: bool,
     label: SharedString,
     text: Option<SharedString>,
-    theme: Option<ThemeName>,
+    theme: Option<Theme>,
     debug_selector: Option<SharedString>,
     on_change: Option<ChangeHandler>,
 }
@@ -56,8 +56,8 @@ impl Switch {
         self
     }
 
-    pub fn theme(mut self, theme: ThemeName) -> Self {
-        self.theme = Some(theme);
+    pub fn theme(mut self, theme: impl Into<Theme>) -> Self {
+        self.theme = Some(theme.into());
         self
     }
 

@@ -18,7 +18,7 @@
 
 use std::time::Duration;
 
-use crate::theme::{Rgba, ThemeName};
+use crate::theme::{Rgba, Theme, ThemeName};
 
 /// The track and the thumb for one scroll position.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -420,20 +420,22 @@ pub struct OverlayScrollbarVisuals {
     /// the thumb's colour ([`Rgba::lightened`]).
     pub thumb_active: Rgba,
     /// The line around the thumb and the track's outline: a shade darker than what is
-    /// under it in the dark theme, lighter in the light theme.
+    /// under it in the dark mode, lighter in the light mode. Both are the palette's
+    /// `surface_container_lowest` laid over what is under it (WebKit drew black at 20 %
+    /// and white at 40 %).
     pub border: Rgba,
 }
 
-pub fn overlay_scrollbar_visuals(theme: ThemeName) -> OverlayScrollbarVisuals {
-    let thumb = theme.tokens().colors.border_strong;
+pub fn overlay_scrollbar_visuals(theme: Theme) -> OverlayScrollbarVisuals {
+    let tokens = theme.tokens();
+    let thumb = tokens.colors.border_strong;
+    let lowest = tokens.roles.surface_container_lowest;
     OverlayScrollbarVisuals {
         thumb,
         thumb_active: thumb.lightened(),
-        border: match theme {
-            // Seen: #141618 became #101213 and #202224 became #1a1b1d.
-            ThemeName::Dark => Rgba::hex(0x000000).with_alpha_percent(20),
-            // Seen: #f4f6f5 became #f8faf9.
-            ThemeName::Light => Rgba::hex(0xffffff).with_alpha_percent(40),
+        border: match theme.mode {
+            ThemeName::Dark => lowest.with_alpha_percent(20),
+            ThemeName::Light => lowest.with_alpha_percent(40),
         },
     }
 }
@@ -637,14 +639,24 @@ mod tests {
     fn the_thumb_is_the_border_token_and_lighter_under_the_pointer() {
         // Measured in the Tauri E2E build: #2c2e31 and (120,125,133) in the dark theme,
         // #ccd7d0 and (242,255,247) in the light theme.
-        let dark = overlay_scrollbar_visuals(ThemeName::Dark);
-        assert_eq!(dark.thumb, Rgba::hex(0x2c2e31));
-        assert_eq!(dark.thumb_active, Rgba::hex(0x787d85));
-        let light = overlay_scrollbar_visuals(ThemeName::Light);
-        assert_eq!(light.thumb, Rgba::hex(0xccd7d0));
-        assert_eq!(light.thumb_active, Rgba::hex(0xf2fff7));
+        let dark = overlay_scrollbar_visuals(ThemeName::Dark.into());
+        assert_eq!(
+            dark.thumb,
+            Rgba::hex(0x464555),
+            "Indigo's dark outline-variant"
+        );
+        assert_eq!(dark.thumb_active, dark.thumb.lightened());
+        assert_eq!(dark.border, Rgba::hex(0x0e0d16).with_alpha_percent(20));
+        let light = overlay_scrollbar_visuals(ThemeName::Light.into());
+        assert_eq!(
+            light.thumb,
+            Rgba::hex(0xc7c4d8),
+            "Indigo's light outline-variant"
+        );
+        assert_eq!(light.thumb_active, light.thumb.lightened());
+        assert_eq!(light.border, Rgba::hex(0xffffff).with_alpha_percent(40));
         // The gallery's position bar shares the thumb's colour.
-        for theme in ThemeName::ALL {
+        for theme in Theme::ALL {
             assert_eq!(
                 overlay_scrollbar_visuals(theme).thumb,
                 crate::gallery::scrollbar::visuals::scrollbar_visuals(theme.tokens()).thumb
@@ -653,10 +665,10 @@ mod tests {
     }
 
     /// The Solid stylesheet gave the scrollers `scrollbar-color: var(--border-strong)
-    /// transparent;` at the cutover (E22).
+    /// transparent;` at the cutover (E22); the token now derives from `outline_variant`.
     #[test]
     fn the_scrollers_take_the_colour_copied_from_the_stylesheet() {
-        for theme in ThemeName::ALL {
+        for theme in Theme::ALL {
             assert_eq!(
                 overlay_scrollbar_visuals(theme).thumb,
                 theme.tokens().colors.border_strong

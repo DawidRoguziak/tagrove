@@ -35,6 +35,7 @@ use media_tagger_client::{
         FolderPickerRequest, PathDialogKind, PathDialogRequest, SettingsCommand, SettingsInput,
         SettingsSection,
     },
+    theme::Theme,
 };
 
 use crate::{animations::Animations, thumbs::Thumbnails, ui};
@@ -170,7 +171,7 @@ impl Runtime {
                 break;
             }
         });
-        ui::theme::set_active(parts.config.theme, cx);
+        ui::theme::set_active(Theme::new(parts.config.palette, parts.config.theme), cx);
         Self {
             driver,
             backend,
@@ -603,7 +604,7 @@ impl Runtime {
         // tickets of its own, and no view is one: dropped here so that it does not
         // pile up with every write.
         self.driver.model_mut().take_library_events();
-        ui::theme::set_active(self.model().theme(), cx);
+        ui::theme::set_active(self.model().active_theme(), cx);
         cx.notify();
     }
 }

@@ -1575,6 +1575,7 @@ impl Library {
         RuntimeParts {
             config: RuntimeConfig {
                 theme: ThemeName::Dark,
+                palette: Default::default(),
                 language: Language::En,
             },
             backend: self.backend.clone(),

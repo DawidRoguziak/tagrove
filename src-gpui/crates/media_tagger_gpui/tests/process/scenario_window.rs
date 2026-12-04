@@ -47,6 +47,7 @@ fn scenario_parts(id: &str) -> (RuntimeParts, Arc<ManualExecutor>) {
     let parts = RuntimeParts {
         config: RuntimeConfig {
             theme: start.theme,
+            palette: Default::default(),
             language: Language::En,
         },
         backend,

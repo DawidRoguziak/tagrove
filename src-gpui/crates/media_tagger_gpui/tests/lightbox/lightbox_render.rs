@@ -162,6 +162,7 @@ fn parts(media: &std::path::Path, executor: Arc<ManualExecutor>) -> RuntimeParts
     RuntimeParts {
         config: RuntimeConfig {
             theme: ThemeName::Dark,
+            palette: Default::default(),
             language: Language::En,
         },
         backend,

@@ -47,7 +47,7 @@ use media_tagger_client::{
     },
     i18n::I18n,
     model::Model as _,
-    theme::{ThemeName, RADII, TYPOGRAPHY},
+    theme::{Theme, RADII, TYPOGRAPHY},
 };
 
 use super::{
@@ -311,7 +311,7 @@ impl GalleryView {
     pub(super) fn scrollbar(
         &self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &Window,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
@@ -394,7 +394,7 @@ impl GalleryView {
     pub(super) fn timeline_rail(
         &self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &Window,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {

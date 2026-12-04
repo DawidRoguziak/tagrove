@@ -36,7 +36,7 @@ use media_tagger_client::{
     scenario::ScenarioDock,
     tagging::{SuggestionPlacement, TagEditorVariant},
     text::FieldChrome,
-    theme::{ThemeName, RADII, TYPOGRAPHY},
+    theme::{Theme, RADII, TYPOGRAPHY},
 };
 
 use self::board::{BoardKind, BoardState};
@@ -583,7 +583,7 @@ impl BulkDock {
         tone: AlertTone,
         title: Option<String>,
         message: String,
-        theme: ThemeName,
+        theme: Theme,
     ) -> Alert {
         let alert = Alert::new(id, message).tone(tone).theme(theme);
         match title {
@@ -593,7 +593,7 @@ impl BulkDock {
     }
 
     /// The collapsed dock: a chip that says what to do.
-    fn chip(&self, i18n: &I18n<'_>, theme: ThemeName) -> gpui::Div {
+    fn chip(&self, i18n: &I18n<'_>, theme: Theme) -> gpui::Div {
         let colors = &theme.tokens().colors;
         div()
             .debug_selector(|| CHIP_SELECTOR.to_owned())
@@ -622,7 +622,7 @@ impl BulkDock {
         &self,
         count: usize,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -702,7 +702,7 @@ impl BulkDock {
     fn tablist(
         &mut self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -795,12 +795,7 @@ impl BulkDock {
     }
 
     /// The feedback of the header's controls, shown on either tab.
-    fn feedback(
-        &self,
-        i18n: &I18n<'_>,
-        theme: ThemeName,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    fn feedback(&self, i18n: &I18n<'_>, theme: Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let colors = &theme.tokens().colors;
         let (favorite_failed, details_failed, tag_failed, partial) = {
             let runtime = self.runtime.read(cx);
@@ -898,7 +893,7 @@ impl BulkDock {
     fn group_panel(
         &mut self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1119,7 +1114,7 @@ impl BulkDock {
     fn order_modal_content(
         &mut self,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {

@@ -29,7 +29,7 @@ use media_tagger_client::{
     gallery::{layout::thumbnail_key, TileRequest},
     i18n::{I18n, Params},
     icons::IconName,
-    theme::{ThemeName, RADII, TYPOGRAPHY},
+    theme::{Theme, RADII, TYPOGRAPHY},
 };
 
 use super::{measure, BulkDock, MoveDown, MoveLeft, MoveRight, MoveUp, HANDLE_KEY_CONTEXT};
@@ -436,7 +436,7 @@ impl BulkDock {
         order: &[i64],
         blocked: bool,
         i18n: &I18n<'_>,
-        theme: ThemeName,
+        theme: Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -737,7 +737,7 @@ impl BulkDock {
 
 /// The thumbnail of an order tile, whole inside its box (`object-contain`), or the
 /// delayed loader while it is on its way.
-fn thumbnail(id: (&'static str, i64), picture: TilePicture, theme: ThemeName) -> AnyElement {
+fn thumbnail(id: (&'static str, i64), picture: TilePicture, theme: Theme) -> AnyElement {
     let colors = &theme.tokens().colors;
     match picture {
         TilePicture::Ready(picture) => img(picture)

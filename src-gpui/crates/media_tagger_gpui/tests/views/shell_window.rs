@@ -180,6 +180,7 @@ fn the_shell_starts_once_and_shows_the_empty_gallery(cx: &mut TestAppContext) {
         fixture.prefs.load(),
         Prefs::default()
             .with_theme(ThemeName::Dark)
+            .with_palette(media_tagger_client::theme::Palette::Indigo)
             .with_language(Language::En)
     );
 }
@@ -404,7 +405,11 @@ fn the_gallery_header_and_tiles_fit_every_width_language_and_theme(cx: &mut Test
                 let label = format!("{theme:?} {language:?} at {width}");
                 let viewport = f32::from(cx.update(|window, _| window.viewport_size()).width);
                 assert!((viewport - width).abs() <= 1.0, "{label}: {viewport}");
-                assert_eq!(cx.update(|_, cx| ui::theme::active(cx)), theme, "{label}");
+                assert_eq!(
+                    cx.update(|_, cx| ui::theme::active(cx).mode),
+                    theme,
+                    "{label}"
+                );
                 let mut drawn = vec![
                     cx.debug_bounds(gallery::HEADER_SELECTOR)
                         .expect("the header"),
@@ -474,7 +479,9 @@ fn the_empty_shell_renders_through_the_headless_renderer() {
             image.as_raw() == captures[1].as_raw(),
             "{name}: two captures of the same state differ"
         );
-        let colors = theme.tokens().colors;
+        let colors = media_tagger_client::theme::Theme::from(theme)
+            .tokens()
+            .colors;
         let scale = image.width() as f32 / WINDOW_SIZE.0;
         let pixel = |x: f32, y: f32| image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
         let chrome = colors.window_chrome_bg;
@@ -504,6 +511,7 @@ fn the_runtime_model_is_the_client_model() {
     // client's AppRuntime, which tests in media_tagger_client cover.
     let mut model = media_tagger_client::runtime::AppRuntime::new(RuntimeConfig {
         theme: ThemeName::Dark,
+        palette: Default::default(),
         language: Language::En,
     });
     assert!(model.handle(RuntimeInput::OpenSettings).is_empty());

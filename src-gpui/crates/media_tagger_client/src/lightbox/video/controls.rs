@@ -28,7 +28,7 @@ pub const SEEK_STEP: f64 = 5.0;
 
 /// The measures and colours of `NATIVE_CONTROLS_CSS`.
 pub mod style {
-    use crate::theme::Rgba;
+    use crate::theme::{Rgba, Theme, ThemeName};
 
     /// `padding: 8px 12px` of the CSS draws nothing: neither the `gtk::EventBox`
     /// nor its `gtk::Box` honours CSS padding in GTK 3, so the rows fill the bar
@@ -48,22 +48,20 @@ pub mod style {
     /// The row's spacing (`gtk::Box` spacing 8) and the time's margin (2).
     pub const ROW_GAP: f32 = 8.0;
     pub const TIME_MARGIN: f32 = 2.0;
-    /// `color: #edf0f2`, `:hover` `rgba(255, 255, 255, 0.14)`, the focus ring
-    /// `#10b981`.
+    /// `color: #edf0f2`, `:hover` `rgba(255, 255, 255, 0.14)`; the focus ring is the
+    /// [`highlight`].
     pub const FOREGROUND: Rgba = Rgba::hex(0xedf0f2);
     pub const HOVER: Rgba = Rgba::hex(0xffffff).with_alpha_percent(14);
-    pub const FOCUS_RING: Rgba = Rgba::hex(0x10b981);
     /// The time: monospace 12 px, `rgba(244, 245, 240, 0.9)`, eleven characters wide.
     pub const TIME_SIZE: f32 = 12.0;
     pub const TIME_COLOR: Rgba = Rgba::hex(0xf4f5f0).with_alpha_percent(90);
     pub const TIME_WIDTH_CHARS: usize = 11;
-    /// The sliders: a 6 px trough `rgba(255, 255, 255, 0.28)`, its filled part
-    /// `#10b981` (the theme's highlight reaches 1 px above and below the trough), a
-    /// 13 px knob `#edf0f2` centred on the trough and on the value, radius 2.
+    /// The sliders: a 6 px trough `rgba(255, 255, 255, 0.28)`, its filled part in the
+    /// [`highlight`] (reaching 1 px above and below the trough), a 13 px knob
+    /// `#edf0f2` centred on the trough and on the value, radius 2.
     pub const TROUGH_HEIGHT: f32 = 6.0;
     pub const FILL_OVERHANG: f32 = 1.0;
     pub const TROUGH: Rgba = Rgba::hex(0xffffff).with_alpha_percent(28);
-    pub const TROUGH_FILL: Rgba = Rgba::hex(0x10b981);
     pub const KNOB_SIZE: f32 = 13.0;
     pub const SLIDER_RADIUS: f32 = 2.0;
     /// The theme's `scale { padding: 12px }`: the trough is inset 12 px on each side
@@ -79,6 +77,13 @@ pub mod style {
     pub const MENU_ENTRY_WIDTH: f32 = 72.0;
     pub const MENU_ENTRY_HEIGHT: f32 = 30.0;
     pub const MENU_GAP: f32 = 2.0;
+    /// The focus rings and the filled part of the sliders: the palette's `primary` of
+    /// the dark mode in either mode, since the bar always lies on the dark gradient over
+    /// the video (the stylesheet had emerald `#10b981` here).
+    pub const fn highlight(theme: Theme) -> Rgba {
+        theme.palette.tokens(ThemeName::Dark).roles.primary
+    }
+
     /// The control error over the video (`bg-base-100 p-2 text-sm` of
     /// `LightboxVideoPlayer.tsx`).
     pub const ERROR_PADDING: f32 = 8.0;

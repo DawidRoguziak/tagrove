@@ -245,6 +245,7 @@ mod tests {
     fn runtime() -> AppRuntime {
         AppRuntime::new(RuntimeConfig {
             theme: ThemeName::Dark,
+            palette: Default::default(),
             language: Language::En,
         })
     }

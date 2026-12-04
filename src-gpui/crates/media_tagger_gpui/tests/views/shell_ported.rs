@@ -13,7 +13,7 @@ use media_tagger_client::{
     i18n::{I18n, Language},
     prefs::{Prefs, PrefsStore},
     runtime::{RuntimeInput, View, DEFAULT_TILE_SIZE, TILE_SIZE_STEP},
-    theme::ThemeName,
+    theme::{Palette, Theme, ThemeName},
     window_chrome::ResizeDirection,
 };
 use media_tagger_gpui::{
@@ -135,13 +135,17 @@ fn appearance_changes_are_live_and_survive_escape_and_reopening(cx: &mut TestApp
     click(gallery::OPEN_SETTINGS_ID, &mut cx);
     assert!(cx.debug_bounds(settings::HEADING_SELECTOR).is_some());
     send(&window, RuntimeInput::SetTheme(ThemeName::Light), &mut cx);
-    assert_eq!(cx.update(|_, cx| ui::theme::active(cx)), ThemeName::Light);
+    assert_eq!(
+        cx.update(|_, cx| ui::theme::active(cx).mode),
+        ThemeName::Light
+    );
     send(&window, RuntimeInput::SetLanguage(Language::Pl), &mut cx);
     settle(&fixture, &mut cx);
     assert_eq!(
         fixture.prefs.load(),
         Prefs::default()
             .with_theme(ThemeName::Light)
+            .with_palette(media_tagger_client::theme::Palette::Indigo)
             .with_language(Language::Pl)
     );
 
@@ -170,7 +174,10 @@ fn appearance_changes_are_live_and_survive_escape_and_reopening(cx: &mut TestApp
         })
         .unwrap();
     assert_eq!((theme, language), (ThemeName::Light, Language::Pl));
-    assert_eq!(cx.update(|_, cx| ui::theme::active(cx)), ThemeName::Light);
+    assert_eq!(
+        cx.update(|_, cx| ui::theme::active(cx).mode),
+        ThemeName::Light
+    );
 }
 
 /// shell.test.tsx "restores focus to the settings opener after Escape (bulk mode
@@ -211,7 +218,10 @@ fn the_window_is_drawn_and_usable_before_the_startup_scan_answers(cx: &mut TestA
     let fixture = Fixture::empty();
     let (window, mut cx) = open(&fixture, ThemeName::Light, cx);
 
-    assert_eq!(cx.update(|_, cx| ui::theme::active(cx)), ThemeName::Light);
+    assert_eq!(
+        cx.update(|_, cx| ui::theme::active(cx).mode),
+        ThemeName::Light
+    );
     assert_eq!(
         fixture.executor.pending(),
         6,
@@ -491,4 +501,36 @@ fn the_window_opens_on_the_gallery_with_its_header(cx: &mut TestAppContext) {
         settings_button.right() <= close.left(),
         "the window buttons close the header row"
     );
+}
+
+/// Design v2 (plan new-design-v2, D5): the palette is a runtime command like the theme.
+/// Its change is live in the window (the active theme global), keeps the mode, and is
+/// stored with the theme and the language. The settings picker that sends it is E7.
+#[gpui::test]
+fn a_palette_change_is_live_and_stored(cx: &mut TestAppContext) {
+    let fixture = Fixture::empty();
+    let (window, mut cx) = open_settled(&fixture, cx);
+    assert_eq!(
+        cx.update(|_, cx| ui::theme::active(cx)),
+        Theme::new(Palette::Indigo, ThemeName::Dark)
+    );
+
+    send(
+        &window,
+        RuntimeInput::SetPalette(Palette::TealCoral),
+        &mut cx,
+    );
+    assert_eq!(
+        cx.update(|_, cx| ui::theme::active(cx)),
+        Theme::new(Palette::TealCoral, ThemeName::Dark)
+    );
+    send(&window, RuntimeInput::SetTheme(ThemeName::Light), &mut cx);
+    assert_eq!(
+        cx.update(|_, cx| ui::theme::active(cx)),
+        Theme::new(Palette::TealCoral, ThemeName::Light),
+        "a change of mode keeps the palette"
+    );
+    settle(&fixture, &mut cx);
+    assert_eq!(fixture.prefs.load().palette, Some(Palette::TealCoral));
+    assert_eq!(fixture.prefs.load().theme, Some(ThemeName::Light));
 }

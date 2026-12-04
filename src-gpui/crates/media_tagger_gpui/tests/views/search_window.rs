@@ -65,6 +65,7 @@ impl Fixture {
         RuntimeParts {
             config: RuntimeConfig {
                 theme: ThemeName::Dark,
+                palette: Default::default(),
                 language: Language::En,
             },
             backend: self.backend.clone(),
@@ -420,7 +421,10 @@ fn the_suggestion_list_renders_below_the_field() {
     // The first option is active: its fill is the active suggestion colour, just
     // inside the list below the field (the field's frame starts at x 216, the input
     // after the magnifier).
-    let active = ThemeName::Dark.tokens().colors.tagator_suggestion_active_bg;
+    let active = media_tagger_client::theme::Theme::from(ThemeName::Dark)
+        .tokens()
+        .colors
+        .tagator_suggestion_active_bg;
     let scale = image.width() as f32 / WINDOW_SIZE.0;
     let pixel = image
         .get_pixel((600.0 * scale) as u32, (75.0 * scale) as u32)
@@ -538,7 +542,10 @@ fn the_tools_divider_is_drawn() {
         .capture_screenshot(window.into())
         .expect("capture the window");
     let scale = (image.width() as f32 / WINDOW_SIZE.0).round() as u32;
-    let strong = ThemeName::Dark.tokens().colors.border_strong;
+    let strong = media_tagger_client::theme::Theme::from(ThemeName::Dark)
+        .tokens()
+        .colors
+        .border_strong;
     let strong = [strong.r, strong.g, strong.b, 0xff];
     // The tools row of the floating header runs from y 56 to 92 (island at 10, its
     // border, the 44 px search row and the line between the rows); the island starts

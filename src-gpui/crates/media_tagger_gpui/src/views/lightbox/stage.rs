@@ -189,7 +189,7 @@ impl LightboxView {
         let i18n = &frame.i18n;
         let is_video = frame.kind.is_video();
         let surface = if is_video {
-            video::SURFACE
+            video::surface(frame.theme)
         } else {
             colors.surface_muted
         };

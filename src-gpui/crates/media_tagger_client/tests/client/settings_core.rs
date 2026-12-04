@@ -65,6 +65,7 @@ impl Fixture {
         let driver = Driver::new(
             AppRuntime::new(RuntimeConfig {
                 theme: ThemeName::Dark,
+                palette: Default::default(),
                 language: Language::En,
             }),
             RuntimeRunner::new(backend.clone(), Arc::new(MemoryPrefsStore::default())),

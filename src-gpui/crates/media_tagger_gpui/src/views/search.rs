@@ -32,7 +32,7 @@ use media_tagger_client::{
     },
     shortcuts::{ShortcutCommand, SHORTCUTS},
     text::FieldChrome,
-    theme::{ThemeName, RADII, TYPOGRAPHY},
+    theme::{Theme, RADII, TYPOGRAPHY},
 };
 
 use super::tag_list::TagListModal;
@@ -375,7 +375,7 @@ impl SearchBar {
 
     /// The media kind and favourites of the tools row, the divider and the tag list's
     /// launcher.
-    pub fn tools(&self, i18n: &I18n<'_>, theme: ThemeName, cx: &App) -> Vec<AnyElement> {
+    pub fn tools(&self, i18n: &I18n<'_>, theme: Theme, cx: &App) -> Vec<AnyElement> {
         let favorites = self.runtime.read(cx).model().search().favorites_only();
         let runtime = self.runtime.downgrade();
         // The accessible name says what a click does; the title says what is on.
@@ -436,7 +436,7 @@ impl SearchBar {
         )
     }
 
-    fn suggestion_list(&self, theme: ThemeName, window: &Window, cx: &Context<Self>) -> AnyElement {
+    fn suggestion_list(&self, theme: Theme, window: &Window, cx: &Context<Self>) -> AnyElement {
         let this = cx.entity().downgrade();
         let max_height = list::max_height(f32::from(window.viewport_size().height));
         let body = suggestion_list_body(
@@ -493,7 +493,7 @@ pub(crate) fn suggestion_list_body(
     ids: SuggestionListIds,
     items: &Arc<[TagSuggestion]>,
     active: Option<usize>,
-    theme: ThemeName,
+    theme: Theme,
     scroll: &ScrollArea,
     on_pick: PickHandler,
 ) -> Stateful<Div> {

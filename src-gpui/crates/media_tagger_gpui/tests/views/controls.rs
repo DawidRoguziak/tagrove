@@ -641,7 +641,7 @@ mod pointer_and_activation {
         }
 
         let (board, mut cx) = open(cx);
-        let tokens = ThemeName::Dark.tokens();
+        let tokens = media_tagger_client::theme::Theme::from(ThemeName::Dark).tokens();
         assert!(
             cx.debug_bounds(theme::FOCUS_RING_SELECTOR).is_none(),
             "no ring before a key moved the focus"
@@ -779,10 +779,12 @@ mod pointer_and_activation {
     #[gpui::test]
     fn the_active_theme_is_a_global_that_themed_fields_follow(cx: &mut TestAppContext) {
         let (_, mut cx) = open(cx);
+        use media_tagger_client::theme::{Palette, Theme};
+
         assert_eq!(
             cx.update(|_, cx| theme::active(cx)),
-            ThemeName::Dark,
-            "dark by default"
+            Theme::new(Palette::Indigo, ThemeName::Dark),
+            "the default palette, dark, by default"
         );
         let (themed, fixed) = cx.update(|window, cx| {
             (
@@ -792,26 +794,34 @@ mod pointer_and_activation {
         });
         assert_eq!(
             themed.read_with(&cx, |input, _| input.theme()),
-            ThemeName::Dark
+            ThemeName::Dark.into()
         );
 
         cx.update(|_, cx| theme::set_active(ThemeName::Light, cx));
         cx.run_until_parked();
-        assert_eq!(cx.update(|_, cx| theme::active(cx)), ThemeName::Light);
+        assert_eq!(cx.update(|_, cx| theme::active(cx).mode), ThemeName::Light);
         assert_eq!(
             themed.read_with(&cx, |input, _| input.theme()),
-            ThemeName::Light
+            ThemeName::Light.into()
+        );
+        let primer = Theme::new(Palette::Primer, ThemeName::Light);
+        cx.update(|_, cx| theme::set_active(primer, cx));
+        cx.run_until_parked();
+        assert_eq!(
+            themed.read_with(&cx, |input, _| input.theme()),
+            primer,
+            "a themed field follows the palette too"
         );
         assert_eq!(
             fixed.read_with(&cx, |input, _| input.theme()),
-            ThemeName::Dark,
+            ThemeName::Dark.into(),
             "a field given a theme keeps it"
         );
 
         cx.update(|_, cx| ui::init(cx));
         assert_eq!(
             cx.update(|_, cx| theme::active(cx)),
-            ThemeName::Light,
+            primer,
             "init keeps a theme that is set"
         );
     }
@@ -934,7 +944,10 @@ mod alert_layout {
     impl Render for Alerts {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let theme = ThemeName::Dark;
-            let visuals = alert_visuals(theme.tokens(), AlertTone::Error);
+            let visuals = alert_visuals(
+                media_tagger_client::theme::Theme::from(theme).tokens(),
+                AlertTone::Error,
+            );
             app_root(layers::root(cx), theme)
                 .flex()
                 .flex_col()
@@ -993,7 +1006,10 @@ mod alert_layout {
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         cx.run_until_parked();
 
-        let visuals = alert_visuals(ThemeName::Dark.tokens(), AlertTone::Error);
+        let visuals = alert_visuals(
+            media_tagger_client::theme::Theme::from(ThemeName::Dark).tokens(),
+            AlertTone::Error,
+        );
         let frame = 2. * visuals.padding_y + 2.;
         let message = f32::from(bounds("reference", &mut cx).size.height);
         assert!(

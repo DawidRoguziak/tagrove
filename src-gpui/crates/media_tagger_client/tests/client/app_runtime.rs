@@ -29,7 +29,7 @@ use media_tagger_client::{
         StartupScanPhase, View,
     },
     shell::{empty_state, item_count, EmptyState},
-    theme::ThemeName,
+    theme::{Palette, ThemeName},
 };
 use media_tagger_core::models::{ScanRoot, StartAssetQueryResult};
 
@@ -315,6 +315,7 @@ fn an_empty_real_profile_starts_into_the_first_folder_state() {
         prefs.load(),
         Prefs::default()
             .with_theme(ThemeName::Dark)
+            .with_palette(Palette::Indigo)
             .with_language(Language::En)
     );
 }
@@ -359,6 +360,7 @@ fn appearance_changes_survive_the_view_round_trip_and_the_next_launch() {
     let stored = store.load();
     let config = RuntimeConfig {
         theme: stored.theme_or_default(),
+        palette: Default::default(),
         language: stored.language_or_system(&LocaleEnvironment::default()),
     };
     assert_eq!(config.theme, ThemeName::Light);
@@ -409,6 +411,7 @@ fn unusable_preference_storage_starts_on_defaults_and_still_changes_for_the_sess
     }
     let config = RuntimeConfig {
         theme: stored.theme_or_default(),
+        palette: Default::default(),
         language: Language::Pl,
     };
     assert_eq!(config.theme, ThemeName::Dark);
@@ -468,6 +471,7 @@ fn an_unknown_stored_theme_starts_dark() {
     let prefs = Prefs::parse(r#"{"theme": "unknown"}"#);
     let runtime = AppRuntime::new(RuntimeConfig {
         theme: prefs.theme_or_default(),
+        palette: Default::default(),
         language: Language::En,
     });
     assert_eq!(runtime.theme(), ThemeName::Dark);
@@ -587,6 +591,7 @@ fn the_runtime_starts_on_the_production_executor_and_the_real_core() {
         prefs.load(),
         Prefs::default()
             .with_theme(ThemeName::Dark)
+            .with_palette(Palette::Indigo)
             .with_language(Language::En)
     );
     executor.shutdown();

@@ -30,14 +30,19 @@ pub struct ChipVisuals {
 
 pub fn chip_visuals(tokens: &ThemeTokens, tone: ChipTone) -> ChipVisuals {
     let colors = &tokens.colors;
-    let white_edge = Rgba::hex(0xffffff).with_alpha_percent(20);
+    // The media badges are filled containers without an edge of their own (design v2):
+    // the border takes the fill, so the badge keeps its size.
     let (background, border, text) = match tone {
         ChipTone::Video => (
             colors.media_video_bg,
-            white_edge,
+            colors.media_video_bg,
             colors.media_video_content,
         ),
-        ChipTone::Gif => (colors.media_gif_bg, white_edge, colors.media_gif_content),
+        ChipTone::Gif => (
+            colors.media_gif_bg,
+            colors.media_gif_bg,
+            colors.media_gif_content,
+        ),
         ChipTone::Default => (
             colors.surface_raised,
             colors.border_soft,
@@ -60,7 +65,7 @@ pub fn chip_visuals(tokens: &ThemeTokens, tone: ChipTone) -> ChipVisuals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::ThemeName;
+    use crate::theme::Theme;
 
     /// The classes of the Solid `UiChip.tsx` this control copies, as they stood at the cutover (E22):
     /// - `inline-flex items-center border px-2 py-1 font-mono text-xs font-medium leading-none`
@@ -68,14 +73,22 @@ mod tests {
     /// - `border-white/20 bg-[var(--media-video-bg)] text-[var(--media-video-content)]`
     /// - `border-white/20 bg-[var(--media-gif-bg)] text-[var(--media-gif-content)]`
     /// - `border-[var(--border-soft)] bg-[var(--surface-raised)] text-base-content`
+    ///
+    /// Design v2 dropped the white edge of the media badges and rounded them on the
+    /// tile's radius (16, a pill at this height).
     #[test]
     fn each_tone_uses_its_tokens() {
-        for theme in ThemeName::ALL {
+        for theme in Theme::ALL {
             let tokens = theme.tokens();
             let video = chip_visuals(tokens, ChipTone::Video);
             assert_eq!(video.background, tokens.colors.media_video_bg);
             assert_eq!(video.text, tokens.colors.media_video_content);
-            assert_eq!(video.border, Rgba::hex(0xffffff).with_alpha_percent(20));
+            assert_eq!(video.border, tokens.colors.media_video_bg);
+            assert_eq!(video.background, tokens.roles.secondary_container);
+            let gif = chip_visuals(tokens, ChipTone::Gif);
+            assert_eq!(gif.border, gif.background);
+            assert_eq!(gif.background, tokens.roles.primary_container);
+            assert_eq!(gif.text, tokens.roles.on_primary_container);
             assert_eq!(
                 chip_visuals(tokens, ChipTone::Gif).background,
                 tokens.colors.media_gif_bg
@@ -85,7 +98,7 @@ mod tests {
             assert_eq!(plain.border, tokens.colors.border_soft);
             assert_eq!(
                 (plain.padding_x, plain.padding_y, plain.radius),
-                (8.0, 4.0, 4.0)
+                (8.0, 4.0, RADII.tile)
             );
             assert_eq!((plain.font_size, plain.line_height), (12.0, 12.0));
         }

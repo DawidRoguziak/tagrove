@@ -11,7 +11,7 @@ use media_tagger_client::{
     icons::IconName,
     kit::{KitTexts, KINDS, PROGRESS_VALUE, SLIDER_VALUE},
     overlay::ModalSize,
-    theme::{ThemeName, TYPOGRAPHY},
+    theme::{Theme, ThemeName, TYPOGRAPHY},
 };
 
 use crate::ui::{
@@ -32,7 +32,7 @@ use crate::ui::{
 
 /// One theme's column.
 struct Column {
-    theme: ThemeName,
+    theme: Theme,
     slider: Entity<Slider>,
     segmented: Entity<SegmentedControl>,
     empty_input: Entity<TextInput>,
@@ -51,7 +51,10 @@ impl KitView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let texts = KitTexts::new(&I18n::new(Language::En));
         let mut subscriptions = Vec::new();
-        let columns = [ThemeName::Dark, ThemeName::Light].map(|theme| {
+        // Both modes of the palette active when the board opens.
+        let palette = theme::active(cx).palette;
+        let columns = [ThemeName::Dark, ThemeName::Light].map(|mode| {
+            let theme = Theme::new(palette, mode);
             let slider = cx.new(|cx| {
                 let mut slider = Slider::new(
                     SliderRange::new(0.0, 100.0),
@@ -139,14 +142,15 @@ impl KitView {
         let texts = &self.texts;
         let theme = column.theme;
         let tokens = theme.tokens();
-        let id = |name: &'static str| SharedString::from(format!("{name}-{}", theme.css_name()));
+        let id =
+            |name: &'static str| SharedString::from(format!("{name}-{}", theme.mode.css_name()));
         let entity = cx.entity().downgrade();
         let modal = column.modal.clone();
 
         let heading = div()
             .text_size(px(TYPOGRAPHY.h2_size))
             .font_weight(weight(TYPOGRAPHY.heading_weight))
-            .child(if theme == ThemeName::Dark {
+            .child(if theme.mode == ThemeName::Dark {
                 texts.dark.clone()
             } else {
                 texts.light.clone()
@@ -348,10 +352,10 @@ fn row() -> gpui::Div {
 
 /// The content of the removal dialog: heading, description and its two buttons. With
 /// `surface`, drawn on the dialog surface `width` wide.
-fn dialog_content(texts: &KitTexts, theme: ThemeName, width: f32, surface: bool) -> AnyElement {
+fn dialog_content(texts: &KitTexts, theme: Theme, width: f32, surface: bool) -> AnyElement {
     let tokens = theme.tokens();
     let suffix = if surface { "preview" } else { "modal" };
-    let id = |name: &str| SharedString::from(format!("{name}-{suffix}-{}", theme.css_name()));
+    let id = |name: &str| SharedString::from(format!("{name}-{suffix}-{}", theme.mode.css_name()));
     let body = div()
         .flex()
         .flex_col()

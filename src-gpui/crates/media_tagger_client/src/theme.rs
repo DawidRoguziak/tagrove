@@ -1,18 +1,25 @@
-//! Theme tokens of the two themes, `light` and `dark`, as Rust constants: colours,
-//! radii, shadows, motion and the type scale, ported from the stylesheet of the Solid
-//! frontend (`src/styles.css`) so the GPUI interface drew the same design.
+//! Theme tokens of design v2 (`docs/design/`, plan new-design-v2) as Rust constants:
+//! four palettes ([`Palette`]), each in a light and a dark mode ([`ThemeName`]), with
+//! Material-3 colour roles ([`ColorRoles`]), and the radii, shadows, motion and type
+//! scale shared by all of them.
 //!
-//! This module is the source since the Solid interface was removed (epic E22);
-//! `theme/parity_tests.rs` keeps the stylesheet's values as they stood then.
+//! The colour YAML of `docs/design/design-system-*.md` is canonical:
+//! `theme/design_yaml_tests.rs` reads it and fails when `theme/tokens.rs` differs.
+//! [`ThemeColors`] keeps the older names of the Solid stylesheet until the screens
+//! have moved to role names (D2); its colours are derived from the roles
+//! ([`tokens::derive_colors`] holds the mapping).
 
 mod tokens;
 
 #[cfg(test)]
-mod parity_tests;
+mod design_yaml_tests;
 
 use std::time::Duration;
 
-pub use tokens::{DARK, LIGHT, MOTION, RADII, TYPOGRAPHY};
+pub use tokens::{
+    derive_colors, DARK, INDIGO_DARK, INDIGO_LIGHT, LIGHT, MOTION, OBSIDIAN_DARK, OBSIDIAN_LIGHT,
+    PRIMER_DARK, PRIMER_LIGHT, RADII, TEAL_CORAL_DARK, TEAL_CORAL_LIGHT, TYPOGRAPHY,
+};
 
 /// An sRGB colour with alpha, 8 bits per channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -107,8 +114,8 @@ const fn percent_of_255(percent: u8) -> u8 {
     ((255 * percent as u32 + 50) / 100) as u8
 }
 
-/// The themes `src/styles.css` defines. Dark is the default, as in the Solid frontend
-/// (`readInitialTheme`).
+/// The mode of a theme, light or dark: the stored `theme` preference. Dark is the
+/// default, as in the Solid frontend (`readInitialTheme`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ThemeName {
     Light,
@@ -119,8 +126,7 @@ pub enum ThemeName {
 impl ThemeName {
     pub const ALL: [Self; 2] = [Self::Light, Self::Dark];
 
-    /// The `name` of the theme block in the stylesheet, the value of
-    /// `data-theme` and of the stored preference.
+    /// The value of the stored preference.
     pub const fn css_name(self) -> &'static str {
         match self {
             Self::Light => "light",
@@ -132,24 +138,248 @@ impl ThemeName {
     pub fn from_css_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|theme| theme.css_name() == name)
     }
+}
 
-    pub const fn tokens(self) -> &'static ThemeTokens {
+/// The colour palettes of design v2, one file each in `docs/design/`. Indigo is the
+/// default (plan new-design-v2, D5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Palette {
+    /// Indigo + Amber.
+    #[default]
+    Indigo,
+    /// GitHub Primer.
+    Primer,
+    /// Obsidian OLED.
+    Obsidian,
+    /// Teal Coral.
+    TealCoral,
+}
+
+impl Palette {
+    pub const ALL: [Self; 4] = [Self::Indigo, Self::Primer, Self::Obsidian, Self::TealCoral];
+
+    /// The value of the stored `palette` preference and the name of its design file
+    /// (`docs/design/design-system-<name>.md`).
+    pub const fn css_name(self) -> &'static str {
         match self {
-            Self::Light => &LIGHT,
-            Self::Dark => &DARK,
+            Self::Indigo => "indigo",
+            Self::Primer => "primer",
+            Self::Obsidian => "obsidian",
+            Self::TealCoral => "teal-coral",
         }
+    }
+
+    /// The palette named exactly `name`.
+    pub fn from_css_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|palette| palette.css_name() == name)
+    }
+
+    /// The tokens of this palette in `mode`.
+    pub const fn tokens(self, mode: ThemeName) -> &'static ThemeTokens {
+        ThemeTokens::of(self, mode)
     }
 }
 
-/// Everything that differs between the two themes.
+/// What the application draws with: a palette in a mode. The default is the default
+/// palette in the dark mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Theme {
+    pub palette: Palette,
+    pub mode: ThemeName,
+}
+
+impl Theme {
+    /// Every palette in both modes, light before dark.
+    pub const ALL: [Self; 8] = {
+        let mut all = [Self::new(Palette::Indigo, ThemeName::Light); 8];
+        let mut index = 0;
+        while index < 8 {
+            all[index] = Self::new(Palette::ALL[index / 2], ThemeName::ALL[index % 2]);
+            index += 1;
+        }
+        all
+    };
+
+    pub const fn new(palette: Palette, mode: ThemeName) -> Self {
+        Self { palette, mode }
+    }
+
+    pub const fn tokens(self) -> &'static ThemeTokens {
+        ThemeTokens::of(self.palette, self.mode)
+    }
+}
+
+impl From<ThemeName> for Theme {
+    /// `mode` in the default palette.
+    fn from(mode: ThemeName) -> Self {
+        Self::new(Palette::default(), mode)
+    }
+}
+
+/// Everything that differs between the themes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ThemeTokens {
     pub name: ThemeName,
+    pub palette: Palette,
+    /// The colour roles of the design system; new code reads these.
+    pub roles: ColorRoles,
+    /// The older colour names, derived from [`Self::roles`] (D2).
     pub colors: ThemeColors,
     pub shadows: Shadows,
 }
 
-/// The colour tokens of one theme. Field docs name the CSS custom property.
+impl ThemeTokens {
+    /// The tokens of `palette` in `mode`.
+    pub const fn of(palette: Palette, mode: ThemeName) -> &'static Self {
+        match (palette, mode) {
+            (Palette::Indigo, ThemeName::Light) => &INDIGO_LIGHT,
+            (Palette::Indigo, ThemeName::Dark) => &INDIGO_DARK,
+            (Palette::Primer, ThemeName::Light) => &PRIMER_LIGHT,
+            (Palette::Primer, ThemeName::Dark) => &PRIMER_DARK,
+            (Palette::Obsidian, ThemeName::Light) => &OBSIDIAN_LIGHT,
+            (Palette::Obsidian, ThemeName::Dark) => &OBSIDIAN_DARK,
+            (Palette::TealCoral, ThemeName::Light) => &TEAL_CORAL_LIGHT,
+            (Palette::TealCoral, ThemeName::Dark) => &TEAL_CORAL_DARK,
+        }
+    }
+
+    /// The tokens of [`Theme::ALL`], in that order.
+    pub const ALL: [&'static Self; 8] = [
+        &INDIGO_LIGHT,
+        &INDIGO_DARK,
+        &PRIMER_LIGHT,
+        &PRIMER_DARK,
+        &OBSIDIAN_LIGHT,
+        &OBSIDIAN_DARK,
+        &TEAL_CORAL_LIGHT,
+        &TEAL_CORAL_DARK,
+    ];
+
+    pub const fn theme(&self) -> Theme {
+        Theme::new(self.palette, self.name)
+    }
+}
+
+/// The colour roles of one palette and mode, named as in the design system (Material 3):
+/// the YAML of `docs/design/design-system-*.md`, `colors.light` or `colors.dark`, plus
+/// the palette's shared `accent` (favourites), `success` and `warning`. The
+/// `on_accent`, `on_success` and `on_warning` text colours are not in the YAML: each is
+/// white or the palette's light `on_surface`, whichever reads better on the fill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColorRoles {
+    /// Primary actions: filled buttons, the active tab, focus rings, selection.
+    pub primary: Rgba,
+    /// Text and icons on `primary`.
+    pub on_primary: Rgba,
+    /// A quieter primary fill (the GIF badge).
+    pub primary_container: Rgba,
+    /// Text on `primary_container`.
+    pub on_primary_container: Rgba,
+    pub secondary: Rgba,
+    pub on_secondary: Rgba,
+    /// A quieter secondary fill (the video badge).
+    pub secondary_container: Rgba,
+    pub on_secondary_container: Rgba,
+    pub tertiary: Rgba,
+    pub on_tertiary: Rgba,
+    pub tertiary_container: Rgba,
+    pub on_tertiary_container: Rgba,
+    pub error: Rgba,
+    pub on_error: Rgba,
+    pub error_container: Rgba,
+    pub on_error_container: Rgba,
+    pub background: Rgba,
+    pub on_background: Rgba,
+    /// The application background.
+    pub surface: Rgba,
+    pub surface_dim: Rgba,
+    pub surface_bright: Rgba,
+    pub surface_container_lowest: Rgba,
+    pub surface_container_low: Rgba,
+    /// `surface-container`, the middle step.
+    pub surface_container: Rgba,
+    pub surface_container_high: Rgba,
+    pub surface_container_highest: Rgba,
+    /// The default text colour.
+    pub on_surface: Rgba,
+    pub surface_variant: Rgba,
+    /// Secondary text.
+    pub on_surface_variant: Rgba,
+    pub outline: Rgba,
+    /// Hairline borders and dividers.
+    pub outline_variant: Rgba,
+    pub inverse_surface: Rgba,
+    pub inverse_on_surface: Rgba,
+    pub inverse_primary: Rgba,
+    /// Favourites and highlights (shared by both modes of a palette).
+    pub accent: Rgba,
+    pub success: Rgba,
+    pub warning: Rgba,
+    /// Text on `accent` (not in the YAML).
+    pub on_accent: Rgba,
+    /// Text on `success` (not in the YAML).
+    pub on_success: Rgba,
+    /// Text on `warning` (not in the YAML).
+    pub on_warning: Rgba,
+}
+
+impl ColorRoles {
+    /// The roles of the YAML with their names there (`on-primary`, `surface-container`,
+    /// …); the shared colours are listed apart by [`Self::shared_entries`].
+    pub const fn yaml_entries(&self) -> [(&'static str, Rgba); 34] {
+        [
+            ("primary", self.primary),
+            ("on-primary", self.on_primary),
+            ("primary-container", self.primary_container),
+            ("on-primary-container", self.on_primary_container),
+            ("secondary", self.secondary),
+            ("on-secondary", self.on_secondary),
+            ("secondary-container", self.secondary_container),
+            ("on-secondary-container", self.on_secondary_container),
+            ("tertiary", self.tertiary),
+            ("on-tertiary", self.on_tertiary),
+            ("tertiary-container", self.tertiary_container),
+            ("on-tertiary-container", self.on_tertiary_container),
+            ("error", self.error),
+            ("on-error", self.on_error),
+            ("error-container", self.error_container),
+            ("on-error-container", self.on_error_container),
+            ("background", self.background),
+            ("on-background", self.on_background),
+            ("surface", self.surface),
+            ("surface-dim", self.surface_dim),
+            ("surface-bright", self.surface_bright),
+            ("surface-container-lowest", self.surface_container_lowest),
+            ("surface-container-low", self.surface_container_low),
+            ("surface-container", self.surface_container),
+            ("surface-container-high", self.surface_container_high),
+            ("surface-container-highest", self.surface_container_highest),
+            ("on-surface", self.on_surface),
+            ("surface-variant", self.surface_variant),
+            ("on-surface-variant", self.on_surface_variant),
+            ("outline", self.outline),
+            ("outline-variant", self.outline_variant),
+            ("inverse-surface", self.inverse_surface),
+            ("inverse-on-surface", self.inverse_on_surface),
+            ("inverse-primary", self.inverse_primary),
+        ]
+    }
+
+    /// `accent`, `success` and `warning` with their names in the YAML.
+    pub const fn shared_entries(&self) -> [(&'static str, Rgba); 3] {
+        [
+            ("accent", self.accent),
+            ("success", self.success),
+            ("warning", self.warning),
+        ]
+    }
+}
+
+/// The colour tokens under the older names of the Solid stylesheet, derived from
+/// [`ColorRoles`] ([`derive_colors`] has the table). Field docs name the CSS custom
+/// property the name comes from; E9 of plan new-design-v2 removes them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThemeColors {
     /// `--color-favorite`
@@ -235,7 +465,7 @@ pub struct ThemeColors {
 }
 
 impl ThemeColors {
-    /// Every colour with the name of its CSS custom property.
+    /// Every colour with the name of the CSS custom property it is named after.
     pub const fn css_entries(&self) -> [(&'static str, Rgba); 40] {
         [
             ("--color-favorite", self.favorite),
@@ -297,7 +527,7 @@ impl ThemeColors {
 
 /// The colour token `name` (a CSS custom property such as `--color-base-200`) of
 /// `theme`.
-pub fn color_token(theme: ThemeName, name: &str) -> Option<Rgba> {
+pub fn color_token(theme: Theme, name: &str) -> Option<Rgba> {
     theme.tokens().colors.by_css_name(name)
 }
 
@@ -321,6 +551,19 @@ impl Shadow {
             offset_y,
             blur,
             spread: 0.0,
+            color,
+        }
+    }
+
+    /// An outer shadow with a spread (`0 <offset_y> <blur> <spread>`); a negative spread
+    /// keeps a soft shadow from showing beside the box.
+    pub const fn ambient(offset_y: f32, blur: f32, spread: f32, color: Rgba) -> Self {
+        Self {
+            inset: false,
+            offset_x: 0.0,
+            offset_y,
+            blur,
+            spread,
             color,
         }
     }
@@ -386,37 +629,35 @@ impl Shadows {
     }
 }
 
-/// Corner radii in CSS pixels; the same in both themes.
+/// Corner radii in CSS pixels; the same in every theme. `sm` to `full` are the
+/// design system's scale (`rounded`); the other fields are the older names, aliases on
+/// that scale until the screens have moved (plan new-design-v2, E9).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Radii {
-    /// `--radius-selector` (DaisyUI: checkboxes, toggles, badges).
+    /// Small controls: checkboxes, toggles, segments.
+    pub sm: f32,
+    /// Inputs and list rows (`DEFAULT` of the design system).
+    pub md: f32,
+    /// Cards, panels and gallery tiles.
+    pub lg: f32,
+    /// Dialogs.
+    pub xl: f32,
+    /// A pill: GPUI draws no radius larger than half the shorter side.
+    pub full: f32,
+    /// Old `--radius-selector`: `sm`.
     pub selector: f32,
-    /// `--radius-field` (DaisyUI: buttons, inputs, selects).
+    /// Old `--radius-field` (buttons, inputs, selects): `sm`.
     pub field: f32,
-    /// `--radius-box` (DaisyUI: cards, modals, alerts).
+    /// Old `--radius-box` (cards, modals, alerts): `lg`.
     pub box_: f32,
-    /// `--radius-tile`: gallery tiles.
+    /// Old `--radius-tile` (gallery tiles and the media chip): `lg`.
     pub tile: f32,
-    /// `--radius-control`
+    /// Old `--radius-control`: `sm`.
     pub control: f32,
-    /// `--radius-surface`
+    /// Old `--radius-surface`: `lg`.
     pub surface: f32,
-    /// `--radius-panel`
+    /// Old `--radius-panel`: `lg`.
     pub panel: f32,
-}
-
-impl Radii {
-    pub const fn css_entries(&self) -> [(&'static str, f32); 7] {
-        [
-            ("--radius-selector", self.selector),
-            ("--radius-field", self.field),
-            ("--radius-box", self.box_),
-            ("--radius-tile", self.tile),
-            ("--radius-control", self.control),
-            ("--radius-surface", self.surface),
-            ("--radius-panel", self.panel),
-        ]
-    }
 }
 
 /// A CSS `cubic-bezier(x1, y1, x2, y2)` easing.
@@ -479,14 +720,19 @@ impl CubicBezier {
 /// (docs/frontend/gpui-architecture.md).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
-    /// `--motion-feedback`: hover, press and colour changes.
+    /// `state-change`: hover, press and colour changes.
     pub feedback: Duration,
-    /// `--motion-entrance`: fading in.
+    /// `surface-enter`: fading in.
     pub entrance: Duration,
-    /// `--motion-exit`: fading out.
+    /// `surface-exit`: fading out.
     pub exit: Duration,
-    /// `--motion-ease`
+    /// The curve of `feedback` (`ease-out`).
+    pub feedback_ease: CubicBezier,
+    /// The curve of `entrance` (`cubic-bezier(0.2, 0, 0, 1)`), also used for the
+    /// lightbox's backdrop.
     pub ease: CubicBezier,
+    /// The curve of `exit` (`cubic-bezier(0.3, 0, 1, 1)`).
+    pub exit_ease: CubicBezier,
     /// `--modal-entrance` of the lightbox backdrop, which replaces `entrance` there.
     pub lightbox_entrance: Duration,
     /// `--modal-exit` of the lightbox backdrop.
@@ -552,7 +798,7 @@ pub struct Typography {
 
 #[cfg(test)]
 mod tests {
-    use super::{color_token, Rgba, ThemeName};
+    use super::{color_token, Palette, Rgba, Theme, ThemeName, ThemeTokens};
 
     #[test]
     fn colours_pack_as_rrggbb_and_rrggbbaa() {
@@ -596,11 +842,50 @@ mod tests {
     fn theme_names_round_trip_and_dark_is_the_default() {
         for theme in ThemeName::ALL {
             assert_eq!(ThemeName::from_css_name(theme.css_name()), Some(theme));
-            assert_eq!(theme.tokens().name, theme);
         }
         assert_eq!(ThemeName::from_css_name("Dark"), None);
         assert_eq!(ThemeName::from_css_name("solarized"), None);
         assert_eq!(ThemeName::default(), ThemeName::Dark);
+    }
+
+    #[test]
+    fn palettes_round_trip_and_indigo_is_the_default() {
+        for palette in Palette::ALL {
+            assert_eq!(Palette::from_css_name(palette.css_name()), Some(palette));
+        }
+        assert_eq!(
+            Palette::ALL.map(Palette::css_name),
+            ["indigo", "primer", "obsidian", "teal-coral"]
+        );
+        assert_eq!(Palette::from_css_name("Indigo"), None);
+        assert_eq!(Palette::from_css_name("teal_coral"), None);
+        assert_eq!(Palette::from_css_name(""), None);
+        assert_eq!(Palette::default(), Palette::Indigo);
+        assert_eq!(
+            Theme::default(),
+            Theme::new(Palette::Indigo, ThemeName::Dark)
+        );
+        assert_eq!(
+            Theme::from(ThemeName::Light),
+            Theme::new(Palette::Indigo, ThemeName::Light)
+        );
+    }
+
+    #[test]
+    fn every_theme_has_its_own_tokens() {
+        assert_eq!(Theme::ALL.len(), 8);
+        for (index, theme) in Theme::ALL.into_iter().enumerate() {
+            let tokens = theme.tokens();
+            assert_eq!((tokens.palette, tokens.name), (theme.palette, theme.mode));
+            assert_eq!(tokens.theme(), theme);
+            assert_eq!(tokens, ThemeTokens::ALL[index]);
+            assert_eq!(tokens, theme.palette.tokens(theme.mode));
+            for other in &Theme::ALL[index + 1..] {
+                assert_ne!(other.tokens().roles, tokens.roles, "{theme:?} {other:?}");
+            }
+        }
+        assert_eq!(super::LIGHT, *Theme::from(ThemeName::Light).tokens());
+        assert_eq!(super::DARK, *Theme::from(ThemeName::Dark).tokens());
     }
 
     /// WCAG relative luminance of an opaque colour.
@@ -621,61 +906,131 @@ mod tests {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
-    /// ui.redesign "keeps light controls usable" (ABOUT-6), for both themes: every text
-    /// token reaches 4.5:1 on the surfaces it is drawn on. The list of text-on-surface
-    /// pairs is the old sweep (base-content and primary-text over the three bases,
-    /// text-muted over the first two) plus every `*-content` over its own fill.
-    /// `KNOWN_BELOW` holds pairs that are below 4.5:1 today; theme colours are the
-    /// owner's decision, so they are listed instead of changed. A pair on the list that
-    /// starts to pass fails the test, so the list cannot go stale.
+    /// The design system's text pairs reach 4.5:1 in every palette and mode: `on_surface`
+    /// on the surface and every container step, `on_surface_variant` on the surface,
+    /// each `on_*` on its own fill, and the older names the screens still read (text
+    /// on the three bases, muted text on the first two, every `*-content` on its fill).
+    /// The YAML is canonical, so a pair below 4.5:1 is listed in `KNOWN_BELOW` and
+    /// reported rather than changed here. A listed pair that starts to pass fails the
+    /// test, so the list cannot go stale.
     #[test]
-    fn every_text_token_meets_4_5_to_1_on_its_surfaces_in_both_themes() {
+    fn every_text_colour_meets_4_5_to_1_on_its_surfaces_in_every_palette() {
         const KNOWN_BELOW: &[(&str, &str, &str)] = &[];
-        let mut pairs: Vec<(&str, &str)> = Vec::new();
-        for text in ["--color-base-content", "--color-primary-text"] {
-            for surface in ["--color-base-100", "--color-base-200", "--color-base-300"] {
-                pairs.push((text, surface));
-            }
-        }
-        for surface in ["--color-base-100", "--color-base-200"] {
-            pairs.push(("--text-muted", surface));
-        }
-        for (text, fill) in [
-            ("--color-primary-content", "--color-primary"),
-            ("--color-secondary-content", "--color-secondary"),
-            ("--color-accent-content", "--color-accent"),
-            ("--color-neutral-content", "--color-neutral"),
-            ("--color-info-content", "--color-info"),
-            ("--color-success-content", "--color-success"),
-            ("--color-warning-content", "--color-warning"),
-            ("--color-error-content", "--color-error"),
-            ("--media-gif-content", "--media-gif-bg"),
-            ("--media-video-content", "--media-video-bg"),
-        ] {
-            pairs.push((text, fill));
-        }
-
         let mut failures = Vec::new();
-        for theme in ThemeName::ALL {
-            for &(text, surface) in &pairs {
-                let (fg, bg) = (
-                    color_token(theme, text).expect(text),
-                    color_token(theme, surface).expect(surface),
+        for tokens in ThemeTokens::ALL {
+            let theme = format!("{} {}", tokens.palette.css_name(), tokens.name.css_name());
+            let roles = &tokens.roles;
+            let colors = &tokens.colors;
+            let mut pairs: Vec<(&str, Rgba, &str, Rgba)> = Vec::new();
+            for (surface, fill) in [
+                ("surface", roles.surface),
+                ("surface-container-lowest", roles.surface_container_lowest),
+                ("surface-container-low", roles.surface_container_low),
+                ("surface-container", roles.surface_container),
+                ("surface-container-high", roles.surface_container_high),
+                ("surface-container-highest", roles.surface_container_highest),
+            ] {
+                pairs.push(("on-surface", roles.on_surface, surface, fill));
+            }
+            for (text, fg, fill_name, fill) in [
+                (
+                    "on-surface-variant",
+                    roles.on_surface_variant,
+                    "surface",
+                    roles.surface,
+                ),
+                (
+                    "on-background",
+                    roles.on_background,
+                    "background",
+                    roles.background,
+                ),
+                ("on-primary", roles.on_primary, "primary", roles.primary),
+                (
+                    "on-secondary",
+                    roles.on_secondary,
+                    "secondary",
+                    roles.secondary,
+                ),
+                ("on-tertiary", roles.on_tertiary, "tertiary", roles.tertiary),
+                ("on-error", roles.on_error, "error", roles.error),
+                (
+                    "on-primary-container",
+                    roles.on_primary_container,
+                    "primary-container",
+                    roles.primary_container,
+                ),
+                (
+                    "on-secondary-container",
+                    roles.on_secondary_container,
+                    "secondary-container",
+                    roles.secondary_container,
+                ),
+                (
+                    "on-error-container",
+                    roles.on_error_container,
+                    "error-container",
+                    roles.error_container,
+                ),
+                (
+                    "inverse-on-surface",
+                    roles.inverse_on_surface,
+                    "inverse-surface",
+                    roles.inverse_surface,
+                ),
+                ("on-accent", roles.on_accent, "accent", roles.accent),
+                ("on-success", roles.on_success, "success", roles.success),
+                ("on-warning", roles.on_warning, "warning", roles.warning),
+            ] {
+                pairs.push((text, fg, fill_name, fill));
+            }
+            for text in ["--color-base-content", "--color-primary-text"] {
+                for surface in ["--color-base-100", "--color-base-200", "--color-base-300"] {
+                    let fg = colors.by_css_name(text).expect(text);
+                    pairs.push((
+                        text,
+                        fg,
+                        surface,
+                        colors.by_css_name(surface).expect(surface),
+                    ));
+                }
+            }
+            for surface in ["--color-base-100", "--color-base-200"] {
+                let fill = colors.by_css_name(surface).expect(surface);
+                pairs.push(("--text-muted", colors.text_muted, surface, fill));
+            }
+            for (text, fill) in [
+                ("--color-primary-content", "--color-primary"),
+                ("--color-secondary-content", "--color-secondary"),
+                ("--color-accent-content", "--color-accent"),
+                ("--color-neutral-content", "--color-neutral"),
+                ("--color-info-content", "--color-info"),
+                ("--color-success-content", "--color-success"),
+                ("--color-warning-content", "--color-warning"),
+                ("--color-error-content", "--color-error"),
+                ("--media-gif-content", "--media-gif-bg"),
+                ("--media-video-content", "--media-video-bg"),
+            ] {
+                let fg = colors.by_css_name(text).expect(text);
+                pairs.push((text, fg, fill, colors.by_css_name(fill).expect(fill)));
+            }
+
+            for (text, fg, surface, bg) in pairs {
+                assert!(
+                    fg.is_opaque() && bg.is_opaque(),
+                    "{theme}: {text} on {surface}"
                 );
-                assert!(fg.is_opaque() && bg.is_opaque(), "{text} on {surface}");
                 let ratio = contrast(fg, bg);
                 let known = KNOWN_BELOW
                     .iter()
-                    .any(|&(t, a, b)| t == theme.css_name() && a == text && b == surface);
+                    .any(|&(t, a, b)| t == theme && a == text && b == surface);
                 match (ratio >= 4.5, known) {
                     (true, false) | (false, true) => {}
-                    (false, false) => failures.push(format!(
-                        "{} {text} on {surface}: {ratio:.2}:1",
-                        theme.css_name()
-                    )),
+                    (false, false) => {
+                        failures.push(format!("{theme}: {text} on {surface}: {ratio:.2}:1"))
+                    }
                     (true, true) => failures.push(format!(
-                        "{} {text} on {surface} passes now ({ratio:.2}:1): drop it from KNOWN_BELOW",
-                        theme.css_name()
+                        "{theme}: {text} on {surface} passes now ({ratio:.2}:1): drop it from KNOWN_BELOW"
                     )),
                 }
             }
@@ -690,43 +1045,50 @@ mod tests {
     #[test]
     fn colour_tokens_are_found_by_their_css_name() {
         assert_eq!(
-            color_token(ThemeName::Dark, "--color-base-200"),
-            Some(Rgba::hex(0x141618))
+            color_token(ThemeName::Dark.into(), "--color-base-200"),
+            Some(Rgba::hex(0x13121b))
         );
         assert_eq!(
-            color_token(ThemeName::Light, "--color-base-200"),
-            Some(Rgba::hex(0xf4f6f5))
+            color_token(ThemeName::Light.into(), "--color-base-200"),
+            Some(Rgba::hex(0xfcf8ff))
         );
-        assert_eq!(color_token(ThemeName::Dark, "--color-base"), None);
-        assert_eq!(color_token(ThemeName::Dark, ""), None);
+        assert_eq!(color_token(ThemeName::Dark.into(), "--color-base"), None);
+        assert_eq!(color_token(ThemeName::Dark.into(), ""), None);
     }
 
     #[test]
     fn easing_curves_start_at_zero_end_at_one_and_follow_their_shape() {
         use super::{CubicBezier, MOTION};
 
-        for curve in [CubicBezier::LINEAR, CubicBezier::EASE_OUT, MOTION.ease] {
+        for curve in [
+            CubicBezier::LINEAR,
+            CubicBezier::EASE_OUT,
+            MOTION.ease,
+            MOTION.feedback_ease,
+            MOTION.exit_ease,
+        ] {
             assert_eq!(curve.sample(0.0), 0.0);
             assert_eq!(curve.sample(1.0), 1.0);
             assert_eq!(curve.sample(-1.0), 0.0);
             assert_eq!(curve.sample(2.0), 1.0);
+            let mut previous = 0.0;
+            for step in 1..=20 {
+                let value = curve.sample(step as f32 / 20.0);
+                assert!(value >= previous, "{curve:?} monotonic at {step}");
+                previous = value;
+            }
         }
         assert!((CubicBezier::LINEAR.sample(0.3) - 0.3).abs() < 1e-4);
-        // ease-out and the app's cubic-bezier(0.2, 0, 0, 1) run ahead of linear.
+        // ease-out and the entrance's cubic-bezier(0.2, 0, 0, 1) run ahead of linear,
+        // the exit's cubic-bezier(0.3, 0, 1, 1) behind it.
         assert!(CubicBezier::EASE_OUT.sample(0.5) > 0.5);
         assert!(MOTION.ease.sample(0.5) > 0.8);
-        let mut previous = 0.0;
-        for step in 1..=20 {
-            let value = MOTION.ease.sample(step as f32 / 20.0);
-            assert!(value >= previous, "monotonic at {step}");
-            previous = value;
-        }
+        assert!(MOTION.exit_ease.sample(0.5) < 0.4);
     }
 
     #[test]
     fn css_names_are_unique() {
-        for theme in ThemeName::ALL {
-            let tokens = theme.tokens();
+        for tokens in ThemeTokens::ALL {
             let mut names: Vec<&str> = tokens
                 .colors
                 .css_entries()
@@ -737,7 +1099,7 @@ mod tests {
             let count = names.len();
             names.sort_unstable();
             names.dedup();
-            assert_eq!(names.len(), count, "{}", theme.css_name());
+            assert_eq!(names.len(), count, "{:?}", tokens.theme());
         }
     }
 }

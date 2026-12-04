@@ -19,7 +19,7 @@ use crate::{
     model::Driver,
     prefs::{MemoryPrefsStore, Prefs, PrefsStore},
     settings::SettingsCommand,
-    theme::ThemeName,
+    theme::{Palette, Theme, ThemeName},
 };
 
 struct Fixture {
@@ -31,6 +31,7 @@ struct Fixture {
 
 const CONFIG: RuntimeConfig = RuntimeConfig {
     theme: ThemeName::Dark,
+    palette: Palette::Indigo,
     language: Language::En,
 };
 
@@ -104,11 +105,17 @@ impl Fixture {
 fn starts_in_the_gallery_with_the_configured_theme_and_language() {
     let runtime = AppRuntime::new(RuntimeConfig {
         theme: ThemeName::Light,
+        palette: Palette::Primer,
         language: Language::Pl,
     });
 
     assert_eq!(runtime.view(), View::Gallery);
     assert_eq!(runtime.theme(), ThemeName::Light);
+    assert_eq!(runtime.palette(), Palette::Primer);
+    assert_eq!(
+        runtime.active_theme(),
+        Theme::new(Palette::Primer, ThemeName::Light)
+    );
     assert_eq!(runtime.language(), Language::Pl);
     assert_eq!(runtime.tile_size(), DEFAULT_TILE_SIZE);
     assert!(!runtime.is_started() && !runtime.maintenance_loading());
@@ -150,6 +157,7 @@ fn the_start_sequence_runs_once_and_stores_the_start_preferences() {
         fx.prefs.load(),
         Prefs::default()
             .with_theme(ThemeName::Dark)
+            .with_palette(Palette::Indigo)
             .with_language(Language::En)
     );
 }
@@ -372,12 +380,62 @@ fn theme_and_language_change_at_once_and_are_saved_in_order() {
         fx.prefs.load(),
         Prefs::default()
             .with_theme(ThemeName::Light)
+            .with_palette(Palette::Indigo)
             .with_language(Language::Fr)
     );
     assert_eq!(fx.runtime().prefs_error(), None);
 
     fx.send(RuntimeInput::SetTheme(ThemeName::Light));
     assert_eq!(fx.executor.pending(), 0, "an unchanged theme saves nothing");
+}
+
+#[test]
+fn a_palette_is_published_at_once_and_saved_with_the_theme_and_language() {
+    let mut fx = Fixture::new();
+
+    fx.send(RuntimeInput::SetPalette(Palette::TealCoral));
+    assert_eq!(fx.runtime().palette(), Palette::TealCoral);
+    assert_eq!(
+        fx.runtime().active_theme(),
+        Theme::new(Palette::TealCoral, ThemeName::Dark)
+    );
+    fx.send(RuntimeInput::SetTheme(ThemeName::Light));
+    fx.send(RuntimeInput::SetPalette(Palette::Obsidian));
+    assert_eq!(
+        fx.runtime().active_theme(),
+        Theme::new(Palette::Obsidian, ThemeName::Light)
+    );
+    // One save runs at a time; the changes after it are saved together afterwards.
+    assert_eq!(fx.executor.pending(), 1);
+    fx.settle();
+
+    assert_eq!(fx.prefs.saves(), 2);
+    assert_eq!(
+        fx.prefs.load(),
+        Prefs::default()
+            .with_theme(ThemeName::Light)
+            .with_palette(Palette::Obsidian)
+            .with_language(Language::En)
+    );
+    assert_eq!(fx.runtime().prefs_error(), None);
+
+    fx.send(RuntimeInput::SetPalette(Palette::Obsidian));
+    assert_eq!(
+        fx.executor.pending(),
+        0,
+        "an unchanged palette saves nothing"
+    );
+
+    fx.prefs.fail_saves(true);
+    fx.send(RuntimeInput::SetPalette(Palette::Primer));
+    fx.settle();
+    assert_eq!(
+        fx.runtime().palette(),
+        Palette::Primer,
+        "a failed save keeps it"
+    );
+    assert!(fx.runtime().prefs_error().is_some());
+    assert_eq!(fx.prefs.load().palette, Some(Palette::Obsidian));
 }
 
 #[test]

@@ -179,7 +179,7 @@ pub fn icon_button_visuals(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{ThemeName, DARK, LIGHT};
+    use crate::theme::{Theme, DARK, LIGHT};
 
     /// The classes of the Solid `UiButton.tsx` and `UiIconButton.tsx` these controls copy, as they stood at the cutover (E22):
     /// - `btn btn-sm h-8 min-h-8 rounded-[var(--radius-control)] border px-3 normal-case font-semibold tracking-[-0.01em] disabled:cursor-not-allowed disabled:opacity-50`
@@ -194,7 +194,7 @@ mod tests {
     /// - `iconClassName: "h-5 w-5 shrink-0"`
     #[test]
     fn each_variant_uses_the_tokens_of_its_classes() {
-        for theme in ThemeName::ALL {
+        for theme in Theme::ALL {
             let tokens = theme.tokens();
             let colors = &tokens.colors;
             let rest = ButtonState::default();

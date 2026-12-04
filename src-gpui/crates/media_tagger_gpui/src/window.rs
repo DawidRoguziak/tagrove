@@ -23,7 +23,7 @@ use media_tagger_client::{
         ScenarioClick, ScenarioDock, ScenarioLightbox, ScenarioSearch, ScenarioSettings,
         ScenarioTagList,
     },
-    theme::ThemeName,
+    theme::Theme,
 };
 
 use crate::{
@@ -390,7 +390,7 @@ fn application(display: DisplayServer) -> Application {
 
 /// Prepares the application before its first window: fonts, the building blocks of
 /// `ui` and the start theme.
-pub fn init_application(theme: ThemeName, cx: &mut App) -> gpui::Result<()> {
+pub fn init_application(theme: impl Into<Theme>, cx: &mut App) -> gpui::Result<()> {
     ui::fonts::register(cx)?;
     ui::init(cx);
     views::init(cx);
@@ -402,7 +402,7 @@ pub fn init_application(theme: ThemeName, cx: &mut App) -> gpui::Result<()> {
 /// until the last window has closed.
 pub fn run_until_closed(
     profile: Profile,
-    theme: ThemeName,
+    theme: Theme,
     screen: MainScreen,
     display: DisplayServer,
     after_open: AfterOpen,

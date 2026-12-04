@@ -168,7 +168,7 @@ pub fn state_key(mode: Option<TagSelectionMode>) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::ThemeName;
+    use crate::theme::Theme;
 
     /// The classes of the Solid `TagListChipList.tsx` this module copies, as they stood at the cutover (E22):
     /// - `rounded-[var(--radius-control)] border px-3 py-1 text-xs font-medium`
@@ -179,7 +179,7 @@ mod tests {
     /// - `flex flex-wrap gap-1.5`
     #[test]
     fn each_mode_has_its_colours() {
-        for theme in ThemeName::ALL {
+        for theme in Theme::ALL {
             let tokens = theme.tokens();
             let include = chip_visuals(tokens, Some(TagSelectionMode::Include));
             assert_eq!(include.text, tokens.colors.primary_text);

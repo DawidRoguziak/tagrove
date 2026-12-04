@@ -3,7 +3,7 @@
 use gpui::{div, prelude::*, px, AnyElement, App, ElementId, Role, SharedString, Window};
 use media_tagger_client::{
     controls::{alert_visuals, AlertTone},
-    theme::ThemeName,
+    theme::Theme,
 };
 
 use super::theme::{self, color, weight};
@@ -14,7 +14,7 @@ pub struct Alert {
     tone: AlertTone,
     title: Option<SharedString>,
     message: SharedString,
-    theme: Option<ThemeName>,
+    theme: Option<Theme>,
     debug_selector: Option<&'static str>,
     /// What follows the message inside the alert (a Retry button).
     children: Vec<AnyElement>,
@@ -49,8 +49,8 @@ impl Alert {
         self
     }
 
-    pub fn theme(mut self, theme: ThemeName) -> Self {
-        self.theme = Some(theme);
+    pub fn theme(mut self, theme: impl Into<Theme>) -> Self {
+        self.theme = Some(theme.into());
         self
     }
 

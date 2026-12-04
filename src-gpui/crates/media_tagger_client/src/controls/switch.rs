@@ -87,7 +87,7 @@ pub fn switch_visuals(tokens: &ThemeTokens, state: SwitchState) -> SwitchVisuals
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{ThemeName, DARK};
+    use crate::theme::{Theme, DARK};
 
     /// The Solid settings page drew the switch with DaisyUI, as it stood at the cutover (E22):
     /// `class="toggle toggle-sm toggle-primary"` and `@plugin "daisyui" { themes: false; }`.
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn checked_is_primary_on_base_and_unchecked_is_half_the_text_colour() {
-        for theme in ThemeName::ALL {
+        for theme in Theme::ALL {
             let tokens = theme.tokens();
             let on = switch_visuals(
                 tokens,

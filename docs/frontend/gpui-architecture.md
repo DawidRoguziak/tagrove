@@ -49,7 +49,7 @@ A call that panics, and a task the executor dropped, still answer with a `Worker
 
 | Owner | Lifetime | Holds |
 | --- | --- | --- |
-| `AppRuntime` in the `Runtime` entity | The window | View (gallery or settings), theme, language, tile size, the library with its query and page cache, selection, bulk model, lightbox model, search, tag list, settings model, scan roots, the startup scan |
+| `AppRuntime` in the `Runtime` entity | The window | View (gallery or settings), theme, palette, language, tile size, the library with its query and page cache, selection, bulk model, lightbox model, search, tag list, settings model, scan roots, the startup scan |
 | `Thumbnails` entity (owned by `Runtime`) | The window | Thumbnail demand, the byte-bounded cache of decoded pictures, textures to release |
 | `ShellView` | The window | The current view entity, the lightbox view, the drag surface state |
 | `LightboxView` | The window | The original's loader (`Originals`), the modal state, the three fields; a `Session` (pan, zoom, activity, sidebar, delete confirmation) made anew for every opening |
@@ -57,7 +57,9 @@ A call that panics, and a task the executor dropped, still answer with a `Worker
 
 A view that comes back is a new entity and starts from the runtime's state. What must survive a visit to the settings page therefore lives in the runtime (the search draft, the bulk drafts, the selection).
 
-Only the theme and the language are stored, in `ui-preferences.json` of the profile (`FilePrefsStore`).
+Only the theme (`light` or `dark`), the palette (`indigo`, `primer`, `obsidian` or `teal-coral`) and the language are stored, in `ui-preferences.json` of the profile (`FilePrefsStore`); a missing or unknown palette is Indigo.
+
+The colours, radii, shadows and motion are the constants of `media_tagger_client::theme` (design v2, plan `docs/plans/new-design-v2/`). What the application draws with is a `Theme`: a `Palette` in a mode (`ThemeName`), whose `tokens()` are one of eight constant sets. The runtime publishes it (`AppRuntime::active_theme`, changed by `RuntimeInput::SetTheme` and `SetPalette`) and the adapter keeps it as the global `ui::theme::ActiveTheme`; a view reads `ui::theme::active(cx)` when it renders, or is given a theme (the `kit` board). New code reads the Material-3 roles (`tokens.roles`: `primary`, `on_surface`, `surface_container_*`, `outline_variant`, …). The older daisyUI-style names (`tokens.colors`: `base_100`, `text_muted`, …) are derived from the roles by one table (`theme::derive_colors`) until the screens have moved and E9 of the plan removes them. The colour YAML of `docs/design/design-system-*.md` is canonical and a client test compares it with the constants.
 
 ## Rules for a view
 
@@ -172,7 +174,7 @@ Known limitations in this area:
 
 | Topic | What holds |
 | --- | --- |
-| Preferences | Only the theme and the language are stored, in `ui-preferences.json` of the profile (`PrefsStore`, `FilePrefsStore`). |
+| Preferences | Only the theme, the palette (design v2) and the language are stored, in `ui-preferences.json` of the profile (`PrefsStore`, `FilePrefsStore`). |
 | Texts | One source of texts: `media_tagger_client/locales/*.json`, compiled in with `include_str!` and read by a small engine of the i18next subset in use (CLDR plurals, `{{x}}` without escaping); `bun run locale:check` guards the keys ([localization](../development/localization.md)). |
 | Tag suggestions | Tag suggestions use an approximate match in Rust on the executor (`search::matcher`), not a Fuse.js worker ([search](../subsystems/search-tags-and-media-groups.md)). |
 | Window | Client-side decorations: the window has no system frame and draws its own controls and resize grips (`window_chrome.rs`, `views/chrome.rs`). A free floating window is rounded with a shadow in a transparent margin, square when maximised, fullscreen, tiled or without a compositor ([ADR 0070](../adr/0070-gpui-floating-header-and-rounded-window.md)). |

@@ -27,7 +27,7 @@ use media_tagger_client::{
     i18n::I18n,
     icons::IconName,
     shortcuts::{ShortcutCommand, SHORTCUTS},
-    theme::{Shadow, ThemeName, RADII, TYPOGRAPHY},
+    theme::{Shadow, Theme, RADII, TYPOGRAPHY},
 };
 use media_tagger_core::models::AssetSummary;
 
@@ -171,7 +171,7 @@ pub enum GalleryEvent {
 }
 
 /// The ring of a selected tile or slot: `0 0 0 2px var(--color-primary)`.
-fn selection_ring(theme: ThemeName) -> Shadow {
+fn selection_ring(theme: Theme) -> Shadow {
     Shadow::ring(
         false,
         tile_layout::SELECTION_RING_WIDTH,
@@ -208,7 +208,7 @@ pub fn tile(
     animation: Option<DrawFrame>,
     selected: bool,
     i18n: &I18n<'_>,
-    theme: ThemeName,
+    theme: Theme,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let tokens = theme.tokens();
@@ -382,7 +382,7 @@ pub fn placeholder(
     size: f32,
     pulsing: bool,
     selected: bool,
-    theme: ThemeName,
+    theme: Theme,
 ) -> AnyElement {
     let colors = &theme.tokens().colors;
     let slot = div()
@@ -421,7 +421,7 @@ pub fn placeholder(
 }
 
 /// The backplate behind a run of `lanes` adjacent tiles of one media group.
-pub fn group_plate(lanes: usize, size: f32, gap: f32, theme: ThemeName) -> Div {
+pub fn group_plate(lanes: usize, size: f32, gap: f32, theme: Theme) -> Div {
     let colors = &theme.tokens().colors;
     let outset = tile_layout::GROUP_PLATE_OUTSET;
     let width = lanes as f32 * size + lanes.saturating_sub(1) as f32 * gap + 2.0 * outset;
@@ -436,7 +436,7 @@ pub fn group_plate(lanes: usize, size: f32, gap: f32, theme: ThemeName) -> Div {
 }
 
 /// The end of the result with its count (`GalleryStatusFooter`).
-pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: ThemeName) -> Div {
+pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
     let colors = &theme.tokens().colors;
     let rule = || {
         div()
@@ -514,7 +514,7 @@ pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: ThemeName) -> Div {
 
 /// The rectangle of a drag selection, `width` by `height`
 /// (`border border-primary bg-primary/20`). It takes no input.
-pub fn selection_rectangle(width: f32, height: f32, theme: ThemeName) -> Div {
+pub fn selection_rectangle(width: f32, height: f32, theme: Theme) -> Div {
     let primary = theme.tokens().colors.primary;
     div()
         .debug_selector(|| SELECTION_RECTANGLE_SELECTOR.to_owned())
@@ -533,7 +533,7 @@ pub fn selection_rectangle(width: f32, height: f32, theme: ThemeName) -> Div {
 /// starts no selection gesture from a press on a control.
 pub fn load_error_banner(
     i18n: &I18n<'_>,
-    theme: ThemeName,
+    theme: Theme,
     control_pressed: Rc<Cell<bool>>,
     on_retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
@@ -577,7 +577,7 @@ type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 #[derive(IntoElement)]
 struct RetryButton {
     label: SharedString,
-    theme: ThemeName,
+    theme: Theme,
     control_pressed: Rc<Cell<bool>>,
     on_click: ClickHandler,
 }

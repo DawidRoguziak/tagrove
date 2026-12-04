@@ -17,7 +17,7 @@ use gpui::{
 use media_tagger_client::{
     controls::{button_visuals, ButtonState, ButtonVariant},
     i18n::I18n,
-    theme::ThemeName,
+    theme::Theme,
     window_chrome::{
         resize_edges, DragAction, DragSurface, ResizeCursor, ResizeDirection, WindowControl,
         WindowState, CONTROLS_GAP, CONTROLS_LABEL_KEY, CONTROLS_PADDING_LEFT, CONTROL_ICON_SIZE,
@@ -64,7 +64,7 @@ pub fn activate(control: WindowControl, window: &mut Window) {
 }
 
 /// `WindowControls`: minimise, maximise or restore, close.
-pub fn window_controls(i18n: &I18n<'_>, theme: ThemeName, state: WindowState) -> AnyElement {
+pub fn window_controls(i18n: &I18n<'_>, theme: Theme, state: WindowState) -> AnyElement {
     let tokens = theme.tokens();
     div()
         .id("window-controls")
@@ -92,7 +92,7 @@ pub fn window_controls(i18n: &I18n<'_>, theme: ThemeName, state: WindowState) ->
 struct WindowButton {
     control: WindowControl,
     state: WindowState,
-    theme: ThemeName,
+    theme: Theme,
     label: SharedString,
 }
 

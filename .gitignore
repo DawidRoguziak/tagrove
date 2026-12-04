@@ -6,6 +6,7 @@
 /target/
 /src-gpui/target/
 /src-gpui/target-e2e/
+/src-gpui/target-mutants/
 *.tsbuildinfo
 /coverage/
 /.nyc_output/

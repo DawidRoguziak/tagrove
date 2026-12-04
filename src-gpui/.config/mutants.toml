@@ -1,0 +1,10 @@
+# cargo-mutants configuration, read only through `bun run mutants` (scripts/mutants.mjs), which runs
+# cargo-mutants inside its sandbox and passes this file with --config (ADR 0073,
+# docs/development/testing.md "Mutation testing"). Never run cargo-mutants directly.
+
+# nextest, with the profile `mutants` of nextest.toml (NEXTEST_PROFILE is set by the script).
+test_tool = "nextest"
+additional_cargo_args = ["--locked"]
+
+# Mutate production code only: not the test support, the integration tests or the measurements.
+exclude_globs = ["**/test_support.rs", "**/tests/**", "**/core_tests.rs"]

@@ -32,15 +32,14 @@ impl ProgressValue {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProgressVisuals {
-    /// The track: `color-mix(in oklab, currentcolor 20%, transparent)` with
-    /// `currentcolor` the primary colour.
+    /// The track: `surface_container_highest`.
     pub track: Rgba,
     /// The filled part.
     pub fill: Rgba,
     pub label: Rgba,
     /// `h-1.5`
     pub height: f32,
-    /// `rounded-[2px]`
+    /// A pill.
     pub radius: f32,
     /// `max-w-[420px]` of the row.
     pub max_width: f32,
@@ -56,13 +55,13 @@ pub struct ProgressVisuals {
 }
 
 pub fn progress_visuals(tokens: &ThemeTokens) -> ProgressVisuals {
-    let primary = tokens.colors.primary;
+    let roles = &tokens.roles;
     ProgressVisuals {
-        track: primary.with_alpha_percent(20),
-        fill: primary,
-        label: tokens.colors.base_content,
+        track: roles.surface_container_highest,
+        fill: roles.primary,
+        label: roles.on_surface,
         height: 6.0,
-        radius: 2.0,
+        radius: 3.0,
         max_width: 420.0,
         gap: 12.0,
         label_size: TYPOGRAPHY.xs.size,
@@ -93,13 +92,14 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_is_primary_on_a_tinted_track() {
+    fn the_bar_is_a_primary_pill_on_the_highest_container() {
         let visuals = progress_visuals(&DARK);
-        assert_eq!(visuals.fill, DARK.colors.primary);
-        assert_eq!(visuals.track, DARK.colors.primary.with_alpha_percent(20));
+        assert_eq!(visuals.fill, DARK.roles.primary);
+        assert_eq!(visuals.track, DARK.roles.surface_container_highest);
+        assert_eq!(visuals.label, DARK.roles.on_surface);
         assert_eq!(
             (visuals.height, visuals.radius, visuals.max_width),
-            (6.0, 2.0, 420.0)
+            (6.0, 3.0, 420.0)
         );
     }
 }

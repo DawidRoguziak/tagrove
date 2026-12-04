@@ -91,8 +91,19 @@ export async function loadCatalog(directory = scenariosDirectory) {
   return catalog;
 }
 
+// The `kit` board of every shared control (`KIT` of scenario.rs) is no catalogue scenario: it
+// has no file, no catalogue entry and no specs. `gpui:control start --scenario kit` starts on it
+// for review, with no media and in the dark mode the board does not use.
+export const KIT_BOARD = Object.freeze({
+  id: "kit",
+  theme: "dark",
+  seed: "empty",
+  gpui: Object.freeze([])
+});
+
 export function requireScenario(catalog, id) {
   validateScenarioId(id);
+  if (id === KIT_BOARD.id && !catalog.has(id)) return KIT_BOARD;
   const scenario = catalog.get(id);
   if (!scenario)
     throw new Error(`Unknown scenario ${id}; known: ${[...catalog.keys()].join(", ") || "none"}`);

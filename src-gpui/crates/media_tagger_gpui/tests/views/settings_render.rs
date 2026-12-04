@@ -13,11 +13,13 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use gpui::{AnyWindowHandle, Focusable as _, HeadlessAppContext, WindowHandle};
 use media_tagger_client::{
     backend::{FakeBackend, ThumbnailImage, ThumbnailReply},
+    controls::dialog_visuals,
     exec::{Executor, ManualExecutor},
     i18n::Language,
     prefs::MemoryPrefsStore,
     runtime::{RuntimeConfig, RuntimeInput},
     settings::{about::AboutLink, layout, SettingsCommand, SettingsSection},
+    text::{field_visuals, FieldChrome, FieldState},
     theme::{Rgba, ThemeName},
 };
 use media_tagger_core::models::{
@@ -383,10 +385,18 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
         );
         let middle = (top + bottom) / 2.0;
 
-        // The field: `background: var(--surface-raised)` on the card, `padding: 8px
-        // 10px`, as wide as the card's content.
+        // The field: a field's fill (`text::field_visuals`) on the card, as wide as the
+        // card's content.
         let card = opaque(colors.surface_solid);
-        let fill = mix(colors.surface_raised, card);
+        let fill = mix(
+            field_visuals(
+                media_tagger_client::theme::Theme::from(theme).tokens(),
+                FieldChrome::Boxed,
+                FieldState::default(),
+            )
+            .background,
+            card,
+        );
         assert!(
             near(frame.at(left - 5.0, middle), fill),
             "{name}: the field's fill left of its text is {:?}, wanted {fill:?}",
@@ -551,7 +561,8 @@ fn check_resolver(frame: &Frame, theme: ThemeName, page_corner: [u8; 3], outline
         .colors;
     let name = theme.css_name();
     let dialog_top = (WINDOW_SIZE.1 - resolver::height(WINDOW_SIZE.1)) / 2.0;
-    let surface = opaque(colors.surface_solid);
+    let surface =
+        opaque(dialog_visuals(media_tagger_client::theme::Theme::from(theme).tokens()).background);
     assert!(
         near(frame.at(WINDOW_SIZE.0 / 2.0, dialog_top + 8.0), surface),
         "{name}: the dialog"

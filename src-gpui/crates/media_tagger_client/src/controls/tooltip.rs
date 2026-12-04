@@ -23,23 +23,22 @@ pub const TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(500);
 /// Colours and measures of a tooltip. Lengths are CSS pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TooltipVisuals {
-    /// `--surface-solid`: a tooltip lies over any content, so it is opaque.
+    /// `inverse_surface`: a tooltip lies over any content, so it is opaque.
     pub background: Rgba,
-    /// `--border-strong`
+    /// The 1px edge, in the fill's colour.
     pub border: Rgba,
     pub border_width: f32,
-    /// `--color-base-content`
+    /// `inverse_on_surface`
     pub text: Rgba,
-    /// `--shadow-popover`
+    /// The popover shadow of the theme.
     pub shadows: &'static [Shadow],
-    /// `--radius-control`
+    /// `rounded-sm` (6).
     pub radius: f32,
     pub padding_x: f32,
     pub padding_y: f32,
-    /// `text-xs`
+    /// `label-md`: 12/16 at semibold.
     pub font_size: f32,
     pub line_height: f32,
-    /// The weight of body text.
     pub font_weight: f32,
     /// The widest a tooltip gets, borders and padding included; longer text wraps.
     pub max_width: f32,
@@ -64,19 +63,19 @@ impl TooltipVisuals {
 }
 
 pub fn tooltip_visuals(tokens: &ThemeTokens) -> TooltipVisuals {
-    let colors = &tokens.colors;
+    let roles = &tokens.roles;
     TooltipVisuals {
-        background: colors.surface_solid,
-        border: colors.border_strong,
+        background: roles.inverse_surface,
+        border: roles.inverse_surface,
         border_width: 1.0,
-        text: colors.base_content,
+        text: roles.inverse_on_surface,
         shadows: tokens.shadows.popover,
-        radius: RADII.control,
+        radius: RADII.sm,
         padding_x: 8.0,
         padding_y: 4.0,
-        font_size: TYPOGRAPHY.xs.size,
-        line_height: TYPOGRAPHY.xs.line_height_px(),
-        font_weight: 400.0,
+        font_size: TYPOGRAPHY.label_md.size,
+        line_height: TYPOGRAPHY.label_md.line_height_px(),
+        font_weight: TYPOGRAPHY.weight_semibold,
         max_width: 320.0,
         offset_x: 8.0,
         offset_y: 18.0,
@@ -397,15 +396,15 @@ mod tests {
         for theme in Theme::ALL {
             let tokens = theme.tokens();
             let visuals = tooltip_visuals(tokens);
-            assert_eq!(visuals.background, tokens.colors.surface_solid);
+            assert_eq!(visuals.background, tokens.roles.inverse_surface);
             assert!(visuals.background.is_opaque(), "content shows through");
-            assert_eq!(visuals.border, tokens.colors.border_strong);
-            assert_eq!(visuals.text, tokens.colors.base_content);
+            assert_eq!(visuals.border, tokens.roles.inverse_surface);
+            assert_eq!(visuals.text, tokens.roles.inverse_on_surface);
             assert_eq!(visuals.shadows, tokens.shadows.popover);
-            assert_eq!(visuals.radius, RADII.control);
+            assert_eq!(visuals.radius, RADII.sm);
             assert_eq!(
-                (visuals.font_size, visuals.line_height),
-                (TYPOGRAPHY.xs.size, TYPOGRAPHY.xs.line_height_px())
+                (visuals.font_size, visuals.line_height, visuals.font_weight),
+                (12.0, 16.0, TYPOGRAPHY.weight_semibold)
             );
         }
         assert_ne!(

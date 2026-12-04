@@ -1,5 +1,5 @@
-//! The switch of the settings page (`toggle toggle-sm toggle-primary` on a checkbox in a
-//! `label`): a tab stop that Space toggles; a click on it or on its text toggles too.
+//! The switch of the settings page (a 36 × 20 pill with a round knob, design v2): a tab
+//! stop that Space toggles; a click on it or on its text toggles too.
 //! It is controlled: it asks the owner with `on_change` and shows `checked` as given.
 
 use std::rc::Rc;
@@ -13,7 +13,7 @@ use media_tagger_client::{
 use super::focus_visible;
 use super::{
     button::keyed_focus_handle,
-    theme::{self, color, focus_ring, RingBorder},
+    theme::{self, box_shadows, color, focus_ring, RingBorder},
 };
 
 type ChangeHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
@@ -87,17 +87,11 @@ impl RenderOnce for Switch {
         );
         let focus_handle = keyed_focus_handle(&self.id, window, cx);
         let focus_visible = !self.disabled && focus_visible::ring_shows(&focus_handle, window, cx);
-        let tint = color(visuals.color);
         let knob = div()
             .size(px(visuals.knob_size))
             .rounded(px(visuals.knob_radius))
-            .map(|knob| {
-                if visuals.knob_filled {
-                    knob.bg(tint)
-                } else {
-                    knob.border_1().border_color(tint)
-                }
-            });
+            .bg(color(visuals.knob))
+            .shadow(box_shadows(theme.tokens().shadows.control));
         let track = div()
             .relative()
             .flex()
@@ -108,16 +102,14 @@ impl RenderOnce for Switch {
             .h(px(visuals.height))
             .p(px(visuals.padding))
             .rounded(px(visuals.radius))
-            .border_1()
-            .border_color(tint)
-            .bg(color(visuals.background))
+            .bg(color(visuals.track))
             .opacity(visuals.opacity)
             .child(knob)
             .when(focus_visible, |track| {
                 track.child(focus_ring(
                     visuals.focus_ring,
                     visuals.radius,
-                    RingBorder::all(visuals.border_width),
+                    RingBorder::NONE,
                 ))
             });
         let checked = self.checked;

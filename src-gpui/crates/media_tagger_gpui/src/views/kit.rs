@@ -1,8 +1,11 @@
 //! The `kit` board (epic E05, `--scenario kit` in the E2E build): every shared control
-//! in the dark theme on the left and the light theme on the right, for review against
-//! `src/styles.css`. The controls work: the owner accepts what the slider, the
-//! segmented control and the switch ask for, and the danger button opens a real modal
-//! of its column's theme.
+//! in the dark mode on the left and the light mode on the right, in one palette at a
+//! time, for review against design v2 (`docs/design/`). The palette switcher at the top
+//! of the left column shows the board in each of the four palettes. The controls work:
+//! the owner accepts what the slider, the segmented controls and the switch ask for, and
+//! the danger button opens a real modal of its column's theme. The spinners and the
+//! indeterminate bar are drawn at rest, so the window settles for the window driver
+//! (`gpui:control start --scenario kit`).
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, SharedString, Subscription, Window};
 use media_tagger_client::{
@@ -11,7 +14,7 @@ use media_tagger_client::{
     icons::IconName,
     kit::{KitTexts, KINDS, PROGRESS_VALUE, SLIDER_VALUE},
     overlay::ModalSize,
-    theme::{Theme, ThemeName, TYPOGRAPHY},
+    theme::{Palette, Theme, ThemeName, TYPOGRAPHY},
 };
 
 use crate::ui::{
@@ -21,7 +24,7 @@ use crate::ui::{
     fonts,
     icon::Icon,
     layers,
-    modal::{backdrop_color, modal_surface, Modal, ModalEvent, ModalState},
+    modal::{self, backdrop_color, modal_surface, Modal, ModalEvent, ModalState},
     progress::ProgressBar,
     segmented::{SegmentedControl, SegmentedEvent, SegmentedOption},
     slider::{Slider, SliderEvent},
@@ -44,6 +47,9 @@ struct Column {
 
 pub struct KitView {
     texts: KitTexts,
+    palette: Palette,
+    /// Chooses the palette of both columns.
+    palette_control: Entity<SegmentedControl>,
     columns: [Column; 2],
     _subscriptions: Vec<Subscription>,
 }
@@ -54,6 +60,27 @@ impl KitView {
         let mut subscriptions = Vec::new();
         // Both modes of the palette active when the board opens.
         let palette = theme::active(cx).palette;
+        // The palettes are named by their stored value: the board is a review tool and
+        // the translated names come with the settings page (plan new-design-v2, E7).
+        let palette_control = cx.new(|cx| {
+            let mut control = SegmentedControl::new(
+                I18n::new(Language::En).t("settings.appearance.heading"),
+                Palette::ALL
+                    .into_iter()
+                    .map(|palette| SegmentedOption::new(palette.css_name(), palette.css_name()))
+                    .collect(),
+                Some(palette.css_name().into()),
+                cx,
+            );
+            control.set_theme(Some(Theme::new(palette, ThemeName::Dark)), cx);
+            control
+        });
+        subscriptions.push(cx.subscribe(&palette_control, |kit, _, event, cx| {
+            let SegmentedEvent::Change(value) = event;
+            if let Some(palette) = Palette::from_css_name(value) {
+                kit.set_palette(palette, cx);
+            }
+        }));
         let columns = [ThemeName::Dark, ThemeName::Light].map(|mode| {
             let theme = Theme::new(palette, mode);
             let slider = cx.new(|cx| {
@@ -124,9 +151,42 @@ impl KitView {
             .push(cx.on_focus_lost(window, |_, window, cx| layers::focus_root(window, cx)));
         Self {
             texts,
+            palette,
+            palette_control,
             columns,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// The palette both columns are drawn in.
+    pub fn palette(&self) -> Palette {
+        self.palette
+    }
+
+    /// Draws both columns in `palette`, as the palette switcher does.
+    pub fn set_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
+        if self.palette == palette {
+            return;
+        }
+        self.palette = palette;
+        self.palette_control.update(cx, |control, cx| {
+            control.set_value(Some(palette.css_name().into()), cx);
+            control.set_theme(Some(Theme::new(palette, ThemeName::Dark)), cx);
+        });
+        for column in &mut self.columns {
+            let theme = Theme::new(palette, column.theme.mode);
+            column.theme = theme;
+            column
+                .slider
+                .update(cx, |slider, cx| slider.set_theme(Some(theme), cx));
+            column
+                .segmented
+                .update(cx, |control, cx| control.set_theme(Some(theme), cx));
+            for input in [&column.empty_input, &column.disabled_input] {
+                input.update(cx, |input, cx| input.set_theme(theme, cx));
+            }
+        }
+        cx.notify();
     }
 
     /// Opens the dialog of a column (0 dark, 1 light), as its danger button does.
@@ -148,14 +208,23 @@ impl KitView {
         let entity = cx.entity().downgrade();
         let modal = column.modal.clone();
 
-        let heading = div()
-            .text_size(px(TYPOGRAPHY.h2_size))
-            .font_family(fonts::DISPLAY)
-            .font_weight(weight(TYPOGRAPHY.heading_weight))
-            .child(if theme.mode == ThemeName::Dark {
-                texts.dark.clone()
-            } else {
-                texts.light.clone()
+        let heading = row()
+            .justify_between()
+            .child(
+                div()
+                    .text_size(px(TYPOGRAPHY.heading_section.size))
+                    .line_height(px(TYPOGRAPHY.heading_section.line_height_px()))
+                    .font_family(fonts::DISPLAY)
+                    .font_weight(weight(TYPOGRAPHY.heading_weight))
+                    .child(if theme.mode == ThemeName::Dark {
+                        texts.dark.clone()
+                    } else {
+                        texts.light.clone()
+                    }),
+            )
+            // The palette switcher heads the first column.
+            .when(index == 0, |heading| {
+                heading.child(self.palette_control.clone())
             });
 
         let buttons = row()
@@ -224,7 +293,7 @@ impl KitView {
         let icons = row().gap(px(12.)).children(
             IconName::ALL
                 .into_iter()
-                .map(|icon| Icon::new(icon).color(color(tokens.colors.base_content))),
+                .map(|icon| Icon::new(icon).color(color(tokens.roles.on_surface))),
         );
 
         let alerts = div()
@@ -267,6 +336,7 @@ impl KitView {
             .child(
                 ProgressBar::new(id("indeterminate"), ProgressValue::Indeterminate)
                     .label(texts.loading.clone())
+                    .still(true)
                     .theme(theme),
             );
 
@@ -300,12 +370,20 @@ impl KitView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_size(px(TYPOGRAPHY.xs.size))
-                    .text_color(color(tokens.colors.text_muted))
-                    .child(Spinner::new(id("spinner-small"), SpinnerSize::ExtraSmall).theme(theme))
+                    .text_size(px(TYPOGRAPHY.label_md.size))
+                    .text_color(color(tokens.roles.on_surface_variant))
+                    .child(
+                        Spinner::new(id("spinner-small"), SpinnerSize::ExtraSmall)
+                            .still(true)
+                            .theme(theme),
+                    )
                     .child(texts.pending.clone()),
             )
-            .child(Spinner::new(id("spinner-tile"), SpinnerSize::Tile).theme(theme));
+            .child(
+                Spinner::new(id("spinner-tile"), SpinnerSize::Tile)
+                    .still(true)
+                    .theme(theme),
+            );
 
         let inputs = row()
             .child(div().w(px(240.)).child(column.empty_input.clone()))
@@ -316,7 +394,7 @@ impl KitView {
             .flex()
             .justify_center()
             .p(px(16.))
-            .rounded(px(8.))
+            .rounded(px(media_tagger_client::theme::RADII.lg))
             .bg(backdrop_color(theme))
             .child(dialog_content(texts, theme, 400.0, true));
 
@@ -362,18 +440,13 @@ fn dialog_content(texts: &KitTexts, theme: Theme, width: f32, surface: bool) -> 
         .flex()
         .flex_col()
         .gap(px(12.))
-        .text_color(color(tokens.colors.base_content))
+        .text_color(color(tokens.roles.on_surface))
+        .child(modal::title(theme, texts.dialog_heading.clone()))
         .child(
             div()
-                .text_size(px(TYPOGRAPHY.h2_size))
-                .font_family(fonts::DISPLAY)
-                .font_weight(weight(TYPOGRAPHY.heading_weight))
-                .child(texts.dialog_heading.clone()),
-        )
-        .child(
-            div()
-                .text_size(px(TYPOGRAPHY.sm.size))
-                .text_color(color(tokens.colors.text_muted))
+                .text_size(px(TYPOGRAPHY.body_sm.size))
+                .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+                .text_color(color(tokens.roles.on_surface_variant))
                 .child(texts.dialog_description.clone()),
         )
         .child(
@@ -404,7 +477,7 @@ impl Render for KitView {
         crate::control::hooks::frame_drawn(cx);
         let dark = self.column(0, cx);
         let light = self.column(1, cx);
-        app_root(layers::root(cx), theme::active(cx))
+        app_root(layers::root(cx), Theme::new(self.palette, ThemeName::Dark))
             .flex()
             .child(dark)
             .child(light)

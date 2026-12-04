@@ -302,6 +302,9 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
         let background = colors.bg_1;
         let bar_visuals = scrollbar_visuals(tokens);
         let rail_visuals = rail::timeline_visuals(tokens);
+        // The thumb is translucent: drawn over the track, which lies over the gallery.
+        let [r, g, b] = over(bar_visuals.track, background);
+        let thumb_color = over(bar_visuals.thumb, Rgba { r, g, b, a: 0xff });
 
         let mut app = Headless::open(theme);
         let gallery = app.gallery();
@@ -336,12 +339,12 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
         );
         close(
             at(&idle, bar_x, top + 2.0),
-            rgb(bar_visuals.thumb),
+            thumb_color,
             "the thumb at the top",
         );
         close(
             at(&idle, bar_x, top + 30.0),
-            rgb(bar_visuals.thumb),
+            thumb_color,
             "the thumb's 32 px",
         );
         close(
@@ -442,7 +445,7 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
         let bottom = top + track;
         close(
             at(&end, bar_x, bottom - 2.0),
-            rgb(bar_visuals.thumb),
+            thumb_color,
             "the thumb at the end",
         );
         close(

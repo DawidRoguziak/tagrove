@@ -289,12 +289,11 @@ pub mod about {
     pub const MARKER_TRIANGLE: f32 = 10.0;
 }
 
-/// The heading of a dialog: an `h3` with no size class, so the 18 px of `h2, h3` on the
-/// root's line height of 1.5. That is 27 px, one less than a section's `text-lg`
-/// heading, which brings its own line height.
+/// The heading of a dialog: `headline-md` in the display family (design v2, the title of
+/// `controls::dialog_visuals`).
 pub mod dialog {
-    pub const HEADING_SIZE: f32 = 18.0;
-    pub const HEADING_LINE_HEIGHT: f32 = 27.0;
+    pub const HEADING_SIZE: f32 = 20.0;
+    pub const HEADING_LINE_HEIGHT: f32 = 28.0;
 }
 
 /// The two confirmations: `grid gap-2.5`, description `text-[13px] leading-[1.4]`,
@@ -316,17 +315,18 @@ mod tests {
     use super::{dialog, resolver};
     use crate::theme::TYPOGRAPHY;
 
-    /// The Solid stylesheet had `h2, h3 { font-size: 18px; }`, and the five dialogs
-    /// (`DuplicateResolverDialog`, `DuplicateDeleteConfirmDialog`,
-    /// `ImportDbOverwriteConfirmDialog`, `ClearLibraryConfirmDialog`,
-    /// `RemoveScanRootConfirmDialog`) drew their heading as `<h3 class="m-0">`, without a size
-    /// class that would bring its own line height (as they stood at the cutover, E22).
+    /// A dialog's heading is the dialog title of design v2.
     #[test]
-    fn a_dialog_heading_is_an_h3_on_the_root_line_height() {
-        assert_eq!(dialog::HEADING_SIZE, TYPOGRAPHY.h2_size);
+    fn a_dialog_heading_is_the_dialog_title() {
+        let title = crate::controls::dialog_visuals(&crate::theme::DARK);
+        assert_eq!(dialog::HEADING_SIZE, title.title_size);
+        assert_eq!(dialog::HEADING_LINE_HEIGHT, title.title_line_height);
         assert_eq!(
-            dialog::HEADING_LINE_HEIGHT,
-            TYPOGRAPHY.h2_size * TYPOGRAPHY.root_line_height
+            (dialog::HEADING_SIZE, dialog::HEADING_LINE_HEIGHT),
+            (
+                TYPOGRAPHY.heading_section.size,
+                TYPOGRAPHY.heading_section.line_height_px()
+            )
         );
     }
 

@@ -473,13 +473,12 @@ const TEAL_CORAL_DARK_COLORS: ThemeColors = derive_colors(&TEAL_CORAL_DARK_ROLES
 /// The shadows of one theme, resolved against its colours; `floating` and `popover`
 /// differ between the modes.
 macro_rules! shadows {
-    ($colors:expr, $floating:expr, $popover:expr) => {
+    ($roles:expr, $colors:expr, $floating:expr, $popover:expr) => {
         Shadows {
-            field: &[Shadow::ring(true, 1.0, $colors.border_strong)],
-            field_focus: &[
-                Shadow::ring(true, 1.0, $colors.primary),
-                Shadow::ring(false, 2.0, $colors.primary.with_alpha_percent(25)),
-            ],
+            // A field's edge (`border-outline-variant`) and, focused, a 2px `primary`
+            // edge in its place, both inside the field (design v2, E4).
+            field: &[Shadow::ring(true, 1.0, $roles.outline_variant)],
+            field_focus: &[Shadow::ring(true, 2.0, $roles.primary)],
             topbar: &[Shadow::drop(1.0, 0.0, $colors.border_soft)],
             surface: &[],
             floating: $floating,
@@ -503,6 +502,7 @@ macro_rules! light_tokens {
             roles: $roles,
             colors: $colors,
             shadows: shadows!(
+                $roles,
                 $colors,
                 &[Shadow::ambient(
                     8.0,
@@ -531,6 +531,7 @@ macro_rules! dark_tokens {
             roles: $roles,
             colors: $colors,
             shadows: shadows!(
+                $roles,
                 $colors,
                 &[Shadow::drop(4.0, 16.0, BLACK.with_alpha_percent(12))],
                 &[Shadow::drop(8.0, 24.0, BLACK.with_alpha_percent(20))]

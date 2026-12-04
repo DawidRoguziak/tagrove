@@ -25,6 +25,7 @@ pub struct Spinner {
     reveal: Option<DelayedReveal>,
     color: Option<Hsla>,
     theme: Option<Theme>,
+    still: bool,
 }
 
 impl Spinner {
@@ -35,7 +36,15 @@ impl Spinner {
             reveal: None,
             color: None,
             theme: None,
+            still: false,
         }
+    }
+
+    /// Draws the arc at rest instead of turning: the `kit` board, whose window must
+    /// settle for the window driver.
+    pub fn still(mut self, still: bool) -> Self {
+        self.still = still;
+        self
     }
 
     /// Invisible for the reveal's delay after it is first drawn, then fading in.
@@ -76,12 +85,17 @@ impl RenderOnce for Spinner {
             .top_0()
             .left_0()
             .size(size)
-            .text_color(arc_color)
-            .with_animation(
+            .text_color(arc_color);
+        let arc = if self.still {
+            arc.into_any_element()
+        } else {
+            arc.with_animation(
                 (self.id.clone(), "spin"),
                 Animation::new(visuals.period).repeat(),
                 |arc, turn| arc.with_transformation(Transformation::rotate(percentage(turn))),
-            );
+            )
+            .into_any_element()
+        };
         let spinner = div()
             .id(self.id.clone())
             .relative()

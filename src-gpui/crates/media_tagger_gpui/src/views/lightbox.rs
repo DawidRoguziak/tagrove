@@ -65,7 +65,7 @@ use media_tagger_client::{
     shortcuts::{types_a_character, KeyContext, ShortcutCommand, SHORTCUTS},
     tagging::{SuggestionPlacement, TagEditorVariant},
     text::FieldChrome,
-    theme::{Theme, RADII, TYPOGRAPHY},
+    theme::{Theme, RADII},
 };
 
 use super::tag_editor::{RemoveLabel, TagEditor, TagEditorEvent, TagEditorProps};
@@ -76,11 +76,11 @@ use crate::{
     thumbs::Thumbnails,
     ui::{
         button::Button,
-        fonts, layers,
+        layers,
         modal::{self, Modal, ModalEvent, ModalState},
         scrollbar::ScrollArea,
         text_input::{outside_text_input, TextInput, TextInputEvent},
-        theme::{self, box_shadows, color, weight},
+        theme::{self, box_shadows, color},
     },
     video::VideoPlayback,
 };
@@ -1010,14 +1010,8 @@ impl LightboxView {
                     .flex_col()
                     .gap(px(layout::confirm::GAP))
                     .child(
-                        div()
-                            .debug_selector(|| NOTICE_TITLE_SELECTOR.to_owned())
-                            .text_size(px(TYPOGRAPHY.h2_size))
-                            .line_height(relative(TYPOGRAPHY.root_line_height))
-                            .font_family(fonts::DISPLAY)
-                            .font_weight(weight(TYPOGRAPHY.heading_weight))
-                            .text_color(color(theme.tokens().colors.base_content))
-                            .child(title),
+                        modal::title(theme, title)
+                            .debug_selector(|| NOTICE_TITLE_SELECTOR.to_owned()),
                     )
                     .child(
                         div()

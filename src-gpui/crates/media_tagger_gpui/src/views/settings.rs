@@ -76,7 +76,7 @@ use crate::{
         icon::Icon,
         layers::{self, LayerOptions},
         logo::logo,
-        modal::{Modal, ModalEvent, ModalState},
+        modal::{self, Modal, ModalEvent, ModalState},
         progress::ProgressBar,
         scrollbar::{OverlayScrollbar, ScrollArea},
         spinner::Spinner,
@@ -983,7 +983,8 @@ fn operation_row(theme: Theme, text: String) -> gpui::Div {
         )
 }
 
-/// The heading of a dialog (`h3`).
+/// The heading of a dialog: the dialog title of design v2 (`ui::modal::title`) in the
+/// text colour of the dialog.
 fn dialog_heading(text: String) -> gpui::Div {
     div()
         .text_size(px(layout::dialog::HEADING_SIZE))
@@ -2036,14 +2037,7 @@ impl SettingsView {
                 .text_color(color(colors.text_muted))
                 .child(i18n.t(key))
         };
-        let dialog_heading = |key: &str| {
-            div()
-                .text_size(px(TYPOGRAPHY.h2_size))
-                .line_height(px(TYPOGRAPHY.lg.line_height_px()))
-                .font_family(fonts::DISPLAY)
-                .font_weight(weight(TYPOGRAPHY.heading_weight))
-                .child(i18n.t(key))
-        };
+        let dialog_heading = |key: &str| modal::title(theme, i18n.t(key));
         let remove = Modal::new("settings-remove-root-dialog", &self.remove_modal)
             .label(i18n.t("settings.dialogs.removeScanRoot.heading"))
             .size(ModalSize::Medium)

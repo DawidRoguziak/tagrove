@@ -104,8 +104,8 @@ impl Button {
         self
     }
 
-    /// The radius of the corners in place of the variant's (the round controls of
-    /// the floating header).
+    /// The radius of the corners in place of the variant's pill (a square-ish
+    /// control).
     pub fn radius(mut self, radius: f32) -> Self {
         self.radius = Some(radius);
         self
@@ -166,7 +166,8 @@ impl Button {
         }
     }
 
-    /// The side of a square icon button in place of `UiIconButton`'s 36 px (`h-8! w-8!`).
+    /// The side of a round icon button in place of the default 36 px
+    /// (`ICON_BUTTON_SIZE_MEDIUM` 32, `ICON_BUTTON_SIZE_SMALL` 28).
     pub fn size(mut self, size: f32) -> Self {
         self.size = Some(size);
         self
@@ -314,8 +315,14 @@ impl Button {
             }
         }
         if let Some(radius) = self.radius {
-            visuals.radius = radius.min(visuals.height / 2.0);
+            visuals.radius = radius;
         }
+        // A pill or a circle: no radius is larger than half the shorter side.
+        let shorter = match self.content {
+            Content::Icon { .. } => visuals.height.min(self.size.unwrap_or(ICON_BUTTON_SIZE)),
+            Content::Label(_) => visuals.height,
+        };
+        visuals.radius = visuals.radius.min(shorter / 2.0);
         if self.transparent {
             visuals.border = media_tagger_client::theme::Rgba::TRANSPARENT;
             visuals.background = media_tagger_client::theme::Rgba::TRANSPARENT;

@@ -1,4 +1,5 @@
-//! `UiAlert`: an inline message with an optional title.
+//! `UiAlert`: an inline message with an optional title, on the container role of its
+//! tone (design v2).
 
 use crate::theme::{Rgba, ThemeTokens, RADII, TYPOGRAPHY};
 
@@ -12,19 +13,22 @@ pub enum AlertTone {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AlertVisuals {
-    /// `bg-<tone>/14`
+    /// The tone's container: `tertiary_container` (info), `error_container` (error);
+    /// the palette has no warning container, so a warning is `warning` at 16 %.
     pub background: Rgba,
-    /// `border-<tone>/52`
+    /// The 1px edge: the fill's colour for a container, `warning` at 50 % for a warning.
     pub border: Rgba,
-    /// The title: `text-xs font-semibold leading-5 text-base-content`.
+    /// The title: `on_*_container` (`on_surface` for a warning).
     pub title: Rgba,
-    /// The message: `text-xs leading-5 text-base-content/78`.
+    /// The message, in the title's colour.
     pub body: Rgba,
+    /// `rounded-md` (12).
     pub radius: f32,
     /// `px-3.5`
     pub padding_x: f32,
     /// `py-3`
     pub padding_y: f32,
+    /// `label-md`'s size.
     pub font_size: f32,
     /// `leading-5`
     pub line_height: f32,
@@ -34,21 +38,33 @@ pub struct AlertVisuals {
 }
 
 pub fn alert_visuals(tokens: &ThemeTokens, tone: AlertTone) -> AlertVisuals {
-    let colors = &tokens.colors;
-    let tint = match tone {
-        AlertTone::Info => colors.info,
-        AlertTone::Warning => colors.warning,
-        AlertTone::Error => colors.error,
+    let roles = &tokens.roles;
+    let (background, border, text) = match tone {
+        AlertTone::Info => (
+            roles.tertiary_container,
+            roles.tertiary_container,
+            roles.on_tertiary_container,
+        ),
+        AlertTone::Error => (
+            roles.error_container,
+            roles.error_container,
+            roles.on_error_container,
+        ),
+        AlertTone::Warning => (
+            roles.warning.with_alpha_percent(16),
+            roles.warning.with_alpha_percent(50),
+            roles.on_surface,
+        ),
     };
     AlertVisuals {
-        background: tint.with_alpha_percent(14),
-        border: tint.with_alpha_percent(52),
-        title: colors.base_content,
-        body: colors.base_content.with_alpha_percent(78),
-        radius: RADII.control,
+        background,
+        border,
+        title: text,
+        body: text,
+        radius: RADII.md,
         padding_x: 14.0,
         padding_y: 12.0,
-        font_size: TYPOGRAPHY.xs.size,
+        font_size: TYPOGRAPHY.label_md.size,
         line_height: 20.0,
         title_weight: TYPOGRAPHY.weight_semibold,
         title_gap: 2.0,
@@ -60,33 +76,35 @@ mod tests {
     use super::*;
     use crate::theme::Theme;
 
-    /// The classes of the Solid `UiAlert.tsx` this control copies, as they stood at the cutover (E22):
-    /// - `rounded-[var(--radius-control)] border px-3.5 py-3 text-base-content`
-    /// - `border-warning/52 bg-warning/14`
-    /// - `border-error/52 bg-error/14`
-    /// - `border-info/52 bg-info/14`
-    /// - `m-0 text-xs font-semibold leading-5 text-base-content`
-    /// - `m-0 text-xs leading-5 text-base-content/78`
-    /// - `mt-0.5`
-    /// - `tone: "info"`
     #[test]
-    fn each_tone_tints_border_and_background() {
+    fn each_tone_takes_its_container_role() {
         for theme in Theme::ALL {
             let tokens = theme.tokens();
-            for (tone, tint) in [
-                (AlertTone::Info, tokens.colors.info),
-                (AlertTone::Warning, tokens.colors.warning),
-                (AlertTone::Error, tokens.colors.error),
+            let roles = &tokens.roles;
+            for (tone, fill, text) in [
+                (
+                    AlertTone::Info,
+                    roles.tertiary_container,
+                    roles.on_tertiary_container,
+                ),
+                (
+                    AlertTone::Error,
+                    roles.error_container,
+                    roles.on_error_container,
+                ),
             ] {
                 let visuals = alert_visuals(tokens, tone);
-                assert_eq!(visuals.border, tint.with_alpha_percent(52));
-                assert_eq!(visuals.background, tint.with_alpha_percent(14));
-                assert_eq!(visuals.title, tokens.colors.base_content);
-                assert_eq!(
-                    visuals.body,
-                    tokens.colors.base_content.with_alpha_percent(78)
-                );
+                assert_eq!((visuals.background, visuals.border), (fill, fill));
+                assert_eq!((visuals.title, visuals.body), (text, text));
             }
+            let warning = alert_visuals(tokens, AlertTone::Warning);
+            assert_eq!(warning.background, roles.warning.with_alpha_percent(16));
+            assert_eq!(warning.border, roles.warning.with_alpha_percent(50));
+            assert_eq!(
+                (warning.title, warning.body),
+                (roles.on_surface, roles.on_surface)
+            );
+            assert_eq!(warning.radius, RADII.md);
         }
         assert_eq!(AlertTone::default(), AlertTone::Info);
     }

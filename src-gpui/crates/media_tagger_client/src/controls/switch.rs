@@ -1,9 +1,5 @@
-//! The switch of the settings page: a checkbox drawn by DaisyUI as
-//! `toggle toggle-sm toggle-primary`.
-//!
-//! The Solid code has no switch component; the settings page writes the classes on an
-//! `<input type="checkbox">` (`ScanSettingsSection.tsx`). Its measures come from the
-//! DaisyUI rules with `--size-selector: .25rem` (DaisyUI's default) and `--border: 1px`.
+//! The switch of the settings page in the look of design v2: a 36 × 20 pill track with
+//! a 16 px round knob (the toggles of `docs/design/mockups/settings.html`).
 
 use crate::theme::{Rgba, ThemeTokens};
 
@@ -16,68 +12,54 @@ pub struct SwitchState {
 /// Lengths are CSS pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SwitchVisuals {
-    /// `toggle-sm`: `--size: calc(var(--size-selector) * 5)`.
+    /// `h-5`
     pub height: f32,
-    /// `width: calc((var(--size) * 2) - (var(--border) + var(--toggle-p)) * 2)`
+    /// `w-9`
     pub width: f32,
-    /// `--toggle-p: calc(var(--size) * .125)`
+    /// `border-2 border-transparent`: the knob sits this far inside the track.
     pub padding: f32,
-    pub border_width: f32,
-    /// `radius-selector + min(toggle-p, …) + min(border, …)`
+    /// A pill.
     pub radius: f32,
-    /// The knob: a square as high as the content box, `border-radius: var(--radius-selector)`.
+    /// `h-4 w-4 rounded-full`
     pub knob_size: f32,
     pub knob_radius: f32,
-    /// `currentColor`: `--input-color`, the border and the knob.
-    pub color: Rgba,
-    /// The track behind the knob: `var(--color-base-100)` when checked.
-    pub background: Rgba,
-    /// `.toggle:disabled` draws the knob as an outline.
-    pub knob_filled: bool,
+    /// `primary` when checked, `surface_variant` when not.
+    pub track: Rgba,
+    /// `on_primary` when checked, `outline` when not.
+    pub knob: Rgba,
     /// The knob sits at the end (checked) or the start.
     pub knob_at_end: bool,
-    /// `.toggle:disabled { opacity: .3 }`
+    /// A disabled switch is drawn at 38 % (Material 3's disabled content).
     pub opacity: f32,
-    /// `.toggle:focus-visible { outline-offset: 2px; outline: 2px solid }` in
-    /// `currentColor`.
+    /// A 2px `primary` outline at 2px.
     pub focus_ring: super::FocusRing,
 }
 
-const SIZE_SELECTOR: f32 = 4.0;
-const BORDER: f32 = 1.0;
-/// `--radius-selector` of both themes.
-const RADIUS_SELECTOR: f32 = 6.0;
+const HEIGHT: f32 = 20.0;
+const WIDTH: f32 = 36.0;
+const PADDING: f32 = 2.0;
 
 pub fn switch_visuals(tokens: &ThemeTokens, state: SwitchState) -> SwitchVisuals {
-    let colors = &tokens.colors;
-    let height = SIZE_SELECTOR * 5.0;
-    let padding = height * 0.125;
-    let radius_max = RADIUS_SELECTOR * 3.0;
-    let color = if state.checked {
-        colors.primary
+    let roles = &tokens.roles;
+    let knob_size = HEIGHT - 2.0 * PADDING;
+    let (track, knob) = if state.checked {
+        (roles.primary, roles.on_primary)
     } else {
-        // --input-color: color-mix(in oklab, var(--color-base-content) 50%, #0000)
-        colors.base_content.with_alpha_percent(50)
+        (roles.surface_variant, roles.outline)
     };
     SwitchVisuals {
-        height,
-        width: height * 2.0 - (BORDER + padding) * 2.0,
-        padding,
-        border_width: BORDER,
-        radius: RADIUS_SELECTOR + padding.min(radius_max) + BORDER.min(radius_max),
-        knob_size: height - 2.0 * (padding + BORDER),
-        knob_radius: RADIUS_SELECTOR,
-        color,
-        background: if state.checked {
-            colors.base_100
-        } else {
-            Rgba::TRANSPARENT
-        },
-        knob_filled: !state.disabled,
+        height: HEIGHT,
+        width: WIDTH,
+        padding: PADDING,
+        radius: HEIGHT / 2.0,
+        knob_size,
+        knob_radius: knob_size / 2.0,
+        track,
+        knob,
         knob_at_end: state.checked,
-        opacity: if state.disabled { 0.3 } else { 1.0 },
+        opacity: if state.disabled { 0.38 } else { 1.0 },
         focus_ring: super::FocusRing {
-            color,
+            color: roles.primary,
             width: 2.0,
             offset: 2.0,
         },
@@ -89,22 +71,28 @@ mod tests {
     use super::*;
     use crate::theme::{Theme, DARK};
 
-    /// The Solid settings page drew the switch with DaisyUI, as it stood at the cutover (E22):
-    /// `class="toggle toggle-sm toggle-primary"` and `@plugin "daisyui" { themes: false; }`.
+    /// The toggles of the settings mockup: `h-5 w-9 rounded-full border-2
+    /// border-transparent` with an `h-4 w-4 rounded-full` knob.
     #[test]
-    fn the_small_toggle_measures() {
+    fn the_switch_measures() {
         let visuals = switch_visuals(&DARK, SwitchState::default());
         assert_eq!(
             (visuals.height, visuals.width, visuals.padding),
-            (20.0, 33.0, 2.5)
+            (20.0, 36.0, 2.0)
         );
-        assert_eq!((visuals.radius, visuals.knob_size), (9.5, 13.0));
+        assert_eq!(
+            (visuals.radius, visuals.knob_size, visuals.knob_radius),
+            (10.0, 16.0, 8.0)
+        );
     }
 
+    /// On: `bg-primary` with an `on-primary` knob; off: `bg-surface-variant` with an
+    /// `outline` knob.
     #[test]
-    fn checked_is_primary_on_base_and_unchecked_is_half_the_text_colour() {
+    fn checked_is_primary_and_unchecked_is_the_surface_variant() {
         for theme in Theme::ALL {
             let tokens = theme.tokens();
+            let roles = &tokens.roles;
             let on = switch_visuals(
                 tokens,
                 SwitchState {
@@ -112,14 +100,17 @@ mod tests {
                     disabled: false,
                 },
             );
-            assert_eq!(on.color, tokens.colors.primary);
-            assert_eq!(on.background, tokens.colors.base_100);
-            assert!(on.knob_at_end && on.knob_filled);
+            assert_eq!((on.track, on.knob), (roles.primary, roles.on_primary));
+            assert!(on.knob_at_end);
+            assert_eq!(on.focus_ring.color, roles.primary);
 
             let off = switch_visuals(tokens, SwitchState::default());
-            assert_eq!(off.color, tokens.colors.base_content.with_alpha_percent(50));
-            assert_eq!(off.background, Rgba::TRANSPARENT);
+            assert_eq!(
+                (off.track, off.knob),
+                (roles.surface_variant, roles.outline)
+            );
             assert!(!off.knob_at_end);
+            assert_eq!(off.opacity, 1.0);
 
             let disabled = switch_visuals(
                 tokens,
@@ -128,8 +119,8 @@ mod tests {
                     disabled: true,
                 },
             );
-            assert_eq!(disabled.opacity, 0.3);
-            assert!(!disabled.knob_filled);
+            assert_eq!(disabled.opacity, 0.38);
+            assert_eq!(disabled.track, roles.primary);
         }
     }
 }

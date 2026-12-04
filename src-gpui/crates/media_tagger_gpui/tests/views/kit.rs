@@ -1,8 +1,9 @@
-//! The `kit` board (epic E05): every shared control in both themes. GPUI's test
-//! platform checks the layout; the in-process headless renderer draws it (skipped without
-//! a GPU or software driver) and leaves `kit-headless.png` and `kit-dialog-headless.png`
-//! (the board with its small dialog open) in `MEDIATAGGER_GPUI_SCREENSHOT_DIR` when that
-//! is set, for review against `src/styles.css`.
+//! The `kit` board (epic E05): every shared control in both modes of one palette, with
+//! a switcher for the four palettes. GPUI's test platform checks the layout; the
+//! in-process headless renderer draws it (skipped without a GPU or software driver) and
+//! leaves `kit-headless.png`, `kit-<palette>-headless.png` for every palette and
+//! `kit-dialog-headless.png` (the board with its small dialog open) in
+//! `MEDIATAGGER_GPUI_SCREENSHOT_DIR` when that is set, for review against design v2.
 
 use crate::support::{renderer_available, screenshot_target};
 use std::sync::Arc;
@@ -12,9 +13,9 @@ use gpui::{
     Window,
 };
 use media_tagger_client::{
-    controls::ButtonVariant,
+    controls::{dialog_visuals, ButtonVariant},
     icons::IconName,
-    theme::{Rgba, ThemeName},
+    theme::{Palette, Rgba, Theme, ThemeName},
 };
 use media_tagger_gpui::{
     profile,
@@ -69,14 +70,12 @@ fn a_dialog_of_the_board_draws_over_the_whole_window() {
         eprintln!("screenshot: {}", target.display());
     }
 
-    let light = media_tagger_client::theme::Theme::from(ThemeName::Light)
-        .tokens()
-        .colors;
+    let light = Theme::from(ThemeName::Light).tokens();
     let scale = image.width() as f32 / WINDOW_SIZE.0;
     // Inside the small dialog's left padding, centred in the window.
     let x = ((WINDOW_SIZE.0 - 460.0) / 2.0 + 10.0) * scale;
     let y = WINDOW_SIZE.1 / 2.0 * scale;
-    let surface = light.surface_solid;
+    let surface = dialog_visuals(light).background;
     assert_eq!(
         image.get_pixel(x as u32, y as u32).0,
         [surface.r, surface.g, surface.b, 0xff],
@@ -84,7 +83,7 @@ fn a_dialog_of_the_board_draws_over_the_whole_window() {
     );
     // The backdrop dims the light column's background.
     let corner = image.get_pixel(image.width() - 2, image.height() - 2).0;
-    let background = light.bg_1;
+    let background = light.roles.surface;
     assert_ne!(corner, [background.r, background.g, background.b, 0xff]);
 }
 
@@ -108,15 +107,9 @@ fn the_board_renders_through_the_headless_renderer() {
         .capture_screenshot(window.into())
         .expect("capture the window");
 
-    // The left half is the dark theme's background, the right half the light one's.
-    let dark = media_tagger_client::theme::Theme::from(ThemeName::Dark)
-        .tokens()
-        .colors
-        .bg_1;
-    let light = media_tagger_client::theme::Theme::from(ThemeName::Light)
-        .tokens()
-        .colors
-        .bg_1;
+    // The left half is the dark mode's background, the right half the light one's.
+    let dark = Theme::from(ThemeName::Dark).tokens().roles.surface;
+    let light = Theme::from(ThemeName::Light).tokens().roles.surface;
     let at = |x: u32, y: u32| image.get_pixel(x, y).0;
     assert_eq!(at(2, image.height() - 2), [dark.r, dark.g, dark.b, 0xff]);
     assert_eq!(
@@ -127,6 +120,59 @@ fn the_board_renders_through_the_headless_renderer() {
     if let Some(target) = screenshot_target("kit-headless.png") {
         image.save(&target).expect("write the screenshot");
         eprintln!("screenshot: {}", target.display());
+    }
+}
+
+/// The palette switcher draws both columns in each palette: the left half on the dark
+/// mode's `surface`, the right half on the light mode's, for all four palettes.
+#[test]
+fn the_board_renders_every_palette_in_both_modes() {
+    if !renderer_available() {
+        return;
+    }
+    let text_system = gpui_platform::current_platform(true).text_system();
+    let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(Assets), || {
+        gpui_platform::current_headless_renderer()
+    });
+    let window = cx
+        .update(|cx| {
+            init_application(ThemeName::Dark, cx)?;
+            open_kit_window(profile::E2E, cx)
+        })
+        .expect("open the kit");
+    cx.run_until_parked();
+    assert_eq!(
+        window
+            .update(&mut cx, |kit, _, _| kit.palette())
+            .expect("the window is open"),
+        Palette::Indigo,
+        "the board opens in the active palette"
+    );
+    for palette in Palette::ALL {
+        window
+            .update(&mut cx, |kit, _, cx| kit.set_palette(palette, cx))
+            .expect("the window is open");
+        cx.run_until_parked();
+        // Past the slide of the switcher's highlight.
+        cx.advance_clock(media_tagger_client::theme::MOTION.entrance * 2);
+        cx.run_until_parked();
+        let image = cx
+            .capture_screenshot(window.into())
+            .expect("capture the window");
+        if let Some(target) = screenshot_target(&format!("kit-{}-headless.png", palette.css_name()))
+        {
+            image.save(&target).expect("write the screenshot");
+            eprintln!("screenshot: {}", target.display());
+        }
+        let at = |x: u32, y: u32| image.get_pixel(x, y).0;
+        for (mode, x) in [(ThemeName::Dark, 2), (ThemeName::Light, image.width() - 2)] {
+            let surface = Theme::new(palette, mode).tokens().roles.surface;
+            assert_eq!(
+                at(x, image.height() - 2),
+                [surface.r, surface.g, surface.b, 0xff],
+                "{palette:?} {mode:?}"
+            );
+        }
     }
 }
 
@@ -182,15 +228,13 @@ fn a_translucent_button_shows_the_background_and_not_its_shadow() {
         .capture_screenshot(window.into())
         .expect("capture the window");
     let at = |x: f32, y: f32| image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
-    let colors = media_tagger_client::theme::Theme::from(ThemeName::Light)
-        .tokens()
-        .colors;
+    let roles = Theme::from(ThemeName::Light).tokens().roles;
     // `fill` at `alpha` (0..=1) over the background.
     let over = |fill: Rgba, alpha: f32| {
         let mix = |top: u8, bottom: u8| {
             (f32::from(bottom) + (f32::from(top) - f32::from(bottom)) * alpha).round() as i32
         };
-        let background = colors.bg_1;
+        let background = roles.surface;
         [
             mix(fill.r, background.r),
             mix(fill.g, background.g),
@@ -208,12 +252,12 @@ fn a_translucent_button_shows_the_background_and_not_its_shadow() {
     // Inside the left border, clear of the icon and of the label.
     close(
         at(25., 38.),
-        over(colors.primary, 0.12),
+        over(roles.primary, 0.12),
         "the active icon button",
     );
     close(
         at(25., 96.),
-        over(colors.primary, 0.5),
+        over(roles.primary, 0.5),
         "the disabled primary button",
     );
 }

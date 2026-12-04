@@ -854,7 +854,8 @@ pub fn find(id: &str) -> Option<Scenario> {
     SCENARIOS.into_iter().find(|scenario| scenario.id == id)
 }
 
-/// The board of every shared control in both themes (epic E05, [`crate::kit`]). It
+/// The board of every shared control in both modes of each palette (epic E05,
+/// [`crate::kit`]). It
 /// is no catalogue scenario: it is not in
 /// [`SCENARIOS`], the catalogue `e2e/gpui/scenarios.json` or `e2e/gpui/scenarios`. The E2E
 /// build starts on it with `--scenario kit` for review.

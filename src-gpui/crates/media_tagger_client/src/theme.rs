@@ -260,6 +260,26 @@ impl ThemeTokens {
     pub const fn theme(&self) -> Theme {
         Theme::new(self.palette, self.name)
     }
+
+    /// The colour of a favourite drawn on its own, as an icon or text on a surface
+    /// (plan new-design-v2, D22): the shared `accent` reads too faintly on the light
+    /// surfaces, so the light mode takes the palette's `secondary`. `accent` stays the
+    /// fill of a favourite that lies on a background of its own.
+    pub const fn favorite_ink(&self) -> Rgba {
+        match self.name {
+            ThemeName::Light => self.roles.secondary,
+            ThemeName::Dark => self.roles.accent,
+        }
+    }
+
+    /// The scrim behind a dialog, before its alpha: a dark neutral in both modes, the
+    /// light mode's `inverse_surface` and the dark mode's `surface_container_lowest`.
+    pub const fn scrim(&self) -> Rgba {
+        match self.name {
+            ThemeName::Light => self.roles.inverse_surface,
+            ThemeName::Dark => self.roles.surface_container_lowest,
+        }
+    }
 }
 
 /// The colour roles of one palette and mode, named as in the design system (Material 3):

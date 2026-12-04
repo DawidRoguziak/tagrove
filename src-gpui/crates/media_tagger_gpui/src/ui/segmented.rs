@@ -267,7 +267,8 @@ impl Render for SegmentedControl {
             .debug_selector(|| "segmented-highlight".into())
             .absolute()
             .rounded(px(visuals.label_radius))
-            .bg(color(visuals.highlight));
+            .bg(color(visuals.highlight))
+            .shadow(box_shadows(visuals.highlight_shadows));
         let highlight = match self.highlight {
             Highlight::Hidden => div().absolute().size_0().into_any_element(),
             Highlight::At(rect) => place(highlight_base, rect).into_any_element(),
@@ -308,16 +309,12 @@ impl Render for SegmentedControl {
                 .cursor_pointer()
                 .text_size(px(visuals.font_size))
                 .line_height(px(visuals.line_height))
+                .font_weight(weight(visuals.selected_weight))
                 .when(!checked, |segment| {
                     segment.hover(|style| style.bg(color(visuals.hover_background)))
                 })
-                // The hidden semibold copy reserves the width of the selected look.
-                .child(
-                    div()
-                        .invisible()
-                        .font_weight(weight(visuals.selected_weight))
-                        .child(option.label.clone()),
-                )
+                // The hidden copy gives the segment the width of its label.
+                .child(div().invisible().child(option.label.clone()))
                 .child(
                     div()
                         .absolute()
@@ -330,9 +327,6 @@ impl Render for SegmentedControl {
                         } else {
                             visuals.text
                         }))
-                        .when(checked, |label| {
-                            label.font_weight(weight(visuals.selected_weight))
-                        })
                         .child(option.label.clone()),
                 )
                 .when(focus_visible, |segment| {

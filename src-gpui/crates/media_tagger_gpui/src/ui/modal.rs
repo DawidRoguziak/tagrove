@@ -24,14 +24,16 @@ use gpui::{
     EventEmitter, FocusHandle, Focusable, MouseButton, Role, SharedString, Task, Window,
 };
 use media_tagger_client::{
+    controls::dialog_visuals,
     overlay::{LayerId, ModalMotion, ModalPresence, ModalSize, Phase},
     probe::Busy,
-    theme::{Theme, RADII},
+    theme::Theme,
 };
 
 use super::{
+    fonts,
     layers::{self, LayerOptions},
-    theme::{self, box_shadows, color},
+    theme::{self, box_shadows, color, weight},
 };
 use crate::control::hooks;
 
@@ -198,23 +200,36 @@ impl ModalState {
     }
 }
 
-/// The dialog surface of `UiModal`: `rounded-[var(--radius-panel)] border
-/// border-[var(--border-soft)] bg-[var(--surface-solid)] p-5 shadow-[var(--shadow-modal)]
-/// sm:p-6`.
+/// The dialog surface of `UiModal` (`media_tagger_client::controls::dialog_visuals`):
+/// a 24 px card with a hairline edge, padded as the viewport allows.
 pub fn modal_surface(theme: Theme, viewport_width: f32) -> gpui::Div {
-    let tokens = theme.tokens();
+    let visuals = dialog_visuals(theme.tokens());
     div()
-        .rounded(px(RADII.panel))
+        .rounded(px(visuals.radius))
         .border_1()
-        .border_color(color(tokens.colors.border_soft))
-        .bg(color(tokens.colors.surface_solid))
+        .border_color(color(visuals.border))
+        .bg(color(visuals.background))
         .p(px(ModalSize::content_padding(viewport_width)))
-        .shadow(box_shadows(tokens.shadows.modal))
+        .shadow(box_shadows(visuals.shadows))
 }
 
-/// The backdrop colour: `bg-neutral/58`.
+/// The backdrop colour: the theme's scrim.
 pub fn backdrop_color(theme: Theme) -> gpui::Hsla {
-    color(theme.tokens().colors.neutral.with_alpha_percent(58))
+    color(dialog_visuals(theme.tokens()).scrim)
+}
+
+/// The title of a dialog: Sora at `headline-md` (20/28) in `on_surface`. A dialog is
+/// drawn `deferred`, outside the text styles of its owner, so the title names its
+/// whole style.
+pub fn title(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
+    let visuals = dialog_visuals(theme.tokens());
+    div()
+        .text_size(px(visuals.title_size))
+        .line_height(px(visuals.title_line_height))
+        .font_family(fonts::DISPLAY)
+        .font_weight(weight(visuals.title_weight))
+        .text_color(color(visuals.title))
+        .child(text.into())
 }
 
 /// The element of a dialog. Render it every frame; it draws nothing while the state is

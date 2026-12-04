@@ -7,7 +7,7 @@
 //! focus and ask for the segment they land on.
 
 use super::FocusRing;
-use crate::theme::{Rgba, ThemeTokens, TYPOGRAPHY};
+use crate::theme::{Rgba, Shadow, ThemeName, ThemeTokens, RADII, TYPOGRAPHY};
 
 /// The keys of a radio group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -131,58 +131,73 @@ impl HighlightTrack {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SegmentedVisuals {
-    /// `.ui-segmented-control`: `background: var(--surface-muted)`.
+    /// The container: `surface_container_low` in the light mode,
+    /// `surface_container_lowest` in the dark one.
     pub background: Rgba,
-    /// `box-shadow: inset 0 0 0 1px var(--border-strong)`
+    /// Its 1px edge, drawn inside: `outline_variant` at 70 % (light) or 60 % (dark).
     pub ring: Rgba,
+    /// `rounded-md` (12) of the container.
     pub radius: f32,
-    /// `padding: 3px`
+    /// The 1px edge and `p-0.5` inside it.
     pub padding: f32,
-    /// `gap: 2px`
+    /// `gap-0.5`
     pub gap: f32,
-    /// `.ui-segmented-label`: `padding: 3px 12px`.
+    /// A segment: `px-3 py-0.5`.
     pub label_padding_x: f32,
     pub label_padding_y: f32,
-    /// `border-radius: 6px` of the label and of the highlight.
+    /// `rounded-sm` (6) of a segment and of the highlight.
     pub label_radius: f32,
-    /// `font-size: 12px; line-height: 20px`
+    /// `label-md`: 12/16 at semibold, for every segment.
     pub font_size: f32,
     pub line_height: f32,
+    /// An unselected segment: `on_surface`.
     pub text: Rgba,
-    /// The selected label: `color: var(--color-primary-content); font-weight: 600`; the
-    /// hidden reserve copy of every label is semibold too, so the width never changes.
+    /// The selected segment: `on_primary`.
     pub selected_text: Rgba,
+    /// The weight of every label (and of the hidden reserve copy, so the width never
+    /// changes).
     pub selected_weight: f32,
-    /// `label:hover input:not(:checked) + .ui-segmented-label`
+    /// An unselected segment under the pointer: `surface_container_high`.
     pub hover_background: Rgba,
-    /// `.ui-segmented-highlight`: `background: var(--color-primary)`.
+    /// The highlight behind the selected segment: `primary` with a small shadow.
     pub highlight: Rgba,
-    /// `.choice-input:focus-visible + span { outline: 2px solid var(--color-primary);
-    /// outline-offset: 2px; }`
+    pub highlight_shadows: &'static [Shadow],
+    /// A 2px `primary` outline at 2px.
     pub focus_ring: FocusRing,
 }
 
 pub fn segmented_visuals(tokens: &ThemeTokens) -> SegmentedVisuals {
-    let colors = &tokens.colors;
+    let roles = &tokens.roles;
+    let (background, ring) = match tokens.name {
+        ThemeName::Light => (
+            roles.surface_container_low,
+            roles.outline_variant.with_alpha_percent(70),
+        ),
+        ThemeName::Dark => (
+            roles.surface_container_lowest,
+            roles.outline_variant.with_alpha_percent(60),
+        ),
+    };
     SegmentedVisuals {
-        background: colors.surface_muted,
-        ring: colors.border_strong,
-        // Pills, like the other controls of the floating header (ADR 0070).
-        radius: crate::shell::island::PILL_RADIUS,
+        background,
+        ring,
+        radius: RADII.md,
+        // The edge is an inset ring, so the padding holds it: 1 + 2.
         padding: 3.0,
         gap: 2.0,
         label_padding_x: 12.0,
-        label_padding_y: 3.0,
-        label_radius: crate::shell::island::PILL_RADIUS,
-        font_size: 12.0,
-        line_height: 20.0,
-        text: colors.base_content,
-        selected_text: colors.primary_content,
+        label_padding_y: 2.0,
+        label_radius: RADII.sm,
+        font_size: TYPOGRAPHY.label_md.size,
+        line_height: TYPOGRAPHY.label_md.line_height_px(),
+        text: roles.on_surface,
+        selected_text: roles.on_primary,
         selected_weight: TYPOGRAPHY.weight_semibold,
-        hover_background: colors.surface_raised,
-        highlight: colors.primary,
+        hover_background: roles.surface_container_high,
+        highlight: roles.primary,
+        highlight_shadows: tokens.shadows.control,
         focus_ring: FocusRing {
-            color: colors.primary,
+            color: roles.primary,
             width: 2.0,
             offset: 2.0,
         },
@@ -192,7 +207,6 @@ pub fn segmented_visuals(tokens: &ThemeTokens) -> SegmentedVisuals {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::DARK;
 
     fn rects(width: f32) -> Vec<Rect> {
         (0..3)
@@ -207,20 +221,46 @@ mod tests {
 
     const LABELS: [&str; 3] = ["All", "Images", "Video"];
 
-    /// The rules this control copies from the Solid stylesheet, as they stood at the
-    /// cutover (E22):
-    /// - `padding: 3px; border: 0; border-radius: var(--radius-control); background: var(--surface-muted); box-shadow: inset 0 0 0 1px var(--border-strong); }`
-    /// - `.ui-segmented-label { display: grid; padding: 3px 12px; border-radius: 6px; font-size: 12px; line-height: 20px; color: var(--color-base-content); }`
-    /// - `.ui-segmented-reserve { visibility: hidden; font-weight: 600; }`
-    /// - `input:not(:checked) + .ui-segmented-label { background: var(--surface-raised);`
-    /// - `input:checked + .ui-segmented-label { background: transparent; color: var(--color-primary-content); font-weight: 600; }`
-    /// - `border-radius: 6px; background: var(--color-primary); transition: transform var(--motion-entrance) var(--motion-ease)`
-    /// - `.choice-input:focus-visible + span { outline: 2px solid var(--color-primary); outline-offset: 2px; }`
+    /// The segmented toolbar of the gallery mockups: the container `p-0.5 rounded-md
+    /// border` on `surface-container-low` (light) or `surface-container-lowest` (dark),
+    /// the active tab `rounded-sm bg-primary text-on-primary shadow-sm`, the others
+    /// `text-on-surface hover:bg-surface-container-high`, all in `label-md`.
     #[test]
-    fn the_highlight_and_the_selected_text_follow_the_copied_rules() {
-        let visuals = segmented_visuals(&DARK);
-        assert_eq!(visuals.highlight, DARK.colors.primary);
-        assert_eq!(visuals.selected_text, DARK.colors.primary_content);
+    fn the_segments_follow_the_design() {
+        for theme in crate::theme::Theme::ALL {
+            let tokens = theme.tokens();
+            let roles = &tokens.roles;
+            let visuals = segmented_visuals(tokens);
+            assert_eq!(visuals.highlight, roles.primary);
+            assert_eq!(visuals.selected_text, roles.on_primary);
+            assert_eq!(visuals.text, roles.on_surface);
+            assert_eq!(visuals.hover_background, roles.surface_container_high);
+            assert_eq!(visuals.highlight_shadows, tokens.shadows.control);
+            assert_eq!(visuals.focus_ring.color, roles.primary);
+            let (background, ring) = match theme.mode {
+                ThemeName::Light => (roles.surface_container_low, 70),
+                ThemeName::Dark => (roles.surface_container_lowest, 60),
+            };
+            assert_eq!(visuals.background, background);
+            assert_eq!(visuals.ring, roles.outline_variant.with_alpha_percent(ring));
+            assert_eq!(
+                (
+                    visuals.radius,
+                    visuals.label_radius,
+                    visuals.padding,
+                    visuals.gap
+                ),
+                (12.0, 6.0, 3.0, 2.0)
+            );
+            assert_eq!(
+                (
+                    visuals.font_size,
+                    visuals.line_height,
+                    visuals.label_padding_y
+                ),
+                (12.0, 16.0, 2.0)
+            );
+        }
     }
 
     #[test]

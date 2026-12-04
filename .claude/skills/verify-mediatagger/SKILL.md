@@ -25,7 +25,8 @@ decoding on a private Xvfb display. The owning documentation is `docs/developmen
 bun run gpui:control start [--scenario <id>]
 ```
 
-In Claude Code, run it with `run_in_background: true`; the controller stays alive for the whole
+`--scenario kit` starts on the board of every shared control (both modes, a palette switcher at
+the top left) instead of a catalogue scenario. In Claude Code, run it with `run_in_background: true`; the controller stays alive for the whole
 session. Wait for the `READY {json}` line (use Monitor on the output instead of sleeping). It names
 the session ID, the window title and the private display. Every later command is a separate call
 with the literal session ID.

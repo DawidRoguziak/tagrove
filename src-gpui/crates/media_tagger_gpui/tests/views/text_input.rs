@@ -2081,7 +2081,7 @@ impl Render for Fields {
             .flex_col()
             .gap(px(16.))
             .p(px(24.))
-            .bg(rgba(DARK.colors.bg_1.to_rgba_u32()))
+            .bg(rgba(DARK.roles.surface.to_rgba_u32()))
             .text_size(px(13.))
             .children(
                 [&self.empty, &self.edited, &self.disabled]
@@ -2105,7 +2105,9 @@ fn the_field_draws_its_states_with_the_theme_tokens() {
     let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
         gpui_platform::current_headless_renderer()
     });
-    let colors = DARK.colors;
+    let roles = DARK.roles;
+    // A dark field's fill (`text::field_visuals`).
+    let fill = roles.surface_container;
     let rgb = |color: Rgba| [color.r, color.g, color.b, 0xff];
 
     let window = cx
@@ -2160,11 +2162,11 @@ fn the_field_draws_its_states_with_the_theme_tokens() {
         }
         pixels
     };
-    // The frame around a text area: the padding of `input` (8px 10px) on each side.
+    // The frame around a text area: the padding of a field (8px 12px) on each side.
     let frame = |area: gpui::Bounds<Pixels>| {
         gpui::Bounds::from_corners(
-            point(area.left() - px(10.), area.top() - px(8.)),
-            point(area.right() + px(10.), area.bottom() + px(8.)),
+            point(area.left() - px(12.), area.top() - px(8.)),
+            point(area.right() + px(12.), area.bottom() + px(8.)),
         )
     };
     let pixel = |x: Pixels, y: Pixels| capture.get_pixel(device(x), device(y)).0;
@@ -2175,44 +2177,43 @@ fn the_field_draws_its_states_with_the_theme_tokens() {
     let empty_frame = frame(empty_area);
     assert_eq!(
         pixel(empty_frame.left() + px(4.), empty_frame.center().y),
-        rgb(colors.surface_raised)
+        rgb(fill)
     );
     assert_eq!(
         pixel(empty_frame.center().x, empty_frame.top()),
-        rgb(colors.border_strong),
+        rgb(roles.outline_variant),
         "the border of an unfocused field"
     );
     assert!(
-        count(empty_area, rgb(colors.surface_raised))
-            < count(empty_frame, rgb(colors.surface_raised)),
+        count(empty_area, rgb(fill)) < count(empty_frame, rgb(fill)),
         "the placeholder is drawn"
     );
-    assert_eq!(count(empty_frame, rgb(colors.primary)), 0);
+    assert_eq!(count(empty_frame, rgb(roles.primary)), 0);
 
     // The focused field: primary border, the selection in primary with text on it.
     let edited_area = text_area(&mut cx, &edited);
     let edited_frame = frame(edited_area);
     assert_eq!(
         pixel(edited_frame.center().x, edited_frame.top()),
-        rgb(colors.primary),
+        rgb(roles.primary),
         "the border of the focused field"
     );
-    let selected = count(edited_area, rgb(colors.primary));
+    let selected = count(edited_area, rgb(roles.primary));
     assert!(
         selected > 100,
         "the selection is filled ({selected} pixels)"
     );
     assert_eq!(
         pixel(edited_area.left() + px(1.), edited_area.top()),
-        rgb(colors.surface_raised),
+        rgb(fill),
         "nothing is selected at the start of the line"
     );
 
     // The disabled field is dimmed: its background is between the page and the field.
     let disabled_frame = frame(text_area(&mut cx, &disabled));
     let dimmed = pixel(disabled_frame.left() + px(4.), disabled_frame.center().y);
-    assert_ne!(dimmed, rgb(colors.surface_raised));
-    assert_ne!(dimmed, rgb(colors.bg_1));
+    assert_ne!(dimmed, rgb(fill));
+    assert_ne!(dimmed, rgb(roles.surface));
 
     // A long line with the caret at its end: the caret is drawn at the right edge of
     // the text area and nothing is drawn outside the frame.
@@ -2245,7 +2246,7 @@ fn the_field_draws_its_states_with_the_theme_tokens() {
         capture
             .get_pixel(device(caret_x), device(edited_area.center().y))
             .0,
-        rgb(colors.surface_raised),
+        rgb(fill),
         "no caret in a window that is not active"
     );
     cx.update_window(window.into(), |_, window, _| window.activate_window())
@@ -2261,14 +2262,14 @@ fn the_field_draws_its_states_with_the_theme_tokens() {
     let pixel = |x: Pixels, y: Pixels| capture.get_pixel(device(x), device(y)).0;
     assert_eq!(
         pixel(caret_x, edited_area.center().y),
-        rgb(colors.base_content),
+        rgb(roles.on_surface),
         "the caret"
     );
     for x in [edited_frame.left() - px(3.), edited_frame.right() + px(3.)] {
         for y in device(edited_frame.top())..device(edited_frame.bottom()) {
             assert_eq!(
                 capture.get_pixel(device(x), y).0,
-                rgb(colors.bg_1),
+                rgb(roles.surface),
                 "the text is clipped to the field"
             );
         }

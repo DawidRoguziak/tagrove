@@ -1,4 +1,4 @@
-//! `UiChip`.
+//! `UiChip`: a pill label (the media kind on a gallery tile).
 
 use gpui::{div, prelude::*, px, App, SharedString, Window};
 use media_tagger_client::{
@@ -53,11 +53,15 @@ impl RenderOnce for Chip {
             .px(px(visuals.padding_x))
             .py(px(visuals.padding_y))
             .rounded(px(visuals.radius))
-            .font_family(fonts::MONO)
+            .font_family(fonts::SANS)
             .text_size(px(visuals.font_size))
             .line_height(px(visuals.line_height))
             .font_weight(weight(visuals.font_weight))
             .whitespace_nowrap()
-            .child(self.label)
+            .child(if visuals.uppercase {
+                SharedString::from(self.label.to_uppercase())
+            } else {
+                self.label
+            })
     }
 }

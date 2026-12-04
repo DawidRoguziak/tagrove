@@ -19,6 +19,7 @@ pub struct ProgressBar {
     value: ProgressValue,
     label: Option<SharedString>,
     theme: Option<Theme>,
+    still: bool,
 }
 
 impl ProgressBar {
@@ -28,7 +29,15 @@ impl ProgressBar {
             value,
             label: None,
             theme: None,
+            still: false,
         }
+    }
+
+    /// Draws the stripe of an indeterminate bar at rest, half way along, instead of
+    /// sweeping: the `kit` board, whose window must settle for the window driver.
+    pub fn still(mut self, still: bool) -> Self {
+        self.still = still;
+        self
     }
 
     /// Shown beside the bar and announced as its name.
@@ -76,23 +85,26 @@ impl RenderOnce for ProgressBar {
                 ),
             _ => {
                 let width = visuals.stripe_width;
-                track.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .w(relative(width))
-                        .bg(fill)
-                        .with_animation(
+                let at = move |progress: f32| relative(-width + progress * (1.0 + width));
+                let stripe = div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .w(relative(width))
+                    .bg(fill);
+                if self.still {
+                    track.child(stripe.left(at(0.5)))
+                } else {
+                    track.child(
+                        stripe.with_animation(
                             (self.id, "stripe"),
                             Animation::new(Duration::from_millis(visuals.stripe_period_ms))
                                 .repeat()
                                 .with_easing(ease_in_out),
-                            move |stripe, progress| {
-                                stripe.left(relative(-width + progress * (1.0 + width)))
-                            },
+                            move |stripe, progress| stripe.left(at(progress)),
                         ),
-                )
+                    )
+                }
             }
         };
         div()

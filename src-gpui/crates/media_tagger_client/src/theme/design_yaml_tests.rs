@@ -344,7 +344,8 @@ fn motion_is_the_design_system_s_and_the_lightbox_keeps_its_own() {
 
 /// "Elevation & Depth": in the light mode floating toolbars and menus take a soft
 /// ambient shadow of the palette's ink, `0 8px 24px -4px` at 8 %; the dark mode keeps
-/// modest drop shadows. Fields and hovered tiles are outlined with `outline_variant`.
+/// modest drop shadows. Fields and hovered tiles are outlined with `outline_variant`;
+/// a focused field takes a 2px `primary` edge instead.
 #[test]
 fn shadows_follow_the_design_system() {
     for tokens in ThemeTokens::ALL {
@@ -352,7 +353,10 @@ fn shadows_follow_the_design_system() {
         let border = tokens.roles.outline_variant;
         assert_eq!(shadows.field, [Shadow::ring(true, 1.0, border)]);
         assert_eq!(shadows.tile_hover, [Shadow::ring(false, 1.0, border)]);
-        assert_eq!(shadows.field_focus[0].color, tokens.roles.primary);
+        assert_eq!(
+            shadows.field_focus,
+            [Shadow::ring(true, 2.0, tokens.roles.primary)]
+        );
         match tokens.name {
             ThemeName::Light => {
                 let ambient = [Shadow::ambient(

@@ -1,5 +1,5 @@
 //! What the shared controls of `src/ui/controls` look like and how they respond, from
-//! the theme tokens, without a GUI: buttons, icon buttons, chips, alerts, the progress
+//! the theme tokens, without a GUI: buttons, icon buttons, chips, dialogs, alerts, the progress
 //! bar, the slider, the segmented control, the switch, the loading spinner, the
 //! tooltip (with the list of the Solid interface's `title` attributes and what a press
 //! does to it), the overlay scrollbar of the scrollers besides the gallery (with the
@@ -7,14 +7,15 @@
 //! `:focus-visible`). The GPUI adapter (`media_tagger_gpui::ui`) draws these
 //! values and routes input to the state machines here.
 //!
-//! Each value names the Tailwind class or the stylesheet rule it comes from. The rules
-//! of DaisyUI that the Solid controls inherit (`btn`, `toggle`, `progress`,
-//! `loading`) are resolved here for the classes the controls use; tests read
-//! `src/styles.css` and the control sources and fail when a copied rule changes.
+//! The looks follow design v2 (`docs/design/`, plan new-design-v2, E4): pills and
+//! round icon buttons, Material-3 colour roles of the active palette, the radii
+//! 6/12/16/24 and the named type steps. Behaviour (keys, focus, presses, timing) is
+//! still that of the Solid controls the interface was ported from.
 
 mod alert;
 mod button;
 mod chip;
+mod dialog;
 mod focus_visible;
 mod progress;
 pub mod scrollbar;
@@ -27,9 +28,10 @@ mod tooltip;
 pub use alert::{alert_visuals, AlertTone, AlertVisuals};
 pub use button::{
     button_visuals, icon_button_visuals, ButtonState, ButtonVariant, ButtonVisuals, IconButtonKind,
-    ICON_BUTTON_ICON_SIZE, ICON_BUTTON_SIZE,
+    ICON_BUTTON_ICON_SIZE, ICON_BUTTON_SIZE, ICON_BUTTON_SIZE_MEDIUM, ICON_BUTTON_SIZE_SMALL,
 };
 pub use chip::{chip_visuals, ChipTone, ChipVisuals};
+pub use dialog::{dialog_visuals, DialogVisuals, SCRIM_PERCENT};
 pub use focus_visible::{FocusKey, FocusVisible};
 pub use progress::{progress_visuals, ProgressValue, ProgressVisuals};
 pub use scrollbar::{
@@ -63,7 +65,7 @@ impl FocusRing {
     /// of the stylesheet's base layer.
     pub fn base(tokens: &ThemeTokens) -> Self {
         Self {
-            color: tokens.colors.primary,
+            color: tokens.roles.primary,
             width: 2.0,
             offset: 3.0,
         }
@@ -85,7 +87,7 @@ mod tests {
     #[test]
     fn the_base_focus_ring_is_the_stylesheet_outline() {
         let ring = FocusRing::base(&DARK);
-        assert_eq!(ring.color, DARK.colors.primary);
+        assert_eq!(ring.color, DARK.roles.primary);
         assert_eq!((ring.width, ring.offset, ring.outset()), (2.0, 3.0, 5.0));
     }
 }

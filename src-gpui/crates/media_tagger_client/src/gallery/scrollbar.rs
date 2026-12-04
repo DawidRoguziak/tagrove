@@ -106,7 +106,8 @@ pub mod visuals {
         pub track: Rgba,
         /// `hover:bg-base-content/10`
         pub track_hover: Rgba,
-        /// `bg-[var(--border-strong)]`
+        /// The overlay scrollbars' thumb
+        /// ([`crate::controls::overlay_scrollbar_visuals`]).
         pub thumb: Rgba,
         /// `focus-visible:outline-2 focus-visible:outline-primary outline-offset-2`
         pub focus_ring: FocusRing,
@@ -117,7 +118,7 @@ pub mod visuals {
         ScrollbarVisuals {
             track: colors.base_content.with_alpha_percent(5),
             track_hover: colors.base_content.with_alpha_percent(10),
-            thumb: colors.border_strong,
+            thumb: crate::controls::overlay_scrollbar_visuals(tokens.theme()).thumb,
             focus_ring: FocusRing {
                 color: colors.primary,
                 width: 2.0,

@@ -99,19 +99,19 @@ impl SliderRange {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SliderVisuals {
-    /// `bg-[var(--border-strong)]`
+    /// The track: `surface_container_highest`.
     pub track: Rgba,
-    /// The gradient up to the value: `var(--color-primary)`.
+    /// The track up to the value: `primary`.
     pub fill: Rgba,
-    /// `h-[4px] rounded-full`
+    /// A 4px pill.
     pub track_height: f32,
-    /// The thumb: `h-3 w-3 rounded-full bg-primary`.
+    /// The thumb: a 12px `primary` circle.
     pub thumb_size: f32,
     pub thumb: Rgba,
-    /// `border border-[oklch(var(--b1))]`
+    /// A 1px edge of the lowest container, which sets the thumb off the fill.
     pub thumb_border: Rgba,
     pub thumb_border_width: f32,
-    /// `shadow-[0_0_0_2px_oklch(var(--p)/0.24)]`
+    /// A 2px halo of `primary` at 24 %.
     pub thumb_ring: Rgba,
     pub thumb_ring_width: f32,
     /// The base layer's `:focus-visible` outline around the input.
@@ -119,16 +119,16 @@ pub struct SliderVisuals {
 }
 
 pub fn slider_visuals(tokens: &ThemeTokens) -> SliderVisuals {
-    let colors = &tokens.colors;
+    let roles = &tokens.roles;
     SliderVisuals {
-        track: colors.border_strong,
-        fill: colors.primary,
+        track: roles.surface_container_highest,
+        fill: roles.primary,
         track_height: 4.0,
         thumb_size: 12.0,
-        thumb: colors.primary,
-        thumb_border: colors.base_100,
+        thumb: roles.primary,
+        thumb_border: roles.surface_container_lowest,
         thumb_border_width: 1.0,
-        thumb_ring: colors.primary.with_alpha_percent(24),
+        thumb_ring: roles.primary.with_alpha_percent(24),
         thumb_ring_width: 2.0,
         focus_ring: FocusRing::base(tokens),
     }
@@ -139,12 +139,8 @@ mod tests {
     use super::*;
     use crate::theme::LIGHT;
 
-    /// The classes of the Solid `UiSlider.tsx` this control copies, as they stood at the cutover (E22):
-    /// - `m-0 h-[4px] w-full appearance-none rounded-full border-0 bg-[var(--border-strong)] p-0`
-    /// - `[&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3`
-    /// - `[&::-webkit-slider-thumb]:border-[oklch(var(--b1))] [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:shadow-[0_0_0_2px_oklch(var(--p)/0.24)]`
-    /// - `linear-gradient(to right, var(--color-primary) ${progress()}%, transparent ${progress()}%)`
-    /// - `event.currentTarget.value = String(props.value);`
+    /// The keys follow a native range input (WebKit's `RangeInputType`); the owner puts
+    /// the committed value back after every input (`UiSlider.tsx` at the cutover, E22).
     #[test]
     fn keys_step_page_and_jump_to_the_ends() {
         let range = SliderRange::new(0.0, 100.0);
@@ -194,15 +190,16 @@ mod tests {
     }
 
     #[test]
-    fn the_thumb_is_primary_with_a_base_border_and_a_soft_ring() {
+    fn the_thumb_is_primary_on_the_highest_container_track() {
         let visuals = slider_visuals(&LIGHT);
-        assert_eq!(visuals.track, LIGHT.colors.border_strong);
-        assert_eq!(visuals.thumb, LIGHT.colors.primary);
-        assert_eq!(visuals.thumb_border, LIGHT.colors.base_100);
+        let roles = &LIGHT.roles;
+        assert_eq!(visuals.track, roles.surface_container_highest);
         assert_eq!(
-            visuals.thumb_ring,
-            LIGHT.colors.primary.with_alpha_percent(24)
+            (visuals.fill, visuals.thumb),
+            (roles.primary, roles.primary)
         );
+        assert_eq!(visuals.thumb_border, roles.surface_container_lowest);
+        assert_eq!(visuals.thumb_ring, roles.primary.with_alpha_percent(24));
         assert_eq!((visuals.track_height, visuals.thumb_size), (4.0, 12.0));
     }
 }

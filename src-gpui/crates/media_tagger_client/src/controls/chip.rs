@@ -1,4 +1,4 @@
-//! `UiChip`: a small mono label, as the media kind on a gallery tile.
+//! `UiChip`: a small pill label, as the media kind on a gallery tile (design v2, D13).
 
 use crate::theme::{Rgba, ThemeTokens, RADII, TYPOGRAPHY};
 
@@ -13,52 +13,41 @@ pub enum ChipTone {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChipVisuals {
     pub background: Rgba,
+    /// The 1px edge; the fill's colour, so a chip has no visible edge of its own.
     pub border: Rgba,
     pub text: Rgba,
-    /// `px-2`
+    /// `px-2.5`
     pub padding_x: f32,
-    /// `py-1`
+    /// `py-0.5`
     pub padding_y: f32,
-    /// `rounded-[var(--radius-tile)]`
+    /// A pill.
     pub radius: f32,
-    /// `text-xs leading-none`: the line is as high as the font.
+    /// `label-sm`: 11/14 at semibold.
     pub font_size: f32,
     pub line_height: f32,
-    /// `font-medium`
     pub font_weight: f32,
+    /// The label is drawn in capitals (the badges' `uppercase`).
+    pub uppercase: bool,
 }
 
 pub fn chip_visuals(tokens: &ThemeTokens, tone: ChipTone) -> ChipVisuals {
-    let colors = &tokens.colors;
-    // The media badges are filled containers without an edge of their own (design v2):
-    // the border takes the fill, so the badge keeps its size.
-    let (background, border, text) = match tone {
-        ChipTone::Video => (
-            colors.media_video_bg,
-            colors.media_video_bg,
-            colors.media_video_content,
-        ),
-        ChipTone::Gif => (
-            colors.media_gif_bg,
-            colors.media_gif_bg,
-            colors.media_gif_content,
-        ),
-        ChipTone::Default => (
-            colors.surface_raised,
-            colors.border_soft,
-            colors.base_content,
-        ),
+    let roles = &tokens.roles;
+    let (background, text) = match tone {
+        ChipTone::Video => (roles.secondary_container, roles.on_secondary_container),
+        ChipTone::Gif => (roles.primary_container, roles.on_primary_container),
+        ChipTone::Default => (roles.surface_container_high, roles.on_surface_variant),
     };
     ChipVisuals {
         background,
-        border,
+        border: background,
         text,
-        padding_x: 8.0,
-        padding_y: 4.0,
-        radius: RADII.tile,
-        font_size: TYPOGRAPHY.xs.size,
-        line_height: TYPOGRAPHY.xs.size,
-        font_weight: TYPOGRAPHY.weight_medium,
+        padding_x: 10.0,
+        padding_y: 2.0,
+        radius: RADII.full,
+        font_size: TYPOGRAPHY.label_sm.size,
+        line_height: TYPOGRAPHY.label_sm.line_height_px(),
+        font_weight: TYPOGRAPHY.weight_semibold,
+        uppercase: true,
     }
 }
 
@@ -67,40 +56,43 @@ mod tests {
     use super::*;
     use crate::theme::Theme;
 
-    /// The classes of the Solid `UiChip.tsx` this control copies, as they stood at the cutover (E22):
-    /// - `inline-flex items-center border px-2 py-1 font-mono text-xs font-medium leading-none`
-    /// - `rounded-[var(--radius-tile)]`
-    /// - `border-white/20 bg-[var(--media-video-bg)] text-[var(--media-video-content)]`
-    /// - `border-white/20 bg-[var(--media-gif-bg)] text-[var(--media-gif-content)]`
-    /// - `border-[var(--border-soft)] bg-[var(--surface-raised)] text-base-content`
-    ///
-    /// Design v2 dropped the white edge of the media badges and rounded them on the
-    /// tile's radius (16, a pill at this height).
+    /// The badges of the gallery mockups: `px-2.5 py-0.5 rounded-full font-label
+    /// text-label-sm`, GIF on `primary-container`, video on `secondary-container`.
     #[test]
-    fn each_tone_uses_its_tokens() {
+    fn each_tone_uses_its_container_role() {
         for theme in Theme::ALL {
             let tokens = theme.tokens();
+            let roles = &tokens.roles;
             let video = chip_visuals(tokens, ChipTone::Video);
-            assert_eq!(video.background, tokens.colors.media_video_bg);
-            assert_eq!(video.text, tokens.colors.media_video_content);
-            assert_eq!(video.border, tokens.colors.media_video_bg);
-            assert_eq!(video.background, tokens.roles.secondary_container);
-            let gif = chip_visuals(tokens, ChipTone::Gif);
-            assert_eq!(gif.border, gif.background);
-            assert_eq!(gif.background, tokens.roles.primary_container);
-            assert_eq!(gif.text, tokens.roles.on_primary_container);
             assert_eq!(
-                chip_visuals(tokens, ChipTone::Gif).background,
-                tokens.colors.media_gif_bg
+                (video.background, video.border, video.text),
+                (
+                    roles.secondary_container,
+                    roles.secondary_container,
+                    roles.on_secondary_container
+                )
+            );
+            let gif = chip_visuals(tokens, ChipTone::Gif);
+            assert_eq!(
+                (gif.background, gif.border, gif.text),
+                (
+                    roles.primary_container,
+                    roles.primary_container,
+                    roles.on_primary_container
+                )
             );
             let plain = chip_visuals(tokens, ChipTone::Default);
-            assert_eq!(plain.background, tokens.colors.surface_raised);
-            assert_eq!(plain.border, tokens.colors.border_soft);
+            assert_eq!(plain.background, roles.surface_container_high);
+            assert_eq!(plain.text, roles.on_surface_variant);
             assert_eq!(
                 (plain.padding_x, plain.padding_y, plain.radius),
-                (8.0, 4.0, RADII.tile)
+                (10.0, 2.0, RADII.full)
             );
-            assert_eq!((plain.font_size, plain.line_height), (12.0, 12.0));
+            assert_eq!(
+                (plain.font_size, plain.line_height, plain.font_weight),
+                (11.0, 14.0, 600.0)
+            );
+            assert!(plain.uppercase && gif.uppercase && video.uppercase);
         }
     }
 }

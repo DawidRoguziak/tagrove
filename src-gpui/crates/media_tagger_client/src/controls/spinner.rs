@@ -12,10 +12,9 @@ use crate::theme::{CubicBezier, Rgba, ThemeTokens};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpinnerSize {
-    /// `loading-xs`: `width: calc(var(--size-selector) * 4)`, an arc in the text colour.
+    /// `loading-xs`: `width: calc(var(--size-selector) * 4)`, a `primary` arc.
     ExtraSmall,
-    /// The tile loader: `h-[26px] w-[26px] rounded-full border-[3px]
-    /// border-base-content/25 border-t-primary animate-spin`.
+    /// The tile loader: a 26px ring of `outline_variant` with a `primary` arc.
     Tile,
     /// The loader of the lightbox's stage while the asset's details are read: the
     /// tile's ring at `h-[34px] w-[34px]`.
@@ -41,7 +40,7 @@ pub fn spinner_visuals(tokens: &ThemeTokens, size: SpinnerSize) -> SpinnerVisual
             size: 16.0,
             stroke: 2.0,
             track: Rgba::TRANSPARENT,
-            arc: None,
+            arc: Some(tokens.roles.primary),
             // The mask's animateTransform turns once every 2s.
             period: Duration::from_secs(2),
         },
@@ -52,8 +51,8 @@ pub fn spinner_visuals(tokens: &ThemeTokens, size: SpinnerSize) -> SpinnerVisual
         SpinnerSize::Tile => SpinnerVisuals {
             size: 26.0,
             stroke: 3.0,
-            track: tokens.colors.base_content.with_alpha_percent(25),
-            arc: Some(tokens.colors.primary),
+            track: tokens.roles.outline_variant,
+            arc: Some(tokens.roles.primary),
             // Tailwind's animate-spin: spin 1s linear infinite.
             period: Duration::from_secs(1),
         },
@@ -126,10 +125,10 @@ mod tests {
     fn spinner_sizes() {
         let tile = spinner_visuals(&DARK, SpinnerSize::Tile);
         assert_eq!((tile.size, tile.stroke), (26.0, 3.0));
-        assert_eq!(tile.track, DARK.colors.base_content.with_alpha_percent(25));
-        assert_eq!(tile.arc, Some(DARK.colors.primary));
+        assert_eq!(tile.track, DARK.roles.outline_variant);
+        assert_eq!(tile.arc, Some(DARK.roles.primary));
         let small = spinner_visuals(&DARK, SpinnerSize::ExtraSmall);
         assert_eq!(small.size, 16.0);
-        assert_eq!(small.arc, None);
+        assert_eq!(small.arc, Some(DARK.roles.primary));
     }
 }

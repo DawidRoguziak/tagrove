@@ -86,6 +86,14 @@ test("requireScenario names the known scenarios", async () => {
   );
   assert.throws(() => requireScenario(catalog, "../shell-empty"), /scenario id/);
   assert.throws(() => requireScenario(new Map(), "shell-empty"), /known: none/);
+  // The kit board starts without being a catalogue scenario.
+  assert.equal(catalog.has("kit"), false);
+  assert.deepEqual(requireScenario(catalog, "kit"), {
+    id: "kit",
+    theme: "dark",
+    seed: "empty",
+    gpui: []
+  });
 });
 
 test("a scenario file is validated whole", () => {

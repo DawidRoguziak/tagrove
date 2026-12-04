@@ -770,15 +770,7 @@ impl Render for TagListModal {
             .items_start()
             .justify_between()
             .gap(px(dialog::HEADER_GAP))
-            .child(
-                div()
-                    .text_size(px(TYPOGRAPHY.lg.size))
-                    .line_height(px(TYPOGRAPHY.lg.line_height_px()))
-                    .font_family(fonts::DISPLAY)
-                    .font_weight(weight(TYPOGRAPHY.heading_weight))
-                    .text_color(color(colors.base_content))
-                    .child(i18n.t("tagList.modalTitle")),
-            )
+            .child(crate::ui::modal::title(theme, i18n.t("tagList.modalTitle")))
             .child(
                 Button::icon(CLOSE_ID, IconName::Close, i18n.t("tagList.closeModal"))
                     .tooltip(i18n.t("tagList.closeModal"))

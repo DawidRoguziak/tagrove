@@ -706,7 +706,7 @@ impl GalleryView {
             .text_size(px(identity::FONT_SIZE))
             .font_family(fonts::DISPLAY)
             .font_weight(weight(identity::FONT_WEIGHT))
-            .child(logo(identity::LOGO_SIZE))
+            .child(logo(theme.palette, identity::LOGO_SIZE))
             .child(PRODUCT_NAME);
 
         let open_settings = {

@@ -1,5 +1,7 @@
-//! The 22 icons of the Solid frontend (`src/ui/controls/UiIcon.tsx`): their names and
-//! where the GPUI adapter keeps each one as an SVG asset.
+//! The icons of the interface: their names and where the GPUI adapter keeps each one as
+//! an SVG asset. The first 22 are the icons of the Solid frontend
+//! (`src/ui/controls/UiIcon.tsx`); the rest were drawn in the same style for design v2
+//! (plan new-design-v2, D9: our own set, no Material Symbols).
 //!
 //! The drawings themselves are files, `media_tagger_gpui/assets/icons/<name>.svg`, one per
 //! icon with the stroke style of `UiIcon` (`stroke-width: 1.8`, round caps and joins,
@@ -21,7 +23,7 @@ pub enum IconVariant {
     Heavy,
 }
 
-/// An icon of `UiIconName`.
+/// An icon of the interface: one of `UiIconName`, or one drawn for design v2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum IconName {
     Search,
@@ -46,11 +48,20 @@ pub enum IconName {
     GripVertical,
     Folder,
     Trash,
+    FolderOpen,
+    FolderPlus,
+    Swap,
+    Duplicates,
+    TrashX,
+    ChevronUp,
+    ChevronDown,
+    Grid,
+    Checklist,
 }
 
 impl IconName {
-    /// Every icon, in the order of `UiIcon.tsx`.
-    pub const ALL: [Self; 22] = [
+    /// Every icon: those of `UiIcon.tsx` in its order, then those of design v2.
+    pub const ALL: [Self; 31] = [
         Self::Search,
         Self::Settings,
         Self::Palette,
@@ -73,9 +84,19 @@ impl IconName {
         Self::GripVertical,
         Self::Folder,
         Self::Trash,
+        Self::FolderOpen,
+        Self::FolderPlus,
+        Self::Swap,
+        Self::Duplicates,
+        Self::TrashX,
+        Self::ChevronUp,
+        Self::ChevronDown,
+        Self::Grid,
+        Self::Checklist,
     ];
 
-    /// The name of `UiIconName`, which is also the file name of the asset.
+    /// The name of `UiIconName` (or of a design-v2 icon), which is also the file name of
+    /// the asset.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Search => "search",
@@ -100,10 +121,19 @@ impl IconName {
             Self::GripVertical => "grip-vertical",
             Self::Folder => "folder",
             Self::Trash => "trash",
+            Self::FolderOpen => "folder-open",
+            Self::FolderPlus => "folder-plus",
+            Self::Swap => "swap",
+            Self::Duplicates => "duplicates",
+            Self::TrashX => "trash-x",
+            Self::ChevronUp => "chevron-up",
+            Self::ChevronDown => "chevron-down",
+            Self::Grid => "grid",
+            Self::Checklist => "checklist",
         }
     }
 
-    /// The icon called `name` in `UiIconName`.
+    /// The icon called `name`.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|icon| icon.name() == name)
     }
@@ -189,12 +219,13 @@ mod tests {
     use super::{filled_variant, heavy_variant, IconName, IconVariant};
 
     #[test]
-    fn there_are_the_22_icons_of_ui_icon_with_unique_names() {
+    fn there_are_the_22_icons_of_ui_icon_and_9_of_design_v2_with_unique_names() {
         let mut names: Vec<_> = IconName::ALL.iter().map(|icon| icon.name()).collect();
-        assert_eq!(names.len(), 22);
+        assert_eq!(names.len(), 31);
+        assert_eq!(names[21], "trash", "UiIcon's icons come first");
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 22);
+        assert_eq!(names.len(), 31);
         for icon in IconName::ALL {
             assert_eq!(IconName::from_name(icon.name()), Some(icon));
         }

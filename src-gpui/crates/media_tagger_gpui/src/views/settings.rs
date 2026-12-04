@@ -2217,7 +2217,7 @@ impl Render for SettingsView {
                                 }),
                         ),
                     )
-                    .child(logo(settings_header::LOGO_SIZE))
+                    .child(logo(theme.palette, settings_header::LOGO_SIZE))
                     .child(
                         div()
                             .min_w_0()

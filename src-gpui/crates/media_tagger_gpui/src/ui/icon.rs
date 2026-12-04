@@ -1,4 +1,4 @@
-//! `UiIcon`: one of the 22 icons, drawn in the current text colour.
+//! `UiIcon`: one of the icons of `IconName`, drawn in the current text colour.
 
 use gpui::{percentage, prelude::*, px, svg, App, Hsla, Transformation, Window};
 use media_tagger_client::icons::{IconName, IconVariant};

@@ -64,6 +64,7 @@ Przed startem przeczytaj `CLAUDE.md`, `docs/frontend/gpui-architecture.md` (zwł
 
 - E0, E1: zrobione (2026-12-04).
 - E2: zrobione (2026-12-04); instancje z fontTools 4.67.0, Plus Jakarta Sans i Sora z google/fonts `4662aa0`.
+- E3: zrobione (2026-12-04); 9 nowych ikon (zamiast `refresh` używamy istniejącego `reset`), logo według palety, ikony pakietów z logo Indigo.
 
 ## Zakres i etapy
 

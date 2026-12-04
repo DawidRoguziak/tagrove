@@ -240,7 +240,7 @@ fn the_literal_scanner_finds_paths_and_skips_comments() {
     for kept in [
         "../src/ui/text_input.rs",
         "../../locales/languages.json",
-        "/assets/tagrove.svg",
+        "/assets/logo/indigo.svg",
         "--surface-solid",
         "src/views",
     ] {

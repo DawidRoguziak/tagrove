@@ -63,7 +63,16 @@ The AppImage can be launched after `chmod +x artifacts/linux/appimage/Tagrove-*.
 
 ### Branding assets
 
-[`tagrove.svg`](../../src-gpui/crates/media_tagger_gpui/assets/tagrove.svg) is the Obsidian Grove master the header draws (`ui/logo.rs` of the adapter). It traces the three tag shapes and central triangle from the former raster logo `docs/frontend/new_logo.png` (removed after the cutover; in Git history), with an emerald gradient, transparent holes and no glow or background. The launcher icons are the checked-in 16, 32, 64, 128, 256 and 512px RGBA PNGs in `packaging/linux/icons/`; the Tauri CLI that generated them was removed with the Tauri application, so a changed mark needs the PNGs rendered again by another tool. The launcher source is [`packaging/linux/com.example.mediatagger.desktop`](../../packaging/linux/com.example.mediatagger.desktop).
+The logo has one SVG per palette in [`assets/logo/`](../../src-gpui/crates/media_tagger_gpui/assets/logo/) of the adapter, copies of `docs/design/logo-{indigo,primer,obsidian,teal-coral}.svg` (a unit test of `ui/logo.rs` keeps them equal); the header and the settings page draw the logo of the active palette (`ui/logo.rs`). The launcher icons are the checked-in 16, 32, 64, 128, 256 and 512px RGBA PNGs in `packaging/linux/icons/`, rendered from the Indigo logo whatever palette a profile prefers (plan new-design-v2, D10). After the logo changes, render them again with librsvg and check the sizes with `bun run test:packaging`:
+
+```bash
+for size in 16 32 64 128 256 512; do
+  rsvg-convert -w "$size" -h "$size" src-gpui/crates/media_tagger_gpui/assets/logo/indigo.svg \
+    -o "packaging/linux/icons/${size}x${size}.png"
+done
+```
+
+The launcher source is [`packaging/linux/com.example.mediatagger.desktop`](../../packaging/linux/com.example.mediatagger.desktop).
 
 Plus Jakarta Sans (the interface), Sora (headings) and JetBrains Mono (paths, counts) are built into the binary from `src-gpui/crates/media_tagger_gpui/assets/fonts/` with six static instances of their weights ([ADR 0047](../adr/0047-gpui-static-font-instances-for-font-weights.md)); after replacing a font there, run `bun run gpui:fonts`.
 

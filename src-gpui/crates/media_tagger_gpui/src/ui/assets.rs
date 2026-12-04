@@ -1,5 +1,5 @@
-//! The assets of the adapter: the 22 icons of `UiIcon.tsx` as SVG files in
-//! `assets/icons/`, built into the binary. `media_tagger_client::icons` names them; the
+//! The assets of the adapter: the icons (the 22 of `UiIcon.tsx` and the 9 drawn for
+//! design v2) as SVG files in `assets/icons/`, built into the binary. `media_tagger_client::icons` names them; the
 //! filled variant of an icon is derived from its file when it is loaded.
 
 use std::borrow::Cow;
@@ -7,8 +7,8 @@ use std::borrow::Cow;
 use gpui::{AssetSource, SharedString};
 use media_tagger_client::icons::{filled_variant, heavy_variant, IconName, IconVariant};
 
-/// Every icon file, by the name of `UiIconName`.
-const ICON_FILES: [(&str, &[u8]); 22] = [
+/// Every icon file, by the name of the icon.
+const ICON_FILES: [(&str, &[u8]); 31] = [
     ("search", include_bytes!("../../assets/icons/search.svg")),
     (
         "settings",
@@ -64,6 +64,33 @@ const ICON_FILES: [(&str, &[u8]); 22] = [
     ),
     ("folder", include_bytes!("../../assets/icons/folder.svg")),
     ("trash", include_bytes!("../../assets/icons/trash.svg")),
+    (
+        "folder-open",
+        include_bytes!("../../assets/icons/folder-open.svg"),
+    ),
+    (
+        "folder-plus",
+        include_bytes!("../../assets/icons/folder-plus.svg"),
+    ),
+    ("swap", include_bytes!("../../assets/icons/swap.svg")),
+    (
+        "duplicates",
+        include_bytes!("../../assets/icons/duplicates.svg"),
+    ),
+    ("trash-x", include_bytes!("../../assets/icons/trash-x.svg")),
+    (
+        "chevron-up",
+        include_bytes!("../../assets/icons/chevron-up.svg"),
+    ),
+    (
+        "chevron-down",
+        include_bytes!("../../assets/icons/chevron-down.svg"),
+    ),
+    ("grid", include_bytes!("../../assets/icons/grid.svg")),
+    (
+        "checklist",
+        include_bytes!("../../assets/icons/checklist.svg"),
+    ),
 ];
 
 /// The glyphs of the video's control bar (epic E21), served under `video/`: the
@@ -202,14 +229,38 @@ mod tests {
         ("trash", 5),
     ];
 
+    /// The icons drawn for design v2 in the stroke style of `UiIcon` (plan
+    /// new-design-v2, D9), with the number of drawing elements of each.
+    const DESIGN_V2_ICONS: [(&str, usize); 9] = [
+        ("folder-open", 2),
+        ("folder-plus", 2),
+        ("swap", 4),
+        ("duplicates", 2),
+        ("trash-x", 5),
+        ("chevron-up", 1),
+        ("chevron-down", 1),
+        ("grid", 4),
+        ("checklist", 4),
+    ];
+
     #[test]
     fn every_icon_file_draws_what_ui_icon_drew() {
-        let names: Vec<_> = SOLID_ICONS.iter().map(|(name, _)| *name).collect();
+        let names: Vec<_> = SOLID_ICONS
+            .iter()
+            .chain(&DESIGN_V2_ICONS)
+            .map(|(name, _)| *name)
+            .collect();
         let ours: Vec<_> = IconName::ALL.iter().map(|icon| icon.name()).collect();
         assert_eq!(names, ours, "the same icons in the same order");
-        assert_eq!(ICON_FILES.len(), 22);
+        assert_eq!(ICON_FILES.len(), 31);
+        for (index, (name, _)) in ICON_FILES.iter().enumerate() {
+            assert_eq!(
+                *name, ours[index],
+                "ICON_FILES in the order of IconName::ALL"
+            );
+        }
 
-        for (name, elements) in SOLID_ICONS {
+        for (name, elements) in SOLID_ICONS.into_iter().chain(DESIGN_V2_ICONS) {
             let icon = IconName::from_name(name).expect("known icon");
             let svg = icon_svg(icon);
             assert_eq!(file_elements(svg).len(), elements, "{name}");
@@ -247,9 +298,9 @@ mod tests {
         assert!(Assets.load("icons/heavy/unknown.svg").unwrap().is_none());
         assert!(Assets.load("fonts/PlusJakartaSans.ttf").unwrap().is_none());
 
-        assert_eq!(Assets.list(ASSET_DIR).unwrap().len(), 66);
-        assert_eq!(Assets.list(FILLED_ASSET_DIR).unwrap().len(), 22);
-        assert_eq!(Assets.list(HEAVY_ASSET_DIR).unwrap().len(), 22);
+        assert_eq!(Assets.list(ASSET_DIR).unwrap().len(), 93);
+        assert_eq!(Assets.list(FILLED_ASSET_DIR).unwrap().len(), 31);
+        assert_eq!(Assets.list(HEAVY_ASSET_DIR).unwrap().len(), 31);
         assert!(Assets.list("nothing").unwrap().is_empty());
     }
 }

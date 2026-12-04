@@ -95,6 +95,7 @@ bun install --frozen-lockfile    # Biome, the only package of package.json
 | `bun run gpui:control` | `node ./e2e/gpui/gpui-control.js`: the E2E binary on a private Xvfb display, driven with xdotool ([testing](testing.md#gpui-window-driver-and-session-test)). |
 | `bun run test:e2e:gpui` | `node ./e2e/gpui/gpui-e2e.js`: the runner over the specs of `e2e/gpui/specs/` in one `gpui:control` session, in the tiers `core`, `video` and `scale`; `-- --tier <core|video|scale|all>`, `-- --spec <name>` (repeatable) and `-- --list` choose or list them ([testing](testing.md#gpui-window-driver-and-session-test)). |
 | `bun run measure` | `node ./e2e/gpui/measure.js`: read-only tools of a measurement session. |
+| `bun run mutants` / `mutants:install` / `mutants:sandbox-check` | `node ./scripts/mutants.mjs`: mutation testing of the core and the client with cargo-mutants, only inside a bubblewrap sandbox; needs `bwrap` and a systemd user session ([testing](testing.md#mutation-testing), ADR 0073). |
 | `bun run rust:fmt` / `rust:clippy` / `rust:check` | `cargo fmt --check`, `cargo clippy -D warnings` and `cargo check` of the whole workspace, with `--locked` (`rust:check` through `scripts/cargo-dev.mjs`). |
 | `bun run test:rust` | `cargo nextest run --locked --workspace` through `scripts/cargo-dev.mjs`: every Rust test of the workspace ([test runner](testing.md#test-runner)). |
 | `bun run test:backend` / `test:client` / `test:gpui` | `cargo nextest run --locked` of `media_tagger_core` (unit tests and the integration binary `core`), `media_tagger_client` and `media_tagger_gpui`; `test:backend:integration` and `test:backend:e2e` run one module of `core` with `cargo test` ([test binaries](testing.md#test-binaries)). All go through `scripts/cargo-dev.mjs`. |
@@ -102,7 +103,7 @@ bun install --frozen-lockfile    # Biome, the only package of package.json
 | `bun run audit:rust` | `cargo audit --file src-gpui/Cargo.lock`. Needs the network. |
 | `bun run locale:check` / `test:locale-tools` / `locale:generate` | The locale contract ([localization](localization.md)). |
 | `bun run lint` / `format:check` | Biome: lint over `e2e/` and `scripts/`, the format check over `scripts/` (the older files of `e2e/` are not formatted yet). |
-| `bun run test:gpui-tools` / `test:e2e-tools` / `test:packaging` / `test:privacy` | The tests of the font, lock, build, release and `cargo-dev` scripts; of the E2E driver (`node --test e2e/gpui` and the shared fixtures); of the packaging; of the privacy gate. |
+| `bun run test:gpui-tools` / `test:e2e-tools` / `test:packaging` / `test:privacy` | The tests of the font, lock, build, release, `cargo-dev` and `mutants` scripts; of the E2E driver (`node --test e2e/gpui` and the shared fixtures); of the packaging; of the privacy gate. |
 | `bun run quality` | `locale:check`, `test:locale-tools`, `lint`, `format:check`, `rust:fmt`, `rust:clippy`, `lock:sources`, `audit:rust`, `test:gpui-tools`, `test:e2e-tools`, `test:packaging`, `test:privacy`. |
 | `bun run test:all` | `quality`, then `test:rust` and `test:e2e:gpui` (display-bound and serial). |
 | `bun run privacy:check` | The repository privacy gate (Gitleaks and the history scanner). |

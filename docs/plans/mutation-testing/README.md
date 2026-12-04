@@ -1,6 +1,12 @@
 # Mutation testing w bezpiecznej piaskownicy (cargo-mutants)
 
-Status: propozycja 2026-12-04, czeka na akceptację. Samodzielny plan, nie epik portu GPUI.
+Status: zrealizowany 2026-12-04 ([ADR 0073](../../adr/0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md); numery 0071 i 0072 zajęły w międzyczasie inne decyzje). Samodzielny plan, nie epik portu GPUI. Odstępstwa od planu przy realizacji:
+
+- Konfiguracja cargo-mutants leży w `src-gpui/.config/mutants.toml` (obok `nextest.toml`) i jest podawana przez `--config`, a nie w `src-gpui/.cargo/`, gdzie generator Flatpaka pisze własny `config.toml`.
+- Do piaskownicy widoczny jest tylko `src-gpui/`, nie całe repo. Klient czyta względnymi ścieżkami kilka plików spoza niego (`LICENSE`, `PRIVACY.md`, `package.json`, `publisher.json`, `docs/design/`, `e2e/gpui/`). Lista `REPO_INPUTS` montuje dokładnie je, tylko do odczytu, tam, gdzie szuka ich kopia; test pilnuje, żeby lista była pełna.
+- `--jobs` domyślnie 4 (zmierzony szczyt 5,3 GiB przy limicie 16 GiB), `CARGO_BUILD_JOBS=8`. Doszła opcja `--shard k/n`. Strażnik dysku sprawdza co 30 s.
+- Profil nextest `mutants` to `fail-fast = true`; `default-filter` nie był potrzebny.
+- Etap 4 (wpięcie do `/deep-review`) nie został zrobiony; to osobna decyzja.
 
 Przed startem przeczytaj `CLAUDE.md` (Hard rules: testy destrukcyjne, lockfile'y, ignorowane katalogi), `docs/development/testing.md` („Test runner”, „Choosing the test level”) i `docs/subsystems/data-safety-and-portability.md`.
 
@@ -37,9 +43,9 @@ Użytkownik nie jest rootem, więc pliki systemowe (`/usr`, `/etc`) są chronion
 | D6 | Zakres | Tylko `-p media_tagger_core` i `-p media_tagger_client`, tylko `src/` (bez `tests/`, `test_support.rs`, `tests/measure`, bez `--features measure`). `media_tagger_gpui` poza zakresem (testy okna, proces binarki, renderer, `profile.rs`/`identity.rs`). Skrypt odrzuca `--in-place` i `-p media_tagger_gpui`. | Najlepszy stosunek sygnału do kosztu, a zarazem brak testów startujących binarkę z profilem. Strażników ścieżek **nie wykluczamy**: to najważniejszy kod do zmutowania, a piaskownica sprawia, że jest to bezpieczne. |
 | D7 | Instalacja | `bun run mutants:install`: `cargo install --locked cargo-mutants --version 27.1.0 --root /work/out/tools` w tej samej piaskownicy, z siecią, z własnym, pustym `CARGO_HOME` w `/work/out`. Binarka trafia do `src-gpui/target-mutants/tools/bin`, nie do `~/.cargo/bin`. | Z6: build-skrypty zależności z crates.io nie widzą `$HOME`. Wersja przypięta, `--locked` przypina też zależności. Nic poza katalogiem projektu się nie zmienia. |
 | D8 | Diff | Skrypt liczy `git diff $(git merge-base main HEAD)` (plus zmiany niezacommitowane) **poza** piaskownicą, zapisuje go w `/work/out/diff.patch` i podaje `--in-diff`. | Wewnątrz piaskownicy repo jest tylko do odczytu i bez gita. |
-| D9 | Konfiguracja | `src-gpui/.cargo/mutants.toml`: `test_tool = "nextest"`, `additional_cargo_args = ["--locked"]`, `exclude_globs` z D6, timeouty. `src-gpui/.config/nextest.toml`: profil `mutants` (dziedziczy domyślne nadpisania, ewentualnie `default-filter` bez najdłuższych testów ffmpeg, jeśli etap 2 pokaże, że dominują czas). | Konfiguracja w repo, przegląd w diffie. Dokładne nazwy kluczy sprawdzić w dokumentacji wersji 27.1.0 przed zapisaniem (etap 2). |
+| D9 | Konfiguracja | `src-gpui/.config/mutants.toml` (przez `--config`): `test_tool = "nextest"`, `additional_cargo_args = ["--locked"]`, `exclude_globs` z D6, timeouty. `src-gpui/.config/nextest.toml`: profil `mutants` (dziedziczy domyślne nadpisania, ewentualnie `default-filter` bez najdłuższych testów ffmpeg, jeśli etap 2 pokaże, że dominują czas). | Konfiguracja w repo, przegląd w diffie. Dokładne nazwy kluczy sprawdzić w dokumentacji wersji 27.1.0 przed zapisaniem (etap 2). |
 | D10 | Wyniki | `src-gpui/target-mutants/` dopisany do `.gitignore`. Wyniki (`mutants.out/`) zostają tam i nie są commitowane. Skrypt wypisuje podsumowanie: liczbę przeżytych mutantów i listę `missed.txt`. | Repo jest publiczne. Wyniki mogą zawierać ścieżki lokalne. |
-| D11 | ADR | Nowy **ADR 0071**: mutation testing przez `cargo-mutants` tylko w piaskownicy bwrap (D1–D5), zakres core+client, narzędzie na żądanie poza `quality` i CI. Odrzucone: Stryker (brak Rusta), Docker (D1), `--in-place`. | Dotyczy bezpieczeństwa danych i dodaje narzędzie deweloperskie. |
+| D11 | ADR | Nowy **ADR 0073**: mutation testing przez `cargo-mutants` tylko w piaskownicy bwrap (D1–D5), zakres core+client, narzędzie na żądanie poza `quality` i CI. Odrzucone: Stryker (brak Rusta), Docker (D1), `--in-place`. | Dotyczy bezpieczeństwa danych i dodaje narzędzie deweloperskie. |
 
 ## Zakres zmian
 
@@ -47,8 +53,8 @@ Użytkownik nie jest rootem, więc pliki systemowe (`/usr`, `/etc`) są chronion
 - `scripts/mutants.test.mjs` (`node --test`, dopisany do `test:gpui-tools`): argv nie zawiera `--bind` dla `$HOME` ani repo, zawiera `--unshare-all`, `--clearenv`, `--die-with-parent`, `--new-session`, limity z D5; skrypt odrzuca `--in-place` i `media_tagger_gpui`.
 - **`sandbox-check`** uruchamia w identycznej piaskownicy sondę (sh), która musi dostać **odmowę** przy: zapisie do repo (`/work/src`), zapisie do `/usr` i `/etc`, dostępie do prawdziwego `$HOME` (ścieżka podana z zewnątrz), połączeniu sieciowym, gnieździe D-Bus i X11; i **powodzenie** przy zapisie w `/work/out`, `/tmp` i `$HOME` piaskownicy. Każde odstępstwo to błąd z nazwą sprawdzenia.
 - `package.json`: `mutants`, `mutants:install`, `mutants:sandbox-check` (bez zmiany `bun.lock`).
-- `src-gpui/.cargo/mutants.toml`, profil `mutants` w `src-gpui/.config/nextest.toml`, `.gitignore`.
-- Dokumentacja: `docs/development/testing.md`, nowa sekcja „Mutation testing” (jak uruchomić, co znaczy przeżyty mutant, gwarancje piaskownicy, czego nie wolno: uruchamiać `cargo-mutants` bezpośrednio). `CLAUDE.md` (Commands; Hard rules: „cargo-mutants tylko przez `bun run mutants`”), `docs/adr/0071-…` i indeks w `docs/adr/README.md`.
+- `src-gpui/.config/mutants.toml`, profil `mutants` w `src-gpui/.config/nextest.toml`, `.gitignore`.
+- Dokumentacja: `docs/development/testing.md`, nowa sekcja „Mutation testing” (jak uruchomić, co znaczy przeżyty mutant, gwarancje piaskownicy, czego nie wolno: uruchamiać `cargo-mutants` bezpośrednio). `CLAUDE.md` (Commands; Hard rules: „cargo-mutants tylko przez `bun run mutants`”), `docs/adr/0073-…` i indeks w `docs/adr/README.md`.
 
 ## Etapy
 
@@ -56,7 +62,7 @@ Każdy zweryfikowany etap to osobny commit.
 
 1. **Piaskownica bez cargo-mutants.** `scripts/mutants.mjs` (`sandbox-check`), testy skryptu, `.gitignore`. Weryfikacja: `node --test scripts/mutants.test.mjs`; `bun run mutants:sandbox-check` przechodzi; celowo zepsuty wariant (np. bind `$HOME` rw w gałęzi testowej argv) zostaje przez sondę odrzucony; po przebiegu `git status` czyste, a `~/.local/share` bez zmian (porównanie listingu przed i po).
 2. **Instalacja i pierwszy przebieg.** `mutants:install` (D7), `mutants.toml`, profil nextest. Najpierw `--list` (sama lista mutantów, nic się nie uruchamia), potem przebieg na jednym małym, czystym module (`client/src/search/`, gramatyka), potem na jednym module z operacjami plikowymi (`core/src/services/backup_service.rs`). Pomiar: czas na mutanta, szczyt RAM i dysku. Kalibracja `-j`, limitów i timeoutów z D5. Kontrola po przebiegu jak w etapie 1.
-3. **Tryb diff i dokumentacja.** `bun run mutants` z `--in-diff` jako domyślnym, podsumowanie wyników, `testing.md`, `CLAUDE.md`, ADR 0071. Weryfikacja: przebieg na bieżącej gałęzi, `bun run lint`, `bun run format:check`, `bun run test:gpui-tools`, `git diff --check`.
+3. **Tryb diff i dokumentacja.** `bun run mutants` z `--in-diff` jako domyślnym, podsumowanie wyników, `testing.md`, `CLAUDE.md`, ADR 0073. Weryfikacja: przebieg na bieżącej gałęzi, `bun run lint`, `bun run format:check`, `bun run test:gpui-tools`, `git diff --check`.
 4. **(Opcjonalnie, osobna decyzja)** `/deep-review` może uruchomić `bun run mutants` jako dowód luki w testach dla zmienionych plików core/client. `/review-changes` zostaje bez zmian (read-only).
 
 ## Ryzyka resztkowe

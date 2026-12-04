@@ -110,3 +110,4 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0070](0070-gpui-floating-header-and-rounded-window.md) | A floating header over the gallery and a rounded window with its own shadow | Accepted | 2026-12-01 |
 | [0071](0071-design-v2-visual-system.md) | Design v2: Material-3 colour roles in four palettes, and Sora with Plus Jakarta Sans | Accepted | 2026-12-04 |
 | [0072](0072-search-field-chips-are-a-view-of-the-draft.md) | The search field's chips are a view of the draft, and a chip's × submits | Accepted | 2026-12-04 |
+| [0073](0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md) | Mutation testing with cargo-mutants, only inside a bubblewrap sandbox | Accepted | 2026-12-04 |

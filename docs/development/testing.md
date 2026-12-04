@@ -25,9 +25,10 @@ Despite its filename, `backend_e2e.rs` is a Rust test of the core: one temporary
 | `bun run test:gpui` | `cargo nextest run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui`: unit tests and the test binaries `gallery`, `lightbox`, `views`, `process` and `large_picture_memory`. |
 | `bun run test:e2e:gpui` | One `gpui:control` session and the specs of `e2e/gpui/specs/` (default: the `core` tier, plus `video` when libmpv is found); `-- --tier core\|video\|scale\|all`, `-- --spec <name>`, `-- --list`. Display-bound and serial. |
 | `bun run test:e2e-tools` | `node --test e2e/gpui e2e/display.test.js e2e/fixtures.test.js`: the driver, its guards, scenarios, seeds and fixtures without a display. |
-| `bun run test:gpui-tools` | The font generator's tests, `scripts/test_lock_sources.py`, the fake-`cargo` tests of `scripts/gpui-build-e2e.mjs` and `scripts/build-release.mjs`, and the tests of `scripts/cargo-dev.mjs` (which command it runs for a given environment and `PATH`, and that it passes the arguments and exit code through). |
+| `bun run test:gpui-tools` | The font generator's tests, `scripts/test_lock_sources.py`, the fake-`cargo` tests of `scripts/gpui-build-e2e.mjs` and `scripts/build-release.mjs`, the tests of `scripts/cargo-dev.mjs` (which command it runs for a given environment and `PATH`, and that it passes the arguments and exit code through), and the tests of `scripts/mutants.mjs` (the sandbox and scope arguments, the refused options, `REPO_INPUTS`). |
 | `bun run test:packaging` | `packaging/tests`: the Flatpak generator (sources from `src-gpui/Cargo.lock`, reviewed Git sources only, Rust-only build tools, the local and publication identity), `vendor_git.py` on a synthetic Git workspace, the notices, the desktop entry, the AppImage tool pins, the release inputs, the export scripts. |
 | `bun run test:privacy` | The privacy gate's regression tests. |
+| `bun run mutants` | Mutation testing of the core and the client with cargo-mutants, only inside its sandbox ([mutation testing](#mutation-testing)); `mutants:install` and `mutants:sandbox-check` beside it. On demand, not part of `quality` or `test:all`. |
 | `bun run quality` | The static checks and the script tests ([setup and build](setup-and-build.md#package-scripts)). |
 | `bun run test:all` | `quality`, `test:rust` and `test:e2e:gpui`. The last needs Xvfb, `xauth`, `xprop`, ImageMagick, ffmpeg and `xdotool` and runs one at a time per checkout. |
 
@@ -533,6 +534,29 @@ TMPDIR=/var/tmp cargo test --manifest-path src-gpui/Cargo.toml --locked --releas
 Each output line starts with `[baseline]` and contains only counts and timings. The samples time the core alone, without the client's executor and the window.
 
 The desktop half of this baseline (`e2e/specs/grid-baseline.e2e.js` of the Tauri application) was removed with it; its results stay in the Git history.
+
+## Mutation testing
+
+`cargo-mutants` changes the code on purpose (`>` into `>=`, `||` into `&&`, a body into `Default::default()`) and runs the tests. A mutant that no test fails on (*missed*) marks logic the tests do not pin. It runs **only** through `scripts/mutants.mjs` and only inside a bubblewrap sandbox ([ADR 0073](../adr/0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md)). Never run `cargo mutants` directly: a mutated path guard or cleanup could reach real files.
+
+```bash
+bun run mutants:install                 # once: cargo-mutants 27.1.0 into src-gpui/target-mutants/tools (built in the sandbox)
+bun run mutants:sandbox-check           # the sandbox probe alone (every run starts with it)
+bun run mutants                         # mutants in the core/client lines changed against merge-base(main, HEAD)
+bun run mutants --crate client --file 'crates/media_tagger_client/src/search/grammar.rs' --all
+bun run mutants --crate core --all --shard 0/10 --jobs 4   # one tenth of the whole core
+bun run mutants --list                  # what would be mutated, nothing runs
+```
+
+Options: `--all` (every mutant of the selected crates instead of the diff), `--base <ref>` (default `main`), `--crate core|client` (repeatable, default both), `--file <glob>` (relative to `src-gpui`), `--jobs <1-8>` (default 4), `--shard k/n`, `--list`. `--in-place` and the GPUI adapter are refused.
+
+**The sandbox.** `/usr`, `/etc`, `~/.cargo`, `~/.rustup` and `src-gpui/` are read-only; the rest of `/home` (the library, the profiles, the checkout outside `src-gpui`), `/run` and `/var` do not exist inside. It writes only to `src-gpui/target-mutants/` (ignored), a private 4 GiB `/tmp` and an empty HOME in memory. No network, no session bus, no display, its own PID namespace, no capabilities. A systemd user scope caps it at 16 GiB of memory without swap and 4096 tasks, at low CPU and I/O weight, and the script stops the run when the disk falls under 50 GiB free or `target-mutants` passes 80 GiB. `sandbox-check` proves this with a probe of 19 checks; a failing check ends the run before cargo-mutants starts.
+
+**Repository files.** cargo-mutants copies only `src-gpui` into `target-mutants/tmp`, so the relative paths by which the client reads `LICENSE`, `PRIVACY.md`, `package.json`, `packaging/flatpak/publisher.json`, `docs/design/` and `e2e/gpui/` point at that directory: `REPO_INPUTS` of the script binds exactly these there, read-only. A new `include_str!` or `repository_root().join(...)` outside `src-gpui` fails `scripts/mutants.test.mjs` until it is added.
+
+**Configuration.** `src-gpui/.config/mutants.toml` (nextest, `--locked`, only the mutated crate's tests, no test support or integration-test code) and the nextest profile `mutants` (`fail-fast`: the first failing test catches the mutant).
+
+**Reading the result.** The run prints `caught`, `missed`, `timeout` and `unviable` and lists the survivors; the details (diffs, logs) are in `src-gpui/target-mutants/run/mutants.out/`. *Unviable* mutants do not compile and mean nothing. A *missed* mutant in a size constant, a log line or an equivalent expression is noise; a missed comparison or branch is a test to write, at the lowest layer that proves it ([choosing the test level](#choosing-the-test-level)). Cost: about 3 seconds per client mutant and 20-25 seconds per core mutant (the core's tests), divided by `--jobs`; a whole crate takes hours.
 
 ## Choosing the test level
 

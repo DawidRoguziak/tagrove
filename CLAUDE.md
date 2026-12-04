@@ -14,6 +14,7 @@ Tagrove is a Linux desktop app for browsing and tagging very large local collect
 - **Tauri is gone.** The Tauri application, its Solid frontend, its desktop E2E and the comparison harness were removed in epic E22 (ADR 0059–0061). Don't restore them, and don't run their old commands (`tauri:dev`, `test:e2e:tauri`, `tauri:build:e2e`, `app:control`, `compare:ui`, Vitest).
 - **Lockfiles:** Cargo commands always use `--locked`. Don't rewrite `bun.lock` or `src-gpui/Cargo.lock` as a side effect, and use `bun install --frozen-lockfile` unless you are changing dependencies.
 - **Leave alone** the ignored output folders `artifacts/`, `raports/` and `output/`. They are not sources.
+- **Mutation testing only through `bun run mutants`** (ADR 0073). Never run `cargo mutants` directly or with `--in-place`: a mutated path guard or cleanup can reach real files, and only the script's bubblewrap sandbox keeps HOME, the profiles and the checkout out of reach. Never weaken `bwrapArgs`, `scopeArgs` or the probe in `scripts/mutants.mjs`.
 - **Source wins over docs.** Source, executable config, and tests define current behavior; `docs/` explains it. When they disagree, fix the owning doc page in the same change. Keep intended conventions separate from what is enforced and what is tested.
 
 ## Naming
@@ -106,6 +107,10 @@ cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagge
 cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --features measure --test gallery frame_and_raster_time_on_the_headless_renderer -- --ignored --nocapture
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --features measure --test measure video_mpv -- --ignored --nocapture --test-threads=1   # the real libmpv (needs ffmpeg)
 bun run test:gpui-tools && bun run test:e2e-tools && bun run test:packaging && bun run audit:rust
+
+# Mutation testing (on demand; cargo-mutants inside a bubblewrap sandbox, core and client only; testing.md "Mutation testing")
+bun run mutants:install           # once: cargo-mutants into src-gpui/target-mutants/tools, built in the sandbox
+bun run mutants                   # mutants in lines changed against merge-base(main); --all, --crate core|client, --file <glob>, --shard k/n, --list
 
 # Window driver (display-bound and serial; needs Xvfb, xauth, xprop, ImageMagick, ffmpeg, xdotool; testing.md "GPUI window driver and session test")
 bun run gpui:control start [--scenario <id>]   # E2E binary on a private Xvfb; prints READY with the session ID

@@ -9,8 +9,10 @@ import {
   exitCodeOf,
   hostPaths,
   LIMITS,
+  lockIsStale,
   PROBE,
   PROBE_CHECKS,
+  parseMissed,
   parseRunArgs,
   probeFailures,
   REPO_INPUTS,
@@ -311,6 +313,41 @@ test("hostPaths needs an absolute HOME and honours CARGO_HOME and RUSTUP_HOME", 
     rustupHome: "/h/.rustup"
   });
   assert.equal(hostPaths({ HOME: "/h", CARGO_HOME: "/c", RUSTUP_HOME: "/r" }).rustupHome, "/r");
+});
+
+test("a lock is stale when its owner is gone or it names no process", () => {
+  assert.equal(
+    lockIsStale("4242\n", () => true),
+    false
+  );
+  assert.equal(
+    lockIsStale("4242\n", () => false),
+    true
+  );
+  assert.equal(
+    lockIsStale("", () => true),
+    true
+  );
+  assert.equal(
+    lockIsStale("not a pid", () => true),
+    true
+  );
+});
+
+test("parseMissed turns missed.txt into repository paths with line, column and mutation", () => {
+  assert.deepEqual(
+    parseMissed("crates/media_tagger_core/src/db.rs:12:5: replace > with >= in f\nodd line\n"),
+    [
+      {
+        path: "src-gpui/crates/media_tagger_core/src/db.rs",
+        line: 12,
+        column: 5,
+        mutation: "replace > with >= in f"
+      },
+      { path: null, line: null, column: null, mutation: "odd line" }
+    ]
+  );
+  assert.deepEqual(parseMissed(""), []);
 });
 
 test("exitCodeOf passes the code through and maps a signal or a spawn error", () => {

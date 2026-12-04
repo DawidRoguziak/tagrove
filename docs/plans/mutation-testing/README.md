@@ -6,7 +6,7 @@ Status: zrealizowany 2026-12-04 ([ADR 0073](../../adr/0073-mutation-testing-only
 - Do piaskownicy widoczny jest tylko `src-gpui/`, nie całe repo. Klient czyta względnymi ścieżkami kilka plików spoza niego (`LICENSE`, `PRIVACY.md`, `package.json`, `publisher.json`, `docs/design/`, `e2e/gpui/`). Lista `REPO_INPUTS` montuje dokładnie je, tylko do odczytu, tam, gdzie szuka ich kopia; test pilnuje, żeby lista była pełna.
 - `--jobs` domyślnie 4 (zmierzony szczyt 5,3 GiB przy limicie 16 GiB), `CARGO_BUILD_JOBS=8`. Doszła opcja `--shard k/n`. Strażnik dysku sprawdza co 30 s.
 - Profil nextest `mutants` to `fail-fast = true`; `default-filter` nie był potrzebny.
-- Etap 4 (wpięcie do `/deep-review`) nie został zrobiony; to osobna decyzja.
+- Etap 4 zrobiony szerzej niż w planie ([ADR 0074](../../adr/0074-mutation-pass-in-the-review-opt-in.md)): `/review-changes --mutants` (opcja) i `/deep-review` (domyślnie, `--no-mutants`). Ocalałe mutanty sprawdza `review-verifier` i trafiają do osobnej sekcji raportu. Skrypt dostał blokadę jednego przebiegu i `summary.json`.
 
 Przed startem przeczytaj `CLAUDE.md` (Hard rules: testy destrukcyjne, lockfile'y, ignorowane katalogi), `docs/development/testing.md` („Test runner”, „Choosing the test level”) i `docs/subsystems/data-safety-and-portability.md`.
 

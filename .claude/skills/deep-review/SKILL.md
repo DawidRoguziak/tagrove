@@ -2,7 +2,7 @@
 name: deep-review
 description: Explicit, saved multi-agent audit of Tagrove changes, paths, or the whole project. Two independent specialist lenses per area, an independent verifier per finding, optional test and runtime proof, and validated records under raports/. Use only when explicitly requested as deep-review.
 disable-model-invocation: true
-argument-hint: "[current changes | --range <A..B> | --base <rev> | <path>... | whole project]"
+argument-hint: "[current changes | --range <A..B> | --base <rev> | <path>... | whole project] [--no-mutants]"
 ---
 
 # Deep review
@@ -114,6 +114,21 @@ verdict you expect.
 - Use `effort: "max"` for P0/P1, for disputes and for user concerns.
 - Save the result as `verification/DR-NNN.json`.
 - A verifier's `new_issue` becomes a new candidate and goes to a different verifier.
+
+**Mutation pass.** Unless the user passed `--no-mutants`, run the mutation pass of
+[review-changes step 4b](../review-changes/SKILL.md#4b-mutation-pass-only-with---mutants) when the scope holds
+Rust under `media_tagger_core/src/` or `media_tagger_client/src/`: in changes mode with
+`--base <comparison_base>` (a committed `--range` cannot be mutated: record the limitation);
+in path mode with `--all` and `--file` globs for the paths, after the same size check (over the
+limit, run `--shard 0/n` only and record which shard ran). Whole project: only when the user
+asks, shard by shard. Start it during step 3. It is one `runtime` assignment
+(`id` `mutants`, `agent_type` and `agent_id` `coordinator`, `lens` `mutation`): copy
+`src-gpui/target-mutants/run/summary.json` to `agents/mutants/summary.json`, write its
+survivors in the signal-bar format of step 4b to `agents/mutants/findings.json` and the
+command, exit code and counts to `agents/mutants/notes.md`. Each survivor becomes a `DR-NNN`
+candidate verified with the step 6 prompt of review-changes for `mut-*` candidates. The report
+gets a "Mutation testing" section: counts, confirmed gaps with the test to add, the
+rejected (equivalent or noise) count.
 
 **Runtime proof** applies when a verdict depends on a runtime fact (tests, E2E and the
 desktop app are allowed in this skill). Assign one general-purpose runtime owner and follow

@@ -26,7 +26,8 @@ A design risk qualifies only with a concrete failure scenario and its consequenc
 - Style, naming taste, formatting, comment wording, "could be cleaner", alternative designs.
 - "Missing tests" alone. A test gap is reportable only when the change's own risk (data
   safety, a `Backend` port method, a reply token, concurrency) is left with no layer that
-  could catch it.
+  could catch it. (The mutation pass of `/review-changes --mutants` and `/deep-review` reports
+  surviving mutants in a section of their own; lens agents still never report test gaps alone.)
 - Speculation: "might", "could potentially", "if someone later...". Either trace the path
   or drop the claim.
 - Code explicitly silenced (lint-ignore, documented `#[allow]`, a comment stating the

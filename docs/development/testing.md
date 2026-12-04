@@ -556,6 +556,8 @@ Options: `--all` (every mutant of the selected crates instead of the diff), `--b
 
 **Configuration.** `src-gpui/.config/mutants.toml` (nextest, `--locked`, only the mutated crate's tests, no test support or integration-test code) and the nextest profile `mutants` (`fail-fast`: the first failing test catches the mutant).
 
+**In review.** `/review-changes --mutants` runs this pass over the changed core and client lines beside its lens agents and reports the survivors a verifier confirms as "Untested by mutation"; `/deep-review` runs it by default (`--no-mutants` skips it). The script takes the lock `src-gpui/target-mutants/active.lock` (one run per checkout; a lock of a dead process is taken over) and writes `src-gpui/target-mutants/run/summary.json` (counts and survivors with path, line, column and mutation) for them ([ADR 0074](../adr/0074-mutation-pass-in-the-review-opt-in.md)).
+
 **Reading the result.** The run prints `caught`, `missed`, `timeout` and `unviable` and lists the survivors; the details (diffs, logs) are in `src-gpui/target-mutants/run/mutants.out/`. *Unviable* mutants do not compile and mean nothing. A *missed* mutant in a size constant, a log line or an equivalent expression is noise; a missed comparison or branch is a test to write, at the lowest layer that proves it ([choosing the test level](#choosing-the-test-level)). Cost: about 3 seconds per client mutant and 20-25 seconds per core mutant (the core's tests), divided by `--jobs`; a whole crate takes hours.
 
 ## Choosing the test level

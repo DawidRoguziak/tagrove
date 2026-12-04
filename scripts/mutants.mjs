@@ -359,6 +359,66 @@ function onPath(name) {
   return null;
 }
 
+// One run at a time per checkout: the runs share src-gpui/target-mutants (copies, output, the
+// mount points of REPO_INPUTS). The lock names its owner's PID; a lock whose owner is gone is
+// stale and is taken over.
+export function lockIsStale(text, isAlive) {
+  const pid = Number.parseInt(text, 10);
+  return !Number.isInteger(pid) || pid <= 0 || !isAlive(pid);
+}
+
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+function acquireLock() {
+  const lock = path.join(scratch, "active.lock");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      fs.writeFileSync(lock, `${process.pid}\n`, { flag: "wx" });
+      const release = () => {
+        try {
+          if (fs.readFileSync(lock, "utf8").trim() === String(process.pid)) fs.rmSync(lock);
+        } catch {}
+      };
+      process.on("exit", release);
+      return release;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      const owner = fs.readFileSync(lock, "utf8");
+      if (!lockIsStale(owner, processAlive)) {
+        throw new Error(
+          `another mutants run (PID ${owner.trim()}) holds ${path.relative(repoRoot, lock)}`
+        );
+      }
+      fs.rmSync(lock, { force: true });
+    }
+  }
+  throw new Error("cannot take the mutants lock");
+}
+
+// The survivors of missed.txt as records: "crates/x/src/a.rs:12:5: replace > with >= in f".
+export function parseMissed(text) {
+  return text
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const match = /^([^:]+):(\d+):(\d+): (.*)$/.exec(line);
+      if (!match) return { path: null, line: null, column: null, mutation: line };
+      return {
+        path: `src-gpui/${match[1]}`,
+        line: Number(match[2]),
+        column: Number(match[3]),
+        mutation: match[4]
+      };
+    });
+}
+
 function prepareScratch() {
   for (const dir of [scratch, path.join(scratch, "tools"), path.join(scratch, "tmp")]) {
     fs.mkdirSync(dir, { recursive: true });
@@ -456,6 +516,7 @@ function runInSandbox(mode, command, { watch = false } = {}) {
 
 async function install() {
   preflight();
+  acquireLock();
   const code = await runInSandbox("install", [
     "cargo",
     "install",
@@ -508,42 +569,76 @@ function writeDiff(options) {
   return { base, empty: diff.trim() === "", file: `${SANDBOX.out}/run-input/diff.patch` };
 }
 
-function summary() {
+function summary(options, base, code) {
   const out = path.join(scratch, "run", "mutants.out");
-  const count = (name) => {
+  const read = (name) => {
     try {
-      return fs.readFileSync(path.join(out, name), "utf8").split("\n").filter(Boolean).length;
+      return fs.readFileSync(path.join(out, name), "utf8");
     } catch {
-      return 0;
+      return "";
     }
   };
-  const missed = path.join(out, "missed.txt");
+  const lines = (name) => read(name).split("\n").filter(Boolean).length;
+  const record = {
+    exit_code: code,
+    mode: options.all ? "all" : "diff",
+    base,
+    crates: options.crates.map((name) => CRATES[name]),
+    files: options.files,
+    caught: lines("caught.txt"),
+    missed: lines("missed.txt"),
+    timeout: lines("timeout.txt"),
+    unviable: lines("unviable.txt"),
+    survivors: parseMissed(read("missed.txt")),
+    output: path.relative(repoRoot, out)
+  };
+  writeSummary(record);
   console.log(
-    "mutants: caught " +
-      count("caught.txt") +
-      ", missed " +
-      count("missed.txt") +
-      ", timeout " +
-      count("timeout.txt") +
-      ", unviable " +
-      count("unviable.txt")
+    `mutants: caught ${record.caught}, missed ${record.missed}, timeout ${record.timeout}, unviable ${record.unviable}`
   );
-  if (count("missed.txt")) {
-    console.log(`mutants: survivors (no test noticed them), ${path.relative(repoRoot, missed)}:`);
-    process.stdout.write(fs.readFileSync(missed, "utf8"));
+  if (record.missed) {
+    console.log(`mutants: survivors (no test noticed them), ${record.output}/missed.txt:`);
+    process.stdout.write(read("missed.txt"));
   }
+}
+
+// src-gpui/target-mutants/run/summary.json: what /review-changes --mutants and /deep-review read.
+function writeSummary(record) {
+  fs.mkdirSync(path.join(scratch, "run"), { recursive: true });
+  fs.writeFileSync(
+    path.join(scratch, "run", "summary.json"),
+    `${JSON.stringify(record, null, 2)}\n`
+  );
 }
 
 async function run(argv) {
   const options = parseRunArgs(argv);
+  preflight();
+  acquireLock();
   sandboxCheck();
   if (!fs.existsSync(path.join(scratch, "tools/bin/cargo-mutants"))) {
     throw new Error("cargo-mutants is not installed: bun run mutants:install");
   }
   let diffFile = null;
+  let base = null;
+  fs.rmSync(path.join(scratch, "run", "summary.json"), { force: true });
   if (!options.all) {
     const diff = writeDiff(options);
+    base = diff.base;
     if (diff.empty) {
+      writeSummary({
+        exit_code: 0,
+        mode: "diff",
+        base,
+        crates: options.crates.map((name) => CRATES[name]),
+        files: options.files,
+        caught: 0,
+        missed: 0,
+        timeout: 0,
+        unviable: 0,
+        survivors: [],
+        output: null
+      });
       console.log(
         `mutants: no Rust change of ${options.crates.join(", ")} against ${options.base}`
       );
@@ -560,7 +655,7 @@ async function run(argv) {
   const code = await runInSandbox("run", [...cargo, ...cargoMutantsArgs(options, diffFile)], {
     watch: true
   });
-  if (!options.list) summary();
+  if (!options.list) summary(options, base, code);
   return code;
 }
 

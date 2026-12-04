@@ -13,7 +13,7 @@ use media_tagger_client::{
     prefs::{MemoryPrefsStore, Prefs, PrefsStore},
     runtime::{RuntimeConfig, RuntimeInput},
     settings::{about::LegalText, layout, navigation, OperationSection, SettingsSection},
-    theme::ThemeName,
+    theme::{Palette, ThemeName},
 };
 use media_tagger_core::models::{ScanRoot, StartAssetQueryResult, VideoToolStatus};
 use media_tagger_gpui::{
@@ -293,9 +293,9 @@ fn cards_fit_the_window(widths: &[f32], cx: &mut TestAppContext) {
     }
 }
 
-/// `scrollIntoView({ block: "start" })` on a `.settings-section` (`scroll-margin-top:
-/// 96px`): the clicked section starts 96 px below the top of the window, whatever the
-/// header's height.
+/// `scrollIntoView({ block: "start" })` on a section: the clicked section starts at the
+/// scroll margin, where the first section starts below the header (124 px from the top
+/// of the window in design v2).
 #[gpui::test]
 fn a_navigation_click_brings_its_section_to_the_scroll_margin(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
@@ -419,10 +419,10 @@ fn a_click_on_a_section_the_page_ends_before_marks_the_last_section(cx: &mut Tes
     assert_eq!(state(&mut cx).2, SettingsSection::Scan);
 }
 
-/// The end of the page: `pb-4` of the panel and `pb-8` of the page view stay below
-/// the last section.
+/// The end of the page: the page's bottom padding (`py-6`) stays below the last
+/// section.
 #[gpui::test]
-fn the_end_of_the_page_keeps_both_bottom_paddings(cx: &mut TestAppContext) {
+fn the_end_of_the_page_keeps_its_bottom_padding(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (window, mut cx) = open_settings(&fixture, cx);
     let view = settings_view(&window, &cx);
@@ -443,7 +443,7 @@ fn the_end_of_the_page_keeps_both_bottom_paddings(cx: &mut TestAppContext) {
     let about = bounds(&settings::section_id(SettingsSection::About), &mut cx);
     assert_eq!(
         viewport.height - about.bottom(),
-        gpui::px(layout::PAGE_PADDING_BOTTOM + layout::VIEW_PADDING_BOTTOM)
+        gpui::px(layout::PAGE_PADDING_BOTTOM)
     );
 }
 
@@ -575,6 +575,7 @@ fn focused(handle: &gpui::FocusHandle, cx: &mut VisualTestContext) -> bool {
 
 /// The radios of `AppearanceSection.tsx`: the checked card is the group's one tab stop,
 /// the arrows move the focus and the selection (wrapping), Space selects the focused card.
+/// Tab leaves the group for the palette cards, the next group.
 #[gpui::test]
 fn the_theme_cards_are_one_tab_stop_driven_by_the_arrows(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
@@ -589,19 +590,19 @@ fn the_theme_cards_are_one_tab_stop_driven_by_the_arrows(cx: &mut TestAppContext
             .read_with(cx, |shell, cx| shell.runtime().read(cx).model().theme())
             .unwrap()
     };
-    let (dark, light, language) = view.read_with(&cx, |view, _| {
+    let (dark, light, palette) = view.read_with(&cx, |view, _| {
         (
             view.theme_focus(ThemeName::Dark).clone(),
             view.theme_focus(ThemeName::Light).clone(),
-            view.language_focus().clone(),
+            view.palette_focus(Palette::Indigo).clone(),
         )
     });
 
     focus(&dark, &mut cx);
     press("tab", &fixture, &mut cx);
     assert!(
-        focused(&language, &mut cx),
-        "Tab leaves the group for the language field"
+        focused(&palette, &mut cx),
+        "Tab leaves the group for the checked palette card"
     );
     press("shift-tab", &fixture, &mut cx);
     assert!(
@@ -716,20 +717,33 @@ fn the_navigation_links_and_the_legal_summaries_answer_enter_and_space(cx: &mut 
     assert!(!view.read_with(&cx, |view, _| view.legal_open(LegalText::License)));
 }
 
-/// `.settings-nav` and its links (`src/styles.css`): the navigation starts 96 px from
-/// the top and 24 px from the left, 240 px wide. A link is as high as its icon makes it:
-/// `UiIcon` keeps its own `h-5 w-5` (20 px) over the link's `h-4 w-4`, so a link is
-/// 40 px high and the links are 44 px apart.
+/// The navigation and its links, 240 px wide. Design v2 (D17): a link is its `label-lg` line (20 px) between 10 px paddings, 40 px
+/// high with an 18 px icon, and the links are 44 px apart. The navigation lies beside
+/// the first section, in the page's centred column.
 #[gpui::test]
-fn the_navigation_links_are_as_high_as_their_icons_make_them(cx: &mut TestAppContext) {
+fn the_navigation_links_are_as_high_as_their_label_lines_make_them(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (_window, mut cx) = open_settings(&fixture, cx);
-    assert_eq!(layout::nav::ICON_SIZE, 20.0);
+    assert_eq!(layout::nav::ICON_SIZE, 18.0);
     assert_eq!(layout::nav::LINK_HEIGHT, 40.0);
 
     let nav = bounds(settings::NAV_SELECTOR, &mut cx);
-    assert_eq!(nav.top(), gpui::px(layout::nav::STICKY_TOP));
-    assert_eq!(nav.left(), gpui::px(layout::PAGE_PADDING_X));
+    let viewport = cx.update(|window, _| window.viewport_size());
+    let columns = layout::columns(f32::from(viewport.width));
+    assert_eq!(nav.top(), gpui::px(layout::nav::TOP));
+    assert_eq!(nav.top(), gpui::px(navigation::SCROLL_MARGIN_TOP));
+    assert_eq!(nav.left(), gpui::px(columns.nav_left));
+    let scan = bounds(&settings::section_id(SettingsSection::Scan), &mut cx);
+    assert_eq!(
+        scan.top(),
+        nav.top(),
+        "the navigation starts beside the first section"
+    );
+    assert_eq!(
+        scan.left() - nav.right(),
+        gpui::px(layout::LAYOUT_GAP),
+        "the gap between the columns"
+    );
     assert_eq!(nav.size.width, gpui::px(layout::NAV_WIDTH));
     let links: Vec<_> = SettingsSection::ALL
         .iter()
@@ -741,7 +755,7 @@ fn the_navigation_links_are_as_high_as_their_icons_make_them(cx: &mut TestAppCon
     for pair in links.windows(2) {
         assert_eq!(pair[1].top() - pair[0].top(), gpui::px(44.0));
     }
-    // Seven links, six gaps, the padding and the border: the card ends 418 px from the
+    // Seven links, six gaps, the padding and the border: the box ends 446 px from the
     // top of the window.
     let count = SettingsSection::ALL.len() as f32;
     assert_eq!(
@@ -753,7 +767,7 @@ fn the_navigation_links_are_as_high_as_their_icons_make_them(cx: &mut TestAppCon
                 + 2.0
         )
     );
-    assert_eq!(nav.bottom(), gpui::px(418.0));
+    assert_eq!(nav.bottom(), gpui::px(446.0));
 }
 
 /// `onClick` of `SettingsNavigation.tsx` (`target.focus({ preventScroll: true })` on a
@@ -962,16 +976,18 @@ fn tab_goes_through_the_header_the_navigation_and_then_the_sections(cx: &mut Tes
     let fixture = Fixture::with_root();
     let (window, mut cx) = open_settings(&fixture, cx);
     let view = settings_view(&window, &cx);
-    let (links, sections, dark, field, license, privacy) = view.read_with(&cx, |view, _| {
-        (
-            SettingsSection::ALL.map(|section| view.nav_focus(section).clone()),
-            SettingsSection::ALL.map(|section| view.section_focus(section).clone()),
-            view.theme_focus(ThemeName::Dark).clone(),
-            view.language_focus().clone(),
-            view.legal_focus(LegalText::License).clone(),
-            view.legal_focus(LegalText::Privacy).clone(),
-        )
-    });
+    let (links, sections, dark, indigo, field, license, privacy) =
+        view.read_with(&cx, |view, _| {
+            (
+                SettingsSection::ALL.map(|section| view.nav_focus(section).clone()),
+                SettingsSection::ALL.map(|section| view.section_focus(section).clone()),
+                view.theme_focus(ThemeName::Dark).clone(),
+                view.palette_focus(Palette::Indigo).clone(),
+                view.language_focus().clone(),
+                view.legal_focus(LegalText::License).clone(),
+                view.legal_focus(LegalText::Privacy).clone(),
+            )
+        });
     /// Where the focus is.
     #[derive(Debug, Clone, Copy, PartialEq)]
     enum Place {
@@ -1127,8 +1143,8 @@ fn tab_goes_through_the_header_the_navigation_and_then_the_sections(cx: &mut Tes
     ));
     press("shift-tab", &fixture, &mut cx);
     assert!(
-        focused(&dark, &mut cx),
-        "the last control before the Language section"
+        focused(&indigo, &mut cx),
+        "the last control before the Language section: the checked palette card"
     );
     focus(&links[SettingsSection::Language.index()], &mut cx);
     activate("enter", &fixture, &mut cx);
@@ -1141,22 +1157,47 @@ fn tab_goes_through_the_header_the_navigation_and_then_the_sections(cx: &mut Tes
 /// (`text-2xl leading-tight` 30 px, `mt-0.5`, and a `text-xs` description of 16 px
 /// line height) inside its 1 px border. The heading block starts at the padding.
 #[gpui::test]
-fn the_settings_header_is_a_66_pixel_island(cx: &mut TestAppContext) {
+fn the_settings_header_is_an_84_pixel_card(cx: &mut TestAppContext) {
+    use media_tagger_client::shell::settings_header;
+
     let fixture = Fixture::with_root();
     let (_window, mut cx) = open_settings(&fixture, cx);
     let header = bounds(settings::HEADER_SELECTOR, &mut cx);
     let heading = bounds(settings::HEADING_SELECTOR, &mut cx);
-    // 1 + 8 + 30 + 2 + 16 + 8 + 1.
-    assert_eq!(header.size.height, gpui::px(66.), "{header:?}");
+    // 1 + 16 + 32 + 18 + 16 + 1.
+    assert_eq!(header.size.height, gpui::px(84.), "{header:?}");
+    // At most 1152 px wide and centred: (1440 - 1152) / 2 from the left.
+    let viewport = cx.update(|window, _| window.viewport_size());
+    let width =
+        (f32::from(viewport.width) - 2.0 * settings_header::SIDE).min(settings_header::MAX_WIDTH);
+    assert_eq!(header.size.width, gpui::px(width));
     assert_eq!(
         (header.left(), header.top()),
-        (gpui::px(20.), gpui::px(10.))
+        (
+            gpui::px((f32::from(viewport.width) - width) / 2.0),
+            gpui::px(settings_header::TOP)
+        )
     );
-    assert_eq!(heading.top(), header.top() + gpui::px(9.));
-    assert_eq!(heading.size.height, gpui::px(30.));
+    // The heading starts at the padding, a `headline-lg` line.
+    assert_eq!(heading.top(), header.top() + gpui::px(17.));
+    assert_eq!(heading.size.height, gpui::px(32.));
     // The page below starts under the header.
     let body = bounds(settings::BODY_SELECTOR, &mut cx);
-    assert!(body.top() >= header.bottom());
+    assert_eq!(body.top(), header.bottom());
+
+    // A window at its minimum width keeps the header 24 px from both sides.
+    cx.simulate_resize(gpui::size(
+        gpui::px(media_tagger_gpui::window::WINDOW_MIN_SIZE.0),
+        gpui::px(900.0),
+    ));
+    settle(&fixture, &mut cx);
+    let header = bounds(settings::HEADER_SELECTOR, &mut cx);
+    assert_eq!(header.left(), gpui::px(settings_header::SIDE));
+    assert_eq!(
+        header.right(),
+        gpui::px(media_tagger_gpui::window::WINDOW_MIN_SIZE.0 - settings_header::SIDE)
+    );
+    assert_eq!(header.size.height, gpui::px(84.));
 }
 
 /// Rests the pointer on `selector` for the delay of a tooltip and says whether the
@@ -1249,9 +1290,10 @@ fn the_page_and_an_unfolded_text_have_overlay_scrollbars(cx: &mut TestAppContext
     let rest = bar(&mut cx);
     assert_eq!(rest.opacity, 0.0);
     assert_eq!(rest.viewport, body);
+    let viewport = cx.update(|window, _| window.viewport_size());
     assert_eq!(
         body.right() - section.right(),
-        px(layout::PAGE_PADDING_X),
+        px(layout::columns(f32::from(viewport.width)).sections_right),
         "no gutter is kept for the bar"
     );
 
@@ -1460,8 +1502,12 @@ fn the_first_folder_page_scrolls_its_scan_section_to_the_middle_frame_by_frame(
     let duration = smooth_scroll_duration(target);
     assert!(duration > FRAME * 3 && duration < std::time::Duration::from_millis(200));
 
-    // The first frame that knows where the section lies starts the scroll.
-    pass(FRAME, &fixture, &mut cx);
+    // The first frame that knows where the section lies starts the scroll. The page may
+    // have drawn that frame while it settled: the logos of the palette cards arrive
+    // after the first frame and draw the page again.
+    if !scroll_state(&view, &mut cx).1 {
+        pass(FRAME, &fixture, &mut cx);
+    }
     assert_eq!(
         scroll_state(&view, &mut cx),
         (0.0, true, SettingsSection::Scan)
@@ -1734,4 +1780,167 @@ fn the_first_folder_page_with_room_for_its_scan_section_stays_at_its_top(cx: &mu
         );
     }
     assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0);
+}
+
+/// The palette cards (plan new-design-v2, D6): a radio group of their own beside the
+/// theme cards. The checked card is the group's one tab stop, the arrows move the focus
+/// and the palette (wrapping), Space selects the focused card, and every change is saved
+/// with the other preferences.
+#[gpui::test]
+fn the_palette_cards_are_one_tab_stop_driven_by_the_arrows(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_root();
+    let (window, mut cx) = open_settings(&fixture, cx);
+    let view = settings_view(&window, &cx);
+    view.update(&mut cx, |view, cx| {
+        view.navigate(SettingsSection::Appearance, cx)
+    });
+    cx.run_until_parked();
+    let palette = |cx: &VisualTestContext| {
+        window
+            .read_with(cx, |shell, cx| shell.runtime().read(cx).model().palette())
+            .unwrap()
+    };
+    let (cards, language) = view.read_with(&cx, |view, _| {
+        (
+            Palette::ALL.map(|palette| view.palette_focus(palette).clone()),
+            view.language_focus().clone(),
+        )
+    });
+    let [indigo, primer, obsidian, teal_coral] = cards;
+    let saved = |fixture: &Fixture| fixture.prefs.load().palette_or_default();
+
+    focus(&indigo, &mut cx);
+    press("tab", &fixture, &mut cx);
+    assert!(
+        focused(&language, &mut cx),
+        "Tab leaves the group for the language field"
+    );
+    press("shift-tab", &fixture, &mut cx);
+    assert!(
+        focused(&indigo, &mut cx),
+        "Shift+Tab lands on the checked card, not on the last one"
+    );
+
+    press("right", &fixture, &mut cx);
+    assert_eq!(palette(&cx), Palette::Primer);
+    assert!(focused(&primer, &mut cx));
+    assert_eq!(saved(&fixture), Palette::Primer, "the palette is saved");
+    press("down", &fixture, &mut cx);
+    assert_eq!(palette(&cx), Palette::Obsidian);
+    assert!(focused(&obsidian, &mut cx));
+    press("up", &fixture, &mut cx);
+    press("left", &fixture, &mut cx);
+    assert_eq!(palette(&cx), Palette::Indigo);
+    press("left", &fixture, &mut cx);
+    assert_eq!(palette(&cx), Palette::TealCoral, "the arrows wrap");
+    assert!(focused(&teal_coral, &mut cx));
+    assert_eq!(saved(&fixture), Palette::TealCoral);
+    // The theme stays what it was.
+    assert_eq!(
+        fixture.prefs.load().theme_or_default(),
+        ThemeName::Dark,
+        "the palette leaves the theme"
+    );
+
+    // The checked card is now the group's tab stop.
+    focus(&language, &mut cx);
+    press("shift-tab", &fixture, &mut cx);
+    assert!(focused(&teal_coral, &mut cx));
+
+    focus(&primer, &mut cx);
+    activate("space", &fixture, &mut cx);
+    assert_eq!(palette(&cx), Palette::Primer);
+    assert_eq!(saved(&fixture), Palette::Primer);
+}
+
+/// A click on a palette card draws the whole window in that palette: the active theme
+/// of the window, the logo of the header and the checked card follow the click, and the
+/// mode stays the same; the choice is saved.
+#[gpui::test]
+fn a_click_on_a_palette_card_recolours_the_window_and_changes_the_logo(cx: &mut TestAppContext) {
+    use media_tagger_client::theme::Theme;
+    use media_tagger_gpui::ui::theme as ui_theme;
+
+    let fixture = Fixture::with_root();
+    let (window, mut cx) = open_settings(&fixture, cx);
+    let view = settings_view(&window, &cx);
+    assert!(drawn(
+        &settings::header_logo_selector(Palette::Indigo),
+        &mut cx
+    ));
+
+    for palette in [
+        Palette::TealCoral,
+        Palette::Obsidian,
+        Palette::Primer,
+        Palette::Indigo,
+    ] {
+        view.update(&mut cx, |view, cx| {
+            view.navigate(SettingsSection::Appearance, cx)
+        });
+        settle(&fixture, &mut cx);
+        click(&settings::palette_choice_id(palette), &fixture, &mut cx);
+        assert_eq!(
+            cx.update(|_, cx| ui_theme::active(cx)),
+            Theme::new(palette, ThemeName::Dark),
+            "the window draws in {palette:?}"
+        );
+        assert_eq!(fixture.prefs.load().palette_or_default(), palette);
+        for other in Palette::ALL {
+            assert_eq!(
+                drawn(&settings::header_logo_selector(other), &mut cx),
+                other == palette,
+                "the header's logo is {palette:?}'s, not {other:?}'s"
+            );
+        }
+    }
+}
+
+/// The scroll-spy with the header of design v2: a section is marked once its top has
+/// passed the line 24 px below the scroll margin, and the margin is where the first
+/// section starts below the header.
+#[gpui::test]
+fn the_navigation_marks_the_section_past_the_line_below_the_header(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_root();
+    let (window, mut cx) = open_settings(&fixture, cx);
+    let view = settings_view(&window, &cx);
+    let header = bounds(settings::HEADER_SELECTOR, &mut cx);
+    let scan = bounds(&settings::section_id(SettingsSection::Scan), &mut cx);
+    assert_eq!(
+        scan.top(),
+        gpui::px(navigation::SCROLL_MARGIN_TOP),
+        "the first section starts at the scroll margin"
+    );
+    assert_eq!(
+        scan.top() - header.bottom(),
+        gpui::px(media_tagger_client::shell::settings_header::BODY_PADDING_TOP)
+    );
+    assert_eq!(
+        navigation::ACTIVE_LINE - navigation::SCROLL_MARGIN_TOP,
+        24.0
+    );
+
+    let appearance_top =
+        f32::from(bounds(&settings::section_id(SettingsSection::Appearance), &mut cx).top());
+    for (past, marked) in [
+        (-1.0, SettingsSection::Scan),
+        (0.0, SettingsSection::Appearance),
+        (1.0, SettingsSection::Appearance),
+    ] {
+        // Scrolled so far that Appearance's top lies `past` px above the line.
+        let offset = appearance_top - navigation::ACTIVE_LINE + past;
+        view.update(&mut cx, |view, cx| {
+            view.scroll_handle()
+                .set_offset(gpui::point(gpui::px(0.0), gpui::px(-offset)));
+            cx.notify();
+        });
+        settle(&fixture, &mut cx);
+        let top = bounds(&settings::section_id(SettingsSection::Appearance), &mut cx).top();
+        assert_eq!(top, gpui::px(navigation::ACTIVE_LINE - past));
+        assert_eq!(
+            view.read_with(&cx, |view, _| view.active_section()),
+            marked,
+            "Appearance {past} px past the line"
+        );
+    }
 }

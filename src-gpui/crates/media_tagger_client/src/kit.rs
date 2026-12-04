@@ -1,8 +1,8 @@
 //! The texts of the `kit` board (epic E05): every shared control in both modes of a
 //! palette, for review against design v2 (`docs/design/`). The board shows labels of the
 //! real screens, taken from the shared locale files like every text of the interface;
-//! only its palette switcher names the palettes by their stored value
-//! ([`crate::theme::Palette::css_name`]) until the settings page brings their names.
+//! its palette switcher names the palettes as the settings page's palette cards do
+//! ([`crate::theme::Palette::label_key`]).
 
 use crate::i18n::{I18n, Params};
 

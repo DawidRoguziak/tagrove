@@ -18,7 +18,7 @@ use media_tagger_client::{
     i18n::Language,
     prefs::MemoryPrefsStore,
     runtime::{RuntimeConfig, RuntimeInput},
-    settings::{about::AboutLink, layout, SettingsCommand, SettingsSection},
+    settings::{about::AboutLink, layout, navigation, SettingsCommand, SettingsSection},
     text::{field_visuals, FieldChrome, FieldState},
     theme::{Rgba, ThemeName},
 };
@@ -318,19 +318,25 @@ fn the_settings_page_draws_its_sections_and_marks_the_one_in_view() {
         headless.send(RuntimeInput::OpenSettings);
         assert_eq!(headless.active(), SettingsSection::Scan);
         let name = theme.css_name();
-        // The current link is drawn in the active suggestion colour: the navigation
-        // starts 24 px from the left and 96 px from the top, its first link 9 px in.
-        let link = headless.pixel(&format!("settings-scan-{name}.png"), 200.0, 115.0);
-        let Rgba { r, g, b, .. } = media_tagger_client::theme::Theme::from(theme)
-            .tokens()
-            .colors
-            .tagator_suggestion_active_bg;
-        for (channel, want) in link.iter().zip([r, g, b]) {
-            assert!(
-                (i32::from(*channel) - i32::from(want)).abs() <= 3,
-                "{name}: {link:?}"
-            );
-        }
+        // The current link is drawn in `primary` at the tint of its mode over the
+        // navigation's `surface_container_low`: the navigation starts beside the first
+        // section, its first link 9 px in; the point lies right of the label.
+        let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
+        let nav = layout::columns(WINDOW_SIZE.0).nav_left;
+        let top = layout::nav::TOP + 1.0 + layout::nav::PADDING;
+        let link = headless.pixel(
+            &format!("settings-scan-{name}.png"),
+            nav + layout::NAV_WIDTH - 20.0,
+            top + 4.0,
+        );
+        let want = mix(
+            tokens
+                .roles
+                .primary
+                .with_alpha_percent(layout::tint_percent(theme)),
+            opaque(tokens.roles.surface_container_low),
+        );
+        assert!(near(link, want), "{name}: {link:?}, wanted {want:?}");
 
         headless.navigate(SettingsSection::Appearance);
         assert_eq!(headless.active(), SettingsSection::Appearance);
@@ -342,6 +348,59 @@ fn the_settings_page_draws_its_sections_and_marks_the_one_in_view() {
     }
 }
 
+/// A palette chosen on the page draws the whole window in its colours (plan
+/// new-design-v2, D6): the page's background, the current navigation link and the
+/// section cards, in both modes, for every palette.
+#[test]
+fn a_palette_draws_the_whole_page_in_its_colours() {
+    use media_tagger_client::theme::{Palette, Theme};
+
+    if !renderer_available() {
+        return;
+    }
+    for mode in [ThemeName::Dark, ThemeName::Light] {
+        let mut headless = Headless::open(mode);
+        headless.send(RuntimeInput::OpenSettings);
+        for palette in [
+            Palette::TealCoral,
+            Palette::Obsidian,
+            Palette::Primer,
+            Palette::Indigo,
+        ] {
+            headless.send(RuntimeInput::SetPalette(palette));
+            headless.navigate(SettingsSection::Appearance);
+            let tokens = Theme::new(palette, mode).tokens();
+            let name = format!("{}-{}", palette.css_name(), mode.css_name());
+            let frame = headless.frame(&format!("settings-appearance-{name}.png"));
+            let page = frame.at(8.0, WINDOW_SIZE.1 - 8.0);
+            assert!(
+                near(page, opaque(tokens.roles.surface)),
+                "{name}: the page is {page:?}"
+            );
+            let nav = layout::columns(WINDOW_SIZE.0).nav_left;
+            // The second link, Appearance, 44 px below the first.
+            let link_top = layout::nav::TOP + 1.0 + layout::nav::PADDING + 44.0;
+            let link = frame.at(nav + layout::NAV_WIDTH - 20.0, link_top + 4.0);
+            let want = mix(
+                tokens
+                    .roles
+                    .primary
+                    .with_alpha_percent(layout::tint_percent(mode)),
+                opaque(tokens.roles.surface_container_low),
+            );
+            assert!(
+                near(link, want),
+                "{name}: the link is {link:?}, wanted {want:?}"
+            );
+            let card = frame.at(card_left() + 8.0, navigation::SCROLL_MARGIN_TOP + 8.0);
+            assert!(
+                near(card, opaque(layout::card_fill(tokens))),
+                "{name}: the card is {card:?}"
+            );
+        }
+    }
+}
+
 /// `AboutSection.tsx`, `failedUrl()`: the message in the error colour and, below it,
 /// the address in a field with the frame of every `input` of the stylesheet.
 #[test]
@@ -350,9 +409,8 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
         return;
     }
     for theme in [ThemeName::Dark, ThemeName::Light] {
-        let colors = &media_tagger_client::theme::Theme::from(theme)
-            .tokens()
-            .colors;
+        let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
+        let colors = &tokens.roles;
         let name = theme.css_name();
         let mut headless = Headless::open(theme);
         headless.send(RuntimeInput::OpenSettings);
@@ -387,7 +445,7 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
 
         // The field: a field's fill (`text::field_visuals`) on the card, as wide as the
         // card's content.
-        let card = opaque(colors.surface_solid);
+        let card = opaque(layout::card_fill(tokens));
         let fill = mix(
             field_visuals(
                 media_tagger_client::theme::Theme::from(theme).tokens(),
@@ -444,13 +502,20 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
     }
 }
 
-/// The measures of `.settings-layout` and a section card that the checks below read
-/// pixels by: the card's left edge, and the first `.settings-operation` row of a data
-/// card brought to the scroll margin (border, padding, the heading's line, the gap).
-const CARD_LEFT: f32 = layout::PAGE_PADDING_X + layout::NAV_WIDTH + layout::LAYOUT_GAP;
-const CARD_RIGHT: f32 = WINDOW_SIZE.0 - layout::PAGE_PADDING_X;
-const FIRST_ROW_TOP: f32 =
-    96.0 + 1.0 + layout::card::PADDING + layout::card::HEADING_LINE_HEIGHT + layout::data::GAP;
+/// The measures of the page and a section card that the checks below read pixels by:
+/// the card's left and right edges, and the first operation row of a data card brought
+/// to the scroll margin (border, padding, the heading's line, the gap).
+fn card_left() -> f32 {
+    layout::columns(WINDOW_SIZE.0).sections_left
+}
+fn card_right() -> f32 {
+    WINDOW_SIZE.0 - layout::columns(WINDOW_SIZE.0).sections_right
+}
+const FIRST_ROW_TOP: f32 = navigation::SCROLL_MARGIN_TOP
+    + 1.0
+    + layout::card::PADDING
+    + layout::card::HEADING.size * layout::card::HEADING.line_height
+    + layout::card::GAP;
 
 /// Epic E18, reviewed against `ImportExportSection.tsx`, `DuplicatesSection.tsx`,
 /// `DuplicateResolverDialog.tsx`, `DuplicateGroupCard.tsx` and `DuplicateAssetCard.tsx`
@@ -461,13 +526,12 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
         return;
     }
     for theme in [ThemeName::Dark, ThemeName::Light] {
-        let colors = &media_tagger_client::theme::Theme::from(theme)
-            .tokens()
-            .colors;
+        let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
+        let colors = &tokens.roles;
         let name = theme.css_name();
         let mut headless = Headless::open(theme);
         headless.send(RuntimeInput::OpenSettings);
-        let row_x = CARD_LEFT + 1.0 + layout::card::PADDING + 4.0;
+        let row_x = card_left() + 1.0 + layout::card::PADDING + 4.0;
         let row_y = FIRST_ROW_TOP + 4.0;
 
         // The import/export card at the scroll margin, with its first operation row.
@@ -476,13 +540,13 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
         let frame = headless.frame(&format!("settings-import-export-{name}.png"));
         assert!(
             near(
-                frame.at(CARD_LEFT + 8.0, 104.0),
-                opaque(colors.surface_solid)
+                frame.at(card_left() + 8.0, navigation::SCROLL_MARGIN_TOP + 8.0),
+                opaque(layout::card_fill(tokens))
             ),
             "{name}: the card"
         );
         assert!(
-            near(frame.at(row_x, row_y), opaque(colors.surface_muted)),
+            near(frame.at(row_x, row_y), opaque(layout::row_fill(tokens))),
             "{name}: the CSV row"
         );
 
@@ -510,12 +574,7 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
             .expect("the window is open");
         headless.settle();
         let frame = headless.frame(&format!("settings-duplicates-resolver-focus-{name}.png"));
-        check_resolver(
-            &frame,
-            theme,
-            page_corner,
-            Some(opaque(colors.base_content)),
-        );
+        check_resolver(&frame, theme, page_corner, Some(opaque(colors.primary)));
 
         // The duplicate card after the scan: Start and the last result beside it.
         headless.command(SettingsCommand::CloseDuplicateDialog);
@@ -523,13 +582,13 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
         assert_eq!(headless.active(), SettingsSection::Duplicates);
         let frame = headless.frame(&format!("settings-duplicates-{name}.png"));
         assert!(
-            near(frame.at(row_x, row_y), opaque(colors.surface_muted)),
+            near(frame.at(row_x, row_y), opaque(layout::row_fill(tokens))),
             "{name}: the duplicate row"
         );
         // From the row's right padding leftwards: the muted result line, then the
         // primary Start button.
-        let y = FIRST_ROW_TOP + layout::operation::PADDING + 6.0;
-        let right = CARD_RIGHT - 1.0 - layout::card::PADDING - layout::operation::PADDING;
+        let y = FIRST_ROW_TOP + 1.0 + layout::operation::PADDING + 16.0;
+        let right = card_right() - 1.0 - layout::card::PADDING - 1.0 - layout::operation::PADDING;
         let primary: Vec<f32> = (0..400)
             .map(|step| right - step as f32)
             .filter(|x| near(frame.at(*x, y), opaque(colors.primary)))
@@ -550,15 +609,13 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
 }
 
 /// The resolver over the page: the dialog's surface, the dimmed page beside it, and the
-/// first rename field's frame (border and fill of `border-base-content/20
-/// bg-base-100/70` on the asset card), found by its top border so the check does not
-/// depend on a rounded line height above it. `outline` is the colour of the outline a
-/// focused field shows; without one nothing is drawn around the field.
+/// first rename field's frame (an `outline_variant` edge around the field's fill on
+/// the asset card), found by its top border so the check does not depend on a rounded
+/// line height above it. `outline` is the colour of the outline a focused field
+/// shows; without one nothing is drawn around the field.
 fn check_resolver(frame: &Frame, theme: ThemeName, page_corner: [u8; 3], outline: Option<[u8; 3]>) {
     use layout::resolver;
-    let colors = &media_tagger_client::theme::Theme::from(theme)
-        .tokens()
-        .colors;
+    let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
     let name = theme.css_name();
     let dialog_top = (WINDOW_SIZE.1 - resolver::height(WINDOW_SIZE.1)) / 2.0;
     let surface =
@@ -573,30 +630,9 @@ fn check_resolver(frame: &Frame, theme: ThemeName, page_corner: [u8; 3], outline
         "{name}: the page beside the dialog is dimmed"
     );
 
-    let group = mix(
-        colors
-            .base_100
-            .with_alpha_percent(resolver::GROUP_FILL_PERCENT),
-        surface,
-    );
-    let card = mix(
-        colors
-            .base_200
-            .with_alpha_percent(resolver::ASSET_FILL_PERCENT),
-        group,
-    );
-    let border = mix(
-        colors
-            .base_content
-            .with_alpha_percent(resolver::INPUT_BORDER_PERCENT),
-        card,
-    );
-    let fill = mix(
-        colors
-            .base_100
-            .with_alpha_percent(resolver::INPUT_FILL_PERCENT),
-        card,
-    );
+    let card = opaque(resolver::asset_fill(tokens));
+    let border = opaque(tokens.roles.outline_variant);
+    let fill = opaque(resolver::input_fill(tokens));
     // Right of the text, in the middle of the dialog: a column through the first card.
     let x = WINDOW_SIZE.0 / 2.0 + 200.0;
     // Below the card's top border and the lines above the field.

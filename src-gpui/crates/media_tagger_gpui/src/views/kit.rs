@@ -60,14 +60,17 @@ impl KitView {
         let mut subscriptions = Vec::new();
         // Both modes of the palette active when the board opens.
         let palette = theme::active(cx).palette;
-        // The palettes are named by their stored value: the board is a review tool and
-        // the translated names come with the settings page (plan new-design-v2, E7).
+        // The palettes by the names the settings page gives them, their stored value as
+        // the option's value.
         let palette_control = cx.new(|cx| {
+            let i18n = I18n::new(Language::En);
             let mut control = SegmentedControl::new(
-                I18n::new(Language::En).t("settings.appearance.heading"),
+                i18n.t("settings.palette.label"),
                 Palette::ALL
                     .into_iter()
-                    .map(|palette| SegmentedOption::new(palette.css_name(), palette.css_name()))
+                    .map(|palette| {
+                        SegmentedOption::new(palette.css_name(), i18n.t(palette.label_key()))
+                    })
                     .collect(),
                 Some(palette.css_name().into()),
                 cx,

@@ -1,182 +1,320 @@
-//! The measures of the settings page, in CSS pixels: `src/styles.css` (`.settings-*`,
-//! `.theme-*`, the base field) and the Tailwind classes of `SettingsPanel.tsx` and its
-//! sections.
+//! The measures of the settings page, in CSS pixels: design v2 (`docs/design/mockups/settings.html`,
+//! plan new-design-v2 D6 and D17). The mockup shows the header, the navigation, the scan
+//! section and the appearance section; the other sections take the same card and row
+//! skeleton.
 
-/// The page around the card: `px-4 pb-4 sm:px-6` (the window is never narrower than
-/// `sm`).
+use crate::theme::{Rgba, Shadow, ThemeName, ThemeTokens};
+
+/// The page: at most `max-w-6xl` wide and centred, `px-6`; the header above it is as
+/// wide and the columns lie 24 px inside it.
+pub const PAGE_MAX_WIDTH: f32 = 1152.0;
 pub const PAGE_PADDING_X: f32 = 24.0;
-pub const PAGE_PADDING_BOTTOM: f32 = 16.0;
-/// The bottom of the page view (`pb-8` of `AppSettingsView`).
-pub const VIEW_PADDING_BOTTOM: f32 = 32.0;
+/// Below the last section (`py-6`).
+pub const PAGE_PADDING_BOTTOM: f32 = 24.0;
 
-/// `.settings-layout`: navigation and sections; two columns from 1000 px.
-pub const LAYOUT_GAP: f32 = 16.0;
-pub const LAYOUT_MAX_WIDTH: f32 = 1440.0;
+/// The navigation column beside the sections: `grid-cols-[240px_1fr] gap-6`.
+pub const LAYOUT_GAP: f32 = 24.0;
 pub const NAV_WIDTH: f32 = 240.0;
 
-/// `.settings-nav` and its links.
-pub mod nav {
-    pub const PADDING: f32 = 8.0;
-    pub const GAP: f32 = 4.0;
-    /// `position: sticky; top: 96px` from the top of the page.
-    pub const STICKY_TOP: f32 = 96.0;
-    pub const LINK_GAP: f32 = 10.0;
-    pub const LINK_PADDING_Y: f32 = 10.0;
-    pub const LINK_PADDING_X: f32 = 12.0;
-    pub const LINK_FONT_SIZE: f32 = 13.0;
-    /// 20 px: the `h-4 w-4` the link gives `UiIcon` loses to the icon's own `h-5 w-5`,
-    /// which comes later in the stylesheet. The icon is also what makes a link 40 px
-    /// high (its text line is 19.5 px).
-    pub const ICON_SIZE: f32 = 20.0;
-    /// A link's height: the icon between the two paddings.
-    pub const LINK_HEIGHT: f32 = ICON_SIZE + 2.0 * LINK_PADDING_Y;
-    /// `box-shadow: inset 2px 0 var(--color-primary)` of the current link.
-    pub const ACTIVE_EDGE: f32 = 2.0;
+/// Where the page's two columns lie in a window `viewport_width` wide: the page is
+/// centred and at most [`PAGE_MAX_WIDTH`] wide, its padding inside that width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Columns {
+    /// The navigation's left edge, from the window's left edge.
+    pub nav_left: f32,
+    /// The sections' left edge, from the window's left edge.
+    pub sections_left: f32,
+    /// The room right of the sections, to the window's right edge.
+    pub sections_right: f32,
 }
 
-/// The column of sections (`grid gap-5`).
-pub const SECTIONS_GAP: f32 = 20.0;
+pub fn columns(viewport_width: f32) -> Columns {
+    let page = viewport_width.min(PAGE_MAX_WIDTH);
+    let inset = ((viewport_width - page) / 2.0).max(0.0) + PAGE_PADDING_X;
+    Columns {
+        nav_left: inset,
+        sections_left: inset + NAV_WIDTH + LAYOUT_GAP,
+        sections_right: inset,
+    }
+}
 
-/// A section card: `grid gap-5 rounded-[var(--radius-surface)] border p-5`.
+/// The alpha of a `primary` tint (the current navigation link, the folder tile, the
+/// chosen language): `primary/10` in the light mode, `primary/15` in the dark one.
+pub const fn tint_percent(mode: ThemeName) -> u8 {
+    match mode {
+        ThemeName::Light => 10,
+        ThemeName::Dark => 15,
+    }
+}
+
+/// The fill of the header and of a section card: `surface_container_lowest` in the
+/// light mode, `surface_container_low` in the dark one, so the fields and rows on
+/// `surface_container` stand out in the dark.
+pub const fn card_fill(tokens: &ThemeTokens) -> Rgba {
+    match tokens.name {
+        ThemeName::Light => tokens.roles.surface_container_lowest,
+        ThemeName::Dark => tokens.roles.surface_container_low,
+    }
+}
+
+/// The fill of a row inside a card (a scan path, an operation, a legal text):
+/// `surface_container_low` in the light mode, `surface_container` in the dark one.
+pub const fn row_fill(tokens: &ThemeTokens) -> Rgba {
+    match tokens.name {
+        ThemeName::Light => tokens.roles.surface_container_low,
+        ThemeName::Dark => tokens.roles.surface_container,
+    }
+}
+
+/// `shadow-sm` of the header and the cards: `0 1px 2px 0 rgb(0 0 0 / 0.05)`.
+pub const CARD_SHADOW: [Shadow; 1] = [Shadow::drop(
+    1.0,
+    2.0,
+    Rgba::hex(0x000000).with_alpha_percent(5),
+)];
+
+/// The navigation: a box of links on `surface_container_low`.
+pub mod nav {
+    use crate::theme::{TextStep, TYPOGRAPHY};
+
+    /// `p-2 gap-1 rounded-lg border`.
+    pub const PADDING: f32 = 8.0;
+    pub const GAP: f32 = 4.0;
+    pub const RADIUS: f32 = 16.0;
+    /// From the top of the view: beside the first section. The navigation does not
+    /// scroll with the page.
+    pub const TOP: f32 = crate::shell::settings_header::BODY_TOP;
+    /// A link: `gap-3 px-3.5 py-2.5 rounded-md`, `label-lg`, an 18 px icon.
+    pub const LINK_GAP: f32 = 12.0;
+    pub const LINK_PADDING_Y: f32 = 10.0;
+    pub const LINK_PADDING_X: f32 = 14.0;
+    pub const LINK_RADIUS: f32 = 12.0;
+    pub const LINK_TEXT: TextStep = TYPOGRAPHY.label_lg;
+    pub const ICON_SIZE: f32 = 18.0;
+    /// A link's height: the label's line between the two paddings (the icon is
+    /// smaller than the line).
+    pub const LINK_HEIGHT: f32 = 20.0 + 2.0 * LINK_PADDING_Y;
+    /// The fill of "Danger zone" under the pointer: `error_container/50`.
+    pub const DANGER_HOVER_PERCENT: u8 = 50;
+}
+
+/// The column of sections (`flex-col gap-6`).
+pub const SECTIONS_GAP: f32 = 24.0;
+
+/// A section card: `rounded-lg border p-6 flex-col gap-4` with `shadow-sm`.
 pub mod card {
-    pub const PADDING: f32 = 20.0;
-    pub const GAP: f32 = 20.0;
-    /// The heading (`text-lg`, 18 px, `leading` 1.75rem).
-    pub const HEADING_SIZE: f32 = 18.0;
-    pub const HEADING_LINE_HEIGHT: f32 = 28.0;
-    /// The description under it: `mt-1 text-sm leading-relaxed`.
-    pub const DESCRIPTION_MARGIN_TOP: f32 = 4.0;
-    pub const DESCRIPTION_SIZE: f32 = 13.0;
-    pub const DESCRIPTION_LINE_HEIGHT: f32 = 1.625;
-    /// The scan section's text column (`max-w-[680px]`).
+    use crate::theme::{TextStep, TYPOGRAPHY};
+
+    pub const PADDING: f32 = 24.0;
+    pub const GAP: f32 = 16.0;
+    pub const RADIUS: f32 = 16.0;
+    pub const BORDER: f32 = 1.0;
+    /// The heading: `headline-md` in the display family.
+    pub const HEADING: TextStep = TYPOGRAPHY.heading_section;
+    /// The description under it: `body-sm` in `on_surface_variant`.
+    pub const DESCRIPTION: TextStep = TYPOGRAPHY.body_sm;
+    /// Between the heading block and the action beside it (`gap-4`).
+    pub const HEADER_GAP: f32 = 16.0;
+    /// The scan section's text column.
     pub const SCAN_TEXT_MAX_WIDTH: f32 = 680.0;
     /// The highlight of the scan section opened by "Add first folder":
     /// `border-primary/60` with a 3 px ring of `primary/16`.
     pub const HIGHLIGHT_BORDER_PERCENT: u8 = 60;
     pub const HIGHLIGHT_RING: f32 = 3.0;
     pub const HIGHLIGHT_RING_PERCENT: u8 = 16;
+    /// A label over a group of a card (`label-md`: "Attached scan paths", "Theme",
+    /// "Palette"), 8 px above the group.
+    pub const LABEL: TextStep = TYPOGRAPHY.label_md;
+    pub const LABEL_GAP: f32 = 8.0;
+}
+
+/// The scan section's "Choose folder": a primary pill `px-5 py-2`, `label-lg`, an
+/// 18 px `folder-plus` icon.
+pub mod choose_folder {
+    pub const HEIGHT: f32 = 36.0;
+    pub const PADDING_X: f32 = 20.0;
+    pub const ICON_SIZE: f32 = 18.0;
+    pub const GAP: f32 = 8.0;
 }
 
 /// The scan section's root list.
 pub mod roots {
-    /// `grid gap-3 border-t pt-4`.
-    pub const BLOCK_GAP: f32 = 12.0;
-    pub const BLOCK_PADDING_TOP: f32 = 16.0;
-    /// The list heading: `text-xs font-semibold`.
-    pub const HEADING_SIZE: f32 = 12.0;
-    /// `grid gap-2`.
+    use crate::theme::{TextStep, TYPOGRAPHY};
+
+    /// `flex-col gap-2`.
     pub const LIST_GAP: f32 = 8.0;
-    /// A row: `gap-3 rounded border bg-base-200/38 p-2.5`.
+    /// A row: `gap-3 p-3 rounded-md border`.
     pub const ROW_GAP: f32 = 12.0;
-    pub const ROW_PADDING: f32 = 10.0;
-    pub const ROW_FILL_PERCENT: u8 = 38;
-    /// The folder tile: `h-9 w-9 bg-primary/10` with an 18 px icon.
+    pub const ROW_PADDING: f32 = 12.0;
+    pub const ROW_RADIUS: f32 = 12.0;
+    /// The folder tile: `h-9 w-9 rounded-md bg-primary/10` with an 18 px icon in
+    /// `primary`.
     pub const TILE_SIZE: f32 = 36.0;
-    pub const TILE_FILL_PERCENT: u8 = 10;
+    pub const TILE_RADIUS: f32 = 12.0;
     pub const ICON_SIZE: f32 = 18.0;
-    /// The path: `text-[13px] font-mono`.
-    pub const PATH_SIZE: f32 = 13.0;
-    /// The row's actions: `gap-2`, the switch's label `gap-2 text-sm`.
-    pub const ACTIONS_GAP: f32 = 8.0;
-    /// "No scan paths": `p-5`.
-    pub const EMPTY_PADDING: f32 = 20.0;
+    /// The path: `mono-sm` in `on_surface`.
+    pub const PATH: TextStep = TYPOGRAPHY.mono_sm;
+    /// The row's actions (`gap-3`) and the switch's label (`body-sm`).
+    pub const ACTIONS_GAP: f32 = 12.0;
+    pub const SWITCH_TEXT: TextStep = TYPOGRAPHY.body_sm;
+    /// Rescan and Remove: pills `px-3`, 28 px high.
+    pub const ACTION_HEIGHT: f32 = 28.0;
+    pub const ACTION_PADDING_X: f32 = 12.0;
+    /// "No scan paths": a row's padding and radius.
+    pub const EMPTY_PADDING: f32 = 12.0;
 }
 
-/// `.settings-operation`: a row with a description and its actions.
+/// The scan section's footer: `pt-3 border-t`, the ffmpeg and ffprobe chips on the
+/// left and the operations' pills on the right, the operations' descriptions below.
+pub mod footer {
+    use crate::theme::{TextStep, TYPOGRAPHY};
+
+    pub const PADDING_TOP: f32 = 12.0;
+    pub const GAP: f32 = 12.0;
+    /// A tool chip: `gap-1.5 px-2.5 py-1 rounded-full`, `mono-sm`, an 8 px dot.
+    pub const CHIP_GAP: f32 = 6.0;
+    pub const CHIP_PADDING_X: f32 = 10.0;
+    pub const CHIP_PADDING_Y: f32 = 4.0;
+    pub const CHIP_TEXT: TextStep = TYPOGRAPHY.mono_sm;
+    pub const DOT_SIZE: f32 = 8.0;
+    /// The pills: `gap-2`, `px-4`.
+    pub const ACTIONS_GAP: f32 = 8.0;
+    pub const BUTTON_PADDING_X: f32 = 16.0;
+    /// The descriptions under the footer: `body-sm`, 4 px apart.
+    pub const NOTES_GAP: f32 = 4.0;
+    pub const NOTE: TextStep = TYPOGRAPHY.body_sm;
+}
+
+/// An operation row of the import/export and the duplicate card: a description and its
+/// actions in a row of the scan path's look.
 pub mod operation {
+    use crate::theme::{TextStep, TYPOGRAPHY};
+
     pub const GAP: f32 = 16.0;
     pub const PADDING: f32 = 12.0;
-    pub const TEXT_SIZE: f32 = 12.0;
-    pub const TEXT_LINE_HEIGHT: f32 = 1.5;
+    pub const RADIUS: f32 = 12.0;
+    pub const TEXT: TextStep = TYPOGRAPHY.body_sm;
     pub const ACTIONS_GAP: f32 = 8.0;
 }
 
-/// The video tool line: `flex gap-3 text-xs`.
-pub const VIDEO_TOOLS_GAP: f32 = 12.0;
-
-/// `SectionOperationStatus`: `grid gap-1`, the loading line `gap-2 text-xs`.
+/// `SectionOperationStatus`: `grid gap-1`, the loading line `gap-2`, `body-sm`.
 pub mod status {
+    use crate::theme::{TextStep, TYPOGRAPHY};
+
     pub const GAP: f32 = 4.0;
     pub const LOADER_GAP: f32 = 8.0;
-    pub const TEXT_SIZE: f32 = 12.0;
+    pub const TEXT: TextStep = TYPOGRAPHY.body_sm;
 }
 
-/// The theme cards (`.theme-choices`, `.theme-choice`, `.theme-preview`).
-pub mod theme_choice {
-    /// The fieldset: `max-w-[480px]`, two columns with a 12 px gap.
-    pub const MAX_WIDTH: f32 = 480.0;
-    pub const GAP: f32 = 12.0;
-    /// The legend: `text-xs font-semibold`, 8 px above the cards.
-    pub const LEGEND_SIZE: f32 = 12.0;
-    pub const LEGEND_MARGIN_BOTTOM: f32 = 8.0;
-    /// A card: `gap 8px; padding 8px; border: 1px solid; font-size 12px; font-weight
-    /// 600`.
+/// The appearance section (plan new-design-v2, D6): two mode cards, then a row of four
+/// palette cards. Both are cards of one look: `p-3 rounded-lg`, a 1 px
+/// `outline_variant` edge, the chosen one a 2 px `primary` edge with a
+/// `check-circle` in `primary`.
+pub mod appearance {
+    use crate::theme::{Rgba, TextStep, ThemeName, ThemeTokens, TYPOGRAPHY};
+
+    /// Between the cards of a group (`gap-4`).
+    pub const GAP: f32 = 16.0;
+    pub const CARD_PADDING: f32 = 12.0;
+    pub const CARD_RADIUS: f32 = 16.0;
     pub const CARD_GAP: f32 = 8.0;
-    pub const CARD_PADDING: f32 = 8.0;
-    pub const CARD_BORDER: f32 = 1.0;
-    pub const CARD_FONT_SIZE: f32 = 12.0;
-    /// The card of the focused radio: `.choice-input:focus-visible + span { outline:
-    /// 2px solid var(--color-primary); outline-offset: 2px; }`, 2 px off the card's
-    /// border and not the 3 px of the base `:focus-visible` rule.
+    /// The edge of a card, and of the chosen one. The padding takes up the difference,
+    /// so the content of both lies at the same place.
+    pub const BORDER: f32 = 1.0;
+    pub const CHECKED_BORDER: f32 = 2.0;
+    /// The focus ring of a card: 2 px off its edge.
     pub const FOCUS_OUTLINE_OFFSET: f32 = 2.0;
-    /// The preview: 64 px high, a 14 px bar over a tile row and a 24 % panel, 5 px
-    /// gaps, radius 6.
-    pub const PREVIEW_HEIGHT: f32 = 64.0;
-    pub const PREVIEW_BAR: f32 = 14.0;
-    pub const PREVIEW_GAP: f32 = 5.0;
-    pub const PREVIEW_RADIUS: f32 = 6.0;
-    pub const PREVIEW_PANEL_FRACTION: f32 = 0.24;
-    /// The tiles: 28 % wide stripes with 5 % gaps, radius 3.
-    pub const PREVIEW_TILE_FRACTION: f32 = 0.28;
-    pub const PREVIEW_TILE_STEP: f32 = 0.33;
-    pub const PREVIEW_TILE_RADIUS: f32 = 3.0;
-    // The colours of a preview are those of its mode in the active palette: the
-    // workspace `base_200`, the panel `base_100`, the tile `base_300` and the border
-    // `border_strong` of `theme::ThemeColors`.
+    /// The label of a card (`label-lg`) and the check beside it.
+    pub const LABEL: TextStep = TYPOGRAPHY.label_lg;
+    pub const CHECK_SIZE: f32 = 18.0;
+    /// The preview of a mode: 96 px high, `rounded-md border p-2.5 gap-2`, a 96 × 12
+    /// `primary` pill over four tiles (`grid-cols-4 gap-1.5`, `rounded-sm`). Its
+    /// colours are the mode's in the active palette: `surface`, `outline_variant`,
+    /// `primary` and `surface_container_high`.
+    pub const PREVIEW_HEIGHT: f32 = 96.0;
+    pub const PREVIEW_RADIUS: f32 = 12.0;
+    pub const PREVIEW_PADDING: f32 = 10.0;
+    pub const PREVIEW_GAP: f32 = 8.0;
+    pub const PREVIEW_BAR_WIDTH: f32 = 96.0;
+    pub const PREVIEW_BAR_HEIGHT: f32 = 12.0;
+    pub const PREVIEW_TILES: usize = 4;
+    pub const PREVIEW_TILE_GAP: f32 = 6.0;
+    pub const PREVIEW_TILE_RADIUS: f32 = 6.0;
+    /// A palette card: the palette's logo and three swatches of the palette in the
+    /// current mode (`primary`, `secondary`, `surface`), round, with an
+    /// `outline_variant` edge.
+    pub const LOGO_SIZE: f32 = 28.0;
+    pub const SWATCH_SIZE: f32 = 16.0;
+    pub const SWATCH_GAP: f32 = 4.0;
+
+    /// The edge and the padding of a card: the chosen one's 2 px edge takes 1 px of its
+    /// padding.
+    pub const fn card_edge(checked: bool) -> (f32, f32) {
+        if checked {
+            (CHECKED_BORDER, CARD_PADDING)
+        } else {
+            (BORDER, CARD_PADDING + CHECKED_BORDER - BORDER)
+        }
+    }
+
+    /// The fill of a card: the chosen one `surface_container_low` in the light mode,
+    /// any other `surface_container_lowest`; every card `surface_container` in the
+    /// dark mode.
+    pub const fn card_fill(tokens: &ThemeTokens, checked: bool) -> Rgba {
+        match (tokens.name, checked) {
+            (ThemeName::Light, true) => tokens.roles.surface_container_low,
+            (ThemeName::Light, false) => tokens.roles.surface_container_lowest,
+            (ThemeName::Dark, _) => tokens.roles.surface_container,
+        }
+    }
 }
 
-/// The language select (`.theme-select h-9 w-full max-w-[480px] text-sm` over the
-/// base field: `padding: 8px 10px`, `padding-right: 30px`, a 14 px chevron 8 px from
-/// the right).
+/// The language select: a field of the shared look (`text::field_visuals`), 36 px
+/// high and at most 480 px wide, with a 16 px chevron 10 px from the right.
 pub mod select {
     pub const HEIGHT: f32 = 36.0;
     pub const MAX_WIDTH: f32 = 480.0;
-    pub const PADDING_X: f32 = 10.0;
-    pub const PADDING_RIGHT: f32 = 30.0;
-    pub const CHEVRON_SIZE: f32 = 14.0;
-    pub const CHEVRON_RIGHT: f32 = 8.0;
+    pub const RADIUS: f32 = 12.0;
+    pub const PADDING_X: f32 = 12.0;
+    pub const PADDING_RIGHT: f32 = 34.0;
+    pub const CHEVRON_SIZE: f32 = 16.0;
+    pub const CHEVRON_RIGHT: f32 = 10.0;
     pub const FONT_SIZE: f32 = 13.0;
-    /// The open list's rows.
-    pub const OPTION_HEIGHT: f32 = 28.0;
+    /// The open list: `rounded-md p-1`, rows 32 px high and `rounded-sm`.
+    pub const LIST_PADDING: f32 = 4.0;
+    pub const LIST_OFFSET: f32 = 4.0;
+    pub const OPTION_HEIGHT: f32 = 32.0;
+    pub const OPTION_RADIUS: f32 = 6.0;
     /// The chevron's stroke, drawn at 1.8 on a 24-unit box in `on_surface_variant`.
     pub const CHEVRON_STROKE: f32 = 1.8;
 }
 
-/// The danger zone: `gap-4 border-error/20 bg-error/5 p-5`, the heading `text-base`.
+/// The danger zone: a card with an `error` edge on `error_container/30`, its heading
+/// in `error`.
 pub mod danger {
-    pub const GAP: f32 = 16.0;
-    pub const BORDER_PERCENT: u8 = 20;
-    pub const FILL_PERCENT: u8 = 5;
-    pub const HEADING_SIZE: f32 = 13.0;
+    pub const FILL_PERCENT: u8 = 30;
     pub const HINT_MAX_WIDTH: f32 = 760.0;
-    pub const HINT_SIZE: f32 = 12.0;
 }
 
-/// The import/export and the duplicate card: `grid gap-4 ... p-5`, a tighter column
-/// than the other cards'.
+/// The import/export and the duplicate card.
 pub mod data {
-    pub const GAP: f32 = 16.0;
-    /// The warning under the import/export status: `text-xs leading-[1.4] text-error`.
-    pub const HINT_SIZE: f32 = 12.0;
-    pub const HINT_LINE_HEIGHT: f32 = 1.4;
-    /// The duplicate section's Start button and its last result: `gap-2`, `text-xs`.
+    use crate::theme::{TextStep, TYPOGRAPHY};
+
+    /// The warning under the import/export status: `body-sm` in `error`.
+    pub const HINT: TextStep = TYPOGRAPHY.body_sm;
+    /// The duplicate section's Start button and its last result: `gap-2`, `body-sm`.
     pub const START_GAP: f32 = 8.0;
-    pub const RESULT_SIZE: f32 = 12.0;
+    pub const RESULT: TextStep = TYPOGRAPHY.body_sm;
 }
 
 /// The duplicate resolver (`DuplicateResolverDialog.tsx`, `DuplicateGroupCard.tsx`,
-/// `DuplicateAssetCard.tsx`).
+/// `DuplicateAssetCard.tsx`) in the look of design v2: cards and fields of radius 12,
+/// coloured from the roles.
 pub mod resolver {
+    use crate::theme::{Rgba, ThemeName, ThemeTokens};
+
+    /// The radius of the group and asset cards, the preview, the badge and the field.
+    pub const RADIUS: f32 = 12.0;
     /// The dialog: `grid h-[min(88vh,900px)] grid-rows-[auto_auto_auto_1fr] gap-3`.
     pub const HEIGHT_SHARE: f32 = 0.88;
     pub const MAX_HEIGHT: f32 = 900.0;
@@ -191,7 +329,7 @@ pub mod resolver {
     /// (`gap-2`).
     pub const TITLE_GAP: f32 = 4.0;
     pub const ACTIONS_GAP: f32 = 8.0;
-    /// The summary and the hint line: `text-xs`.
+    /// The summary and the hint line: `label-md`'s 12/16 at the regular weight.
     pub const SMALL_SIZE: f32 = 12.0;
     /// The list: `overflow-auto pr-1`, each group `pb-2` below it. Rows are estimated
     /// at 360 px until they are measured, and two more than fit are kept drawn.
@@ -204,24 +342,21 @@ pub mod resolver {
     /// and the previews asked for depend on what is near the visible part and not on
     /// the size of the group.
     pub const ROW_ASSETS: usize = 8;
-    /// "No duplicate groups found": `rounded border border-base-content/20
-    /// bg-base-200/40 p-3 text-sm`.
+    /// "No duplicate groups found": a row of the settings page (`super::row_fill` with
+    /// an `outline_variant` edge), `p-3`, `body-sm`.
     pub const EMPTY_PADDING: f32 = 12.0;
-    pub const EMPTY_BORDER_PERCENT: u8 = 20;
-    pub const EMPTY_FILL_PERCENT: u8 = 40;
 
-    /// A group card: `grid gap-2 rounded border p-3`, `border-base-content/20
-    /// bg-base-100/75`, or `border-primary/40 bg-primary/10` once it is resolved.
+    /// A group card: `flex-col gap-2 p-3`, a row of the settings page
+    /// (`super::row_fill`, `outline_variant` edge), or `border-primary/40
+    /// bg-primary/10` once it is resolved.
     pub const GROUP_GAP: f32 = 8.0;
     pub const GROUP_PADDING: f32 = 12.0;
-    pub const GROUP_BORDER_PERCENT: u8 = 20;
-    pub const GROUP_FILL_PERCENT: u8 = 75;
     pub const RESOLVED_BORDER_PERCENT: u8 = 40;
     pub const RESOLVED_FILL_PERCENT: u8 = 10;
     /// The group's name: `text-sm`.
     pub const GROUP_NAME_SIZE: f32 = 13.0;
-    /// The "Ready" badge: `border-primary/40 bg-primary/15 px-2 py-0.5 text-[10px]
-    /// font-semibold uppercase tracking-[0.12em]`.
+    /// The "Ready" badge: a pill `border-primary/40 bg-primary/15 px-2 py-0.5`,
+    /// `text-[10px] font-semibold uppercase` in `primary`.
     pub const BADGE_PADDING_X: f32 = 8.0;
     pub const BADGE_PADDING_Y: f32 = 2.0;
     pub const BADGE_SIZE: f32 = 10.0;
@@ -229,34 +364,42 @@ pub mod resolver {
     pub const BADGE_TRACKING_EM: f32 = 0.12;
     pub const BADGE_FILL_PERCENT: u8 = 15;
 
-    /// An asset card: `grid gap-3 rounded border border-base-content/15 bg-base-200/35
-    /// p-2.5`, two columns (`150px minmax(0,1fr)`) from 768 px (`md`).
+    /// An asset card: `gap-3 p-2.5` with an `outline_variant` edge on
+    /// [`asset_fill`], two columns (`150px minmax(0,1fr)`) from 768 px (`md`).
     pub const ASSET_GAP: f32 = 12.0;
     pub const ASSET_PADDING: f32 = 10.0;
-    pub const ASSET_BORDER_PERCENT: u8 = 15;
-    pub const ASSET_FILL_PERCENT: u8 = 35;
     pub const TWO_COLUMNS_FROM: f32 = 768.0;
-    /// The preview: `h-[150px] w-[150px] border-base-content/15 bg-base-100/80`, its
-    /// loader on `bg-base-100/60`.
+    /// The preview: 150 px on `surface_container_high` with an `outline_variant`
+    /// edge, its loader on `surface_container` at 60 %.
     pub const PREVIEW_SIZE: f32 = 150.0;
-    pub const PREVIEW_FILL_PERCENT: u8 = 80;
     pub const LOADER_VEIL_PERCENT: u8 = 60;
+
+    /// The fill of an asset card inside its group: the page's card fill
+    /// (`super::card_fill`), `surface_container_lowest` in the light mode and
+    /// `surface_container_low` in the dark one.
+    pub const fn asset_fill(tokens: &ThemeTokens) -> Rgba {
+        super::card_fill(tokens)
+    }
+
+    /// The fill of a rename field: the shared field's (`text::field_visuals`),
+    /// `surface_container_lowest` in the light mode and `surface_container` in the
+    /// dark one.
+    pub const fn input_fill(tokens: &ThemeTokens) -> Rgba {
+        match tokens.name {
+            ThemeName::Light => tokens.roles.surface_container_lowest,
+            ThemeName::Dark => tokens.roles.surface_container,
+        }
+    }
     /// The details column: `grid content-start gap-2.5`, lines `text-xs`.
     pub const DETAILS_GAP: f32 = 10.0;
-    /// The rename field: `input input-sm h-10 w-full border border-base-content/20
-    /// bg-base-100/70`. daisyUI's `.input` replaces the frame of the stylesheet's
-    /// `input`: `padding-inline: 0.75rem`, no shadow (`--depth: 0`) and, while it has
-    /// the focus, `outline: 2px solid` in the base content colour, 2 px off the
-    /// border; `.input-sm` makes the text 12 px. Disabled it keeps the 0.55 opacity of
-    /// `input:disabled` over the frame and the text, and daisyUI's `.input:disabled`
-    /// makes the text 40 % of the base content (`text::FieldChrome::Framed`): 0.22 in
-    /// all. The border and the fill stay those of the utility classes, which win over
-    /// daisyUI's layer.
+    /// The rename field: 40 px high, `px-3`, 12 px text, a 1 px `outline_variant`
+    /// edge on [`input_fill`] and, while it has the focus, a 2 px outline in
+    /// `primary` 2 px off the edge. Disabled it keeps the 0.55 opacity of
+    /// `input:disabled` over the frame and the text, and the text is 40 % of
+    /// `on_surface` (`text::FieldChrome::Framed`): 0.22 in all.
     pub const INPUT_HEIGHT: f32 = 40.0;
     pub const INPUT_PADDING_X: f32 = 12.0;
     pub const INPUT_FONT_SIZE: f32 = 12.0;
-    pub const INPUT_BORDER_PERCENT: u8 = 20;
-    pub const INPUT_FILL_PERCENT: u8 = 70;
     pub const INPUT_OUTLINE_WIDTH: f32 = 2.0;
     pub const INPUT_OUTLINE_OFFSET: f32 = 2.0;
     pub const INPUT_DISABLED_OPACITY: f32 = 0.55;
@@ -265,9 +408,11 @@ pub mod resolver {
 
 /// The About section.
 pub mod about {
-    /// The product name: `mt-1 text-xl font-semibold`.
-    pub const NAME_SIZE: f32 = 20.0;
-    /// The metadata list: `gap-x-5 gap-y-2 text-sm`.
+    use crate::theme::{TextStep, TYPOGRAPHY};
+
+    /// The product name: `title-md` in the display family.
+    pub const NAME: TextStep = TYPOGRAPHY.title;
+    /// The metadata list: `gap-x-5 gap-y-2`, `body-sm`, the values in mono.
     pub const LIST_GAP_X: f32 = 20.0;
     pub const LIST_GAP_Y: f32 = 8.0;
     pub const TEXT_SIZE: f32 = 13.0;
@@ -276,8 +421,10 @@ pub mod about {
     /// text-error` with the message and a `w-full text-sm` `input`, which has the
     /// frame of every `input` of the stylesheet.
     pub const FALLBACK_GAP: f32 = 8.0;
-    /// A folding text: `rounded border p-3`, its text `mt-3 max-h-80 text-xs`.
+    /// A folding text: a row of the page (`super::row_fill`, `outline_variant`
+    /// edge, radius 12), `p-3`, its text `mt-3 max-h-80 text-xs`.
     pub const DETAILS_PADDING: f32 = 12.0;
+    pub const DETAILS_RADIUS: f32 = 12.0;
     pub const DETAILS_TEXT_MARGIN_TOP: f32 = 12.0;
     pub const DETAILS_TEXT_MAX_HEIGHT: f32 = 320.0;
     pub const DETAILS_TEXT_SIZE: f32 = 12.0;
@@ -296,23 +443,24 @@ pub mod dialog {
     pub const HEADING_LINE_HEIGHT: f32 = 28.0;
 }
 
-/// The two confirmations: `grid gap-2.5`, description `text-[13px] leading-[1.4]`,
-/// the remove dialog's path box `px-2.5 py-2 text-xs`, buttons `gap-2`.
+/// The two confirmations: `flex-col gap-2.5`, the description `body-sm`, the remove
+/// dialog's path in `mono-sm` in a row of the page (`px-3 py-2`, radius 12,
+/// `surface_container` with an `outline_variant` edge), buttons `gap-2`.
 pub mod confirm {
+    use crate::theme::{TextStep, TYPOGRAPHY};
+
     pub const GAP: f32 = 10.0;
-    pub const DESCRIPTION_SIZE: f32 = 13.0;
-    pub const DESCRIPTION_LINE_HEIGHT: f32 = 1.4;
-    pub const PATH_PADDING_X: f32 = 10.0;
+    pub const DESCRIPTION: TextStep = TYPOGRAPHY.body_sm;
+    pub const PATH_PADDING_X: f32 = 12.0;
     pub const PATH_PADDING_Y: f32 = 8.0;
-    pub const PATH_SIZE: f32 = 12.0;
-    pub const PATH_BORDER_PERCENT: u8 = 20;
-    pub const PATH_FILL_PERCENT: u8 = 50;
+    pub const PATH_RADIUS: f32 = 12.0;
+    pub const PATH: TextStep = TYPOGRAPHY.mono_sm;
     pub const BUTTONS_GAP: f32 = 8.0;
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{dialog, resolver};
+    use super::{appearance, columns, dialog, nav, resolver, Columns};
     use crate::theme::TYPOGRAPHY;
 
     /// A dialog's heading is the dialog title of design v2.
@@ -330,32 +478,56 @@ mod tests {
         );
     }
 
-    /// The rename field of the Solid `DuplicateAssetCard.tsx`, as it stood at the cutover
-    /// (E22): `class="input input-sm h-10 w-full rounded-[var(--radius-control)] border
-    /// border-base-content/20 bg-base-100/70"`, with daisyUI's field shadow off
-    /// (`--depth: 0;`) and `input:disabled, select:disabled { cursor: not-allowed; opacity:
-    /// 0.55; }` in the stylesheet.
+    /// The disabled rename field: 12 px text at 40 % of `on_surface` under the frame's
+    /// 0.55 (`input:disabled`).
     #[test]
-    fn the_rename_field_keeps_the_classes_its_frame_copies() {
-        assert_eq!(resolver::INPUT_FONT_SIZE, TYPOGRAPHY.xs.size);
+    fn the_rename_field_dims_its_text_and_frame_once() {
+        assert_eq!(resolver::INPUT_FONT_SIZE, TYPOGRAPHY.label_md.size);
         assert_eq!(resolver::INPUT_DISABLED_OPACITY, 0.55);
-        // The text of the disabled field: 40 % of the base content under that opacity.
         let text = f32::from(crate::text::FRAMED_DISABLED_TEXT_PERCENT) / 100.0;
         assert!((text * resolver::INPUT_DISABLED_OPACITY - 0.22).abs() < 1e-6);
     }
 
-    /// The rules of the Solid stylesheet, as they stood at the cutover (E22):
-    /// `.choice-input:focus-visible + span { outline: 2px solid var(--color-primary);
-    /// outline-offset: 2px; }` and `.theme-choice > span { display: grid; gap: 8px; padding:
-    /// 8px; border: 1px solid var(--border-soft);`.
+    /// The page is centred and at most 1152 px wide; narrower, its columns keep the
+    /// page padding from the window's edges.
     #[test]
-    fn a_theme_card_has_the_outline_of_a_choice_input_around_its_border() {
+    fn the_columns_are_centred_in_a_wide_window_and_padded_in_a_narrow_one() {
         assert_eq!(
-            (
-                super::theme_choice::FOCUS_OUTLINE_OFFSET,
-                super::theme_choice::CARD_BORDER
-            ),
-            (2.0, 1.0)
+            columns(1000.0),
+            Columns {
+                nav_left: 24.0,
+                sections_left: 288.0,
+                sections_right: 24.0,
+            }
         );
+        assert_eq!(columns(1152.0), columns(1000.0));
+        // 1440: (1440 - 1152) / 2 = 144 beside the page.
+        assert_eq!(
+            columns(1440.0),
+            Columns {
+                nav_left: 168.0,
+                sections_left: 432.0,
+                sections_right: 168.0,
+            }
+        );
+    }
+
+    /// A link is its label's line between the paddings, and the label is `label-lg`.
+    #[test]
+    fn a_navigation_link_is_as_high_as_its_label_line_and_paddings() {
+        assert_eq!(nav::LINK_TEXT.line_height_px(), 20.0);
+        assert_eq!(nav::LINK_HEIGHT, 40.0);
+        assert!(nav::ICON_SIZE <= nav::LINK_TEXT.line_height_px());
+    }
+
+    /// The chosen card's 2 px edge takes 1 px of the padding, so a card's content does
+    /// not move when it is chosen.
+    #[test]
+    fn a_chosen_card_keeps_its_content_in_place() {
+        let (border, padding) = appearance::card_edge(false);
+        let (checked_border, checked_padding) = appearance::card_edge(true);
+        assert_eq!((border, checked_border), (1.0, 2.0));
+        assert_eq!(border + padding, checked_border + checked_padding);
+        assert_eq!(checked_padding, appearance::CARD_PADDING);
     }
 }

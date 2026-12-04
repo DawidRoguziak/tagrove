@@ -13,10 +13,12 @@
 //! expanded root list, the open language list, the open legal texts, the address of a
 //! link that could not be opened and the form of the duplicate resolver.
 //!
-//! Layout: the sections scroll below the header; the navigation stays where the Tauri
-//! page's sticky navigation stays, 96 px below the top of the window. The scrolled
-//! container's children are exactly the seven sections, in page order, so the
-//! scroll handle knows where each one is.
+//! Layout (design v2, `docs/design/mockups/settings.html`): the header card above a
+//! page at most 1152 px wide and centred; the sections scroll below the header and the
+//! navigation stays beside the first section, 124 px below the top of the window. The
+//! scrolled container spans the window and its children are exactly the seven sections,
+//! in page order, so the scroll handle knows where each one is; its padding puts them in
+//! the page's column (`layout::columns`).
 //!
 //! Focus: Tab goes through the header, the navigation links and then the controls of
 //! the sections, the order of the Tauri page's DOM. A section is focusable without
@@ -41,6 +43,7 @@ use gpui::{
     ClickEvent, Context, Entity, FocusHandle, KeyBinding, MouseButton, MouseDownEvent, PathBuilder,
     Pixels, Point, Role, ScrollHandle, SharedString, Subscription, Toggled, Window,
 };
+use media_tagger_client::text::{field_visuals, FieldChrome, FieldState};
 use media_tagger_client::{
     controls::{ButtonVariant, FocusRing, ProgressValue, SpinnerSize},
     i18n::{I18n, Language},
@@ -57,9 +60,9 @@ use media_tagger_client::{
         status::progress_bar,
         OperationSection, SectionStatus, SettingsCommand, SettingsSection,
     },
-    shell::{island, settings_header, PRODUCT_NAME},
+    shell::{settings_header, PRODUCT_NAME},
     shortcuts::KeyContext,
-    theme::{Theme, ThemeName, RADII, TYPOGRAPHY},
+    theme::{Palette, TextStep, Theme, ThemeName, RADII, TYPOGRAPHY},
     window_chrome::DragSurface,
 };
 
@@ -82,7 +85,7 @@ use crate::{
         spinner::Spinner,
         switch::Switch,
         text_input::TextInput,
-        theme::{self, box_shadows, color, focus_ring, square_focus_ring, weight, RingBorder},
+        theme::{self, box_shadows, color, focus_ring, weight, RingBorder},
         tooltip::TooltipExt,
     },
 };
@@ -126,6 +129,11 @@ pub const RENDER_FAILED_ID: &str = "settings-render-failed-thumbnails";
 pub const STOP_RENDER_ID: &str = "settings-stop-thumbnail-render";
 pub const EXPAND_ROOTS_ID: &str = "settings-roots-expand";
 
+/// The header's logo, by the palette it is drawn in.
+pub fn header_logo_selector(palette: Palette) -> String {
+    format!("settings-header-logo-{}", palette.css_name())
+}
+
 /// The path of the scan root in row `index` of the list; its tooltip is the whole path.
 pub fn root_path_selector(index: usize) -> String {
     format!("settings-root-path-{index}")
@@ -140,8 +148,9 @@ pub const REMOVE_CANCEL_ID: &str = "settings-remove-root-cancel";
 pub const CLEAR_CONFIRM_ID: &str = "settings-clear-confirm";
 pub const CLEAR_CANCEL_ID: &str = "settings-clear-cancel";
 
-/// The key context of the theme cards and of the language field.
+/// The key context of the theme cards, of the palette cards and of the language field.
 pub const THEME_KEY_CONTEXT: &str = "SettingsThemeChoice";
+pub const PALETTE_KEY_CONTEXT: &str = "SettingsPaletteChoice";
 pub const LANGUAGE_KEY_CONTEXT: &str = "SettingsLanguageSelect";
 
 actions!(
@@ -151,6 +160,10 @@ actions!(
         NextTheme,
         /// Left and Up on a theme card: the previous card, selected.
         PreviousTheme,
+        /// Right and Down on a palette card: the next card, selected (a radio group).
+        NextPalette,
+        /// Left and Up on a palette card: the previous card, selected.
+        PreviousPalette,
         /// Down on the language field: opens the list, or marks the next language.
         NextLanguage,
         /// Up on the language field: opens the list, or marks the previous language.
@@ -162,18 +175,24 @@ actions!(
     ]
 );
 
-/// The keys of the theme cards (one tab stop, arrows move and select, as the radios of
-/// `AppearanceSection.tsx`) and of the language field (the list of the `<select>` of
+/// The keys of the theme cards and of the palette cards (two radio groups, each one tab
+/// stop whose arrows move and select, as the radios of `AppearanceSection.tsx`) and of
+/// the language field (the list of the `<select>` of
 /// `LanguageSection.tsx`). Enter and Space on these controls, on a navigation link and on
 /// a legal text's summary are GPUI's keyboard click.
 pub fn key_bindings() -> Vec<KeyBinding> {
     let theme = Some(THEME_KEY_CONTEXT);
+    let palette = Some(PALETTE_KEY_CONTEXT);
     let language = Some(LANGUAGE_KEY_CONTEXT);
     vec![
         KeyBinding::new("right", NextTheme, theme),
         KeyBinding::new("down", NextTheme, theme),
         KeyBinding::new("left", PreviousTheme, theme),
         KeyBinding::new("up", PreviousTheme, theme),
+        KeyBinding::new("right", NextPalette, palette),
+        KeyBinding::new("down", NextPalette, palette),
+        KeyBinding::new("left", PreviousPalette, palette),
+        KeyBinding::new("up", PreviousPalette, palette),
         KeyBinding::new("down", NextLanguage, language),
         KeyBinding::new("up", PreviousLanguage, language),
         KeyBinding::new("home", FirstLanguage, language),
@@ -209,9 +228,12 @@ pub fn root_rescan_id(index: usize) -> SharedString {
 pub fn root_remove_id(index: usize) -> SharedString {
     format!("settings-root-{index}-remove").into()
 }
-/// Element id of a theme card and of a language option.
+/// Element id of a theme card, of a palette card and of a language option.
 pub fn theme_choice_id(theme: ThemeName) -> SharedString {
     format!("settings-theme-{}", theme.css_name()).into()
+}
+pub fn palette_choice_id(palette: Palette) -> SharedString {
+    format!("settings-palette-{}", palette.css_name()).into()
 }
 pub fn language_option_id(language: Language) -> SharedString {
     format!("settings-language-{}", language.code()).into()
@@ -286,6 +308,7 @@ pub struct SettingsView {
     /// checked one is the group's only stop), the language field and the legal summaries.
     nav_focus: [FocusHandle; SettingsSection::ALL.len()],
     theme_focus: [FocusHandle; 2],
+    palette_focus: [FocusHandle; Palette::ALL.len()],
     language_focus: FocusHandle,
     about_link_focus: [FocusHandle; 2],
     legal_focus: [FocusHandle; 2],
@@ -392,6 +415,7 @@ impl SettingsView {
             section_focus: std::array::from_fn(|_| cx.focus_handle()),
             nav_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             theme_focus: std::array::from_fn(|_| cx.focus_handle()),
+            palette_focus: std::array::from_fn(|_| cx.focus_handle()),
             language_focus: cx.focus_handle().tab_stop(true),
             about_link_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             legal_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
@@ -488,6 +512,11 @@ impl SettingsView {
     /// The focus handle of a theme card.
     pub fn theme_focus(&self, choice: ThemeName) -> &FocusHandle {
         &self.theme_focus[theme_index(choice)]
+    }
+
+    /// The focus handle of a palette card.
+    pub fn palette_focus(&self, palette: Palette) -> &FocusHandle {
+        &self.palette_focus[palette_index(palette)]
     }
 
     /// The focus handle of the language field.
@@ -848,6 +877,31 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// An arrow on a palette card: the focus and the selection move to the next or
+    /// previous card, wrapping, as in a radio group.
+    fn step_palette(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.runtime.read(cx).model().palette();
+        let from = self
+            .palette_focus
+            .iter()
+            .position(|handle| handle.is_focused(window))
+            .unwrap_or_else(|| palette_index(current));
+        let count = Palette::ALL.len();
+        let target = if forward {
+            (from + 1) % count
+        } else {
+            (from + count - 1) % count
+        };
+        window.focus(&self.palette_focus[target], cx);
+        let choice = Palette::ALL[target];
+        if choice != current {
+            self.runtime.update(cx, |runtime, cx| {
+                runtime.send(RuntimeInput::SetPalette(choice), cx)
+            });
+        }
+        cx.notify();
+    }
+
     fn choose_language(&mut self, language: Language, window: &mut Window, cx: &mut Context<Self>) {
         self.close_language_list(window, cx);
         self.runtime.update(cx, |runtime, cx| {
@@ -867,6 +921,13 @@ fn theme_index(choice: ThemeName) -> usize {
     THEME_CHOICES
         .iter()
         .position(|theme| *theme == choice)
+        .unwrap_or(0)
+}
+
+fn palette_index(palette: Palette) -> usize {
+    Palette::ALL
+        .iter()
+        .position(|candidate| *candidate == palette)
         .unwrap_or(0)
 }
 
@@ -928,57 +989,75 @@ fn disclosure_marker(open: bool, fill: gpui::Hsla) -> impl IntoElement {
     .h(px(layout::about::MARKER_HEIGHT))
 }
 
-/// A section card: `grid gap-5 rounded border bg-[var(--surface-solid)] p-5`.
+/// A text in the size and line height of `step`.
+fn text_step(step: TextStep) -> gpui::Div {
+    div()
+        .text_size(px(step.size))
+        .line_height(px(step.line_height_px()))
+}
+
+/// A section card: `rounded-lg border p-6 flex-col gap-4` on the card fill with
+/// `shadow-sm`.
 fn card(theme: Theme) -> gpui::Div {
-    let colors = &theme.tokens().colors;
+    let tokens = theme.tokens();
     div()
         .flex()
         .flex_col()
         .gap(px(layout::card::GAP))
-        .rounded(px(RADII.surface))
+        .rounded(px(layout::card::RADIUS))
         .border_1()
-        .border_color(color(colors.border_soft))
-        .bg(color(colors.surface_solid))
+        .border_color(color(tokens.roles.outline_variant))
+        .bg(color(layout::card_fill(tokens)))
         .p(px(layout::card::PADDING))
-        .shadow(box_shadows(theme.tokens().shadows.surface))
+        .shadow(box_shadows(&layout::CARD_SHADOW))
 }
 
-fn heading(text: impl Into<SharedString>) -> gpui::Div {
-    div()
-        .text_size(px(layout::card::HEADING_SIZE))
-        .line_height(px(layout::card::HEADING_LINE_HEIGHT))
+/// A section's heading: `headline-md` in the display family.
+fn heading(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
+    text_step(layout::card::HEADING)
         .font_family(fonts::DISPLAY)
         .font_weight(weight(TYPOGRAPHY.heading_weight))
+        .text_color(color(theme.tokens().roles.on_surface))
         .child(text.into())
 }
 
+/// The description under a section's heading: `body-sm` in `on_surface_variant`.
 fn description(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
-    div()
-        .mt(px(layout::card::DESCRIPTION_MARGIN_TOP))
-        .text_size(px(layout::card::DESCRIPTION_SIZE))
-        .line_height(relative(layout::card::DESCRIPTION_LINE_HEIGHT))
-        .text_color(color(theme.tokens().colors.text_muted))
+    text_step(layout::card::DESCRIPTION)
+        .text_color(color(theme.tokens().roles.on_surface_variant))
         .child(text.into())
 }
 
-/// `.settings-operation`: a row with a description and, added by the caller, its
-/// actions.
-fn operation_row(theme: Theme, text: String) -> gpui::Div {
-    let colors = &theme.tokens().colors;
+/// The label over a group of a card (`label-md` in `on_surface_variant`).
+fn group_label(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
+    text_step(layout::card::LABEL)
+        .font_weight(weight(TYPOGRAPHY.weight_semibold))
+        .text_color(color(theme.tokens().roles.on_surface_variant))
+        .child(text.into())
+}
+
+/// A row inside a card: radius 12, an `outline_variant` edge on the row fill.
+fn row(theme: Theme) -> gpui::Div {
+    let tokens = theme.tokens();
     div()
+        .rounded(px(layout::operation::RADIUS))
+        .border_1()
+        .border_color(color(tokens.roles.outline_variant))
+        .bg(color(layout::row_fill(tokens)))
+}
+
+/// An operation row: its description and, added by the caller, its actions.
+fn operation_row(theme: Theme, text: String) -> gpui::Div {
+    row(theme)
         .flex()
         .items_center()
         .justify_between()
         .gap(px(layout::operation::GAP))
         .p(px(layout::operation::PADDING))
-        .rounded(px(RADII.control))
-        .bg(color(colors.surface_muted))
         .child(
-            div()
+            text_step(layout::operation::TEXT)
                 .min_w_0()
-                .text_size(px(layout::operation::TEXT_SIZE))
-                .line_height(relative(layout::operation::TEXT_LINE_HEIGHT))
-                .text_color(color(colors.text_muted))
+                .text_color(color(theme.tokens().roles.on_surface_variant))
                 .child(text),
         )
 }
@@ -994,12 +1073,10 @@ fn dialog_heading(text: String) -> gpui::Div {
         .child(text)
 }
 
-/// A paragraph of a confirmation: `text-[13px] leading-[1.4] text-[var(--text-muted)]`.
+/// A paragraph of a confirmation: `body-sm` in `on_surface_variant`.
 fn confirm_text(theme: Theme, text: String) -> gpui::Div {
-    div()
-        .text_size(px(layout::confirm::DESCRIPTION_SIZE))
-        .line_height(relative(layout::confirm::DESCRIPTION_LINE_HEIGHT))
-        .text_color(color(theme.tokens().colors.text_muted))
+    text_step(layout::confirm::DESCRIPTION)
+        .text_color(color(theme.tokens().roles.on_surface_variant))
         .child(text)
 }
 
@@ -1020,12 +1097,9 @@ fn status_block(
     i18n: &I18n<'_>,
     theme: Theme,
 ) -> gpui::Div {
-    let muted = color(theme.tokens().colors.text_muted);
+    let muted = color(theme.tokens().roles.on_surface_variant);
     let text = status.message.resolve(i18n);
-    let line = div()
-        .text_size(px(layout::status::TEXT_SIZE))
-        .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-        .text_color(muted);
+    let line = text_step(layout::status::TEXT).text_color(muted);
     let line = if status.loading {
         line.id((id, 2usize))
             .debug_selector(move || selector.to_owned())
@@ -1085,14 +1159,17 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = theme.tokens();
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
+        let tint = layout::tint_percent(theme.mode);
         let active = self.active_section();
         let keyboard = focus_visible::is_visible(window, cx);
         let links = SettingsSection::ALL.map(|section| {
             let current = section == active;
+            // "Danger zone" is drawn in the error colour, marked or not.
+            let danger = section == SettingsSection::Danger;
             let handle = &self.nav_focus[section.index()];
             let focus_visible = keyboard && handle.is_focused(window);
-            let link = div()
+            let link = text_step(layout::nav::LINK_TEXT)
                 .id(nav_link_id(section))
                 .debug_selector(move || nav_link_id(section).to_string())
                 .role(Role::Link)
@@ -1104,8 +1181,8 @@ impl SettingsView {
                 .gap(px(layout::nav::LINK_GAP))
                 .px(px(layout::nav::LINK_PADDING_X))
                 .py(px(layout::nav::LINK_PADDING_Y))
-                .rounded(px(RADII.control))
-                .text_size(px(layout::nav::LINK_FONT_SIZE))
+                .rounded(px(layout::nav::LINK_RADIUS))
+                .font_weight(weight(TYPOGRAPHY.weight_semibold))
                 .cursor_pointer()
                 .on_click(cx.listener(move |view, _, window, cx| {
                     view.activate_section(section, window, cx)
@@ -1120,46 +1197,47 @@ impl SettingsView {
                             offset: -ring.width,
                             ..ring
                         },
-                        RADII.control,
+                        layout::nav::LINK_RADIUS,
                         RingBorder::NONE,
                     ))
                 });
+            let ink = if danger { roles.error } else { roles.primary };
             if current {
                 link.aria_selected(true)
-                    .bg(color(colors.tagator_suggestion_active_bg))
-                    .text_color(color(colors.primary_text))
-                    // `box-shadow: inset 2px 0`: the edge follows the link's rounded
-                    // corners, which a bar clipped to the link's rectangle would not.
-                    .shadow(vec![gpui::BoxShadow {
-                        color: color(colors.primary),
-                        offset: gpui::point(px(layout::nav::ACTIVE_EDGE), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(0.),
-                        inset: true,
-                    }])
+                    .bg(color(ink.with_alpha_percent(tint)))
+                    .text_color(color(ink))
+            } else if danger {
+                let hover = color(
+                    roles
+                        .error_container
+                        .with_alpha_percent(layout::nav::DANGER_HOVER_PERCENT),
+                );
+                link.text_color(color(roles.error))
+                    .hover(move |style| style.bg(hover))
             } else {
-                let hover_bg = color(colors.surface_raised);
-                let hover_text = color(colors.base_content);
-                link.text_color(color(colors.text_muted))
+                let hover_bg = color(roles.surface_container);
+                let hover_text = color(roles.on_surface);
+                link.text_color(color(roles.on_surface_variant))
                     .hover(move |style| style.bg(hover_bg).text_color(hover_text))
             }
         });
+        let columns = layout::columns(f32::from(window.viewport_size().width));
         div()
             .id(NAV_SELECTOR)
             .debug_selector(|| NAV_SELECTOR.to_owned())
             .aria_label(SharedString::from(i18n.t("workspace.settingsNavigation")))
             .absolute()
-            .top(px(layout::nav::STICKY_TOP))
-            .left(px(layout::PAGE_PADDING_X))
+            .top(px(layout::nav::TOP))
+            .left(px(columns.nav_left))
             .w(px(layout::NAV_WIDTH))
             .flex()
             .flex_col()
             .gap(px(layout::nav::GAP))
             .p(px(layout::nav::PADDING))
             .border_1()
-            .border_color(color(colors.border_soft))
-            .rounded(px(RADII.panel))
-            .bg(color(colors.surface_solid))
+            .border_color(color(roles.outline_variant))
+            .rounded(px(layout::nav::RADIUS))
+            .bg(color(roles.surface_container_low))
             .children(
                 links
                     .into_iter()
@@ -1171,36 +1249,54 @@ impl SettingsView {
 
     fn scan_section(&self, i18n: &I18n<'_>, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let tokens = theme.tokens();
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         let model = self.runtime.read(cx).model();
         let settings = model.settings();
         let locked = settings.is_locked();
         let roots = model.scan_roots();
         let highlighted = model.highlight_scan();
-        let muted = color(colors.text_muted);
+        let muted = color(roles.on_surface_variant);
 
-        let header = div()
-            .flex()
-            .items_start()
-            .justify_between()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .max_w(px(layout::card::SCAN_TEXT_MAX_WIDTH))
-                    .child(heading(i18n.t("settings.scan.heading")))
-                    .child(description(theme, i18n.t("settings.scan.description"))),
-            )
-            .child(hooks::target(
-                Target::Button("settings.scan.chooseFolder"),
-                Button::new(CHOOSE_FOLDER_ID, i18n.t("settings.scan.chooseFolder"))
-                    .debug_selector(CHOOSE_FOLDER_ID)
-                    .variant(ButtonVariant::Primary)
-                    .disabled(locked)
-                    .on_click(
-                        self.send_on_click(|| RuntimeInput::settings(SettingsCommand::PickFolder)),
-                    ),
-            ));
+        let header =
+            div()
+                .flex()
+                .items_start()
+                .justify_between()
+                .gap(px(layout::card::HEADER_GAP))
+                .child(
+                    div()
+                        .min_w_0()
+                        .max_w(px(layout::card::SCAN_TEXT_MAX_WIDTH))
+                        .child(heading(theme, i18n.t("settings.scan.heading")))
+                        .child(description(theme, i18n.t("settings.scan.description"))),
+                )
+                .child(
+                    div().flex_none().child(hooks::target(
+                        Target::Button("settings.scan.chooseFolder"),
+                        Button::new(CHOOSE_FOLDER_ID, i18n.t("settings.scan.chooseFolder"))
+                            .debug_selector(CHOOSE_FOLDER_ID)
+                            .variant(ButtonVariant::Primary)
+                            .leading_icon(IconName::FolderPlus, layout::choose_folder::ICON_SIZE)
+                            .gap(layout::choose_folder::GAP)
+                            .height(layout::choose_folder::HEIGHT)
+                            .padding_x(layout::choose_folder::PADDING_X)
+                            .text_size(TYPOGRAPHY.label_lg.size)
+                            .disabled(locked)
+                            .on_click(self.send_on_click(|| {
+                                RuntimeInput::settings(SettingsCommand::PickFolder)
+                            })),
+                    )),
+                );
 
+        let tile_fill = roles
+            .primary
+            .with_alpha_percent(layout::tint_percent(theme.mode));
+        let row_action = |button: Button| {
+            button
+                .height(layout::roots::ACTION_HEIGHT)
+                .padding_x(layout::roots::ACTION_PADDING_X)
+                .disabled(locked)
+        };
         let rows: Vec<AnyElement> = visible_roots(roots, self.roots_expanded)
             .iter()
             .enumerate()
@@ -1211,18 +1307,10 @@ impl SettingsView {
                 let switch_path = path.clone();
                 let rescan_path = path.clone();
                 let remove_path = path.clone();
-                div()
+                row(theme)
                     .flex()
                     .items_center()
                     .gap(px(layout::roots::ROW_GAP))
-                    .rounded(px(RADII.control))
-                    .border_1()
-                    .border_color(color(colors.border_soft))
-                    .bg(color(
-                        colors
-                            .base_200
-                            .with_alpha_percent(layout::roots::ROW_FILL_PERCENT),
-                    ))
                     .p(px(layout::roots::ROW_PADDING))
                     .child(
                         div()
@@ -1231,28 +1319,24 @@ impl SettingsView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(RADII.control))
-                            .bg(color(
-                                colors
-                                    .primary
-                                    .with_alpha_percent(layout::roots::TILE_FILL_PERCENT),
-                            ))
+                            .rounded(px(layout::roots::TILE_RADIUS))
+                            .bg(color(tile_fill))
                             .child(
                                 Icon::new(IconName::Folder)
                                     .size(layout::roots::ICON_SIZE)
-                                    .color(color(colors.primary_text)),
+                                    .color(color(roles.primary)),
                             ),
                     )
                     .child(
-                        div()
+                        text_step(layout::roots::PATH)
                             .id(("settings-root-path", index))
                             .debug_selector(move || root_path_selector(index))
                             .flex_1()
                             .min_w_0()
                             .truncate()
                             .font_family(fonts::MONO)
-                            .text_size(px(layout::roots::PATH_SIZE))
-                            .text_color(muted)
+                            .font_weight(weight(TYPOGRAPHY.weight_medium))
+                            .text_color(color(roles.on_surface))
                             // The whole path, which the line may cut short.
                             .text_tooltip(path.clone(), cx)
                             .child(path.clone()),
@@ -1264,56 +1348,74 @@ impl SettingsView {
                             .items_center()
                             .justify_end()
                             .gap(px(layout::roots::ACTIONS_GAP))
-                            .child(hooks::target(
-                                Target::Button(&format!("settings.scan.autoScan.{index}")),
-                                Switch::new(
-                                    root_switch_id(index),
-                                    enabled,
-                                    i18n.t_with(
-                                        "settings.scan.autoScanLabel",
-                                        &media_tagger_client::i18n::Params::new()
-                                            .with("path", &path),
-                                    ),
-                                )
-                                .text(i18n.t("settings.scan.autoScan"))
-                                .debug_selector(root_switch_id(index))
-                                .disabled(locked)
-                                .theme(theme)
-                                .on_change(
-                                    move |enabled, _, cx| {
-                                        runtime::send(
-                                            &runtime,
-                                            RuntimeInput::settings(SettingsCommand::SetAutoScan {
-                                                path: switch_path.clone(),
-                                                enabled,
-                                            }),
-                                            cx,
-                                        )
-                                    },
-                                ),
-                            ))
                             .child(
-                                Button::new(root_rescan_id(index), i18n.t("settings.scan.rescan"))
+                                text_step(layout::roots::SWITCH_TEXT)
+                                    .text_color(muted)
+                                    .child(hooks::target(
+                                        Target::Button(&format!("settings.scan.autoScan.{index}")),
+                                        Switch::new(
+                                            root_switch_id(index),
+                                            enabled,
+                                            i18n.t_with(
+                                                "settings.scan.autoScanLabel",
+                                                &media_tagger_client::i18n::Params::new()
+                                                    .with("path", &path),
+                                            ),
+                                        )
+                                        .text(i18n.t("settings.scan.autoScan"))
+                                        .debug_selector(root_switch_id(index))
+                                        .disabled(locked)
+                                        .theme(theme)
+                                        .on_change(
+                                            move |enabled, _, cx| {
+                                                runtime::send(
+                                                    &runtime,
+                                                    RuntimeInput::settings(
+                                                        SettingsCommand::SetAutoScan {
+                                                            path: switch_path.clone(),
+                                                            enabled,
+                                                        },
+                                                    ),
+                                                    cx,
+                                                )
+                                            },
+                                        ),
+                                    )),
+                            )
+                            .child(
+                                row_action(
+                                    Button::new(
+                                        root_rescan_id(index),
+                                        i18n.t("settings.scan.rescan"),
+                                    )
                                     .debug_selector(root_rescan_id(index))
-                                    .variant(ButtonVariant::Ghost)
-                                    .disabled(locked)
-                                    .on_click(self.send_on_click(move || {
+                                    .variant(ButtonVariant::Ghost),
+                                )
+                                .on_click(self.send_on_click(
+                                    move || {
                                         RuntimeInput::settings(SettingsCommand::RescanRoot(
                                             rescan_path.clone(),
                                         ))
-                                    })),
+                                    },
+                                )),
                             )
                             .child(hooks::target(
                                 Target::Button(&format!("settings.scan.remove.{index}")),
-                                Button::new(root_remove_id(index), i18n.t("settings.scan.remove"))
+                                row_action(
+                                    Button::new(
+                                        root_remove_id(index),
+                                        i18n.t("settings.scan.remove"),
+                                    )
                                     .debug_selector(root_remove_id(index))
-                                    .variant(ButtonVariant::Danger)
-                                    .disabled(locked)
-                                    .on_click(self.send_on_click(move || {
+                                    .variant(ButtonVariant::Danger),
+                                )
+                                .on_click(self.send_on_click(
+                                    move || {
                                         RuntimeInput::settings(SettingsCommand::RequestRemoveRoot(
                                             remove_path.clone(),
                                         ))
-                                    })),
+                                    },
+                                )),
                             )),
                     )
                     .into_any_element()
@@ -1321,10 +1423,11 @@ impl SettingsView {
             .collect();
 
         let list = if roots.is_empty() {
-            div()
-                .p(px(layout::roots::EMPTY_PADDING))
-                .text_color(muted)
-                .child(i18n.t("settings.scan.noPaths"))
+            row(theme).p(px(layout::roots::EMPTY_PADDING)).child(
+                text_step(layout::roots::SWITCH_TEXT)
+                    .text_color(muted)
+                    .child(i18n.t("settings.scan.noPaths")),
+            )
         } else {
             div()
                 .flex()
@@ -1335,18 +1438,8 @@ impl SettingsView {
         let roots_block = div()
             .flex()
             .flex_col()
-            .gap(px(layout::roots::BLOCK_GAP))
-            .border_t_1()
-            .border_color(color(colors.border_soft))
-            .pt(px(layout::roots::BLOCK_PADDING_TOP))
-            .child(
-                div()
-                    .text_size(px(layout::roots::HEADING_SIZE))
-                    .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                    .text_color(muted)
-                    .child(i18n.t("settings.scan.attachedPaths")),
-            )
+            .gap(px(layout::card::LABEL_GAP))
+            .child(group_label(theme, i18n.t("settings.scan.attachedPaths")))
             .child(list)
             .when(has_expand_toggle(roots), |block| {
                 block.child(
@@ -1366,37 +1459,80 @@ impl SettingsView {
                 )
             });
 
-        let operation = |text: String| operation_row(theme, text);
-        let rescan = operation(i18n.t("settings.scan.rescanDescription")).child(hooks::target(
-            Target::Button("settings.scan.rescanAll"),
-            Button::new(RESCAN_ALL_ID, i18n.t("settings.scan.rescanAll"))
-                .debug_selector(RESCAN_ALL_ID)
-                .variant(ButtonVariant::Secondary)
-                .disabled(roots.is_empty() || locked)
-                .on_click(
-                    self.send_on_click(|| RuntimeInput::settings(SettingsCommand::RescanAll)),
-                ),
-        ));
-        let thumbnails = operation(i18n.t("settings.scan.thumbnailsDescription")).child(
-            div()
+        // The footer: the video tools as chips, the operations as pills.
+        let tool_chip = |tool: &str, available: bool| {
+            text_step(layout::footer::CHIP_TEXT)
                 .flex()
                 .flex_none()
+                .items_center()
+                .gap(px(layout::footer::CHIP_GAP))
+                .px(px(layout::footer::CHIP_PADDING_X))
+                .py(px(layout::footer::CHIP_PADDING_Y))
+                .rounded(px(RADII.full))
+                .bg(color(roles.surface_container))
+                .font_family(fonts::MONO)
+                .font_weight(weight(TYPOGRAPHY.weight_medium))
+                .text_color(color(roles.on_surface))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(layout::footer::DOT_SIZE))
+                        .rounded(px(RADII.full))
+                        .bg(color(if available {
+                            roles.success
+                        } else {
+                            roles.error
+                        })),
+                )
+                .child(video_tool_line(i18n, tool, available))
+        };
+        let video_tools = settings.video_tools().map(|tools| {
+            div()
+                .debug_selector(|| VIDEO_TOOLS_SELECTOR.to_owned())
+                .flex()
                 .flex_wrap()
-                .gap(px(layout::operation::ACTIONS_GAP))
+                .items_center()
+                .gap(px(layout::footer::GAP))
+                .child(tool_chip("ffmpeg", tools.ffmpeg))
+                .child(tool_chip("ffprobe", tools.ffprobe))
+        });
+        let pill = |button: Button| button.padding_x(layout::footer::BUTTON_PADDING_X);
+        let actions =
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(px(layout::footer::ACTIONS_GAP))
                 .child(hooks::target(
                     Target::Button("settings.scan.renderAllThumbnails"),
-                    Button::new(RENDER_ALL_ID, i18n.t("settings.scan.renderAllThumbnails"))
-                        .debug_selector(RENDER_ALL_ID)
-                        .disabled(locked)
-                        .on_click(self.send_on_click(|| {
-                            RuntimeInput::settings(SettingsCommand::RenderAllThumbnails)
-                        })),
+                    pill(Button::new(
+                        RENDER_ALL_ID,
+                        i18n.t("settings.scan.renderAllThumbnails"),
+                    ))
+                    .debug_selector(RENDER_ALL_ID)
+                    .disabled(locked)
+                    .on_click(self.send_on_click(|| {
+                        RuntimeInput::settings(SettingsCommand::RenderAllThumbnails)
+                    })),
+                ))
+                .child(hooks::target(
+                    Target::Button("settings.scan.rescanAll"),
+                    pill(Button::new(
+                        RESCAN_ALL_ID,
+                        i18n.t("settings.scan.rescanAll"),
+                    ))
+                    .debug_selector(RESCAN_ALL_ID)
+                    .disabled(roots.is_empty() || locked)
+                    .on_click(
+                        self.send_on_click(|| RuntimeInput::settings(SettingsCommand::RescanAll)),
+                    ),
                 ))
                 .child(
-                    Button::new(
+                    pill(Button::new(
                         RENDER_FAILED_ID,
                         i18n.t("settings.scan.retryFailedThumbnails"),
-                    )
+                    ))
                     .debug_selector(RENDER_FAILED_ID)
                     .disabled(locked)
                     .on_click(self.send_on_click(|| {
@@ -1405,36 +1541,51 @@ impl SettingsView {
                 )
                 .when(settings.thumbnail_render_running(), |actions| {
                     actions.child(
-                        Button::new(STOP_RENDER_ID, i18n.t("settings.scan.stopThumbnailRender"))
-                            .debug_selector(STOP_RENDER_ID)
-                            .variant(ButtonVariant::Danger)
-                            .disabled(settings.cancel_thumbnail_pending())
-                            .on_click(self.send_on_click(|| {
-                                RuntimeInput::settings(SettingsCommand::CancelThumbnailRender)
-                            })),
+                        pill(Button::new(
+                            STOP_RENDER_ID,
+                            i18n.t("settings.scan.stopThumbnailRender"),
+                        ))
+                        .debug_selector(STOP_RENDER_ID)
+                        .variant(ButtonVariant::Danger)
+                        .disabled(settings.cancel_thumbnail_pending())
+                        .on_click(self.send_on_click(|| {
+                            RuntimeInput::settings(SettingsCommand::CancelThumbnailRender)
+                        })),
                     )
+                });
+        let footer = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(layout::footer::GAP))
+            .pt(px(layout::footer::PADDING_TOP))
+            .border_t_1()
+            .border_color(color(roles.outline_variant))
+            .child(video_tools.unwrap_or_else(div))
+            .child(actions);
+        let notes = div()
+            .flex()
+            .flex_col()
+            .gap(px(layout::footer::NOTES_GAP))
+            .children(
+                [
+                    "settings.scan.rescanDescription",
+                    "settings.scan.thumbnailsDescription",
+                ]
+                .map(|key| {
+                    text_step(layout::footer::NOTE)
+                        .text_color(muted)
+                        .child(i18n.t(key))
                 }),
-        );
-        let video_tools = settings.video_tools().map(|tools| {
-            div()
-                .debug_selector(|| VIDEO_TOOLS_SELECTOR.to_owned())
-                .flex()
-                .flex_wrap()
-                .gap(px(layout::VIDEO_TOOLS_GAP))
-                .text_size(px(TYPOGRAPHY.xs.size))
-                .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                .text_color(muted)
-                .child(video_tool_line(i18n, "ffmpeg", tools.ffmpeg))
-                .child(video_tool_line(i18n, "ffprobe", tools.ffprobe))
-        });
+            );
 
         let mut section = card(theme)
             .debug_selector(|| SCAN_SECTION_SELECTOR.to_owned())
             .child(header)
             .child(roots_block)
-            .child(rescan)
-            .child(thumbnails)
-            .children(video_tools)
+            .child(footer)
+            .child(notes)
             .child(status_block(
                 "settings-scan-status",
                 SCAN_LOADER_SELECTOR,
@@ -1445,7 +1596,7 @@ impl SettingsView {
         if highlighted {
             let mut shadows = vec![gpui::BoxShadow {
                 color: color(
-                    colors
+                    roles
                         .primary
                         .with_alpha_percent(layout::card::HIGHLIGHT_RING_PERCENT),
                 ),
@@ -1454,16 +1605,90 @@ impl SettingsView {
                 spread_radius: px(layout::card::HIGHLIGHT_RING),
                 inset: false,
             }];
-            shadows.extend(box_shadows(tokens.shadows.surface));
+            shadows.extend(box_shadows(&layout::CARD_SHADOW));
             section = section
                 .border_color(color(
-                    colors
+                    roles
                         .primary
                         .with_alpha_percent(layout::card::HIGHLIGHT_BORDER_PERCENT),
                 ))
                 .shadow(shadows);
         }
         section.into_any_element()
+    }
+
+    /// A card of the appearance section's radio groups: `p-3 rounded-lg`, the chosen one
+    /// with a 2 px `primary` edge, a focus ring 2 px off the edge.
+    fn choice_card(
+        id: SharedString,
+        checked: bool,
+        handle: &FocusHandle,
+        focus_visible: bool,
+        theme: Theme,
+    ) -> gpui::Stateful<gpui::Div> {
+        let tokens = theme.tokens();
+        let roles = &tokens.roles;
+        let (border, padding) = layout::appearance::card_edge(checked);
+        let debug = id.clone();
+        let card = div()
+            .id(id)
+            .debug_selector(move || debug.to_string())
+            .role(Role::RadioButton)
+            .aria_toggled(if checked {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
+            .track_focus(handle)
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(layout::appearance::CARD_GAP))
+            .p(px(padding))
+            .when(checked, |card| card.border_2())
+            .when(!checked, |card| card.border_1())
+            .rounded(px(layout::appearance::CARD_RADIUS))
+            .bg(color(layout::appearance::card_fill(tokens, checked)))
+            .text_color(color(roles.on_surface))
+            .cursor_pointer()
+            .when(focus_visible, |card| {
+                card.child(focus_ring(
+                    FocusRing {
+                        offset: layout::appearance::FOCUS_OUTLINE_OFFSET,
+                        ..FocusRing::base(tokens)
+                    },
+                    layout::appearance::CARD_RADIUS,
+                    RingBorder::all(border),
+                ))
+            });
+        if checked {
+            card.border_color(color(roles.primary))
+        } else {
+            let hover = color(roles.primary);
+            card.border_color(color(roles.outline_variant))
+                .hover(move |style| style.border_color(hover))
+        }
+    }
+
+    /// The line under a card: its label (`label-lg`) and, on the chosen card, a
+    /// `check-circle` in `primary`.
+    fn choice_label(label: String, checked: bool, theme: Theme) -> gpui::Div {
+        text_step(layout::appearance::LABEL)
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(layout::appearance::CARD_GAP))
+            .font_weight(weight(TYPOGRAPHY.weight_semibold))
+            .child(div().min_w_0().truncate().child(label))
+            .when(checked, |line| {
+                line.child(
+                    Icon::new(IconName::CheckCircle)
+                        .size(layout::appearance::CHECK_SIZE)
+                        .color(color(theme.tokens().roles.primary)),
+                )
+            })
     }
 
     fn appearance_section(
@@ -1473,150 +1698,144 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tokens = theme.tokens();
-        let colors = &tokens.colors;
-        // The chosen mode is the active one; the previews are drawn in the active palette.
-        let current = theme.mode;
+        use layout::appearance as measures;
         let keyboard = focus_visible::is_visible(window, cx);
-        let cards = THEME_CHOICES.map(|choice| {
-            let checked = choice == current;
+
+        // The modes: the chosen one is the active one, each previewed in the active
+        // palette from that mode's tokens.
+        let mode_cards = THEME_CHOICES.map(|choice| {
+            let checked = choice == theme.mode;
             // The checked card is the group's one tab stop.
             let handle = self.theme_focus[theme_index(choice)]
                 .clone()
                 .tab_stop(checked);
             let focus_visible = keyboard && handle.is_focused(window);
-            let preview_colors = &Theme::new(theme.palette, choice).tokens().colors;
-            let [workspace, panel, tile, border] = [
-                preview_colors.base_200,
-                preview_colors.base_100,
-                preview_colors.base_300,
-                preview_colors.border_strong,
-            ]
-            .map(color);
-            let stripes = (0..3).map(|stripe| {
+            let preview = &Theme::new(theme.palette, choice).tokens().roles;
+            let tiles = (0..measures::PREVIEW_TILES).map(|_| {
                 div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(relative(
-                        stripe as f32 * layout::theme_choice::PREVIEW_TILE_STEP,
-                    ))
-                    .w(relative(layout::theme_choice::PREVIEW_TILE_FRACTION))
-                    .bg(tile)
+                    .flex_1()
+                    .rounded(px(measures::PREVIEW_TILE_RADIUS))
+                    .bg(color(preview.surface_container_high))
             });
             let preview = div()
-                .h(px(layout::theme_choice::PREVIEW_HEIGHT))
+                .h(px(measures::PREVIEW_HEIGHT))
                 .flex()
                 .flex_col()
-                .gap(px(layout::theme_choice::PREVIEW_GAP))
+                .gap(px(measures::PREVIEW_GAP))
+                .p(px(measures::PREVIEW_PADDING))
                 .overflow_hidden()
                 .border_1()
-                .border_color(border)
-                .rounded(px(layout::theme_choice::PREVIEW_RADIUS))
-                .bg(workspace)
+                .border_color(color(preview.outline_variant))
+                .rounded(px(measures::PREVIEW_RADIUS))
+                .bg(color(preview.surface))
                 .child(
                     div()
                         .flex_none()
-                        .h(px(layout::theme_choice::PREVIEW_BAR))
-                        .bg(panel)
-                        .border_b_1()
-                        .border_color(border),
+                        .w(px(measures::PREVIEW_BAR_WIDTH))
+                        .max_w_full()
+                        .h(px(measures::PREVIEW_BAR_HEIGHT))
+                        .rounded(px(RADII.full))
+                        .bg(color(preview.primary)),
                 )
                 .child(
                     div()
                         .flex_1()
                         .flex()
-                        .gap(px(layout::theme_choice::PREVIEW_GAP))
-                        .child(
-                            div()
-                                .relative()
-                                .flex_1()
-                                .ml(px(layout::theme_choice::PREVIEW_GAP))
-                                .mb(px(layout::theme_choice::PREVIEW_GAP))
-                                .rounded(px(layout::theme_choice::PREVIEW_TILE_RADIUS))
-                                .overflow_hidden()
-                                .children(stripes),
-                        )
-                        .child(
-                            div()
-                                .w(relative(layout::theme_choice::PREVIEW_PANEL_FRACTION))
-                                .bg(panel),
-                        ),
+                        .gap(px(measures::PREVIEW_TILE_GAP))
+                        .children(tiles),
                 );
             let runtime = self.runtime.downgrade();
-            let card = div()
-                .id(theme_choice_id(choice))
-                .debug_selector(move || theme_choice_id(choice).to_string())
-                .role(Role::RadioButton)
-                .aria_toggled(if checked {
-                    Toggled::True
-                } else {
-                    Toggled::False
-                })
-                .track_focus(&handle)
-                .relative()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(layout::theme_choice::CARD_GAP))
-                .p(px(layout::theme_choice::CARD_PADDING))
-                .border_1()
-                .rounded(px(RADII.surface))
-                // GPUI fills a shadow under the whole box: the card's own fill keeps the
-                // selection ring a ring.
-                .bg(color(colors.surface_solid))
-                .text_size(px(layout::theme_choice::CARD_FONT_SIZE))
-                .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                .cursor_pointer()
-                .on_click(move |_, _, cx| {
-                    runtime::send(&runtime, RuntimeInput::SetTheme(choice), cx)
-                })
-                .child(preview)
-                .child(i18n.t(match choice {
+            Self::choice_card(
+                theme_choice_id(choice),
+                checked,
+                &handle,
+                focus_visible,
+                theme,
+            )
+            .on_click(move |_, _, cx| runtime::send(&runtime, RuntimeInput::SetTheme(choice), cx))
+            .child(preview)
+            .child(Self::choice_label(
+                i18n.t(match choice {
                     ThemeName::Light => "settings.appearance.theme.light",
                     ThemeName::Dark => "settings.appearance.theme.dark",
-                }))
-                .when(focus_visible, |card| {
-                    // `.choice-input:focus-visible + span`: 2 px off the card's border.
-                    card.child(focus_ring(
-                        FocusRing {
-                            offset: layout::theme_choice::FOCUS_OUTLINE_OFFSET,
-                            ..FocusRing::base(tokens)
-                        },
-                        RADII.surface,
-                        RingBorder::all(layout::theme_choice::CARD_BORDER),
-                    ))
-                });
-            let hover = color(colors.surface_raised);
-            let card = card.hover(move |style| style.bg(hover));
-            if checked {
-                card.border_color(color(colors.primary_text))
-                    .text_color(color(colors.primary_text))
-                    .shadow(vec![gpui::BoxShadow {
-                        color: color(colors.primary),
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(1.),
-                        inset: false,
-                    }])
-            } else {
-                card.border_color(color(colors.border_soft))
-            }
+                }),
+                checked,
+                theme,
+            ))
         });
+
+        // The palettes: each card shows its logo and three swatches of the palette in the
+        // current mode.
+        let palette_cards = Palette::ALL.map(|palette| {
+            let checked = palette == theme.palette;
+            let handle = self.palette_focus[palette_index(palette)]
+                .clone()
+                .tab_stop(checked);
+            let focus_visible = keyboard && handle.is_focused(window);
+            let swatches = {
+                let roles = &Theme::new(palette, theme.mode).tokens().roles;
+                [roles.primary, roles.secondary, roles.surface].map(|fill| {
+                    div()
+                        .flex_none()
+                        .size(px(measures::SWATCH_SIZE))
+                        .rounded(px(RADII.full))
+                        .border_1()
+                        .border_color(color(theme.tokens().roles.outline_variant))
+                        .bg(color(fill))
+                })
+            };
+            let runtime = self.runtime.downgrade();
+            Self::choice_card(
+                palette_choice_id(palette),
+                checked,
+                &handle,
+                focus_visible,
+                theme,
+            )
+            .on_click(move |_, _, cx| {
+                runtime::send(&runtime, RuntimeInput::SetPalette(palette), cx)
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(measures::CARD_GAP))
+                    .child(logo(palette, measures::LOGO_SIZE).flex_none())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .gap(px(measures::SWATCH_GAP))
+                            .children(swatches),
+                    ),
+            )
+            .child(Self::choice_label(
+                i18n.t(palette.label_key()),
+                checked,
+                theme,
+            ))
+        });
+
+        let group = |label: String| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(layout::card::LABEL_GAP))
+                .child(group_label(theme, label))
+        };
         card(theme)
             .child(
                 div()
-                    .child(heading(i18n.t("settings.appearance.heading")))
+                    .child(heading(theme, i18n.t("settings.appearance.heading")))
                     .child(description(
                         theme,
                         i18n.t("settings.appearance.description"),
                     )),
             )
             .child(
-                div()
+                group(i18n.t("settings.appearance.theme.label"))
                     .id("settings-theme-choices")
-                    .max_w(px(layout::theme_choice::MAX_WIDTH))
                     .aria_label(SharedString::from(
                         i18n.t("settings.appearance.theme.ariaLabel"),
                     ))
@@ -1629,19 +1848,38 @@ impl SettingsView {
                         view.step_theme(false, window, cx)
                     }))
                     .child(
-                        div()
-                            .mb(px(layout::theme_choice::LEGEND_MARGIN_BOTTOM))
-                            .text_size(px(layout::theme_choice::LEGEND_SIZE))
-                            .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                            .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                            .text_color(color(colors.text_muted))
-                            .child(i18n.t("settings.appearance.theme.label")),
-                    )
-                    .child(div().flex().gap(px(layout::theme_choice::GAP)).children(
-                        cards.into_iter().zip(THEME_CHOICES).map(|(card, choice)| {
-                            hooks::target(Target::ThemeCard(choice.css_name()), card)
-                        }),
-                    )),
+                        div().flex().gap(px(measures::GAP)).children(
+                            mode_cards
+                                .into_iter()
+                                .zip(THEME_CHOICES)
+                                .map(|(card, choice)| {
+                                    hooks::target(Target::ThemeCard(choice.css_name()), card)
+                                }),
+                        ),
+                    ),
+            )
+            .child(
+                group(i18n.t("settings.palette.label"))
+                    .id("settings-palette-choices")
+                    .aria_label(SharedString::from(i18n.t("settings.palette.ariaLabel")))
+                    .role(Role::RadioGroup)
+                    .key_context(PALETTE_KEY_CONTEXT)
+                    .on_action(cx.listener(|view, _: &NextPalette, window, cx| {
+                        view.step_palette(true, window, cx)
+                    }))
+                    .on_action(cx.listener(|view, _: &PreviousPalette, window, cx| {
+                        view.step_palette(false, window, cx)
+                    }))
+                    .child(
+                        div().flex().gap(px(measures::GAP)).children(
+                            palette_cards
+                                .into_iter()
+                                .zip(Palette::ALL)
+                                .map(|(card, palette)| {
+                                    hooks::target(Target::Button(palette.label_key()), card)
+                                }),
+                        ),
+                    ),
             )
             .into_any_element()
     }
@@ -1654,13 +1892,23 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = theme.tokens();
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         let current = i18n.language();
         let open = self.language_layer.is_some();
         // `select:focus-visible`: WebKit gives a focused `select` the ring however the
         // focus came, also by a press (`shouldAlwaysHaveFocusVisibleWhenFocused`), as it
         // does a text field.
         let focus_visible = self.language_focus.is_focused(window);
+        // The shared field's look, its focused edge while it has the focus or its list is
+        // open.
+        let look = field_visuals(
+            tokens,
+            FieldChrome::Boxed,
+            FieldState {
+                focused: open || focus_visible,
+                ..FieldState::default()
+            },
+        );
         let field = div()
             .id(LANGUAGE_SELECT_ID)
             .debug_selector(|| LANGUAGE_SELECT_ID.to_owned())
@@ -1688,14 +1936,11 @@ impl SettingsView {
             .items_center()
             .pl(px(layout::select::PADDING_X))
             .pr(px(layout::select::PADDING_RIGHT))
-            .rounded(px(RADII.control))
-            .bg(color(colors.surface_raised))
-            .shadow(box_shadows(if open || focus_visible {
-                tokens.shadows.field_focus
-            } else {
-                tokens.shadows.field
-            }))
+            .rounded(px(layout::select::RADIUS))
+            .bg(color(look.background))
+            .shadow(box_shadows(look.shadows))
             .text_size(px(layout::select::FONT_SIZE))
+            .text_color(color(look.text))
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
@@ -1721,7 +1966,7 @@ impl SettingsView {
                 let selected = language == current;
                 // The language Enter picks, marked as the pointer marks one.
                 let marked = !selected && language == highlighted;
-                let hover = color(colors.surface_raised);
+                let hover = color(roles.surface_container_high);
                 div()
                     .id(language_option_id(language))
                     .debug_selector(move || language_option_id(language).to_string())
@@ -1730,13 +1975,18 @@ impl SettingsView {
                     .h(px(layout::select::OPTION_HEIGHT))
                     .flex()
                     .items_center()
-                    .px(px(layout::select::PADDING_X))
+                    .px(px(layout::select::PADDING_X - layout::select::LIST_PADDING))
+                    .rounded(px(layout::select::OPTION_RADIUS))
                     .text_size(px(layout::select::FONT_SIZE))
                     .cursor_pointer()
                     .when(selected, |option| {
                         option
-                            .bg(color(colors.tagator_suggestion_active_bg))
-                            .text_color(color(colors.primary_text))
+                            .bg(color(
+                                roles
+                                    .primary
+                                    .with_alpha_percent(layout::tint_percent(theme.mode)),
+                            ))
+                            .text_color(color(roles.primary))
                     })
                     .when(marked, |option| option.bg(hover))
                     .when(!selected, |option| {
@@ -1754,12 +2004,13 @@ impl SettingsView {
                         .role(Role::ListBox)
                         .occlude()
                         .w(px(layout::select::MAX_WIDTH))
-                        .mt(px(4.0))
-                        .py(px(4.0))
-                        .rounded(px(RADII.control))
+                        .mt(px(layout::select::LIST_OFFSET))
+                        .p(px(layout::select::LIST_PADDING))
+                        .rounded(px(layout::select::RADIUS))
                         .border_1()
-                        .border_color(color(colors.border_soft))
-                        .bg(color(colors.surface_solid))
+                        .border_color(color(roles.outline_variant))
+                        .bg(color(layout::card_fill(tokens)))
+                        .text_color(color(roles.on_surface))
                         .shadow(box_shadows(tokens.shadows.popover))
                         .on_mouse_down_out(cx.listener(|view, event, window, cx| {
                             view.press_out_of_language_list(event, window, cx)
@@ -1772,7 +2023,7 @@ impl SettingsView {
         card(theme)
             .child(
                 div()
-                    .child(heading(i18n.t("settings.language.heading")))
+                    .child(heading(theme, i18n.t("settings.language.heading")))
                     .child(description(theme, i18n.t("settings.language.description"))),
             )
             .child(
@@ -1785,64 +2036,44 @@ impl SettingsView {
     }
 
     fn danger_section(&self, i18n: &I18n<'_>, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         let settings = self.runtime.read(cx).model().settings();
         let locked = settings.is_locked();
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(layout::danger::GAP))
-            .rounded(px(RADII.surface))
-            .border_1()
-            .border_color(color(
-                colors
-                    .error
-                    .with_alpha_percent(layout::danger::BORDER_PERCENT),
-            ))
+        card(theme)
+            .border_color(color(roles.error))
             .bg(color(
-                colors
-                    .error
+                roles
+                    .error_container
                     .with_alpha_percent(layout::danger::FILL_PERCENT),
             ))
-            .p(px(layout::card::PADDING))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(layout::danger::GAP))
+                    .gap(px(layout::card::HEADER_GAP))
                     .child(
                         div()
                             .min_w_0()
+                            .max_w(px(layout::danger::HINT_MAX_WIDTH))
                             .child(
-                                div()
-                                    .text_size(px(layout::danger::HEADING_SIZE))
-                                    .line_height(relative(1.5))
-                                    .font_family(fonts::DISPLAY)
-                                    .font_weight(weight(TYPOGRAPHY.heading_weight))
-                                    .text_color(color(colors.error))
-                                    .child(i18n.t("settings.danger.heading")),
+                                heading(theme, i18n.t("settings.danger.heading"))
+                                    .text_color(color(roles.error)),
                             )
-                            .child(
-                                div()
-                                    .mt(px(layout::card::DESCRIPTION_MARGIN_TOP))
-                                    .max_w(px(layout::danger::HINT_MAX_WIDTH))
-                                    .text_size(px(layout::danger::HINT_SIZE))
-                                    .line_height(relative(layout::card::DESCRIPTION_LINE_HEIGHT))
-                                    .text_color(color(colors.text_muted))
-                                    .child(i18n.t("settings.danger.hint")),
-                            ),
+                            .child(description(theme, i18n.t("settings.danger.hint"))),
                     )
-                    .child(hooks::target(
-                        Target::Button("settings.danger.clearLibrary"),
-                        Button::new(CLEAR_LIBRARY_ID, i18n.t("settings.danger.clearLibrary"))
-                            .debug_selector(CLEAR_LIBRARY_ID)
-                            .variant(ButtonVariant::Danger)
-                            .disabled(locked)
-                            .on_click(self.send_on_click(|| {
-                                RuntimeInput::settings(SettingsCommand::OpenClearConfirm)
-                            })),
-                    )),
+                    .child(
+                        div().flex_none().child(hooks::target(
+                            Target::Button("settings.danger.clearLibrary"),
+                            Button::new(CLEAR_LIBRARY_ID, i18n.t("settings.danger.clearLibrary"))
+                                .debug_selector(CLEAR_LIBRARY_ID)
+                                .variant(ButtonVariant::Danger)
+                                .disabled(locked)
+                                .on_click(self.send_on_click(|| {
+                                    RuntimeInput::settings(SettingsCommand::OpenClearConfirm)
+                                })),
+                        )),
+                    ),
             )
             .child(status_block(
                 "settings-danger-status",
@@ -1862,9 +2093,9 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = theme.tokens();
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         let keyboard = focus_visible::is_visible(window, cx);
-        let muted = color(colors.text_muted);
+        let muted = color(roles.on_surface_variant);
         let info = about::info();
         // `grid-cols-[auto_1fr]`: a column of labels as wide as the widest, and the values
         // beside it; every row is one line.
@@ -1878,6 +2109,7 @@ impl SettingsView {
             .flex()
             .gap(px(layout::about::LIST_GAP_X))
             .text_size(px(layout::about::TEXT_SIZE))
+            .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
             .child(
                 column()
                     .flex_none()
@@ -1889,6 +2121,7 @@ impl SettingsView {
                 column()
                     .flex_1()
                     .min_w_0()
+                    .text_color(color(roles.on_surface))
                     .children(rows.iter().map(|(_, value)| value.clone())),
             );
         let opening = self.link_opening.is_opening();
@@ -1913,15 +2146,13 @@ impl SettingsView {
                 .flex_col()
                 .gap(px(layout::about::FALLBACK_GAP))
                 .text_size(px(layout::about::TEXT_SIZE))
-                .line_height(px(TYPOGRAPHY.sm.line_height_px()))
-                .text_color(color(colors.error))
+                .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+                .text_color(color(roles.error))
                 .child(div().child(i18n.t(about::OPEN_ERROR_KEY)))
                 .child(self.link_address.clone())
         });
         let paragraph = |key: &str| {
-            div()
-                .text_size(px(layout::about::TEXT_SIZE))
-                .line_height(relative(layout::card::DESCRIPTION_LINE_HEIGHT))
+            text_step(layout::card::DESCRIPTION)
                 .text_color(muted)
                 .child(i18n.t(key))
         };
@@ -1931,11 +2162,9 @@ impl SettingsView {
             let scroll = self.legal_scroll[index].clone();
             let handle = &self.legal_focus[index];
             let focus_visible = keyboard && handle.is_focused(window);
-            div()
+            row(theme)
                 .min_w_0()
-                .rounded(px(RADII.control))
-                .border_1()
-                .border_color(color(colors.border_soft))
+                .rounded(px(layout::about::DETAILS_RADIUS))
                 .p(px(layout::about::DETAILS_PADDING))
                 .child(
                     div()
@@ -1948,6 +2177,7 @@ impl SettingsView {
                         .cursor_pointer()
                         .text_size(px(layout::about::TEXT_SIZE))
                         .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                        .text_color(color(roles.on_surface))
                         .flex()
                         .items_center()
                         .on_click(cx.listener(move |view, _, _, cx| {
@@ -1958,13 +2188,13 @@ impl SettingsView {
                             div()
                                 .flex_none()
                                 .debug_selector(move || legal_marker_selector(text, open))
-                                .child(disclosure_marker(open, color(colors.base_content))),
+                                .child(disclosure_marker(open, color(roles.on_surface))),
                         )
                         .child(i18n.t(text.summary_key()))
                         .when(focus_visible, |summary| {
                             summary.child(focus_ring(
                                 FocusRing::base(tokens),
-                                RADII.control,
+                                RADII.sm,
                                 RingBorder::NONE,
                             ))
                         }),
@@ -1979,7 +2209,8 @@ impl SettingsView {
                             .track_scroll(&scroll.handle)
                             .overflow_y_scroll()
                             .text_size(px(layout::about::DETAILS_TEXT_SIZE))
-                            .line_height(relative(layout::card::DESCRIPTION_LINE_HEIGHT))
+                            .line_height(relative(1.625))
+                            .text_color(muted)
                             .child(text.text())
                             .child(scroll.bar_element()),
                     )
@@ -1988,14 +2219,12 @@ impl SettingsView {
         card(theme)
             .child(
                 div()
-                    .child(heading(i18n.t("settings.about.heading")))
+                    .child(heading(theme, i18n.t("settings.about.heading")))
                     .child(
-                        div()
-                            .mt(px(layout::card::DESCRIPTION_MARGIN_TOP))
-                            .text_size(px(layout::about::NAME_SIZE))
-                            .line_height(px(TYPOGRAPHY.xl.line_height_px()))
+                        text_step(layout::about::NAME)
                             .font_family(fonts::DISPLAY)
                             .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                            .text_color(color(roles.on_surface))
                             .child(PRODUCT_NAME),
                     ),
             )
@@ -2021,7 +2250,7 @@ impl SettingsView {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> [AnyElement; 2] {
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         let settings = self.runtime.read(cx).model().settings();
         let locked = settings.is_locked();
         let remove_open = settings.remove_root_confirm().is_some();
@@ -2030,13 +2259,7 @@ impl SettingsView {
             .unwrap_or_default()
             .to_owned();
         let path = self.remove_snapshot.update(remove_open, || current).clone();
-        let text = |key: &str| {
-            div()
-                .text_size(px(layout::confirm::DESCRIPTION_SIZE))
-                .line_height(relative(layout::confirm::DESCRIPTION_LINE_HEIGHT))
-                .text_color(color(colors.text_muted))
-                .child(i18n.t(key))
-        };
+        let text = |key: &str| confirm_text(theme, i18n.t(key));
         let dialog_heading = |key: &str| modal::title(theme, i18n.t(key));
         let remove = Modal::new("settings-remove-root-dialog", &self.remove_modal)
             .label(i18n.t("settings.dialogs.removeScanRoot.heading"))
@@ -2050,23 +2273,16 @@ impl SettingsView {
                     .child(dialog_heading("settings.dialogs.removeScanRoot.heading"))
                     .child(text("settings.dialogs.removeScanRoot.description"))
                     .child(
-                        div()
-                            .rounded(px(RADII.control))
+                        text_step(layout::confirm::PATH)
+                            .rounded(px(layout::confirm::PATH_RADIUS))
                             .border_1()
-                            .border_color(color(
-                                colors
-                                    .base_content
-                                    .with_alpha_percent(layout::confirm::PATH_BORDER_PERCENT),
-                            ))
-                            .bg(color(
-                                colors
-                                    .base_200
-                                    .with_alpha_percent(layout::confirm::PATH_FILL_PERCENT),
-                            ))
+                            .border_color(color(roles.outline_variant))
+                            .bg(color(roles.surface_container))
                             .px(px(layout::confirm::PATH_PADDING_X))
                             .py(px(layout::confirm::PATH_PADDING_Y))
-                            .text_size(px(layout::confirm::PATH_SIZE))
-                            .text_color(color(colors.text_muted))
+                            .font_family(fonts::MONO)
+                            .font_weight(weight(TYPOGRAPHY.weight_medium))
+                            .text_color(color(roles.on_surface))
                             .child(path),
                     )
                     .child(
@@ -2139,7 +2355,6 @@ impl SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme::active(cx);
-        let colors = &theme.tokens().colors;
         let i18n = self.runtime.read(cx).i18n();
         let runtime = self.runtime.downgrade();
         let back = SharedString::from(i18n.t("common.back"));
@@ -2174,17 +2389,20 @@ impl Render for SettingsView {
             self.scripted_page_laid_out = false;
         }
 
-        // The same floating island as the gallery's header (ADR 0070). The page
-        // does not scroll under it: it keeps its place above the page. The strip
-        // above it moves the window, as the island does.
-        let island_box = div()
+        // The header card of design v2 (D17): Back, the logo, the heading and the window
+        // buttons, at most as wide as the page and centred. The page does not scroll
+        // under it. The strip around it and the card itself move the window.
+        let tokens = theme.tokens();
+        let roles = &tokens.roles;
+        let header_box = div()
             .debug_selector(|| HEADER_SELECTOR.to_owned())
-            .mx(px(island::SIDE))
-            .rounded(px(island::RADIUS))
-            .bg(color(colors.window_chrome_bg))
+            .w_full()
+            .max_w(px(settings_header::MAX_WIDTH))
+            .rounded(px(settings_header::RADIUS))
+            .bg(color(layout::card_fill(tokens)))
             .border_1()
-            .border_color(color(colors.border_soft))
-            .shadow(box_shadows(theme.tokens().shadows.floating))
+            .border_color(color(roles.outline_variant))
+            .shadow(box_shadows(&layout::CARD_SHADOW))
             .px(px(settings_header::PADDING_X))
             .py(px(settings_header::PADDING_Y))
             .child(
@@ -2197,11 +2415,11 @@ impl Render for SettingsView {
                         no_drag(
                             div()
                                 .id("settings-back-slot")
+                                .flex_none()
                                 .debug_selector(|| BACK_ID.to_owned()),
                         )
                         .child(
                             Button::new(BACK_ID, back.clone())
-                                .variant(ButtonVariant::Ghost)
                                 .leading_icon(IconName::ArrowLeft, settings_header::BACK_ICON_SIZE)
                                 .gap(settings_header::BACK_GAP)
                                 .tooltip(back.clone())
@@ -2211,42 +2429,66 @@ impl Render for SettingsView {
                                 }),
                         ),
                     )
-                    .child(logo(theme.palette, settings_header::LOGO_SIZE))
+                    .child(
+                        div()
+                            .flex_none()
+                            .debug_selector(move || header_logo_selector(theme.palette))
+                            .child(logo(theme.palette, settings_header::LOGO_SIZE)),
+                    )
                     .child(
                         div()
                             .min_w_0()
                             .flex_1()
-                            .border_l_1()
-                            .border_color(color(colors.border_soft))
-                            .pl(px(settings_header::HEADING_PADDING_LEFT))
                             .child(
-                                div()
+                                text_step(settings_header::HEADING)
                                     .debug_selector(|| HEADING_SELECTOR.to_owned())
                                     .truncate()
-                                    .text_size(px(settings_header::HEADING_SIZE))
-                                    .line_height(relative(settings_header::HEADING_LINE_HEIGHT))
                                     .font_family(fonts::DISPLAY)
                                     .font_weight(weight(TYPOGRAPHY.heading_weight))
+                                    .text_color(color(roles.on_surface))
                                     .child(i18n.t("settings.page.heading")),
                             )
                             .child(
-                                div()
-                                    .mt(px(settings_header::DESCRIPTION_MARGIN_TOP))
-                                    .text_size(px(TYPOGRAPHY.xs.size))
-                                    .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                                    .text_color(color(colors.text_muted))
+                                text_step(settings_header::DESCRIPTION)
+                                    .truncate()
+                                    .text_color(color(roles.on_surface_variant))
                                     .child(i18n.t("settings.page.description")),
                             ),
                     )
-                    .child(chrome::window_controls(
-                        &i18n,
-                        theme,
-                        chrome::window_state(window),
-                        true,
-                    )),
+                    // The window buttons: round 28 px buttons in one pill, as in the
+                    // gallery's island.
+                    .child(
+                        no_drag(
+                            div()
+                                .id("settings-window-cluster")
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap(px(settings_header::CLUSTER_GAP))
+                                .p(px(settings_header::CLUSTER_PADDING))
+                                .rounded(px(RADII.full))
+                                .border_1()
+                                .border_color(color(roles.outline_variant))
+                                .bg(color(roles.surface_container_low)),
+                        )
+                        .child(chrome::window_controls(
+                            &i18n,
+                            theme,
+                            chrome::window_state(window),
+                            false,
+                        )),
+                    ),
             );
-        let header =
-            drag_surface(div().flex_none().pt(px(island::TOP)), &self.drag).child(island_box);
+        let header = drag_surface(
+            div()
+                .flex_none()
+                .flex()
+                .justify_center()
+                .pt(px(settings_header::TOP))
+                .px(px(settings_header::SIDE)),
+            &self.drag,
+        )
+        .child(header_box);
 
         let sections = [
             self.scan_section(&i18n, theme, cx),
@@ -2258,7 +2500,7 @@ impl Render for SettingsView {
             self.about_section(&i18n, theme, window, cx),
         ];
         let keyboard = focus_visible::is_visible(window, cx);
-        let section_ring = FocusRing::base(theme.tokens());
+        let section_ring = FocusRing::base(tokens);
         let sections = SettingsSection::ALL
             .into_iter()
             .zip(sections)
@@ -2272,15 +2514,16 @@ impl Render for SettingsView {
                     .relative()
                     .min_w_0()
                     .child(content)
-                    // `.settings-section` has no radius of its own: a square ring.
+                    // Around the section's card, with its radius.
                     .when(focus_visible, |wrapper| {
                         wrapper.child(
-                            square_focus_ring(section_ring, RingBorder::NONE)
+                            focus_ring(section_ring, layout::card::RADIUS, RingBorder::NONE)
                                 .debug_selector(|| SECTION_FOCUS_RING_SELECTOR.to_owned()),
                         )
                     })
             })
             .collect::<Vec<_>>();
+        let columns = layout::columns(f32::from(window.viewport_size().width));
         let body = div()
             .id(BODY_SELECTOR)
             .debug_selector(|| BODY_SELECTOR.to_owned())
@@ -2292,11 +2535,9 @@ impl Render for SettingsView {
             .flex_col()
             .gap(px(layout::SECTIONS_GAP))
             .pt(px(settings_header::BODY_PADDING_TOP))
-            .pb(px(layout::PAGE_PADDING_BOTTOM + layout::VIEW_PADDING_BOTTOM))
-            .pl(px(layout::PAGE_PADDING_X
-                + layout::NAV_WIDTH
-                + layout::LAYOUT_GAP))
-            .pr(px(layout::PAGE_PADDING_X))
+            .pb(px(layout::PAGE_PADDING_BOTTOM))
+            .pl(px(columns.sections_left))
+            .pr(px(columns.sections_right))
             // The navigation follows the scroll position.
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .children(sections)

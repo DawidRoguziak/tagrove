@@ -1,9 +1,9 @@
 //! The sections of the settings page and its navigation (`SettingsNavigation.tsx`).
 //!
 //! The navigation marks the section the reader is in: the last section whose top has
-//! passed a line 120 px below the top of the scrolled page, or the last section once
-//! the page is scrolled to its end. A click scrolls its section to the top of the
-//! page, below the header (`scroll-margin-top: 96px` from the page's top).
+//! passed a line 24 px below the scroll margin, or the last section once the page is
+//! scrolled to its end. A click scrolls its section to the scroll margin, where the
+//! first section starts below the header (124 px from the page's top, design v2).
 //!
 //! What a click leaves marked ([`NavigationMark`]) follows the two handlers of
 //! `SettingsNavigation.tsx`. The click handler scrolls and then marks the clicked
@@ -70,12 +70,12 @@ impl SettingsSection {
 
     pub const fn icon(self) -> IconName {
         match self {
-            Self::Scan => IconName::Folder,
+            Self::Scan => IconName::FolderOpen,
             Self::Appearance => IconName::Palette,
             Self::Language => IconName::Languages,
-            Self::ImportExport => IconName::Copy,
-            Self::Duplicates => IconName::Group,
-            Self::Danger => IconName::Trash,
+            Self::ImportExport => IconName::Swap,
+            Self::Duplicates => IconName::Duplicates,
+            Self::Danger => IconName::TrashX,
             Self::About => IconName::Info,
         }
     }
@@ -98,12 +98,13 @@ impl SettingsSection {
     }
 }
 
+/// Where a section scrolled to by the navigation starts, from the top of the page:
+/// where the first section starts at the top of the page, below the header.
+pub const SCROLL_MARGIN_TOP: f32 = crate::shell::settings_header::BODY_TOP;
 /// How far below the top of the page a section's top must have passed to be the
-/// current one.
-pub const ACTIVE_LINE: f32 = 120.0;
-/// `scroll-margin-top` of `.settings-section`: where a section scrolled to by the
-/// navigation starts, from the top of the page.
-pub const SCROLL_MARGIN_TOP: f32 = 96.0;
+/// current one: 24 px below the scroll margin, as the Tauri page's line lay below its
+/// margin.
+pub const ACTIVE_LINE: f32 = SCROLL_MARGIN_TOP + 24.0;
 
 /// Where the page is scrolled: every length in pixels, measured from the top of the
 /// page (the window's top, where the Tauri page's scroll port begins).
@@ -270,10 +271,10 @@ mod tests {
         );
     }
 
-    /// The tops of seven sections 200 px apart, the first 96 px from the top of the
-    /// page, drawn at scroll offset `offset`.
+    /// The tops of seven sections 200 px apart, the first at the scroll margin, drawn
+    /// at scroll offset `offset`.
     fn tops_at(offset: f32) -> [f32; 7] {
-        std::array::from_fn(|index| 96.0 + 200.0 * index as f32 - offset)
+        std::array::from_fn(|index| SCROLL_MARGIN_TOP + 200.0 * index as f32 - offset)
     }
 
     /// A click on `section` of a page whose sections are [`tops_at`], scrolled to
@@ -400,10 +401,13 @@ mod tests {
 
     #[test]
     fn a_click_scrolls_the_section_to_the_margin_within_the_range() {
-        assert_eq!(scroll_target(500.0, 80.0, metrics(0.0, 1000.0)), 404.0);
+        assert_eq!(
+            scroll_target(500.0, 80.0, metrics(0.0, 1000.0)),
+            500.0 - SCROLL_MARGIN_TOP
+        );
         assert_eq!(scroll_target(50.0, 80.0, metrics(0.0, 1000.0)), 0.0);
         assert_eq!(scroll_target(2000.0, 80.0, metrics(100.0, 1000.0)), 1000.0);
         // A header taller than the margin keeps the section below it.
-        assert_eq!(scroll_target(500.0, 120.0, metrics(0.0, 1000.0)), 380.0);
+        assert_eq!(scroll_target(500.0, 150.0, metrics(0.0, 1000.0)), 350.0);
     }
 }

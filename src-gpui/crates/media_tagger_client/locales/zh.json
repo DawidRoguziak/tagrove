@@ -291,6 +291,14 @@
         "dark": "深色"
       }
     },
+    "palette": {
+      "label": "配色",
+      "ariaLabel": "选择配色",
+      "indigo": "靛蓝与琥珀",
+      "primer": "Primer",
+      "obsidian": "黑曜石",
+      "tealCoral": "青绿与珊瑚"
+    },
     "language": {
       "heading": "语言",
       "description": "选择应用语言。",

@@ -989,7 +989,7 @@ fn the_settings_scenarios_reach_their_start_states(cx: &mut TestAppContext) {
                 let viewport = vcx.update(|window, _| window.viewport_size());
                 assert_eq!(
                     viewport.height - section_bounds(section, &mut vcx).bottom(),
-                    gpui::px(layout::PAGE_PADDING_BOTTOM + layout::VIEW_PADDING_BOTTOM),
+                    gpui::px(layout::PAGE_PADDING_BOTTOM),
                     "{scenario:?}"
                 );
             }

@@ -291,6 +291,14 @@
         "dark": "Темная"
       }
     },
+    "palette": {
+      "label": "Палитра",
+      "ariaLabel": "Выбрать палитру",
+      "indigo": "Индиго и янтарь",
+      "primer": "Primer",
+      "obsidian": "Обсидиан",
+      "tealCoral": "Бирюза и коралл"
+    },
     "language": {
       "heading": "Язык",
       "description": "Выберите язык приложения.",

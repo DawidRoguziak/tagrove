@@ -291,6 +291,14 @@
         "dark": "Tmavý"
       }
     },
+    "palette": {
+      "label": "Paleta",
+      "ariaLabel": "Vybrat paletu",
+      "indigo": "Indigo a jantar",
+      "primer": "Primer",
+      "obsidian": "Obsidián",
+      "tealCoral": "Petrolej a korál"
+    },
     "language": {
       "heading": "Jazyk",
       "description": "Vyberte jazyk aplikace.",

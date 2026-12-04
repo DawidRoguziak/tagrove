@@ -291,6 +291,14 @@
         "dark": "Sombre"
       }
     },
+    "palette": {
+      "label": "Palette",
+      "ariaLabel": "Choisir la palette",
+      "indigo": "Indigo et ambre",
+      "primer": "Primer",
+      "obsidian": "Obsidienne",
+      "tealCoral": "Sarcelle et corail"
+    },
     "language": {
       "heading": "Langue",
       "description": "Choisissez la langue de l’application.",

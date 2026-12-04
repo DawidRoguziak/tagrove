@@ -29,7 +29,7 @@ use crate::{
     runtime::{AppRuntime, View},
     search::{media_kind_value, FilterDescriptor},
     settings::Settings,
-    theme::ThemeName,
+    theme::{Palette, ThemeName},
 };
 
 /// What every line of the surface on standard output starts with; every other line
@@ -577,6 +577,8 @@ impl From<View> for Screen {
 pub struct ModelFacts {
     pub view: Screen,
     pub theme: ThemeName,
+    /// The palette of the theme (design v2).
+    pub palette: Palette,
     pub language: Language,
     /// Results of the query, as the item count shows them.
     pub results: usize,
@@ -765,6 +767,7 @@ impl ModelFacts {
         Self {
             view: runtime.view().into(),
             theme: runtime.theme(),
+            palette: runtime.palette(),
             language: runtime.language(),
             results: query.total(),
             results_loading: runtime.library_loading(),
@@ -1169,6 +1172,7 @@ impl Snapshot {
         root.insert("dialogAnswers".into(), json!(window.dialog_answers));
         if let Some(model) = &self.model {
             root.insert("theme".into(), json!(model.theme.css_name()));
+            root.insert("palette".into(), json!(model.palette.css_name()));
             root.insert("language".into(), json!(model.language.code()));
             root.insert(
                 "library".into(),
@@ -1940,6 +1944,7 @@ mod tests {
             json!({
                 "view": "gallery",
                 "theme": "dark",
+                "palette": "indigo",
                 "language": "en",
                 "window": { "width": 1440, "height": 900, "active": true },
                 "focus": ["UiLayers Shell", "Gallery"],

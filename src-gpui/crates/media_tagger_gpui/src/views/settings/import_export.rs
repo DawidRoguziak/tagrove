@@ -4,7 +4,7 @@
 //! The four buttons only send their command: the dialogs, the mutation barrier and
 //! the refreshes are the settings model's (`media_tagger_client::settings`).
 
-use gpui::{div, prelude::*, px, relative, AnyElement, Context};
+use gpui::{div, prelude::*, px, AnyElement, Context};
 use media_tagger_client::{
     controls::ButtonVariant,
     i18n::I18n,
@@ -16,7 +16,7 @@ use media_tagger_client::{
 
 use super::{
     card, confirm_buttons, confirm_text, dialog_heading, heading, operation_row, status_block,
-    SettingsView,
+    text_step, SettingsView,
 };
 use crate::{
     control::hooks::{self, Target},
@@ -42,7 +42,7 @@ impl SettingsView {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         let settings = self.runtime.read(cx).model().settings();
         let locked = settings.is_locked();
         let action = |id: &'static str, label: &str, command: SettingsCommand| {
@@ -63,8 +63,7 @@ impl SettingsView {
         };
         card(theme)
             .debug_selector(|| IMPORT_EXPORT_SECTION_SELECTOR.to_owned())
-            .gap(px(layout::data::GAP))
-            .child(heading(i18n.t("settings.importExport.heading")))
+            .child(heading(theme, i18n.t("settings.importExport.heading")))
             .child(
                 operation_row(theme, i18n.t("settings.importExport.csvDescription")).child(
                     actions()
@@ -103,10 +102,8 @@ impl SettingsView {
                 theme,
             ))
             .child(
-                div()
-                    .text_size(px(layout::data::HINT_SIZE))
-                    .line_height(relative(layout::data::HINT_LINE_HEIGHT))
-                    .text_color(color(colors.error))
+                text_step(layout::data::HINT)
+                    .text_color(color(roles.error))
                     .child(i18n.t("settings.importExport.hint")),
             )
             .into_any_element()

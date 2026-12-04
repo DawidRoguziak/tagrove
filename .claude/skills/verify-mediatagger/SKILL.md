@@ -64,6 +64,18 @@ bun run gpui:control click <session> @button:settings.scan.chooseFolder
 bun run gpui:control dialog <session> media/extra     # answer the next folder/file dialog (paths inside the scratch root); "cancel" cancels
 ```
 
+Theme and palette from the settings page (Appearance): the mode cards are `@theme-card:light` and
+`@theme-card:dark`, the palette cards are named by the locale key of their name
+(`@button:settings.palette.indigo`, `.primer`, `.obsidian`, `.tealCoral`). The snapshot's
+`theme` and `palette` facts say what the window draws in:
+
+```sh
+bun run gpui:control click <session> @settings-button
+bun run gpui:control click <session> @settings-nav:appearance
+bun run gpui:control click <session> @button:settings.palette.tealCoral
+bun run gpui:control wait <session> palette teal-coral
+```
+
 Every input command returns once the application is idle again, with a snapshot; a script of
 commands needs no sleeps. The first input activates the window (focus rings and the caret need an
 active window). Find coordinates from a screenshot.

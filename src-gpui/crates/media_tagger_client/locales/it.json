@@ -291,6 +291,14 @@
         "dark": "Scuro"
       }
     },
+    "palette": {
+      "label": "Tavolozza",
+      "ariaLabel": "Seleziona la tavolozza",
+      "indigo": "Indaco e ambra",
+      "primer": "Primer",
+      "obsidian": "Ossidiana",
+      "tealCoral": "Ottanio e corallo"
+    },
     "language": {
       "heading": "Lingua",
       "description": "Scegli la lingua dell’applicazione.",

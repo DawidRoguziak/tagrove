@@ -50,8 +50,8 @@ use media_tagger_client::{
 use media_tagger_core::models::DuplicateAsset;
 
 use super::{
-    card, confirm_buttons, confirm_text, dialog_heading, heading, operation_row, status_block,
-    SettingsView,
+    card, confirm_buttons, confirm_text, dialog_heading, heading, operation_row, row, status_block,
+    text_step, SettingsView,
 };
 use crate::{
     control::hooks::{self, Target},
@@ -62,7 +62,7 @@ use crate::{
         scrollbar::OverlayScrollbar,
         spinner::Spinner,
         text_input::{TextInput, TextInputEvent},
-        theme::{self, box_shadows, color, focus_ring, weight, RingBorder},
+        theme::{self, color, focus_ring, weight, RingBorder},
     },
 };
 
@@ -199,13 +199,13 @@ fn small_muted(theme: Theme) -> gpui::Div {
     div()
         .text_size(px(measures::SMALL_SIZE))
         .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-        .text_color(color(theme.tokens().colors.text_muted))
+        .text_color(color(theme.tokens().roles.on_surface_variant))
 }
 
 /// The preview of an asset, covering its box, or the delayed loader while it is on
 /// its way.
 fn preview(asset_id: i64, picture: TilePicture, theme: Theme) -> AnyElement {
-    let colors = &theme.tokens().colors;
+    let roles = &theme.tokens().roles;
     match picture {
         TilePicture::Ready(picture) => img(picture)
             .absolute()
@@ -226,8 +226,8 @@ fn preview(asset_id: i64, picture: TilePicture, theme: Theme) -> AnyElement {
                 .items_center()
                 .justify_center()
                 .bg(color(
-                    colors
-                        .base_100
+                    roles
+                        .surface_container
                         .with_alpha_percent(measures::LOADER_VEIL_PERCENT),
                 ))
                 .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme))
@@ -425,11 +425,10 @@ impl SettingsView {
         input
     }
 
-    /// The frame of a rename field with the field in it: the border, the fill and the
-    /// 12 px text of daisyUI's `.input.input-sm` under the card's utility classes, and
-    /// its outline while the field has the focus (`layout::resolver::INPUT_*`). The
-    /// frame of the shared field is the stylesheet's own `input`, which these classes
-    /// replace.
+    /// The frame of a rename field with the field in it: the edge, the fill and the 12 px
+    /// text, and its outline in `primary` while the field has the focus
+    /// (`layout::resolver::INPUT_*`). The field inside draws no frame of its own
+    /// (`FieldChrome::Framed`).
     fn rename_field(
         &self,
         asset_id: i64,
@@ -438,7 +437,7 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let colors = &theme.tokens().colors;
+        let tokens = theme.tokens();
         let handle = input.focus_handle(cx);
         let disabled = input.read(cx).is_disabled();
         let focused = !disabled && handle.is_focused(window);
@@ -450,23 +449,15 @@ impl SettingsView {
             .flex()
             .items_center()
             .h(px(measures::INPUT_HEIGHT))
-            .rounded(px(RADII.control))
+            .rounded(px(measures::RADIUS))
             .border_1()
-            .border_color(color(
-                colors
-                    .base_content
-                    .with_alpha_percent(measures::INPUT_BORDER_PERCENT),
-            ))
-            .bg(color(
-                colors
-                    .base_100
-                    .with_alpha_percent(measures::INPUT_FILL_PERCENT),
-            ))
+            .border_color(color(tokens.roles.outline_variant))
+            .bg(color(measures::input_fill(tokens)))
             // The field brings its own padding: together they are the frame's.
             .px(px(measures::INPUT_PADDING_X
                 - 1.0
                 - media_tagger_client::text::field_visuals(
-                    theme.tokens(),
+                    tokens,
                     FieldChrome::Framed,
                     media_tagger_client::text::FieldState::default(),
                 )
@@ -495,11 +486,11 @@ impl SettingsView {
                 frame.child(
                     focus_ring(
                         FocusRing {
-                            color: colors.base_content,
+                            color: tokens.roles.primary,
                             width: measures::INPUT_OUTLINE_WIDTH,
                             offset: measures::INPUT_OUTLINE_OFFSET,
                         },
-                        RADII.control,
+                        measures::RADIUS,
                         RingBorder::all(1.0),
                     )
                     .debug_selector(move || rename_outline_selector(asset_id)),
@@ -527,11 +518,9 @@ impl SettingsView {
             )
         };
         let last_result = (groups > 0).then(|| {
-            div()
+            text_step(layout::data::RESULT)
                 .debug_selector(|| DUPLICATES_LAST_RESULT_SELECTOR.to_owned())
-                .text_size(px(layout::data::RESULT_SIZE))
-                .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                .text_color(color(theme.tokens().colors.text_muted))
+                .text_color(color(theme.tokens().roles.on_surface_variant))
                 .child(
                     i18n.t_with(
                         "settings.duplicates.lastResult",
@@ -549,8 +538,7 @@ impl SettingsView {
         });
         card(theme)
             .debug_selector(|| DUPLICATES_SECTION_SELECTOR.to_owned())
-            .gap(px(layout::data::GAP))
-            .child(heading(i18n.t("settings.duplicates.heading")))
+            .child(heading(theme, i18n.t("settings.duplicates.heading")))
             .child(
                 operation_row(theme, i18n.t("settings.duplicates.description")).child(
                     div()
@@ -620,7 +608,8 @@ impl SettingsView {
         };
         let (index, first, last) = (row.group, row.is_first(), row.last);
         let theme = theme::active(cx);
-        let colors = &theme.tokens().colors;
+        let tokens = theme.tokens();
+        let roles = &tokens.roles;
         let two_columns = f32::from(window.viewport_size().width) >= measures::TWO_COLUMNS_FROM;
 
         let assets: Vec<AnyElement> = shown_assets
@@ -658,15 +647,15 @@ impl SettingsView {
                     div()
                         .debug_selector(move || group_ready_selector(index))
                         .flex_none()
-                        .rounded(px(RADII.control))
+                        .rounded(px(RADII.full))
                         .border_1()
                         .border_color(color(
-                            colors
+                            roles
                                 .primary
                                 .with_alpha_percent(measures::RESOLVED_BORDER_PERCENT),
                         ))
                         .bg(color(
-                            colors
+                            roles
                                 .primary
                                 .with_alpha_percent(measures::BADGE_FILL_PERCENT),
                         ))
@@ -675,28 +664,21 @@ impl SettingsView {
                         .text_size(px(measures::BADGE_SIZE))
                         .line_height(relative(measures::BADGE_LINE_HEIGHT))
                         .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                        .text_color(color(colors.primary_text))
+                        .text_color(color(roles.primary))
                         .child(i18n.t("settings.duplicates.readyBadge").to_uppercase()),
                 )
             });
         let (border, fill) = if resolved {
             (
-                colors
+                roles
                     .primary
                     .with_alpha_percent(measures::RESOLVED_BORDER_PERCENT),
-                colors
+                roles
                     .primary
                     .with_alpha_percent(measures::RESOLVED_FILL_PERCENT),
             )
         } else {
-            (
-                colors
-                    .base_content
-                    .with_alpha_percent(measures::GROUP_BORDER_PERCENT),
-                colors
-                    .base_100
-                    .with_alpha_percent(measures::GROUP_FILL_PERCENT),
-            )
+            (roles.outline_variant, layout::row_fill(tokens))
         };
         // The card's border, corners and padding, each on the rows that have that edge
         // of the card; a group in one row has all of them. Between two rows of a group
@@ -717,14 +699,14 @@ impl SettingsView {
                     .border_x_1()
                     .px(px(measures::GROUP_PADDING))
                     .when(first, |card| {
-                        card.rounded_t(px(RADII.control))
+                        card.rounded_t(px(measures::RADIUS))
                             .border_t_1()
                             .pt(px(measures::GROUP_PADDING))
                             .child(header)
                     })
                     .when(!first, |card| card.pt(px(measures::GROUP_GAP)))
                     .when(last, |card| {
-                        card.rounded_b(px(RADII.control))
+                        card.rounded_b(px(measures::RADIUS))
                             .border_b_1()
                             .pb(px(measures::GROUP_PADDING))
                     })
@@ -745,7 +727,8 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = &theme.tokens().colors;
+        let tokens = theme.tokens();
+        let roles = &tokens.roles;
         let asset_id = asset.id;
         let staged = self.resolver.form.staged(asset_id).cloned();
         let deleting = staged == Some(DuplicateAction::Delete);
@@ -843,19 +826,10 @@ impl SettingsView {
             .flex_none()
             .size(px(measures::PREVIEW_SIZE))
             .overflow_hidden()
-            .rounded(px(RADII.control))
+            .rounded(px(measures::RADIUS))
             .border_1()
-            .border_color(color(
-                colors
-                    .base_content
-                    .with_alpha_percent(measures::ASSET_BORDER_PERCENT),
-            ))
-            .bg(color(
-                colors
-                    .base_100
-                    .with_alpha_percent(measures::PREVIEW_FILL_PERCENT),
-            ))
-            .shadow(box_shadows(theme.tokens().shadows.tile))
+            .border_color(color(roles.outline_variant))
+            .bg(color(roles.surface_container_high))
             .child(preview(asset_id, picture, theme));
         let details = div()
             .min_w_0()
@@ -886,18 +860,10 @@ impl SettingsView {
             .when(two_columns, |card| card.flex_row())
             .when(!two_columns, |card| card.flex_col().items_center())
             .gap(px(measures::ASSET_GAP))
-            .rounded(px(RADII.control))
+            .rounded(px(measures::RADIUS))
             .border_1()
-            .border_color(color(
-                colors
-                    .base_content
-                    .with_alpha_percent(measures::ASSET_BORDER_PERCENT),
-            ))
-            .bg(color(
-                colors
-                    .base_200
-                    .with_alpha_percent(measures::ASSET_FILL_PERCENT),
-            ))
+            .border_color(color(roles.outline_variant))
+            .bg(color(measures::asset_fill(tokens)))
             .p(px(measures::ASSET_PADDING))
             .child(preview_box)
             .child(details)
@@ -925,7 +891,7 @@ impl SettingsView {
         self.sync_checked(cx);
         // Before the list builds its rows, which collect this frame's previews.
         self.schedule_preview_flush(window, cx);
-        let colors = &theme.tokens().colors;
+        let roles = &theme.tokens().roles;
         let settings = self.runtime.read(cx).model().settings();
         let locked = settings.is_locked();
         let groups = settings.duplicate_groups();
@@ -1032,25 +998,13 @@ impl SettingsView {
             .flex_col()
             .when(empty, |body| {
                 body.child(
-                    div()
+                    row(theme)
                         .debug_selector(|| RESOLVER_EMPTY_SELECTOR.to_owned())
                         .flex_none()
-                        .rounded(px(RADII.control))
-                        .border_1()
-                        .border_color(color(
-                            colors
-                                .base_content
-                                .with_alpha_percent(measures::EMPTY_BORDER_PERCENT),
-                        ))
-                        .bg(color(
-                            colors
-                                .base_200
-                                .with_alpha_percent(measures::EMPTY_FILL_PERCENT),
-                        ))
                         .p(px(measures::EMPTY_PADDING))
-                        .text_size(px(TYPOGRAPHY.sm.size))
-                        .line_height(px(TYPOGRAPHY.sm.line_height_px()))
-                        .text_color(color(colors.text_muted))
+                        .text_size(px(TYPOGRAPHY.body_sm.size))
+                        .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+                        .text_color(color(roles.on_surface_variant))
                         .child(i18n.t("settings.duplicates.noGroups")),
                 )
             })
@@ -1125,8 +1079,7 @@ impl SettingsView {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(layout::confirm::DESCRIPTION_SIZE
-                            * layout::confirm::DESCRIPTION_LINE_HEIGHT))
+                        .gap(px(layout::confirm::DESCRIPTION.line_height_px()))
                         .child(line(
                             "settings.actions.dialogs.confirmDuplicateChanges",
                             changes,

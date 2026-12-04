@@ -180,6 +180,43 @@ impl Palette {
     pub const fn tokens(self, mode: ThemeName) -> &'static ThemeTokens {
         ThemeTokens::of(self, mode)
     }
+
+    /// The locale key of the palette's name (the palette cards of the settings page,
+    /// the `kit` board's switcher).
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Indigo => "settings.palette.indigo",
+            Self::Primer => "settings.palette.primer",
+            Self::Obsidian => "settings.palette.obsidian",
+            Self::TealCoral => "settings.palette.tealCoral",
+        }
+    }
+}
+
+#[cfg(test)]
+mod palette_label_tests {
+    use super::Palette;
+    use crate::i18n::{I18n, Language};
+
+    /// Every palette has a name of its own in every language.
+    #[test]
+    fn every_palette_is_named_in_every_language() {
+        for language in Language::ALL {
+            let i18n = I18n::new(language);
+            let names: Vec<String> = Palette::ALL
+                .iter()
+                .map(|palette| i18n.t(palette.label_key()))
+                .collect();
+            for (palette, name) in Palette::ALL.iter().zip(&names) {
+                assert_ne!(name, palette.label_key(), "{language:?}");
+                assert!(!name.trim().is_empty(), "{language:?}");
+            }
+            let mut unique = names.clone();
+            unique.sort();
+            unique.dedup();
+            assert_eq!(unique.len(), names.len(), "{language:?}: {names:?}");
+        }
+    }
 }
 
 /// What the application draws with: a palette in a mode. The default is the default

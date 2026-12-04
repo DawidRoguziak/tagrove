@@ -291,6 +291,14 @@
         "dark": "ダーク"
       }
     },
+    "palette": {
+      "label": "パレット",
+      "ariaLabel": "パレットを選択",
+      "indigo": "インディゴとアンバー",
+      "primer": "Primer",
+      "obsidian": "オブシディアン",
+      "tealCoral": "ティールとコーラル"
+    },
     "language": {
       "heading": "言語",
       "description": "アプリの言語を選択します。",

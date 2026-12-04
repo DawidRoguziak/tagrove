@@ -22,7 +22,8 @@ use media_tagger_client::{
         ScenarioDuplicates, DUPLICATES_RESOLVER, SETTINGS_DUPLICATES, SETTINGS_IMPORT_EXPORT,
     },
     settings::{
-        DuplicateAction, DuplicateChange, OperationSection, SettingsCommand, SettingsSection,
+        navigation, DuplicateAction, DuplicateChange, OperationSection, SettingsCommand,
+        SettingsSection,
     },
     theme::ThemeName,
 };
@@ -255,7 +256,7 @@ fn the_import_export_section_asks_the_platform_for_a_file_and_exports_to_it(
         .top();
     assert_eq!(
         top,
-        gpui::px(96.),
+        gpui::px(navigation::SCROLL_MARGIN_TOP),
         "the section starts at the scroll margin"
     );
 
@@ -1314,7 +1315,7 @@ fn the_data_scenarios_reach_their_start_states(cx: &mut TestAppContext) {
             Box::leak(settings::section_id(section).to_string().into_boxed_str());
         assert_eq!(
             vcx.debug_bounds(id).expect("the section is drawn").top(),
-            gpui::px(96.),
+            gpui::px(navigation::SCROLL_MARGIN_TOP),
             "{scenario:?}"
         );
         assert_eq!(

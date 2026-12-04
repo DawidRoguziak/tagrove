@@ -25,8 +25,6 @@ pub const PRODUCT_NAME: &str = "Tagrove";
 pub mod island {
     /// The distance from the top of the view.
     pub const TOP: f32 = 10.0;
-    /// The distance from the left and the right side of the settings page.
-    pub const SIDE: f32 = 20.0;
     /// The gallery's island lies at least this far inside the tiles' columns on both
     /// sides, so that its edges do not run along the edges of the tiles.
     pub const TILE_INSET: f32 = 24.0;
@@ -141,24 +139,42 @@ pub mod count_chip {
 
 /// The settings page header: a floating island like the gallery's (ADR 0070).
 pub mod settings_header {
-    pub const PADDING_Y: f32 = 8.0;
-    pub const PADDING_X: f32 = 12.0;
+    use crate::theme::{TextStep, TYPOGRAPHY};
+
+    /// `mt-4`: from the top of the view. The strip above the header moves the window.
+    pub const TOP: f32 = 16.0;
+    /// `w-[calc(100%-48px)] max-w-6xl mx-auto`: 24 px from the window's sides, at
+    /// most as wide as the page below it, centred.
+    pub const SIDE: f32 = 24.0;
+    pub const MAX_WIDTH: f32 = 1152.0;
+    /// `rounded-lg border px-6 py-4`.
+    pub const RADIUS: f32 = 16.0;
+    pub const BORDER: f32 = 1.0;
+    pub const PADDING_X: f32 = 24.0;
+    pub const PADDING_Y: f32 = 16.0;
+    /// `gap-4` between Back, the logo, the heading and the window buttons.
     pub const GAP: f32 = 16.0;
     pub const LOGO_SIZE: f32 = 28.0;
-    /// The heading block: `border-l pl-4`.
-    pub const HEADING_PADDING_LEFT: f32 = 16.0;
-    /// `text-2xl leading-tight`.
-    pub const HEADING_SIZE: f32 = 24.0;
-    pub const HEADING_LINE_HEIGHT: f32 = 1.25;
-    /// `mt-0.5 text-xs`.
-    pub const DESCRIPTION_MARGIN_TOP: f32 = 2.0;
-    /// The back button's arrow. Its `h-4 w-4` loses to the `h-5 w-5` of `UiIcon`
-    /// itself, which the generated stylesheet lists later, so the arrow is 20 px.
-    pub const BACK_ICON_SIZE: f32 = 20.0;
-    /// `gap-2` on the back button, in place of the button's own 6 px.
-    pub const BACK_GAP: f32 = 8.0;
-    /// The page below the header (`pt-5`).
-    pub const BODY_PADDING_TOP: f32 = 20.0;
+    /// The heading (`headline-lg` in the display family) over the description
+    /// (`body-sm` in `on_surface_variant`).
+    pub const HEADING: TextStep = TYPOGRAPHY.heading_page;
+    pub const DESCRIPTION: TextStep = TYPOGRAPHY.body_sm;
+    /// Back: a pill with a 16 px arrow, `gap-1`.
+    pub const BACK_ICON_SIZE: f32 = 16.0;
+    pub const BACK_GAP: f32 = 4.0;
+    /// The window buttons: round 28 px buttons in one pill (`p-0.5 gap-1 border`), as
+    /// in the gallery's island.
+    pub const CLUSTER_PADDING: f32 = 2.0;
+    pub const CLUSTER_GAP: f32 = 4.0;
+    /// The content's height: the heading's line over the description's (32 + 18), the
+    /// tallest of the row.
+    pub const CONTENT_HEIGHT: f32 = 50.0;
+    /// The header's height, borders included.
+    pub const HEIGHT: f32 = 2.0 * BORDER + 2.0 * PADDING_Y + CONTENT_HEIGHT;
+    /// The page below the header (`py-6`).
+    pub const BODY_PADDING_TOP: f32 = 24.0;
+    /// Where the first section and the navigation start, from the top of the view.
+    pub const BODY_TOP: f32 = TOP + HEIGHT + BODY_PADDING_TOP;
 }
 
 /// The gallery's empty state, centred below the island.
@@ -263,6 +279,19 @@ mod tests {
         theme::ThemeName,
     };
     use media_tagger_core::models::{ScanRoot, StartAssetQueryResult};
+
+    /// The settings header's content is its heading over its description, and the
+    /// page starts below it.
+    #[test]
+    fn the_settings_header_holds_its_heading_and_description() {
+        use super::settings_header as header;
+        assert_eq!(
+            header::CONTENT_HEIGHT,
+            header::HEADING.line_height_px() + header::DESCRIPTION.line_height_px()
+        );
+        assert_eq!(header::HEIGHT, 84.0);
+        assert_eq!(header::BODY_TOP, 124.0);
+    }
 
     fn runtime() -> AppRuntime {
         AppRuntime::new(RuntimeConfig {

@@ -21,7 +21,8 @@ import { fileURLToPath } from "node:url";
 //     --base <ref>          the diff's base: merge-base(<ref>, HEAD), default main
 //     --crate core|client   only this crate (repeatable; default both)
 //     --file <glob>         only files matching (repeatable; relative to src-gpui)
-//     --jobs <n>            parallel builds of cargo-mutants (default 2)
+//     --jobs <n>            parallel builds of cargo-mutants (default 4)
+//     --shard <k/n>         only shard k of n (0-based), to split a long run
 //     --list                list the mutants, run nothing
 
 const currentFile = fileURLToPath(import.meta.url);
@@ -46,10 +47,24 @@ export const SANDBOX = {
   src: "/work/src",
   out: "/work/out",
   tools: "/work/out/tools",
+  tmp: "/work/out/tmp",
   home: "/work/home",
   cargo: "/work/cargo",
   rustup: "/work/rustup"
 };
+// Files outside src-gpui that the crates' code and tests read through relative paths
+// (include_str!("../../../../../LICENSE"), CARGO_MANIFEST_DIR/../../../e2e/gpui). cargo-mutants
+// copies only the workspace into TMPDIR, so TMPDIR stands for the repository root: these entries
+// are bound there read-only (run mode only). mutants.test.mjs fails when a crate reaches a
+// repository path this list does not cover.
+export const REPO_INPUTS = [
+  "LICENSE",
+  "PRIVACY.md",
+  "package.json",
+  "packaging/flatpak/publisher.json",
+  "docs/design",
+  "e2e/gpui"
+];
 const SYSTEM_DIRS = ["/bin", "/sbin", "/lib", "/lib64", "/lib32"];
 const HIDDEN_IN_WORKSPACE = ["target", "target-e2e", "target-mutants", ".cargo"];
 
@@ -100,7 +115,7 @@ export function bwrapArgs({ mode, host, channel, env = {}, describe = describePa
   ];
   for (const dir of SYSTEM_DIRS) {
     const kind = describe(dir);
-    if (kind?.link) args.push("--symlink", kind.link, dir);
+    if (typeof kind?.link === "string") args.push("--symlink", kind.link, dir);
     else if (kind === "dir") args.push("--ro-bind", dir, dir);
   }
   args.push("--ro-bind", "/etc", "/etc");
@@ -117,6 +132,12 @@ export function bwrapArgs({ mode, host, channel, env = {}, describe = describePa
   }
   args.push("--bind", scratch, SANDBOX.out);
   if (mode !== "install") args.push("--ro-bind", path.join(scratch, "tools"), SANDBOX.tools);
+  if (mode === "run") {
+    for (const entry of REPO_INPUTS) {
+      const source = path.join(repoRoot, entry);
+      if (describe(source)) args.push("--ro-bind", source, path.posix.join(SANDBOX.tmp, entry));
+    }
+  }
   const cargoBound = describe(host.cargoHome) === "dir";
   const rustupBound = describe(host.rustupHome) === "dir";
   if (cargoBound) args.push("--ro-bind", host.cargoHome, SANDBOX.cargo);
@@ -135,7 +156,7 @@ export function bwrapArgs({ mode, host, channel, env = {}, describe = describePa
     XDG_CACHE_HOME: `${SANDBOX.home}/.cache`,
     XDG_STATE_HOME: `${SANDBOX.home}/.local/state`,
     XDG_RUNTIME_DIR: `${SANDBOX.home}/run`,
-    TMPDIR: `${SANDBOX.out}/tmp`,
+    TMPDIR: SANDBOX.tmp,
     LANG: "C.UTF-8",
     TERM: env.TERM || "dumb",
     CARGO_HOME: mode === "install" ? `${SANDBOX.out}/install-cargo-home` : SANDBOX.cargo,
@@ -151,7 +172,7 @@ export function bwrapArgs({ mode, host, channel, env = {}, describe = describePa
 // DNS for the install: /etc/resolv.conf is often a link into /run, which the sandbox lacks.
 function resolverArgs(describe) {
   const kind = describe("/etc/resolv.conf");
-  if (!kind?.link) return [];
+  if (typeof kind?.link !== "string") return [];
   const target = path.resolve("/etc", kind.link);
   if (!target.startsWith("/run/")) return [];
   const dir = path.dirname(target);
@@ -183,7 +204,15 @@ export function scopeArgs(unit) {
 }
 
 export function parseRunArgs(argv) {
-  const options = { all: false, base: "main", crates: [], files: [], jobs: 2, list: false };
+  const options = {
+    all: false,
+    base: "main",
+    crates: [],
+    files: [],
+    jobs: 4,
+    list: false,
+    shard: null
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
@@ -195,7 +224,14 @@ export function parseRunArgs(argv) {
     else if (arg === "--list") options.list = true;
     else if (arg === "--base") options.base = value();
     else if (arg === "--file") options.files.push(value());
-    else if (arg === "--jobs") {
+    else if (arg === "--shard") {
+      const shard = value();
+      const match = /^(\d+)\/(\d+)$/.exec(shard);
+      if (!match || Number(match[1]) >= Number(match[2])) {
+        throw new Error("--shard takes k/n with 0 <= k < n");
+      }
+      options.shard = shard;
+    } else if (arg === "--jobs") {
       const jobs = Number(value());
       if (!Number.isInteger(jobs) || jobs < 1 || jobs > 8) throw new Error("--jobs takes 1 to 8");
       options.jobs = jobs;
@@ -231,6 +267,7 @@ export function cargoMutantsArgs(options, diffFile) {
   ];
   for (const name of options.crates) args.push("--package", CRATES[name]);
   for (const glob of options.files) args.push("--file", glob);
+  if (options.shard) args.push("--shard", options.shard);
   if (diffFile) args.push("--in-diff", diffFile);
   if (options.list) args.push("--list");
   return args;

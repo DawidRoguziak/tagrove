@@ -5,6 +5,9 @@
 # nextest, with the profile `mutants` of nextest.toml (NEXTEST_PROFILE is set by the script).
 test_tool = "nextest"
 additional_cargo_args = ["--locked"]
+# Only the tests of the mutated crate: the client's tests do not exercise the core's code paths
+# enough to be worth a second build per mutant.
+test_workspace = false
 
 # Mutate production code only: not the test support, the integration tests or the measurements.
 exclude_globs = ["**/test_support.rs", "**/tests/**", "**/core_tests.rs"]

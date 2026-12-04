@@ -13,6 +13,7 @@ import {
   PROBE_CHECKS,
   parseRunArgs,
   probeFailures,
+  REPO_INPUTS,
   repoRoot,
   SANDBOX,
   scopeArgs,
@@ -134,6 +135,79 @@ test("the toolchain and the workspace are bound read-only; build outputs inside 
   assert.ok(binds(args, "--symlink").some(([s, d]) => s === "usr/bin" && d === "/bin"));
 });
 
+test("a real directory is bound read-only, a plain file is skipped, a link is recreated", () => {
+  const split = {
+    "/bin": "dir",
+    "/lib": "dir",
+    "/lib64": { link: "usr/lib" },
+    "/etc/resolv.conf": "file"
+  };
+  const args = bwrapArgs({
+    mode: "install",
+    host,
+    channel: "1.98.0",
+    describe: (c) => split[c] ?? null
+  });
+  assert.ok(binds(args, "--ro-bind").some(([s, d]) => s === "/bin" && d === "/bin"));
+  assert.ok(binds(args, "--ro-bind").some(([s, d]) => s === "/lib" && d === "/lib"));
+  assert.ok(binds(args, "--symlink").some(([s, d]) => s === "usr/lib" && d === "/lib64"));
+  assert.ok(
+    args.every((arg) => typeof arg === "string"),
+    "no non-string argument"
+  );
+});
+
+test("run binds the repository inputs read-only where the copies look for them", () => {
+  const all = (candidate) => (candidate.startsWith(repoRoot) ? "file" : describe(candidate));
+  const run = bwrapArgs({ mode: "run", host, channel: "1.98.0", describe: all });
+  for (const entry of REPO_INPUTS) {
+    assert.ok(
+      binds(run, "--ro-bind").some(
+        ([s, d]) => s === path.join(repoRoot, entry) && d === `${SANDBOX.tmp}/${entry}`
+      ),
+      entry
+    );
+  }
+  assert.equal(envOf(run).TMPDIR, SANDBOX.tmp);
+  const check = bwrapArgs({ mode: "check", host, channel: "1.98.0", describe: all });
+  assert.ok(!binds(check, "--ro-bind").some(([, d]) => d.startsWith(`${SANDBOX.tmp}/`)));
+});
+
+// cargo-mutants copies only src-gpui; a crate that reads a repository file by a relative path
+// fails its baseline build or tests unless REPO_INPUTS covers the file.
+test("REPO_INPUTS covers every repository file the core and the client read", () => {
+  const reached = new Set();
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".rs")) scan(full);
+    }
+  };
+  const scan = (file) => {
+    const text = fs.readFileSync(file, "utf8");
+    for (const [, relative] of text.matchAll(/include_(?:str|bytes)!\(\s*"([^"]+)"/g)) {
+      const target = path.resolve(path.dirname(file), relative);
+      if (!target.startsWith(workspace + path.sep)) reached.add(path.relative(repoRoot, target));
+    }
+    if (/CARGO_MANIFEST_DIR"\)\)\.join\("\.\.\/\.\.\/\.\."\)/.test(text)) {
+      for (const [, relative] of text.matchAll(
+        /(?:repository_root\(\)|\broot)\.join\("([^"]+)"\)/g
+      )) {
+        reached.add(relative);
+      }
+    }
+  };
+  for (const crate of Object.values(CRATES)) walk(path.join(workspace, "crates", crate));
+  assert.ok(reached.has("LICENSE") && reached.has("e2e/gpui/seed.js"), "the scan finds them");
+  for (const file of reached) {
+    assert.ok(
+      REPO_INPUTS.some((entry) => file === entry || file.startsWith(`${entry}/`)),
+      `${file} is read by a crate but not in REPO_INPUTS`
+    );
+  }
+});
+
 test("without rustup there is no RUSTUP_HOME and no toolchain override", () => {
   const args = bwrapArgs({ mode: "run", host, channel: "1.98.0", describe: () => null });
   assert.equal(envOf(args).RUSTUP_HOME, undefined);
@@ -166,9 +240,13 @@ test("run options: defaults, and --in-place, the adapter and unknown options are
     base: "main",
     crates: ["core", "client"],
     files: [],
-    jobs: 2,
-    list: false
+    jobs: 4,
+    list: false,
+    shard: null
   });
+  assert.equal(parseRunArgs(["--shard", "0/10"]).shard, "0/10");
+  assert.throws(() => parseRunArgs(["--shard", "10/10"]), /k\/n/);
+  assert.throws(() => parseRunArgs(["--shard", "1"]), /k\/n/);
   const options = parseRunArgs(["--crate", "core", "--file", "src/db.rs", "--jobs", "3", "--list"]);
   assert.deepEqual(
     [options.crates, options.files, options.jobs, options.list],

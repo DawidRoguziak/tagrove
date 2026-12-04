@@ -1,7 +1,7 @@
 //! The tokens against the design files of design v2 (`docs/design/`, plan
 //! new-design-v2, D3). The colour YAML of each `design-system-*.md` is canonical: every
 //! role of every palette and mode in `tokens.rs` must equal it, and every role there
-//! must be one of [`ColorRoles`]. The radii, motion and type scale of the files are
+//! must be one of [`super::ColorRoles`]. The radii, motion and type scale of the files are
 //! pinned too.
 //!
 //! The files are read with `include_str!` and a small line parser of the three blocks
@@ -11,8 +11,7 @@
 use std::time::Duration;
 
 use super::{
-    ColorRoles, CubicBezier, Palette, Rgba, Shadow, ThemeName, ThemeTokens, MOTION, RADII,
-    TYPOGRAPHY,
+    CubicBezier, Palette, Rgba, Shadow, ThemeName, ThemeTokens, MOTION, RADII, TYPOGRAPHY,
 };
 
 const DESIGN_FILES: [(Palette, &str); 4] = [
@@ -189,54 +188,6 @@ fn every_role_of_every_palette_and_mode_is_the_design_file_s() {
 }
 
 #[test]
-fn the_older_colour_names_are_derived_from_the_roles() {
-    for tokens in ThemeTokens::ALL {
-        let ColorRoles {
-            primary,
-            surface,
-            on_surface,
-            on_surface_variant,
-            outline_variant,
-            ..
-        } = tokens.roles;
-        let colors = &tokens.colors;
-        let card = match tokens.name {
-            ThemeName::Light => tokens.roles.surface_container_lowest,
-            ThemeName::Dark => tokens.roles.surface_container,
-        };
-        assert_eq!(*colors, super::derive_colors(&tokens.roles, tokens.name));
-        assert_eq!((colors.primary, colors.primary_text), (primary, primary));
-        assert_eq!((colors.bg_1, colors.base_200), (surface, surface));
-        assert_eq!(
-            (
-                colors.base_100,
-                colors.surface_solid,
-                colors.window_chrome_bg
-            ),
-            (card, card, card)
-        );
-        assert_eq!(colors.base_content, on_surface);
-        assert_eq!(colors.text_muted, on_surface_variant);
-        assert_eq!(
-            (colors.border_soft, colors.border_strong),
-            (outline_variant, outline_variant)
-        );
-        assert_eq!(colors.favorite, tokens.roles.accent);
-        // The backdrop colour stays dark in both modes.
-        let neutral = match tokens.name {
-            ThemeName::Light => tokens.roles.inverse_surface,
-            ThemeName::Dark => tokens.roles.surface_container_lowest,
-        };
-        assert_eq!(colors.neutral, neutral);
-        assert_eq!(colors.gallery_group_bg, primary.with_alpha_percent(16));
-        assert_eq!(
-            colors.tagator_suggestion_active_bg,
-            primary.mix_srgb(14, card)
-        );
-    }
-}
-
-#[test]
 fn radii_are_the_design_system_s() {
     let mut expected: Vec<(String, f32)> = Vec::new();
     for (_, text) in DESIGN_FILES {
@@ -262,15 +213,6 @@ fn radii_are_the_design_system_s() {
         expected,
         ours.map(|(name, radius)| (name.to_owned(), radius))
             .to_vec()
-    );
-    // The older names until E9.
-    assert_eq!(
-        (RADII.selector, RADII.field, RADII.control),
-        (RADII.sm, RADII.sm, RADII.sm)
-    );
-    assert_eq!(
-        (RADII.box_, RADII.tile, RADII.surface, RADII.panel),
-        (RADII.lg, RADII.lg, RADII.lg, RADII.lg)
     );
 }
 

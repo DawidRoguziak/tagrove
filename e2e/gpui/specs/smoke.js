@@ -13,11 +13,13 @@ export const SEEDED_FILES = 7;
 // Where the smoke points, in pixels of the 1440x900 window of that start state. The window has
 // no DOM to look a control up in; these places are fixed by the layout of that start state.
 export const TARGETS = Object.freeze({
-  searchField: Object.freeze({ x: 600, y: 26 }),
-  settingsButton: Object.freeze({ x: 1244, y: 26 }),
+  // The gallery header is an island of at most 1024 px in the middle of the window
+  // (design v2, D11): the search row is centred on y 38, the tools row on y 79.
+  searchField: Object.freeze({ x: 600, y: 38 }),
+  settingsButton: Object.freeze({ x: 1102, y: 38 }),
   // The first window control, beside the settings button.
-  minimizeButton: Object.freeze({ x: 1291, y: 26 }),
-  bulkActionsButton: Object.freeze({ x: 1103, y: 74 }),
+  minimizeButton: Object.freeze({ x: 1134, y: 38 }),
+  bulkActionsButton: Object.freeze({ x: 975, y: 79 }),
   // The second tile of the control seed's pinned order: control-1.png.
   secondTile: Object.freeze({ x: 363, y: 227 }),
   // Below the tiles: nothing to press and no tooltip.

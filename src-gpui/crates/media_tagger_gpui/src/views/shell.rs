@@ -259,12 +259,12 @@ impl Render for ShellView {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(color(tokens.colors.bg_1))
+            .bg(color(tokens.roles.surface))
             .when(shape.is_rounded(), |frame| {
                 frame
                     .rounded(gpui::px(shape.radius))
                     .border_1()
-                    .border_color(color(tokens.colors.border_strong))
+                    .border_color(color(tokens.roles.outline_variant))
                     .shadow(box_shadows(tokens.shadows.floating))
             })
             .child(content)

@@ -425,15 +425,16 @@ Epic E21 plays a video in the lightbox with libmpv and draws its frames as pictu
   the stored dimensions, else 16:9. The thumbnail is its poster until the first frame is
   drawn. Frames are rendered at the rectangle's size in device pixels, never above the
   video's own; a resize renders the current frame again, also when paused.
-- **Controls** (`lightbox/video/controls.rs`): the bar is 88 px over the bottom of the
-  rectangle (cut to its height), with a gradient to `rgba(8, 9, 10, 0.82)`; the seek bar lies
-  over a row with play/pause, mute, the 0–100 % volume slider and `current / duration`
-  (monospace 12 px), then the speed and fullscreen. The rows reach the bar's edges; a button
-  is 34 + 2 × 4 = 42 px square with radius 6 px; a slider has 12 px padding around its 6 px
-  trough (the seek bar is 32 px high, the 80 px volume slider has a 56 px trough), the
-  filled part reaches 1 px past the trough and the 13 px knob is centred on the trough at the
-  value. Buttons have the hover `rgba(255, 255, 255, 0.14)` and an inset 2 px `#10b981`
-  ring when the focus is visible. Raising the volume unmutes, mute keeps the level, unmuting
+- **Controls** (`lightbox/video/controls.rs`, design v2 D19): the bar is 88 px over the
+  bottom of the rectangle (cut to its height), with a gradient to the scrim at 82 %; the seek
+  bar lies over a row with play/pause, mute, the 0–100 % volume slider and
+  `current / duration` (`mono-sm`, 12 px), then the speed and fullscreen. The rows reach the
+  bar's edges; a button is a 34 + 2 × 4 = 42 px circle (a pill for the speed's text); a
+  slider has 12 px padding around the shared slider's track (the seek bar is 32 px high, the
+  80 px volume slider has a 56 px track). The bar always lies on a dark gradient, so its
+  colours are the roles of the palette's dark mode in either mode: glyphs `on_surface`, the
+  time `on_surface_variant`, a button under the pointer `on_surface` at 14 %, and a 2 px
+  `primary` ring when the focus is visible. Raising the volume unmutes, mute keeps the level, unmuting
   at zero restores 100 %; seeking waits for a known duration; a snapshot does not move a
   slider being dragged. The sliders keep their own keys (volume ±1 and ±10, the seek bar a
   thousandth and a hundredth of the video, Home and End). The tooltips

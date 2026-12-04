@@ -635,7 +635,7 @@ impl BulkDock {
         let focus = keyed_focus_handle(&id, window, cx);
         let focus_visible = focus_visible::ring_shows(&focus, window, cx);
         let disabled = count == 0;
-        let (error, error_content) = (roles.error, roles.on_error);
+        let (error, on_error) = (roles.error, roles.on_error);
         let button = div()
             .id(id)
             .debug_selector(|| CLEAR_ID.to_owned())
@@ -680,7 +680,7 @@ impl BulkDock {
             .hover(move |style| {
                 style
                     .bg(color(error))
-                    .text_color(color(error_content))
+                    .text_color(color(on_error))
                     .border_color(gpui::transparent_black())
             })
             .when(focus_visible, |button| {
@@ -717,7 +717,7 @@ impl BulkDock {
             let is_selected = tab == selected;
             let focus = &self.tab_focus[tab.index()];
             let focus_visible = keyboard && focus.is_focused(window);
-            let base_content = roles.on_surface;
+            let on_surface = roles.on_surface;
             hooks::target(
                 Target::Button(tab.label_key()),
                 div()
@@ -745,7 +745,7 @@ impl BulkDock {
                     .text_size(px(tabs::FONT_SIZE))
                     .cursor_pointer()
                     .when(!is_selected, |button| {
-                        button.hover(move |style| style.text_color(color(base_content)))
+                        button.hover(move |style| style.text_color(color(on_surface)))
                     })
                     .when(focus_visible, |button| {
                         // `.bulk-dock-tab` has no radius and a border under it only.

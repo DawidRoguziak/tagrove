@@ -184,18 +184,18 @@ mod tests {
 
     #[test]
     fn a_see_through_element_keeps_only_its_inset_shadows() {
-        let colors = LIGHT.colors;
+        let roles = LIGHT.roles;
         let outer = LIGHT.shadows.control;
         assert!(!outer.is_empty() && outer.iter().all(|shadow| !shadow.inset));
         assert_eq!(
-            shadows_beneath(outer, colors.primary, 1.0).len(),
+            shadows_beneath(outer, roles.primary, 1.0).len(),
             outer.len()
         );
-        assert!(shadows_beneath(outer, colors.primary.with_alpha_percent(12), 1.0).is_empty());
-        assert!(shadows_beneath(outer, colors.primary, 0.5).is_empty());
+        assert!(shadows_beneath(outer, roles.primary.with_alpha_percent(12), 1.0).is_empty());
+        assert!(shadows_beneath(outer, roles.primary, 0.5).is_empty());
         assert!(shadows_beneath(outer, Rgba::TRANSPARENT, 1.0).is_empty());
 
-        let ring = [Shadow::ring(true, 1.0, colors.border_strong)];
+        let ring = [Shadow::ring(true, 1.0, roles.outline_variant)];
         assert_eq!(shadows_beneath(&ring, Rgba::TRANSPARENT, 0.5).len(), 1);
     }
 }

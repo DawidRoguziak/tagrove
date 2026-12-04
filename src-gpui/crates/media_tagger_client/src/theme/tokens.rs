@@ -6,8 +6,8 @@
 use std::time::Duration;
 
 use super::{
-    ColorRoles, CubicBezier, Motion, Palette, Radii, Rgba, Shadow, Shadows, TextStep, ThemeColors,
-    ThemeName, ThemeTokens, Typography,
+    ColorRoles, CubicBezier, Motion, Palette, Radii, Rgba, Shadow, Shadows, TextStep, ThemeName,
+    ThemeTokens, Typography,
 };
 
 const WHITE: Rgba = Rgba::hex(0xffffff);
@@ -365,128 +365,23 @@ const TEAL_CORAL_DARK_ROLES: ColorRoles = ColorRoles {
     on_warning: Rgba::hex(0x0b1c30),
 };
 
-/// The older colour names of [`ThemeColors`] (the daisyUI-style tokens of the removed
-/// Solid stylesheet), derived from the roles of one palette and mode so that every
-/// screen takes the palette at once while it still reads the old names (plan
-/// new-design-v2, D2). The screens move to role names stage by stage; E9 removes
-/// [`ThemeColors`]. "Card" is the surface of panels, cards and the window chrome:
-/// `surface_container_lowest` in the light mode and `surface_container` in the dark one.
-///
-/// | Old name | Role |
-/// | --- | --- |
-/// | `favorite` | `accent` |
-/// | `primary`, `primary_text` | `primary` |
-/// | `primary_content` | `on_primary` |
-/// | `secondary`, `secondary_content` | `secondary`, `on_secondary` |
-/// | `accent`, `accent_content` | `accent`, `on_accent` |
-/// | `neutral`, `neutral_content` | light: `inverse_surface`, `inverse_on_surface`; dark: `surface_container_lowest`, `on_surface` |
-/// | `base_100`, `bg_2`, `surface_solid`, `window_chrome_bg` | card |
-/// | `base_200`, `bg_0`, `bg_1` | `surface` (the application background) |
-/// | `base_300`, `surface_raised` | `surface_container_high` |
-/// | `surface_muted` | `surface_container_low` |
-/// | `base_content` | `on_surface` |
-/// | `text_muted` | `on_surface_variant` |
-/// | `border_soft`, `border_strong`, `gallery_group_edge` | `outline_variant` |
-/// | `info`, `info_content` | `tertiary`, `on_tertiary` |
-/// | `success`, `warning` and their `*_content` | `success`, `warning`, `on_success`, `on_warning` |
-/// | `error`, `error_content` | `error`, `on_error` |
-/// | `media_gif_bg`, `media_gif_content` | `primary_container`, `on_primary_container` |
-/// | `media_video_bg`, `media_video_content` | `secondary_container`, `on_secondary_container` |
-/// | `gallery_group_bg` | `primary` at 16 % alpha |
-/// | `tagator_suggestion_active_bg` | `primary` mixed 14 % over card |
-/// | `tagator_suggestion_active_ring` | `primary` |
-///
-/// `neutral` is dark in both modes, as daisyUI's was: it is the backdrop of dialogs,
-/// the scrim of the lightbox's side panel and the background of a fullscreen video,
-/// and the dark mode's `inverse_surface` is light.
-///
-/// `border_strong` stays `outline_variant` like `border_soft` (the two were equal in
-/// the stylesheet too): `outline` drew every field, scrollbar thumb and hovered tile
-/// with a heavy line.
-pub const fn derive_colors(roles: &ColorRoles, mode: ThemeName) -> ThemeColors {
-    let (card, neutral, neutral_content) = match mode {
-        ThemeName::Light => (
-            roles.surface_container_lowest,
-            roles.inverse_surface,
-            roles.inverse_on_surface,
-        ),
-        ThemeName::Dark => (
-            roles.surface_container,
-            roles.surface_container_lowest,
-            roles.on_surface,
-        ),
-    };
-    ThemeColors {
-        favorite: roles.accent,
-        primary: roles.primary,
-        primary_text: roles.primary,
-        primary_content: roles.on_primary,
-        secondary: roles.secondary,
-        secondary_content: roles.on_secondary,
-        accent: roles.accent,
-        accent_content: roles.on_accent,
-        neutral,
-        neutral_content,
-        base_100: card,
-        base_200: roles.surface,
-        base_300: roles.surface_container_high,
-        base_content: roles.on_surface,
-        info: roles.tertiary,
-        info_content: roles.on_tertiary,
-        success: roles.success,
-        success_content: roles.on_success,
-        warning: roles.warning,
-        warning_content: roles.on_warning,
-        error: roles.error,
-        error_content: roles.on_error,
-        media_gif_bg: roles.primary_container,
-        media_gif_content: roles.on_primary_container,
-        media_video_bg: roles.secondary_container,
-        media_video_content: roles.on_secondary_container,
-        text_muted: roles.on_surface_variant,
-        border_soft: roles.outline_variant,
-        border_strong: roles.outline_variant,
-        gallery_group_bg: roles.primary.with_alpha_percent(16),
-        gallery_group_edge: roles.outline_variant,
-        bg_0: roles.surface,
-        bg_1: roles.surface,
-        bg_2: card,
-        surface_solid: card,
-        surface_muted: roles.surface_container_low,
-        surface_raised: roles.surface_container_high,
-        window_chrome_bg: card,
-        tagator_suggestion_active_bg: roles.primary.mix_srgb(14, card),
-        tagator_suggestion_active_ring: roles.primary,
-    }
-}
-
-const INDIGO_LIGHT_COLORS: ThemeColors = derive_colors(&INDIGO_LIGHT_ROLES, ThemeName::Light);
-const INDIGO_DARK_COLORS: ThemeColors = derive_colors(&INDIGO_DARK_ROLES, ThemeName::Dark);
-const PRIMER_LIGHT_COLORS: ThemeColors = derive_colors(&PRIMER_LIGHT_ROLES, ThemeName::Light);
-const PRIMER_DARK_COLORS: ThemeColors = derive_colors(&PRIMER_DARK_ROLES, ThemeName::Dark);
-const OBSIDIAN_LIGHT_COLORS: ThemeColors = derive_colors(&OBSIDIAN_LIGHT_ROLES, ThemeName::Light);
-const OBSIDIAN_DARK_COLORS: ThemeColors = derive_colors(&OBSIDIAN_DARK_ROLES, ThemeName::Dark);
-const TEAL_CORAL_LIGHT_COLORS: ThemeColors =
-    derive_colors(&TEAL_CORAL_LIGHT_ROLES, ThemeName::Light);
-const TEAL_CORAL_DARK_COLORS: ThemeColors = derive_colors(&TEAL_CORAL_DARK_ROLES, ThemeName::Dark);
-
 /// The shadows of one theme, resolved against its colours; `floating` and `popover`
 /// differ between the modes.
 macro_rules! shadows {
-    ($roles:expr, $colors:expr, $floating:expr, $popover:expr) => {
+    ($roles:expr, $floating:expr, $popover:expr) => {
         Shadows {
             // A field's edge (`border-outline-variant`) and, focused, a 2px `primary`
             // edge in its place, both inside the field (design v2, E4).
             field: &[Shadow::ring(true, 1.0, $roles.outline_variant)],
             field_focus: &[Shadow::ring(true, 2.0, $roles.primary)],
-            topbar: &[Shadow::drop(1.0, 0.0, $colors.border_soft)],
+            topbar: &[Shadow::drop(1.0, 0.0, $roles.outline_variant)],
             surface: &[],
             floating: $floating,
             popover: $popover,
             modal: &[Shadow::drop(16.0, 48.0, BLACK.with_alpha_percent(28))],
             control: &[Shadow::drop(1.0, 2.0, BLACK.with_alpha_percent(8))],
             tile: &[],
-            tile_hover: &[Shadow::ring(false, 1.0, $colors.border_strong)],
+            tile_hover: &[Shadow::ring(false, 1.0, $roles.outline_variant)],
             chip: &[],
         }
     };
@@ -495,15 +390,13 @@ macro_rules! shadows {
 /// The light mode: floating toolbars and menus take the design system's soft ambient
 /// shadow, `0 8px 24px -4px` of the palette's ink (`on_surface`) at 8 %.
 macro_rules! light_tokens {
-    ($palette:expr, $roles:expr, $colors:expr) => {
+    ($palette:expr, $roles:expr) => {
         ThemeTokens {
             name: ThemeName::Light,
             palette: $palette,
             roles: $roles,
-            colors: $colors,
             shadows: shadows!(
                 $roles,
-                $colors,
                 &[Shadow::ambient(
                     8.0,
                     24.0,
@@ -524,15 +417,13 @@ macro_rules! light_tokens {
 /// The dark mode: elevation is told by the container steps and hairline borders, so
 /// the drop shadows stay modest.
 macro_rules! dark_tokens {
-    ($palette:expr, $roles:expr, $colors:expr) => {
+    ($palette:expr, $roles:expr) => {
         ThemeTokens {
             name: ThemeName::Dark,
             palette: $palette,
             roles: $roles,
-            colors: $colors,
             shadows: shadows!(
                 $roles,
-                $colors,
                 &[Shadow::drop(4.0, 16.0, BLACK.with_alpha_percent(12))],
                 &[Shadow::drop(8.0, 24.0, BLACK.with_alpha_percent(20))]
             ),
@@ -541,45 +432,28 @@ macro_rules! dark_tokens {
 }
 
 /// Indigo, light.
-pub const INDIGO_LIGHT: ThemeTokens =
-    light_tokens!(Palette::Indigo, INDIGO_LIGHT_ROLES, INDIGO_LIGHT_COLORS);
+pub const INDIGO_LIGHT: ThemeTokens = light_tokens!(Palette::Indigo, INDIGO_LIGHT_ROLES);
 
 /// Indigo, dark.
-pub const INDIGO_DARK: ThemeTokens =
-    dark_tokens!(Palette::Indigo, INDIGO_DARK_ROLES, INDIGO_DARK_COLORS);
+pub const INDIGO_DARK: ThemeTokens = dark_tokens!(Palette::Indigo, INDIGO_DARK_ROLES);
 
 /// Primer, light.
-pub const PRIMER_LIGHT: ThemeTokens =
-    light_tokens!(Palette::Primer, PRIMER_LIGHT_ROLES, PRIMER_LIGHT_COLORS);
+pub const PRIMER_LIGHT: ThemeTokens = light_tokens!(Palette::Primer, PRIMER_LIGHT_ROLES);
 
 /// Primer, dark.
-pub const PRIMER_DARK: ThemeTokens =
-    dark_tokens!(Palette::Primer, PRIMER_DARK_ROLES, PRIMER_DARK_COLORS);
+pub const PRIMER_DARK: ThemeTokens = dark_tokens!(Palette::Primer, PRIMER_DARK_ROLES);
 
 /// Obsidian, light.
-pub const OBSIDIAN_LIGHT: ThemeTokens = light_tokens!(
-    Palette::Obsidian,
-    OBSIDIAN_LIGHT_ROLES,
-    OBSIDIAN_LIGHT_COLORS
-);
+pub const OBSIDIAN_LIGHT: ThemeTokens = light_tokens!(Palette::Obsidian, OBSIDIAN_LIGHT_ROLES);
 
 /// Obsidian, dark.
-pub const OBSIDIAN_DARK: ThemeTokens =
-    dark_tokens!(Palette::Obsidian, OBSIDIAN_DARK_ROLES, OBSIDIAN_DARK_COLORS);
+pub const OBSIDIAN_DARK: ThemeTokens = dark_tokens!(Palette::Obsidian, OBSIDIAN_DARK_ROLES);
 
 /// TealCoral, light.
-pub const TEAL_CORAL_LIGHT: ThemeTokens = light_tokens!(
-    Palette::TealCoral,
-    TEAL_CORAL_LIGHT_ROLES,
-    TEAL_CORAL_LIGHT_COLORS
-);
+pub const TEAL_CORAL_LIGHT: ThemeTokens = light_tokens!(Palette::TealCoral, TEAL_CORAL_LIGHT_ROLES);
 
 /// TealCoral, dark.
-pub const TEAL_CORAL_DARK: ThemeTokens = dark_tokens!(
-    Palette::TealCoral,
-    TEAL_CORAL_DARK_ROLES,
-    TEAL_CORAL_DARK_COLORS
-);
+pub const TEAL_CORAL_DARK: ThemeTokens = dark_tokens!(Palette::TealCoral, TEAL_CORAL_DARK_ROLES);
 
 /// The default palette's light tokens.
 pub const LIGHT: ThemeTokens = INDIGO_LIGHT;
@@ -587,21 +461,13 @@ pub const LIGHT: ThemeTokens = INDIGO_LIGHT;
 /// The default palette's dark tokens.
 pub const DARK: ThemeTokens = INDIGO_DARK;
 
-/// `rounded` of the design system; the older names are aliases on the new scale
-/// until the screens have moved (plan new-design-v2, E9).
+/// `rounded` of the design system.
 pub const RADII: Radii = Radii {
     sm: 6.0,
     md: 12.0,
     lg: 16.0,
     xl: 24.0,
     full: 9999.0,
-    selector: 6.0,
-    field: 6.0,
-    control: 6.0,
-    box_: 16.0,
-    tile: 16.0,
-    surface: 16.0,
-    panel: 16.0,
 };
 
 /// `motion` of the design system (plan new-design-v2, D20); the lightbox keeps its

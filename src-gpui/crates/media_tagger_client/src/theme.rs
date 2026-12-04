@@ -5,9 +5,8 @@
 //!
 //! The colour YAML of `docs/design/design-system-*.md` is canonical:
 //! `theme/design_yaml_tests.rs` reads it and fails when `theme/tokens.rs` differs.
-//! [`ThemeColors`] keeps the older names of the Solid stylesheet until the screens
-//! have moved to role names (D2); its colours are derived from the roles
-//! ([`tokens::derive_colors`] holds the mapping).
+//! The screens read the roles by name (ADR 0071); the daisyUI-style names of the
+//! removed Solid stylesheet are gone.
 
 mod tokens;
 
@@ -17,8 +16,8 @@ mod design_yaml_tests;
 use std::time::Duration;
 
 pub use tokens::{
-    derive_colors, DARK, INDIGO_DARK, INDIGO_LIGHT, LIGHT, MOTION, OBSIDIAN_DARK, OBSIDIAN_LIGHT,
-    PRIMER_DARK, PRIMER_LIGHT, RADII, TEAL_CORAL_DARK, TEAL_CORAL_LIGHT, TYPOGRAPHY,
+    DARK, INDIGO_DARK, INDIGO_LIGHT, LIGHT, MOTION, OBSIDIAN_DARK, OBSIDIAN_LIGHT, PRIMER_DARK,
+    PRIMER_LIGHT, RADII, TEAL_CORAL_DARK, TEAL_CORAL_LIGHT, TYPOGRAPHY,
 };
 
 /// An sRGB colour with alpha, 8 bits per channel.
@@ -260,10 +259,8 @@ impl From<ThemeName> for Theme {
 pub struct ThemeTokens {
     pub name: ThemeName,
     pub palette: Palette,
-    /// The colour roles of the design system; new code reads these.
+    /// The colour roles of the design system.
     pub roles: ColorRoles,
-    /// The older colour names, derived from [`Self::roles`] (D2).
-    pub colors: ThemeColors,
     pub shadows: Shadows,
 }
 
@@ -462,160 +459,6 @@ impl ColorRoles {
     }
 }
 
-/// The colour tokens under the older names of the Solid stylesheet, derived from
-/// [`ColorRoles`] ([`derive_colors`] has the table). Field docs name the CSS custom
-/// property the name comes from; E9 of plan new-design-v2 removes them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ThemeColors {
-    /// `--color-favorite`
-    pub favorite: Rgba,
-    /// `--color-primary`
-    pub primary: Rgba,
-    /// `--color-primary-text`: primary as readable text on the base colours.
-    pub primary_text: Rgba,
-    /// `--color-primary-content`: text on `primary`.
-    pub primary_content: Rgba,
-    /// `--color-secondary`
-    pub secondary: Rgba,
-    /// `--color-secondary-content`
-    pub secondary_content: Rgba,
-    /// `--color-accent`
-    pub accent: Rgba,
-    /// `--color-accent-content`
-    pub accent_content: Rgba,
-    /// `--color-neutral`
-    pub neutral: Rgba,
-    /// `--color-neutral-content`
-    pub neutral_content: Rgba,
-    /// `--color-base-100`
-    pub base_100: Rgba,
-    /// `--color-base-200`
-    pub base_200: Rgba,
-    /// `--color-base-300`
-    pub base_300: Rgba,
-    /// `--color-base-content`: the default text colour.
-    pub base_content: Rgba,
-    /// `--color-info`
-    pub info: Rgba,
-    /// `--color-info-content`
-    pub info_content: Rgba,
-    /// `--color-success`
-    pub success: Rgba,
-    /// `--color-success-content`
-    pub success_content: Rgba,
-    /// `--color-warning`
-    pub warning: Rgba,
-    /// `--color-warning-content`
-    pub warning_content: Rgba,
-    /// `--color-error`
-    pub error: Rgba,
-    /// `--color-error-content`
-    pub error_content: Rgba,
-    /// `--media-gif-bg`: the GIF chip.
-    pub media_gif_bg: Rgba,
-    /// `--media-gif-content`
-    pub media_gif_content: Rgba,
-    /// `--media-video-bg`: the video chip.
-    pub media_video_bg: Rgba,
-    /// `--media-video-content`
-    pub media_video_content: Rgba,
-    /// `--text-muted`
-    pub text_muted: Rgba,
-    /// `--border-soft`
-    pub border_soft: Rgba,
-    /// `--border-strong`
-    pub border_strong: Rgba,
-    /// `--gallery-group-bg`: the band behind a media group in the gallery.
-    pub gallery_group_bg: Rgba,
-    /// `--gallery-group-edge`
-    pub gallery_group_edge: Rgba,
-    /// `--bg-0`
-    pub bg_0: Rgba,
-    /// `--bg-1`: the application background.
-    pub bg_1: Rgba,
-    /// `--bg-2`
-    pub bg_2: Rgba,
-    /// `--surface-solid`
-    pub surface_solid: Rgba,
-    /// `--surface-muted`
-    pub surface_muted: Rgba,
-    /// `--surface-raised`
-    pub surface_raised: Rgba,
-    /// `--window-chrome-bg`: the header and the window controls.
-    pub window_chrome_bg: Rgba,
-    /// `--tagator-suggestion-active-bg`: the active suggestion and settings link.
-    pub tagator_suggestion_active_bg: Rgba,
-    /// `--tagator-suggestion-active-ring`
-    pub tagator_suggestion_active_ring: Rgba,
-}
-
-impl ThemeColors {
-    /// Every colour with the name of the CSS custom property it is named after.
-    pub const fn css_entries(&self) -> [(&'static str, Rgba); 40] {
-        [
-            ("--color-favorite", self.favorite),
-            ("--color-primary", self.primary),
-            ("--color-primary-text", self.primary_text),
-            ("--color-primary-content", self.primary_content),
-            ("--color-secondary", self.secondary),
-            ("--color-secondary-content", self.secondary_content),
-            ("--color-accent", self.accent),
-            ("--color-accent-content", self.accent_content),
-            ("--color-neutral", self.neutral),
-            ("--color-neutral-content", self.neutral_content),
-            ("--color-base-100", self.base_100),
-            ("--color-base-200", self.base_200),
-            ("--color-base-300", self.base_300),
-            ("--color-base-content", self.base_content),
-            ("--color-info", self.info),
-            ("--color-info-content", self.info_content),
-            ("--color-success", self.success),
-            ("--color-success-content", self.success_content),
-            ("--color-warning", self.warning),
-            ("--color-warning-content", self.warning_content),
-            ("--color-error", self.error),
-            ("--color-error-content", self.error_content),
-            ("--media-gif-bg", self.media_gif_bg),
-            ("--media-gif-content", self.media_gif_content),
-            ("--media-video-bg", self.media_video_bg),
-            ("--media-video-content", self.media_video_content),
-            ("--text-muted", self.text_muted),
-            ("--border-soft", self.border_soft),
-            ("--border-strong", self.border_strong),
-            ("--gallery-group-bg", self.gallery_group_bg),
-            ("--gallery-group-edge", self.gallery_group_edge),
-            ("--bg-0", self.bg_0),
-            ("--bg-1", self.bg_1),
-            ("--bg-2", self.bg_2),
-            ("--surface-solid", self.surface_solid),
-            ("--surface-muted", self.surface_muted),
-            ("--surface-raised", self.surface_raised),
-            ("--window-chrome-bg", self.window_chrome_bg),
-            (
-                "--tagator-suggestion-active-bg",
-                self.tagator_suggestion_active_bg,
-            ),
-            (
-                "--tagator-suggestion-active-ring",
-                self.tagator_suggestion_active_ring,
-            ),
-        ]
-    }
-
-    /// The colour of a CSS custom property such as `--color-base-200`.
-    pub fn by_css_name(&self, name: &str) -> Option<Rgba> {
-        self.css_entries()
-            .into_iter()
-            .find_map(|(css_name, color)| (css_name == name).then_some(color))
-    }
-}
-
-/// The colour token `name` (a CSS custom property such as `--color-base-200`) of
-/// `theme`.
-pub fn color_token(theme: Theme, name: &str) -> Option<Rgba> {
-    theme.tokens().colors.by_css_name(name)
-}
-
 /// One layer of a CSS `box-shadow`, lengths in CSS pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shadow {
@@ -671,52 +514,32 @@ impl Shadow {
 /// (the first is drawn on top).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shadows {
-    /// `--field-shadow`: the border of text fields and selects.
+    /// The edge of text fields and selects, inside the field.
     pub field: &'static [Shadow],
-    /// `--field-shadow-focus`
+    /// A focused field's edge.
     pub field_focus: &'static [Shadow],
-    /// `--shadow-topbar`
+    /// A hairline under a top bar.
     pub topbar: &'static [Shadow],
-    /// `--shadow-surface`
+    /// A panel at rest.
     pub surface: &'static [Shadow],
-    /// `--shadow-floating`
+    /// Floating toolbars and the outline of a rounded window.
     pub floating: &'static [Shadow],
-    /// `--shadow-popover`
+    /// Menus and suggestion lists.
     pub popover: &'static [Shadow],
-    /// `--shadow-modal`
+    /// Dialogs.
     pub modal: &'static [Shadow],
-    /// `--shadow-control`
+    /// A raised control.
     pub control: &'static [Shadow],
-    /// `--shadow-tile`
+    /// A gallery tile at rest.
     pub tile: &'static [Shadow],
-    /// `--shadow-tile-hover`
+    /// A hovered gallery tile.
     pub tile_hover: &'static [Shadow],
-    /// `--shadow-chip`
+    /// A chip.
     pub chip: &'static [Shadow],
 }
 
-impl Shadows {
-    /// Every shadow with the name of its CSS custom property.
-    pub const fn css_entries(&self) -> [(&'static str, &'static [Shadow]); 11] {
-        [
-            ("--field-shadow", self.field),
-            ("--field-shadow-focus", self.field_focus),
-            ("--shadow-topbar", self.topbar),
-            ("--shadow-surface", self.surface),
-            ("--shadow-floating", self.floating),
-            ("--shadow-popover", self.popover),
-            ("--shadow-modal", self.modal),
-            ("--shadow-control", self.control),
-            ("--shadow-tile", self.tile),
-            ("--shadow-tile-hover", self.tile_hover),
-            ("--shadow-chip", self.chip),
-        ]
-    }
-}
-
 /// Corner radii in CSS pixels; the same in every theme. `sm` to `full` are the
-/// design system's scale (`rounded`); the other fields are the older names, aliases on
-/// that scale until the screens have moved (plan new-design-v2, E9).
+/// design system's scale (`rounded`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Radii {
     /// Small controls: checkboxes, toggles, segments.
@@ -729,20 +552,6 @@ pub struct Radii {
     pub xl: f32,
     /// A pill: GPUI draws no radius larger than half the shorter side.
     pub full: f32,
-    /// Old `--radius-selector`: `sm`.
-    pub selector: f32,
-    /// Old `--radius-field` (buttons, inputs, selects): `sm`.
-    pub field: f32,
-    /// Old `--radius-box` (cards, modals, alerts): `lg`.
-    pub box_: f32,
-    /// Old `--radius-tile` (gallery tiles and the media chip): `lg`.
-    pub tile: f32,
-    /// Old `--radius-control`: `sm`.
-    pub control: f32,
-    /// Old `--radius-surface`: `lg`.
-    pub surface: f32,
-    /// Old `--radius-panel`: `lg`.
-    pub panel: f32,
 }
 
 /// A CSS `cubic-bezier(x1, y1, x2, y2)` easing.
@@ -917,7 +726,7 @@ pub struct Typography {
 
 #[cfg(test)]
 mod tests {
-    use super::{color_token, Palette, Rgba, Theme, ThemeName, ThemeTokens};
+    use super::{Palette, Rgba, Theme, ThemeName, ThemeTokens};
 
     #[test]
     fn colours_pack_as_rrggbb_and_rrggbbaa() {
@@ -1026,9 +835,9 @@ mod tests {
     }
 
     /// The design system's text pairs reach 4.5:1 in every palette and mode: `on_surface`
-    /// on the surface and every container step, `on_surface_variant` on the surface,
-    /// each `on_*` on its own fill, and the older names the screens still read (text
-    /// on the three bases, muted text on the first two, every `*-content` on its fill).
+    /// on the surface and every container step, `on_surface_variant` on the surface and
+    /// on cards ([`ThemeTokens::island_fill`]), each `on_*` on its own fill, and
+    /// `primary` as text on the surface, cards and `surface_container_high`.
     /// The YAML is canonical, so a pair below 4.5:1 is listed in `KNOWN_BELOW` and
     /// reported rather than changed here. A listed pair that starts to pass fails the
     /// test, so the list cannot go stale.
@@ -1039,7 +848,6 @@ mod tests {
         for tokens in ThemeTokens::ALL {
             let theme = format!("{} {}", tokens.palette.css_name(), tokens.name.css_name());
             let roles = &tokens.roles;
-            let colors = &tokens.colors;
             let mut pairs: Vec<(&str, Rgba, &str, Rgba)> = Vec::new();
             for (surface, fill) in [
                 ("surface", roles.surface),
@@ -1103,36 +911,18 @@ mod tests {
             ] {
                 pairs.push((text, fg, fill_name, fill));
             }
-            for text in ["--color-base-content", "--color-primary-text"] {
-                for surface in ["--color-base-100", "--color-base-200", "--color-base-300"] {
-                    let fg = colors.by_css_name(text).expect(text);
-                    pairs.push((
-                        text,
-                        fg,
-                        surface,
-                        colors.by_css_name(surface).expect(surface),
-                    ));
-                }
-            }
-            for surface in ["--color-base-100", "--color-base-200"] {
-                let fill = colors.by_css_name(surface).expect(surface);
-                pairs.push(("--text-muted", colors.text_muted, surface, fill));
-            }
-            for (text, fill) in [
-                ("--color-primary-content", "--color-primary"),
-                ("--color-secondary-content", "--color-secondary"),
-                ("--color-accent-content", "--color-accent"),
-                ("--color-neutral-content", "--color-neutral"),
-                ("--color-info-content", "--color-info"),
-                ("--color-success-content", "--color-success"),
-                ("--color-warning-content", "--color-warning"),
-                ("--color-error-content", "--color-error"),
-                ("--media-gif-content", "--media-gif-bg"),
-                ("--media-video-content", "--media-video-bg"),
+            // `primary` is also text and icons on the application background, cards
+            // and raised rows (links, the active segment's outline, selected chips),
+            // and muted text sits on cards as well as on the surface.
+            let card = tokens.island_fill();
+            for (surface, fill) in [
+                ("surface", roles.surface),
+                ("card", card),
+                ("surface-container-high", roles.surface_container_high),
             ] {
-                let fg = colors.by_css_name(text).expect(text);
-                pairs.push((text, fg, fill, colors.by_css_name(fill).expect(fill)));
+                pairs.push(("primary", roles.primary, surface, fill));
             }
+            pairs.push(("on-surface-variant", roles.on_surface_variant, "card", card));
 
             for (text, fg, surface, bg) in pairs {
                 assert!(
@@ -1159,20 +949,6 @@ mod tests {
             "contrast below 4.5:1:\n{}",
             failures.join("\n")
         );
-    }
-
-    #[test]
-    fn colour_tokens_are_found_by_their_css_name() {
-        assert_eq!(
-            color_token(ThemeName::Dark.into(), "--color-base-200"),
-            Some(Rgba::hex(0x13121b))
-        );
-        assert_eq!(
-            color_token(ThemeName::Light.into(), "--color-base-200"),
-            Some(Rgba::hex(0xfcf8ff))
-        );
-        assert_eq!(color_token(ThemeName::Dark.into(), "--color-base"), None);
-        assert_eq!(color_token(ThemeName::Dark.into(), ""), None);
     }
 
     #[test]
@@ -1203,23 +979,6 @@ mod tests {
         assert!(CubicBezier::EASE_OUT.sample(0.5) > 0.5);
         assert!(MOTION.ease.sample(0.5) > 0.8);
         assert!(MOTION.exit_ease.sample(0.5) < 0.4);
-    }
-
-    #[test]
-    fn css_names_are_unique() {
-        for tokens in ThemeTokens::ALL {
-            let mut names: Vec<&str> = tokens
-                .colors
-                .css_entries()
-                .iter()
-                .map(|(name, _)| *name)
-                .chain(tokens.shadows.css_entries().iter().map(|(name, _)| *name))
-                .collect();
-            let count = names.len();
-            names.sort_unstable();
-            names.dedup();
-            assert_eq!(names.len(), count, "{:?}", tokens.theme());
-        }
     }
 
     /// D11: `shadow-xl` dark, `shadow-lg` light, on an opaque island fill.

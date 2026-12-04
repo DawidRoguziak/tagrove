@@ -1,6 +1,6 @@
 # Nowy wygląd (design v2)
 
-Status: zatwierdzony 2026-12-04, w realizacji. Gałąź `feature/new-design-v2`. Samodzielny plan, nie epik portu GPUI.
+Status: zrealizowany 2026-12-04. Gałąź `feature/new-design-v2`. Samodzielny plan, nie epik portu GPUI.
 
 Źródło projektu: `docs/design/` (do E0: `docs/new_design/`), czyli cztery pliki design systemu (`design-system-*.md`, palety w YAML), makiety HTML (galeria jasna i ciemna w czterech paletach, media detail, settings) i cztery logo (`logo-*.svg`). Makiety używają Tailwinda z CDN, fontów Google i zdjęć z `googleusercontent`. Wiążą tylko wartości (kolory, miary, fonty, promienie), a nie zachowanie. **Źródło wygrywa z makietą** tam, gdzie makieta czegoś nie pokazuje: wtedy zostaje dzisiejsza funkcja w nowym stylu.
 
@@ -64,12 +64,25 @@ Przed startem przeczytaj `CLAUDE.md`, `docs/frontend/gpui-architecture.md` (zwł
 
 - E0, E1: zrobione (2026-12-04).
 - E2: zrobione (2026-12-04); instancje z fontTools 4.67.0, Plus Jakarta Sans i Sora z google/fonts `4662aa0`.
-- E6: zrobione (2026-12-04); ADR 0072. Chipy, które się nie mieszczą, są ucinane z lewej (bez przewijania; ADR 0049), niedokończony cudzysłów kończy chipy, `gN:` staje się chipem dopiero po spacji.
 - E3: zrobione (2026-12-04); 9 nowych ikon (zamiast `refresh` używamy istniejącego `reset`), logo według palety, ikony pakietów z logo Indigo.
+- E4: zrobione (2026-12-04); wygląd kontrolek z ról (`controls/*`, `text/visuals.rs`, nowy `controls/dialog.rs`), tło pola w ciemnym trybie `surface_container` jak w makietach, kolor ulubionego `ThemeTokens::favorite_ink` (D22), plansza `kit` z przełącznikiem palety, osiągalna przez `gpui:control start --scenario kit`.
 - E5: zrobione (2026-12-04); wyspa galerii (max 1024 px, wyśrodkowana, `ThemeTokens::island_fill`/`island_shadow`), pasek narzędzi w grupach z cienkimi separatorami, kafle 16/16, siatka 24 px z obu stron (oś czasu przesunięta na `right 14`, pasek pozycji 8 px), dok zbiorczy i lista tagów z ról, alert info jako `primary` 12 % z krawędzią 40 %. Pas przeciągania nad wyspą obejmuje całą szerokość kolumn kafli. Testy portowane z Solid liczą siatkę z odstępem 12 przez `VirtualGrid::with_gap`.
+- E6: zrobione (2026-12-04); ADR 0072. Chipy, które się nie mieszczą, są ucinane z lewej (bez przewijania; ADR 0049), niedokończony cudzysłów kończy chipy, `gN:` staje się chipem dopiero po spacji.
 - E7: zrobione (2026-12-04); karta nagłówka i strona max 1152 px wyśrodkowane (`settings::layout::columns`), margines przewijania 124 px (nagłówek 84 px + 16 + 24), linia scroll-spy 24 px pod nim; karty trybu i palety jako dwie grupy radiowe (`NextPalette`/`PreviousPalette`), klucze `settings.palette.{label,ariaLabel,indigo,primer,obsidian,tealCoral}` (`settings.palette` nie może być jednocześnie tekstem i obiektem w JSON), karty palety jako cele `button:settings.palette.<nazwa>` sterownika, fakt `palette` w sondzie stanu. Tinty `primary` 10 % (jasny) / 15 % (ciemny) jak w makiecie; Rescan/Remove 28 px.
 - E8: zrobione (2026-12-04); lightbox w nowym wyglądzie bez zmian zachowania. Rama o promieniu 16, której własne tło jest tłem sceny (kolumna i scena bez tła, panel zaokrągla rogi przy krawędzi okna dialogu, ADR 0070); w trybie jasnym scena `surface_container_low`, a panel `surface` (jak `main`/`aside` makiety), w ciemnym `surface_container_lowest` i `surface_container_low`. Panel 360 px, padding i odstępy 24, poniżej 640 px 16/12 (szuflada 320 × 360 mieści całe potwierdzenie usunięcia, które teraz kurczy się i przewija). Chipy `TagEditor` wspólne z dokiem. Pasek akcji: pigułka z `island_fill`/`island_shadow`, kompaktowy pasek jako karta o promieniu 16. Pasek wideo z ról trybu ciemnego palety (`style::foreground`, `style::slider` itd.), menu szybkości jak lista podpowiedzi. `Button::fill` dla przycisków pływających nad sceną.
-- E4: zrobione (2026-12-04); wygląd kontrolek z ról (`controls/*`, `text/visuals.rs`, nowy `controls/dialog.rs`), tło pola w ciemnym trybie `surface_container` jak w makietach, kolor ulubionego `ThemeTokens::favorite_ink` (D22), plansza `kit` z przełącznikiem palety, osiągalna przez `gpui:control start --scenario kit`.
+- E9: zrobione (2026-12-04); usunięte `ThemeColors` (pola daisyUI, `derive_colors`, `css_entries`/`by_css_name`/`color_token`, `Shadows::css_entries`) i stare nazwy `RADII`; ostatnie odwołania (rama okna w `views/shell.rs`, testy) czytają role albo `ThemeTokens::island_fill`, bez zmiany pikseli. Test kontrastu zamiast starych par sprawdza `primary` na `surface`, kartach i `surface_container_high` oraz `on_surface_variant` na kartach. ADR 0071, wpis w tabeli różnic `gpui-architecture.md`, przegląd dokumentów (m.in. pasek wideo w `lightbox.md`).
+
+### Odstępstwa od planu
+
+- E1: `ThemeTokens::of(palette, mode)` zamiast `for` (słowo kluczowe); role w osobnej strukturze `ColorRoles` (`tokens.roles`), a nie w nowym `ThemeColors`.
+- E3: zamiast nowej ikony `refresh` istniejący `reset`.
+- E4: tło pola w ciemnym trybie `surface_container` (jak w makietach), nie `surface_container_lowest`.
+- E5: oś czasu przesunięta na `right 14`, pasek pozycji 8 px; testy portowane z Solid liczą siatkę z odstępem 12 (`VirtualGrid::with_gap`).
+- E6: chipy, które się nie mieszczą, są ucinane z lewej zamiast przewijania (ADR 0049); niedokończony cudzysłów kończy chipy, `gN:` staje się chipem dopiero po spacji.
+- E7: klucze `settings.palette.{label,ariaLabel,…}` zamiast `settings.palette` (JSON nie pozwala na tekst i obiekt pod jednym kluczem); Rescan/Remove 28 px.
+- E8: w trybie jasnym scena `surface_container_low`, a panel `surface` (jak w makiecie); poniżej 640 px odstępy 16/12; potwierdzenie usunięcia kurczy się i przewija.
+- D22 (kolor ulubionego w trybie jasnym) dopisane w trakcie, po teście kontrastu z E1.
+- Typografia: stare nazwy Tailwinda w `TYPOGRAPHY` (`xs`…`xxl`, `h1_size`, `h2_size`) zostają; E9 usunął tylko stare kolory i promienie.
 
 ## Zakres i etapy
 

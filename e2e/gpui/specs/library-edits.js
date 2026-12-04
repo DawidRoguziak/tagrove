@@ -61,11 +61,13 @@ async function search(command, text) {
   return applied;
 }
 
-// The media kind control is one segmented group: a click selects the option under its
-// middle, the arrow keys move the choice; each choice applies at once.
+// The media kind control is one segmented group: a click on its first option ("All")
+// focuses it, the arrow keys move the choice; each choice applies at once. The group's
+// middle can fall in the 2 px gap between two options, which takes no press.
 async function chooseKind(command, kind) {
   const order = ["all", "image", "gif", "video"];
-  let snapshot = (await command("click", "@button:search.mediaKind")).snapshot;
+  const { bounds, center } = await command("locate", "button:search.mediaKind");
+  let snapshot = (await command("click", String(bounds.x + 16), String(center.y))).snapshot;
   for (let moves = 0; moves < order.length && snapshot.search.kind !== kind; moves++) {
     const step = order.indexOf(kind) > order.indexOf(snapshot.search.kind) ? "Right" : "Left";
     snapshot = (await command("keys", step)).snapshot;

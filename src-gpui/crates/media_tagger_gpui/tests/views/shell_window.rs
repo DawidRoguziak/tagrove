@@ -479,13 +479,11 @@ fn the_empty_shell_renders_through_the_headless_renderer() {
             image.as_raw() == captures[1].as_raw(),
             "{name}: two captures of the same state differ"
         );
-        let colors = media_tagger_client::theme::Theme::from(theme)
-            .tokens()
-            .colors;
+        let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
         let scale = image.width() as f32 / WINDOW_SIZE.0;
         let pixel = |x: f32, y: f32| image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
-        let chrome = colors.window_chrome_bg;
-        let background = colors.bg_1;
+        let chrome = tokens.island_fill();
+        let background = tokens.roles.surface;
         // Inside the floating header (10 px from the top, a 1 px border), above the
         // search field, which fills the middle of the first row.
         assert_eq!(

@@ -26,7 +26,7 @@ use media_tagger_client::{
         Rect, SuggestionPlacement, TagEditorVariant, TAG_EDITOR_COMBOBOX,
     },
     text::FieldChrome,
-    theme::{RADII, TYPOGRAPHY},
+    theme::TYPOGRAPHY,
 };
 
 use super::search::{suggestion_list_body, SuggestionListIds};
@@ -348,14 +348,15 @@ impl TagEditor {
 
     fn chip(&self, index: usize, tag: &str, disabled: bool, cx: &Context<Self>) -> AnyElement {
         let theme = theme::active(cx);
-        let colors = &theme.tokens().colors;
+        let visuals = editor_visuals(theme.tokens(), self.props.variant);
         let remove = self.props.remove_label.as_ref().map(|label| {
             let owned = tag.to_owned();
             let this = cx.entity().downgrade();
             div().debug_selector(move || remove_selector(index)).child(
                 Button::icon(("tag-editor-remove", index), IconName::Close, label(tag))
                     .size(layout::REMOVE_SIZE)
-                    // `[stroke-width:2.4]` on the chip's cross (`TagEditor.tsx`).
+                    .icon_size(layout::REMOVE_ICON_SIZE)
+                    // The heavier stroke keeps the small cross legible.
                     .icon_heavy(true)
                     .transparent(true)
                     .disabled(disabled)
@@ -377,18 +378,18 @@ impl TagEditor {
             .items_center()
             .max_w_full()
             .gap(px(layout::CHIP_GAP))
-            .px(px(layout::CHIP_PADDING_X))
+            .pl(px(layout::CHIP_PADDING_LEFT))
+            .pr(px(layout::CHIP_PADDING_RIGHT))
             .py(px(layout::CHIP_PADDING_Y))
-            .rounded(px(RADII.control))
+            .rounded(px(layout::CHIP_RADIUS))
             .border_1()
             .border_color(gpui::transparent_black())
-            .bg(color(colors.surface_raised))
-            .shadow(box_shadows(theme.tokens().shadows.chip))
-            .font_family(fonts::MONO)
-            .text_size(px(TYPOGRAPHY.xs.size))
+            .bg(color(visuals.chip_background))
+            .font_family(fonts::SANS)
+            .text_size(px(layout::CHIP_TEXT.size))
             .line_height(px(layout::CHIP_LINE_HEIGHT))
-            .font_weight(weight(TYPOGRAPHY.weight_medium))
-            .text_color(color(colors.primary_text))
+            .font_weight(weight(TYPOGRAPHY.weight_semibold))
+            .text_color(color(visuals.chip_text))
             // A press on a chip is no press on the frame's blank space.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(div().min_w_0().child(tag.to_owned()))
@@ -472,7 +473,7 @@ impl Render for TagEditor {
                 .px(px(visuals.status_padding_x))
                 .text_size(px(TYPOGRAPHY.xs.size))
                 .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                .text_color(color(tokens.colors.text_muted))
+                .text_color(color(visuals.status_text))
                 .child(text)
                 .into_any_element()
         };
@@ -527,8 +528,7 @@ impl Render for TagEditor {
             .flex_shrink_1()
             .flex_basis(px(layout::INPUT_BASIS))
             .max_w_full()
-            // The input inherits the font of its surroundings (`font: inherit`); only
-            // the chips are monospaced.
+            // The input inherits the font of its surroundings (`font: inherit`).
             .text_size(px(TYPOGRAPHY.base.size))
             .on_action(cx.listener(|this, _: &field_actions::Confirm, window, cx| {
                 if !this.key(ComboboxKey::Enter, window, cx) {
@@ -598,10 +598,10 @@ impl Render for TagEditor {
             .p(px(layout::PADDING))
             .min_h(px(visuals.min_height))
             .max_h(px(visuals.max_height))
-            .rounded(px(RADII.control))
+            .rounded(px(layout::RADIUS))
             .border_1()
             .border_color(color(if focused {
-                tokens.colors.primary
+                tokens.roles.primary
             } else {
                 visuals.border
             }))

@@ -65,7 +65,7 @@ use media_tagger_client::{
     shortcuts::{types_a_character, KeyContext, ShortcutCommand, SHORTCUTS},
     tagging::{SuggestionPlacement, TagEditorVariant},
     text::FieldChrome,
-    theme::{Theme, RADII},
+    theme::Theme,
 };
 
 use super::tag_editor::{RemoveLabel, TagEditor, TagEditorEvent, TagEditorProps};
@@ -275,6 +275,9 @@ struct Frame {
     window_origin: gpui::Point<Pixels>,
     window_radius: f32,
     shell_width: f32,
+    /// The radius inside the dialog's 1 px border: what lies against its edge rounds
+    /// its corners by this much (0 in fullscreen).
+    corner_radius: f32,
 }
 
 pub struct LightboxView {
@@ -1018,7 +1021,7 @@ impl LightboxView {
                             .debug_selector(|| NOTICE_TEXT_SELECTOR.to_owned())
                             .text_size(px(layout::confirm::DESCRIPTION_SIZE))
                             .line_height(relative(layout::confirm::DESCRIPTION_LINE_HEIGHT))
-                            .text_color(color(theme.tokens().colors.base_content))
+                            .text_color(color(theme.tokens().roles.on_surface))
                             .child(text),
                     )
                     .child(
@@ -1787,6 +1790,11 @@ impl LightboxView {
             window_origin: window_box.origin,
             window_radius,
             shell_width,
+            corner_radius: if fullscreen || session.video_fullscreen() {
+                0.0
+            } else {
+                layout::shell::RADIUS - 1.0
+            },
             i18n,
             shown,
         })
@@ -1822,7 +1830,7 @@ impl Render for LightboxView {
             return div().child(notice).into_any_element();
         };
         let tokens = frame.theme.tokens();
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         let opacity = self.modal.read(cx).opacity(cx);
         let focus_handle = self.modal.focus_handle(cx);
         let video = frame.kind.is_video();
@@ -1869,19 +1877,23 @@ impl Render for LightboxView {
                 }),
             )
             .map(|dialog| {
+                // The dialog's own fill is the stage's: the media column draws none,
+                // and the side panel rounds the corners it lies against.
                 if frame.video_fullscreen {
-                    dialog.size_full().bg(color(colors.neutral))
+                    dialog
+                        .size_full()
+                        .bg(color(layout::video::surface(frame.theme)))
                 } else if frame.fullscreen {
-                    dialog.size_full().bg(color(colors.base_100))
+                    dialog.size_full().bg(color(if video {
+                        layout::video::surface(frame.theme)
+                    } else {
+                        layout::shell::stage_fill(tokens)
+                    }))
                 } else {
                     dialog
                         .w(px(shell_width))
                         .h(px(shell_height))
-                        .rounded(px(if frame.viewport_width >= layout::BREAKPOINT_SM {
-                            RADII.panel
-                        } else {
-                            RADII.surface
-                        }))
+                        .rounded(px(layout::shell::RADIUS))
                         .border_1()
                         .shadow(box_shadows(tokens.shadows.modal))
                         .map(|dialog| {
@@ -1891,8 +1903,8 @@ impl Render for LightboxView {
                                     .bg(color(layout::video::surface(frame.theme)))
                             } else {
                                 dialog
-                                    .border_color(color(colors.border_soft))
-                                    .bg(color(colors.surface_solid))
+                                    .border_color(color(roles.outline_variant))
+                                    .bg(color(layout::shell::stage_fill(tokens)))
                             }
                         })
                 }
@@ -1950,8 +1962,8 @@ impl Render for LightboxView {
                 layout::shell::backdrop_padding(frame.kind, frame.viewport_width)
             }))
             .bg(color(
-                colors
-                    .neutral
+                tokens
+                    .scrim()
                     .with_alpha_percent(layout::shell::BACKDROP_PERCENT),
             ))
             .opacity(opacity)

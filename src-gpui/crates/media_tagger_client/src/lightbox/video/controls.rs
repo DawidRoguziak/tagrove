@@ -5,7 +5,7 @@
 //! never higher than the video ([`controls_bounds`]): the seek slider across its whole
 //! width above a row with play/pause, mute, the volume slider and the time on the
 //! left, and the playback rate and fullscreen on the right. The measures and colours
-//! are those of `NATIVE_CONTROLS_CSS` ([`style`]).
+//! are in [`style`].
 
 use crate::{
     i18n::{I18n, Params},
@@ -26,67 +26,99 @@ pub const PLAYBACK_RATES: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 /// How far the arrow keys seek, in seconds.
 pub const SEEK_STEP: f64 = 5.0;
 
-/// The measures and colours of `NATIVE_CONTROLS_CSS`.
+/// The measures and colours of the bar (design v2, D19): the layout of
+/// `NATIVE_CONTROLS_CSS` with round buttons, the slider of `controls::slider_visuals`
+/// and the speed menu as a popover. The bar always lies on a dark gradient over the
+/// video, so every colour is a role of the palette's dark mode, whatever the mode.
 pub mod style {
-    use crate::theme::{Rgba, Theme, ThemeName};
+    use crate::controls::{slider_visuals, SliderVisuals};
+    use crate::theme::{Rgba, Shadow, Theme, ThemeName, ThemeTokens, RADII};
 
-    /// `padding: 8px 12px` of the CSS draws nothing: neither the `gtk::EventBox`
-    /// nor its `gtk::Box` honours CSS padding in GTK 3, so the rows fill the bar
-    /// edge to edge (the Tauri capture of `lightbox-video`: the play button starts
-    /// at the video's left edge and the row ends on its bottom edge).
+    /// The rows fill the bar edge to edge (the Tauri capture of `lightbox-video`: the
+    /// play button starts at the video's left edge and the row ends on its bottom
+    /// edge).
     pub const PADDING_Y: f32 = 0.0;
     pub const PADDING_X: f32 = 0.0;
-    /// The gradient behind the bar, from transparent to `rgba(8, 9, 10, 0.82)`.
-    pub const GRADIENT_END: Rgba = Rgba::hex(0x08090a).with_alpha_percent(82);
-    /// Buttons: `min-width`/`min-height` 34 px, `padding: 4px`, `border-radius: 6px`.
-    /// GTK 3 applies `min-width`/`min-height` to the content box, so a button is
-    /// [`BUTTON_OUTER`] = 34 + 2 x 4 = 42 px square.
+    /// The opacity of the gradient's end behind the bar.
+    pub const GRADIENT_PERCENT: u8 = 82;
+    /// Buttons: 34 px of content and 4 px of padding, so 42 px circles (pills for the
+    /// speed's text).
     pub const BUTTON_SIZE: f32 = 34.0;
     pub const BUTTON_PADDING: f32 = 4.0;
     pub const BUTTON_OUTER: f32 = BUTTON_SIZE + 2.0 * BUTTON_PADDING;
-    pub const BUTTON_RADIUS: f32 = 6.0;
-    /// The row's spacing (`gtk::Box` spacing 8) and the time's margin (2).
+    pub const BUTTON_RADIUS: f32 = RADII.full;
+    /// The fill of a button under the pointer: the foreground at 14 %.
+    pub const HOVER_PERCENT: u8 = 14;
+    /// The row's spacing and the time's margin.
     pub const ROW_GAP: f32 = 8.0;
     pub const TIME_MARGIN: f32 = 2.0;
-    /// `color: #edf0f2`, `:hover` `rgba(255, 255, 255, 0.14)`; the focus ring is the
-    /// [`highlight`].
-    pub const FOREGROUND: Rgba = Rgba::hex(0xedf0f2);
-    pub const HOVER: Rgba = Rgba::hex(0xffffff).with_alpha_percent(14);
-    /// The time: monospace 12 px, `rgba(244, 245, 240, 0.9)`, eleven characters wide.
+    /// The time: `mono-sm` (12 px), eleven characters wide.
     pub const TIME_SIZE: f32 = 12.0;
-    pub const TIME_COLOR: Rgba = Rgba::hex(0xf4f5f0).with_alpha_percent(90);
     pub const TIME_WIDTH_CHARS: usize = 11;
-    /// The sliders: a 6 px trough `rgba(255, 255, 255, 0.28)`, its filled part in the
-    /// [`highlight`] (reaching 1 px above and below the trough), a 13 px knob
-    /// `#edf0f2` centred on the trough and on the value, radius 2.
-    pub const TROUGH_HEIGHT: f32 = 6.0;
-    pub const FILL_OVERHANG: f32 = 1.0;
-    pub const TROUGH: Rgba = Rgba::hex(0xffffff).with_alpha_percent(28);
-    pub const KNOB_SIZE: f32 = 13.0;
-    pub const SLIDER_RADIUS: f32 = 2.0;
-    /// The theme's `scale { padding: 12px }`: the trough is inset 12 px on each side
-    /// of the slider, and the seek bar is 12 + 8 + 12 px high above the row.
+    /// The sliders are inset 12 px on each side, and the seek row is 32 px high above
+    /// the buttons.
     pub const SLIDER_PADDING: f32 = 12.0;
-    pub const SEEK_HEIGHT: f32 = 2.0 * SLIDER_PADDING + TROUGH_HEIGHT + 2.0 * FILL_OVERHANG;
-    /// The volume slider is 80 px wide with its padding (`set_size_request(80, -1)`),
-    /// a 56 px trough.
+    pub const SEEK_HEIGHT: f32 = 32.0;
+    /// The volume slider is 80 px wide with its padding, a 56 px track.
     pub const VOLUME_WIDTH: f32 = 80.0;
-    /// The speed menu: `padding: 6px`, `background: #1c1f22`, entries 72 x 30.
+    /// The speed menu: a popover like the suggestion lists (radius 12, padding 6, an
+    /// `outline_variant` edge), entries 72 x 30 of radius 6.
     pub const MENU_PADDING: f32 = 6.0;
-    pub const MENU_BACKGROUND: Rgba = Rgba::hex(0x1c1f22);
+    pub const MENU_RADIUS: f32 = RADII.md;
     pub const MENU_ENTRY_WIDTH: f32 = 72.0;
     pub const MENU_ENTRY_HEIGHT: f32 = 30.0;
+    pub const MENU_ENTRY_RADIUS: f32 = RADII.sm;
     pub const MENU_GAP: f32 = 2.0;
-    /// The focus rings and the filled part of the sliders: the palette's `primary` of
-    /// the dark mode in either mode, since the bar always lies on the dark gradient over
-    /// the video (the stylesheet had emerald `#10b981` here).
-    pub const fn highlight(theme: Theme) -> Rgba {
-        theme.palette.tokens(ThemeName::Dark).roles.primary
+    /// The control error over the video: `p-2`.
+    pub const ERROR_PADDING: f32 = 8.0;
+
+    /// The tokens the bar is drawn with: the palette's dark mode.
+    pub const fn tokens(theme: Theme) -> &'static ThemeTokens {
+        theme.palette.tokens(ThemeName::Dark)
     }
 
-    /// The control error over the video (`bg-base-100 p-2 text-sm` of
-    /// `LightboxVideoPlayer.tsx`).
-    pub const ERROR_PADDING: f32 = 8.0;
+    /// The glyphs and the speed's text: `on_surface`.
+    pub const fn foreground(theme: Theme) -> Rgba {
+        tokens(theme).roles.on_surface
+    }
+
+    /// A button under the pointer.
+    pub const fn hover(theme: Theme) -> Rgba {
+        foreground(theme).with_alpha_percent(HOVER_PERCENT)
+    }
+
+    /// The time: `on_surface_variant`.
+    pub const fn time(theme: Theme) -> Rgba {
+        tokens(theme).roles.on_surface_variant
+    }
+
+    /// The end of the gradient behind the bar: the scrim at 82 %.
+    pub const fn gradient_end(theme: Theme) -> Rgba {
+        tokens(theme).scrim().with_alpha_percent(GRADIENT_PERCENT)
+    }
+
+    /// The focus rings and the current speed: `primary`.
+    pub const fn highlight(theme: Theme) -> Rgba {
+        tokens(theme).roles.primary
+    }
+
+    /// The sliders: the shared slider's track, fill and thumb.
+    pub fn slider(theme: Theme) -> SliderVisuals {
+        slider_visuals(tokens(theme))
+    }
+
+    /// The speed menu's fill and edge (the suggestion list's of the dark mode).
+    pub const fn menu_background(theme: Theme) -> Rgba {
+        tokens(theme).roles.surface_container_low
+    }
+
+    pub const fn menu_border(theme: Theme) -> Rgba {
+        tokens(theme).roles.outline_variant
+    }
+
+    pub const fn menu_shadow(theme: Theme) -> &'static [Shadow] {
+        tokens(theme).shadows.popover
+    }
 }
 
 /// The texts of the bar in the active language (`labels` of `LightboxVideoPlayer.tsx`).
@@ -531,6 +563,31 @@ mod tests {
         assert!(width <= 200 && height <= 100, "{width} x {height}");
         assert_eq!(render_size(0.0, 360.0, 1.0, None), None);
         assert_eq!(render_size(0.2, 0.2, 1.0, None), Some((1, 1)));
+    }
+
+    /// The bar lies on the video in either mode: its colours are the dark mode's roles
+    /// of the palette (design v2, D19), never a colour written into the code.
+    #[test]
+    fn the_bar_takes_the_dark_roles_of_the_palette_in_both_modes() {
+        use crate::theme::{Theme, ThemeName};
+
+        for theme in Theme::ALL {
+            let dark = theme.palette.tokens(ThemeName::Dark);
+            assert_eq!(style::foreground(theme), dark.roles.on_surface);
+            assert_eq!(style::time(theme), dark.roles.on_surface_variant);
+            assert_eq!(style::highlight(theme), dark.roles.primary);
+            assert_eq!(style::slider(theme).fill, dark.roles.primary);
+            assert_eq!(
+                style::menu_background(theme),
+                dark.roles.surface_container_low
+            );
+            assert_eq!(
+                style::gradient_end(theme),
+                dark.scrim().with_alpha_percent(82)
+            );
+        }
+        assert_eq!(style::BUTTON_OUTER, 42.0);
+        assert_eq!(style::BUTTON_RADIUS, crate::theme::RADII.full, "a circle");
     }
 
     #[test]

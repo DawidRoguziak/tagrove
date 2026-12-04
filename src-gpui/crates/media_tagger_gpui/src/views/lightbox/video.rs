@@ -19,7 +19,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Role, SharedString, Stateful, Window,
 };
 use media_tagger_client::{
-    controls::SliderKey,
+    controls::{alert_visuals, AlertTone, SliderKey},
     gallery::layout::thumbnail_key,
     lightbox::{
         layout::stage,
@@ -32,7 +32,7 @@ use media_tagger_client::{
     },
     overlay::LayerId,
     shortcuts::KeyContext,
-    theme::{RADII, TYPOGRAPHY},
+    theme::{Theme, TYPOGRAPHY},
 };
 
 use super::{Frame, LightboxView, MEDIA_ERROR_SELECTOR, VIDEO_POSTER_SELECTOR};
@@ -521,7 +521,7 @@ impl LightboxView {
     ) -> Stateful<Div> {
         let i18n = &frame.i18n;
         let tokens = frame.theme.tokens();
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         let (phase, session, snapshot, control_error) = {
             let model = self.video.playback.read(cx).model();
             (
@@ -532,6 +532,7 @@ impl LightboxView {
             )
         };
         if phase == VideoPhase::Failed {
+            let alert = alert_visuals(tokens, AlertTone::Error);
             return stage_element.child(
                 div()
                     .absolute()
@@ -549,24 +550,16 @@ impl LightboxView {
                             .flex_col()
                             .items_center()
                             .gap(px(stage::NOTICE_GAP))
-                            .rounded(px(RADII.control))
+                            .rounded(px(alert.radius))
                             .border_1()
-                            .border_color(color(
-                                colors
-                                    .error
-                                    .with_alpha_percent(stage::NOTICE_BORDER_PERCENT),
-                            ))
-                            .bg(color(
-                                colors
-                                    .error
-                                    .with_alpha_percent(stage::NOTICE_BACKGROUND_PERCENT),
-                            ))
+                            .border_color(color(alert.border))
+                            .bg(color(alert.background))
                             .px(px(stage::NOTICE_PADDING_X))
                             .py(px(stage::NOTICE_PADDING_Y))
-                            .text_size(px(TYPOGRAPHY.sm.size))
-                            .line_height(px(TYPOGRAPHY.sm.line_height_px()))
+                            .text_size(px(TYPOGRAPHY.body_sm.size))
+                            .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
                             .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                            .text_color(color(colors.base_content))
+                            .text_color(color(alert.body))
                             .child(i18n.t("lightbox.mediaError.video"))
                             .child(hooks::target(
                                 Target::Button("gallery.retry"),
@@ -697,10 +690,10 @@ impl LightboxView {
                         .items_center()
                         .gap(px(style::ERROR_PADDING))
                         .p(px(style::ERROR_PADDING))
-                        .bg(color(colors.base_100))
-                        .text_size(px(TYPOGRAPHY.sm.size))
-                        .line_height(px(TYPOGRAPHY.sm.line_height_px()))
-                        .text_color(color(colors.base_content))
+                        .bg(color(tokens.island_fill()))
+                        .text_size(px(TYPOGRAPHY.body_sm.size))
+                        .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+                        .text_color(color(roles.on_surface))
                         .child(div().flex_1().min_w_0().child(labels.control_error.clone()))
                         .child(
                             Button::new(VIDEO_CONTROL_ERROR_CLOSE_ID, labels.close.clone())
@@ -735,6 +728,8 @@ impl LightboxView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let ring = focus_visible::ring_shows(focus, window, cx);
+        let theme = theme::active(cx);
+        let hover = style::hover(theme);
         div()
             .id(id)
             .debug_selector(move || id.to_owned())
@@ -749,9 +744,9 @@ impl LightboxView {
             .h(px(style::BUTTON_OUTER))
             .p(px(style::BUTTON_PADDING))
             .rounded(px(style::BUTTON_RADIUS))
-            .text_color(color(style::FOREGROUND))
+            .text_color(color(style::foreground(theme)))
             .cursor_pointer()
-            .hover(|button| button.bg(color(style::HOVER)))
+            .hover(move |button| button.bg(color(hover)))
             .track_focus(focus)
             .key_context(KeyContext::VideoControl.name())
             .on_action(
@@ -776,18 +771,18 @@ impl LightboxView {
                         .inset_0()
                         .rounded(px(style::BUTTON_RADIUS))
                         .border_2()
-                        .border_color(color(style::highlight(theme::active(cx)))),
+                        .border_color(color(style::highlight(theme))),
                 )
             })
             .text_tooltip(tooltip, cx)
     }
 
-    fn glyph(path: &'static str) -> AnyElement {
+    fn glyph(path: &'static str, theme: Theme) -> AnyElement {
         gpui::svg()
             .path(path)
             .size(px(GLYPH_SIZE))
             .flex_none()
-            .text_color(color(style::FOREGROUND))
+            .text_color(color(style::foreground(theme)))
             .into_any_element()
     }
 
@@ -823,10 +818,11 @@ impl LightboxView {
             Track::Seek => self.video.seek_drag.is_dragging(),
             Track::Volume => self.video.volume_drag.is_dragging(),
         };
-        let knob = px(style::KNOB_SIZE);
-        let trough = px(style::TROUGH_HEIGHT);
+        let theme = theme::active(cx);
+        let looks = style::slider(theme);
+        let knob = px(looks.thumb_size);
+        let trough = px(looks.track_height);
         let inset = px(style::SLIDER_PADDING);
-        let overhang = px(style::FILL_OVERHANG);
         let lane = div()
             .absolute()
             .left(inset)
@@ -842,8 +838,10 @@ impl LightboxView {
                     .ml(-knob / 2.)
                     .mt(-knob / 2.)
                     .size(knob)
-                    .rounded(px(style::SLIDER_RADIUS))
-                    .bg(color(style::FOREGROUND)),
+                    .rounded_full()
+                    .border(px(looks.thumb_border_width))
+                    .border_color(color(looks.thumb_border))
+                    .bg(color(looks.thumb)),
             );
         let view = cx.entity().downgrade();
         let slider = div()
@@ -863,17 +861,17 @@ impl LightboxView {
                     .flex_1()
                     .mx(inset)
                     .h(trough)
-                    .rounded(px(style::SLIDER_RADIUS))
-                    .bg(color(style::TROUGH))
+                    .rounded_full()
+                    .bg(color(looks.track))
                     .child(
                         div()
                             .absolute()
                             .left_0()
-                            .top(-overhang)
-                            .bottom(-overhang)
+                            .top_0()
+                            .bottom_0()
                             .w(gpui::relative(fraction))
-                            .rounded(px(style::SLIDER_RADIUS))
-                            .bg(color(style::highlight(theme::active(cx)))),
+                            .rounded_full()
+                            .bg(color(looks.fill)),
                     ),
             )
             .child(lane)
@@ -882,9 +880,9 @@ impl LightboxView {
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded(px(style::SLIDER_RADIUS))
+                        .rounded_full()
                         .border_2()
-                        .border_color(color(style::highlight(theme::active(cx)))),
+                        .border_color(color(style::highlight(theme))),
                 )
             })
             .text_tooltip(tooltip, cx);
@@ -966,6 +964,7 @@ impl LightboxView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let bar = controls_bounds(rect);
+        let theme = frame.theme;
         let paused = snapshot.as_ref().is_none_or(|snapshot| snapshot.paused);
         let sounds_muted = snapshot
             .as_ref()
@@ -1003,7 +1002,7 @@ impl LightboxView {
             .video_button(
                 VIDEO_PLAY_ID,
                 &self.video.play_focus,
-                Self::glyph(if paused { glyph::PLAY } else { glyph::PAUSE }),
+                Self::glyph(if paused { glyph::PLAY } else { glyph::PAUSE }, theme),
                 labels.play_pause(snapshot.as_ref()).to_owned(),
                 true,
                 window,
@@ -1016,7 +1015,7 @@ impl LightboxView {
             .video_button(
                 VIDEO_MUTE_ID,
                 &self.video.mute_focus,
-                Self::glyph(mute_glyph),
+                Self::glyph(mute_glyph, theme),
                 labels.mute_unmute(snapshot.as_ref()).to_owned(),
                 true,
                 window,
@@ -1048,7 +1047,8 @@ impl LightboxView {
             .justify_center()
             .font_family(fonts::MONO)
             .text_size(px(style::TIME_SIZE))
-            .text_color(color(style::TIME_COLOR))
+            .font_weight(weight(TYPOGRAPHY.weight_medium))
+            .text_color(color(style::time(theme)))
             .child(time_text(snapshot.as_ref()));
         let rate_bounds = self.video.rate_button.clone();
         let rate_button = self
@@ -1056,7 +1056,8 @@ impl LightboxView {
                 VIDEO_RATE_ID,
                 &self.video.rate_focus,
                 div()
-                    .text_size(px(TYPOGRAPHY.sm.size))
+                    .text_size(px(TYPOGRAPHY.label_md.size))
+                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
                     .child(format_rate(rate))
                     .child(
                         canvas(
@@ -1084,11 +1085,14 @@ impl LightboxView {
             .video_button(
                 VIDEO_FULLSCREEN_ID,
                 &self.video.fullscreen_focus,
-                Self::glyph(if fullscreen {
-                    glyph::EXIT_FULLSCREEN
-                } else {
-                    glyph::FULLSCREEN
-                }),
+                Self::glyph(
+                    if fullscreen {
+                        glyph::EXIT_FULLSCREEN
+                    } else {
+                        glyph::FULLSCREEN
+                    },
+                    theme,
+                ),
                 labels.fullscreen(fullscreen).to_owned(),
                 true,
                 window,
@@ -1151,8 +1155,11 @@ impl LightboxView {
             )
             .bg(gpui::linear_gradient(
                 180.,
-                gpui::linear_color_stop(color(style::GRADIENT_END.with_alpha_percent(0)), 0.),
-                gpui::linear_color_stop(color(style::GRADIENT_END), 1.),
+                gpui::linear_color_stop(
+                    color(style::gradient_end(theme).with_alpha_percent(0)),
+                    0.,
+                ),
+                gpui::linear_color_stop(color(style::gradient_end(theme)), 1.),
             ))
             .px(px(style::PADDING_X))
             .py(px(style::PADDING_Y))
@@ -1172,6 +1179,8 @@ impl LightboxView {
     /// such a press only closes the menu, down and up.
     fn rate_menu(&mut self, rate: f64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let viewport = window.viewport_size();
+        let theme = theme::active(cx);
+        let hover = style::hover(theme);
         let anchor = self
             .video
             .rate_button
@@ -1193,14 +1202,19 @@ impl LightboxView {
                 .justify_center()
                 .w(px(style::MENU_ENTRY_WIDTH))
                 .h(px(style::MENU_ENTRY_HEIGHT))
-                .rounded(px(style::BUTTON_RADIUS))
-                .text_color(color(style::FOREGROUND))
-                .text_size(px(TYPOGRAPHY.sm.size))
+                .rounded(px(style::MENU_ENTRY_RADIUS))
+                .text_color(color(style::foreground(theme)))
+                .text_size(px(TYPOGRAPHY.body_sm.size))
+                // The current speed: `primary` on its tint, as the active row of a
+                // suggestion list.
                 .when((choice - rate).abs() < 0.001, |entry| {
-                    entry.font_weight(weight(TYPOGRAPHY.weight_semibold))
+                    entry
+                        .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                        .text_color(color(style::highlight(theme)))
+                        .bg(color(style::highlight(theme).with_alpha_percent(12)))
                 })
                 .cursor_pointer()
-                .hover(|entry| entry.bg(color(style::HOVER)))
+                .hover(move |entry| entry.bg(color(hover)))
                 .track_focus(&focus)
                 .child(format_rate(choice))
                 .when(ring, |entry| {
@@ -1208,9 +1222,9 @@ impl LightboxView {
                         div()
                             .absolute()
                             .inset_0()
-                            .rounded(px(style::BUTTON_RADIUS))
+                            .rounded(px(style::MENU_ENTRY_RADIUS))
                             .border_2()
-                            .border_color(color(style::highlight(theme::active(cx)))),
+                            .border_color(color(style::highlight(theme))),
                     )
                 })
                 .on_click(cx.listener(move |this, event, window, cx| {
@@ -1226,8 +1240,14 @@ impl LightboxView {
             .flex_col()
             .gap(px(style::MENU_GAP))
             .p(px(style::MENU_PADDING))
-            .rounded(px(style::BUTTON_RADIUS))
-            .bg(color(style::MENU_BACKGROUND))
+            .rounded(px(style::MENU_RADIUS))
+            .border_1()
+            .border_color(color(style::menu_border(theme)))
+            .bg(color(style::menu_background(theme)))
+            .shadow(theme::box_shadows(style::menu_shadow(theme)))
+            // A deferred menu is painted with the window's defaults: the font is set
+            // here.
+            .font_family(fonts::SANS)
             .children(entries);
         let scrim = div()
             .id(VIDEO_RATE_SCRIM_SELECTOR)

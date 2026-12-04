@@ -142,7 +142,7 @@ videos since epic E21 ([the video](#the-video)).
 | client `lightbox/image_controls.rs` | `ImageControls`, `Fullscreen` |
 | client `lightbox/media.rs`, `lightbox/reduce.rs`, `animation.rs` | what the stage shows (`StageContent`, `MediaSource`), the decode budget, the border of a small picture; a picture over the budget (`DecodeBudget`, `decode_plan`, `file_plan`, `AreaReducer`); the timing, loop counts, clock and frame budget of an animated picture |
 | client `lightbox/info.rs` | byte and duration formatting, the rail summary and the Information rows |
-| client `lightbox/layout.rs` | the measures and colours of the dialog |
+| client `lightbox/layout.rs` | the measures and colours of the dialog (design v2: a dialog of radius 16 whose own fill is the stage, the panel's fill, the pill rail, the compact spacing below 640 px) |
 | adapter `views/lightbox.rs`, `views/lightbox/stage.rs` | the dialog, the media stage and the action rail |
 | adapter `views/lightbox/sidebar.rs` | the side panel: group setter, tag editor, Information, delete confirmation |
 | adapter `media.rs` (`Originals`), `media/reduce.rs` | reading and decoding the original off the UI thread |
@@ -181,8 +181,23 @@ videos since epic E21 ([the video](#the-video)).
   buttons, the action rail, then the side panel. The floating buttons are drawn above the
   stage and so after the rail; the stage, the rail and the panel are GPUI tab groups, whose
   stops come after the stops beside them, and the dialog is a group of its own.
+- **Look (design v2, plan new-design-v2 D19).** The dialog has a radius of 16 and is filled
+  with the stage's colour (`surface_container_lowest` dark, `surface_container_low` light;
+  the video's dark surface for a video); the media column and the stage draw no fill of their
+  own, and the side panel (`surface_container_low` dark, `surface` light) rounds the corners
+  it lies against, so no square corner covers the round ones (ADR 0070). A picture zoomed
+  into a corner is still clipped to a rectangle. The backdrop and the drawer's scrim are
+  `ThemeTokens::scrim`. The panel has a padding and gaps of 24 (16 and 12 below 640 px, so
+  that a 320 x 360 drawer still holds the whole delete confirmation), section headings in
+  `label-lg`, 36 px fields, square copy and generate buttons of radius 12 and a full-width
+  primary Apply. The tag chips of the shared `TagEditor` (also the bulk dock's) are pills in
+  `label-md`. Information opens with a chevron into rows of a 100 px label column and
+  `mono-sm` values. The action rail is a pill of round 36 px buttons with dividers between
+  favourite and reset, the summary (dimensions in `primary`, the kind as the tiles' badge)
+  and fullscreen and delete; a compact rail keeps two rows in a card. The video bar takes
+  the palette's dark roles in both modes (`lightbox::video::controls::style`).
 - **Layout.** The dialog keeps 20 px to the window's edges up to 1920 x 1280 (`shell::size`).
-  At 768 px and wider the side panel is a 340 px column; below, it is a drawer over the
+  At 768 px and wider the side panel is a 360 px column; below, it is a drawer over the
   media with a scrim, closed until asked for. It slides out in 200 ms and keeps its place
   until then; the action rail and the floating reopen and close buttons fade in 200 ms, three
   seconds after the last pointer movement, press, wheel turn or key, and the rail stays

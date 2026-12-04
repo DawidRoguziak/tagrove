@@ -22,7 +22,7 @@ use media_tagger_client::{
         layout::{confirm, info, sidebar},
         LightboxCommand,
     },
-    theme::{TextStep, ThemeColors, RADII, TYPOGRAPHY},
+    theme::{ColorRoles, TYPOGRAPHY},
 };
 
 use super::{
@@ -40,19 +40,20 @@ use crate::ui::{
     alert::Alert,
     button::{keyed_focus_handle, Button},
     fonts,
+    icon::Icon,
     theme::{color, square_focus_ring, weight, RingBorder},
     tooltip::TooltipExt,
 };
 
-/// A section heading: `h3` at the size and line height its utility class gives it.
-fn heading(text: String, step: TextStep, colors: &ThemeColors) -> gpui::Div {
+/// A section heading: `label-lg` (14/20, 600) in `on_surface`.
+fn heading(text: String, roles: &ColorRoles) -> gpui::Div {
     div()
         .flex_none()
-        .text_size(px(step.size))
-        .line_height(px(step.line_height_px()))
-        .font_family(fonts::DISPLAY)
-        .font_weight(weight(TYPOGRAPHY.heading_weight))
-        .text_color(color(colors.base_content))
+        .text_size(px(sidebar::HEADING.size))
+        .line_height(px(sidebar::HEADING.line_height_px()))
+        .font_family(fonts::SANS)
+        .font_weight(weight(TYPOGRAPHY.weight_semibold))
+        .text_color(color(roles.on_surface))
         .child(text)
 }
 
@@ -68,7 +69,7 @@ impl LightboxView {
         if !frame.sidebar_occupied {
             return Vec::new();
         }
-        let colors = &frame.theme.tokens().colors;
+        let tokens = frame.theme.tokens();
         let width = if frame.narrow {
             sidebar::width(frame.shell_width)
         } else {
@@ -103,7 +104,7 @@ impl LightboxView {
                     .inset_0()
                     .occlude()
                     .bg(color(
-                        colors.neutral.with_alpha_percent(sidebar::SCRIM_PERCENT),
+                        tokens.scrim().with_alpha_percent(sidebar::SCRIM_PERCENT),
                     ))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -138,7 +139,7 @@ impl LightboxView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = frame.theme.tokens();
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         let i18n = &frame.i18n;
         let shown = &frame.shown;
         let file_name = shown.selected.summary.file_name.clone();
@@ -151,17 +152,17 @@ impl LightboxView {
             .gap(px(sidebar::HEADER_GAP))
             .pb(px(sidebar::HEADER_PADDING_BOTTOM))
             .border_b_1()
-            .border_color(color(colors.border_soft))
+            .border_color(color(roles.outline_variant))
             .child(
                 div()
                     .id(FILE_NAME_SELECTOR)
                     .debug_selector(|| FILE_NAME_SELECTOR.to_owned())
                     .min_w_0()
                     .truncate()
-                    .text_size(px(TYPOGRAPHY.sm.size))
-                    .line_height(px(TYPOGRAPHY.sm.line_height_px()))
+                    .text_size(px(sidebar::TITLE.size))
+                    .line_height(px(sidebar::TITLE.line_height_px()))
                     .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                    .text_color(color(colors.base_content))
+                    .text_color(color(roles.on_surface))
                     // The whole name, which the line may cut short.
                     .text_tooltip(file_name.clone(), cx)
                     .child(file_name),
@@ -211,12 +212,8 @@ impl LightboxView {
             .flex()
             .flex_col()
             .flex_none()
-            .gap(px(sidebar::GROUP_GAP))
-            .child(heading(
-                i18n.t("lightbox.mediaGroup"),
-                TYPOGRAPHY.xs,
-                colors,
-            ))
+            .gap(px(sidebar::SECTION_INNER_GAP))
+            .child(heading(i18n.t("lightbox.mediaGroup"), roles))
             .child(
                 div()
                     .flex()
@@ -242,7 +239,9 @@ impl LightboxView {
                             },
                             frame.copy_title.clone(),
                         )
-                        .size(sidebar::BUTTON_SIZE)
+                        .size(sidebar::FIELD_BUTTON_SIZE)
+                        .radius(sidebar::FIELD_BUTTON_RADIUS)
+                        .icon_size(sidebar::FIELD_BUTTON_ICON)
                         .tooltip(frame.copy_title.clone())
                         .active(frame.copy_confirmed)
                         .debug_selector(COPY_GROUP_ID)
@@ -256,7 +255,9 @@ impl LightboxView {
                             IconName::Reset,
                             i18n.t("lightbox.generateGroupAria"),
                         )
-                        .size(sidebar::BUTTON_SIZE)
+                        .size(sidebar::FIELD_BUTTON_SIZE)
+                        .radius(sidebar::FIELD_BUTTON_RADIUS)
+                        .icon_size(sidebar::FIELD_BUTTON_ICON)
                         .tooltip(i18n.t("bulk.groupModal.generateUuid"))
                         .debug_selector(GENERATE_GROUP_ID)
                         .theme(frame.theme)
@@ -281,7 +282,7 @@ impl LightboxView {
                 Button::new(APPLY_GROUP_ID, i18n.t("common.apply"))
                     .variant(ButtonVariant::Primary)
                     .height(sidebar::FIELD_HEIGHT)
-                    .text_size(TYPOGRAPHY.xs.size)
+                    .text_size(TYPOGRAPHY.label_lg.size)
                     .full_width(true)
                     .debug_selector(APPLY_GROUP_ID)
                     .theme(frame.theme)
@@ -296,9 +297,9 @@ impl LightboxView {
                 .id(selector)
                 .debug_selector(move || selector.to_owned())
                 .role(Role::Status)
-                .text_size(px(TYPOGRAPHY.xs.size))
-                .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                .text_color(color(colors.text_muted))
+                .text_size(px(TYPOGRAPHY.label_md.size))
+                .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                .text_color(color(roles.on_surface_variant))
                 .child(text)
         };
         let mut tags = div()
@@ -307,14 +308,7 @@ impl LightboxView {
             .flex_col()
             .flex_none()
             .gap(px(sidebar::TAG_GAP))
-            .pt(px(sidebar::TAG_PADDING_TOP))
-            .border_t_1()
-            .border_color(color(colors.border_soft))
-            .child(heading(
-                i18n.t("lightbox.taggingHeading"),
-                TYPOGRAPHY.xs,
-                colors,
-            ))
+            .child(heading(i18n.t("lightbox.taggingHeading"), roles))
             .child(self.editor.clone());
         if frame.tag_invalid {
             tags = tags.child(
@@ -389,12 +383,13 @@ impl LightboxView {
                 .flex_none()
                 .items_center()
                 .justify_between()
-                .py(px(sidebar::INFO_TOGGLE_PADDING_Y))
+                .pt(px(sidebar::INFO_TOGGLE_PADDING_TOP))
                 .border_t_1()
-                .border_color(color(colors.border_soft))
-                .text_size(px(TYPOGRAPHY.xs.size))
-                .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                .text_color(color(colors.text_muted))
+                .border_color(color(roles.outline_variant))
+                .text_size(px(sidebar::HEADING.size))
+                .line_height(px(sidebar::HEADING.line_height_px()))
+                .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                .text_color(color(roles.on_surface))
                 .cursor_pointer()
                 .when(focus_visible, |toggle| {
                     // The toggle has no radius and a border above it only (`border-t`).
@@ -407,7 +402,15 @@ impl LightboxView {
                     this.update_session(window, cx, |session, _| session.toggle_info())
                 }))
                 .child(i18n.t("lightbox.infoHeading"))
-                .child(if frame.info_open { "\u{2212}" } else { "+" })
+                .child(
+                    Icon::new(if frame.info_open {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .size(sidebar::INFO_CHEVRON_SIZE)
+                    .color(color(roles.on_surface_variant)),
+                )
         };
 
         let mut upper = div()
@@ -425,51 +428,41 @@ impl LightboxView {
             .child(tags)
             .child(info_toggle);
         if frame.info_open {
+            // A grid of a 100 px label column and the values in `mono-sm`.
             upper = upper.child(
                 div()
                     .debug_selector(|| INFO_PANEL_SELECTOR.to_owned())
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .gap(px(info::GAP))
-                    .rounded(px(RADII.control))
-                    .border_1()
-                    .border_color(color(colors.border_soft))
-                    .bg(color(colors.surface_muted))
-                    .p(px(info::PADDING))
-                    .text_size(px(TYPOGRAPHY.xs.size))
-                    .text_color(color(colors.text_muted))
-                    .child(heading(
-                        i18n.t("lightbox.infoHeading"),
-                        TYPOGRAPHY.xs,
-                        colors,
-                    ))
-                    .child(
+                    .gap(px(info::ROW_GAP))
+                    .mt(px(info::GAP - sidebar::SECTION_GAP))
+                    .children(info_rows(&shown.selected, i18n).into_iter().map(|row| {
                         div()
                             .flex()
-                            .flex_col()
-                            .gap(px(info::ROW_GAP))
-                            .font_family(fonts::MONO)
-                            .children(info_rows(&shown.selected, i18n).into_iter().map(|row| {
-                                if row.path {
-                                    div()
-                                        .line_height(relative(info::PATH_LINE_HEIGHT))
-                                        .child(format!("{}: {}", row.label, row.value))
-                                } else {
-                                    div()
-                                        .flex()
-                                        .flex_wrap()
-                                        .gap(px(TYPOGRAPHY.xs.size / 2.0))
-                                        .child(
-                                            div()
-                                                .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                                                .text_color(color(colors.base_content))
-                                                .child(format!("{}:", row.label)),
-                                        )
-                                        .child(row.value)
-                                }
-                            })),
-                    ),
+                            .items_start()
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(px(info::LABEL_WIDTH))
+                                    .text_size(px(info::LABEL.size))
+                                    .line_height(px(info::LABEL.line_height_px()))
+                                    .text_color(color(roles.on_surface_variant))
+                                    .child(row.label),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .font_family(fonts::MONO)
+                                    .text_size(px(info::VALUE.size))
+                                    // On the label's line: the value's step is shorter.
+                                    .line_height(px(info::LABEL.line_height_px()))
+                                    .font_weight(weight(TYPOGRAPHY.weight_medium))
+                                    .text_color(color(roles.on_surface))
+                                    .child(row.value),
+                            )
+                    })),
             );
         }
 
@@ -487,18 +480,23 @@ impl LightboxView {
             .size_full()
             .flex()
             .flex_col()
-            .gap(px(sidebar::GAP))
-            .p(px(sidebar::PADDING))
+            .gap(px(sidebar::gap(frame.viewport_width)))
+            .p(px(sidebar::padding(frame.viewport_width)))
             .border_l_1()
-            .border_color(color(colors.border_soft))
-            .bg(color(colors.surface_solid))
-            .text_color(color(colors.base_content))
+            .border_color(color(roles.outline_variant))
+            .bg(color(sidebar::fill(tokens)))
+            // The panel lies against the dialog's right edge: its corners follow the
+            // dialog's (ADR 0070: nothing square in a rounded corner).
+            .rounded_tr(px(frame.corner_radius))
+            .rounded_br(px(frame.corner_radius))
+            .text_color(color(roles.on_surface))
             // A press on the drawer is none on the scrim or the media beneath it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(header)
             .child(upper);
 
         if frame.confirm_open {
+            let compact = sidebar::compact(frame.viewport_width);
             let word = i18n.t("lightbox.deleteConfirm.confirmWord");
             let label = i18n.t_with(
                 "lightbox.deleteConfirm.typeYesLabel",
@@ -510,34 +508,41 @@ impl LightboxView {
                 .aria_label(SharedString::from(i18n.t("lightbox.deleteConfirm.heading")))
                 .flex()
                 .flex_col()
-                .flex_none()
+                // It gives way in a short drawer and scrolls (the header and the
+                // panel's padding keep their room).
+                .flex_shrink_1()
+                .min_h_0()
                 .track_scroll(&self.confirm_scroll.handle)
                 .overflow_y_scroll()
                 .max_h(px((frame.viewport_height
                     - sidebar::CONFIRM_VIEWPORT_INSET)
                     .max(0.0)))
-                .gap(px(confirm::GAP))
-                .rounded(px(RADII.control))
+                .gap(px(if compact {
+                    confirm::COMPACT_GAP
+                } else {
+                    confirm::GAP
+                }))
+                .rounded(px(confirm::RADIUS))
                 .border_1()
                 .border_color(color(
-                    colors.error.with_alpha_percent(confirm::BORDER_PERCENT),
+                    roles.error.with_alpha_percent(confirm::BORDER_PERCENT),
                 ))
                 .bg(color(
-                    colors
-                        .base_200
+                    roles
+                        .error_container
                         .with_alpha_percent(confirm::BACKGROUND_PERCENT),
                 ))
-                .p(px(confirm::PADDING))
-                .child(heading(
-                    i18n.t("lightbox.deleteConfirm.heading"),
-                    TYPOGRAPHY.sm,
-                    colors,
-                ))
+                .p(px(if compact {
+                    confirm::COMPACT_PADDING
+                } else {
+                    confirm::PADDING
+                }))
+                .child(heading(i18n.t("lightbox.deleteConfirm.heading"), roles))
                 .child(
                     div()
                         .text_size(px(confirm::DESCRIPTION_SIZE))
                         .line_height(relative(confirm::DESCRIPTION_LINE_HEIGHT))
-                        .text_color(color(colors.text_muted))
+                        .text_color(color(roles.on_surface_variant))
                         .child(i18n.t("lightbox.deleteConfirm.description")),
                 );
             if let Some(error) = frame.confirm_error.clone() {
@@ -556,9 +561,10 @@ impl LightboxView {
                         .gap(px(confirm::FIELD_GAP))
                         .child(
                             div()
-                                .text_size(px(TYPOGRAPHY.xs.size))
-                                .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-                                .text_color(color(colors.text_muted))
+                                .text_size(px(TYPOGRAPHY.label_md.size))
+                                .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                                .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                                .text_color(color(roles.on_surface_variant))
                                 .child(label),
                         )
                         .child(

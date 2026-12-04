@@ -63,6 +63,7 @@ pub struct Button {
     radius: Option<f32>,
     borderless: bool,
     tint: Option<Rgba>,
+    fill: Option<(Rgba, Rgba)>,
     leading_icon_filled: bool,
     padding_x: Option<f32>,
     icon_size: Option<f32>,
@@ -97,6 +98,7 @@ impl Button {
             radius: None,
             borderless: false,
             tint: None,
+            fill: None,
             leading_icon_filled: false,
             padding_x: None,
             icon_size: None,
@@ -109,6 +111,14 @@ impl Button {
     /// `None` leaves the variant's colours.
     pub fn tint(mut self, ink: Option<Rgba>) -> Self {
         self.tint = ink;
+        self
+    }
+
+    /// The fill at rest and under the pointer in place of the variant's, the edge
+    /// staying the variant's (the translucent round buttons floating over the
+    /// lightbox's stage).
+    pub fn fill(mut self, rest: Rgba, hover: Rgba) -> Self {
+        self.fill = Some((rest, hover));
         self
     }
 
@@ -352,6 +362,9 @@ impl Button {
             if plain && !hovered {
                 visuals.background = Rgba::TRANSPARENT;
             }
+        }
+        if let Some((rest, hover)) = self.fill {
+            visuals.background = if hovered { hover } else { rest };
         }
         if let Some(ink) = self.tint {
             visuals.text = ink;

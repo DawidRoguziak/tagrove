@@ -250,7 +250,7 @@ fn a_tile_opens_the_lightbox_with_its_decoded_picture_and_the_keys_zoom_and_navi
         dialog.right() - px(1.0),
         "inside the border"
     );
-    assert_eq!(sidebar.size.width, px(340.0));
+    assert_eq!(sidebar.size.width, px(360.0));
 
     // The picture was read from its file and decoded in the background.
     let (state, size) = view.read_with(&cx, |view, cx| {
@@ -659,7 +659,7 @@ fn a_narrow_window_has_a_drawer_that_escape_closes_before_the_lightbox(cx: &mut 
     rest(&fixture, &mut cx);
     let dialog = cx.debug_bounds(lightbox::DIALOG_SELECTOR).expect("dialog");
     let sidebar = cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).expect("drawer");
-    assert_eq!(sidebar.size.width, px(340.0));
+    assert_eq!(sidebar.size.width, px(360.0));
     assert!(sidebar.right() <= dialog.right());
     assert!(cx.debug_bounds(lightbox::SIDEBAR_SCRIM_SELECTOR).is_some());
     // The drawer covers the media: the viewer's keys are off.

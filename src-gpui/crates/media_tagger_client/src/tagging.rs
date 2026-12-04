@@ -10,7 +10,8 @@
 
 use crate::{
     search::ComboboxConfig,
-    theme::{Rgba, ThemeTokens},
+    text::{field_visuals, FieldChrome, FieldState},
+    theme::{Rgba, ThemeName, ThemeTokens},
 };
 
 /// The two places the editor is used.
@@ -84,25 +85,29 @@ pub fn editing_disabled(disabled: bool, loading: bool) -> bool {
 
 /// Measures of the editor, in CSS pixels.
 pub mod layout {
-    /// The frame: `flex flex-wrap items-start gap-1.5 rounded-[var(--radius-control)]
-    /// border p-2`.
+    use crate::theme::{TextStep, RADII, TYPOGRAPHY};
+
+    /// The frame: `flex flex-wrap items-start gap-1.5 p-2`, a field's radius (12).
     pub const GAP: f32 = 6.0;
     pub const PADDING: f32 = 8.0;
+    pub const RADIUS: f32 = RADII.md;
     /// Lightbox: `max-h-[200px] min-h-[48px]`.
     pub const LIGHTBOX_MAX_HEIGHT: f32 = 200.0;
     pub const LIGHTBOX_MIN_HEIGHT: f32 = 48.0;
     /// Bulk dock: `max-h-36`.
     pub const BULK_MAX_HEIGHT: f32 = 144.0;
-    /// A chip: `gap-1.5 px-2 py-1 font-mono text-xs font-medium leading-4`.
-    pub const CHIP_GAP: f32 = 6.0;
-    pub const CHIP_PADDING_X: f32 = 8.0;
+    /// A chip (design v2, D19; `chip-input` of the mockups): a pill, `gap-1 pl-2.5
+    /// pr-1.5 py-1`, the tag in Plus Jakarta Sans `label-md` (12/16, 600).
+    pub const CHIP_GAP: f32 = 4.0;
+    pub const CHIP_PADDING_LEFT: f32 = 10.0;
+    pub const CHIP_PADDING_RIGHT: f32 = 6.0;
     pub const CHIP_PADDING_Y: f32 = 4.0;
+    pub const CHIP_RADIUS: f32 = RADII.full;
+    pub const CHIP_TEXT: TextStep = TYPOGRAPHY.label_md;
     pub const CHIP_LINE_HEIGHT: f32 = 16.0;
-    /// The remove button: `h-5 w-5`. Its icon carries `h-3 w-3`, which loses to the
-    /// `h-5 w-5` of `UiIcon` in the generated stylesheet (`.h-3` and `.w-3` are emitted
-    /// before `.h-5` and `.w-5`, with the same specificity), so the cross is drawn in
-    /// 20 px like every icon of an icon button.
-    pub const REMOVE_SIZE: f32 = 20.0;
+    /// The remove button: a 16 px circle (`w-4 h-4 rounded-full`) with a 12 px cross.
+    pub const REMOVE_SIZE: f32 = 16.0;
+    pub const REMOVE_ICON_SIZE: f32 = 12.0;
     /// The field's box: `flex-[1_1_9rem] max-w-full`; the input `h-8`.
     pub const INPUT_BASIS: f32 = 144.0;
     pub const INPUT_HEIGHT: f32 = 32.0;
@@ -110,35 +115,49 @@ pub mod layout {
     pub const LIGHTBOX_STATUS_PADDING_X: f32 = 4.0;
 }
 
-/// The frame's colours of a variant.
+/// The frame's and the chips' colours of a variant.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EditorVisuals {
     pub background: Rgba,
     pub border: Rgba,
+    /// A chip: `surface_variant` in the light mode, `surface_container_high` in the
+    /// dark one, its text `on_surface`.
+    pub chip_background: Rgba,
+    pub chip_text: Rgba,
+    /// The status texts (loading, no tags).
+    pub status_text: Rgba,
     pub max_height: f32,
     pub min_height: f32,
     pub status_padding_x: f32,
 }
 
 pub fn editor_visuals(tokens: &ThemeTokens, variant: TagEditorVariant) -> EditorVisuals {
-    let colors = &tokens.colors;
+    let roles = &tokens.roles;
+    let chip_background = match tokens.name {
+        ThemeName::Light => roles.surface_variant,
+        ThemeName::Dark => roles.surface_container_high,
+    };
+    let shared = EditorVisuals {
+        background: roles.surface_container_low,
+        border: roles.outline_variant,
+        chip_background,
+        chip_text: roles.on_surface,
+        status_text: roles.on_surface_variant,
+        max_height: layout::BULK_MAX_HEIGHT,
+        min_height: 0.0,
+        status_padding_x: 0.0,
+    };
     match variant {
-        // `bg-base-200/38`
+        // A field of the side panel: the fill of a boxed field.
         TagEditorVariant::Lightbox => EditorVisuals {
-            background: colors.base_200.with_alpha_percent(38),
-            border: colors.border_soft,
+            background: field_visuals(tokens, FieldChrome::Boxed, FieldState::default()).background,
             max_height: layout::LIGHTBOX_MAX_HEIGHT,
             min_height: layout::LIGHTBOX_MIN_HEIGHT,
             status_padding_x: layout::LIGHTBOX_STATUS_PADDING_X,
+            ..shared
         },
-        // `bg-[var(--surface-muted)]`
-        TagEditorVariant::Bulk => EditorVisuals {
-            background: colors.surface_muted,
-            border: colors.border_soft,
-            max_height: layout::BULK_MAX_HEIGHT,
-            min_height: 0.0,
-            status_padding_x: 0.0,
-        },
+        // On the dock's island: `surface_container_low`.
+        TagEditorVariant::Bulk => shared,
     }
 }
 
@@ -245,7 +264,7 @@ mod tests {
         let bulk = editor_visuals(tokens, TagEditorVariant::Bulk);
         assert_eq!((lightbox.max_height, lightbox.min_height), (200.0, 48.0));
         assert_eq!((bulk.max_height, bulk.min_height), (144.0, 0.0));
-        assert_eq!(bulk.background, tokens.colors.surface_muted);
+        assert_eq!(bulk.background, tokens.roles.surface_container_low);
         assert_eq!(TagEditorVariant::Bulk.test_id(), "bulk-tag-list");
         assert_eq!(
             TAG_EDITOR_COMBOBOX,
@@ -256,6 +275,40 @@ mod tests {
                 chip_on_pick: false,
             }
         );
+    }
+
+    /// The chips of design v2 (D19): pills on `surface_variant` (light) or
+    /// `surface_container_high` (dark) in `label-md`, the same in both variants, and
+    /// the lightbox's frame has a field's fill.
+    #[test]
+    fn chips_are_pills_of_the_surface_variant_in_both_variants() {
+        for theme in Theme::ALL {
+            let tokens = theme.tokens();
+            let roles = &tokens.roles;
+            let lightbox = editor_visuals(tokens, TagEditorVariant::Lightbox);
+            let bulk = editor_visuals(tokens, TagEditorVariant::Bulk);
+            let chip = match theme.mode {
+                ThemeName::Light => roles.surface_variant,
+                ThemeName::Dark => roles.surface_container_high,
+            };
+            for visuals in [lightbox, bulk] {
+                assert_eq!(visuals.chip_background, chip);
+                assert_eq!(visuals.chip_text, roles.on_surface);
+                assert_eq!(visuals.border, roles.outline_variant);
+            }
+            let fill = match theme.mode {
+                ThemeName::Light => roles.surface_container_lowest,
+                ThemeName::Dark => roles.surface_container,
+            };
+            assert_eq!(lightbox.background, fill);
+        }
+        assert_eq!(layout::CHIP_RADIUS, crate::theme::RADII.full);
+        assert_eq!(
+            (layout::CHIP_TEXT.size, layout::CHIP_LINE_HEIGHT),
+            (12.0, 16.0)
+        );
+        assert_eq!(layout::REMOVE_SIZE, 16.0);
+        assert_eq!(layout::RADIUS, 12.0);
     }
 
     #[test]

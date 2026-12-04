@@ -14,16 +14,16 @@ use gpui::{
     CursorStyle, MouseButton, MouseDownEvent, Pixels, Role, ScrollEvent, SharedString, Window,
 };
 use media_tagger_client::{
-    controls::{AlertTone, SpinnerSize, THUMBNAIL_LOADER},
+    controls::{alert_visuals, AlertTone, ChipTone, SpinnerSize, THUMBNAIL_LOADER},
     icons::IconName,
     lightbox::{
         bordered_rect,
         image_controls::WHEEL_LINE,
         layout::{floating, rail, stage, video},
         media_summary, ImageRect, LightboxCommand, NavigationStatus, StageContent, StageCursor,
-        WheelMode,
+        StageKind, WheelMode,
     },
-    theme::{Rgba, RADII, TYPOGRAPHY},
+    theme::{RADII, TYPOGRAPHY},
 };
 
 use super::{
@@ -38,6 +38,7 @@ use crate::control::hooks::{self, Target};
 use crate::ui::{
     alert::Alert,
     button::Button,
+    chip::Chip,
     fonts,
     spinner::Spinner,
     theme::{box_shadows, color, weight},
@@ -185,15 +186,13 @@ impl LightboxView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = frame.theme.tokens();
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         let i18n = &frame.i18n;
         let is_video = frame.kind.is_video();
-        let surface = if is_video {
-            video::surface(frame.theme)
-        } else {
-            colors.surface_muted
-        };
-        let stage = self.stage(frame, surface, window, cx);
+        // The column and the stage draw no fill of their own: the dialog's rounded box
+        // (`surface_container_lowest`, or the video's surface) shows through, so no
+        // square corner covers its round ones (ADR 0070).
+        let stage = self.stage(frame, window, cx);
         let rail = self.rail(frame, cx);
 
         let mut column = div()
@@ -205,7 +204,6 @@ impl LightboxView {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(color(surface))
             // The strip that keeps the floating buttons clear of a video's surface.
             .when(is_video && !frame.fullscreen, |column| {
                 column.pt(px(video::TOP_RESERVE))
@@ -218,6 +216,12 @@ impl LightboxView {
             // A faded button takes no pointer (`pointer-events: none`), so it shows no
             // tooltip; an empty text is none.
             let controls_visible = frame.controls_visible;
+            let floating_fill = roles
+                .surface_container_high
+                .with_alpha_percent(floating::CONTROL_FILL_PERCENT);
+            let floating_hover = roles
+                .surface_container_highest
+                .with_alpha_percent(floating::CONTROL_FILL_PERCENT);
             let floating_tooltip = |key: &str| {
                 if controls_visible {
                     i18n.t(key)
@@ -251,6 +255,7 @@ impl LightboxView {
                             i18n.t("lightbox.openPanel"),
                         )
                         .size(floating::CONTROL_SIZE)
+                        .fill(floating_fill, floating_hover)
                         .tooltip(floating_tooltip("lightbox.openPanel"))
                         .track_focus(&self.trigger_focus)
                         .debug_selector(TRIGGER_ID)
@@ -272,6 +277,7 @@ impl LightboxView {
                             i18n.t("lightbox.closePreview"),
                         )
                         .size(floating::CONTROL_SIZE)
+                        .fill(floating_fill, floating_hover)
                         .tooltip(floating_tooltip("common.close"))
                         .debug_selector(FLOATING_CLOSE_ID)
                         .theme(frame.theme)
@@ -294,7 +300,7 @@ impl LightboxView {
                 .unwrap_or(frame.shell_width);
             let alert = |selector: &'static str, message: &str| {
                 div()
-                    .rounded(px(RADII.control))
+                    .rounded(px(RADII.md))
                     .shadow(box_shadows(tokens.shadows.floating))
                     .child(
                         Alert::new(selector, i18n.t(message))
@@ -345,10 +351,14 @@ impl LightboxView {
                     .items_center()
                     .gap(px(floating::NOTICE_BUTTON_MARGIN))
                     .rounded(px(floating::NOTICE_RADIUS))
-                    .bg(color(colors.base_100))
+                    .border_1()
+                    .border_color(color(roles.outline_variant))
+                    .bg(color(tokens.island_fill()))
                     .p(px(floating::NOTICE_PADDING))
-                    .shadow(box_shadows(floating::NOTICE_SHADOW))
-                    .text_color(color(colors.base_content))
+                    .shadow(box_shadows(tokens.island_shadow()))
+                    .text_size(px(TYPOGRAPHY.body_sm.size))
+                    .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+                    .text_color(color(roles.on_surface))
                     .child(i18n.t(key))
                     .when(shown.navigation == NavigationStatus::Failed, |notice| {
                         notice.child(
@@ -366,15 +376,9 @@ impl LightboxView {
     }
 
     /// The stage: the picture or what stands in for it.
-    fn stage(
-        &mut self,
-        frame: &Frame,
-        surface: Rgba,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn stage(&mut self, frame: &Frame, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tokens = frame.theme.tokens();
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         let i18n = &frame.i18n;
         let shown = &frame.shown;
         let is_video = frame.kind.is_video();
@@ -389,7 +393,6 @@ impl LightboxView {
             .min_h_0()
             .w_full()
             .overflow_hidden()
-            .bg(color(surface))
             .child(measure_stage(
                 self.stage_bounds.clone(),
                 cx.entity().downgrade(),
@@ -411,7 +414,9 @@ impl LightboxView {
                 .items_center()
                 .justify_center()
         };
-        let notice = |selector: &'static str, edge: Rgba| {
+        // A warning or an error alert's colours (`controls::alert_visuals`).
+        let notice = |selector: &'static str, tone: AlertTone| {
+            let visuals = alert_visuals(tokens, tone);
             div()
                 .id(selector)
                 .debug_selector(move || selector.to_owned())
@@ -420,18 +425,16 @@ impl LightboxView {
                 .flex_col()
                 .items_center()
                 .gap(px(stage::NOTICE_GAP))
-                .rounded(px(RADII.control))
+                .rounded(px(visuals.radius))
                 .border_1()
-                .border_color(color(edge.with_alpha_percent(stage::NOTICE_BORDER_PERCENT)))
-                .bg(color(
-                    edge.with_alpha_percent(stage::NOTICE_BACKGROUND_PERCENT),
-                ))
+                .border_color(color(visuals.border))
+                .bg(color(visuals.background))
                 .px(px(stage::NOTICE_PADDING_X))
                 .py(px(stage::NOTICE_PADDING_Y))
-                .text_size(px(TYPOGRAPHY.sm.size))
-                .line_height(px(TYPOGRAPHY.sm.line_height_px()))
+                .text_size(px(TYPOGRAPHY.body_sm.size))
+                .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
                 .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                .text_color(color(colors.base_content))
+                .text_color(color(visuals.body))
         };
 
         stage_element = match frame.content {
@@ -447,7 +450,7 @@ impl LightboxView {
             ),
             StageContent::DetailsFailed => stage_element.child(
                 centered().p(px(stage::NOTICE_MARGIN)).child(
-                    notice(DETAILS_ERROR_SELECTOR, colors.warning)
+                    notice(DETAILS_ERROR_SELECTOR, AlertTone::Warning)
                         .child(i18n.t("lightbox.assetDetailsLoadFailed"))
                         .child(
                             Button::new(RETRY_DETAILS_ID, i18n.t("lightbox.retryAssetDetails"))
@@ -461,7 +464,7 @@ impl LightboxView {
             ),
             StageContent::MediaFailed => stage_element.child(
                 centered().p(px(stage::NOTICE_MARGIN)).child(
-                    notice(MEDIA_ERROR_SELECTOR, colors.error)
+                    notice(MEDIA_ERROR_SELECTOR, AlertTone::Error)
                         .child(i18n.t("lightbox.mediaError.image")),
                 ),
             ),
@@ -587,21 +590,18 @@ impl LightboxView {
                     .flex()
                     .items_center()
                     .gap(px(floating::DETAILS_NOTICE_GAP))
-                    .rounded(px(RADII.control))
+                    .rounded(px(RADII.md))
                     .border_1()
-                    .border_color(color(
-                        colors
-                            .warning
-                            .with_alpha_percent(floating::DETAILS_NOTICE_BORDER_PERCENT),
-                    ))
-                    .bg(color(colors.base_100.with_alpha_percent(
-                        floating::DETAILS_NOTICE_BACKGROUND_PERCENT,
-                    )))
+                    // A warning alert's edge on the island's opaque fill: the notice
+                    // lies over the picture.
+                    .border_color(color(alert_visuals(tokens, AlertTone::Warning).border))
+                    .bg(color(tokens.island_fill()))
                     .px(px(floating::DETAILS_NOTICE_PADDING_X))
                     .py(px(floating::DETAILS_NOTICE_PADDING_Y))
-                    .text_size(px(TYPOGRAPHY.xs.size))
-                    .text_color(color(colors.base_content))
-                    .shadow(box_shadows(tokens.shadows.floating))
+                    .text_size(px(TYPOGRAPHY.label_md.size))
+                    .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                    .text_color(color(roles.on_surface))
+                    .shadow(box_shadows(tokens.island_shadow()))
                     .child(i18n.t("lightbox.assetDetailsLoadFailed"))
                     .child(
                         Button::new(RETRY_DETAILS_ID, i18n.t("lightbox.retryAssetDetails"))
@@ -616,42 +616,49 @@ impl LightboxView {
         stage_element.into_any_element()
     }
 
-    /// The action rail under the stage: favorite, reset zoom, the summary, fullscreen
-    /// and delete on one island.
+    /// The action rail under the stage: favorite and reset zoom, the summary, and
+    /// fullscreen and delete on one pill, the groups between thin dividers.
     fn rail(&mut self, frame: &Frame, cx: &mut Context<Self>) -> AnyElement {
         let tokens = frame.theme.tokens();
-        let colors = &tokens.colors;
+        let roles = &tokens.roles;
         let i18n = &frame.i18n;
         let shown = &frame.shown;
         let compact = rail::compact(frame.viewport_width);
         let favorite = shown.selected.summary.is_favorite;
 
+        // The numbers in `mono-sm` (the dimensions in `primary`) and the kind as a
+        // pill badge, the gallery tiles' badge.
+        let mut parts = media_summary(&shown.selected, i18n);
+        let kind = parts.pop().unwrap_or_default();
+        let has_dimensions =
+            shown.selected.summary.width.is_some() && shown.selected.summary.height.is_some();
+        let tone = match frame.kind {
+            StageKind::Image => ChipTone::Default,
+            StageKind::Gif => ChipTone::Gif,
+            StageKind::Video => ChipTone::Video,
+        };
         let summary = div()
             .debug_selector(|| SUMMARY_SELECTOR.to_owned())
             .flex()
             .flex_wrap()
+            .items_center()
             .justify_center()
             .gap(px(rail::SUMMARY_GAP))
             .px(px(rail::SUMMARY_PADDING_X))
-            .py(px(rail::SUMMARY_PADDING_Y))
-            .rounded(px(rail::SUMMARY_RADIUS))
-            .bg(color(colors.surface_muted))
-            .text_color(color(colors.text_muted))
             .font_family(fonts::MONO)
-            .text_size(px(rail::SUMMARY_FONT_SIZE))
+            .text_size(px(rail::SUMMARY_TEXT.size))
+            .line_height(px(rail::SUMMARY_TEXT.line_height_px()))
+            .font_weight(weight(TYPOGRAPHY.weight_medium))
+            .text_color(color(roles.on_surface_variant))
             .when(compact, |summary| summary.w_full())
-            .children(
-                media_summary(&shown.selected, i18n)
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, part)| {
-                        div()
-                            .when(index == 0, |part| {
-                                part.text_color(color(colors.primary_text))
-                            })
-                            .child(part)
-                    }),
-            );
+            .children(parts.into_iter().enumerate().map(|(index, part)| {
+                div()
+                    .when(index == 0 && has_dimensions, |part| {
+                        part.text_color(color(roles.primary))
+                    })
+                    .child(part)
+            }))
+            .child(Chip::new(kind).tone(tone).theme(frame.theme));
 
         let heart_label = if favorite {
             "lightbox.favorite.remove"
@@ -660,11 +667,13 @@ impl LightboxView {
         };
         let heart = Button::icon(FAVORITE_ID, IconName::Heart, i18n.t(heart_label))
             .size(rail::BUTTON_SIZE)
+            .borderless(true)
             .tooltip(i18n.t(if favorite {
                 "lightbox.favorite.on"
             } else {
                 "lightbox.favorite.off"
             }))
+            // Filled and tinted with the favourite's ink (D22) while it is one.
             .active(favorite)
             .inert(frame.media_inert)
             .debug_selector(FAVORITE_ID)
@@ -675,6 +684,7 @@ impl LightboxView {
             );
         let reset = Button::icon(RESET_ZOOM_ID, IconName::Reset, i18n.t("lightbox.resetZoom"))
             .size(rail::BUTTON_SIZE)
+            .borderless(true)
             .tooltip(i18n.t("lightbox.reset"))
             .inert(frame.media_inert)
             .debug_selector(RESET_ZOOM_ID)
@@ -689,6 +699,7 @@ impl LightboxView {
             i18n.t("lightbox.toggleFullscreen"),
         )
         .size(rail::BUTTON_SIZE)
+        .borderless(true)
         .tooltip(i18n.t(if frame.fullscreen {
             "lightbox.exitFullscreen"
         } else {
@@ -701,6 +712,7 @@ impl LightboxView {
         .on_click(cx.listener(|this, _, window, cx| this.toggle_fullscreen(window, cx)));
         let delete = Button::icon(DELETE_ID, IconName::Trash, i18n.t("lightbox.deleteMedia"))
             .size(rail::BUTTON_SIZE)
+            .borderless(true)
             .tooltip(i18n.t("lightbox.deleteMedia"))
             .danger(true)
             .inert(frame.media_inert)
@@ -710,6 +722,14 @@ impl LightboxView {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.update_session(window, cx, |session, now| session.open_delete_confirm(now))
             }));
+        let divider = || {
+            div()
+                .flex_none()
+                .w(px(1.0))
+                .h(px(rail::DIVIDER_HEIGHT))
+                .mx(px(rail::DIVIDER_MARGIN_X))
+                .bg(color(roles.outline_variant))
+        };
 
         let island = div()
             .id(RAIL_SELECTOR)
@@ -737,9 +757,11 @@ impl LightboxView {
                 rail::ISLAND_PADDING_Y
             }))
             .border_1()
-            .border_color(color(colors.border_soft))
-            .rounded(px(RADII.panel))
-            .bg(color(colors.surface_raised))
+            .border_color(color(roles.outline_variant))
+            // Two rows of a compact rail sit in a card, one row in a pill.
+            .rounded(px(if compact { RADII.lg } else { RADII.full }))
+            .bg(color(tokens.island_fill()))
+            .shadow(box_shadows(tokens.island_shadow()))
             .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
                 this.rail_hover(*hovered, window, cx)
             }));
@@ -757,7 +779,9 @@ impl LightboxView {
             island
                 .child(heart)
                 .child(reset)
+                .child(divider())
                 .child(summary)
+                .child(divider())
                 .child(fullscreen)
                 .child(delete)
         };

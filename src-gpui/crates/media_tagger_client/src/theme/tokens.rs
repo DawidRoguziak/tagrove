@@ -628,7 +628,7 @@ pub const MOTION: Motion = Motion {
 
 pub const TYPOGRAPHY: Typography = Typography {
     sans: &[
-        "Inter",
+        "Plus Jakarta Sans",
         "-apple-system",
         "BlinkMacSystemFont",
         "SF Pro Text",
@@ -637,40 +637,31 @@ pub const TYPOGRAPHY: Typography = Typography {
         "Noto Sans",
         "sans-serif",
     ],
+    display: &["Sora", "Plus Jakarta Sans", "Noto Sans", "sans-serif"],
     mono: &["JetBrains Mono", "Noto Sans Mono", "monospace"],
     root_size: 16.0,
     root_line_height: 1.5,
     body_size: 13.0,
-    // Sizes from `@theme` where styles.css overrides them; the line heights are
-    // Tailwind's `--text-*--line-height` ratios, which it does not override.
-    xs: TextStep {
-        size: 12.0,
-        line_height: 1.0 / 0.75,
-    },
-    sm: TextStep {
-        size: 13.0,
-        line_height: 1.25 / 0.875,
-    },
-    base: TextStep {
-        size: 13.0,
-        line_height: 1.5,
-    },
-    lg: TextStep {
-        size: 18.0,
-        line_height: 1.75 / 1.125,
-    },
-    xl: TextStep {
-        size: 20.0,
-        line_height: 1.75 / 1.25,
-    },
-    xxl: TextStep {
-        size: 24.0,
-        line_height: 2.0 / 1.5,
-    },
+    // The older names, at the values of the design system's step where one corresponds.
+    xs: TextStep::px(12.0, 16.0),
+    sm: TextStep::px(13.0, 18.0),
+    base: TextStep::px(13.0, 18.0),
+    lg: TextStep::px(18.0, 28.0),
+    xl: TextStep::px(20.0, 28.0),
+    xxl: TextStep::px(24.0, 32.0),
+    // The design system's steps (D8).
+    label_sm: TextStep::px(11.0, 14.0),
+    label_md: TextStep::px(12.0, 16.0),
+    label_lg: TextStep::px(14.0, 20.0),
+    body_sm: TextStep::px(13.0, 18.0),
+    body_md: TextStep::px(14.0, 20.0),
+    title: TextStep::px(16.0, 24.0),
+    heading_section: TextStep::px(20.0, 28.0),
+    heading_page: TextStep::px(24.0, 32.0),
+    mono_sm: TextStep::px(12.0, 16.0),
     h1_size: 24.0,
     h2_size: 18.0,
-    heading_weight: 650.0,
-    heading_letter_spacing: -0.025,
+    heading_weight: 600.0,
     weight_medium: 500.0,
     weight_semibold: 600.0,
     weight_bold: 700.0,

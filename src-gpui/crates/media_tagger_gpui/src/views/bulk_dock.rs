@@ -1057,6 +1057,7 @@ impl BulkDock {
                         div()
                             .text_size(px(TYPOGRAPHY.sm.size))
                             .line_height(px(TYPOGRAPHY.sm.line_height_px()))
+                            .font_family(fonts::DISPLAY)
                             .font_weight(weight(TYPOGRAPHY.heading_weight))
                             .child(i18n.t("bulk.panel.orderHeading")),
                     )

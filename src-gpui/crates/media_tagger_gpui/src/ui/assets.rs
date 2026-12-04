@@ -245,7 +245,7 @@ mod tests {
         assert!(heavy.contains(r#"fill="none""#));
         assert!(Assets.load("icons/unknown.svg").unwrap().is_none());
         assert!(Assets.load("icons/heavy/unknown.svg").unwrap().is_none());
-        assert!(Assets.load("fonts/Inter.ttf").unwrap().is_none());
+        assert!(Assets.load("fonts/PlusJakartaSans.ttf").unwrap().is_none());
 
         assert_eq!(Assets.list(ASSET_DIR).unwrap().len(), 66);
         assert_eq!(Assets.list(FILLED_ASSET_DIR).unwrap().len(), 22);

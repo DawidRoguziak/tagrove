@@ -18,6 +18,7 @@ use crate::ui::{
     alert::Alert,
     button::Button,
     chip::Chip,
+    fonts,
     icon::Icon,
     layers,
     modal::{backdrop_color, modal_surface, Modal, ModalEvent, ModalState},
@@ -149,6 +150,7 @@ impl KitView {
 
         let heading = div()
             .text_size(px(TYPOGRAPHY.h2_size))
+            .font_family(fonts::DISPLAY)
             .font_weight(weight(TYPOGRAPHY.heading_weight))
             .child(if theme.mode == ThemeName::Dark {
                 texts.dark.clone()
@@ -364,6 +366,7 @@ fn dialog_content(texts: &KitTexts, theme: Theme, width: f32, surface: bool) -> 
         .child(
             div()
                 .text_size(px(TYPOGRAPHY.h2_size))
+                .font_family(fonts::DISPLAY)
                 .font_weight(weight(TYPOGRAPHY.heading_weight))
                 .child(texts.dialog_heading.clone()),
         )

@@ -704,6 +704,7 @@ impl GalleryView {
             .items_center()
             .gap(px(identity::GAP))
             .text_size(px(identity::FONT_SIZE))
+            .font_family(fonts::DISPLAY)
             .font_weight(weight(identity::FONT_WEIGHT))
             .child(logo(identity::LOGO_SIZE))
             .child(PRODUCT_NAME);
@@ -957,6 +958,7 @@ impl GalleryView {
                     .debug_selector(|| EMPTY_STATE_TITLE_SELECTOR.to_owned())
                     .text_size(px(layout::TITLE_SIZE))
                     .line_height(relative(layout::TITLE_LINE_HEIGHT))
+                    .font_family(fonts::DISPLAY)
                     .font_weight(weight(TYPOGRAPHY.heading_weight))
                     .text_color(color(colors.base_content))
                     .child(i18n.t(state.title_key())),

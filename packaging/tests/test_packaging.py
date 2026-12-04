@@ -366,7 +366,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 
 
 class NoticeTests(unittest.TestCase):
-    def test_the_notices_carry_apache_2_and_both_font_licences(self):
+    def test_the_notices_carry_apache_2_and_every_font_licence(self):
         with tempfile.TemporaryDirectory() as temporary:
             destination = Path(temporary) / 'notices'
             cwd = os.getcwd()
@@ -376,8 +376,10 @@ class NoticeTests(unittest.TestCase):
             finally:
                 os.chdir(cwd)
             self.assertIn('Apache License', (destination / 'Apache-2.0.txt').read_text())
-            for font in ('Inter', 'JetBrainsMono'):
-                self.assertIn('SIL OPEN FONT LICENSE Version 1.1', (destination / f'fonts/{font}-OFL.txt').read_text())
+            fonts = sorted(path.name for path in (destination / 'fonts').glob('*-OFL.txt'))
+            self.assertEqual(fonts, ['JetBrainsMono-OFL.txt', 'PlusJakartaSans-OFL.txt', 'Sora-OFL.txt'])
+            for font in fonts:
+                self.assertIn('SIL OPEN FONT LICENSE Version 1.1', (destination / f'fonts/{font}').read_text())
             self.assertEqual(len(json.loads((destination / 'fonts/instances.json').read_text())['instances']), 6)
             for name in ('Cargo.toml', 'Cargo.lock', 'media_tagger_core.Cargo.toml',
                          'media_tagger_client.Cargo.toml', 'media_tagger_gpui.Cargo.toml'):

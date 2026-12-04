@@ -1,8 +1,8 @@
 //! The tokens against the design files of design v2 (`docs/design/`, plan
 //! new-design-v2, D3). The colour YAML of each `design-system-*.md` is canonical: every
 //! role of every palette and mode in `tokens.rs` must equal it, and every role there
-//! must be one of [`ColorRoles`]. The radii and motion of the files are pinned too;
-//! the type scale is pinned to its values until the fonts change (E2).
+//! must be one of [`ColorRoles`]. The radii, motion and type scale of the files are
+//! pinned too.
 //!
 //! The files are read with `include_str!` and a small line parser of the three blocks
 //! used here, not a YAML library: the blocks are flat maps of quoted colours, numbers
@@ -388,30 +388,119 @@ fn shadows_follow_the_design_system() {
     );
 }
 
-/// The type scale of the removed stylesheet, kept until the fonts of design v2 (E2): `@theme` (`--text-sm: 13px`, `--text-base: 13px`,
-/// `--text-lg: 18px`, `--text-2xl: 24px`, `--font-mono`), `:root` (`font-family`,
-/// `font-size: 16px`, `line-height: 1.5`), `body { font-size: 13px }`, `h1 { font-size:
-/// 24px }`, `h2, h3 { font-size: 18px }` and `h1, h2, h3 { font-weight: 650; letter-spacing:
-/// -0.025em }`.
+/// "Typography" of every design file: each style the interface uses is a step of
+/// [`TYPOGRAPHY`] with the file's size, line height, family and weight
+/// (`letterSpacing` is left out: the pinned GPUI has none, plan new-design-v2, D7).
+/// `display-md` and its mobile size are for marketing pages and have no step.
 #[test]
-fn the_type_scale_matches_the_frozen_stylesheet() {
+fn the_type_scale_is_the_design_system_s() {
+    let t = TYPOGRAPHY;
+    let ours = [
+        (
+            "headline-lg",
+            t.heading_page,
+            t.display[0],
+            t.heading_weight,
+        ),
+        (
+            "headline-md",
+            t.heading_section,
+            t.display[0],
+            t.heading_weight,
+        ),
+        ("title-md", t.title, t.sans[0], t.weight_semibold),
+        ("body-md", t.body_md, t.sans[0], 400.0),
+        ("body-sm", t.body_sm, t.sans[0], 400.0),
+        ("label-lg", t.label_lg, t.sans[0], t.weight_semibold),
+        ("label-md", t.label_md, t.sans[0], t.weight_semibold),
+        ("label-sm", t.label_sm, t.sans[0], t.weight_semibold),
+        ("mono-sm", t.mono_sm, t.mono[0], t.weight_medium),
+    ];
+    for (palette, text) in DESIGN_FILES {
+        let typography = yaml_block(text, "typography");
+        let mut styles: Vec<&str> = typography
+            .iter()
+            .filter_map(|entry| entry.path.last().map(String::as_str))
+            .collect();
+        styles.dedup();
+        let unused: Vec<&str> = styles
+            .iter()
+            .copied()
+            .filter(|style| !ours.iter().any(|(name, ..)| name == style))
+            .collect();
+        assert_eq!(
+            unused,
+            ["display-md", "display-md-mobile"],
+            "{}",
+            palette.css_name()
+        );
+        for (style, step, family, weight) in ours {
+            let value = |key: &str| {
+                typography
+                    .iter()
+                    .find(|entry| {
+                        entry.path.last().map(String::as_str) == Some(style) && entry.key == key
+                    })
+                    .map(|entry| entry.value.clone())
+                    .unwrap_or_else(|| {
+                        panic!("{}: no typography.{style}.{key}", palette.css_name())
+                    })
+            };
+            let theme = format!("{} {style}", palette.css_name());
+            assert_eq!(value("fontFamily"), family, "{theme}");
+            assert_eq!(
+                number_with_unit(&value("fontSize"), "px"),
+                step.size,
+                "{theme}"
+            );
+            assert!(
+                (number_with_unit(&value("lineHeight"), "px") - step.line_height_px()).abs() < 1e-4,
+                "{theme}: line height {}",
+                step.line_height_px()
+            );
+            let yaml_weight: f32 = value("fontWeight").parse().expect("a weight");
+            assert_eq!(yaml_weight, weight, "{theme}");
+        }
+    }
+}
+
+/// The older Tailwind names keep working with the value of the step they stand for
+/// (D8): ordinary text is `body-sm`, `text-xs` is `label-md`'s size, the two largest
+/// steps are the headlines. `text-lg` and the dialog heading (`h2`) have no step and
+/// keep 18 px until their screens move to the named steps.
+#[test]
+fn the_older_names_take_the_values_of_their_step() {
+    let t = TYPOGRAPHY;
+    assert_eq!(t.body_size, t.body_sm.size);
+    assert_eq!((t.sm, t.base), (t.body_sm, t.body_sm));
+    assert_eq!(t.xs, t.label_md);
+    assert_eq!(t.xl, t.heading_section);
+    assert_eq!(t.xxl, t.heading_page);
+    assert_eq!(t.h1_size, t.heading_page.size);
+    assert_eq!(
+        (t.lg.size, t.lg.line_height_px(), t.h2_size),
+        (18.0, 28.0, 18.0)
+    );
+    assert_eq!(t.root_size, 16.0);
     assert_eq!(
         (
-            TYPOGRAPHY.sm.size,
-            TYPOGRAPHY.base.size,
-            TYPOGRAPHY.lg.size,
-            TYPOGRAPHY.xxl.size
+            t.weight_medium,
+            t.weight_semibold,
+            t.weight_bold,
+            t.heading_weight
         ),
-        (13.0, 13.0, 18.0, 24.0)
+        (500.0, 600.0, 700.0, 600.0)
     );
-    assert_eq!(
-        TYPOGRAPHY.mono,
-        ["JetBrains Mono", "Noto Sans Mono", "monospace"]
-    );
+}
+
+/// The families of design v2 (D7), each followed by its fallbacks: the bundled font
+/// first, then families a system usually has.
+#[test]
+fn the_families_are_the_design_system_s() {
     assert_eq!(
         TYPOGRAPHY.sans,
         [
-            "Inter",
+            "Plus Jakarta Sans",
             "-apple-system",
             "BlinkMacSystemFont",
             "SF Pro Text",
@@ -422,44 +511,11 @@ fn the_type_scale_matches_the_frozen_stylesheet() {
         ]
     );
     assert_eq!(
-        (TYPOGRAPHY.root_size, TYPOGRAPHY.root_line_height),
-        (16.0, 1.5)
+        TYPOGRAPHY.display,
+        ["Sora", "Plus Jakarta Sans", "Noto Sans", "sans-serif"]
     );
-    assert_eq!(TYPOGRAPHY.body_size, 13.0);
-    assert_eq!((TYPOGRAPHY.h1_size, TYPOGRAPHY.h2_size), (24.0, 18.0));
-    assert_eq!(TYPOGRAPHY.heading_weight, 650.0);
-    assert_eq!(TYPOGRAPHY.heading_letter_spacing, -0.025);
-}
-
-/// `text-xs`, `text-xl`, every line height and the font weights are Tailwind's defaults
-/// (`node_modules/tailwindcss/theme.css`, as installed when the Solid interface was
-/// removed): `--text-xs: 0.75rem`, `--text-xl: 1.25rem`, line heights `calc(1 / 0.75)`,
-/// `calc(1.25 / 0.875)`, `calc(1.5 / 1)`, `calc(1.75 / 1.125)`, `calc(1.75 / 1.25)`,
-/// `calc(2 / 1.5)` and weights 500, 600 and 700.
-#[test]
-fn tailwind_defaults_match_the_frozen_tailwind_theme() {
-    assert_eq!(TYPOGRAPHY.xs.size, 0.75 * TYPOGRAPHY.root_size);
-    assert_eq!(TYPOGRAPHY.xl.size, 1.25 * TYPOGRAPHY.root_size);
-    for (name, step, line_height) in [
-        ("--text-xs", TYPOGRAPHY.xs, 1.0 / 0.75),
-        ("--text-sm", TYPOGRAPHY.sm, 1.25 / 0.875),
-        ("--text-base", TYPOGRAPHY.base, 1.5 / 1.0),
-        ("--text-lg", TYPOGRAPHY.lg, 1.75 / 1.125),
-        ("--text-xl", TYPOGRAPHY.xl, 1.75 / 1.25),
-        ("--text-2xl", TYPOGRAPHY.xxl, 2.0 / 1.5),
-    ] {
-        assert!(
-            (step.line_height - line_height).abs() < 1e-6,
-            "{name}: Tailwind {line_height}, Rust {}",
-            step.line_height
-        );
-    }
     assert_eq!(
-        (
-            TYPOGRAPHY.weight_medium,
-            TYPOGRAPHY.weight_semibold,
-            TYPOGRAPHY.weight_bold
-        ),
-        (500.0, 600.0, 700.0)
+        TYPOGRAPHY.mono,
+        ["JetBrains Mono", "Noto Sans Mono", "monospace"]
     );
 }

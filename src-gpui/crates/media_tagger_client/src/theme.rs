@@ -747,52 +747,86 @@ pub struct TextStep {
 }
 
 impl TextStep {
+    /// The step of `size` with a line of `line_height` pixels, as the design system
+    /// gives them (`body-sm`: 13/18).
+    pub const fn px(size: f32, line_height: f32) -> Self {
+        Self {
+            size,
+            line_height: line_height / size,
+        }
+    }
+
     /// The line height in CSS pixels.
     pub fn line_height_px(self) -> f32 {
         self.size * self.line_height
     }
 }
 
-/// Fonts and the type scale (Tailwind `text-*` utilities as `src/styles.css`
-/// configures them, plus the element styles of its base layer).
+/// Fonts and the type scale of design v2 (`docs/design/design-system-*.md`,
+/// "Typography"; plan new-design-v2, D7 and D8). The named steps (`label_sm` …
+/// `mono_sm`) are the design system's styles; the older Tailwind names (`xs` … `xxl`,
+/// `h1_size`, `h2_size`) stay until the screens adopt the named steps, with the
+/// values of the step they correspond to where there is one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Typography {
-    /// `font-family` of `:root`, in fallback order. Registering the bundled fonts is
-    /// epic E05.
+    /// The family of the interface (Plus Jakarta Sans), in fallback order. The adapter
+    /// registers the bundled fonts (`ui::fonts`).
     pub sans: &'static [&'static str],
-    /// `--font-mono`
+    /// The family of headings and the product name (Sora), in fallback order.
+    pub display: &'static [&'static str],
+    /// Paths, dimensions, counts and shortcuts (JetBrains Mono).
     pub mono: &'static [&'static str],
-    /// `font-size` of `:root`: the size of `1rem`.
+    /// The size of `1rem`.
     pub root_size: f32,
-    /// `line-height` of `:root`.
+    /// The line height of the window's root text style, as a multiple of its size.
     pub root_line_height: f32,
-    /// `font-size` of `body`: the size of ordinary text.
+    /// The size of ordinary text: `body-sm`.
     pub body_size: f32,
-    /// `text-xs` (Tailwind default, not overridden).
+    /// `text-xs`: `label-md`'s 12/16.
     pub xs: TextStep,
-    /// `text-sm` (`--text-sm`).
+    /// `text-sm`: `body-sm`'s 13/18.
     pub sm: TextStep,
-    /// `text-base` (`--text-base`).
+    /// `text-base`: `body-sm`'s 13/18.
     pub base: TextStep,
-    /// `text-lg` (`--text-lg`).
+    /// `text-lg`, 18/28: no step of the design system, kept for the dialog headings
+    /// until their screens move to `title` or `heading_section`.
     pub lg: TextStep,
-    /// `text-xl` (Tailwind default, not overridden).
+    /// `text-xl`: `headline-md`'s 20/28.
     pub xl: TextStep,
-    /// `text-2xl` (`--text-2xl`).
+    /// `text-2xl`: `headline-lg`'s 24/32.
     pub xxl: TextStep,
-    /// `font-size` of `h1`.
+    /// `label-sm`, 11/14 at semibold: badges.
+    pub label_sm: TextStep,
+    /// `label-md`, 12/16 at semibold: labels.
+    pub label_md: TextStep,
+    /// `label-lg`, 14/20 at semibold: navigation links, buttons.
+    pub label_lg: TextStep,
+    /// `body-sm`, 13/18 at regular: ordinary text.
+    pub body_sm: TextStep,
+    /// `body-md`, 14/20 at regular.
+    pub body_md: TextStep,
+    /// `title-md`, 16/24 at semibold: titles inside a surface.
+    pub title: TextStep,
+    /// `headline-md`, 20/28 at the heading weight in the display family: the heading of
+    /// a section.
+    pub heading_section: TextStep,
+    /// `headline-lg`, 24/32 at the heading weight in the display family: the heading of
+    /// a page.
+    pub heading_page: TextStep,
+    /// `mono-sm`, 12/16 at medium in the mono family.
+    pub mono_sm: TextStep,
+    /// The size of a page heading (`h1`): `heading_page`.
     pub h1_size: f32,
-    /// `font-size` of `h2` and `h3`.
+    /// The size of a dialog heading (`h2`, `h3`), 18: kept until the dialogs move to
+    /// the named steps.
     pub h2_size: f32,
-    /// `font-weight` of `h1`, `h2` and `h3`.
+    /// The weight of every heading, drawn in the display family.
     pub heading_weight: f32,
-    /// `letter-spacing` of `h1`, `h2` and `h3`, in `em`.
-    pub heading_letter_spacing: f32,
-    /// Tailwind `font-medium`.
+    /// Medium.
     pub weight_medium: f32,
-    /// Tailwind `font-semibold`.
+    /// Semibold.
     pub weight_semibold: f32,
-    /// Tailwind `font-bold`.
+    /// Bold.
     pub weight_bold: f32,
 }
 

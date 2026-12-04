@@ -3,8 +3,8 @@
 //!
 //! The pinned GPUI draws a variable font in its default instance only, so weights other
 //! than 400 are static instances registered by `ui::fonts::register` (ADR 0047). Fonts
-//! installed on the machine would hide a missing instance: a system Inter has static
-//! faces of its own. The test therefore runs its measurements in a child process whose
+//! installed on the machine would hide a missing instance: a system copy of a bundled
+//! family has static faces of its own. The test therefore runs its measurements in a child process whose
 //! `FONTCONFIG_FILE` names one empty directory, which is all the text system then loads
 //! besides what the application registers. No display and no renderer are needed.
 
@@ -31,22 +31,55 @@ fn test_path() -> String {
     }
 }
 
-/// `gallery.emptyTitle`, the heading the review of epic E06 measured: 224.11 px at
-/// 24 px for every weight while only the variable Inter was registered.
+/// `gallery.emptyTitle`, the heading the review of epic E06 measured while only a
+/// variable file was registered: the same width at 24 px for every weight.
 const HEADING: &str = "No folders attached";
 const HEADING_SIZE: f32 = 24.0;
-const HEADING_WIDTH_AT_400: f32 = 224.11;
+/// Its width at 400 in the interface's family and in the display family.
+const HEADING_WIDTH_AT_400: &[(&str, f32)] = &[(fonts::SANS, 227.09), (fonts::DISPLAY, 242.69)];
 
-/// The advance of 'm' in font units (`hmtx` of each file): Inter grows wider with its
-/// weight, JetBrains Mono keeps 600 units for every glyph of every weight.
-const INTER: &[(f32, f32)] = &[
-    (400.0, 1794.0),
-    (500.0, 1819.0),
-    (600.0, 1844.0),
-    (650.0, 1856.0),
-    (700.0, 1869.0),
+/// The advance of 'm' in font units (`hmtx` of each file): the two proportional
+/// families grow wider with their weight, JetBrains Mono keeps 600 units for every glyph
+/// of every weight.
+const FACES: &[(&str, &[(f32, f32)])] = &[
+    (
+        fonts::SANS,
+        &[
+            (400.0, 908.0),
+            (500.0, 913.0),
+            (600.0, 919.0),
+            (700.0, 924.0),
+        ],
+    ),
+    (fonts::DISPLAY, &[(400.0, 968.0), (600.0, 978.0)]),
+    (
+        fonts::MONO,
+        &[(400.0, 600.0), (500.0, 600.0), (600.0, 600.0)],
+    ),
 ];
-const JETBRAINS_MONO: &[(f32, f32)] = &[(400.0, 600.0), (500.0, 600.0), (600.0, 600.0)];
+
+/// `unitsPerEm` of the `head` table of a TrueType file (offset 18 of the table).
+fn file_units_per_em(font: &[u8]) -> f32 {
+    let be16 = |at: usize| usize::from(u16::from_be_bytes([font[at], font[at + 1]]));
+    let be32 = |at: usize| {
+        u32::from_be_bytes([font[at], font[at + 1], font[at + 2], font[at + 3]]) as usize
+    };
+    let head = (0..be16(4))
+        .map(|index| 12 + index * 16)
+        .find(|record| &font[*record..*record + 4] == b"head")
+        .map(|record| be32(record + 8))
+        .expect("a head table");
+    be16(head + 18) as f32
+}
+
+/// The units per em of the variable file of `family`; its instances share them.
+fn family_units_per_em(family: &str) -> f32 {
+    let face = fonts::VARIABLE_FACES
+        .iter()
+        .find(|face| face.family == family)
+        .expect("a variable file of the family");
+    file_units_per_em(face.bytes)
+}
 
 struct Measured {
     font_id: FontId,
@@ -94,19 +127,22 @@ fn probe() {
     let mut cx = HeadlessAppContext::new(platform.clone());
     cx.update(|cx| init_application(ThemeName::Dark, cx))
         .expect("prepare the application");
-    assert_eq!(
-        cx.text_system().all_font_names(),
-        [fonts::SANS, fonts::MONO],
-        "only the registered families"
-    );
+    let mut families = cx.text_system().all_font_names();
+    families.sort();
+    let mut registered = [fonts::SANS, fonts::DISPLAY, fonts::MONO];
+    registered.sort();
+    assert_eq!(families, registered, "only the registered families");
 
     let text_system = cx.text_system().clone();
     let window_text_system = WindowTextSystem::new(text_system.clone());
-    for (family, faces) in [(fonts::SANS, INTER), (fonts::MONO, JETBRAINS_MONO)] {
-        let units_per_em = match family {
-            fonts::SANS => 2048.0,
-            _ => 1000.0,
-        };
+    for (family, faces) in FACES.iter().copied() {
+        let units_per_em = family_units_per_em(family);
+        for face in fonts::STATIC_FACES
+            .iter()
+            .filter(|face| face.family == family)
+        {
+            assert_eq!(file_units_per_em(face.bytes), units_per_em, "{}", face.file);
+        }
         let mut measured: Vec<Measured> = Vec::new();
         for (weight, advance_units) in faces {
             let requested = weighted(family, *weight);
@@ -158,7 +194,7 @@ fn probe() {
                     measured.iter().all(|other| other.font_id != face.font_id),
                     "{family} {weight} has a face of its own"
                 );
-                if family == fonts::SANS {
+                if family != fonts::MONO {
                     assert!(
                         face.width > lighter.width + 0.5,
                         "{family} {weight}: the heading is wider than at the weight before it"
@@ -169,10 +205,13 @@ fn probe() {
             }
             measured.push(face);
         }
-        if family == fonts::SANS {
+        if let Some((_, width)) = HEADING_WIDTH_AT_400
+            .iter()
+            .find(|(name, _)| *name == family)
+        {
             assert!(
-                (measured[0].width - HEADING_WIDTH_AT_400).abs() < 0.01,
-                "the heading at 400 is {} px wide",
+                (measured[0].width - width).abs() < 0.01,
+                "{family}: the heading at 400 is {} px wide",
                 measured[0].width
             );
         }
@@ -182,6 +221,10 @@ fn probe() {
     assert_eq!(
         text_system.resolve_font(&weighted(fonts::SANS, 800.0)),
         text_system.resolve_font(&weighted(fonts::SANS, TYPOGRAPHY.weight_bold)),
+    );
+    assert_eq!(
+        text_system.resolve_font(&weighted(fonts::DISPLAY, TYPOGRAPHY.weight_bold)),
+        text_system.resolve_font(&weighted(fonts::DISPLAY, TYPOGRAPHY.heading_weight)),
     );
     assert_eq!(
         text_system.resolve_font(&weighted(fonts::MONO, TYPOGRAPHY.weight_bold)),
@@ -230,7 +273,7 @@ fn every_weight_is_drawn_by_a_face_of_its_own_without_system_fonts() {
         .count();
     assert_eq!(
         measured,
-        INTER.len() + JETBRAINS_MONO.len(),
+        FACES.iter().map(|(_, faces)| faces.len()).sum::<usize>(),
         "{stdout}\n{stderr}"
     );
     assert!(stdout.contains("1 passed"), "{stdout}\n{stderr}");
@@ -240,7 +283,13 @@ fn every_weight_is_drawn_by_a_face_of_its_own_without_system_fonts() {
 /// file at 400 and one static instance for every other weight.
 #[test]
 fn the_probe_measures_every_registered_face() {
-    for (family, faces) in [(fonts::SANS, INTER), (fonts::MONO, JETBRAINS_MONO)] {
+    let families: Vec<&str> = FACES.iter().map(|(family, _)| *family).collect();
+    let variable: Vec<&str> = fonts::VARIABLE_FACES
+        .iter()
+        .map(|face| face.family)
+        .collect();
+    assert_eq!(families, variable);
+    for (family, faces) in FACES.iter().copied() {
         let mut registered: Vec<f32> = fonts::STATIC_FACES
             .iter()
             .filter(|face| face.family == family)

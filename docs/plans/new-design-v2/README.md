@@ -47,6 +47,7 @@ Przed startem przeczytaj `CLAUDE.md`, `docs/frontend/gpui-architecture.md` (zwł
 | D18 | Tekst interfejsu | Bez zmian treści poza nowymi elementami (`search.removeToken`, nazwy palet w `settings.palette.*`, etykieta „Palette”). Makietowe „Scan on startup” i „Light theme” to nie decyzja: zostaje dzisiejsza treść. | Mniej zmian w 11 lokalach, testach okien i krokach sterownika. |
 | D19 | Lightbox | Modal zostaje (U3). Rama okna: promień 16, tło sceny `surface_container_lowest`. Panel boczny: szerokość 360, padding 24, gap 24, nagłówki sekcji 14/600, nazwa pliku 16/600; pola o promieniu 12, wysokość 36; Apply jako pełna pigułka `primary`. Chipy tagów: pigułki `surface_variant` w Plus Jakarta 12/600 (dziś mono w kolorze `primary_text`), wspólne z dokiem zbiorczym (`TagEditor`). Information: chevron zamiast „+/−”, siatka 100 px / reszta, wartości w mono; dalej domyślnie zwinięte. Pasek akcji: pigułka, przyciski 36, pionowe separatory, ulubione wypełnione `accent`, odznaka typu (IMAGE/GIF/VIDEO), usuwanie w `error`. Pasek wideo i jego przyciski z ról zamiast wpisanego zielonego (`lightbox/video/controls.rs:40-78`). Ruch lightboxa zostaje 75/50 ms. | Wygląd z makiety, zachowanie z dziś. |
 | D20 | Ruch | `MOTION`: feedback 120 ms (ease-out), wejście 220 ms `cubic-bezier(0.2,0,0,1)`, wyjście 150 ms `cubic-bezier(0.3,0,1,1)`; `Motion` dostaje osobną krzywą wyjścia. Lightbox bez zmian (D19). | Design system, „Motion”. |
+| D22 | Kontrast ulubionego | W jasnym trybie wspólny `accent` ma za mały kontrast jako samodzielna ikona (Indigo: 2,05:1 na `surface`). Samodzielne ikony i tekst ulubionego w jasnym trybie biorą `secondary` palety; `accent` zostaje jako wypełnienie, gdy ikona leży na własnym tle (odznaka, pigułka) albo w ciemnym trybie. | Wynik testu kontrastu z E1 (WCAG 3:1 dla grafiki). |
 | D21 | ADR | **ADR 0071**: system wizualny v2: role M3 zamiast zamrożonej zgodności z `styles.css`, cztery palety × dwa tryby, preferencja `palette`, YAML jako źródło prawdy, Sora + Plus Jakarta Sans zamiast Inter (aktualizacja odsyłaczy w ADR 0047 przez nowy ADR, nie przez przepisanie). **ADR 0072**: chipy w wyszukiwarce jako widok szkicu (D14–D16). Tabela różnic względem Tauri w `gpui-architecture.md` dostaje wpis „wygląd v2”. | Zmienia kontrakt tokenów, testowaną zgodność, pakowane fonty i licencje (notices) oraz zachowanie pola wyszukiwania. |
 
 ## Stan dziś (skrót)
@@ -58,6 +59,11 @@ Przed startem przeczytaj `CLAUDE.md`, `docs/frontend/gpui-architecture.md` (zwł
 - Logo: `assets/tagrove.svg` (szmaragd), `ui/logo.rs`, 28 px w galerii i ustawieniach; ikony pakietów to PNG bez narzędzia do odtworzenia.
 - Ikony: własne SVG (22 plus 7 wideo), `client/icons.rs`, `ui/assets.rs`.
 - Ekrany: galeria `views/gallery.rs`, `gallery/grid.rs`, `search.rs`, miary `client/shell.rs`, `gallery/layout.rs`, `search/layout.rs`; ustawienia `views/settings.rs` i `settings/*`, miary `client/settings/layout.rs` (134 stałych); lightbox `views/lightbox*`, `client/lightbox/layout.rs`; plansza `views/kit.rs` (wszystkie kontrolki w obu trybach).
+
+## Postęp
+
+- E0, E1: zrobione (2026-12-04).
+- E2: zrobione (2026-12-04); instancje z fontTools 4.67.0, Plus Jakarta Sans i Sora z google/fonts `4662aa0`.
 
 ## Zakres i etapy
 
@@ -134,6 +140,6 @@ Przyciski Odśwież i jasny/ciemny w nagłówku, filtr „Untagged”, serduszko
 ## Ryzyka
 
 - **Kontrast palet.** Obsidian OLED w trybie jasnym i Teal Coral mają mało sprawdzone pary tekst/tło na `surface_container_*`. Test E1 liczy kontrast WCAG dla par `on_surface`/`surface_container_*` i `on_primary`/`primary` (≥ 4,5:1) i wskazuje role do poprawy przed E5.
-- **Rozmiar binarki.** Dwie nowe rodziny po kilka instancji to około 1–2 MB; Inter znika, więc bilans powinien być bliski zera. Do zmierzenia w E2.
+- **Rozmiar binarki.** Zmierzone w E2: osadzone fonty spadają z 2,66 MB do 1,05 MB (Inter był największy).
 - **Testy okien przypinające miary.** Zmiany miar w E5–E8 ruszą wiele asercji pikselowych; każdy etap aktualizuje je razem z kodem, nigdy przez `#[ignore]`.
 - **Chipy a podpowiedzi.** Kotwica listy podpowiedzi i zakres podświetlenia (`ranges`) liczone dziś od początku pola muszą przejść na pole reszty; to najczęstsze źródło błędów w E6.

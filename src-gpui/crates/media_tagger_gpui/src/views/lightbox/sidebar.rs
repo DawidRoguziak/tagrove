@@ -50,6 +50,7 @@ fn heading(text: String, step: TextStep, colors: &ThemeColors) -> gpui::Div {
         .flex_none()
         .text_size(px(step.size))
         .line_height(px(step.line_height_px()))
+        .font_family(fonts::DISPLAY)
         .font_weight(weight(TYPOGRAPHY.heading_weight))
         .text_color(color(colors.base_content))
         .child(text)

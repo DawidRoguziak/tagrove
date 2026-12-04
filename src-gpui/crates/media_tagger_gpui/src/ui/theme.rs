@@ -88,8 +88,8 @@ pub fn weight(weight: f32) -> FontWeight {
 }
 
 /// Styles `root`, a window's root element, in `theme`: the font, size, line height and
-/// colours of `:root` and `body` (Inter, 13px, line height 1.5, `on_surface` on
-/// `surface`). A bare mode takes the default palette.
+/// colours of `:root` and `body` (the interface's family, Plus Jakarta Sans, at
+/// `body-sm`'s 13 px, line height 1.5, `on_surface` on `surface`). A bare mode takes the default palette.
 pub fn app_root(root: Div, theme: impl Into<Theme>) -> Div {
     let roles = &theme.into().tokens().roles;
     root.size_full()

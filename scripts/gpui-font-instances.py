@@ -3,9 +3,9 @@
 
 The GPUI commit pinned in 'src-gpui/Cargo.toml' loads every face without setting a
 variation axis, so it draws a variable font in its default instance only: with nothing
-but the variable 'Inter.ttf' every weight is 400 (ADR 0047). This script writes one
-static TrueType file for every other weight the interface uses: the 'wght' axis pinned
-at that weight and every other axis pinned at its default. The variable sources, their
+but the variable 'PlusJakartaSans.ttf' every weight is 400 (ADR 0047). This script
+writes one static TrueType file for every other weight the interface uses: the 'wght'
+axis pinned at that weight and every other axis pinned at its default. The variable sources, their
 licences, the instances and the record 'instances.json' all live in
 'src-gpui/crates/media_tagger_gpui/assets/fonts/'; 'src/ui/fonts.rs' of that crate
 registers the instances next to the variable files.
@@ -78,21 +78,25 @@ class Instance:
 
 
 # The weights the interface draws besides 400 ('media_tagger_client/src/theme/tokens.rs',
-# 'src/styles.css'). Inter: 500 (font-medium), 600 (font-semibold: buttons, the logotype),
-# 650 (headings) and 700 (font-bold: the matched part of a suggestion). JetBrains Mono:
-# 500 (chips) and 600 (the dock's counter, the labels of the file details). A style is the
-# family's own name for that weight; no family names 650, so that face is named by its
-# weight.
+# design v2, D7 and D8). Plus Jakarta Sans, the interface: 500 (medium), 600 (labels,
+# titles, buttons) and 700 (bold: the matched part of a suggestion). Sora, headings and
+# the product name: 600. JetBrains Mono: 500 (chips, mono text) and 600 (the dock's
+# counter, the labels of the file details). A style is the family's own name for that
+# weight. Every variable source has its default instance at 400, the face of weight 400.
 INSTANCES = (
-    Instance('Inter.ttf', 'Inter', 500, 'Medium'),
-    Instance('Inter.ttf', 'Inter', 600, 'SemiBold'),
-    Instance('Inter.ttf', 'Inter', 650, '650'),
-    Instance('Inter.ttf', 'Inter', 700, 'Bold'),
+    Instance('PlusJakartaSans.ttf', 'Plus Jakarta Sans', 500, 'Medium'),
+    Instance('PlusJakartaSans.ttf', 'Plus Jakarta Sans', 600, 'SemiBold'),
+    Instance('PlusJakartaSans.ttf', 'Plus Jakarta Sans', 700, 'Bold'),
+    Instance('Sora.ttf', 'Sora', 600, 'SemiBold'),
     Instance('JetBrainsMono.ttf', 'JetBrains Mono', 500, 'Medium'),
     Instance('JetBrainsMono.ttf', 'JetBrains Mono', 600, 'SemiBold'),
 )
 # The licence of each source, copied next to its instances (SIL OFL 1.1, condition 2).
-LICENSES = {'Inter.ttf': 'Inter-OFL.txt', 'JetBrainsMono.ttf': 'JetBrainsMono-OFL.txt'}
+LICENSES = {
+    'PlusJakartaSans.ttf': 'PlusJakartaSans-OFL.txt',
+    'Sora.ttf': 'Sora-OFL.txt',
+    'JetBrainsMono.ttf': 'JetBrainsMono-OFL.txt',
+}
 
 
 class FontToolsMissing(Exception):

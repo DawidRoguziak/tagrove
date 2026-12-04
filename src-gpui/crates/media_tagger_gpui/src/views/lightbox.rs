@@ -76,7 +76,7 @@ use crate::{
     thumbs::Thumbnails,
     ui::{
         button::Button,
-        layers,
+        fonts, layers,
         modal::{self, Modal, ModalEvent, ModalState},
         scrollbar::ScrollArea,
         text_input::{outside_text_input, TextInput, TextInputEvent},
@@ -1014,6 +1014,7 @@ impl LightboxView {
                             .debug_selector(|| NOTICE_TITLE_SELECTOR.to_owned())
                             .text_size(px(TYPOGRAPHY.h2_size))
                             .line_height(relative(TYPOGRAPHY.root_line_height))
+                            .font_family(fonts::DISPLAY)
                             .font_weight(weight(TYPOGRAPHY.heading_weight))
                             .text_color(color(theme.tokens().colors.base_content))
                             .child(title),

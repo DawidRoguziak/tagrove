@@ -774,6 +774,7 @@ impl Render for TagListModal {
                 div()
                     .text_size(px(TYPOGRAPHY.lg.size))
                     .line_height(px(TYPOGRAPHY.lg.line_height_px()))
+                    .font_family(fonts::DISPLAY)
                     .font_weight(weight(TYPOGRAPHY.heading_weight))
                     .text_color(color(colors.base_content))
                     .child(i18n.t("tagList.modalTitle")),

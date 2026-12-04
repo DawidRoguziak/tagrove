@@ -518,10 +518,10 @@ fn the_runtime_model_is_the_client_model() {
     assert_eq!(model.view(), View::Settings);
 }
 
-/// Every text of the window draws in the stylesheet's fonts, which `init_application`
+/// Every text of the window draws in the bundled fonts, which `init_application`
 /// registers at startup: the shell's root names the sans family of the typography
-/// tokens (Inter), and both bundled families resolve to a face of their own with that
-/// face's metrics, never to GPUI's fallback stack. Without the registration "JetBrains
+/// tokens (Plus Jakarta Sans), and the three bundled families resolve to a face of their
+/// own with that face's metrics, never to GPUI's fallback stack. Without the registration "JetBrains
 /// Mono" (not a usual system font) falls back to a proportional sans.
 #[test]
 fn the_window_text_uses_the_bundled_fonts() {
@@ -541,15 +541,21 @@ fn the_window_text_uses_the_bundled_fonts() {
         "the shell's root text style"
     );
     assert_eq!(
-        (ui::fonts::SANS, ui::fonts::MONO),
-        (TYPOGRAPHY.sans[0], TYPOGRAPHY.mono[0])
+        (ui::fonts::SANS, ui::fonts::DISPLAY, ui::fonts::MONO),
+        (
+            TYPOGRAPHY.sans[0],
+            TYPOGRAPHY.display[0],
+            TYPOGRAPHY.mono[0]
+        )
     );
 
     let text_system = cx.text_system().clone();
-    // Advance widths in font units at a size of one em: Inter.ttf has 2048 units per
-    // em ('m' 1794, '0' 1292), JetBrainsMono.ttf 1000 (every glyph 600).
+    // Advance widths in font units at a size of one em: each file has 1000 units per
+    // em (PlusJakartaSans.ttf 'm' 908 and '0' 732, Sora.ttf 'm' 968 and '0' 743,
+    // JetBrainsMono.ttf 600 for every glyph).
     for (family, units_per_em, advances) in [
-        (ui::fonts::SANS, 2048.0, [('m', 1794.0), ('0', 1292.0)]),
+        (ui::fonts::SANS, 1000.0, [('m', 908.0), ('0', 732.0)]),
+        (ui::fonts::DISPLAY, 1000.0, [('m', 968.0), ('0', 743.0)]),
         (ui::fonts::MONO, 1000.0, [('m', 600.0), ('0', 600.0)]),
     ] {
         let font_id = text_system.resolve_font(&font(family));

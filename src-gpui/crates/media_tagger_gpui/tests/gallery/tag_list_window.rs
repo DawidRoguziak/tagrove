@@ -1229,9 +1229,8 @@ fn tab_passes_over_the_tag_list_while_it_fades_out(cx: &mut TestAppContext) {
     }
 }
 
-/// The filter of `TagListModal`: `border px-3 py-2.5 text-sm`, one 13 px line at
-/// 1.428571 (18.57 px), 10 px above and below it and the border: 40.57 px, not the 42 px
-/// of Tailwind's 14 px `text-sm` (comparison scenario `tag-list-modal`). The field is
+/// The filter of `TagListModal`: `border px-3 py-2.5 text-sm`, one `body-sm` line (13 px
+/// on 18 px, design v2), 10 px above and below it and the border: 40 px. The field is
 /// drawn in the deferred dialog, and its text sits in the middle of it in the dialog's
 /// line height, not in the window's default 26 px.
 #[gpui::test]
@@ -1244,8 +1243,8 @@ fn the_filter_is_one_small_line_high_with_its_text_in_the_middle(cx: &mut TestAp
     cx.simulate_input("ca");
     settle(&fixture, &mut cx);
 
-    let expected_height = 13.0 * (1.25 / 0.875) + 2.0 * 10.0 + 2.0;
-    assert!((expected_height - 40.571_f32).abs() < 0.001);
+    let expected_height = 18.0 + 2.0 * 10.0 + 2.0;
+    assert!((expected_height - TYPOGRAPHY.sm.line_height_px() - 22.0).abs() < 0.001);
     let field = cx
         .debug_bounds(tag_list::FILTER_SELECTOR)
         .expect("the filter");

@@ -947,6 +947,7 @@ fn heading(text: impl Into<SharedString>) -> gpui::Div {
     div()
         .text_size(px(layout::card::HEADING_SIZE))
         .line_height(px(layout::card::HEADING_LINE_HEIGHT))
+        .font_family(fonts::DISPLAY)
         .font_weight(weight(TYPOGRAPHY.heading_weight))
         .child(text.into())
 }
@@ -987,6 +988,7 @@ fn dialog_heading(text: String) -> gpui::Div {
     div()
         .text_size(px(layout::dialog::HEADING_SIZE))
         .line_height(px(layout::dialog::HEADING_LINE_HEIGHT))
+        .font_family(fonts::DISPLAY)
         .font_weight(weight(TYPOGRAPHY.heading_weight))
         .child(text)
 }
@@ -1815,6 +1817,7 @@ impl SettingsView {
                                 div()
                                     .text_size(px(layout::danger::HEADING_SIZE))
                                     .line_height(relative(1.5))
+                                    .font_family(fonts::DISPLAY)
                                     .font_weight(weight(TYPOGRAPHY.heading_weight))
                                     .text_color(color(colors.error))
                                     .child(i18n.t("settings.danger.heading")),
@@ -1990,6 +1993,7 @@ impl SettingsView {
                             .mt(px(layout::card::DESCRIPTION_MARGIN_TOP))
                             .text_size(px(layout::about::NAME_SIZE))
                             .line_height(px(TYPOGRAPHY.xl.line_height_px()))
+                            .font_family(fonts::DISPLAY)
                             .font_weight(weight(TYPOGRAPHY.weight_semibold))
                             .child(PRODUCT_NAME),
                     ),
@@ -2036,6 +2040,7 @@ impl SettingsView {
             div()
                 .text_size(px(TYPOGRAPHY.h2_size))
                 .line_height(px(TYPOGRAPHY.lg.line_height_px()))
+                .font_family(fonts::DISPLAY)
                 .font_weight(weight(TYPOGRAPHY.heading_weight))
                 .child(i18n.t(key))
         };
@@ -2226,6 +2231,7 @@ impl Render for SettingsView {
                                     .truncate()
                                     .text_size(px(settings_header::HEADING_SIZE))
                                     .line_height(relative(settings_header::HEADING_LINE_HEIGHT))
+                                    .font_family(fonts::DISPLAY)
                                     .font_weight(weight(TYPOGRAPHY.heading_weight))
                                     .child(i18n.t("settings.page.heading")),
                             )

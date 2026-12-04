@@ -539,10 +539,6 @@
   },
   "workspace": {
     "search": "搜索",
-    "settingsNavigation": "设置分区",
-    "itemCount_one": "{{formattedCount}} 项",
-    "itemCount_few": "{{formattedCount}} 项",
-    "itemCount_many": "{{formattedCount}} 项",
-    "itemCount_other": "{{formattedCount}} 项"
+    "settingsNavigation": "设置分区"
   }
 }

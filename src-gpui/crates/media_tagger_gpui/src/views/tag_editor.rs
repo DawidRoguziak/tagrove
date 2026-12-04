@@ -1,6 +1,8 @@
-//! The tag editor (`TagEditor.tsx`): the assigned tags as chips and a borderless field
-//! in one frame, with the suggestions of the search field. The lightbox (epic E16) and
-//! the bulk dock (epic E14) own one each.
+//! The tag editor (`TagEditor.tsx`): the assigned tags as chips and a field for a new
+//! one, with the suggestions of the search field. The lightbox (epic E16) and the bulk
+//! dock (epic E14) own one each. The dock draws chips and a borderless field in one
+//! frame; the lightbox's side panel draws the chips as a row of their own and a boxed
+//! field under them (`TagEditorVariant::separate_field`).
 //!
 //! The owner gives the editor its [`TagEditorProps`] (tags, texts, disabled, loading)
 //! and listens to [`TagEditorEvent`]: a typed or picked tag to add, a chip's tag to
@@ -81,6 +83,8 @@ pub enum TagEditorEvent {
 
 /// The debug selector of the field's box and of the suggestion list.
 pub const INPUT_SELECTOR: &str = "tag-editor-input";
+/// The debug selector of the chips' own row when the field stands apart from them.
+pub const CHIPS_SELECTOR: &str = "tag-editor-chips";
 pub const LIST_SELECTOR: &str = "tag-editor-suggestions";
 
 /// The id and debug selector of the Retry button shown after a failed suggestion
@@ -131,10 +135,17 @@ impl TagEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let vocabulary = runtime.read(cx).model().library().known_tags().clone();
+        let separate = props.variant.separate_field();
         let input = cx.new(|cx| {
             let mut input = TextInput::themed(window, cx);
-            input.set_chrome(FieldChrome::Bare, cx);
-            input.set_height(Some(layout::INPUT_HEIGHT), cx);
+            if separate {
+                // A field of its own under the chips, as the panel's other fields.
+                input.set_chrome(FieldChrome::Boxed, cx);
+                input.set_height(Some(layout::LIGHTBOX_FIELD_HEIGHT), cx);
+            } else {
+                input.set_chrome(FieldChrome::Bare, cx);
+                input.set_height(Some(layout::INPUT_HEIGHT), cx);
+            }
             input
         });
         let combobox = Combobox::new(EditorId::next(), TAG_EDITOR_COMBOBOX, vocabulary);
@@ -276,9 +287,10 @@ impl TagEditor {
 
     /// Keeps the field in view inside a frame that scrolls (`revealInput`): the field
     /// is the frame's last child. Only a focused field is revealed; an editor without the
-    /// focus keeps the frame where the user scrolled it.
+    /// focus keeps the frame where the user scrolled it. A field apart from the chips is
+    /// outside what scrolls and always in view.
     fn reveal_input(&self, window: &Window, cx: &App) {
-        if !self.input.focus_handle(cx).is_focused(window) {
+        if self.props.variant.separate_field() || !self.input.focus_handle(cx).is_focused(window) {
             return;
         }
         self.scroll.scroll_to_item(self.field_index());
@@ -505,7 +517,8 @@ impl Render for TagEditor {
         // `TagEditor.tsx` also revealed the field from a `ResizeObserver`: when the
         // field's box changes size (the window or the panel narrowed or widened and the
         // chips wrapped anew), a focused field is brought back into view.
-        let reveal = focused.then(|| (self.scroll.clone(), self.field_index()));
+        let separate = self.props.variant.separate_field();
+        let reveal = (focused && !separate).then(|| (self.scroll.clone(), self.field_index()));
         let measure = canvas(
             move |bounds, window, _| {
                 let resized = anchor.get().is_some_and(|last| last.size != bounds.size);
@@ -524,10 +537,14 @@ impl Render for TagEditor {
         let field = div()
             .debug_selector(|| INPUT_SELECTOR.to_owned())
             .relative()
-            .flex_grow_1()
-            .flex_shrink_1()
-            .flex_basis(px(layout::INPUT_BASIS))
-            .max_w_full()
+            .when(separate, |field| field.w_full())
+            .when(!separate, |field| {
+                field
+                    .flex_grow_1()
+                    .flex_shrink_1()
+                    .flex_basis(px(layout::INPUT_BASIS))
+                    .max_w_full()
+            })
             // The input inherits the font of its surroundings (`font: inherit`).
             .text_size(px(TYPOGRAPHY.base.size))
             .on_action(cx.listener(|this, _: &field_actions::Confirm, window, cx| {
@@ -565,13 +582,14 @@ impl Render for TagEditor {
             TagEditorVariant::Lightbox => "lightbox-tag",
             TagEditorVariant::Bulk => "dock-tag",
         };
-        children.push(hooks::target(Target::Field(field_target), field).into_any_element());
+        let field = hooks::target(Target::Field(field_target), field).into_any_element();
+        let mut after_field: Vec<AnyElement> = Vec::new();
         // After a failed suggestion search, until the context changes: focuses the
         // field, opens its session and searches again (`search.suggestionsRetry`).
         if self.combobox.failed() {
             let this = cx.entity().downgrade();
             let label = self.runtime.read(cx).i18n().t("search.suggestionsRetry");
-            children.push(
+            after_field.push(
                 Button::new(RETRY_ID, label)
                     .variant(ButtonVariant::Ghost)
                     .debug_selector(RETRY_ID)
@@ -586,6 +604,36 @@ impl Render for TagEditor {
             );
         }
         let variant = self.props.variant;
+        if separate {
+            // The chips wrap in a row of their own, which scrolls past its height; the
+            // boxed field and its Retry stand under it.
+            let chips = (!children.is_empty()).then(|| {
+                div()
+                    .id(CHIPS_SELECTOR)
+                    .debug_selector(|| CHIPS_SELECTOR.to_owned())
+                    .track_scroll(&self.scroll)
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_wrap()
+                    .items_start()
+                    .gap(px(layout::GAP))
+                    .max_h(px(visuals.max_height))
+                    .children(children)
+                    .child(self.scroll_bar.element(&self.scroll))
+            });
+            return div()
+                .id("tag-editor")
+                .debug_selector(move || variant.test_id().to_owned())
+                .flex()
+                .flex_col()
+                .gap(px(layout::LIGHTBOX_FIELD_GAP))
+                .children(chips)
+                .child(field)
+                .children(after_field)
+                .into_any_element();
+        }
+        children.push(field);
+        children.extend(after_field);
         div()
             .id("tag-editor")
             .debug_selector(move || variant.test_id().to_owned())
@@ -625,5 +673,6 @@ impl Render for TagEditor {
             .children(children)
             // After the field, which `reveal_input` finds by its place.
             .child(self.scroll_bar.element(&self.scroll))
+            .into_any_element()
     }
 }

@@ -2,7 +2,8 @@
 //! `LightboxTagPanel.tsx`, `LightboxInfoPanel.tsx` and
 //! `LightboxDeleteConfirmDialog.tsx`): the header with the file name and the collapse
 //! and close buttons, the media group fields, the tag editor with its feedback, the
-//! Information panel, and the inline delete confirmation at the bottom.
+//! Information panel at the panel's foot (`mt-auto` of the mockup's last section), and
+//! the inline delete confirmation at the bottom.
 //!
 //! In a wide window the panel is a column beside the media; in a narrow one it is a
 //! drawer over the media with a scrim behind it. Either way it slides out to the
@@ -29,10 +30,10 @@ use super::{
     Frame, LightboxView, APPLY_GROUP_ID, CLOSE_ID, CONFIRM_CANCEL_ID, CONFIRM_ERROR_SELECTOR,
     CONFIRM_INPUT_SELECTOR, CONFIRM_SELECTOR, CONFIRM_SUBMIT_ID, COPY_GROUP_ID, FILE_NAME_SELECTOR,
     GENERATE_GROUP_ID, GROUP_KEY_SELECTOR, GROUP_ORDER_SELECTOR, GROUP_PANEL_SELECTOR,
-    INFO_PANEL_SELECTOR, INFO_TOGGLE_ID, RETRY_TAGS_ID, RETRY_TAG_DETAILS_ID, SIDEBAR_CLOSE_ID,
-    SIDEBAR_SCRIM_SELECTOR, SIDEBAR_SELECTOR, SIDEBAR_UPPER_SELECTOR, TAG_DETAILS_FAILED_SELECTOR,
-    TAG_DETAILS_LOADING_SELECTOR, TAG_FAILED_SELECTOR, TAG_INVALID_SELECTOR, TAG_PANEL_SELECTOR,
-    TAG_SAVING_SELECTOR,
+    INFO_PANEL_SELECTOR, INFO_SECTION_SELECTOR, INFO_TOGGLE_ID, RETRY_TAGS_ID,
+    RETRY_TAG_DETAILS_ID, SIDEBAR_CLOSE_ID, SIDEBAR_SCRIM_SELECTOR, SIDEBAR_SELECTOR,
+    SIDEBAR_UPPER_SELECTOR, TAG_DETAILS_FAILED_SELECTOR, TAG_DETAILS_LOADING_SELECTOR,
+    TAG_FAILED_SELECTOR, TAG_INVALID_SELECTOR, TAG_PANEL_SELECTOR, TAG_SAVING_SELECTOR,
 };
 use crate::control::hooks::{self, Target};
 use crate::ui::focus_visible;
@@ -413,30 +414,26 @@ impl LightboxView {
                 )
         };
 
-        let mut upper = div()
-            .id(SIDEBAR_UPPER_SELECTOR)
-            .debug_selector(|| SIDEBAR_UPPER_SELECTOR.to_owned())
+        // Information sits at the foot of the panel: its auto top margin takes the room
+        // the sections above leave, and is nothing once they fill the panel and it
+        // scrolls.
+        let mut information = div()
+            .debug_selector(|| INFO_SECTION_SELECTOR.to_owned())
             .flex()
             .flex_col()
-            .flex_1()
-            .min_h_0()
-            .track_scroll(&self.sidebar_scroll.handle)
-            .overflow_y_scroll()
-            .gap(px(sidebar::SECTION_GAP))
-            .pr(px(sidebar::SCROLL_PADDING_RIGHT))
-            .child(group)
-            .child(tags)
+            .flex_none()
+            .mt_auto()
+            .gap(px(info::GAP))
             .child(info_toggle);
         if frame.info_open {
             // A grid of a 100 px label column and the values in `mono-sm`.
-            upper = upper.child(
+            information = information.child(
                 div()
                     .debug_selector(|| INFO_PANEL_SELECTOR.to_owned())
                     .flex()
                     .flex_col()
                     .flex_none()
                     .gap(px(info::ROW_GAP))
-                    .mt(px(info::GAP - sidebar::SECTION_GAP))
                     .children(info_rows(&shown.selected, i18n).into_iter().map(|row| {
                         div()
                             .flex()
@@ -466,7 +463,21 @@ impl LightboxView {
             );
         }
 
-        let upper = upper.child(self.sidebar_scroll.bar_element());
+        let upper = div()
+            .id(SIDEBAR_UPPER_SELECTOR)
+            .debug_selector(|| SIDEBAR_UPPER_SELECTOR.to_owned())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .track_scroll(&self.sidebar_scroll.handle)
+            .overflow_y_scroll()
+            .gap(px(sidebar::SECTION_GAP))
+            .pr(px(sidebar::SCROLL_PADDING_RIGHT))
+            .child(group)
+            .child(tags)
+            .child(information)
+            .child(self.sidebar_scroll.bar_element());
 
         let mut panel = div()
             .id(SIDEBAR_SELECTOR)

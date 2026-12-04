@@ -63,10 +63,7 @@ use media_tagger_client::{
     overlay::LayerId,
     probe::Busy,
     runtime::{RuntimeInput, TILE_SIZE_MAX, TILE_SIZE_MIN, TILE_SIZE_STEP},
-    shell::{
-        count_chip, empty_state, identity, island, item_count, search_row, tools_row, EmptyState,
-        PRODUCT_NAME,
-    },
+    shell::{empty_state, identity, island, search_row, tools_row, EmptyState, PRODUCT_NAME},
     shortcuts::KeyContext,
     theme::{Theme, RADII, TYPOGRAPHY},
     window_chrome::DragSurface,
@@ -112,7 +109,6 @@ pub const HEADER_SELECTOR: &str = "workspace-header";
 pub const SEARCH_SLOT_SELECTOR: &str = "workspace-search-slot";
 /// The logo and product name: part of the header's drag surface.
 pub const IDENTITY_SELECTOR: &str = "workspace-identity";
-pub const COUNT_SELECTOR: &str = "workspace-count";
 pub const EMPTY_STATE_SELECTOR: &str = "gallery-empty-state";
 /// The empty state's icon tile and the ring drawn around it.
 pub const EMPTY_STATE_ICON_TILE_SELECTOR: &str = "gallery-empty-state-icon-tile";
@@ -694,7 +690,6 @@ impl GalleryView {
     ) -> AnyElement {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
-        let model = self.runtime.read(cx).model();
         let runtime = self.runtime.downgrade();
 
         let identity = div()
@@ -754,50 +749,42 @@ impl GalleryView {
             false,
         ));
 
+        // The whole upper part of the island moves the window: the row reaches into
+        // the island's padding on the top and the sides and into the gap above the
+        // line, by negative margins that its own padding gives back, so the layout is
+        // that of the bare row.
         let search = drag_surface(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap(px(search_row::COLUMN_GAP))
-                .min_h(px(search_row::MIN_HEIGHT)),
+                .mx(px(-island::PADDING_X))
+                .mt(px(-island::PADDING_Y))
+                .mb(px(-island::ROW_GAP))
+                .px(px(island::PADDING_X))
+                .pt(px(island::PADDING_Y))
+                .pb(px(island::ROW_GAP))
+                .min_h(px(search_row::MIN_HEIGHT
+                    + island::PADDING_Y
+                    + island::ROW_GAP)),
             &self.drag,
         )
         .child(identity)
+        // The slot takes the room between the identity and the cluster; only the
+        // search field inside it keeps a press to itself (`SearchView`), so the empty
+        // space on either side of the field moves and maximises the window.
         .child(
-            no_drag(
-                div()
-                    .id("workspace-search-slot")
-                    .debug_selector(|| SEARCH_SLOT_SELECTOR.to_owned())
-                    .flex()
-                    .flex_1()
-                    .justify_center()
-                    .min_w_0(),
-            )
-            .child(self.search.clone()),
+            div()
+                .id("workspace-search-slot")
+                .debug_selector(|| SEARCH_SLOT_SELECTOR.to_owned())
+                .flex()
+                .flex_1()
+                .justify_center()
+                .min_w_0()
+                .child(self.search.clone()),
         )
         .child(cluster);
-
-        // The item count: a dot and the count in mono, without a chip.
-        let count = div()
-            .debug_selector(|| COUNT_SELECTOR.to_owned())
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(count_chip::GAP))
-            .font_family(fonts::MONO)
-            .text_size(px(TYPOGRAPHY.mono_sm.size))
-            .line_height(px(TYPOGRAPHY.mono_sm.line_height_px()))
-            .font_weight(weight(TYPOGRAPHY.weight_medium))
-            .text_color(color(roles.on_surface_variant))
-            .child(
-                div()
-                    .size(px(count_chip::DOT_SIZE))
-                    .flex_none()
-                    .rounded_full()
-                    .bg(color(roles.accent)),
-            )
-            .child(item_count(i18n, model.query().total()));
 
         let tile_size = div()
             .flex()
@@ -831,10 +818,8 @@ impl GalleryView {
             .items_center()
             .gap(px(tools_row::GAP))
             .min_h(px(tools_row::MIN_HEIGHT))
-            // Media kind, the tag list and favourites, then the count.
+            // Media kind, the tag list and favourites.
             .children(self.search.read(cx).tools(i18n, theme, cx))
-            .child(super::search::tools_divider(theme))
-            .child(count)
             .child(
                 div()
                     .ml_auto()

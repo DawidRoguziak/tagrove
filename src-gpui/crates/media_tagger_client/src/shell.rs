@@ -6,13 +6,10 @@
 //!
 //! The header has slots that later epics fill: the search field and its toolbar
 //! (media kind, favourites, tag list; E12, E13). The shell draws the identity, the
-//! settings button, the window controls, the item count, the bulk-actions toggle and
-//! the tile-size slider.
+//! settings button, the window controls, the bulk-actions toggle and the tile-size
+//! slider.
 
-use crate::{
-    i18n::{I18n, Params},
-    runtime::AppRuntime,
-};
+use crate::runtime::AppRuntime;
 
 /// The product name next to the logo. It is a brand, not a translated text: the Tauri
 /// header writes it literally as well.
@@ -28,9 +25,11 @@ pub mod island {
     /// The gallery's island lies at least this far inside the tiles' columns on both
     /// sides, so that its edges do not run along the edges of the tiles.
     pub const TILE_INSET: f32 = 24.0;
-    /// The gallery's island is never wider than this (`max-w-5xl`); a wider window
-    /// centres it.
-    pub const MAX_WIDTH: f32 = 1024.0;
+    /// The gallery's island is never wider than this: half again the mockup's
+    /// `max-w-5xl` (1024), so that the rows keep room between their groups in a wide
+    /// window; a wider window centres it. The controls keep their sizes: the extra
+    /// width is space between them.
+    pub const MAX_WIDTH: f32 = 1536.0;
     /// `rounded-lg`.
     pub const RADIUS: f32 = 16.0;
     /// The width of the island's border, on each side.
@@ -70,8 +69,9 @@ pub mod search_row {
     pub const MIN_HEIGHT: f32 = 38.0;
     /// `gap-4` between the identity, the search capsule and the cluster.
     pub const COLUMN_GAP: f32 = 16.0;
-    /// The capsule is at most `max-w-xl` wide.
-    pub const SEARCH_MAX_WIDTH: f32 = 576.0;
+    /// The capsule is at most twice the mockup's `max-w-xl` (576) wide: in a wide
+    /// window it fills the room between the identity and the cluster up to 1152 px.
+    pub const SEARCH_MAX_WIDTH: f32 = 1152.0;
     /// The cluster: `p-0.5 gap-1 rounded-full border`, round 28 px buttons.
     pub const CLUSTER_PADDING: f32 = 2.0;
     pub const CLUSTER_GAP: f32 = 4.0;
@@ -128,13 +128,6 @@ pub fn bulk_toggle_keys(selection_mode: bool) -> (&'static str, &'static str) {
             "controls.enableBulkActions"
         },
     )
-}
-
-/// The item count: a 6 px dot in `accent` and the count in `mono-sm`, without a chip.
-pub mod count_chip {
-    /// `gap-1.5`.
-    pub const GAP: f32 = 6.0;
-    pub const DOT_SIZE: f32 = 6.0;
 }
 
 /// The settings page header: a floating island like the gallery's (ADR 0070).
@@ -256,20 +249,9 @@ pub fn empty_state(runtime: &AppRuntime) -> Option<EmptyState> {
     })
 }
 
-/// `workspace.itemCount` with the count formatted for the language.
-pub fn item_count(i18n: &I18n<'_>, total: usize) -> String {
-    let count = i64::try_from(total).unwrap_or(i64::MAX);
-    i18n.t_with(
-        "workspace.itemCount",
-        &Params::new()
-            .with_count(count)
-            .with("formattedCount", i18n.format_count(count)),
-    )
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{empty_state, item_count, EmptyState};
+    use super::{empty_state, EmptyState};
     use crate::{
         i18n::{I18n, Language, Params},
         icons::IconName,
@@ -301,18 +283,6 @@ mod tests {
         })
     }
 
-    #[test]
-    fn the_count_uses_the_plural_and_the_digit_grouping_of_the_language() {
-        let english = I18n::new(Language::En);
-        assert_eq!(item_count(&english, 0), "0 items");
-        assert_eq!(item_count(&english, 1), "1 item");
-        assert_eq!(item_count(&english, 12345), "12,345 items");
-
-        let polish = I18n::new(Language::Pl);
-        assert_ne!(item_count(&polish, 2), item_count(&polish, 5));
-        assert!(item_count(&polish, 5).starts_with('5'));
-    }
-
     /// The icon tile keeps the measures of the Tauri empty state, on the design's
     /// card radius.
     #[test]
@@ -333,24 +303,27 @@ mod tests {
         );
     }
 
-    /// D11: at most 1024 px wide and centred over the tiles; a narrower tile area
-    /// keeps the island 24 px inside its columns (ADR 0070).
+    /// D11, widened by half: at most 1536 px wide and centred over the tiles; a
+    /// narrower tile area keeps the island 24 px inside its columns (ADR 0070).
     #[test]
-    fn the_island_is_capped_at_1024_and_centred_or_inset_in_a_narrow_window() {
+    fn the_island_is_capped_at_1536_and_centred_or_inset_in_a_narrow_window() {
         use super::island::{span, ESTIMATED_HEIGHT, MAX_WIDTH, TILE_INSET};
-        // 1440 px window: 1392 px of tiles from x = 24.
+        assert_eq!(MAX_WIDTH, 1.5 * 1024.0);
+        // A 2048 px window: 2000 px of tiles from x = 24, the island centred.
         assert_eq!(
-            span(24.0, 1392.0),
-            (24.0 + (1392.0 - 1024.0) / 2.0, MAX_WIDTH)
+            span(24.0, 2000.0),
+            (24.0 + (2000.0 - 1536.0) / 2.0, MAX_WIDTH)
         );
-        assert_eq!(span(24.0, 1392.0).0, 208.0);
+        assert_eq!(span(24.0, 2000.0).0, 256.0);
+        // A 1440 px window: 1392 px of tiles, the island 24 px inside them.
+        assert_eq!(span(24.0, 1392.0), (48.0, 1344.0));
         // The 1000 px minimum: 952 px of tiles, the island 24 px inside them.
         assert_eq!(
             span(24.0, 952.0),
             (24.0 + TILE_INSET, 952.0 - 2.0 * TILE_INSET)
         );
         // Exactly at the cap.
-        assert_eq!(span(0.0, 1072.0), (24.0, 1024.0));
+        assert_eq!(span(0.0, 1584.0), (24.0, 1536.0));
         assert_eq!(span(0.0, 10.0), (24.0, 0.0));
         // Border, padding, the 38 px search row, gap, line, gap, the 26 px tools row.
         assert_eq!(ESTIMATED_HEIGHT, 2.0 + 16.0 + 38.0 + 4.0 + 1.0 + 4.0 + 26.0);

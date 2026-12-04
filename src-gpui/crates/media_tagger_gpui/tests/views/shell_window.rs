@@ -113,12 +113,13 @@ fn a_rounded_window_lies_inside_its_shadow_margin(cx: &mut TestAppContext) {
     );
     assert_eq!(f32::from(bounds.size.width), WINDOW_SIZE.0 - 2.0 * inset);
     // The floating header keeps its place inside the window's box and its 1 px
-    // outline: 1024 px wide, centred.
+    // outline: as wide as the tiles allow up to its cap, centred.
     let header = cx
         .debug_bounds(gallery::HEADER_SELECTOR)
         .expect("the header");
     assert_eq!(f32::from(header.top()), inset + 1.0 + 10.0);
-    assert_eq!(f32::from(header.size.width), 1024.0);
+    assert!(f32::from(header.size.width) > 1024.0);
+    assert!(f32::from(header.size.width) <= media_tagger_client::shell::island::MAX_WIDTH);
     assert_eq!(f32::from(header.center().x), WINDOW_SIZE.0 / 2.0);
     // The top grip spans the margin and 4 px of the window.
     let north = cx
@@ -154,7 +155,6 @@ fn the_shell_starts_once_and_shows_the_empty_gallery(cx: &mut TestAppContext) {
     for selector in [
         gallery::HEADER_SELECTOR,
         gallery::SEARCH_SLOT_SELECTOR,
-        gallery::COUNT_SELECTOR,
         gallery::EMPTY_STATE_SELECTOR,
     ] {
         assert!(cx.debug_bounds(selector).is_some(), "{selector} is drawn");
@@ -415,7 +415,6 @@ fn the_gallery_header_and_tiles_fit_every_width_language_and_theme(cx: &mut Test
                         .expect("the header"),
                     cx.debug_bounds(gallery::SEARCH_SLOT_SELECTOR)
                         .expect("the search slot"),
-                    cx.debug_bounds(gallery::COUNT_SELECTOR).expect("the count"),
                 ];
                 let mut tiles = 0;
                 for index in 0..TOTAL {

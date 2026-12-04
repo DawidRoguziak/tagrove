@@ -1,6 +1,6 @@
 //! `new Intl.NumberFormat(language).format(count)` for whole counts, the value the
 //! Solid views pass as `formattedCount` (`gallery.resultCount`,
-//! `workspace.itemCount`, `settings.duplicates.lastResult*`).
+//! `settings.duplicates.lastResult*`).
 
 use super::Language;
 

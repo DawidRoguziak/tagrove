@@ -539,10 +539,6 @@
   },
   "workspace": {
     "search": "Search",
-    "settingsNavigation": "Settings sections",
-    "itemCount_one": "{{formattedCount}} item",
-    "itemCount_few": "{{formattedCount}} items",
-    "itemCount_many": "{{formattedCount}} items",
-    "itemCount_other": "{{formattedCount}} items"
+    "settingsNavigation": "Settings sections"
   }
 }

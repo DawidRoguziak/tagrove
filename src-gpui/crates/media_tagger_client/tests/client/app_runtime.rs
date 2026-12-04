@@ -21,14 +21,14 @@ use media_tagger_client::{
         core_backend::test_support::TempCore, AssetQueryRequest, Backend, BackendError, FakeBackend,
     },
     exec::{Executor, ManualExecutor, ThreadExecutor},
-    i18n::{I18n, Language, LocaleEnvironment},
+    i18n::{Language, LocaleEnvironment},
     model::Driver,
     prefs::{FilePrefsStore, MemoryPrefsStore, Prefs, PrefsStore, PREFS_FILE_NAME},
     runtime::{
         AppRuntime, RuntimeConfig, RuntimeInput, RuntimeRunner, StartupScanOutcome,
         StartupScanPhase, View,
     },
-    shell::{empty_state, item_count, EmptyState},
+    shell::{empty_state, EmptyState},
     theme::{Palette, ThemeName},
 };
 use media_tagger_core::models::{ScanRoot, StartAssetQueryResult};
@@ -457,7 +457,6 @@ fn every_language_is_live_and_stored() {
         fx.settle();
         assert_eq!(fx.runtime().language(), language);
         assert_eq!(prefs.load().language, Some(language), "{language:?}");
-        assert!(!item_count(&I18n::new(language), 2).is_empty());
     }
     assert_eq!(Language::normalize("pl-PL"), Some(Language::Pl));
     assert_eq!(Language::normalize("unsupported"), None);
@@ -478,17 +477,17 @@ fn an_unknown_stored_theme_starts_dark() {
 }
 
 /// gallery.test.tsx "starts queries after mount ... and retains drafts across
-/// Settings", the shell's part: the header count shows the library's total, and a
-/// round trip through the settings page queries nothing.
+/// Settings", the shell's part: the library's total is published, and a round trip
+/// through the settings page queries nothing.
 #[test]
-fn the_count_shows_the_total_and_settings_round_trips_query_nothing() {
+fn the_total_is_published_and_settings_round_trips_query_nothing() {
     let backend = library_of(&Arc::new(AtomicUsize::new(7)));
     backend.on_scan_startup_roots(|| Ok(None));
     let mut fx = Fixture::fake(&backend);
     fx.send(RuntimeInput::Start);
     fx.settle();
     assert_eq!(fx.calls("start_asset_query"), 1);
-    assert_eq!(item_count(&I18n::new(Language::En), fx.total()), "7 items");
+    assert_eq!(fx.total(), 7);
     assert_eq!(empty_state(fx.runtime()), None);
 
     fx.send(RuntimeInput::OpenSettings);

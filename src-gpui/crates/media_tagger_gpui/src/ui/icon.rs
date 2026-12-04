@@ -1,6 +1,6 @@
 //! `UiIcon`: one of the icons of `IconName`, drawn in the current text colour.
 
-use gpui::{percentage, prelude::*, px, svg, App, Hsla, Transformation, Window};
+use gpui::{percentage, prelude::*, px, svg, App, Hsla, SharedString, Transformation, Window};
 use media_tagger_client::icons::{IconName, IconVariant};
 
 /// The default size: `h-5 w-5`.
@@ -13,6 +13,8 @@ pub struct Icon {
     heavy: bool,
     size: f32,
     color: Option<Hsla>,
+    /// The colour while the pointer is over the named group.
+    group_hover: Option<(SharedString, Hsla)>,
     half_turn: bool,
 }
 
@@ -24,6 +26,7 @@ impl Icon {
             heavy: false,
             size: ICON_SIZE,
             color: None,
+            group_hover: None,
             half_turn: false,
         }
     }
@@ -49,6 +52,14 @@ impl Icon {
     /// The colour; without one the icon takes the text colour around it (`currentColor`).
     pub fn color(mut self, color: Hsla) -> Self {
         self.color = Some(color);
+        self
+    }
+
+    /// The colour while the pointer is over the element that names itself `group`
+    /// (`.group(..)`): an icon takes the colour of its surroundings when it is drawn,
+    /// so a hover style of its button does not reach it.
+    pub fn group_hover_color(mut self, group: impl Into<SharedString>, color: Hsla) -> Self {
+        self.group_hover = Some((group.into(), color));
         self
     }
 
@@ -78,6 +89,9 @@ impl RenderOnce for Icon {
             .size(px(self.size))
             .flex_none()
             .text_color(color)
+            .when_some(self.group_hover, |icon, (group, hover)| {
+                icon.group_hover(group, move |style| style.text_color(hover))
+            })
             .when(self.half_turn, |icon| {
                 icon.with_transformation(Transformation::rotate(percentage(0.5)))
             })

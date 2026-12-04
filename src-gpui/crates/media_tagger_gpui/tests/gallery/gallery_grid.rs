@@ -1951,14 +1951,14 @@ fn the_wheel_over_the_floating_header_scrolls_the_grid_under_it(cx: &mut TestApp
     let (window, mut cx) = open(&fixture, cx);
     let gallery = gallery_view(&window, &cx);
     let header = bounds(gallery::HEADER_SELECTOR.to_owned(), &mut cx).expect("the header");
-    // At most 1024 px wide and centred over the tiles (24 px from either side of the
-    // window): 160 px beyond the 24 px inset on each side (design v2, D11).
+    // Under its 1536 px cap in a 1440 px window: 24 px inside the tiles, which start
+    // 24 px from either side of the window (design v2, D11 widened by half).
     assert_eq!(
         (f32::from(header.left()), f32::from(header.top())),
-        (208.0, 10.0)
+        (48.0, 10.0)
     );
-    assert_eq!(f32::from(header.size.width), 1024.0);
-    assert_eq!(f32::from(header.right()), 1440.0 - 208.0);
+    assert_eq!(f32::from(header.size.width), 1344.0);
+    assert_eq!(f32::from(header.right()), 1440.0 - 48.0);
     // The covered band ends where the island does, borders included.
     assert_eq!(
         gallery.read_with(&cx, |gallery, _| gallery.cover()),

@@ -25,6 +25,7 @@ use media_tagger_client::{
     },
 };
 
+use crate::control::hooks::{self, Target};
 use crate::ui::focus_visible;
 use crate::ui::{
     button::keyed_focus_handle,
@@ -87,11 +88,19 @@ pub fn window_controls(
                 .border_l_1()
                 .border_color(color(tokens.roles.outline_variant))
         })
-        .children(WindowControl::ALL.into_iter().map(|control| WindowButton {
-            control,
-            state,
-            theme,
-            label: SharedString::from(i18n.t(control.label_key(state))),
+        // Each button is a named target by the key of the label it shows now
+        // (`button:window.minimize`), so the window driver finds it without pixels.
+        .children(WindowControl::ALL.into_iter().map(|control| {
+            let key = control.label_key(state);
+            hooks::target(
+                Target::Button(key),
+                WindowButton {
+                    control,
+                    state,
+                    theme,
+                    label: SharedString::from(i18n.t(key)),
+                },
+            )
         }))
         .into_any_element()
 }
@@ -226,7 +235,8 @@ pub fn resize_grips(state: WindowState, inset: f32) -> Vec<AnyElement> {
 pub const GRIP_THICKNESS: f32 = EDGE_THICKNESS;
 
 /// Makes `surface` the drag surface of a header (`data-tauri-drag-region`): dragging it
-/// with the primary button moves the window, a double click maximises or restores.
+/// with the primary button past a small threshold moves the window, a double click
+/// maximises or restores.
 /// Interactive children stop the press from reaching it. `state` belongs to the view
 /// that owns the header, so a redraw between the press and the move keeps it.
 pub fn drag_surface(surface: Div, state: &Rc<Cell<DragSurface>>) -> Div {
@@ -238,7 +248,11 @@ pub fn drag_surface(surface: Div, state: &Rc<Cell<DragSurface>>) -> Div {
             MouseButton::Left,
             move |event: &MouseDownEvent, window, _| {
                 let mut surface = on_press.get();
-                let action = surface.press(event.click_count);
+                let action = surface.press(
+                    event.click_count,
+                    f32::from(event.position.x),
+                    f32::from(event.position.y),
+                );
                 on_press.set(surface);
                 if action == Some(DragAction::ToggleMaximize) {
                     window.zoom_window();
@@ -250,7 +264,11 @@ pub fn drag_surface(surface: Div, state: &Rc<Cell<DragSurface>>) -> Div {
             if !surface.is_armed() {
                 return;
             }
-            let action = surface.moved(event.pressed_button == Some(MouseButton::Left));
+            let action = surface.moved(
+                f32::from(event.position.x),
+                f32::from(event.position.y),
+                event.pressed_button == Some(MouseButton::Left),
+            );
             on_move.set(surface);
             if action == Some(DragAction::StartMove) {
                 window.start_window_move();

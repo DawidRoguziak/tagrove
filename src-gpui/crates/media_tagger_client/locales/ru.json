@@ -539,10 +539,6 @@
   },
   "workspace": {
     "search": "Найти",
-    "settingsNavigation": "Разделы настроек",
-    "itemCount_one": "{{formattedCount}} элемент",
-    "itemCount_few": "{{formattedCount}} элемента",
-    "itemCount_many": "{{formattedCount}} элементов",
-    "itemCount_other": "{{formattedCount}} элемента"
+    "settingsNavigation": "Разделы настроек"
   }
 }

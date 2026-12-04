@@ -322,32 +322,50 @@ pub enum DragAction {
     ToggleMaximize,
 }
 
+/// How far the pointer travels with the primary button held before the window moves,
+/// in window pixels on either axis (the drag threshold of a native title bar).
+pub const DRAG_THRESHOLD: f32 = 4.0;
+
 /// The drag surface of a header (`data-tauri-drag-region`). The move starts when the
-/// pointer moves with the primary button held, not on the press itself, so a click
-/// (and a double click) on the surface stays a click.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// pointer moves more than [`DRAG_THRESHOLD`] with the primary button held, not on the
+/// press itself: a click (and a double click) on the surface stays a click even when
+/// the hand trembles, and the window manager never takes the pointer away between the
+/// two clicks of a double click.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct DragSurface {
     armed: bool,
+    origin: (f32, f32),
 }
 
 impl DragSurface {
-    /// The primary button went down on the surface; `click_count` counts the clicks of
-    /// a multi-click.
-    pub fn press(&mut self, click_count: usize) -> Option<DragAction> {
+    /// The primary button went down on the surface at `(x, y)`; `click_count` counts the
+    /// clicks of a multi-click.
+    pub fn press(&mut self, click_count: usize, x: f32, y: f32) -> Option<DragAction> {
         if click_count >= 2 {
             self.armed = false;
             return Some(DragAction::ToggleMaximize);
         }
         self.armed = true;
+        self.origin = (x, y);
         None
     }
 
-    /// The pointer moved; `primary_held` says whether the primary button is still down.
-    pub fn moved(&mut self, primary_held: bool) -> Option<DragAction> {
-        if !std::mem::take(&mut self.armed) {
+    /// The pointer moved to `(x, y)`; `primary_held` says whether the primary button is
+    /// still down.
+    pub fn moved(&mut self, x: f32, y: f32, primary_held: bool) -> Option<DragAction> {
+        if !self.armed {
             return None;
         }
-        primary_held.then_some(DragAction::StartMove)
+        if !primary_held {
+            self.armed = false;
+            return None;
+        }
+        let (origin_x, origin_y) = self.origin;
+        if (x - origin_x).abs() <= DRAG_THRESHOLD && (y - origin_y).abs() <= DRAG_THRESHOLD {
+            return None;
+        }
+        self.armed = false;
+        Some(DragAction::StartMove)
     }
 
     pub fn release(&mut self) {
@@ -363,7 +381,7 @@ impl DragSurface {
 mod tests {
     use super::{
         resize_edges, DragAction, DragSurface, ResizeCursor, ResizeDirection, WindowControl,
-        WindowShape, WindowState, CLIENT_INSET,
+        WindowShape, WindowState, CLIENT_INSET, DRAG_THRESHOLD,
     };
     use crate::{
         icons::IconName,
@@ -565,34 +583,56 @@ mod tests {
     #[test]
     fn a_press_and_a_move_start_the_window_move_once() {
         let mut surface = DragSurface::default();
-        assert_eq!(surface.moved(true), None, "no press, no move");
+        assert_eq!(surface.moved(50.0, 50.0, true), None, "no press, no move");
 
-        assert_eq!(surface.press(1), None);
-        assert_eq!(surface.moved(true), Some(DragAction::StartMove));
+        assert_eq!(surface.press(1, 10.0, 10.0), None);
+        assert_eq!(surface.moved(30.0, 10.0, true), Some(DragAction::StartMove));
         assert_eq!(
-            surface.moved(true),
+            surface.moved(40.0, 10.0, true),
             None,
             "the window manager owns the move now"
         );
 
-        surface.press(1);
+        surface.press(1, 10.0, 10.0);
         surface.release();
-        assert_eq!(surface.moved(true), None, "a click is no move");
+        assert_eq!(surface.moved(30.0, 30.0, true), None, "a click is no move");
 
-        surface.press(1);
+        surface.press(1, 10.0, 10.0);
         assert_eq!(
-            surface.moved(false),
+            surface.moved(30.0, 30.0, false),
             None,
             "the button was let go elsewhere"
+        );
+        assert!(!surface.is_armed());
+    }
+
+    /// A trembling click is no move: the window moves only once the pointer has left
+    /// the threshold around the press, on either axis.
+    #[test]
+    fn a_move_within_the_threshold_keeps_the_press_a_click() {
+        let mut surface = DragSurface::default();
+        surface.press(1, 100.0, 20.0);
+        assert_eq!(surface.moved(103.0, 17.0, true), None);
+        assert_eq!(surface.moved(100.0 + DRAG_THRESHOLD, 20.0, true), None);
+        assert!(surface.is_armed(), "still a click");
+        assert_eq!(
+            surface.moved(100.0, 20.0 - DRAG_THRESHOLD - 1.0, true),
+            Some(DragAction::StartMove)
         );
     }
 
     #[test]
     fn a_double_click_toggles_maximize() {
         let mut surface = DragSurface::default();
-        surface.press(1);
-        assert_eq!(surface.press(2), Some(DragAction::ToggleMaximize));
+        surface.press(1, 10.0, 10.0);
+        // The hand trembles between the clicks: still no move.
+        assert_eq!(surface.moved(12.0, 11.0, true), None);
+        surface.release();
+        assert_eq!(
+            surface.press(2, 12.0, 11.0),
+            Some(DragAction::ToggleMaximize)
+        );
         assert!(!surface.is_armed());
-        assert_eq!(surface.moved(true), None);
+        assert_eq!(surface.moved(40.0, 40.0, true), None);
     }
 }

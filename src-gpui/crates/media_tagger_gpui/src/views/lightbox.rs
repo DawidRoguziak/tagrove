@@ -155,6 +155,8 @@ pub const TAG_FAILED_SELECTOR: &str = "lightbox-tag-failed";
 pub const RETRY_TAGS_ID: &str = "lightbox-retry-tags";
 pub const INFO_TOGGLE_ID: &str = "lightbox-info-toggle";
 pub const INFO_PANEL_SELECTOR: &str = "lightbox-info-panel";
+/// The Information section at the foot of the side panel: its toggle and its rows.
+pub const INFO_SECTION_SELECTOR: &str = "lightbox-info-section";
 pub const CONFIRM_SELECTOR: &str = "lightbox-delete-confirm-dialog";
 pub const CONFIRM_INPUT_SELECTOR: &str = "lightbox-delete-confirm-input";
 pub const CONFIRM_ERROR_SELECTOR: &str = "lightbox-delete-confirm-error";

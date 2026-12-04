@@ -520,8 +520,8 @@ fn the_input_and_the_list_start_37_pixels_into_the_field(cx: &mut TestAppContext
     // The Ctrl K hint is a 20 pixel pill: one `mono-sm` line and `py-0.5`.
     let hint = cx.debug_bounds(search::HINT_SELECTOR).expect("the hint");
     assert_eq!(f32::from(hint.size.height), 20.0);
-    // The capsule is at most 576 pixels wide (`max-w-xl`).
-    assert!(f32::from(field.size.width) <= 576.0, "{field:?}");
+    // The capsule is at most 1152 pixels wide (twice `max-w-xl`).
+    assert!(f32::from(field.size.width) <= 1152.0, "{field:?}");
     let offset = f32::from(input.origin.x - field.origin.x);
     assert_eq!(offset, 37.0);
     assert_eq!(
@@ -574,7 +574,7 @@ fn the_tools_divider_is_drawn() {
     let line = [line.r, line.g, line.b, 0xff];
     // The tools row of the floating header runs from y 66 to 92 (island at 10, its
     // border and padding, the 38 px search row, the gaps and the line between the
-    // rows), its dividers from 72 to 86. The island starts at x 208. In device pixels a
+    // rows), its divider from 72 to 86. The island starts at x 48. In device pixels a
     // divider must fill its whole logical pixel: a left border on a box that narrow is
     // drawn on at most its left half (and not at all at scale 1).
     let columns: Vec<u32> = (210 * scale..900 * scale)
@@ -583,7 +583,8 @@ fn the_tools_divider_is_drawn() {
                 && image.get_pixel(*x, 69 * scale).0 != line
         })
         .collect();
-    // Runs of adjacent columns: one per divider.
+    // Runs of adjacent columns: one per divider. The one divider stands between the
+    // media kind and the tag list (the item count and the divider before it are gone).
     let mut runs: Vec<Vec<u32>> = Vec::new();
     for x in &columns {
         match runs.last_mut() {
@@ -591,7 +592,7 @@ fn the_tools_divider_is_drawn() {
             _ => runs.push(vec![*x]),
         }
     }
-    assert_eq!(runs.len(), 2, "two dividers: {columns:?}");
+    assert_eq!(runs.len(), 1, "one divider: {columns:?}");
     for run in &runs {
         assert_eq!(
             run.len() as u32,
@@ -953,6 +954,40 @@ fn a_picked_suggestion_becomes_a_chip_without_a_submit(cx: &mut TestAppContext) 
     key(&fixture, "enter", &mut cx);
     let query = fixture.queries().pop().expect("a query");
     assert_eq!(query.tags_and, ["car".to_owned(), "dog".to_owned()]);
+}
+
+/// The combobox reads the caret as an offset into the whole draft, so a focus or a press
+/// counts the chips' part in: back in the field after a chip, no suggestion is for the
+/// chip's tag, and Enter submits instead of replacing the chip.
+#[gpui::test]
+fn a_caret_after_the_chips_suggests_nothing_for_a_chip(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&["camera", "car", "cat"]);
+    let (window, mut cx) = open(&fixture, cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    type_text(&fixture, "cat ", &mut cx);
+    assert_eq!(drawn_chips(&mut cx), 1);
+    assert!(cx.debug_bounds(search::LIST_SELECTOR).is_none());
+
+    // Away and back by Ctrl+K: the caret is after the chip.
+    key(&fixture, "tab", &mut cx);
+    assert!(!field_focused(&window, &mut cx));
+    key(&fixture, "ctrl-k", &mut cx);
+    assert!(field_focused(&window, &mut cx));
+    assert!(
+        cx.debug_bounds(search::LIST_SELECTOR).is_none(),
+        "no suggestions for the chip"
+    );
+
+    // A press in the input does the same.
+    let input = cx.debug_bounds(search::INPUT_SELECTOR).expect("the input");
+    click_at(&fixture, input.center(), &mut cx);
+    assert!(cx.debug_bounds(search::LIST_SELECTOR).is_none());
+
+    key(&fixture, "enter", &mut cx);
+    assert_eq!(text(&window, &mut cx), "cat ");
+    assert_eq!(fixture.queries().len(), 2, "Enter submits");
+    let query = fixture.queries().pop().expect("a query");
+    assert_eq!(query.tags_and, ["cat".to_owned()]);
 }
 
 #[gpui::test]

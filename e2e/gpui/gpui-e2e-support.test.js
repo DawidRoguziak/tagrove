@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SCREEN, validateRequest } from "./gpui-control-support.js";
+import { parseTargetName, SCREEN, validateRequest } from "./gpui-control-support.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -24,6 +24,7 @@ import { loadCatalog, requireScenario } from "./scenarios.js";
 import {
   E2E_SCENARIO,
   MINIMIZE_TOOLTIP,
+  PLACES,
   SECOND_TILE_FILE,
   SEEDED_FILES,
   SETTINGS_TOOLTIP,
@@ -34,8 +35,6 @@ import {
 // The session test of `bun run test:e2e:gpui` without a display: its steps run against a small
 // stand-in for the window, which answers each gpui:control command the way the application was
 // seen to, so a changed step or a wrong answer shows here before a real session is started.
-
-const near = (target, x, y) => Math.abs(target.x - x) <= 4 && Math.abs(target.y - y) <= 4;
 
 // The controls of the stand-in that have a tooltip.
 const TOOLTIPS = [
@@ -118,29 +117,30 @@ function standIn(faults = {}) {
     }
     if (chord !== "Control+a") state.allSelected = false;
   };
-  const click = (x, y) => {
+  // `target` is the @name a pointer command aims at, or undefined for a pixel point.
+  const click = (target) => {
     state.field = false;
-    if (near(TARGETS.searchField, x, y)) state.field = true;
-    else if (near(TARGETS.secondTile, x, y)) state.lightbox = true;
-    else if (near(TARGETS.bulkActionsButton, x, y)) {
+    if (target === TARGETS.searchField) state.field = true;
+    else if (target === TARGETS.secondTile) state.lightbox = true;
+    else if (target === TARGETS.bulkActionsButton) {
       state.mode = !state.mode;
       state.count = 0;
-    } else if (near(TARGETS.settingsButton, x, y)) state.view = "settings";
+    } else if (target === TARGETS.settingsButton) state.view = "settings";
   };
   const command = async (name, ...args) => {
     validateRequest({ command: name, args });
     commands.push([name, ...args]);
     if (name === "probe") return { idle: true, busy: [], snapshot: snapshot() };
     state.active = true;
-    const [x, y] = args.map(Number);
+    const target = args[0]?.startsWith?.("@") ? args[0] : undefined;
     if (name === "move") {
-      const text = TOOLTIPS.find(([target]) => near(target, x, y))?.[1] ?? null;
+      const text = TOOLTIPS.find(([control]) => control === target)?.[1] ?? null;
       // `idleBeforeTheNextTooltip`: a move from a shown tooltip is answered before the next
       // control's tooltip shows, as an idle rule that asks only whether some tooltip shows does.
       const early = faults.idleBeforeTheNextTooltip && state.tooltip !== null;
       state.tooltip = faults.noTooltip || early ? null : text;
     } else state.tooltip = null;
-    if (name === "click") click(x, y);
+    if (name === "click") click(target);
     if (name === "type") state.text += args[0];
     if (name === "keys") key(args);
     if (name === "wheel" && state.view === "settings") {
@@ -193,9 +193,11 @@ test("the smoke starts from a scenario of the catalogue and points inside the wi
   const scenario = requireScenario(await loadCatalog(), E2E_SCENARIO);
   assert.equal(scenario.seed, "control", "the seven synthetic files of the control seed");
   assert.equal(scenario.theme, "dark");
-  for (const [name, target] of Object.entries(TARGETS)) {
-    assert.ok(Number.isInteger(target.x) && target.x >= 0 && target.x < SCREEN.width, name);
-    assert.ok(Number.isInteger(target.y) && target.y >= 0 && target.y < SCREEN.height, name);
+  for (const [name, target] of Object.entries(TARGETS))
+    assert.doesNotThrow(() => parseTargetName(target), name);
+  for (const [name, place] of Object.entries(PLACES)) {
+    assert.ok(Number.isInteger(place.x) && place.x >= 0 && place.x < SCREEN.width, name);
+    assert.ok(Number.isInteger(place.y) && place.y >= 0 && place.y < SCREEN.height, name);
   }
   const names = SMOKE_STEPS.map((step) => step.name);
   assert.equal(new Set(names).size, names.length);
@@ -280,7 +282,7 @@ test("an answer that comes before the next control's tooltip fails the hover ste
   assert.equal(outcome.results.length, 2);
   assert.equal(outcome.results[1].ok, false);
   assert.match(outcome.results[1].error, /Minimize window/);
-  assert.deepEqual(window.commands.at(-1), ["move", "1134", "38"]);
+  assert.deepEqual(window.commands.at(-1), ["move", TARGETS.minimizeButton]);
 });
 
 test("evidence that cannot be taken never hides the step's own error", async () => {

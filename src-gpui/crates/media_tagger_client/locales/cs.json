@@ -539,10 +539,6 @@
   },
   "workspace": {
     "search": "Hledat",
-    "settingsNavigation": "Sekce nastavení",
-    "itemCount_one": "{{formattedCount}} položka",
-    "itemCount_few": "{{formattedCount}} položky",
-    "itemCount_many": "{{formattedCount}} položky",
-    "itemCount_other": "{{formattedCount}} položek"
+    "settingsNavigation": "Sekce nastavení"
   }
 }

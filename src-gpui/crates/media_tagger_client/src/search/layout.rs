@@ -2,8 +2,9 @@
 //! in CSS pixels, from the gallery mockups of design v2 (`docs/design/mockups`,
 //! "Unified Spotlight Search Capsule").
 
-/// The capsule: `flex-1 max-w-xl gap-2 pl-3 pr-1 py-1 rounded-full border
-/// bg-surface-container-low`, the border `primary` while the focus is in it.
+/// The capsule: `flex-1 gap-2 pl-3 pr-1 py-1 rounded-full border
+/// bg-surface-container-low`, the border `primary` while the focus is in it; at most
+/// `shell::search_row::SEARCH_MAX_WIDTH` wide (twice the mockup's `max-w-xl`).
 pub mod field {
     pub const GAP: f32 = 8.0;
     /// `pl-3`.

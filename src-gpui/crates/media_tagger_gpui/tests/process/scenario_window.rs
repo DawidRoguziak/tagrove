@@ -81,7 +81,7 @@ fn open(cx: &mut TestAppContext, id: &str) -> Layout {
     let viewport = cx.update(|window, _| window.viewport_size());
     let bounds = [
         gallery::HEADER_SELECTOR,
-        gallery::COUNT_SELECTOR,
+        gallery::SEARCH_SLOT_SELECTOR,
         gallery::EMPTY_STATE_SELECTOR,
     ]
     .into_iter()

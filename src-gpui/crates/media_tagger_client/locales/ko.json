@@ -539,10 +539,6 @@
   },
   "workspace": {
     "search": "검색",
-    "settingsNavigation": "설정 섹션",
-    "itemCount_one": "{{formattedCount}}개 항목",
-    "itemCount_few": "{{formattedCount}}개 항목",
-    "itemCount_many": "{{formattedCount}}개 항목",
-    "itemCount_other": "{{formattedCount}}개 항목"
+    "settingsNavigation": "설정 섹션"
   }
 }

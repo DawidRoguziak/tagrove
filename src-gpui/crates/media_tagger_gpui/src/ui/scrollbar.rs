@@ -739,8 +739,9 @@ mod tests {
             ("settings.rs", 2, 2),
             // The panel's upper part and the delete confirmation (`LightboxToolbar.tsx`).
             ("sidebar.rs", 2, 2),
-            // The frame of tags (`TagEditor.tsx`).
-            ("tag_editor.rs", 1, 1),
+            // The frame of tags (`TagEditor.tsx`), or the chips' own row of the
+            // lightbox's editor, whose field stands under it.
+            ("tag_editor.rs", 2, 2),
             // The list of tags (`TagListModal.tsx`).
             ("tag_list.rs", 1, 1),
         ]

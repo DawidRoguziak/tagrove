@@ -232,7 +232,7 @@ impl SearchBar {
             // the next frame instead of staying drawn over the tools row.
             cx.on_focus_in(&input_focus, window, |_, window, cx| {
                 cx.defer_in(window, |this, window, cx| {
-                    let caret = this.input.read(cx).selection_start();
+                    let caret = this.caret(cx);
                     let effects = this.combobox.focus_in(caret);
                     this.run(effects, window, cx);
                 });
@@ -303,6 +303,13 @@ impl SearchBar {
             .search()
             .filter_input()
             .to_owned()
+    }
+
+    /// The caret as an offset into the draft: the chips' part of the draft before the
+    /// input's own caret. The combobox works on the whole draft, so a caret counted from
+    /// the input's start would point into the chips.
+    fn caret(&self, cx: &App) -> usize {
+        split_draft(&self.draft(cx)).remainder_start + self.input.read(cx).selection_start()
     }
 
     /// The text the field shows: the chips' part of the draft, then the input's text.
@@ -449,7 +456,7 @@ impl SearchBar {
             // inactive window, so the session hears of this focus here; an active
             // window's listener follows and repeats nothing (the request is the same).
             if !window.is_window_active() {
-                let caret = self.input.read(cx).selection_start();
+                let caret = self.caret(cx);
                 effects.extend(self.combobox.focus_in(caret));
             }
         }
@@ -831,7 +838,7 @@ impl Render for SearchBar {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    let caret = this.input.read(cx).selection_start();
+                    let caret = this.caret(cx);
                     let effects = this.combobox.click(caret);
                     this.run(effects, window, cx);
                 }),
@@ -962,15 +969,19 @@ impl Render for SearchBar {
             .child(clear)
             .child(hooks::target(Target::Button("workspace.search"), submit));
 
-        div()
-            .id("search-field-slot")
-            .debug_selector(|| FIELD_SELECTOR.to_owned())
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .max_w(px(search_row::SEARCH_MAX_WIDTH))
-            .child(frame)
-            // Draws itself over the window while open; nothing otherwise.
-            .child(self.tag_list.clone())
+        // The field is no drag surface of the header around it
+        // (`data-tauri-drag-region="false"`); the empty room beside it is.
+        super::chrome::no_drag(
+            div()
+                .id("search-field-slot")
+                .debug_selector(|| FIELD_SELECTOR.to_owned())
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .max_w(px(search_row::SEARCH_MAX_WIDTH)),
+        )
+        .child(frame)
+        // Draws itself over the window while open; nothing otherwise.
+        .child(self.tag_list.clone())
     }
 }

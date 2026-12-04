@@ -689,8 +689,8 @@ fn a_narrow_window_has_a_drawer_that_escape_closes_before_the_lightbox(cx: &mut 
 }
 
 /// tag-editor (T-TAG-8): the side panel's tag editor with 24 chips and a long wrapped
-/// tag keeps its focused field in view inside the frame's 200 px at 1100 and at 600 px
-/// (the drawer) in the light theme, and a tag typed and entered is written and keeps the
+/// tag keeps its chips within 200 px above its focused field at 1100 and at 600 px (the
+/// drawer) in the light theme, and a tag typed and entered is written and keeps the
 /// field in view.
 #[gpui::test]
 fn a_side_panel_editor_with_many_chips_keeps_its_focused_field_in_view_at_1100_and_600(
@@ -784,9 +784,17 @@ fn a_side_panel_editor_with_many_chips_keeps_its_focused_field_in_view_at_1100_a
             frame
         };
         let frame = in_view(&mut cx);
+        let chips = cx
+            .debug_bounds(media_tagger_gpui::views::tag_editor::CHIPS_SELECTOR)
+            .expect("the chips' row");
         assert!(
-            frame.size.height <= px(201.0),
-            "{width}: at most 200 px high: {frame:?}"
+            chips.size.height <= px(201.0),
+            "{width}: the chips at most 200 px high: {chips:?}"
+        );
+        let input = cx.debug_bounds(tag_editor_input()).expect("the field");
+        assert!(
+            input.top() >= chips.bottom(),
+            "{width}: the field {input:?} stands under the chips {chips:?}"
         );
         let viewport = cx.update(|window, _| window.viewport_size());
         assert!(
@@ -835,6 +843,63 @@ fn a_side_panel_editor_with_many_chips_keeps_its_focused_field_in_view_at_1100_a
 
 fn tag_editor_input() -> &'static str {
     media_tagger_gpui::views::tag_editor::INPUT_SELECTOR
+}
+
+/// The side panel of `docs/design/mockups/media-detail.html`: the media group, then the
+/// tagging section with the chips on their own row above a boxed field as wide as the
+/// section, and Information at the foot of the panel, opened or not.
+#[gpui::test]
+fn the_side_panel_keeps_information_at_its_foot_and_the_tag_field_under_the_chips(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let _ = window;
+    cx.simulate_resize(size(px(1440.0), px(900.0)));
+    settle(&fixture, &mut cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+
+    let bounds = |selector: &'static str, cx: &mut VisualTestContext| {
+        cx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"))
+    };
+    let foot = |cx: &mut VisualTestContext| {
+        let upper = bounds(lightbox::SIDEBAR_UPPER_SELECTOR, cx);
+        let section = bounds(lightbox::INFO_SECTION_SELECTOR, cx);
+        assert!(
+            (section.bottom() - upper.bottom()).abs() <= px(1.0),
+            "Information {section:?} ends where the panel's part {upper:?} ends"
+        );
+        section
+    };
+    let closed = foot(&mut cx);
+    let tags = bounds("lightbox-tag-list", &mut cx);
+    assert!(
+        closed.top() > tags.bottom() + px(100.0),
+        "room between the tags {tags:?} and Information {closed:?}"
+    );
+    assert!(bounds(lightbox::GROUP_PANEL_SELECTOR, &mut cx).bottom() <= tags.top());
+
+    // The fixture's first asset has tags: chips above, then the field across the section.
+    let chips = bounds(
+        media_tagger_gpui::views::tag_editor::CHIPS_SELECTOR,
+        &mut cx,
+    );
+    let input = bounds(tag_editor_input(), &mut cx);
+    assert!(
+        input.top() >= chips.bottom() + px(11.0),
+        "{chips:?} {input:?}"
+    );
+    assert_eq!(input.size.height, px(36.0));
+    assert!((input.size.width - tags.size.width).abs() <= px(1.0));
+
+    // Opened, the rows push the toggle up and the section still ends at the foot.
+    click_selector(lightbox::INFO_TOGGLE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::INFO_PANEL_SELECTOR).is_some());
+    let opened = foot(&mut cx);
+    assert!(opened.top() < closed.top());
 }
 
 /// ui.redesign (T-LB-14; T-LB-15 is its theme repeat): at 600x400 and 320x360 the drawer

@@ -423,6 +423,167 @@ fn a_double_click_on_the_header_toggles_maximize(cx: &mut TestAppContext) {
     });
 }
 
+/// The empty room beside the search field, between the identity and the field and
+/// between the field and the window buttons, is drag surface too: a drag there moves
+/// the window and a double click maximises it. GPUI's test window answers both with
+/// `unimplemented!`.
+fn beside_the_search_field(right: bool, cx: &mut VisualTestContext) -> Point<gpui::Pixels> {
+    let field = cx
+        .debug_bounds(media_tagger_gpui::views::search::FIELD_SELECTOR)
+        .expect("the search field");
+    let edge = if right {
+        cx.debug_bounds(gallery::OPEN_SETTINGS_ID)
+            .expect("the settings button")
+            .left()
+    } else {
+        cx.debug_bounds(gallery::IDENTITY_SELECTOR)
+            .expect("the identity")
+            .right()
+    };
+    let (from, to) = if right {
+        (field.right(), edge)
+    } else {
+        (edge, field.left())
+    };
+    // The field takes the slot up to its 1152 px; what stays beside it is at
+    // least the row's 16 px gap.
+    assert!(
+        to - from >= gpui::px(15.),
+        "room beside the field: {from:?}..{to:?}"
+    );
+    Point::new((from + to) / 2.0, field.center().y)
+}
+
+#[gpui::test]
+#[should_panic(expected = "not implemented")]
+fn a_drag_left_of_the_search_field_starts_a_window_move(cx: &mut TestAppContext) {
+    let fixture = Fixture::empty();
+    let (_window, mut cx) = open_settled(&fixture, cx);
+    let point = beside_the_search_field(false, &mut cx);
+    cx.simulate_mouse_down(point, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        Point::new(point.x + gpui::px(30.), point.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+}
+
+#[gpui::test]
+#[should_panic(expected = "not implemented")]
+fn a_double_click_right_of_the_search_field_toggles_maximize(cx: &mut TestAppContext) {
+    let fixture = Fixture::empty();
+    let (_window, mut cx) = open_settled(&fixture, cx);
+    let point = beside_the_search_field(true, &mut cx);
+    cx.simulate_event(gpui::MouseDownEvent {
+        position: point,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+}
+
+/// The whole upper part of the island is drag surface, its padding included: a
+/// double click in the top left corner beside the logo maximises the window.
+#[gpui::test]
+#[should_panic(expected = "not implemented")]
+fn a_double_click_in_the_islands_top_padding_toggles_maximize(cx: &mut TestAppContext) {
+    let fixture = Fixture::empty();
+    let (_window, mut cx) = open_settled(&fixture, cx);
+    let header = cx
+        .debug_bounds(gallery::HEADER_SELECTOR)
+        .expect("the header");
+    let identity = cx
+        .debug_bounds(gallery::IDENTITY_SELECTOR)
+        .expect("the identity");
+    // Inside the island's border and above and left of the identity.
+    let corner = Point::new(header.left() + gpui::px(8.), header.top() + gpui::px(4.));
+    assert!(corner.x < identity.left() && corner.y < identity.top());
+    cx.simulate_event(gpui::MouseDownEvent {
+        position: corner,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+}
+
+/// A drag starting in the island's padding above the search field moves the window.
+#[gpui::test]
+#[should_panic(expected = "not implemented")]
+fn a_drag_in_the_islands_padding_above_the_search_field_starts_a_window_move(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::empty();
+    let (_window, mut cx) = open_settled(&fixture, cx);
+    let header = cx
+        .debug_bounds(gallery::HEADER_SELECTOR)
+        .expect("the header");
+    let field = cx
+        .debug_bounds(media_tagger_gpui::views::search::FIELD_SELECTOR)
+        .expect("the search field");
+    let above = Point::new(field.center().x, header.top() + gpui::px(4.));
+    assert!(above.y < field.top());
+    cx.simulate_mouse_down(above, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        Point::new(above.x + gpui::px(30.), above.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+}
+
+/// The lower part stays as it was: a press on the tools row's empty middle moves
+/// nothing.
+#[gpui::test]
+fn a_press_and_drag_in_the_tools_row_never_move_the_window(cx: &mut TestAppContext) {
+    let fixture = Fixture::empty();
+    let (window, mut cx) = open_settled(&fixture, cx);
+    let header = cx
+        .debug_bounds(gallery::HEADER_SELECTOR)
+        .expect("the header");
+    let empty = Point::new(header.center().x, header.bottom() - gpui::px(14.));
+    cx.simulate_mouse_down(empty, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        Point::new(empty.x + gpui::px(30.), empty.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_up(empty, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(view(&window, &cx), View::Gallery);
+}
+
+/// A press and a short drag inside the search field never move the window, and a
+/// move within the drag threshold beside it is still a click.
+#[gpui::test]
+fn presses_in_the_search_field_and_trembling_clicks_never_move_the_window(cx: &mut TestAppContext) {
+    let fixture = Fixture::empty();
+    let (window, mut cx) = open_settled(&fixture, cx);
+    let field = cx
+        .debug_bounds(media_tagger_gpui::views::search::FIELD_SELECTOR)
+        .expect("the search field");
+    let inside = Point::new(field.left() + gpui::px(60.), field.center().y);
+    cx.simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        Point::new(inside.x + gpui::px(40.), inside.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_up(inside, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+
+    let beside = beside_the_search_field(false, &mut cx);
+    cx.simulate_mouse_down(beside, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        Point::new(beside.x + gpui::px(2.), beside.y + gpui::px(1.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_up(beside, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(view(&window, &cx), View::Gallery);
+}
+
 /// WindowControls.test.tsx "runs native actions": the minimise button asks the window
 /// to minimise (GPUI's test window answers with `unimplemented!`).
 #[gpui::test]
@@ -460,7 +621,7 @@ fn a_secondary_click_opens_no_menu(cx: &mut TestAppContext) {
 
     for selector in [
         gallery::EMPTY_STATE_SELECTOR,
-        gallery::COUNT_SELECTOR,
+        gallery::IDENTITY_SELECTOR,
         gallery::HEADER_SELECTOR,
     ] {
         let position = center(selector, &mut cx);
@@ -476,7 +637,7 @@ fn a_secondary_click_opens_no_menu(cx: &mut TestAppContext) {
 }
 
 /// bootstrap.test.tsx "renders the bootstrap": the window opens on the gallery with the
-/// identity, the settings button and the count in its header.
+/// identity and the settings button in its header.
 #[gpui::test]
 fn the_window_opens_on_the_gallery_with_its_header(cx: &mut TestAppContext) {
     let fixture = Fixture::empty();
@@ -484,7 +645,7 @@ fn the_window_opens_on_the_gallery_with_its_header(cx: &mut TestAppContext) {
 
     assert_eq!(view(&window, &cx), View::Gallery);
     let header = cx.debug_bounds(gallery::HEADER_SELECTOR).unwrap();
-    for selector in [gallery::OPEN_SETTINGS_ID, gallery::COUNT_SELECTOR] {
+    for selector in [gallery::OPEN_SETTINGS_ID, gallery::IDENTITY_SELECTOR] {
         let bounds = cx.debug_bounds(selector).unwrap();
         assert!(
             header.contains(&bounds.origin) && header.contains(&bounds.bottom_right()),

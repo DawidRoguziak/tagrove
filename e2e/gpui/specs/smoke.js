@@ -10,20 +10,23 @@ import { SCREEN } from "../gpui-control-support.js";
 export const E2E_SCENARIO = "gallery-default";
 export const SEEDED_FILES = 7;
 
-// Where the smoke points, in pixels of the 1440x900 window of that start state. The window has
-// no DOM to look a control up in; these places are fixed by the layout of that start state.
+// The controls the smoke points at, as named targets (ADR 0063): the controller asks the
+// application where the last frame drew each one, so a change of the layout moves no step.
 export const TARGETS = Object.freeze({
-  // The gallery header is an island of at most 1024 px in the middle of the window
-  // (design v2, D11): the search row is centred on y 38, the tools row on y 79.
-  searchField: Object.freeze({ x: 600, y: 38 }),
-  settingsButton: Object.freeze({ x: 1102, y: 38 }),
+  searchField: "@search-field",
+  settingsButton: "@settings-button",
   // The first window control, beside the settings button.
-  minimizeButton: Object.freeze({ x: 1134, y: 38 }),
-  bulkActionsButton: Object.freeze({ x: 975, y: 79 }),
+  minimizeButton: "@button:window.minimize",
+  bulkActionsButton: "@bulk-toggle",
   // The second tile of the control seed's pinned order: control-1.png.
-  secondTile: Object.freeze({ x: 363, y: 227 }),
+  secondTile: "@tile:1"
+});
+
+// Places without a control, in pixels of the 1440x900 window of that start state.
+export const PLACES = Object.freeze({
   // Below the tiles: nothing to press and no tooltip.
   blankGallery: Object.freeze({ x: 720, y: 680 }),
+  // Anywhere on the settings page, for the wheel.
   settingsPage: Object.freeze({ x: 720, y: 500 })
 });
 export const SECOND_TILE_FILE = "control-1.png";
@@ -61,21 +64,21 @@ export const SMOKE_STEPS = Object.freeze([
   {
     name: "a tooltip appears on hover and goes when the pointer leaves",
     async run(command) {
-      const over = (await command("move", ...at(TARGETS.settingsButton))).snapshot;
+      const over = (await command("move", TARGETS.settingsButton)).snapshot;
       assert.equal(over.window.active, true, "the first input activates the window");
       assert.equal(over.tooltip, SETTINGS_TOOLTIP);
       // Straight from a shown tooltip to the next control: the application is idle only once
       // that control's own tooltip shows, a whole delay later.
-      const next = (await command("move", ...at(TARGETS.minimizeButton))).snapshot;
+      const next = (await command("move", TARGETS.minimizeButton)).snapshot;
       assert.equal(next.tooltip, MINIMIZE_TOOLTIP);
-      const away = (await command("move", ...at(TARGETS.blankGallery))).snapshot;
+      const away = (await command("move", ...at(PLACES.blankGallery))).snapshot;
       assert.equal(away.tooltip, null);
     }
   },
   {
     name: "a search changes the result count",
     async run(command) {
-      const focused = (await command("click", ...at(TARGETS.searchField))).snapshot;
+      const focused = (await command("click", TARGETS.searchField)).snapshot;
       assert.ok(
         focused.focus.includes("TextInput"),
         `the search field has the focus: ${focused.focus}`
@@ -97,7 +100,7 @@ export const SMOKE_STEPS = Object.freeze([
   {
     name: "a tile opens in the lightbox and Escape leaves it",
     async run(command) {
-      const open = (await command("click", ...at(TARGETS.secondTile))).snapshot;
+      const open = (await command("click", TARGETS.secondTile)).snapshot;
       assert.deepEqual(open.dialogs, ["lightbox"]);
       assert.equal(open.lightbox?.fileName, SECOND_TILE_FILE);
       assert.equal(open.lightbox.index, 1);
@@ -116,25 +119,25 @@ export const SMOKE_STEPS = Object.freeze([
   {
     name: "Ctrl+A selects every result in selection mode",
     async run(command) {
-      const mode = (await command("click", ...at(TARGETS.bulkActionsButton))).snapshot;
+      const mode = (await command("click", TARGETS.bulkActionsButton)).snapshot;
       assert.deepEqual(selectionOf(mode), { mode: true, count: 0 });
       const all = (await command("keys", "Control", "a")).snapshot;
       assert.deepEqual(selectionOf(all), { mode: true, count: SEEDED_FILES });
-      const off = (await command("click", ...at(TARGETS.bulkActionsButton))).snapshot;
+      const off = (await command("click", TARGETS.bulkActionsButton)).snapshot;
       assert.deepEqual(selectionOf(off), { mode: false, count: 0 });
     }
   },
   {
     name: "settings open, the page's overlay scrollbar reacts to the wheel, and Escape returns",
     async run(command) {
-      const page = (await command("click", ...at(TARGETS.settingsButton))).snapshot;
+      const page = (await command("click", TARGETS.settingsButton)).snapshot;
       assert.equal(page.view, "settings");
       assert.equal(page.gallery, null);
       assert.equal(page.settings.scrollTop, 0);
       const rest = scrollbar(page, "settings-page");
       assert.equal(rest?.visible, false, "no bar before the page is scrolled");
       assert.ok(rest.maxOffset > 0, "the page is longer than the window");
-      const scrolled = (await command("wheel", ...at(TARGETS.settingsPage), "3")).snapshot;
+      const scrolled = (await command("wheel", ...at(PLACES.settingsPage), "3")).snapshot;
       assert.ok(scrolled.settings.scrollTop > 0, `scrolled: ${scrolled.settings.scrollTop}`);
       const bar = scrollbar(scrolled, "settings-page");
       assert.equal(bar?.visible, true, "the bar shows after a wheel turn");

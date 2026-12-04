@@ -539,10 +539,6 @@
   },
   "workspace": {
     "search": "検索",
-    "settingsNavigation": "設定セクション",
-    "itemCount_one": "{{formattedCount}}件",
-    "itemCount_few": "{{formattedCount}}件",
-    "itemCount_many": "{{formattedCount}}件",
-    "itemCount_other": "{{formattedCount}}件"
+    "settingsNavigation": "設定セクション"
   }
 }

@@ -191,8 +191,12 @@ videos since epic E21 ([the video](#the-video)).
   that a 320 x 360 drawer still holds the whole delete confirmation), section headings in
   `label-lg`, 36 px fields, square copy and generate buttons of radius 12 and a full-width
   primary Apply. The tag chips of the shared `TagEditor` (also the bulk dock's) are pills in
-  `label-md`. Information opens with a chevron into rows of a 100 px label column and
-  `mono-sm` values. The action rail is a pill of round 36 px buttons with dividers between
+  `label-md`. In the panel they wrap in a row of their own (scrolling past 200 px) above a
+  36 px boxed field, `gap-gutter-md` apart, as the mockup's Tagging section without its
+  counters (`TagEditorVariant::separate_field`); the dock keeps chips and field in one
+  frame. Information sits at the foot of the panel (an auto top margin, so it follows the
+  sections once they fill the panel and it scrolls) and opens with a chevron into rows of a
+  100 px label column and `mono-sm` values. The action rail is a pill of round 36 px buttons with dividers between
   favourite and reset, the summary (dimensions in `primary`, the kind as the tiles' badge)
   and fullscreen and delete; a compact rail keeps two rows in a card. The video bar takes
   the palette's dark roles in both modes (`lightbox::video::controls::style`).

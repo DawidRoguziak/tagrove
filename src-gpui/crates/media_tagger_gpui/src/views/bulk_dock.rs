@@ -635,9 +635,24 @@ impl BulkDock {
         let focus = keyed_focus_handle(&id, window, cx);
         let focus_visible = focus_visible::ring_shows(&focus, window, cx);
         let disabled = count == 0;
-        let (error, on_error) = (roles.error, roles.on_error);
+        // Hovered, the counter warns as the lightbox's delete button does: the error
+        // container with its own text colour, for the count and the cross alike.
+        let (hover_fill, hover_text) = (roles.error_container, roles.on_error_container);
+        let group = SharedString::from(format!("{CLEAR_ID}-group"));
+        // `.bulk-dock-count`: the cross of the counter.
+        let cross = Icon::new(IconName::Close)
+            .size(header::COUNT_ICON_SIZE)
+            .heavy(true)
+            .color(color(roles.primary));
+        // Disabled, the counter has no hover: neither its fill nor its cross reacts.
+        let cross = if disabled {
+            cross
+        } else {
+            cross.group_hover_color(group.clone(), color(hover_text))
+        };
         let button = div()
             .id(id)
+            .when(!disabled, |button| button.group(group))
             .debug_selector(|| CLEAR_ID.to_owned())
             .role(Role::Button)
             .aria_label(label.clone())
@@ -661,13 +676,8 @@ impl BulkDock {
             .text_size(px(header::COUNT_FONT_SIZE))
             .font_weight(weight(TYPOGRAPHY.weight_semibold))
             .child(count.to_string())
-            .child(
-                // `[stroke-width:2.4]` on the cross of the counter (`BulkDock.tsx`).
-                Icon::new(IconName::Close)
-                    .size(header::COUNT_ICON_SIZE)
-                    .heavy(true)
-                    .color(color(roles.primary)),
-            );
+            // `[stroke-width:2.4]` on the cross of the counter (`BulkDock.tsx`).
+            .child(cross);
         if disabled {
             return button
                 .opacity(header::COUNT_DISABLED_OPACITY)
@@ -679,8 +689,8 @@ impl BulkDock {
             .cursor_pointer()
             .hover(move |style| {
                 style
-                    .bg(color(error))
-                    .text_color(color(on_error))
+                    .bg(color(hover_fill))
+                    .text_color(color(hover_text))
                     .border_color(gpui::transparent_black())
             })
             .when(focus_visible, |button| {

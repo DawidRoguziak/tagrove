@@ -1,5 +1,8 @@
 //! The shared tag editor (`src/features/tagging/TagEditor.tsx`): the assigned tags as
-//! chips and a borderless field in one frame, with the suggestions of the search field.
+//! chips and a field for a new one, with the suggestions of the search field. The bulk
+//! dock keeps chips and a borderless field in one frame; the lightbox's side panel shows
+//! the chips on their own above a boxed field (`TagEditorVariant::separate_field`,
+//! `docs/design/mockups/media-detail.html`).
 //!
 //! The lightbox (epic E16) and the bulk dock (epic E14) use it. The session of its field
 //! is a [`Combobox`](crate::search::Combobox) with [`TAG_EDITOR_COMBOBOX`]: no item is
@@ -31,6 +34,14 @@ impl TagEditorVariant {
             Self::Lightbox => "lightbox-tag-list",
             Self::Bulk => "bulk-tag-list",
         }
+    }
+
+    /// Whether the field stands apart from the chips: the side panel of the lightbox
+    /// draws the chips as a wrapping row of their own and a boxed field under them (the
+    /// mockup's "Tagging" section, without its counters); the dock keeps the field
+    /// inline after the last chip in one frame.
+    pub const fn separate_field(self) -> bool {
+        matches!(self, Self::Lightbox)
     }
 }
 
@@ -91,9 +102,11 @@ pub mod layout {
     pub const GAP: f32 = 6.0;
     pub const PADDING: f32 = 8.0;
     pub const RADIUS: f32 = RADII.md;
-    /// Lightbox: `max-h-[200px] min-h-[48px]`.
+    /// Lightbox: the chips scroll after 200 px; the field under them is a boxed field
+    /// as high as the panel's other fields, `gap-gutter-md` below the chips.
     pub const LIGHTBOX_MAX_HEIGHT: f32 = 200.0;
-    pub const LIGHTBOX_MIN_HEIGHT: f32 = 48.0;
+    pub const LIGHTBOX_FIELD_HEIGHT: f32 = 36.0;
+    pub const LIGHTBOX_FIELD_GAP: f32 = 12.0;
     /// Bulk dock: `max-h-36`.
     pub const BULK_MAX_HEIGHT: f32 = 144.0;
     /// A chip (design v2, D19; `chip-input` of the mockups): a pill, `gap-1 pl-2.5
@@ -148,11 +161,12 @@ pub fn editor_visuals(tokens: &ThemeTokens, variant: TagEditorVariant) -> Editor
         status_padding_x: 0.0,
     };
     match variant {
-        // A field of the side panel: the fill of a boxed field.
+        // The side panel: the chips lie on the panel and the boxed field draws its own
+        // frame with the fill of the panel's other fields.
         TagEditorVariant::Lightbox => EditorVisuals {
             background: field_visuals(tokens, FieldChrome::Boxed, FieldState::default()).background,
             max_height: layout::LIGHTBOX_MAX_HEIGHT,
-            min_height: layout::LIGHTBOX_MIN_HEIGHT,
+            min_height: 0.0,
             status_padding_x: layout::LIGHTBOX_STATUS_PADDING_X,
             ..shared
         },
@@ -262,7 +276,9 @@ mod tests {
         let tokens = Theme::from(ThemeName::Dark).tokens();
         let lightbox = editor_visuals(tokens, TagEditorVariant::Lightbox);
         let bulk = editor_visuals(tokens, TagEditorVariant::Bulk);
-        assert_eq!((lightbox.max_height, lightbox.min_height), (200.0, 48.0));
+        assert_eq!((lightbox.max_height, lightbox.min_height), (200.0, 0.0));
+        assert!(TagEditorVariant::Lightbox.separate_field());
+        assert!(!TagEditorVariant::Bulk.separate_field());
         assert_eq!((bulk.max_height, bulk.min_height), (144.0, 0.0));
         assert_eq!(bulk.background, tokens.roles.surface_container_low);
         assert_eq!(TagEditorVariant::Bulk.test_id(), "bulk-tag-list");

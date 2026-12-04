@@ -362,6 +362,16 @@ mod tests {
         assert_eq!(shell::backdrop_padding(StageKind::Video, 600.0), 20.0);
     }
 
+    /// The delete confirmation's description is `body-sm`: 13 px on an 18 px line.
+    #[test]
+    fn the_confirmation_describes_in_body_sm() {
+        let body_sm = crate::theme::TYPOGRAPHY.body_sm;
+        assert_eq!(confirm::DESCRIPTION_SIZE, body_sm.size);
+        let line = confirm::DESCRIPTION_SIZE * confirm::DESCRIPTION_LINE_HEIGHT;
+        assert!((line - body_sm.line_height_px()).abs() < 1e-4, "{line}");
+        assert!((line - 18.0).abs() < 1e-4, "{line}");
+    }
+
     /// Design v2 (D19): the panel is 360 px wide beside the media from 768 px on, and
     /// a drawer of at most the dialog's width below that.
     #[test]

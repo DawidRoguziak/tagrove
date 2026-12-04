@@ -240,6 +240,7 @@ test("run options: defaults, and --in-place, the adapter and unknown options are
     base: "main",
     crates: ["core", "client"],
     files: [],
+    res: [],
     jobs: 4,
     list: false,
     shard: null
@@ -273,6 +274,8 @@ test("cargo-mutants runs on the sandbox's paths with the project's config", () =
   assert.equal(value("--package"), CRATES.client);
   assert.equal(value("--in-diff"), "/work/out/run-input/diff.patch");
   assert.ok(!args.includes("--in-place"));
+  const filtered = cargoMutantsArgs(parseRunArgs(["--re", "parse_filter_tags"]), null);
+  assert.equal(filtered[filtered.indexOf("--re") + 1], "parse_filter_tags");
   assert.ok(!cargoMutantsArgs(parseRunArgs(["--all"]), null).includes("--in-diff"));
 });
 

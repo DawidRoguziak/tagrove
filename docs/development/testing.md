@@ -548,7 +548,7 @@ bun run mutants --crate core --all --shard 0/10 --jobs 4   # one tenth of the wh
 bun run mutants --list                  # what would be mutated, nothing runs
 ```
 
-Options: `--all` (every mutant of the selected crates instead of the diff), `--base <ref>` (default `main`), `--crate core|client` (repeatable, default both), `--file <glob>` (relative to `src-gpui`), `--jobs <1-8>` (default 4), `--shard k/n`, `--list`. `--in-place` and the GPUI adapter are refused.
+Options: `--all` (every mutant of the selected crates instead of the diff), `--base <ref>` (default `main`), `--crate core|client` (repeatable, default both), `--file <glob>` (relative to `src-gpui`), `--re <regex>` (only mutants whose name, as `--list` shows it, matches), `--jobs <1-8>` (default 4), `--shard k/n`, `--list`. `--in-place` and the GPUI adapter are refused.
 
 **The sandbox.** `/usr`, `/etc`, `~/.cargo`, `~/.rustup` and `src-gpui/` are read-only; the rest of `/home` (the library, the profiles, the checkout outside `src-gpui`), `/run` and `/var` do not exist inside. It writes only to `src-gpui/target-mutants/` (ignored), a private 4 GiB `/tmp` and an empty HOME in memory. No network, no session bus, no display, its own PID namespace, no capabilities. A systemd user scope caps it at 16 GiB of memory without swap and 4096 tasks, at low CPU and I/O weight, and the script stops the run when the disk falls under 50 GiB free or `target-mutants` passes 80 GiB. `sandbox-check` proves this with a probe of 19 checks; a failing check ends the run before cargo-mutants starts.
 

@@ -488,6 +488,21 @@ mod tests {
         assert!((text * resolver::INPUT_DISABLED_OPACITY - 0.22).abs() < 1e-6);
     }
 
+    /// The `primary` tint of the current link, the folder tile and the chosen language
+    /// (`settings.html`: `bg-light-primary/10 dark:bg-dark-primary/15`): a faint wash
+    /// in each mode, a little stronger in the dark one.
+    #[test]
+    fn the_primary_tint_is_ten_percent_light_and_fifteen_dark() {
+        use crate::theme::ThemeName;
+        assert_eq!(
+            (
+                super::tint_percent(ThemeName::Light),
+                super::tint_percent(ThemeName::Dark)
+            ),
+            (10, 15)
+        );
+    }
+
     /// The page is centred and at most 1152 px wide; narrower, its columns keep the
     /// page padding from the window's edges.
     #[test]

@@ -991,6 +991,11 @@ mod tests {
             };
             assert_eq!(tokens.island_shadow()[0].offset_y, offset);
             assert_eq!(tokens.island_shadow().len(), 2);
+            // Tailwind's layers pull in (a negative spread): the shadow falls below the
+            // island and never shows as a halo beside it.
+            for layer in tokens.island_shadow() {
+                assert!(layer.spread < 0.0, "{:?}: {layer:?}", tokens.name);
+            }
             assert_eq!(tokens.island_fill(), fill);
             assert!(fill.is_opaque());
         }

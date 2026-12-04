@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 //     --crate core|client   only this crate (repeatable; default both)
 //     --file <glob>         only files matching (repeatable; relative to src-gpui)
 //     --jobs <n>            parallel builds of cargo-mutants (default 4)
+//     --re <regex>          only mutants whose name (as --list shows it) matches (repeatable)
 //     --shard <k/n>         only shard k of n (0-based), to split a long run
 //     --list                list the mutants, run nothing
 
@@ -209,6 +210,7 @@ export function parseRunArgs(argv) {
     base: "main",
     crates: [],
     files: [],
+    res: [],
     jobs: 4,
     list: false,
     shard: null
@@ -224,6 +226,7 @@ export function parseRunArgs(argv) {
     else if (arg === "--list") options.list = true;
     else if (arg === "--base") options.base = value();
     else if (arg === "--file") options.files.push(value());
+    else if (arg === "--re") options.res.push(value());
     else if (arg === "--shard") {
       const shard = value();
       const match = /^(\d+)\/(\d+)$/.exec(shard);
@@ -267,6 +270,7 @@ export function cargoMutantsArgs(options, diffFile) {
   ];
   for (const name of options.crates) args.push("--package", CRATES[name]);
   for (const glob of options.files) args.push("--file", glob);
+  for (const re of options.res) args.push("--re", re);
   if (options.shard) args.push("--shard", options.shard);
   if (diffFile) args.push("--in-diff", diffFile);
   if (options.list) args.push("--list");

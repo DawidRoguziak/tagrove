@@ -280,6 +280,12 @@ mod tests {
         assert!(TagEditorVariant::Lightbox.separate_field());
         assert!(!TagEditorVariant::Bulk.separate_field());
         assert_eq!((bulk.max_height, bulk.min_height), (144.0, 0.0));
+        // The lightbox's status text (loading, no tags) keeps `px-1` from the panel's
+        // edge; the dock's sits flush on its island.
+        assert_eq!(
+            (lightbox.status_padding_x, bulk.status_padding_x),
+            (4.0, 0.0)
+        );
         assert_eq!(bulk.background, tokens.roles.surface_container_low);
         assert_eq!(TagEditorVariant::Bulk.test_id(), "bulk-tag-list");
         assert_eq!(

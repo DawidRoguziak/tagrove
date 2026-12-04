@@ -2411,6 +2411,57 @@ mod tests {
     }
 
     #[test]
+    fn inspects_and_restores_a_format_one_bundle_of_an_unmarked_legacy_library() {
+        // Format-1 manifests come from earlier MediaTagger exports; their database
+        // carries no application or schema markers and is accepted as legacy input.
+        let tmp = tempdir().expect("tempdir");
+        let root = tmp.path().join("media");
+        fs::create_dir_all(&root).expect("create root");
+        let legacy_db = tmp.path().join("legacy.db");
+        create_legacy_library_without_file_name(&legacy_db, &root, "/old-profile/thumbs/photo.jpg");
+
+        let archive = tmp.path().join("format-one.zip");
+        {
+            let mut zip = zip::ZipWriter::new(fs::File::create(&archive).expect("create archive"));
+            zip.start_file("manifest.json", zip::write::SimpleFileOptions::default())
+                .expect("start manifest");
+            zip.write_all(
+                serde_json::json!({
+                    "format_version": 1,
+                    "source_platform": "linux",
+                    "roots": [root.to_string_lossy()],
+                    "source_thumbs_dir": "/old-profile/thumbs",
+                })
+                .to_string()
+                .as_bytes(),
+            )
+            .expect("write manifest");
+            zip.start_file("media.db", zip::write::SimpleFileOptions::default())
+                .expect("start media db");
+            zip.write_all(&fs::read(&legacy_db).expect("read legacy db"))
+                .expect("write media db");
+            zip.finish().expect("finish archive");
+        }
+
+        let (db_path, thumbs_dir) = empty_profile(&tmp.path().join("profile"));
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
+        let inspection = inspect_db_bundle(archive.to_string_lossy().into_owned(), &state)
+            .expect("inspect format-1 bundle");
+        assert_eq!(inspection.format_version, Some(1));
+        assert_eq!(inspection.roots, vec![root.to_string_lossy().into_owned()]);
+
+        import_db_bundle(
+            archive.to_string_lossy().into_owned(),
+            Vec::new(),
+            &state,
+            &state.database.maintenance().expect("maintenance"),
+        )
+        .expect("import format-1 bundle");
+        let conn = db::open_connection(&db_path).expect("open restored db");
+        assert_eq!(restored_asset(&conn).3, vec!["travel".to_string()]);
+    }
+
+    #[test]
     fn format_two_import_drops_unresolved_thumbnail_references_instead_of_rejecting() {
         let tmp = tempdir().expect("tempdir");
         let root = tmp.path().join("media");
@@ -2660,6 +2711,66 @@ mod tests {
             &mut zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap()
         )
         .is_ok());
+    }
+
+    #[test]
+    fn export_into_the_thumbnail_directory_does_not_archive_itself() {
+        // AppState allows a thumbnail directory outside the profile; an archive
+        // written into it must not carry the previous archive at that path or
+        // its own temporary file as thumbnails.
+        let tmp = tempdir().expect("tempdir");
+        let base = tmp.path().canonicalize().expect("canonical tempdir");
+        let profile_dir = base.join("profile");
+        fs::create_dir_all(&profile_dir).expect("create profile");
+        let db_path = profile_dir.join("media.db");
+        let thumbs_dir = base.join("thumbs");
+        fs::create_dir_all(&thumbs_dir).expect("create thumbs dir");
+        fs::write(thumbs_dir.join("a.jpg"), b"thumb").expect("write thumb");
+        let archive_path = thumbs_dir.join("backup.zip");
+        fs::write(&archive_path, b"previous backup").expect("write previous backup");
+        let conn = db::open_connection(&db_path).expect("open db");
+        db::init_schema(&conn).expect("init schema");
+        drop(conn);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
+
+        let summary = export_db_bundle(
+            archive_path.to_string_lossy().into_owned(),
+            &state,
+            &state.database.maintenance().expect("maintenance"),
+        )
+        .expect("export bundle");
+
+        assert_eq!(summary.copied_thumbnails, 1);
+        let mut archive =
+            zip::ZipArchive::new(fs::File::open(&archive_path).expect("open archive"))
+                .expect("read archive");
+        let mut names = (0..archive.len())
+            .map(|index| {
+                archive
+                    .by_index(index)
+                    .expect("archive entry")
+                    .name()
+                    .expect("entry name")
+                    .to_string()
+            })
+            .collect::<Vec<_>>();
+        names.sort();
+        assert_eq!(names, vec!["manifest.json", "media.db", "thumbs/a.jpg"]);
+    }
+
+    #[test]
+    fn bundle_limits_match_the_documented_contract() {
+        // docs/subsystems/data-safety-and-portability.md documents these limits;
+        // a bundle within them that an earlier build wrote must stay importable.
+        const MIB: u64 = 1 << 20;
+        const GIB: u64 = 1 << 30;
+        assert_eq!(super::MAX_ARCHIVE_BYTES, 128 * GIB);
+        assert_eq!(super::MAX_ARCHIVE_ENTRIES, 2_000_000);
+        assert_eq!(super::MAX_CENTRAL_DIRECTORY_BYTES, GIB);
+        assert_eq!(super::MAX_ENTRY_BYTES, 16 * GIB);
+        assert_eq!(super::MAX_EXPANDED_BYTES, 256 * GIB);
+        assert_eq!(super::MAX_COMPRESSION_RATIO, 1_000);
+        assert_eq!(super::MAX_MANIFEST_BYTES, MIB);
     }
 
     #[test]

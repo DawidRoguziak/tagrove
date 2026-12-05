@@ -116,7 +116,7 @@ use crate::{
     prefs::{Prefs, PrefsStore},
     progress,
     search::{
-        run_suggestion_effect,
+        run_suggestion_effect, serialize_tag_token,
         suggestions::SuggestionIndexCache,
         tag_list::{TagList, TagListEffect, TagListInput},
         EditorId, Search, SearchCommand, SuggestionClient, SuggestionEffect, SuggestionEvent,
@@ -126,6 +126,7 @@ use crate::{
         duplicates::{AppliedDuplicates, DuplicateScan},
         model::{ClearedLibrary, FolderAddition, RemovedRoot, VideoTools},
         progress::ThumbnailCounts,
+        tags::{run_tags_call, TagsCall, TagsCommand, TagsEffect, TagsInput, TagsPage},
         transfer::{BundleCounts, BundleInspection, CsvImported},
         FolderPickerRequest, OperationId, PathDialogRequest, Settings, SettingsCall,
         SettingsCommand, SettingsEffect, SettingsInput, SettingsReply, SettingsSection,
@@ -279,6 +280,11 @@ pub enum RuntimeInput {
     /// progress event of a settings operation. The answers of the library to the
     /// settings model's tickets are passed on by the runtime itself.
     Settings(SettingsInput),
+    /// A command of the settings' tags page, a reply of its backend calls or one of its
+    /// timers ([`TagsPage`]). The page is told when it is shown and hidden, and of a
+    /// library reset, by the runtime itself; the answer of its icon dialog arrives as
+    /// `SettingsInput::PathPicked` with an operation ID of its range.
+    TagsPage(TagsInput),
     /// Lists the scan roots again; an earlier listing still running is superseded.
     RefreshScanRoots,
     ScanRootsLoaded {
@@ -355,6 +361,13 @@ pub enum RuntimeEffect {
     /// A backend call of a settings operation, after a progress subscription when
     /// the call reports progress ([`SettingsCall::progress`]).
     Settings(SettingsCall),
+    /// A backend call of the tags page, answered with [`RuntimeInput::TagsPage`].
+    TagsCall(TagsCall),
+    /// Send [`TagsInput::TimerFired`] with this token after `delay`.
+    TagsTimer {
+        token: RequestToken,
+        delay: Duration,
+    },
     ListScanRoots(RequestToken),
     /// `scan_startup_roots`, with the progress of the startup operation forwarded to
     /// the settings model when it began.
@@ -402,6 +415,8 @@ pub struct AppRuntime {
     query_events: Vec<QueryEvent>,
     /// The settings page's operations, confirmations and video tools.
     settings: Settings,
+    /// The tags page of the settings: categories, the list and the edit modal.
+    tags_page: TagsPage,
     scan_roots: Vec<ScanRoot>,
     scan_roots_error: Option<BackendError>,
     scan_roots_request: RequestSlot,
@@ -449,6 +464,7 @@ impl AppRuntime {
             tag_list_apply: false,
             query_events: Vec::new(),
             settings: Settings::new(),
+            tags_page: TagsPage::new(),
             scan_roots: Vec::new(),
             scan_roots_error: None,
             scan_roots_request: RequestSlot::default(),
@@ -662,6 +678,11 @@ impl AppRuntime {
         &self.settings
     }
 
+    /// The tags page of the settings: its categories, list, modal and writes.
+    pub fn tags_page(&self) -> &TagsPage {
+        &self.tags_page
+    }
+
     /// The folder dialog a settings operation waits for, once: the adapter opens it
     /// and answers with [`SettingsInput::FoldersPicked`].
     pub fn take_folder_picker_request(&mut self) -> Option<FolderPickerRequest> {
@@ -670,8 +691,13 @@ impl AppRuntime {
 
     /// The file dialog an import or export waits for, once: the adapter opens it and
     /// answers with [`SettingsInput::PathPicked`].
+    ///
+    /// The tags page's icon dialog comes the same way (its operation IDs are of its own
+    /// range, [`TagsPage::owns_dialog`]), and its answer as well.
     pub fn take_path_dialog_request(&mut self) -> Option<PathDialogRequest> {
-        self.settings.take_path_dialog_request()
+        self.settings
+            .take_path_dialog_request()
+            .or_else(|| self.tags_page.take_dialog_request())
     }
 
     /// Why the last preference save failed; `None` after one that succeeded. A
@@ -703,6 +729,14 @@ impl AppRuntime {
         if replaces_icons {
             self.reset_tag_icons();
         }
+        // Every reset may have rewritten tags or definitions: the tags page reads again.
+        let resets = matches!(
+            input,
+            LibraryInput::Reset(_) | LibraryInput::EndMaintenance { reset: Some(_), .. }
+        );
+        if resets {
+            self.feed_tags_page(TagsInput::LibraryReset, effects);
+        }
         effects.extend(
             self.library
                 .handle(input)
@@ -712,6 +746,12 @@ impl AppRuntime {
                     effect => RuntimeEffect::Library(effect),
                 }),
         );
+        // After the reset above: the queue the reset drops is not sent when the
+        // barrier comes down, and a write asked meanwhile is held back by it.
+        let maintenance = self.library.maintenance_active();
+        if maintenance != self.tags_page.maintenance() {
+            self.feed_tags_page(TagsInput::Maintenance(maintenance), effects);
+        }
     }
 
     /// Runs what the selection asked for and brings it in line with the library: its
@@ -931,6 +971,63 @@ impl AppRuntime {
         }
     }
 
+    /// Hands `input` to the tags page and applies what it asks of the runtime: its
+    /// backend calls and timers through the runner, the vocabulary's refresh, the
+    /// query's refresh and "Show in gallery" in this turn.
+    fn feed_tags_page(&mut self, input: TagsInput, effects: &mut Vec<RuntimeEffect>) {
+        for effect in self.tags_page.handle(input) {
+            match effect {
+                TagsEffect::Call(call) => effects.push(RuntimeEffect::TagsCall(call)),
+                TagsEffect::Timer { token, delay } => {
+                    effects.push(RuntimeEffect::TagsTimer { token, delay });
+                }
+                TagsEffect::DefinitionsChanged => self.library_step(
+                    LibraryInput::Vocabulary(VocabularyInput::RefreshAfterDefinitionWrite {
+                        ticket: None,
+                    }),
+                    effects,
+                ),
+                TagsEffect::RefreshTagQuery => {
+                    // The core's sessions are stale through the general revision, but
+                    // cached pages would show the old result until the next read.
+                    let filters = self.library.query().filters();
+                    if !filters.include.is_empty() || !filters.exclude.is_empty() {
+                        self.library_step(LibraryInput::Query(QueryInput::Refresh), effects);
+                    }
+                }
+                TagsEffect::ShowInGallery(name) => {
+                    let input = serialize_tag_token(&name, false);
+                    if let Some(filters) = self.search.handle(SearchCommand::ApplyInput(input)) {
+                        self.library_step(
+                            LibraryInput::Query(QueryInput::ApplyFilters(filters)),
+                            effects,
+                        );
+                    }
+                    self.close_settings();
+                }
+            }
+        }
+    }
+
+    /// Tells the tags page whether it is the page shown.
+    fn sync_tags_page(&mut self, effects: &mut Vec<RuntimeEffect>) {
+        let shown = self.view == View::Settings && self.settings_page == SettingsSection::Tags;
+        if shown != self.tags_page.is_visible() {
+            let command = if shown {
+                TagsCommand::Show
+            } else {
+                TagsCommand::Hide
+            };
+            self.feed_tags_page(TagsInput::Command(command), effects);
+        }
+    }
+
+    fn close_settings(&mut self) {
+        self.view = View::Gallery;
+        self.highlight_scan = false;
+        self.settings.page_left();
+    }
+
     /// Forgets every icon and makes the next turn sync the model again, also when the
     /// vocabulary is the same one: a refresh that reads equal tags bumps no version.
     fn reset_tag_icons(&mut self) {
@@ -1076,6 +1173,7 @@ impl Model for AppRuntime {
         // Whatever the input changed, the bulk model and the lightbox model look at
         // it in the same turn.
         self.drive_models(bulk, lightbox, &mut effects);
+        self.sync_tags_page(&mut effects);
         self.sync_tag_icons(&mut effects);
         effects
     }
@@ -1110,9 +1208,7 @@ impl AppRuntime {
                 Vec::new()
             }
             RuntimeInput::CloseSettings => {
-                self.view = View::Gallery;
-                self.highlight_scan = false;
-                self.settings.page_left();
+                self.close_settings();
                 Vec::new()
             }
             RuntimeInput::OpenFirstFolderSettings => {
@@ -1189,7 +1285,33 @@ impl AppRuntime {
                 .into_iter()
                 .map(RuntimeEffect::TagIcons)
                 .collect(),
+            RuntimeInput::Settings(SettingsInput::PathPicked { op, result })
+                if TagsPage::owns_dialog(op) =>
+            {
+                let mut effects = Vec::new();
+                self.feed_tags_page(TagsInput::IconPicked { op, result }, &mut effects);
+                effects
+            }
+            RuntimeInput::Settings(SettingsInput::Command(
+                SettingsCommand::ExportCsv
+                | SettingsCommand::ImportCsv
+                | SettingsCommand::ExportDbBundle
+                | SettingsCommand::ImportDbBundle,
+            )) if self.tags_page.dialog_pending() => {
+                // The adapter keeps one file dialog at a time.
+                Vec::new()
+            }
             RuntimeInput::Settings(input) => self.settings_input(input),
+            RuntimeInput::TagsPage(TagsInput::Command(TagsCommand::ChooseIcon))
+                if self.settings.may_ask_for_path() =>
+            {
+                Vec::new()
+            }
+            RuntimeInput::TagsPage(input) => {
+                let mut effects = Vec::new();
+                self.feed_tags_page(input, &mut effects);
+                effects
+            }
             RuntimeInput::RefreshScanRoots => vec![self.refresh_scan_roots()],
             RuntimeInput::ScanRootsLoaded { token, result } => {
                 if !self.scan_roots_request.finish(token) {
@@ -1562,6 +1684,12 @@ impl Runner<AppRuntime> for RuntimeRunner {
                 );
             }
             RuntimeEffect::Settings(call) => self.run_settings_call(call, dispatch),
+            RuntimeEffect::TagsCall(call) => {
+                run_tags_call(&self.backend, call, dispatch, RuntimeInput::TagsPage);
+            }
+            RuntimeEffect::TagsTimer { token, delay } => {
+                dispatch.after(delay, RuntimeInput::TagsPage(TagsInput::TimerFired(token)));
+            }
             RuntimeEffect::SavePrefs(prefs) => {
                 let store = Arc::clone(&self.prefs);
                 dispatch.call(

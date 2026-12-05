@@ -18,7 +18,11 @@ use crate::{
     library::QueryError,
     model::Driver,
     prefs::{MemoryPrefsStore, Prefs, PrefsStore},
-    settings::{SettingsCommand, SettingsSection},
+    search::SearchCommand,
+    settings::{
+        tags::{TagsCommand, TagsInput},
+        SettingsCommand, SettingsInput, SettingsSection,
+    },
     theme::{Palette, Theme, ThemeName},
 };
 
@@ -1565,4 +1569,214 @@ fn a_restored_library_fetches_its_icons_again() {
         fx.runtime().tag_icons().bytes(1, 1).map(|png| png[0]),
         Some(9)
     );
+}
+
+fn tags_page_fixture() -> Fixture {
+    use media_tagger_core::models::{TagDefinitionPage, TagDefinitionRow, TagLinks};
+    let fx = Fixture::new();
+    fx.backend
+        .on_list_tag_definitions(|_, _, _, _| {
+            Ok(TagDefinitionPage {
+                items: Vec::new(),
+                total: 0,
+            })
+        })
+        .on_get_tag_definition(|id| {
+            Ok(Some(TagDefinitionRow {
+                tag: TagInfo::plain(id, "dana"),
+                media_count: 2,
+                meta_tag_count: 0,
+            }))
+        })
+        .on_get_tag_links(|_| {
+            Ok(TagLinks {
+                meta_tags: Vec::new(),
+                members: Vec::new(),
+            })
+        });
+    fx
+}
+
+fn tags(command: TagsCommand) -> RuntimeInput {
+    RuntimeInput::TagsPage(TagsInput::Command(command))
+}
+
+#[test]
+fn the_tags_page_reads_only_while_it_is_the_page_shown() {
+    let mut fx = tags_page_fixture();
+    fx.send(RuntimeInput::ShowSettingsPage(SettingsSection::Tags));
+    fx.settle();
+    assert!(
+        !fx.runtime().tags_page().is_visible(),
+        "the settings are closed"
+    );
+    assert_eq!(fx.calls("list_tag_definitions"), 0);
+
+    fx.send(RuntimeInput::OpenSettings);
+    assert!(fx.runtime().tags_page().is_visible());
+    fx.settle();
+    assert_eq!(fx.calls("list_tag_definitions"), 1);
+    assert_eq!(fx.calls("list_tag_categories"), 1);
+
+    fx.send(tags(TagsCommand::OpenEditor(7)));
+    fx.settle();
+    fx.send(RuntimeInput::ShowSettingsPage(SettingsSection::Scan));
+    assert!(!fx.runtime().tags_page().is_visible());
+    assert!(fx.runtime().tags_page().editor().is_none());
+    fx.send(RuntimeInput::ShowSettingsPage(SettingsSection::Tags));
+    assert!(fx.runtime().tags_page().is_visible());
+    fx.send(RuntimeInput::CloseSettings);
+    assert!(!fx.runtime().tags_page().is_visible());
+}
+
+#[test]
+fn show_in_gallery_searches_for_the_tag_and_closes_the_settings() {
+    let mut fx = tags_page_fixture();
+    fx.backend.on_start_asset_query(|_| Ok(ready(2)));
+    fx.send(RuntimeInput::ShowSettingsPage(SettingsSection::Tags));
+    fx.send(RuntimeInput::OpenSettings);
+    fx.send(tags(TagsCommand::OpenEditor(7)));
+    fx.settle();
+
+    fx.send(tags(TagsCommand::ShowInGallery));
+    assert_eq!(fx.runtime().view(), View::Gallery);
+    assert!(!fx.runtime().tags_page().is_visible());
+    assert_eq!(fx.runtime().query().filters().include, ["dana"]);
+    assert_eq!(fx.runtime().search().draft().filter_input, "dana");
+    fx.settle();
+    assert_eq!(fx.calls("start_asset_query"), 1);
+}
+
+#[test]
+fn a_meta_tag_write_refreshes_the_known_tags_and_a_query_that_names_tags() {
+    use media_tagger_core::models::SetTagMetaTagsSummary;
+    let mut fx = tags_page_fixture();
+    fx.backend
+        .on_start_asset_query(|_| Ok(ready(1)))
+        .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["dana"], 1)))
+        .on_set_tag_meta_tags(|id, names| {
+            Ok(SetTagMetaTagsSummary {
+                tag: TagInfo::plain(id, "dana"),
+                meta_tags: names
+                    .iter()
+                    .enumerate()
+                    .map(|(index, name)| TagInfo::plain(50 + index as i64, name.clone()))
+                    .collect(),
+                vocabulary_changed: true,
+                revision: 2,
+            })
+        });
+    fx.send(RuntimeInput::Search(SearchCommand::ApplyInput(
+        "blond".into(),
+    )));
+    fx.send(RuntimeInput::ShowSettingsPage(SettingsSection::Tags));
+    fx.send(RuntimeInput::OpenSettings);
+    fx.send(tags(TagsCommand::OpenEditor(7)));
+    fx.settle();
+    let (queries, vocabulary) = (fx.calls("start_asset_query"), fx.calls("list_tags"));
+
+    fx.send(tags(TagsCommand::AddMetaTag("blond".into())));
+    fx.settle();
+    assert_eq!(fx.calls("start_asset_query"), queries + 1);
+    assert_eq!(fx.calls("list_tags"), vocabulary + 1);
+
+    // Without a tag in the filter the query is left alone.
+    fx.send(RuntimeInput::Search(SearchCommand::ApplyInput(
+        String::new(),
+    )));
+    fx.settle();
+    let queries = fx.calls("start_asset_query");
+    fx.send(tags(TagsCommand::AddMetaTag("fair".into())));
+    fx.settle();
+    assert_eq!(fx.calls("set_tag_meta_tags"), 2);
+    assert_eq!(fx.calls("start_asset_query"), queries);
+}
+
+#[test]
+fn the_icon_dialog_goes_through_the_settings_dialog_and_its_answer_comes_back() {
+    let mut fx = tags_page_fixture();
+    fx.backend
+        .on_set_tag_icon(|id, _| {
+            Ok(TagInfo {
+                icon_version: Some(1),
+                ..TagInfo::plain(id, "dana")
+            })
+        })
+        .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["dana"], 1)));
+    fx.send(RuntimeInput::ShowSettingsPage(SettingsSection::Tags));
+    fx.send(RuntimeInput::OpenSettings);
+    fx.send(tags(TagsCommand::OpenEditor(7)));
+    fx.settle();
+
+    fx.send(tags(TagsCommand::ChooseIcon));
+    let request = fx.driver.model_mut().take_path_dialog_request().unwrap();
+    // The adapter keeps one file dialog: an import waits for none while it is open.
+    fx.send(RuntimeInput::settings(SettingsCommand::ImportCsv));
+    assert!(!fx.runtime().settings().is_locked());
+
+    fx.send(RuntimeInput::Settings(SettingsInput::PathPicked {
+        op: request.op,
+        result: Ok(Some("/tmp/synthetic/kit.png".into())),
+    }));
+    fx.settle();
+    assert_eq!(fx.calls("set_tag_icon"), 1);
+    let editor = fx.runtime().tags_page().editor().unwrap();
+    assert_eq!(editor.tag().unwrap().icon_version, Some(1));
+    assert!(!fx.runtime().settings().is_locked());
+}
+
+#[test]
+fn the_icon_dialog_waits_while_a_restore_may_still_ask_for_a_folder() {
+    let mut fx = tags_page_fixture();
+    fx.send(RuntimeInput::ShowSettingsPage(SettingsSection::Tags));
+    fx.send(RuntimeInput::OpenSettings);
+    fx.send(tags(TagsCommand::OpenEditor(7)));
+    fx.settle();
+
+    // The restore chose its archive and waits for the inspection (the backend call): no
+    // dialog is open now, but the answer may ask for the folder of a root.
+    fx.send(RuntimeInput::settings(SettingsCommand::ImportDbBundle));
+    let request = fx.driver.model_mut().take_path_dialog_request().unwrap();
+    fx.send(RuntimeInput::Settings(SettingsInput::PathPicked {
+        op: request.op,
+        result: Ok(Some("/tmp/synthetic/library.zip".into())),
+    }));
+    assert!(!fx.runtime().settings().path_dialog_pending());
+    assert!(fx.runtime().settings().may_ask_for_path());
+
+    fx.send(tags(TagsCommand::ChooseIcon));
+    assert!(fx.driver.model_mut().take_path_dialog_request().is_none());
+    assert!(!fx.runtime().tags_page().dialog_pending());
+}
+
+#[test]
+fn a_tags_write_asked_during_maintenance_never_reaches_a_restored_library() {
+    use crate::library::{LibraryInput, LibraryReset, Ticket};
+    let mut fx = tags_page_fixture();
+    fx.backend.on_set_tag_category(|id, category_id| {
+        Ok(TagInfo {
+            category_id,
+            ..TagInfo::plain(id, "dana")
+        })
+    });
+    fx.send(RuntimeInput::ShowSettingsPage(SettingsSection::Tags));
+    fx.send(RuntimeInput::OpenSettings);
+    fx.send(tags(TagsCommand::OpenEditor(7)));
+    fx.settle();
+
+    fx.send(RuntimeInput::library(LibraryInput::BeginMaintenance {
+        ticket: Ticket(900),
+    }));
+    assert!(fx.runtime().tags_page().maintenance());
+    fx.send(tags(TagsCommand::SetTagCategory(Some(1))));
+    fx.settle();
+    assert_eq!(fx.calls("set_tag_category"), 0, "the barrier holds it back");
+
+    fx.send(RuntimeInput::library(LibraryInput::EndMaintenance {
+        ticket: Ticket(900),
+        reset: Some(LibraryReset::Restored),
+    }));
+    fx.settle();
+    assert!(!fx.runtime().tags_page().maintenance());
+    assert_eq!(fx.calls("set_tag_category"), 0, "the reset dropped it");
 }

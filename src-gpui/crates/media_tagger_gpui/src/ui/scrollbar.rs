@@ -744,6 +744,9 @@ mod tests {
             ("tag_editor.rs", 2, 2),
             // The list of tags (`TagListModal.tsx`).
             ("tag_list.rs", 1, 1),
+            // The tags page (tags v2, ADR 0080): the list of every tag and the body of
+            // the edit modal.
+            ("tags.rs", 2, 2),
         ]
         .into_iter()
         .map(|(name, scrollers, bars)| (name.to_owned(), scrollers, bars))

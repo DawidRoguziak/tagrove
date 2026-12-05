@@ -19,6 +19,8 @@
 //! - [`navigation`]: the pages of the settings in the order of their navigation.
 //! - [`about`]: the build metadata, the links and the legal texts of the About
 //!   section, and what the section shows when a link could not be opened.
+//! - [`tags`]: the tags page: categories, the list of every tag and the edit modal of
+//!   one tag, with their metadata writes (tags v2, ADR 0080).
 //! - [`layout`]: the measures of the page from `src/styles.css` and the Tailwind
 //!   classes of the sections.
 //!
@@ -32,6 +34,7 @@ pub mod navigation;
 pub mod progress;
 pub mod scan;
 pub mod status;
+pub mod tags;
 pub mod transfer;
 
 pub use duplicates::{DuplicateAction, DuplicateChange, DuplicateResolver};

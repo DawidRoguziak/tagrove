@@ -18,6 +18,7 @@ mod shell_window;
 mod support;
 mod tag_chip_window;
 mod tag_editor_window;
+mod tags_window;
 mod text_input;
 mod text_input_owner;
 mod tooltips;

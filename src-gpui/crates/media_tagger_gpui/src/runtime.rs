@@ -32,7 +32,8 @@ use media_tagger_client::{
     },
     settings::{
         transfer::{export_file_name_at, ExportClock},
-        FolderPickerRequest, PathDialogKind, PathDialogRequest, SettingsCommand, SettingsInput,
+        FolderPickerRequest, OperationId, PathDialogKind, PathDialogRequest, SettingsCommand,
+        SettingsInput,
     },
     theme::Theme,
 };
@@ -141,6 +142,9 @@ pub struct Runtime {
     _folder_picker: Option<Task<()>>,
     /// The file dialog of an import or export that is open.
     _path_dialog: Option<Task<()>>,
+    /// The owner of `_path_dialog` until its answer was handed over: a dialog that
+    /// replaces it is told that this one was cancelled.
+    path_dialog_owner: Option<OperationId>,
     _pump: Task<()>,
 }
 
@@ -189,6 +193,7 @@ impl Runtime {
             scripted_duplicates_started: false,
             _folder_picker: None,
             _path_dialog: None,
+            path_dialog_owner: None,
             _pump: pump,
         }
     }
@@ -394,18 +399,39 @@ impl Runtime {
     ///
     /// A queued answer of the E2E build is taken as in [`Self::open_folder_picker`]; a
     /// dialog that takes one path takes its first.
+    ///
+    /// The adapter holds one file dialog: a request that arrives while another is open
+    /// closes that one, and its owner is told it was cancelled, so that nobody waits for
+    /// an answer that cannot come.
     fn open_path_dialog(&mut self, request: PathDialogRequest, cx: &mut Context<Self>) {
         let op = request.op;
-        let answered =
-            move |result| RuntimeInput::Settings(SettingsInput::PathPicked { op, result });
+        if let Some(previous) = self.path_dialog_owner.replace(op) {
+            if previous != op {
+                cx.spawn(async move |this, cx| {
+                    this.update(cx, |runtime, cx| {
+                        runtime.send(
+                            RuntimeInput::Settings(SettingsInput::PathPicked {
+                                op: previous,
+                                result: Ok(None),
+                            }),
+                            cx,
+                        )
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+        }
         if let Some(answer) = crate::control::hooks::dialog_answer() {
             let result = Ok(match answer {
                 DialogAnswer::Cancel => None,
                 DialogAnswer::Paths(paths) => paths.into_iter().next(),
             });
             self._path_dialog = Some(cx.spawn(async move |this, cx| {
-                this.update(cx, |runtime, cx| runtime.send(answered(result), cx))
-                    .ok();
+                this.update(cx, |runtime, cx| {
+                    runtime.path_dialog_answered(op, result, cx)
+                })
+                .ok();
             }));
             return;
         }
@@ -426,8 +452,10 @@ impl Runtime {
                         Ok(Err(error)) => Err(error.to_string()),
                         Err(_) => Ok(None),
                     };
-                    this.update(cx, |runtime, cx| runtime.send(answered(result), cx))
-                        .ok();
+                    this.update(cx, |runtime, cx| {
+                        runtime.path_dialog_answered(op, result, cx)
+                    })
+                    .ok();
                 })
             }
             PathDialogKind::OpenFile { .. } | PathDialogKind::OpenFolder => {
@@ -446,12 +474,30 @@ impl Runtime {
                         Ok(Err(error)) => Err(error.to_string()),
                         Err(_) => Ok(None),
                     };
-                    this.update(cx, |runtime, cx| runtime.send(answered(result), cx))
-                        .ok();
+                    this.update(cx, |runtime, cx| {
+                        runtime.path_dialog_answered(op, result, cx)
+                    })
+                    .ok();
                 })
             }
         };
         self._path_dialog = Some(task);
+    }
+
+    /// The file dialog of `op` closed: its answer goes to its owner.
+    fn path_dialog_answered(
+        &mut self,
+        op: OperationId,
+        result: Result<Option<String>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.path_dialog_owner == Some(op) {
+            self.path_dialog_owner = None;
+        }
+        self.send(
+            RuntimeInput::Settings(SettingsInput::PathPicked { op, result }),
+            cx,
+        );
     }
 
     /// The answers of the lightbox model to the view's commands since the last call

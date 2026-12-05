@@ -725,7 +725,7 @@ fn the_navigation_links_are_as_high_as_their_label_lines_make_them(cx: &mut Test
     for pair in links.windows(2) {
         assert_eq!(pair[1].top() - pair[0].top(), gpui::px(44.0));
     }
-    // Seven links, six gaps, the padding and the border: the box ends 446 px from the
+    // Eight links, seven gaps, the padding and the border: the box ends 490 px from the
     // top of the window.
     let count = SettingsSection::ALL.len() as f32;
     assert_eq!(
@@ -737,7 +737,7 @@ fn the_navigation_links_are_as_high_as_their_label_lines_make_them(cx: &mut Test
                 + 2.0
         )
     );
-    assert_eq!(nav.bottom(), gpui::px(446.0));
+    assert_eq!(nav.bottom(), gpui::px(490.0));
 }
 
 /// An activated link moves the focus to its page, which is no tab stop itself, and the
@@ -996,7 +996,7 @@ fn tab_goes_through_the_header_the_navigation_and_then_the_page(cx: &mut TestApp
         let round = round(&mut cx);
         assert_eq!(
             round[..SettingsSection::ALL.len()],
-            std::array::from_fn::<_, 7, _>(Place::Link),
+            std::array::from_fn::<_, 8, _>(Place::Link),
             "the links in order: {round:?}"
         );
         let header = round

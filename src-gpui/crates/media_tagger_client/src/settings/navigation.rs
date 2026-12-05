@@ -20,17 +20,20 @@ pub enum SettingsSection {
     Language,
     ImportExport,
     Duplicates,
+    /// The tags page (tags v2, ADR 0080): categories, every tag and the edit modal.
+    Tags,
     Danger,
     About,
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Scan,
         Self::Appearance,
         Self::Language,
         Self::ImportExport,
         Self::Duplicates,
+        Self::Tags,
         Self::Danger,
         Self::About,
     ];
@@ -43,6 +46,7 @@ impl SettingsSection {
             Self::Language => "language",
             Self::ImportExport => "import-export",
             Self::Duplicates => "duplicates",
+            Self::Tags => "tags",
             Self::Danger => "danger",
             Self::About => "about",
         }
@@ -56,6 +60,7 @@ impl SettingsSection {
             Self::Language => "settings.language.heading",
             Self::ImportExport => "settings.importExport.heading",
             Self::Duplicates => "settings.duplicates.heading",
+            Self::Tags => "settings.tags.heading",
             Self::Danger => "settings.danger.heading",
             Self::About => "settings.about.heading",
         }
@@ -68,6 +73,7 @@ impl SettingsSection {
             Self::Language => IconName::Languages,
             Self::ImportExport => IconName::Swap,
             Self::Duplicates => IconName::Duplicates,
+            Self::Tags => IconName::Tag,
             Self::Danger => IconName::TrashX,
             Self::About => IconName::Info,
         }
@@ -80,8 +86,9 @@ impl SettingsSection {
             Self::Language => 2,
             Self::ImportExport => 3,
             Self::Duplicates => 4,
-            Self::Danger => 5,
-            Self::About => 6,
+            Self::Tags => 5,
+            Self::Danger => 6,
+            Self::About => 7,
         }
     }
 
@@ -106,6 +113,7 @@ mod tests {
                 "language",
                 "import-export",
                 "duplicates",
+                "tags",
                 "danger",
                 "about"
             ]

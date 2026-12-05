@@ -456,10 +456,14 @@ mod tests {
     /// sources do not have, so `TOOLTIP_SITES` does not list them.
     const NATIVE_TOOLTIP_VIEWS: &[&str] = &["views/lightbox/video.rs"];
 
+    /// The views of tags v2 (ADR 0080) whose icon buttons carry their name as a tooltip
+    /// (a category's up, down, delete and colours): the Solid interface has no such page.
+    const ADDED_TOOLTIP_VIEWS: &[&str] = &["views/settings/tags.rs"];
+
     /// The other half of the guard in `media_tagger_client::controls`, which keeps the
     /// list in step with the Solid sources: every listed view sets a tooltip, and no
     /// view sets one that the Solid interface does not have (besides the native
-    /// controls of [`NATIVE_TOOLTIP_VIEWS`]).
+    /// controls of [`NATIVE_TOOLTIP_VIEWS`] and the views of [`ADDED_TOOLTIP_VIEWS`]).
     #[test]
     fn the_views_with_tooltips_are_the_ones_the_inventory_names() {
         let listed: BTreeSet<String> = TOOLTIP_SITES
@@ -473,7 +477,7 @@ mod tests {
             assert!(sets_a_tooltip(&source), "{file} sets no tooltip");
         }
         let mut expected = listed;
-        for view in NATIVE_TOOLTIP_VIEWS {
+        for view in NATIVE_TOOLTIP_VIEWS.iter().chain(ADDED_TOOLTIP_VIEWS) {
             let source = std::fs::read_to_string(sources().join(view)).expect("a source");
             assert!(sets_a_tooltip(&source), "{view} sets no tooltip");
             expected.insert((*view).to_owned());

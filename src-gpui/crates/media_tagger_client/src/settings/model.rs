@@ -76,6 +76,11 @@ impl OperationId {
     pub fn value(self) -> u64 {
         self.0
     }
+
+    /// An ID of a range another model of the settings owns (the tags page's dialogs).
+    pub(crate) const fn from_value(value: u64) -> Self {
+        Self(value)
+    }
 }
 
 /// What the sections ask for.
@@ -608,6 +613,36 @@ impl Settings {
     /// The file dialog of an import or export to open, once.
     pub fn take_path_dialog_request(&mut self) -> Option<PathDialogRequest> {
         self.path_dialog_request.take()
+    }
+
+    /// Whether an operation waits for the answer of its file dialog (asked for or open).
+    pub fn path_dialog_pending(&self) -> bool {
+        matches!(
+            self.active,
+            Some(Active {
+                stage: Stage::PathDialog,
+                ..
+            })
+        )
+    }
+
+    /// Whether the running operation has a file dialog open or may still ask for one:
+    /// every import and export asks at its start, and the choosing of a restore asks
+    /// again for the folder of each root once its archive was inspected. The adapter
+    /// keeps one file dialog at a time, so another owner of a dialog waits for this to
+    /// turn false.
+    pub fn may_ask_for_path(&self) -> bool {
+        self.path_dialog_request.is_some()
+            || matches!(
+                self.active,
+                Some(Active {
+                    stage: Stage::PathDialog,
+                    ..
+                }) | Some(Active {
+                    kind: Kind::PickBundle { .. },
+                    ..
+                })
+            )
     }
 
     /// The file dialog an import or export waits for, without taking it.

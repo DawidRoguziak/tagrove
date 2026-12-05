@@ -458,6 +458,72 @@ pub mod confirm {
     pub const BUTTONS_GAP: f32 = 8.0;
 }
 
+/// The tags page: the categories card, the list of every tag and the edit modal of one.
+pub mod tags {
+    use crate::theme::{TextStep, TYPOGRAPHY};
+
+    /// Between the blocks of a card (a field row, a notice, a list) and between the
+    /// controls of a row.
+    pub const GAP: f32 = 12.0;
+    pub const CONTROLS_GAP: f32 = 8.0;
+    /// A text field of the page: 36 px high, as the pills beside it.
+    pub const FIELD_HEIGHT: f32 = 36.0;
+    pub const FIELD_MIN_WIDTH: f32 = 200.0;
+    pub const FIELD_MAX_WIDTH: f32 = 360.0;
+
+    /// A category's row: `gap-2 p-2` in a row of the page; its name field grows, the
+    /// action buttons are 28 px high pills and the icon buttons 28 px squares.
+    pub const CATEGORY_ROW_PADDING: f32 = 8.0;
+    pub const CATEGORY_ACTION_HEIGHT: f32 = 28.0;
+    pub const CATEGORY_ICON_SIZE: f32 = 28.0;
+    pub const CATEGORY_ICON_GLYPH: f32 = 16.0;
+    /// The two default colours of a category are shown as two round swatches on the
+    /// row's colour button.
+    pub const CATEGORY_SWATCH: f32 = 14.0;
+    /// The pickers of a category's colours, under its row: two columns of this width.
+    pub const CATEGORY_PICKER_WIDTH: f32 = 280.0;
+
+    /// The list: ten rows of [`media_tagger_client::settings::TAG_ROW_HEIGHT`] in a box
+    /// of its own with a scrollbar; the header names the columns.
+    pub const LIST_ROWS: f32 = 10.0;
+    pub const LIST_HEIGHT: f32 = LIST_ROWS * super::super::tags::TAG_ROW_HEIGHT;
+    /// Rows kept drawn beyond the visible part.
+    pub const LIST_OVERDRAW: f32 = 3.0 * super::super::tags::TAG_ROW_HEIGHT;
+    pub const ROW_PADDING_X: f32 = 8.0;
+    pub const ROW_GAP: f32 = 12.0;
+    pub const ROW_RADIUS: f32 = 8.0;
+    /// The chip of a row takes at most this share of the row's width.
+    pub const CHIP_MAX_SHARE: f32 = 0.45;
+    pub const COLUMN_CATEGORY: f32 = 150.0;
+    pub const COLUMN_COUNT: f32 = 72.0;
+    pub const COLUMN_TEXT: TextStep = TYPOGRAPHY.body_sm;
+    pub const HEADER_TEXT: TextStep = TYPOGRAPHY.label_md;
+    /// A row that is on its way: a bar of this width and height.
+    pub const SKELETON_WIDTH: f32 = 140.0;
+    pub const SKELETON_HEIGHT: f32 = 14.0;
+    pub const EMPTY_PADDING: f32 = 12.0;
+
+    /// The edit modal: `h-[min(90vh,860px)]`, its body scrolls between the title and
+    /// the actions.
+    pub const EDITOR_HEIGHT_SHARE: f32 = 0.9;
+    pub const EDITOR_MAX_HEIGHT: f32 = 860.0;
+    pub const EDITOR_GAP: f32 = 16.0;
+    pub const EDITOR_SECTION_GAP: f32 = 8.0;
+    /// The scrolling body keeps a gutter for the overlay bar.
+    pub const EDITOR_BODY_PADDING_RIGHT: f32 = 8.0;
+    /// The live preview: two boxes side by side, each on the surface of one mode.
+    pub const PREVIEW_PADDING: f32 = 12.0;
+    pub const PREVIEW_RADIUS: f32 = 12.0;
+    pub const PREVIEW_GAP: f32 = 8.0;
+    /// The chips of the icon's preview (the sizes of the places a chip is drawn).
+    pub const ICON_PREVIEW_GAP: f32 = 12.0;
+
+    /// The height of the edit modal in a viewport `viewport_height` high.
+    pub fn editor_height(viewport_height: f32) -> f32 {
+        (viewport_height * EDITOR_HEIGHT_SHARE).min(EDITOR_MAX_HEIGHT)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{appearance, columns, dialog, nav, resolver, Columns};

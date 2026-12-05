@@ -85,6 +85,7 @@ use crate::{
 
 mod duplicates;
 mod import_export;
+mod tags;
 
 pub use duplicates::{
     asset_control_id, group_ready_selector, group_selector, rename_outline_selector, AssetControl,
@@ -98,6 +99,21 @@ pub use import_export::{
     EXPORT_CSV_ID, EXPORT_DB_BUNDLE_ID, IMPORT_CSV_ID, IMPORT_DB_BUNDLE_ID,
     IMPORT_EXPORT_LOADER_SELECTOR, IMPORT_EXPORT_SECTION_SELECTOR, IMPORT_OVERWRITE_CANCEL_ID,
     IMPORT_OVERWRITE_CONFIRM_ID,
+};
+pub use tags::{
+    category_choice_id, category_control_id, category_filter_id, icon_preview_selector, member_id,
+    row_id, CategoryControl, ADD_CATEGORY_ID, CATEGORIES_CARD_SELECTOR, CATEGORIES_ERROR_SELECTOR,
+    CATEGORIES_LOADER_SELECTOR, CATEGORIES_NOTICE_SELECTOR, CATEGORIES_RETRY_ID,
+    CATEGORY_DELETE_CANCEL_ID, CATEGORY_DELETE_CONFIRM_ID, CATEGORY_FILTER_SELECTOR,
+    EDITOR_BACKGROUND_COLOR_SELECTOR, EDITOR_BODY_ID, EDITOR_CATEGORY_SELECTOR, EDITOR_CLOSE_ID,
+    EDITOR_DELETE_ID, EDITOR_DIALOG_ID, EDITOR_ICON_CHOOSE_ID, EDITOR_ICON_REMOVE_ID,
+    EDITOR_LOADER_SELECTOR, EDITOR_MEMBERS_MORE_SELECTOR, EDITOR_MEMBERS_SELECTOR,
+    EDITOR_META_TAGS_SELECTOR, EDITOR_NAME_ID, EDITOR_NOTICE_SELECTOR,
+    EDITOR_PREVIEW_DARK_SELECTOR, EDITOR_PREVIEW_LIGHT_SELECTOR, EDITOR_SHOW_ID,
+    EDITOR_TEXT_COLOR_SELECTOR, FILTER_FIELD_ID, LIST_EMPTY_SELECTOR, LIST_ERROR_SELECTOR,
+    LIST_LOADER_SELECTOR, LIST_NOTICE_SELECTOR, LIST_RETRY_ID, LIST_SELECTOR,
+    MAINTENANCE_NOTICE_SELECTOR, NEW_CATEGORY_FIELD_ID, NEW_TAG_FIELD_ID, NEW_TAG_ID,
+    TAGS_CARD_SELECTOR, TAGS_SECTION_SELECTOR,
 };
 
 /// Element id of the Back button.
@@ -311,6 +327,8 @@ pub struct SettingsView {
     resolver: duplicates::ResolverState,
     /// The previews of the resolver's cards.
     thumbnails: Entity<Thumbnails>,
+    /// The tags page: its fields, list, modal and pickers.
+    tags: tags::TagsState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -327,7 +345,8 @@ impl SettingsView {
             input.set_read_only(true, cx);
             input
         });
-        let subscriptions = vec![
+        let (tags, tag_subscriptions) = tags::TagsState::new(&runtime, window, cx);
+        let mut subscriptions = vec![
             // A preview of the resolver arrived.
             cx.observe(&thumbnails, |_, _, cx| cx.notify()),
             cx.subscribe_in(&resolver_modal, window, |view, _, event, _, cx| {
@@ -359,6 +378,7 @@ impl SettingsView {
                 }
             }),
         ];
+        subscriptions.extend(tag_subscriptions);
         // A page that goes away with its language list open leaves no layer behind,
         // and one that goes away with the resolver open asks for no preview any more.
         cx.on_release(|view: &mut Self, cx| {
@@ -399,6 +419,7 @@ impl SettingsView {
             delete_snapshot: ModalSnapshot::new(),
             resolver: duplicates::ResolverState::new(),
             thumbnails,
+            tags,
             _subscriptions: subscriptions,
         };
         view.sync(window, cx);
@@ -631,6 +652,7 @@ impl SettingsView {
     /// the resolver's form over when the dialog opened or its groups were replaced.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_resolver_form(cx);
+        self.sync_tags(window, cx);
         // The name of the address field follows the language.
         self.sync_link_address(cx);
         let settings = self.runtime.read(cx).model().settings();
@@ -2378,6 +2400,7 @@ impl Render for SettingsView {
             SettingsSection::Language => self.language_section(&i18n, theme, window, cx),
             SettingsSection::ImportExport => self.import_export_section(&i18n, theme, cx),
             SettingsSection::Duplicates => self.duplicates_section(&i18n, theme, cx),
+            SettingsSection::Tags => self.tags_section(&i18n, theme, window, cx),
             SettingsSection::Danger => self.danger_section(&i18n, theme, cx),
             SettingsSection::About => self.about_section(&i18n, theme, window, cx),
         };
@@ -2422,6 +2445,8 @@ impl Render for SettingsView {
         dialogs.push(self.duplicate_resolver_dialog(&i18n, theme, window, cx));
         dialogs.push(self.duplicate_delete_dialog(&i18n, theme, cx));
         dialogs.push(self.import_overwrite_dialog(&i18n, theme, cx));
+        dialogs.push(self.tag_editor_dialog(&i18n, theme, window, cx));
+        dialogs.push(self.category_delete_dialog(&i18n, theme, cx));
         div()
             .key_context(KeyContext::Settings.name())
             .relative()

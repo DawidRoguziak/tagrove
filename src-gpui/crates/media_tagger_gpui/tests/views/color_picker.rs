@@ -19,7 +19,7 @@ use media_tagger_gpui::{
     ui::{
         self,
         assets::Assets,
-        color_picker::{ColorPicker, ColorPickerEvent},
+        color_picker::{ColorPicker, ColorPickerCommit, ColorPickerEvent},
         layers,
         text_input::actions as field_actions,
         theme::app_root,
@@ -37,7 +37,10 @@ struct Owner {
     events: Vec<ColorPickerEvent>,
     /// How many Escape keys the picker passed on.
     escapes: usize,
+    /// How many times the picker said the owner may write the colour.
+    commits: usize,
     _subscription: gpui::Subscription,
+    _commit_subscription: gpui::Subscription,
 }
 
 impl Owner {
@@ -46,11 +49,17 @@ impl Owner {
         let subscription = cx.subscribe(&picker, |owner: &mut Self, _, event, _| {
             owner.events.push(*event);
         });
+        let commit_subscription =
+            cx.subscribe(&picker, |owner: &mut Self, _, _: &ColorPickerCommit, _| {
+                owner.commits += 1;
+            });
         Self {
             picker,
             events: Vec::new(),
             escapes: 0,
+            commits: 0,
             _subscription: subscription,
+            _commit_subscription: commit_subscription,
         }
     }
 }
@@ -92,6 +101,10 @@ impl Fixture {
     fn events(&self) -> Vec<ColorPickerEvent> {
         self.owner
             .read_with(&self.cx, |owner, _| owner.events.clone())
+    }
+
+    fn commits(&self) -> usize {
+        self.owner.read_with(&self.cx, |owner, _| owner.commits)
     }
 
     fn state<T>(
@@ -771,4 +784,55 @@ fn the_parts_are_drawn_with_their_gradients_and_the_checkerboard() {
     // Saturation one half, brightness one half: 20 + 150 across, 20 + 64 down.
     let centre = pixel_at(20. + 150., 20. + 64.);
     near(centre, [128, 64, 64], "the centre of the field's point");
+}
+
+/// `ColorPickerCommit` says the owner may write: the end of a drag of the field, Enter in
+/// the hex field, a swatch and the default button. A key on the field and a slider's input
+/// are edits only, which the owner writes after its own delay.
+#[gpui::test]
+fn a_commit_follows_the_end_of_a_drag_enter_in_the_hex_field_a_swatch_and_the_default(
+    cx: &mut TestAppContext,
+) {
+    let mut f = Fixture::open(Some(0x00ff_00ff), cx);
+    let field = f.bounds("color-field");
+    let at = |x: f32, y: f32| {
+        point(
+            field.left() + field.size.width * x,
+            field.top() + field.size.height * y,
+        )
+    };
+
+    // A drag is edits until the button is released.
+    f.cx.simulate_mouse_down(at(0.25, 0.75), MouseButton::Left, Modifiers::none());
+    f.cx.simulate_event(MouseMoveEvent {
+        position: at(0.5, 0.5),
+        modifiers: Modifiers::none(),
+        pressed_button: Some(MouseButton::Left),
+    });
+    assert!(!f.events().is_empty());
+    assert_eq!(f.commits(), 0, "not while the pointer is down");
+    f.cx.simulate_mouse_up(at(0.5, 0.5), MouseButton::Left, Modifiers::none());
+    assert_eq!(f.commits(), 1);
+
+    // A key on the field is an edit only.
+    let handle = f.field_handle();
+    f.focus(&handle);
+    f.cx.simulate_keystrokes("left");
+    assert_eq!(f.commits(), 1);
+
+    // Enter in the hex field commits, also when the colour did not change.
+    let hex = f.hex_handle();
+    f.focus(&hex);
+    f.set_hex_text("#ff8000");
+    f.cx.simulate_keystrokes("enter");
+    assert_eq!(f.commits(), 2);
+    f.cx.simulate_keystrokes("enter");
+    assert_eq!(f.commits(), 3);
+
+    // A swatch and the default button.
+    f.click("color-swatch-0");
+    assert_eq!(f.commits(), 4);
+    f.click("color-default");
+    assert_eq!(f.commits(), 5);
+    assert_eq!(f.value(), None);
 }

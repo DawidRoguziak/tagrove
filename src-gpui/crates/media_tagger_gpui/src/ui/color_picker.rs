@@ -16,7 +16,9 @@
 //!
 //! The picker keeps its own state and tells the owner with
 //! [`ColorPickerEvent::Change`] what the choice became (`None` is "Default (theme)"):
-//! once for every edit that changes it. The owner sets a value from outside with
+//! once for every edit that changes it, and [`ColorPickerCommit`] when the owner may write
+//! it (the end of a drag of the field, Enter in the hex field, a swatch, the default
+//! button). The owner sets a value from outside with
 //! [`ColorPicker::set_value`], which does not emit.
 //!
 //! # Keys
@@ -145,7 +147,15 @@ pub struct ColorPicker {
     _subscriptions: Vec<Subscription>,
 }
 
+/// The owner may write what the picker showed now: a drag of the field ended, Enter was
+/// pressed in the hex field, a swatch or "Default (theme)" was chosen. Emitted after the
+/// `Change` of the same edit, and also when that edit changed nothing. A key on the field
+/// or a slider asks for no commit: the owner's own delay writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColorPickerCommit;
+
 impl EventEmitter<ColorPickerEvent> for ColorPicker {}
+impl EventEmitter<ColorPickerCommit> for ColorPicker {}
 
 impl Focusable for ColorPicker {
     /// The first stop of the picker: the field.
@@ -407,11 +417,13 @@ impl ColorPicker {
     fn choose_preset(&mut self, index: usize, cx: &mut Context<Self>) {
         let changed = self.state.choose_preset(index);
         self.edited(changed, cx);
+        cx.emit(ColorPickerCommit);
     }
 
     fn choose_default(&mut self, cx: &mut Context<Self>) {
         let changed = self.state.choose_default();
         self.edited(changed, cx);
+        cx.emit(ColorPickerCommit);
     }
 
     /// Enter in the hex field.
@@ -427,6 +439,7 @@ impl ColorPicker {
                         input.set_text(&text, cx);
                     }
                 });
+                cx.emit(ColorPickerCommit);
             }
             Err(_) => {
                 self.hex_invalid = true;
@@ -593,6 +606,7 @@ impl ColorPicker {
                                 {
                                     released.update(cx, |this, cx| {
                                         this.dragging = false;
+                                        cx.emit(ColorPickerCommit);
                                         cx.notify();
                                     });
                                 }

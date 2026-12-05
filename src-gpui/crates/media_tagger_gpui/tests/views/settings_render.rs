@@ -80,7 +80,12 @@ fn one_group() -> DuplicateScanSummary {
     }
 }
 
-fn parts(theme: ThemeName, executor: Arc<ManualExecutor>) -> RuntimeParts {
+/// The runtime's parts with what `script` adds to the scripted backend.
+fn parts_with(
+    theme: ThemeName,
+    executor: Arc<ManualExecutor>,
+    script: impl FnOnce(&FakeBackend),
+) -> RuntimeParts {
     let backend = Arc::new(FakeBackend::new());
     backend
         .on_start_asset_query(|_| {
@@ -112,6 +117,7 @@ fn parts(theme: ThemeName, executor: Arc<ManualExecutor>) -> RuntimeParts {
                 version: request.version,
             }));
         });
+    script(&backend);
     RuntimeParts {
         config: RuntimeConfig {
             theme,
@@ -132,6 +138,10 @@ struct Headless {
 
 impl Headless {
     fn open(theme: ThemeName) -> Self {
+        Self::open_with(theme, |_| {})
+    }
+
+    fn open_with(theme: ThemeName, script: impl FnOnce(&FakeBackend)) -> Self {
         let text_system = gpui_platform::current_platform(true).text_system();
         let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(Assets), || {
             gpui_platform::current_headless_renderer()
@@ -140,7 +150,11 @@ impl Headless {
         let window = cx
             .update(|cx| {
                 init_application(theme, cx)?;
-                open_main_window(profile::E2E, parts(theme, executor.clone()), cx)
+                open_main_window(
+                    profile::E2E,
+                    parts_with(theme, executor.clone(), script),
+                    cx,
+                )
             })
             .expect("open the main window");
         let mut this = Self {
@@ -682,4 +696,86 @@ fn check_resolver(frame: &Frame, theme: ThemeName, page_corner: [u8; 3], outline
         !near(got, fill)
     });
     assert!(ink, "{name}: the field shows the file's name");
+}
+
+/// The tags page and its modal in both themes (plan "tags v2", stage 7): the list of rows
+/// with a coloured tag, the categories card, and the modal over the dimmed page with the
+/// preview on a light and on a dark surface. The colours a chip is drawn in are the
+/// shared chip's (`tag_chip_colors`): the tag's background and a computed ink.
+#[test]
+fn the_tags_page_and_its_modal_draw_in_both_themes() {
+    use media_tagger_core::models::{
+        TagCategory, TagDefinitionPage, TagDefinitionRow, TagInfo, TagLinks,
+    };
+
+    if !renderer_available() {
+        return;
+    }
+    const ORANGE: u32 = 0xff66_00ff;
+    let row = |id: i64, name: &str| TagDefinitionRow {
+        tag: TagInfo {
+            category_id: (id % 2 == 1).then_some(1),
+            bg_color: (id == 1).then_some(ORANGE),
+            ..TagInfo::plain(id, name)
+        },
+        media_count: id * 3,
+        meta_tag_count: i64::from(id == 2),
+    };
+    for theme in [ThemeName::Dark, ThemeName::Light] {
+        let name = theme.css_name();
+        let mut headless = Headless::open_with(theme, |backend| {
+            backend
+                .on_list_tag_categories(|| {
+                    Ok(vec![TagCategory {
+                        id: 1,
+                        name: "people".to_owned(),
+                        position: 0,
+                        text_color: None,
+                        bg_color: Some(0x3366_ccff),
+                    }])
+                })
+                .on_list_tag_definitions(move |_, _, offset, limit| {
+                    let all: Vec<TagDefinitionRow> = ["dana", "cat", "blond", "kit"]
+                        .iter()
+                        .enumerate()
+                        .map(|(index, name)| row(index as i64 + 1, name))
+                        .collect();
+                    Ok(TagDefinitionPage {
+                        total: all.len() as i64,
+                        items: all
+                            .into_iter()
+                            .skip(offset as usize)
+                            .take(limit as usize)
+                            .collect(),
+                    })
+                })
+                .on_get_tag_definition(move |id| Ok(Some(row(id, "dana"))))
+                .on_get_tag_links(|_| {
+                    Ok(TagLinks {
+                        meta_tags: vec![TagInfo::plain(2, "cat")],
+                        members: vec![TagInfo::plain(4, "kit")],
+                    })
+                })
+                .on_get_tag_icons(|_| Ok(Vec::new()));
+        });
+        headless.send(RuntimeInput::OpenSettings);
+        headless.show_page(SettingsSection::Tags);
+        assert_eq!(headless.active(), SettingsSection::Tags);
+        let before = headless.frame(&format!("settings-tags-{name}.png"));
+
+        // The modal dims the page and draws its content over it.
+        headless.send(RuntimeInput::TagsPage(
+            media_tagger_client::settings::tags::TagsInput::Command(
+                media_tagger_client::settings::tags::TagsCommand::OpenEditor(1),
+            ),
+        ));
+        headless.fade();
+        let after = headless.frame(&format!("settings-tags-editor-{name}.png"));
+        let corner = (8.0, WINDOW_SIZE.1 - 8.0);
+        assert_ne!(
+            before.at(corner.0, corner.1),
+            after.at(corner.0, corner.1),
+            "{name}: the scrim dims the page"
+        );
+    }
 }

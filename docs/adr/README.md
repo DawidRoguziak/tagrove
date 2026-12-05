@@ -112,8 +112,9 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0072](0072-search-field-chips-are-a-view-of-the-draft.md) | The search field's chips are a view of the draft, and a chip's × submits | Accepted | 2026-12-04 |
 | [0073](0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md) | Mutation testing with cargo-mutants, only inside a bubblewrap sandbox | Accepted; its "`/review-changes` stays read-only" superseded by [0074](0074-mutation-pass-in-the-review-opt-in.md) | 2026-12-04 |
 | [0074](0074-mutation-pass-in-the-review-opt-in.md) | The mutation pass is part of the review, opt-in in /review-changes | Accepted | 2026-12-04 |
-| [0075](0075-settings-show-one-page-at-a-time.md) | The settings show one page at a time | Accepted | 2026-12-05 |
+| [0075](0075-settings-show-one-page-at-a-time.md) | The settings show one page at a time | Accepted; an eighth page (Tags) added by [0080](0080-the-tags-page-in-the-settings.md) | 2026-12-05 |
 | [0076](0076-tag-definitions-schema-version-4-and-the-orphan-rule.md) | Tag definitions, schema version 4 and the orphan rule | Accepted; its icon size rule narrowed by [0079](0079-tag-icons-are-exactly-64-px.md) | 2026-12-05 |
 | [0077](0077-tag-definitions-on-the-backend-port.md) | Tag definitions on the Backend port | Accepted | 2026-12-05 |
 | [0078](0078-meta-tag-search-semantics.md) | Meta-tag search: closures in the query and the widened tag impact | Accepted | 2026-12-05 |
 | [0079](0079-tag-icons-are-exactly-64-px.md) | Tag icons are exactly 64 px | Accepted | 2026-12-05 |
+| [0080](0080-the-tags-page-in-the-settings.md) | The tags page in the settings | Accepted | 2026-12-05 |

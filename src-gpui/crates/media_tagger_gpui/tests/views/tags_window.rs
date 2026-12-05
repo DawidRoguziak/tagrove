@@ -1,0 +1,1297 @@
+//! The tags page of the settings (plan "tags v2", stage 7; ADR 0080) on GPUI's test
+//! platform with the scripted backend and the deterministic executor: the page and its
+//! two cards, the virtual list, the filters, the edit modal and what each of its controls
+//! asks of the model, the colour pickers inside it, the icon dialog, the keyboard and both
+//! themes.
+
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+
+use gpui::{
+    point, px, Focusable as _, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext, WindowHandle,
+};
+use media_tagger_client::{
+    backend::{fake::Call, BackendError},
+    i18n::Language,
+    runtime::RuntimeInput,
+    settings::{
+        layout::tags as measures,
+        tags::{TagsCommand, TagsInput, TAG_ROW_HEIGHT},
+        SettingsSection,
+    },
+    theme::ThemeName,
+};
+use media_tagger_core::models::{
+    SetTagMetaTagsSummary, TagCategory, TagCategoryFilter, TagCategoryMove, TagDefinitionPage,
+    TagDefinitionRow, TagInfo, TagLinks,
+};
+use media_tagger_gpui::{
+    profile,
+    views::{
+        settings::{self, CategoryControl},
+        shell::ShellView,
+        tag_editor::remove_selector,
+    },
+    window::{init_application, open_main_window},
+};
+
+use crate::support::{
+    drawn,
+    shell_helpers::{settle, Fixture},
+    view,
+};
+
+/// The synthetic library: tags `tag-<index>` with IDs from 1, the even ones in category
+/// 1; tag 5 has an icon; "kit" (900) and "cat" (901) are the meta-tag partners of tags 3
+/// and 4.
+const TOTAL: usize = 500;
+/// Tag 6 has 60 members, "member-000" and on, with IDs from `MEMBER_BASE`.
+const MEMBER_BASE: i64 = 1000;
+const MEMBER_LAST: i64 = MEMBER_BASE + 59;
+
+fn row_of(id: i64) -> TagDefinitionRow {
+    let index = (id - 1) as usize;
+    let (name, category_id, icon_version) = match id {
+        900 => ("kit".to_owned(), None, None),
+        901 => ("cat".to_owned(), None, None),
+        MEMBER_BASE..=MEMBER_LAST => (format!("member-{:03}", id - MEMBER_BASE), None, None),
+        _ => (
+            format!("tag-{index}"),
+            index.is_multiple_of(2).then_some(1),
+            (id == 5).then_some(3),
+        ),
+    };
+    TagDefinitionRow {
+        tag: TagInfo {
+            category_id,
+            icon_version,
+            ..TagInfo::plain(id, name)
+        },
+        media_count: id * 2,
+        meta_tag_count: i64::from(id == 4),
+    }
+}
+
+fn info(id: i64) -> TagInfo {
+    row_of(id).tag
+}
+
+fn category(id: i64, name: &str, position: i64) -> TagCategory {
+    TagCategory {
+        id,
+        name: name.to_owned(),
+        position,
+        text_color: None,
+        bg_color: None,
+    }
+}
+
+struct Tags {
+    fixture: Fixture,
+    window: WindowHandle<ShellView>,
+    cx: VisualTestContext,
+    categories: Arc<Mutex<Vec<TagCategory>>>,
+}
+
+impl Tags {
+    /// The settings on the tags page of a library of [`TOTAL`] tags.
+    fn open(theme: ThemeName, cx: &mut TestAppContext) -> Self {
+        let fixture = Fixture::empty();
+        let categories = Arc::new(Mutex::new(vec![
+            category(1, "people", 0),
+            category(2, "places", 1),
+        ]));
+        let listed = categories.clone();
+        let created = categories.clone();
+        let updated = categories.clone();
+        let deleted = categories.clone();
+        let moved = categories.clone();
+        // Tags created in the test: the list grows by one for each.
+        let extra = Arc::new(AtomicUsize::new(0));
+        let listed_extra = extra.clone();
+        fixture
+            .backend
+            .on_list_tag_definitions(move |query, filter, offset, limit| {
+                let total = TOTAL + listed_extra.load(Ordering::Relaxed);
+                let rows: Vec<TagDefinitionRow> = (1..=total as i64)
+                    .map(row_of)
+                    .filter(|row| row.tag.name.contains(&query))
+                    .filter(|row| match filter {
+                        TagCategoryFilter::All => true,
+                        TagCategoryFilter::Uncategorized => row.tag.category_id.is_none(),
+                        TagCategoryFilter::Category(id) => row.tag.category_id == Some(id),
+                    })
+                    .collect();
+                let total = rows.len() as i64;
+                Ok(TagDefinitionPage {
+                    items: rows
+                        .into_iter()
+                        .skip(offset as usize)
+                        .take(limit as usize)
+                        .collect(),
+                    total,
+                })
+            })
+            .on_list_tag_categories(move || Ok(listed.lock().unwrap().clone()))
+            .on_create_tag_category(move |name, text_color, bg_color| {
+                let mut all = created.lock().unwrap();
+                let next = TagCategory {
+                    id: 10 + all.len() as i64,
+                    name,
+                    position: all.len() as i64,
+                    text_color,
+                    bg_color,
+                };
+                all.push(next.clone());
+                Ok(next)
+            })
+            .on_update_tag_category(move |id, name, text_color, bg_color| {
+                let mut all = updated.lock().unwrap();
+                let slot = all.iter_mut().find(|category| category.id == id).unwrap();
+                slot.name = name;
+                slot.text_color = text_color;
+                slot.bg_color = bg_color;
+                Ok(slot.clone())
+            })
+            .on_delete_tag_category(move |id| {
+                deleted.lock().unwrap().retain(|category| category.id != id);
+                Ok(0)
+            })
+            .on_move_tag_category(move |id, direction| {
+                let mut all = moved.lock().unwrap();
+                let at = all.iter().position(|category| category.id == id).unwrap();
+                let to = match direction {
+                    TagCategoryMove::Up => at - 1,
+                    TagCategoryMove::Down => at + 1,
+                };
+                all.swap(at, to);
+                for (position, category) in all.iter_mut().enumerate() {
+                    category.position = position as i64;
+                }
+                Ok(all.clone())
+            })
+            .on_get_tag_definition(|id| Ok(Some(row_of(id))))
+            .on_get_tag_links(|id| {
+                Ok(TagLinks {
+                    meta_tags: if id == 4 { vec![info(901)] } else { Vec::new() },
+                    members: match id {
+                        3 => vec![info(900)],
+                        6 => (MEMBER_BASE..=MEMBER_LAST).map(info).collect(),
+                        _ => Vec::new(),
+                    },
+                })
+            })
+            .on_get_tag_icons(|_| Ok(Vec::new()))
+            .on_create_tag(move |name, category_id| {
+                extra.fetch_add(1, Ordering::Relaxed);
+                Ok(TagInfo {
+                    category_id,
+                    ..TagInfo::plain(700, name)
+                })
+            })
+            .on_update_tag_style(|id, text_color, bg_color| {
+                Ok(TagInfo {
+                    text_color,
+                    bg_color,
+                    ..info(id)
+                })
+            })
+            .on_set_tag_category(|id, category_id| {
+                Ok(TagInfo {
+                    category_id,
+                    ..info(id)
+                })
+            })
+            .on_set_tag_icon(|id, _| {
+                Ok(TagInfo {
+                    icon_version: Some(7),
+                    ..info(id)
+                })
+            })
+            .on_clear_tag_icon(|id| {
+                Ok(TagInfo {
+                    icon_version: None,
+                    ..info(id)
+                })
+            })
+            .on_set_tag_meta_tags(|id, names| {
+                Ok(SetTagMetaTagsSummary {
+                    tag: TagInfo {
+                        has_links: !names.is_empty(),
+                        ..info(id)
+                    },
+                    meta_tags: names
+                        .iter()
+                        .enumerate()
+                        .map(|(index, name)| TagInfo::plain(800 + index as i64, name.clone()))
+                        .collect(),
+                    vocabulary_changed: false,
+                    revision: 2,
+                })
+            });
+        let window = cx
+            .update(|cx| {
+                init_application(theme, cx)?;
+                open_main_window(profile::E2E, fixture.parts(theme), cx)
+            })
+            .expect("open the main window");
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        settle(&fixture, &mut cx);
+        let mut page = Self {
+            fixture,
+            window,
+            cx,
+            categories,
+        };
+        page.send(RuntimeInput::OpenSettings);
+        page.click(&settings::nav_link_id(SettingsSection::Tags));
+        page
+    }
+
+    fn settle(&mut self) {
+        settle(&self.fixture, &mut self.cx);
+        // A scroll through a handle marks nothing dirty: draw the frame again.
+        self.cx.update(|window, _| window.refresh());
+        self.cx.run_until_parked();
+        // What a layer does one frame later (the dialog's focus) is done.
+        self.cx.update(|window, cx| {
+            window.simulate_next_frame(cx);
+        });
+        self.cx.run_until_parked();
+    }
+
+    fn send(&mut self, input: RuntimeInput) {
+        let runtime = self
+            .window
+            .read_with(&self.cx, |shell, _| shell.runtime().clone())
+            .expect("the window is open");
+        runtime.update(&mut self.cx, |runtime, cx| runtime.send(input, cx));
+        self.settle();
+    }
+
+    fn page(&self) -> gpui::Entity<settings::SettingsView> {
+        view(&self.window, &self.cx)
+    }
+
+    fn bounds(&mut self, selector: &str) -> gpui::Bounds<gpui::Pixels> {
+        let selector: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        self.cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"))
+    }
+
+    fn drawn(&mut self, selector: &str) -> bool {
+        drawn(selector, &mut self.cx)
+    }
+
+    fn click(&mut self, selector: &str) {
+        let at = self.bounds(selector).center();
+        self.cx.simulate_click(at, Modifiers::none());
+        self.settle();
+    }
+
+    fn key(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.cx.simulate_input(text);
+        self.settle();
+    }
+
+    /// Lets time pass and draws what is due then.
+    fn wait(&mut self, by: Duration) {
+        // The window's timers (a modal's fade) and the models' (the debounce).
+        self.cx.executor().advance_clock(by);
+        self.fixture.executor.advance(by);
+        self.settle();
+    }
+
+    fn fade_out(&mut self) {
+        self.wait(Duration::from_millis(500));
+    }
+
+    fn calls(&self) -> Vec<Call> {
+        self.fixture.backend.calls()
+    }
+
+    fn take_calls(&self) -> Vec<Call> {
+        self.fixture.backend.take_calls()
+    }
+
+    fn wheel(&mut self, at: gpui::Point<gpui::Pixels>, delta: f32) {
+        self.cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.0), px(delta))),
+            modifiers: Modifiers::none(),
+            ..Default::default()
+        });
+        self.settle();
+    }
+
+    /// Scrolls the page so that the list lies in the window, and returns its bounds.
+    fn reveal_list(&mut self) -> gpui::Bounds<gpui::Pixels> {
+        let top = f32::from(self.bounds(settings::LIST_SELECTOR).top());
+        let page = self.page();
+        page.read_with(&self.cx, |page, _| {
+            let handle = page.scroll_handle();
+            let offset = handle.offset();
+            handle.set_offset(point(offset.x, offset.y - px(top - 250.0)));
+        });
+        self.settle();
+        self.bounds(settings::LIST_SELECTOR)
+    }
+
+    /// Scrolls the modal's body so that the element lies at its top.
+    fn reveal(&mut self, selector: &str) {
+        let body = self.bounds(settings::EDITOR_BODY_ID);
+        let element = self.bounds(selector);
+        let page = self.page();
+        page.read_with(&self.cx, |page, _| {
+            let handle = &page.tag_editor_scroll().handle;
+            let offset = handle.offset();
+            let wanted = offset.y + (body.top() + px(8.0) - element.top());
+            let max = handle.max_offset().y;
+            handle.set_offset(point(offset.x, wanted.clamp(-max, px(0.0))));
+        });
+        self.settle();
+    }
+
+    fn focus(&mut self, handle: &gpui::FocusHandle) {
+        self.cx.update(|window, cx| window.focus(handle, cx));
+        self.settle();
+    }
+
+    /// A key pressed and released: GPUI's keyboard click (Enter, Space) fires on the
+    /// release.
+    fn activate(&mut self, key: &'static str) {
+        self.cx.simulate_keystrokes(key);
+        self.cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse(key).expect("a key"),
+        });
+        self.settle();
+    }
+
+    fn editor_open(&mut self) -> bool {
+        self.window
+            .read_with(&self.cx, |shell, cx| {
+                shell
+                    .runtime()
+                    .read(cx)
+                    .model()
+                    .tags_page()
+                    .editor()
+                    .is_some()
+            })
+            .unwrap()
+    }
+
+    /// Opens the modal of the tag with ID `id` through its row.
+    fn open_editor(&mut self, id: i64) {
+        let name = row_of(id).tag.name;
+        self.reveal_list();
+        self.click(&settings::row_id(&name));
+        assert!(self.editor_open());
+        assert!(self.drawn(settings::EDITOR_DIALOG_ID));
+    }
+
+    fn close_editor(&mut self) {
+        self.click(settings::EDITOR_CLOSE_ID);
+        self.fade_out();
+    }
+
+    /// The text of a field.
+    fn text(
+        &mut self,
+        input: gpui::Entity<media_tagger_gpui::ui::text_input::TextInput>,
+    ) -> String {
+        input.read_with(&self.cx, |input, _| input.text().to_owned())
+    }
+
+    fn set_text(
+        &mut self,
+        input: &gpui::Entity<media_tagger_gpui::ui::text_input::TextInput>,
+        text: &str,
+    ) {
+        let text = text.to_owned();
+        input.update(&mut self.cx, |input, cx| input.set_text(&text, cx));
+        self.settle();
+    }
+
+    fn definition_reads(&self) -> Vec<(String, TagCategoryFilter, i64)> {
+        self.calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::ListTagDefinitions {
+                    query,
+                    category,
+                    offset,
+                    ..
+                } => Some((query, category, offset)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn list_scroll_top(&mut self) -> f32 {
+        let page = self.page();
+        page.read_with(&self.cx, |page, _| {
+            -f32::from(page.tags_list().scroll_px_offset_for_scrollbar().y)
+        })
+    }
+}
+
+#[gpui::test]
+fn the_tags_link_shows_the_page_with_both_cards_and_reads_what_it_shows(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    assert!(tags.drawn(settings::TAGS_SECTION_SELECTOR));
+    assert!(tags.drawn(settings::CATEGORIES_CARD_SELECTOR));
+    assert!(tags.drawn(settings::TAGS_CARD_SELECTOR));
+    // The categories are listed with their rows, the first tags with theirs.
+    for category in [1, 2] {
+        let row = settings::category_control_id(CategoryControl::Row, category);
+        assert!(tags.drawn(&row), "{row}");
+    }
+    assert!(tags.drawn(&settings::row_id("tag-0")));
+    assert!(tags.drawn(&settings::row_id("tag-9")));
+    let calls = tags.calls();
+    assert!(calls.contains(&Call::ListTagCategories {}));
+    assert_eq!(
+        tags.definition_reads(),
+        [(String::new(), TagCategoryFilter::All, 0)]
+    );
+    // The page after it keeps its place: leaving shows another page alone.
+    tags.click(&settings::nav_link_id(SettingsSection::Scan));
+    assert!(!tags.drawn(settings::TAGS_SECTION_SELECTOR));
+}
+
+#[gpui::test]
+fn the_list_draws_the_rows_near_the_visible_part_and_reads_the_pages_it_scrolls_to(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    // Ten rows are in view and a few more drawn beyond them; no more.
+    assert!(tags.drawn(&settings::row_id("tag-0")));
+    assert!(!tags.drawn(&settings::row_id("tag-30")));
+    tags.take_calls();
+
+    let list = tags.reveal_list();
+    assert_eq!(f32::from(list.size.height), measures::LIST_HEIGHT);
+    tags.wheel(list.center(), -(200.0 * TAG_ROW_HEIGHT));
+    eprintln!("scrolled to {}", tags.list_scroll_top());
+    assert!(tags.list_scroll_top() > 150.0 * TAG_ROW_HEIGHT);
+    let first = (tags.list_scroll_top() / TAG_ROW_HEIGHT) as usize;
+    assert!(tags.drawn(&settings::row_id(&format!("tag-{}", first + 2))));
+    assert!(!tags.drawn(&settings::row_id("tag-0")));
+    // The pages of the rows in view were read, once each, and page 0 was not asked again.
+    let reads = tags.definition_reads();
+    assert!(!reads.is_empty());
+    assert!(
+        reads.iter().all(|(_, _, offset)| *offset >= 100),
+        "{reads:?}"
+    );
+    let mut sorted = reads.clone();
+    sorted.sort_by_key(|(_, _, offset)| *offset);
+    sorted.dedup();
+    assert_eq!(sorted.len(), reads.len(), "a page is read once: {reads:?}");
+    // The list has an overlay scrollbar.
+    let page = tags.page();
+    assert!(page.read_with(&tags.cx, |page, _| page
+        .tags_list_scrollbar()
+        .frame()
+        .is_some()));
+}
+
+#[gpui::test]
+fn the_filters_narrow_the_list_and_send_it_back_to_its_top(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let list = tags.reveal_list();
+    tags.wheel(list.center(), -(60.0 * TAG_ROW_HEIGHT));
+    assert!(tags.list_scroll_top() > 0.0);
+    tags.take_calls();
+
+    // The name filter waits for the end of the typing.
+    let filter = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tags_filter_input().clone());
+    tags.set_text(&filter, "tag-1");
+    assert!(tags.definition_reads().is_empty());
+    tags.wait(Duration::from_millis(260));
+    assert_eq!(
+        tags.definition_reads(),
+        [("tag-1".to_owned(), TagCategoryFilter::All, 0)]
+    );
+    assert_eq!(tags.list_scroll_top(), 0.0);
+    assert!(tags.drawn(&settings::row_id("tag-1")));
+    assert!(!tags.drawn(&settings::row_id("tag-2")));
+
+    // The category filter applies at once.
+    tags.take_calls();
+    tags.click(&settings::category_filter_id(TagCategoryFilter::Category(
+        1,
+    )));
+    assert_eq!(
+        tags.definition_reads(),
+        [("tag-1".to_owned(), TagCategoryFilter::Category(1), 0)]
+    );
+    assert!(
+        !tags.drawn(&settings::row_id("tag-1")),
+        "tag-1 has no category"
+    );
+    assert!(tags.drawn(&settings::row_id("tag-10")));
+
+    // Nothing matches: the list says so.
+    tags.set_text(&filter, "zzz");
+    tags.wait(Duration::from_millis(260));
+    assert!(tags.drawn(settings::LIST_EMPTY_SELECTOR));
+    assert!(!tags.drawn(settings::LIST_SELECTOR));
+    // Clearing both brings the whole list back.
+    tags.set_text(&filter, "");
+    tags.wait(Duration::from_millis(260));
+    tags.click(&settings::category_filter_id(TagCategoryFilter::All));
+    assert!(tags.drawn(&settings::row_id("tag-0")));
+    assert!(tags.drawn(&settings::row_id("tag-1")));
+}
+
+#[gpui::test]
+fn a_failed_read_is_shown_with_retry_and_a_retry_reads_again(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let failing = Arc::new(Mutex::new(true));
+    let fail = failing.clone();
+    tags.fixture
+        .backend
+        .on_list_tag_definitions(move |_, _, offset, limit| {
+            if *fail.lock().unwrap() {
+                return Err(BackendError::rejected("synthetic read failure"));
+            }
+            Ok(TagDefinitionPage {
+                items: (offset + 1..=(offset + limit).min(TOTAL as i64))
+                    .map(row_of)
+                    .collect(),
+                total: TOTAL as i64,
+            })
+        });
+    // A filter nobody read yet reads again and fails.
+    let filter = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tags_filter_input().clone());
+    tags.set_text(&filter, "tag");
+    tags.wait(Duration::from_millis(260));
+    assert!(tags.drawn(settings::LIST_ERROR_SELECTOR));
+    assert!(tags.drawn(settings::LIST_RETRY_ID));
+    assert!(!tags.drawn(settings::LIST_SELECTOR));
+
+    *failing.lock().unwrap() = false;
+    tags.click(settings::LIST_RETRY_ID);
+    assert!(!tags.drawn(settings::LIST_ERROR_SELECTOR));
+    assert!(tags.drawn(&settings::row_id("tag-0")));
+}
+
+#[gpui::test]
+fn a_row_opens_the_modal_with_everything_of_the_tag_and_escape_closes_it(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.take_calls();
+    tags.open_editor(3);
+    let calls = tags.calls();
+    assert!(calls.contains(&Call::GetTagDefinition { tag_id: 3 }));
+    assert!(calls.contains(&Call::GetTagLinks { tag_id: 3 }));
+    for selector in [
+        settings::EDITOR_NAME_ID,
+        settings::EDITOR_CATEGORY_SELECTOR,
+        settings::EDITOR_ICON_CHOOSE_ID,
+        settings::EDITOR_ICON_REMOVE_ID,
+        settings::EDITOR_TEXT_COLOR_SELECTOR,
+        settings::EDITOR_BACKGROUND_COLOR_SELECTOR,
+        settings::EDITOR_PREVIEW_LIGHT_SELECTOR,
+        settings::EDITOR_PREVIEW_DARK_SELECTOR,
+        settings::EDITOR_META_TAGS_SELECTOR,
+        settings::EDITOR_MEMBERS_SELECTOR,
+        settings::EDITOR_SHOW_ID,
+        settings::EDITOR_DELETE_ID,
+        settings::EDITOR_CLOSE_ID,
+    ] {
+        assert!(tags.drawn(selector), "{selector} is drawn");
+    }
+    for size in ["search", "editor", "list"] {
+        assert!(tags.drawn(&settings::icon_preview_selector(size)), "{size}");
+    }
+    // The name is read-only until stage 8; Delete is drawn and does nothing.
+    let page = tags.page();
+    let (name, read_only) = page.read_with(&tags.cx, |page, cx| {
+        let input = page.tag_editor_name().expect("the name field").read(cx);
+        (input.text().to_owned(), input.is_read_only())
+    });
+    assert_eq!(name, "tag-2");
+    assert!(read_only);
+    // "Belongs here" lists the member as a chip.
+    assert!(tags.drawn(&settings::member_id("kit")));
+
+    tags.key("escape");
+    assert!(!tags.editor_open());
+    // It fades out still drawn, then goes.
+    assert!(tags.drawn(settings::EDITOR_DIALOG_ID));
+    tags.fade_out();
+    assert!(!tags.drawn(settings::EDITOR_DIALOG_ID));
+}
+
+#[gpui::test]
+fn the_categories_of_the_modal_send_the_choice_and_the_icon_buttons_follow_the_icon(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.open_editor(3);
+    tags.take_calls();
+
+    tags.click(&settings::category_choice_id(Some(2)));
+    assert!(tags.calls().contains(&Call::SetTagCategory {
+        tag_id: 3,
+        category_id: Some(2)
+    }));
+    tags.take_calls();
+    tags.click(&settings::category_choice_id(None));
+    assert!(tags.calls().contains(&Call::SetTagCategory {
+        tag_id: 3,
+        category_id: None
+    }));
+
+    // Tag 3 has no icon: Remove is off. Tag 5 has one.
+    let remove = tags.bounds(settings::EDITOR_ICON_REMOVE_ID);
+    tags.cx.simulate_click(remove.center(), Modifiers::none());
+    tags.settle();
+    assert!(!tags
+        .calls()
+        .iter()
+        .any(|call| matches!(call, Call::ClearTagIcon { .. })));
+    tags.close_editor();
+    tags.open_editor(5);
+    tags.take_calls();
+    tags.click(settings::EDITOR_ICON_REMOVE_ID);
+    assert!(tags.calls().contains(&Call::ClearTagIcon { tag_id: 5 }));
+}
+
+#[gpui::test]
+fn choose_image_asks_the_dialog_and_writes_the_answer_and_a_cancel_writes_nothing(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.open_editor(3);
+    tags.take_calls();
+
+    tags.click(settings::EDITOR_ICON_CHOOSE_ID);
+    assert!(tags.cx.did_prompt_for_paths(), "the image is asked for");
+    tags.cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.directories && !options.multiple);
+        None
+    });
+    tags.settle();
+    assert!(!tags
+        .calls()
+        .iter()
+        .any(|call| matches!(call, Call::SetTagIcon { .. })));
+
+    tags.click(settings::EDITOR_ICON_CHOOSE_ID);
+    tags.cx
+        .simulate_path_prompt_response(|_| Some(vec![PathBuf::from("/synthetic/dana.png")]));
+    tags.settle();
+    assert!(tags.calls().contains(&Call::SetTagIcon {
+        tag_id: 3,
+        path: "/synthetic/dana.png".to_owned()
+    }));
+}
+
+#[gpui::test]
+fn a_hex_colour_in_the_modal_writes_once_and_a_drag_writes_when_it_ends(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.open_editor(3);
+    tags.take_calls();
+    let page = tags.page();
+    let [text, background] = page.read_with(&tags.cx, |page, _| {
+        let [text, background] = page.tag_editor_pickers().expect("the pickers");
+        [text.clone(), background.clone()]
+    });
+
+    // Enter in the hex field of the text colour commits at once.
+    let hex = text.read_with(&tags.cx, |picker, _| picker.hex_input().clone());
+    tags.set_text(&hex, "#ff0000ff");
+    tags.cx.update(|window, cx| {
+        let focus = hex.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    tags.key("enter");
+    let writes: Vec<Call> = tags
+        .calls()
+        .into_iter()
+        .filter(|call| matches!(call, Call::UpdateTagStyle { .. }))
+        .collect();
+    assert_eq!(
+        writes,
+        [Call::UpdateTagStyle {
+            tag_id: 3,
+            text_color: Some(0xff00_00ff),
+            bg_color: None
+        }]
+    );
+    assert_eq!(
+        text.read_with(&tags.cx, |picker, _| picker.value()),
+        Some(0xff00_00ff)
+    );
+
+    // A drag over the background picker's field changes the preview as it goes and
+    // writes once, when the button is released.
+    tags.take_calls();
+    tags.reveal(settings::EDITOR_BACKGROUND_COLOR_SELECTOR);
+    let area = tags.bounds(settings::EDITOR_BACKGROUND_COLOR_SELECTOR);
+    let from = point(area.left() + px(30.), area.top() + px(30.));
+    tags.cx
+        .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    tags.settle();
+    for step in 1..=4 {
+        let to = point(
+            from.x + px(30. * step as f32),
+            from.y + px(10. * step as f32),
+        );
+        tags.cx
+            .simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+        tags.settle();
+    }
+    let drafted = tags
+        .window
+        .read_with(&tags.cx, |shell, cx| {
+            shell
+                .runtime()
+                .read(cx)
+                .model()
+                .tags_page()
+                .editor()
+                .unwrap()
+                .colors_pending()
+        })
+        .unwrap();
+    assert!(drafted, "the drag is a draft");
+    assert!(!tags
+        .calls()
+        .iter()
+        .any(|call| matches!(call, Call::UpdateTagStyle { .. })));
+    let to = point(from.x + px(120.), from.y + px(40.));
+    tags.cx
+        .simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    tags.settle();
+    let writes: Vec<Call> = tags
+        .calls()
+        .into_iter()
+        .filter(|call| matches!(call, Call::UpdateTagStyle { .. }))
+        .collect();
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    let Call::UpdateTagStyle { bg_color, .. } = writes[0] else {
+        unreachable!()
+    };
+    assert!(bg_color.is_some());
+    assert_eq!(
+        background.read_with(&tags.cx, |picker, _| picker.value()),
+        bg_color
+    );
+
+    // A keyboard nudge asks for no commit: the model writes it after its delay.
+    tags.take_calls();
+    tags.cx.update(|window, cx| {
+        let focus = background.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    tags.key("left");
+    assert!(tags.calls().is_empty());
+    tags.wait(Duration::from_millis(450));
+    assert_eq!(
+        tags.calls()
+            .iter()
+            .filter(|call| matches!(call, Call::UpdateTagStyle { .. }))
+            .count(),
+        1
+    );
+}
+
+#[gpui::test]
+fn the_preview_draws_the_chip_on_a_light_and_on_a_dark_surface_in_both_themes(
+    cx: &mut TestAppContext,
+) {
+    for theme in [ThemeName::Light, ThemeName::Dark] {
+        let mut tags = Tags::open(theme, cx);
+        tags.open_editor(3);
+        let light = tags.bounds(settings::EDITOR_PREVIEW_LIGHT_SELECTOR);
+        let dark = tags.bounds(settings::EDITOR_PREVIEW_DARK_SELECTOR);
+        assert!(light.right() <= dark.left() || light.bottom() <= dark.top());
+        for selector in [
+            format!("{}:chip", settings::EDITOR_PREVIEW_LIGHT_SELECTOR),
+            format!("{}:chip", settings::EDITOR_PREVIEW_DARK_SELECTOR),
+        ] {
+            assert!(tags.drawn(&selector), "{theme:?}: {selector}");
+        }
+        // The page behind draws too.
+        assert!(tags.drawn(&settings::row_id("tag-0")));
+    }
+}
+
+#[gpui::test]
+fn meta_tags_are_added_from_the_field_and_removed_from_their_chips(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.open_editor(4);
+    // Tag 4 has the meta-tag "cat".
+    assert!(tags.drawn(&media_tagger_gpui::views::tag_editor::chip_selector(0)));
+    tags.take_calls();
+
+    let page = tags.page();
+    let meta = page
+        .read_with(&tags.cx, |page, _| page.tag_editor_meta().cloned())
+        .expect("the meta-tag editor");
+    tags.cx
+        .update(|window, cx| meta.update(cx, |editor, cx| editor.focus(window, cx)));
+    tags.type_text("blond");
+    tags.key("enter");
+    assert!(tags.calls().contains(&Call::SetTagMetaTags {
+        tag_id: 4,
+        meta_tags: vec!["cat".to_owned(), "blond".to_owned()]
+    }));
+    // The field is empty again.
+    let draft = meta.read_with(&tags.cx, |editor, cx| editor.draft(cx).to_owned());
+    assert_eq!(draft, "");
+
+    tags.take_calls();
+    tags.reveal(settings::EDITOR_META_TAGS_SELECTOR);
+    tags.click(&remove_selector(0));
+    assert!(tags.calls().contains(&Call::SetTagMetaTags {
+        tag_id: 4,
+        meta_tags: vec!["blond".to_owned()]
+    }));
+}
+
+#[gpui::test]
+fn a_member_chip_opens_its_own_modal_and_show_in_gallery_searches_the_tag(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.open_editor(3);
+    tags.take_calls();
+    tags.reveal(settings::EDITOR_MEMBERS_SELECTOR);
+    tags.click(&settings::member_id("kit"));
+    assert!(tags
+        .calls()
+        .contains(&Call::GetTagDefinition { tag_id: 900 }));
+    assert!(tags.drawn(settings::EDITOR_DIALOG_ID));
+
+    tags.click(settings::EDITOR_SHOW_ID);
+    assert!(!tags.editor_open());
+    tags.fade_out();
+    // The settings are closed and the search is the tag.
+    let settings_shown = tags
+        .window
+        .read_with(&tags.cx, |shell, _| shell.settings().is_some())
+        .unwrap();
+    assert!(!settings_shown);
+    assert_eq!(
+        crate::support::search_helpers::text(&tags.window, &mut tags.cx).trim(),
+        "kit"
+    );
+}
+
+#[gpui::test]
+fn the_categories_card_adds_renames_moves_and_deletes_with_a_confirmation(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.take_calls();
+
+    // Add: the field is emptied by the creation.
+    tags.click(settings::NEW_CATEGORY_FIELD_ID);
+    tags.type_text("things");
+    tags.key("enter");
+    assert!(tags.calls().contains(&Call::CreateTagCategory {
+        name: "things".to_owned(),
+        text_color: None,
+        bg_color: None
+    }));
+    let field = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tags_new_category_input().clone());
+    assert_eq!(tags.text(field), "");
+    assert!(tags.drawn(&settings::category_control_id(CategoryControl::Row, 12)));
+
+    // Rename.
+    let input = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tags_category_input(2).cloned())
+        .expect("the rename field");
+    tags.set_text(&input, "locations");
+    tags.take_calls();
+    tags.click(&settings::category_control_id(CategoryControl::Rename, 2));
+    assert!(tags.calls().contains(&Call::UpdateTagCategory {
+        category_id: 2,
+        name: "locations".to_owned(),
+        text_color: None,
+        bg_color: None
+    }));
+
+    // Order: the first cannot go up, the last cannot go down.
+    tags.take_calls();
+    tags.click(&settings::category_control_id(CategoryControl::Up, 1));
+    tags.click(&settings::category_control_id(CategoryControl::Down, 12));
+    assert!(!tags
+        .calls()
+        .iter()
+        .any(|call| matches!(call, Call::MoveTagCategory { .. })));
+    tags.click(&settings::category_control_id(CategoryControl::Up, 2));
+    assert!(tags.calls().contains(&Call::MoveTagCategory {
+        category_id: 2,
+        direction: TagCategoryMove::Up
+    }));
+    assert_eq!(
+        tags.categories
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|category| category.id)
+            .collect::<Vec<_>>(),
+        [2, 1, 12]
+    );
+
+    // Delete asks first; Cancel deletes nothing.
+    tags.take_calls();
+    tags.click(&settings::category_control_id(CategoryControl::Delete, 1));
+    assert!(tags.drawn(settings::CATEGORY_DELETE_CONFIRM_ID));
+    tags.click(settings::CATEGORY_DELETE_CANCEL_ID);
+    tags.fade_out();
+    assert!(!tags
+        .calls()
+        .iter()
+        .any(|call| matches!(call, Call::DeleteTagCategory { .. })));
+    tags.click(&settings::category_control_id(CategoryControl::Delete, 1));
+    tags.click(settings::CATEGORY_DELETE_CONFIRM_ID);
+    assert!(tags
+        .calls()
+        .contains(&Call::DeleteTagCategory { category_id: 1 }));
+    tags.fade_out();
+    assert!(!tags.drawn(&settings::category_control_id(CategoryControl::Row, 1)));
+}
+
+#[gpui::test]
+fn a_category_s_default_colours_open_its_pickers_and_write_on_commit(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let pickers = settings::category_control_id(CategoryControl::Pickers, 2);
+    assert!(!tags.drawn(&pickers));
+    tags.click(&settings::category_control_id(CategoryControl::Colors, 2));
+    assert!(tags.drawn(&pickers));
+    tags.take_calls();
+
+    let page = tags.page();
+    let [text, _] = page.read_with(&tags.cx, |page, _| {
+        let [text, background] = page.category_pickers().expect("the pickers");
+        [text.clone(), background.clone()]
+    });
+    let hex = text.read_with(&tags.cx, |picker, _| picker.hex_input().clone());
+    tags.set_text(&hex, "#00ff00ff");
+    tags.cx.update(|window, cx| {
+        let focus = hex.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    tags.key("enter");
+    assert!(tags.calls().contains(&Call::UpdateTagCategory {
+        category_id: 2,
+        name: "places".to_owned(),
+        text_color: Some(0x00ff_00ff),
+        bg_color: None
+    }));
+    // A second click on the button closes them.
+    tags.click(&settings::category_control_id(CategoryControl::Colors, 2));
+    assert!(!tags.drawn(&pickers));
+}
+
+#[gpui::test]
+fn new_tag_creates_it_empties_the_field_and_opens_its_modal(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.click(&settings::category_filter_id(TagCategoryFilter::Category(
+        2,
+    )));
+    tags.take_calls();
+    tags.click(settings::NEW_TAG_FIELD_ID);
+    tags.type_text("blond");
+    tags.click(settings::NEW_TAG_ID);
+    // In the category the filter shows.
+    assert!(tags.calls().contains(&Call::CreateTag {
+        name: "blond".to_owned(),
+        category_id: Some(2)
+    }));
+    let field = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tags_new_tag_input().clone());
+    assert_eq!(tags.text(field), "");
+    assert!(tags.editor_open());
+    assert!(tags
+        .calls()
+        .contains(&Call::GetTagDefinition { tag_id: 700 }));
+}
+
+#[gpui::test]
+fn a_tag_with_many_members_draws_the_first_ones_and_counts_the_rest(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.open_editor(6);
+    tags.take_calls();
+    tags.reveal(settings::EDITOR_MEMBERS_SELECTOR);
+    let shown = media_tagger_client::settings::tags::MEMBERS_SHOWN as i64;
+    assert!(tags.drawn(&settings::member_id("member-000")));
+    assert!(tags.drawn(&settings::member_id(&format!("member-{:03}", shown - 1))));
+    assert!(!tags.drawn(&settings::member_id(&format!("member-{shown:03}"))));
+    assert!(tags.drawn(settings::EDITOR_MEMBERS_MORE_SELECTOR));
+    // A tag with few members has no such line.
+    tags.close_editor();
+    tags.open_editor(3);
+    tags.reveal(settings::EDITOR_MEMBERS_SELECTOR);
+    assert!(!tags.drawn(settings::EDITOR_MEMBERS_MORE_SELECTOR));
+    tags.close_editor();
+
+    // Tab walks from chip to chip and the chips keep their focus handles.
+    tags.open_editor(6);
+    tags.reveal(settings::EDITOR_MEMBERS_SELECTOR);
+    let page = tags.page();
+    let first = page
+        .read_with(&tags.cx, |page, _| {
+            page.tags_member_focus(MEMBER_BASE).cloned()
+        })
+        .expect("the first member was drawn");
+    tags.focus(&first);
+    assert!(tags.cx.update(|window, _| first.is_focused(window)));
+    tags.key("tab");
+    let second = page
+        .read_with(&tags.cx, |page, _| {
+            page.tags_member_focus(MEMBER_BASE + 1).cloned()
+        })
+        .expect("the second member was drawn");
+    assert!(tags.cx.update(|window, _| second.is_focused(window)));
+    tags.key("shift-tab");
+    assert!(tags.cx.update(|window, _| first.is_focused(window)));
+    assert_eq!(
+        page.read_with(&tags.cx, |page, _| page
+            .tags_member_focus(MEMBER_BASE)
+            .cloned()),
+        Some(first)
+    );
+}
+
+#[gpui::test]
+fn scrolling_through_many_rows_keeps_the_focus_on_a_row_in_view(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let page = tags.page();
+    let list = tags.reveal_list();
+    // Ten rows at a time through 480 of the 500 rows: the page draws well over 400
+    // different rows, and lets go of the handles of the ones it no longer draws.
+    for _ in 0..48 {
+        tags.wheel(list.center(), -(10.0 * TAG_ROW_HEIGHT));
+    }
+    assert!(tags.list_scroll_top() > 450.0 * TAG_ROW_HEIGHT);
+    let kept = page.read_with(&tags.cx, |page, _| page.tags_focus_count());
+    assert!(
+        kept < 250,
+        "the handles of the rows out of view are let go: {kept}"
+    );
+
+    // A row in view takes the focus and keeps it, and its handle, while the list moves
+    // a little and is drawn again.
+    let first = (tags.list_scroll_top() / TAG_ROW_HEIGHT) as i64;
+    let id = first + 4;
+    let focus = page
+        .read_with(&tags.cx, |page, _| page.tags_row_focus(id).cloned())
+        .expect("the row is in view");
+    tags.focus(&focus);
+    assert!(tags.cx.update(|window, _| focus.is_focused(window)));
+    tags.wheel(list.center(), TAG_ROW_HEIGHT);
+    tags.wheel(list.center(), -TAG_ROW_HEIGHT);
+    assert_eq!(
+        page.read_with(&tags.cx, |page, _| page.tags_row_focus(id).cloned()),
+        Some(focus.clone()),
+        "the row has the same handle"
+    );
+    assert!(
+        tags.cx.update(|window, _| focus.is_focused(window)),
+        "the row keeps the focus"
+    );
+}
+
+#[gpui::test]
+fn the_filter_field_shows_the_filter_the_page_kept_when_the_settings_open_again(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let filter = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tags_filter_input().clone());
+    tags.set_text(&filter, "tag-1");
+    tags.wait(Duration::from_millis(260));
+    tags.send(RuntimeInput::CloseSettings);
+    tags.fade_out();
+    tags.take_calls();
+    tags.send(RuntimeInput::OpenSettings);
+    let filter = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tags_filter_input().clone());
+    assert_eq!(tags.text(filter), "tag-1");
+    tags.wait(Duration::from_millis(260));
+    // Showing the field did not ask for a filter again.
+    assert!(tags
+        .definition_reads()
+        .iter()
+        .all(|(query, _, _)| query == "tag-1"));
+}
+
+#[gpui::test]
+fn the_name_field_of_the_modal_follows_a_language_change(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.open_editor(3);
+    let name = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tag_editor_name().cloned())
+        .expect("the name field was made");
+    let label = |tags: &mut Tags| {
+        name.read_with(&tags.cx, |input, _| {
+            input.label().map(|label| label.to_string())
+        })
+    };
+    assert_eq!(label(&mut tags).as_deref(), Some("Name"));
+    tags.send(RuntimeInput::SetLanguage(Language::Pl));
+    assert_eq!(label(&mut tags).as_deref(), Some("Nazwa"));
+}
+
+#[gpui::test]
+fn the_modal_keeps_the_focus_and_gives_it_back_to_the_row_on_escape(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let page = tags.page();
+    // Open it from the keyboard: the row takes the focus and Enter opens it.
+    let focus = page
+        .read_with(&tags.cx, |page, _| page.tags_row_focus(3).cloned())
+        .expect("row 3 was drawn");
+    tags.focus(&focus);
+    tags.activate("enter");
+    assert!(tags.editor_open());
+    // The dialog fades in and takes the focus one frame later.
+    tags.wait(Duration::from_millis(300));
+    let modal = page.read_with(&tags.cx, |page, _| page.tag_editor_modal().clone());
+    let inside = |tags: &mut Tags| {
+        tags.cx
+            .update(|window, cx| modal.read(cx).focus_handle(cx).contains_focused(window, cx))
+    };
+    assert!(inside(&mut tags), "the modal takes the focus");
+    for _ in 0..40 {
+        tags.key("tab");
+        assert!(inside(&mut tags), "Tab stays in the modal");
+    }
+    tags.key("escape");
+    assert!(!tags.editor_open());
+    tags.fade_out();
+    assert!(
+        tags.cx.update(|window, _| focus.is_focused(window)),
+        "the row has the focus again"
+    );
+}
+
+#[gpui::test]
+fn tab_leaves_the_navigation_for_the_controls_of_the_page(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let page = tags.page();
+    let nav = page.read_with(&tags.cx, |page, _| {
+        SettingsSection::ALL.map(|section| page.nav_focus(section).clone())
+    });
+    let last = nav[SettingsSection::Tags.index()].clone();
+    tags.cx.update(|window, cx| window.focus(&last, cx));
+    tags.key("tab");
+    // The next stop of the Tab round is a link, then the page's own controls; walk to
+    // the end of the links and the next stop is a control of the page.
+    let mut stops = 0;
+    while tags
+        .cx
+        .update(|window, _| nav.iter().any(|handle| handle.is_focused(window)))
+    {
+        tags.key("tab");
+        stops += 1;
+        assert!(stops < 12, "the links end");
+    }
+    let in_page = tags.cx.update(|window, cx| window.focused(cx).is_some());
+    assert!(in_page);
+}
+
+#[gpui::test]
+fn the_unsent_text_of_the_meta_tag_field_does_not_follow_the_modal_to_another_tag(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.open_editor(3);
+    let meta = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tag_editor_meta().cloned())
+        .expect("the meta-tag editor");
+    tags.cx
+        .update(|window, cx| meta.update(cx, |editor, cx| editor.focus(window, cx)));
+    tags.type_text("blond");
+    let draft = |tags: &Tags| meta.read_with(&tags.cx, |editor, cx| editor.draft(cx).to_owned());
+    assert_eq!(draft(&tags), "blond");
+
+    // A member chip opens the modal of another tag over this one.
+    tags.reveal(settings::EDITOR_MEMBERS_SELECTOR);
+    tags.click(&settings::member_id("kit"));
+    assert!(tags
+        .calls()
+        .contains(&Call::GetTagDefinition { tag_id: 900 }));
+    assert_eq!(draft(&tags), "", "the text belonged to the other tag");
+
+    // Typed again, closed and opened for the same tag: the field starts empty too.
+    tags.cx
+        .update(|window, cx| meta.update(cx, |editor, cx| editor.focus(window, cx)));
+    tags.type_text("fair");
+    assert_eq!(draft(&tags), "fair");
+    tags.close_editor();
+    tags.open_editor(4);
+    assert_eq!(draft(&tags), "");
+}
+
+#[gpui::test]
+fn a_new_tag_that_changes_the_total_keeps_the_scroll_of_the_list(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let list = tags.reveal_list();
+    tags.wheel(list.center(), -(200.0 * TAG_ROW_HEIGHT));
+    let before = tags.list_scroll_top();
+    assert!(before > 150.0 * TAG_ROW_HEIGHT);
+    tags.take_calls();
+
+    tags.send(RuntimeInput::TagsPage(TagsInput::Command(
+        TagsCommand::CreateTag {
+            name: "blond".into(),
+            category_id: None,
+        },
+    )));
+    tags.wait(Duration::from_millis(50));
+    assert!(
+        !tags.definition_reads().is_empty(),
+        "the list was read again with its new total"
+    );
+    tags.close_editor();
+    assert_eq!(
+        tags.list_scroll_top(),
+        before,
+        "the list stays where it was"
+    );
+}
+
+#[gpui::test]
+fn the_page_says_so_while_the_library_is_under_maintenance(cx: &mut TestAppContext) {
+    use media_tagger_client::library::{LibraryInput, LibraryReset, Ticket};
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    assert!(!tags.drawn(settings::MAINTENANCE_NOTICE_SELECTOR));
+    tags.send(RuntimeInput::library(LibraryInput::BeginMaintenance {
+        ticket: Ticket(900),
+    }));
+    assert!(tags.drawn(settings::MAINTENANCE_NOTICE_SELECTOR));
+    tags.send(RuntimeInput::library(LibraryInput::EndMaintenance {
+        ticket: Ticket(900),
+        reset: Some(LibraryReset::Restored),
+    }));
+    assert!(!tags.drawn(settings::MAINTENANCE_NOTICE_SELECTOR));
+}

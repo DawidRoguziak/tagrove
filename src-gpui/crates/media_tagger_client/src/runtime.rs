@@ -126,7 +126,10 @@ use crate::{
         duplicates::{AppliedDuplicates, DuplicateScan},
         model::{ClearedLibrary, FolderAddition, RemovedRoot, VideoTools},
         progress::ThumbnailCounts,
-        tags::{run_tags_call, TagsCall, TagsCommand, TagsEffect, TagsInput, TagsPage},
+        tags::{
+            run_tags_call, TagOperationOutcome, TagsCall, TagsCommand, TagsEffect, TagsInput,
+            TagsPage,
+        },
         transfer::{BundleCounts, BundleInspection, CsvImported},
         FolderPickerRequest, OperationId, PathDialogRequest, Settings, SettingsCall,
         SettingsCommand, SettingsEffect, SettingsInput, SettingsReply, SettingsSection,
@@ -1005,8 +1008,56 @@ impl AppRuntime {
                     }
                     self.close_settings();
                 }
+                TagsEffect::RenameTag { tag_id, from, to } => self.start_tag_operation(
+                    tag_id,
+                    SettingsCommand::RenameTag { tag_id, from, to },
+                    effects,
+                ),
+                TagsEffect::DeleteTag { tag_id, name } => self.start_tag_operation(
+                    tag_id,
+                    SettingsCommand::DeleteTag { tag_id, name },
+                    effects,
+                ),
             }
         }
+    }
+
+    /// Starts a rename or delete of the tags page on the settings runner; a runner that
+    /// another operation holds refuses it, and the page is told so.
+    fn start_tag_operation(
+        &mut self,
+        tag_id: i64,
+        command: SettingsCommand,
+        effects: &mut Vec<RuntimeEffect>,
+    ) {
+        if self.settings.is_locked() {
+            self.feed_tags_page(
+                TagsInput::TagOperationEnded(TagOperationOutcome::Refused { tag_id }),
+                effects,
+            );
+            return;
+        }
+        let asked = self.settings.handle(SettingsInput::Command(command));
+        self.run_settings(asked, effects);
+    }
+
+    /// A rename or delete ended (after its identity reset, before the library is read
+    /// again): a search that names a tag that is gone is cleared with a notice, and the
+    /// tags page is told.
+    fn tag_operation_ended(
+        &mut self,
+        outcome: TagOperationOutcome,
+        effects: &mut Vec<RuntimeEffect>,
+    ) {
+        if let Some(name) = outcome.removed_name().map(str::to_owned) {
+            if let Some(filters) = self.search.clear_removed_tag(&name) {
+                self.library_step(
+                    LibraryInput::Query(QueryInput::ApplyFilters(filters)),
+                    effects,
+                );
+            }
+        }
+        self.feed_tags_page(TagsInput::TagOperationEnded(outcome), effects);
     }
 
     /// Tells the tags page whether it is the page shown.
@@ -1148,6 +1199,7 @@ impl AppRuntime {
                         }
                     }
                 }
+                SettingsEffect::TagOperation(outcome) => self.tag_operation_ended(outcome, effects),
             }
         }
         // The operation that ended may have been the startup scan, or its list of
@@ -1535,6 +1587,16 @@ impl RuntimeRunner {
                 "export_tags_csv",
                 move || backend.export_tags_csv(path).map(|summary| summary.rows),
                 reply(op, SettingsReply::CsvExported),
+            ),
+            SettingsCall::RenameTag { op, tag_id, name } => dispatch.call(
+                "rename_tag",
+                move || backend.rename_tag(tag_id, name),
+                reply(op, SettingsReply::TagRenamed),
+            ),
+            SettingsCall::DeleteTag { op, tag_id } => dispatch.call(
+                "delete_tag",
+                move || backend.delete_tag(tag_id),
+                reply(op, SettingsReply::TagDeleted),
             ),
             SettingsCall::ImportCsv { op, path } => dispatch.call(
                 "import_tags_csv",

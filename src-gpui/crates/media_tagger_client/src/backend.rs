@@ -339,6 +339,10 @@ pub trait Backend: Send + Sync + 'static {
     /// One row of the tags page (its media count is the delete confirmation's), or
     /// `None` when no tag has the ID.
     fn get_tag_definition(&self, tag_id: i64) -> BackendResult<Option<TagDefinitionRow>>;
+    /// The row of the tag named `name` (the tag rule; case does not matter), or `None`
+    /// when no tag has it: the target a rename would merge into. A name the rule
+    /// refuses is an error.
+    fn find_tag_definition(&self, name: String) -> BackendResult<Option<TagDefinitionRow>>;
     /// The direct meta-tags of a tag and the tags that have it as a meta-tag.
     fn get_tag_links(&self, tag_id: i64) -> BackendResult<TagLinks>;
     /// Creates a defined tag; a name another tag has is refused (`TAG_EXISTS`).
@@ -389,10 +393,11 @@ pub trait Backend: Send + Sync + 'static {
         direction: TagCategoryMove,
     ) -> BackendResult<Vec<TagCategory>>;
     /// Renames a tag, merging it into the tag that already has the name. Rewrites
-    /// assignments across the library: call it inside the library's mutation barrier.
+    /// assignments across the library in one transaction, after a running scan and the
+    /// thumbnail sections that run: call it inside the library's mutation barrier.
     fn rename_tag(&self, tag_id: i64, new_name: String) -> BackendResult<RenameTagSummary>;
-    /// Removes a tag from every asset and deletes its definition. Call it inside the
-    /// library's mutation barrier.
+    /// Removes a tag from every asset and deletes its definition. Waits and locks as
+    /// `rename_tag` does; call it inside the library's mutation barrier.
     fn delete_tag(&self, tag_id: i64) -> BackendResult<DeleteTagSummary>;
 
     // Selection.

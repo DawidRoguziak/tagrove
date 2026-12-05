@@ -114,6 +114,9 @@
       "groupNameMissingValue": "gN wymaga nazwy grupy po dwukropku.",
       "hasNoTagsInvalidCount": "tags akceptuje tylko nieujemną liczbę całkowitą."
     },
+    "notices": {
+      "tagRemoved": "Wyszukiwanie wyczyszczono: tag „{{name}}” już nie istnieje."
+    },
     "suggestionsRetry": "Podpowiedzi niedostępne. Ponów"
   },
   "gallery": {
@@ -422,7 +425,8 @@
         "scan": "Gotowe do skanowania",
         "importExport": "Gotowe do importu/eksportu",
         "danger": "Brak uruchomionej operacji destrukcyjnej",
-        "duplicates": "Gotowe do skanowania duplikatów"
+        "duplicates": "Gotowe do skanowania duplikatów",
+        "tags": "Gotowe do zmiany nazwy lub usunięcia tagów"
       }
     },
     "progress": {
@@ -613,6 +617,8 @@
         "saveError": "Nie udało się zapisać zmiany",
         "saving": "Zapisywanie...",
         "name": "Nazwa",
+        "rename": "Zmień nazwę",
+        "nameHint": "Enter lub „Zmień nazwę” zapisuje nową nazwę. Nazwa innego taga scala oba tagi po potwierdzeniu.",
         "mediaCount": "Media z tym tagiem: {{count}}",
         "category": "Kategoria",
         "noCategory": "Bez kategorii",
@@ -637,6 +643,24 @@
         "editMember": "Edytuj tag {{name}}",
         "showInGallery": "Pokaż w galerii",
         "deleteTag": "Usuń tag"
+      },
+      "operations": {
+        "renaming": "Zmiana nazwy taga „{{from}}” na „{{to}}”...",
+        "deleting": "Usuwanie taga „{{name}}”...",
+        "renamed": "Zmieniono nazwę taga „{{from}}” na „{{to}}”. Zaktualizowane media: {{count}}.",
+        "merged": "Scalono tag „{{from}}” z „{{to}}”. Zaktualizowane media: {{count}}.",
+        "deleted": "Usunięto tag „{{name}}”. Media, z których go zdjęto: {{count}}.",
+        "renamedShort": "Poprzednia nazwa: „{{from}}”.",
+        "mergedShort": "Tag „{{from}}” został scalony z tym tagiem.",
+        "renameError": "Nie udało się zmienić nazwy taga",
+        "deleteError": "Nie udało się usunąć taga",
+        "busy": "Trwa inna operacja ustawień. Spróbuj ponownie, gdy się zakończy.",
+        "mergeTitle": "Scalić tagi?",
+        "mergeMessage": "Tag „{{to}}” już istnieje (media: {{toCount}}). Tag „{{from}}” (media: {{fromCount}}) zostanie z nim scalony i usunięty. Gdy oba tagi mają kolor, ikonę lub kategorię, „{{to}}” zachowuje własne. Tej operacji nie można cofnąć.",
+        "merge": "Scal",
+        "deleteTitle": "Usunąć tag?",
+        "deleteMessage": "Tag „{{name}}” zostanie zdjęty ze wszystkich mediów, które go mają (media: {{count}}), razem z kolorami, ikoną i meta-tagami. Tej operacji nie można cofnąć.",
+        "delete": "Usuń"
       }
     }
   },

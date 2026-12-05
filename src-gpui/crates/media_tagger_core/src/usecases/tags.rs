@@ -2,12 +2,18 @@
 //! definition, the tags page, icons, meta-tags and categories, and renaming, merging and
 //! deleting a tag. Called by the client's `CoreBackend`.
 //!
-//! Locking: none of them takes a workflow lock. Definition writes (style, category,
-//! icon, meta-tags, categories) are interactive and use the user write connection, like
-//! a tag write. Renaming, merging and deleting a tag rewrite assignments across the
-//! library in one immediate transaction on an ordinary admitted connection, like CSV
-//! import; the client runs them inside the library's mutation barrier
-//! (`docs/subsystems/settings-operations.md`). Refusals are `models::tag_errors` texts.
+//! Locking: definition writes (style, category, icon, meta-tags, categories) take no
+//! workflow lock; they are interactive and use the user write connection, like a tag
+//! write. Renaming, merging and deleting a tag rewrite the assignments of one tag across
+//! the library in one immediate transaction that can hold SQLite's write lock for
+//! seconds (about 2–3 s per million assignments). They take the scan lock and the
+//! exclusive thumbnail lock first (`with_scan_and_thumb_lock`, in the order of
+//! `app/locks.rs`, inside the blocking task), so a scan and every thumbnail section
+//! wait on those locks instead of running into SQLite's 5 s busy timeout behind the
+//! transaction; their operation permit keeps the maintenance gate (backup, restore)
+//! out as well. The client runs them as settings operations inside the library's
+//! mutation barrier (`docs/subsystems/settings-operations.md`, "Tag rename, merge and
+//! delete"). Refusals are `models::tag_errors` texts.
 
 use std::{
     fs,
@@ -18,6 +24,7 @@ use std::{
 use image::{imageops::FilterType, metadata::Orientation, ImageDecoder, ImageEncoder};
 
 use crate::{
+    app::{locks::with_scan_and_thumb_lock, state::AppState},
     db,
     error::{AppError, AppResult},
     models::{
@@ -62,6 +69,15 @@ pub fn get_tag_definition_service(
 ) -> AppResult<Option<TagDefinitionRow>> {
     let conn = database.admit()?.connection()?;
     Ok(db::get_tag_definition(&conn, tag_id)?)
+}
+
+/// The row of the tag named `name`, or `None` (the rename's merge confirmation).
+pub fn find_tag_definition_service(
+    database: &Arc<DatabaseRuntime>,
+    name: &str,
+) -> AppResult<Option<TagDefinitionRow>> {
+    let conn = database.admit()?.connection()?;
+    Ok(db::find_tag_definition(&conn, name)?)
 }
 
 pub fn get_tag_links_service(database: &Arc<DatabaseRuntime>, tag_id: i64) -> AppResult<TagLinks> {
@@ -187,23 +203,26 @@ pub fn move_tag_category_service(
     Ok(db::move_tag_category(&mut conn, id, direction)?)
 }
 
-/// Renames a tag, merging it into the tag that already has the name.
+/// Renames a tag, merging it into the tag that already has the name. Waits for a
+/// running scan and for the thumbnail sections that run (see the module's locking).
 pub fn rename_tag_service(
-    database: &Arc<DatabaseRuntime>,
+    state: &AppState,
     tag_id: i64,
     new_name: &str,
 ) -> AppResult<RenameTagSummary> {
-    let mut conn = database.admit()?.connection()?;
-    Ok(db::rename_tag(&mut conn, tag_id, new_name)?)
+    with_scan_and_thumb_lock(state, |permit| {
+        let mut conn = permit.connection()?;
+        Ok(db::rename_tag(&mut conn, tag_id, new_name)?)
+    })
 }
 
-/// Removes a tag from every asset and deletes its definition.
-pub fn delete_tag_service(
-    database: &Arc<DatabaseRuntime>,
-    tag_id: i64,
-) -> AppResult<DeleteTagSummary> {
-    let mut conn = database.admit()?.connection()?;
-    Ok(db::delete_tag(&mut conn, tag_id)?)
+/// Removes a tag from every asset and deletes its definition. Locks as
+/// [`rename_tag_service`] does.
+pub fn delete_tag_service(state: &AppState, tag_id: i64) -> AppResult<DeleteTagSummary> {
+    with_scan_and_thumb_lock(state, |permit| {
+        let mut conn = permit.connection()?;
+        Ok(db::delete_tag(&mut conn, tag_id)?)
+    })
 }
 
 /// The bytes of the picture at `path`: a regular file of at most

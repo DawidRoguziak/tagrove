@@ -114,6 +114,9 @@
       "groupNameMissingValue": "Za dvojtečkou v gN musí být název skupiny.",
       "hasNoTagsInvalidCount": "tags přijímá pouze nezáporné celé číslo."
     },
+    "notices": {
+      "tagRemoved": "Vyhledávání bylo vymazáno: tag „{{name}}“ už neexistuje."
+    },
     "suggestionsRetry": "Návrhy nejsou dostupné. Zkusit znovu"
   },
   "gallery": {
@@ -422,7 +425,8 @@
         "scan": "Připraveno ke skenování",
         "importExport": "Připraveno pro import/export",
         "danger": "Neběží žádná destruktivní operace",
-        "duplicates": "Připraveno ke skenování duplicit"
+        "duplicates": "Připraveno ke skenování duplicit",
+        "tags": "Připraveno k přejmenování nebo smazání tagů"
       }
     },
     "progress": {
@@ -613,6 +617,8 @@
         "saveError": "Změnu se nepodařilo uložit",
         "saving": "Ukládání...",
         "name": "Název",
+        "rename": "Přejmenovat",
+        "nameHint": "Enter nebo Přejmenovat použije nový název. Název jiného tagu po potvrzení oba tagy sloučí.",
         "mediaCount": "Média s tímto tagem: {{count}}",
         "category": "Kategorie",
         "noCategory": "Bez kategorie",
@@ -637,6 +643,24 @@
         "editMember": "Upravit tag {{name}}",
         "showInGallery": "Zobrazit v galerii",
         "deleteTag": "Smazat tag"
+      },
+      "operations": {
+        "renaming": "Přejmenování tagu „{{from}}“ na „{{to}}“...",
+        "deleting": "Mazání tagu „{{name}}“...",
+        "renamed": "Tag „{{from}}“ přejmenován na „{{to}}“. Aktualizovaná média: {{count}}.",
+        "merged": "Tag „{{from}}“ sloučen s „{{to}}“. Aktualizovaná média: {{count}}.",
+        "deleted": "Tag „{{name}}“ smazán. Média, ze kterých byl odebrán: {{count}}.",
+        "renamedShort": "Dřívější název: „{{from}}“.",
+        "mergedShort": "Tag „{{from}}“ byl sloučen s tímto tagem.",
+        "renameError": "Tag se nepodařilo přejmenovat",
+        "deleteError": "Tag se nepodařilo smazat",
+        "busy": "Probíhá jiná operace nastavení. Zkuste to znovu, až skončí.",
+        "mergeTitle": "Sloučit tagy?",
+        "mergeMessage": "Tag „{{to}}“ už existuje (média: {{toCount}}). Tag „{{from}}“ (média: {{fromCount}}) s ním bude sloučen a smazán. Pokud mají oba tagy barvu, ikonu nebo kategorii, „{{to}}“ si ponechá své. Tuto akci nelze vrátit.",
+        "merge": "Sloučit",
+        "deleteTitle": "Smazat tag?",
+        "deleteMessage": "Tag „{{name}}“ bude odebrán ze všech médií, která ho mají (média: {{count}}), spolu s jeho barvami, ikonou a meta-tagy. Tuto akci nelze vrátit.",
+        "delete": "Smazat"
       }
     }
   },

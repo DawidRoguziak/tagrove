@@ -114,6 +114,9 @@
       "groupNameMissingValue": "gN nécessite un nom de groupe après les deux-points.",
       "hasNoTagsInvalidCount": "tags accepte uniquement un entier positif ou nul."
     },
+    "notices": {
+      "tagRemoved": "La recherche a été effacée : le tag « {{name}} » n'existe plus."
+    },
     "suggestionsRetry": "Suggestions indisponibles. Réessayer"
   },
   "gallery": {
@@ -422,7 +425,8 @@
         "scan": "Prêt à analyser",
         "importExport": "Prêt pour l’import/export",
         "danger": "Aucune opération destructive en cours",
-        "duplicates": "Prêt à rechercher les doublons"
+        "duplicates": "Prêt à rechercher les doublons",
+        "tags": "Prêt à renommer ou supprimer des tags"
       }
     },
     "progress": {
@@ -613,6 +617,8 @@
         "saveError": "Impossible d’enregistrer la modification",
         "saving": "Enregistrement...",
         "name": "Nom",
+        "rename": "Renommer",
+        "nameHint": "Entrée ou Renommer applique le nouveau nom. Le nom d'un autre tag fusionne les deux tags après confirmation.",
         "mediaCount": "Médias avec ce tag : {{count}}",
         "category": "Catégorie",
         "noCategory": "Aucune catégorie",
@@ -637,6 +643,24 @@
         "editMember": "Modifier le tag {{name}}",
         "showInGallery": "Afficher dans la galerie",
         "deleteTag": "Supprimer le tag"
+      },
+      "operations": {
+        "renaming": "Renommage du tag « {{from}} » en « {{to}} »...",
+        "deleting": "Suppression du tag « {{name}} »...",
+        "renamed": "Tag « {{from}} » renommé en « {{to}} ». Médias mis à jour : {{count}}.",
+        "merged": "Tag « {{from}} » fusionné dans « {{to}} ». Médias mis à jour : {{count}}.",
+        "deleted": "Tag « {{name}} » supprimé. Médias dont il a été retiré : {{count}}.",
+        "renamedShort": "Ancien nom : « {{from}} ».",
+        "mergedShort": "« {{from}} » a été fusionné dans ce tag.",
+        "renameError": "Impossible de renommer le tag",
+        "deleteError": "Impossible de supprimer le tag",
+        "busy": "Une autre opération des paramètres est en cours. Réessayez quand elle sera terminée.",
+        "mergeTitle": "Fusionner les tags ?",
+        "mergeMessage": "Un tag nommé « {{to}} » existe déjà (médias : {{toCount}}). « {{from}} » (médias : {{fromCount}}) y sera fusionné puis supprimé. Lorsque les deux tags ont une couleur, une icône ou une catégorie, « {{to}} » garde les siennes. Cette action est irréversible.",
+        "merge": "Fusionner",
+        "deleteTitle": "Supprimer le tag ?",
+        "deleteMessage": "Le tag « {{name}} » sera retiré de tous les médias qui l'ont (médias : {{count}}), avec ses couleurs, son icône et ses méta-tags. Cette action est irréversible.",
+        "delete": "Supprimer"
       }
     }
   },

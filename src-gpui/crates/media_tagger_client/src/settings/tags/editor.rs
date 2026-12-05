@@ -98,20 +98,22 @@ impl TagEditor {
         self.row.as_ref().map(|row| &row.tag)
     }
 
-    /// The tag's name. Read-only in this version: renaming and merging come with the
-    /// maintenance operations of the page (plan stage 8).
+    /// The tag's stored name.
     pub fn name(&self) -> Option<&str> {
         self.tag().map(|tag| tag.name.as_str())
     }
 
-    /// Whether the name field accepts input (stage 8).
+    /// Whether the tag is loaded, so its name can be changed: a rename (a merge) is an
+    /// operation of the settings runner ([`super::TagsCommand::RenameTag`]), and the
+    /// page offers it only while no other one is prepared or runs
+    /// ([`super::TagsPage::tag_operation_busy`]).
     pub fn can_rename(&self) -> bool {
-        false
+        self.tag().is_some() && !self.is_loading() && self.load_error.is_none()
     }
 
-    /// Whether "Delete tag" is offered (stage 8); the button is drawn disabled.
+    /// Whether "Delete tag" is offered, under the same conditions as a rename.
     pub fn can_delete(&self) -> bool {
-        false
+        self.can_rename()
     }
 
     /// How many assets carry the tag.

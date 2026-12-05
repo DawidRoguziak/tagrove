@@ -1,19 +1,24 @@
 //! The tags page against the scripted backend and the deterministic executor.
 
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicI64, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
 use media_tagger_core::models::{
-    tag_errors, SetTagMetaTagsSummary, TagCategory, TagCategoryFilter, TagCategoryMove,
-    TagDefinitionPage, TagDefinitionRow, TagInfo, TagLinks,
+    tag_errors, DeleteTagSummary, RenameTagSummary, SetTagMetaTagsSummary, TagCategory,
+    TagCategoryFilter, TagCategoryMove, TagDefinitionPage, TagDefinitionRow, TagInfo, TagLinks,
 };
 
 use super::{
-    rows_in_view, run_tags_call, ColorSlot, ListState, RowState, TagsCommand, TagsEffect,
-    TagsInput, TagsPage, COLOR_WRITE_DELAY, CREATE_TAG_ERROR, EDITOR_LOAD_ERROR, EDITOR_SAVE_ERROR,
-    EMPTY_NAME, FILTER_DEBOUNCE, INVALID_NAME, MAX_CACHED_PAGES, TAG_PAGE_SIZE,
+    rows_in_view, run_tags_call, ColorSlot, ListState, MergeConfirm, RowState, TagDeleteConfirm,
+    TagOperationOutcome, TagsCommand, TagsEffect, TagsInput, TagsPage, COLOR_WRITE_DELAY,
+    CREATE_TAG_ERROR, DELETE_TAG_ERROR, EDITOR_LOAD_ERROR, EDITOR_SAVE_ERROR, EMPTY_NAME,
+    FILTER_DEBOUNCE, INVALID_NAME, MAX_CACHED_PAGES, OPERATION_BUSY, RENAME_TAG_ERROR,
+    TAG_PAGE_SIZE,
 };
 use crate::{
     backend::{fake::Call, Backend, BackendError, FakeBackend},
@@ -478,12 +483,14 @@ fn the_modal_loads_the_definition_and_the_links_and_a_gone_tag_is_an_error() {
     assert_eq!(editor.name(), Some("dana"));
     assert_eq!(editor.media_count(), Some(14));
     assert_eq!(editor.members(), [tag(9, "kit")]);
-    assert!(!editor.can_rename() && !editor.can_delete());
+    assert!(editor.can_rename() && editor.can_delete());
 
     fx.backend.on_get_tag_definition(|_| Ok(None));
     fx.send(TagsCommand::OpenEditor(3));
     fx.settle();
-    let error = fx.page().editor().unwrap().load_error().unwrap();
+    let editor = fx.page().editor().unwrap();
+    assert!(!editor.can_rename() && !editor.can_delete());
+    let error = editor.load_error().unwrap();
     assert_eq!(error.error_key(), Some(EDITOR_LOAD_ERROR));
     assert!(
         matches!(error, StatusMessage::Failed { detail, .. } if detail == tag_errors::TAG_NOT_FOUND)
@@ -1199,4 +1206,427 @@ fn a_category_renamed_back_while_the_first_write_runs_is_written_too() {
         .collect();
     assert_eq!(names, ["folks", "people"]);
     assert_eq!(fx.page().category(1).unwrap().name, "people");
+}
+
+// Rename, merge and delete (stage 8).
+
+impl Fixture {
+    /// The modal of "dana" (7, 14 media) on a shown page; `target` is the tag that has
+    /// the name a rename asks about.
+    fn renaming(target: Option<TagDefinitionRow>) -> Self {
+        let mut fx = Self::library(3);
+        fx.send(TagsCommand::Show);
+        fx.settle();
+        fx.open_dana();
+        fx.backend
+            .on_find_tag_definition(move |_| Ok(target.clone()));
+        fx
+    }
+
+    fn input(&mut self, input: TagsInput) {
+        self.driver.handle(input);
+        self.settle();
+    }
+
+    /// Runs everything but the oldest waiting task, so its reply is held back.
+    fn settle_but_the_oldest(&mut self) {
+        loop {
+            let mut moved = false;
+            while self.executor.pending() > 1 {
+                self.executor.run_nth(1);
+                moved = true;
+            }
+            if self.driver.pump() > 0 {
+                moved = true;
+            }
+            if !moved {
+                break;
+            }
+        }
+    }
+
+    /// Asks for a rename to "x", closes the modal and opens it again with the first
+    /// answer still on its way; the second operation renames to "y". The tag "x"
+    /// exists (a merge), "y" does not.
+    fn rename_twice() -> Self {
+        let mut fx = Self::renaming(None);
+        fx.backend
+            .on_find_tag_definition(|name| Ok((name == "x").then(|| row(9, "x"))));
+        fx.send(TagsCommand::RenameTag("x".into()));
+        fx.send(TagsCommand::CloseEditor);
+        fx.send(TagsCommand::OpenEditor(7));
+        fx.settle_but_the_oldest();
+        assert!(!fx.page().editor().unwrap().is_loading());
+        fx.send(TagsCommand::RenameTag("y".into()));
+        fx
+    }
+}
+
+fn renamed(merged: bool, tag: TagInfo) -> TagOperationOutcome {
+    TagOperationOutcome::Renamed {
+        tag_id: 7,
+        from: "dana".into(),
+        summary: RenameTagSummary {
+            tag,
+            merged,
+            assets_updated: 14,
+            revision: 2,
+        },
+    }
+}
+
+#[test]
+fn a_rename_to_a_free_name_is_asked_of_the_runner_and_the_modal_opens_again_after_the_reset() {
+    let mut fx = Fixture::renaming(None);
+    fx.send(TagsCommand::RenameTag(" Blond ".into()));
+    fx.settle();
+    let calls = fx.take_calls();
+    assert!(calls.contains(&Call::FindTagDefinition {
+        name: "blond".into()
+    }));
+    assert!(
+        calls.contains(&Call::GetTagDefinition { tag_id: 7 }),
+        "the count is read again"
+    );
+    assert!(calls
+        .iter()
+        .all(|call| !matches!(call.method(), "rename_tag" | "delete_tag")));
+    assert_eq!(
+        fx.asked(),
+        [TagsEffect::RenameTag {
+            tag_id: 7,
+            from: "dana".into(),
+            to: "blond".into()
+        }]
+    );
+    assert!(fx.page().tag_operation_running() && fx.page().tag_operation_busy());
+    // A second rename is not offered meanwhile.
+    fx.send(TagsCommand::RenameTag("other".into()));
+    fx.settle();
+    assert!(fx.take_calls().is_empty());
+
+    // The operation's identity reset, then its end.
+    fx.input(TagsInput::LibraryReset);
+    assert!(fx.page().editor().is_none());
+    fx.backend
+        .on_get_tag_definition(|id| Ok(Some(row(id, "blond"))));
+    fx.input(TagsInput::TagOperationEnded(renamed(
+        false,
+        tag(7, "blond"),
+    )));
+    let editor = fx.page().editor().expect("the modal is open again");
+    assert_eq!(editor.tag_id(), 7);
+    assert_eq!(editor.name(), Some("blond"));
+    assert_eq!(
+        editor.notice().and_then(StatusMessage::summary_key),
+        Some("settings.tags.operations.renamedShort")
+    );
+    assert!(!fx.page().tag_operation_busy());
+}
+
+#[test]
+fn a_rename_to_another_tags_name_waits_for_the_merge_confirmation_and_shows_the_target() {
+    let mut fx = Fixture::renaming(Some(row(9, "cat")));
+    fx.send(TagsCommand::RenameTag("CAT".into()));
+    fx.settle();
+    assert_eq!(
+        fx.page().merge_confirm(),
+        Some(MergeConfirm {
+            from: "dana".into(),
+            from_count: 14,
+            to: "cat".into(),
+            to_count: 18,
+        })
+    );
+    assert!(fx.asked().is_empty(), "nothing before the confirmation");
+    assert!(!fx.page().tag_operation_running());
+
+    // Cancel gives it up; asking again shows the confirmation again.
+    fx.send(TagsCommand::CancelTagMerge);
+    assert!(fx.page().merge_confirm().is_none() && !fx.page().tag_operation_busy());
+    fx.send(TagsCommand::RenameTag("cat".into()));
+    fx.settle();
+    fx.send(TagsCommand::ConfirmTagMerge);
+    fx.settle();
+    assert!(fx.page().merge_confirm().is_none());
+    assert_eq!(
+        fx.asked(),
+        [TagsEffect::RenameTag {
+            tag_id: 7,
+            from: "dana".into(),
+            to: "cat".into()
+        }]
+    );
+
+    fx.input(TagsInput::LibraryReset);
+    fx.backend
+        .on_get_tag_definition(|id| Ok(Some(row(id, "cat"))));
+    fx.input(TagsInput::TagOperationEnded(renamed(true, tag(9, "cat"))));
+    let editor = fx.page().editor().expect("the modal shows the target");
+    assert_eq!((editor.tag_id(), editor.name()), (9, Some("cat")));
+    assert_eq!(
+        editor.notice().and_then(StatusMessage::summary_key),
+        Some("settings.tags.operations.mergedShort")
+    );
+}
+
+#[test]
+fn a_blank_or_forbidden_name_is_refused_without_a_call_and_the_same_name_does_nothing() {
+    let mut fx = Fixture::renaming(None);
+    for (raw, key) in [("  ", EMPTY_NAME), ("two words", INVALID_NAME)] {
+        fx.send(TagsCommand::RenameTag(raw.into()));
+        fx.settle();
+        assert_eq!(
+            fx.page().editor().unwrap().notice(),
+            Some(&StatusMessage::FailedKey {
+                prefix: RENAME_TAG_ERROR,
+                key,
+                params: crate::i18n::Params::new(),
+            })
+        );
+    }
+    fx.send(TagsCommand::RenameTag(" DANA ".into()));
+    fx.settle();
+    assert!(fx.take_calls().is_empty());
+    assert!(fx.asked().is_empty());
+    assert!(fx.page().editor().unwrap().notice().is_none());
+    assert!(!fx.page().tag_operation_busy());
+}
+
+#[test]
+fn a_delete_shows_the_media_count_read_again_and_the_modal_stays_closed_after_it() {
+    let mut fx = Fixture::renaming(None);
+    fx.backend.on_get_tag_definition(|id| {
+        Ok(Some(TagDefinitionRow {
+            media_count: 40,
+            ..row(id, "dana")
+        }))
+    });
+    fx.send(TagsCommand::RequestDeleteTag);
+    fx.settle();
+    assert_eq!(fx.take_calls(), [Call::GetTagDefinition { tag_id: 7 }]);
+    assert_eq!(
+        fx.page().tag_delete_confirm(),
+        Some(TagDeleteConfirm {
+            name: "dana".into(),
+            media_count: 40
+        })
+    );
+    assert_eq!(fx.page().editor().unwrap().media_count(), Some(40));
+    fx.send(TagsCommand::CancelDeleteTag);
+    assert!(fx.page().tag_delete_confirm().is_none());
+
+    fx.send(TagsCommand::RequestDeleteTag);
+    fx.settle();
+    fx.send(TagsCommand::ConfirmDeleteTag);
+    fx.settle();
+    assert_eq!(
+        fx.asked(),
+        [TagsEffect::DeleteTag {
+            tag_id: 7,
+            name: "dana".into()
+        }]
+    );
+    fx.input(TagsInput::LibraryReset);
+    fx.input(TagsInput::TagOperationEnded(TagOperationOutcome::Deleted {
+        tag_id: 7,
+        name: "dana".into(),
+        summary: DeleteTagSummary {
+            assets_updated: 40,
+            revision: 3,
+        },
+    }));
+    assert!(fx.page().editor().is_none());
+    assert!(!fx.page().tag_operation_busy());
+}
+
+#[test]
+fn a_delete_of_a_tag_that_is_gone_is_refused_in_the_modal() {
+    let mut fx = Fixture::renaming(None);
+    fx.backend.on_get_tag_definition(|_| Ok(None));
+    fx.send(TagsCommand::RequestDeleteTag);
+    fx.settle();
+    assert!(fx.page().tag_delete_confirm().is_none());
+    assert_eq!(
+        fx.page().editor().unwrap().notice(),
+        Some(&StatusMessage::failed(
+            DELETE_TAG_ERROR,
+            tag_errors::TAG_NOT_FOUND
+        ))
+    );
+}
+
+#[test]
+fn the_pages_own_writes_go_out_before_the_operation_is_asked_for() {
+    let mut fx = Fixture::renaming(None);
+    fx.backend.on_update_tag_style(|id, text_color, bg_color| {
+        Ok(TagInfo {
+            text_color,
+            bg_color,
+            ..tag(id, "dana")
+        })
+    });
+    // A colour waits for its timer when the rename is asked for.
+    fx.send(TagsCommand::SetTagColor {
+        slot: ColorSlot::Background,
+        value: Some(0x1122_33ff),
+    });
+    fx.send(TagsCommand::RenameTag("blond".into()));
+    // The lookup answers; the colour is committed and sent, the rename waits for it.
+    fx.executor.run_all();
+    fx.driver.pump();
+    assert!(fx.asked().is_empty());
+    assert!(fx.page().writing());
+    fx.settle();
+    let calls = fx.take_calls();
+    assert!(calls
+        .iter()
+        .any(|call| matches!(call, Call::UpdateTagStyle { tag_id: 7, .. })));
+    // The colour's answer (which reads the known tags again) comes first.
+    assert_eq!(
+        fx.asked(),
+        [
+            TagsEffect::DefinitionsChanged,
+            TagsEffect::RenameTag {
+                tag_id: 7,
+                from: "dana".into(),
+                to: "blond".into()
+            }
+        ]
+    );
+}
+
+#[test]
+fn a_failed_operation_opens_the_modal_again_with_its_error_and_a_refused_one_says_why() {
+    let mut fx = Fixture::renaming(None);
+    fx.send(TagsCommand::RenameTag("blond".into()));
+    fx.settle();
+    fx.asked();
+    fx.input(TagsInput::LibraryReset);
+    let message = StatusMessage::failed(RENAME_TAG_ERROR, "i18n:tags.errors.notFound");
+    fx.input(TagsInput::TagOperationEnded(TagOperationOutcome::Failed {
+        tag_id: 7,
+        message: message.clone(),
+    }));
+    let editor = fx.page().editor().expect("open again");
+    assert_eq!((editor.tag_id(), editor.notice()), (7, Some(&message)));
+
+    // The runner refused it: no reset came, the modal stayed and says so.
+    fx.settle();
+    fx.send(TagsCommand::RenameTag("blond".into()));
+    fx.settle();
+    assert_eq!(fx.asked().len(), 1);
+    fx.input(TagsInput::TagOperationEnded(TagOperationOutcome::Refused {
+        tag_id: 7,
+    }));
+    assert_eq!(
+        fx.page().editor().unwrap().notice(),
+        Some(&StatusMessage::FailedKey {
+            prefix: RENAME_TAG_ERROR,
+            key: OPERATION_BUSY,
+            params: crate::i18n::Params::new(),
+        })
+    );
+    assert!(!fx.page().tag_operation_busy());
+}
+
+#[test]
+fn a_closed_modal_is_not_opened_again_and_another_reset_drops_a_waiting_confirmation() {
+    let mut fx = Fixture::renaming(Some(row(9, "cat")));
+    fx.send(TagsCommand::RenameTag("cat".into()));
+    fx.settle();
+    assert!(fx.page().merge_confirm().is_some());
+    // A reset of another operation (a restore) forgets the confirmation.
+    fx.input(TagsInput::LibraryReset);
+    assert!(fx.page().merge_confirm().is_none() && !fx.page().tag_operation_busy());
+
+    let mut fx = Fixture::renaming(None);
+    fx.send(TagsCommand::RenameTag("blond".into()));
+    fx.settle();
+    fx.asked();
+    fx.send(TagsCommand::CloseEditor);
+    assert!(
+        fx.page().tag_operation_running(),
+        "a confirmed operation runs on"
+    );
+    fx.input(TagsInput::LibraryReset);
+    fx.input(TagsInput::TagOperationEnded(renamed(
+        false,
+        tag(7, "blond"),
+    )));
+    assert!(fx.page().editor().is_none());
+    assert!(!fx.page().tag_operation_busy());
+}
+
+#[test]
+fn a_stale_answer_to_an_earlier_rename_check_is_dropped_before_the_new_one_answers() {
+    let mut fx = Fixture::rename_twice();
+    // The first check ("x" is a tag) answers first: it must not open a merge
+    // confirmation nor decide the second operation.
+    fx.executor.run_next();
+    fx.driver.pump();
+    assert!(fx.page().merge_confirm().is_none());
+    assert!(fx.asked().is_empty());
+    fx.settle();
+    assert!(fx.page().merge_confirm().is_none());
+    assert_eq!(
+        fx.asked(),
+        [TagsEffect::RenameTag {
+            tag_id: 7,
+            from: "dana".into(),
+            to: "y".into()
+        }]
+    );
+}
+
+#[test]
+fn a_stale_answer_to_an_earlier_rename_check_after_the_new_one_changes_nothing() {
+    let mut fx = Fixture::rename_twice();
+    fx.executor.run_nth(1);
+    fx.driver.pump();
+    fx.settle_but_the_oldest();
+    assert_eq!(
+        fx.asked(),
+        [TagsEffect::RenameTag {
+            tag_id: 7,
+            from: "dana".into(),
+            to: "y".into()
+        }]
+    );
+    fx.settle();
+    assert!(fx.page().merge_confirm().is_none());
+    assert!(fx.asked().is_empty());
+}
+
+#[test]
+fn a_stale_media_count_of_an_earlier_delete_is_dropped() {
+    let mut fx = Fixture::renaming(None);
+    let count = Arc::new(AtomicI64::new(40));
+    let shared = count.clone();
+    fx.backend.on_get_tag_definition(move |id| {
+        Ok(Some(TagDefinitionRow {
+            media_count: shared.load(Ordering::SeqCst),
+            ..row(id, "dana")
+        }))
+    });
+    fx.send(TagsCommand::RequestDeleteTag);
+    fx.send(TagsCommand::CloseEditor);
+    fx.send(TagsCommand::OpenEditor(7));
+    fx.settle_but_the_oldest();
+    assert!(!fx.page().editor().unwrap().is_loading());
+    fx.send(TagsCommand::RequestDeleteTag);
+
+    // The first count (40) answers first and is dropped.
+    fx.executor.run_next();
+    fx.driver.pump();
+    assert!(fx.page().tag_delete_confirm().is_none());
+    count.store(50, Ordering::SeqCst);
+    fx.settle();
+    assert_eq!(
+        fx.page().tag_delete_confirm(),
+        Some(TagDeleteConfirm {
+            name: "dana".into(),
+            media_count: 50
+        })
+    );
 }

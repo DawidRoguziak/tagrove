@@ -2489,3 +2489,87 @@ mod animation_flag_backfill {
         assert_eq!(still.preview_path, None);
     }
 }
+
+/// Renaming, merging and deleting a tag hold SQLite's write lock for one long
+/// transaction, so they wait for a running scan and for a thumbnail section instead of
+/// leaving those writers to SQLite's busy timeout (`usecases/tags.rs`, "Locking").
+#[test]
+fn renaming_and_deleting_a_tag_wait_for_the_scan_and_thumbnail_locks() {
+    use std::{sync::mpsc, time::Duration};
+
+    use media_tagger_core::{app::locks::thumb_read_section, test_support, usecases::tags};
+
+    let tmp = tempdir().expect("tempdir");
+    let state = test_support::app_state(tmp.path(), 1);
+    let cat = {
+        let mut conn = db::open_connection(&state.db_path).expect("open db");
+        db::init_schema(&conn).expect("init schema");
+        let path = tmp.path().join("a.jpg");
+        db::upsert_asset(&conn, &new_asset(&path, "image", 1, None)).expect("upsert");
+        let asset: i64 = conn
+            .query_row("SELECT id FROM assets", [], |row| row.get(0))
+            .expect("asset id");
+        db::set_asset_tags_with_revision(&mut conn, asset, &["cat".into()]).expect("tag");
+        db::find_tag_definition(&conn, "cat")
+            .expect("find")
+            .expect("cat")
+            .tag
+            .id
+    };
+    let state = &state;
+    // A negative wait: nothing can signal that the call is parked on the lock.
+    let parked = Duration::from_millis(100);
+    let done = Duration::from_secs(10);
+
+    let scan = state.scan_lock.lock().expect("scan lock");
+    let (sent, renamed) = mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            sent.send(tags::rename_tag_service(state, cat, "kitten"))
+                .expect("send");
+        });
+        assert!(
+            renamed.recv_timeout(parked).is_err(),
+            "the rename waits for the scan"
+        );
+        drop(scan);
+        let renamed = renamed
+            .recv_timeout(done)
+            .expect("the rename ran")
+            .expect("renamed");
+        assert_eq!(renamed.tag.name, "kitten");
+    });
+
+    let section = thumb_read_section(state);
+    let (sent, deleted) = mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            sent.send(tags::delete_tag_service(state, cat))
+                .expect("send");
+        });
+        assert!(
+            deleted.recv_timeout(parked).is_err(),
+            "the delete waits for the thumbnail section"
+        );
+        // The scan lock is taken before the thumbnail lock: a scan waits as well.
+        let deadline = std::time::Instant::now() + done;
+        while state.scan_lock.try_lock().is_ok() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "scan_lock was never taken"
+            );
+            std::thread::yield_now();
+        }
+        drop(section);
+        let deleted = deleted
+            .recv_timeout(done)
+            .expect("the delete ran")
+            .expect("deleted");
+        assert_eq!(deleted.assets_updated, 1);
+    });
+    let conn = db::open_connection(&state.db_path).expect("open db");
+    assert_eq!(
+        db::find_tag_definition(&conn, "kitten").expect("find"),
+        None
+    );
+}

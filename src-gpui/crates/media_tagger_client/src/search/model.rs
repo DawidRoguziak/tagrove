@@ -16,7 +16,7 @@
 use super::{
     chips::{remove_chip, unchip_last},
     filters::{build_filter_descriptor, FilterDescriptor, SearchFilters},
-    grammar::{parse_search_filter, SearchFilterValidationError},
+    grammar::{parse_filter_tags, parse_search_filter, SearchFilterValidationError},
 };
 use crate::{backend::MediaKind, library::LibraryFilters};
 
@@ -42,6 +42,15 @@ pub enum SearchCommand {
     UnchipLast,
 }
 
+/// A line under the search field that is not a validation error. Cleared by every
+/// change of the draft.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SearchNotice {
+    /// The search named a tag that was renamed, merged into another or deleted, so no
+    /// tag has the name any more: its text was cleared.
+    TagRemoved { name: String },
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Search {
     draft: SearchFilters,
@@ -49,6 +58,7 @@ pub struct Search {
     /// Counts the changes of [`Self::applied`].
     applied_version: u64,
     validation_error: Option<SearchFilterValidationError>,
+    notice: Option<SearchNotice>,
 }
 
 impl Search {
@@ -87,6 +97,36 @@ impl Search {
     /// Why the last submit was refused; cleared by every change of the draft.
     pub fn validation_error(&self) -> Option<SearchFilterValidationError> {
         self.validation_error
+    }
+
+    /// What the search was told that is not an error; cleared by every change of the
+    /// draft.
+    pub fn notice(&self) -> Option<&SearchNotice> {
+        self.notice.as_ref()
+    }
+
+    /// No tag is named `name` any more (a rename, a merge, a delete). An applied search
+    /// that includes or excludes it would find nothing for a name that is gone: its text
+    /// is cleared and submitted, which answers with the filters to apply (the media kind
+    /// and favourites stay). A draft that names it but was not applied loses its text
+    /// without a submit. Either way the notice says why; otherwise nothing changes.
+    pub fn clear_removed_tag(&mut self, name: &str) -> Option<LibraryFilters> {
+        let names = |tags: &[String]| tags.iter().any(|tag| tag.eq_ignore_ascii_case(name));
+        let notice = SearchNotice::TagRemoved {
+            name: name.to_owned(),
+        };
+        if names(&self.applied.include) || names(&self.applied.exclude) {
+            self.update(|draft| draft.filter_input.clear());
+            let filters = self.submit();
+            self.notice = Some(notice);
+            return filters;
+        }
+        let (include, exclude) = parse_filter_tags(&self.draft.filter_input);
+        if names(&include) || names(&exclude) {
+            self.update(|draft| draft.filter_input.clear());
+            self.notice = Some(notice);
+        }
+        None
     }
 
     /// Applies `command`; a valid submit answers with the filters to apply.
@@ -130,6 +170,7 @@ impl Search {
     fn update(&mut self, change: impl FnOnce(&mut SearchFilters)) {
         change(&mut self.draft);
         self.validation_error = None;
+        self.notice = None;
     }
 
     fn submit(&mut self) -> Option<LibraryFilters> {
@@ -180,6 +221,46 @@ mod tests {
         assert!(again.handle(SearchCommand::Submit).is_some());
         assert!(again.handle(SearchCommand::RemoveChip(0)).is_some());
         assert_eq!(again.filter_input(), "do");
+    }
+
+    #[test]
+    fn a_removed_tag_clears_an_applied_search_that_names_it_and_keeps_the_kind() {
+        use super::SearchNotice;
+        use crate::backend::MediaKind;
+
+        let mut search = typed("cat -DANA");
+        search.handle(SearchCommand::ApplyKind(Some(MediaKind::Video)));
+        let notice = Some(SearchNotice::TagRemoved {
+            name: "dana".into(),
+        });
+
+        // A tag the search does not name changes nothing.
+        assert!(search.clear_removed_tag("blond").is_none());
+        assert_eq!(search.filter_input(), "cat -DANA");
+        assert!(search.notice().is_none());
+
+        // An excluded tag counts as named, whatever its case.
+        let filters = search.clear_removed_tag("dana").expect("a submit");
+        assert_eq!(search.filter_input(), "");
+        assert!(search.applied().include.is_empty() && search.applied().exclude.is_empty());
+        assert_eq!(search.media_kind(), Some(MediaKind::Video));
+        assert_eq!(filters, search.applied().library_filters());
+        assert_eq!(search.notice(), notice.as_ref());
+        // The next change of the draft lets go of the notice.
+        search.handle(SearchCommand::Change("c".into()));
+        assert!(search.notice().is_none());
+    }
+
+    #[test]
+    fn a_removed_tag_in_a_draft_that_was_not_applied_empties_the_draft_only() {
+        let mut search = typed("cat");
+        search.handle(SearchCommand::Submit).expect("applied");
+        search.handle(SearchCommand::Change("cat dana".into()));
+        assert!(search.clear_removed_tag("dana").is_none());
+        assert_eq!(search.filter_input(), "");
+        assert_eq!(search.applied().include, ["cat"]);
+        assert_eq!(search.applied_version(), 1);
+        assert!(search.notice().is_some());
     }
 
     #[test]

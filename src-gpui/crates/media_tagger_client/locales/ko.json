@@ -114,6 +114,9 @@
       "groupNameMissingValue": "gN의 콜론 뒤에 그룹 이름을 입력해야 합니다.",
       "hasNoTagsInvalidCount": "tags에는 0 이상의 정수만 사용할 수 있습니다."
     },
+    "notices": {
+      "tagRemoved": "검색을 지웠습니다: 태그 \"{{name}}\"이(가) 더 이상 없습니다."
+    },
     "suggestionsRetry": "추천을 사용할 수 없습니다. 다시 시도"
   },
   "gallery": {
@@ -422,7 +425,8 @@
         "scan": "스캔 준비됨",
         "importExport": "가져오기/내보내기 준비됨",
         "danger": "진행 중인 파괴적 작업 없음",
-        "duplicates": "중복 스캔 준비됨"
+        "duplicates": "중복 스캔 준비됨",
+        "tags": "태그 이름 변경 또는 삭제 준비됨"
       }
     },
     "progress": {
@@ -613,6 +617,8 @@
         "saveError": "변경 사항을 저장할 수 없습니다",
         "saving": "저장하는 중...",
         "name": "이름",
+        "rename": "이름 바꾸기",
+        "nameHint": "Enter 또는 이름 바꾸기로 새 이름을 적용합니다. 다른 태그의 이름을 쓰면 확인 후 두 태그가 병합됩니다.",
         "mediaCount": "이 태그가 있는 미디어: {{count}}",
         "category": "분류",
         "noCategory": "분류 없음",
@@ -637,6 +643,24 @@
         "editMember": "태그 {{name}} 편집",
         "showInGallery": "갤러리에서 보기",
         "deleteTag": "태그 삭제"
+      },
+      "operations": {
+        "renaming": "태그 \"{{from}}\"의 이름을 \"{{to}}\"(으)로 바꾸는 중...",
+        "deleting": "태그 \"{{name}}\" 삭제 중...",
+        "renamed": "태그 \"{{from}}\"의 이름을 \"{{to}}\"(으)로 바꿨습니다. 업데이트된 미디어: {{count}}.",
+        "merged": "태그 \"{{from}}\"을(를) \"{{to}}\"에 병합했습니다. 업데이트된 미디어: {{count}}.",
+        "deleted": "태그 \"{{name}}\"을(를) 삭제했습니다. 태그가 제거된 미디어: {{count}}.",
+        "renamedShort": "이전 이름: \"{{from}}\".",
+        "mergedShort": "\"{{from}}\"이(가) 이 태그에 병합되었습니다.",
+        "renameError": "태그 이름을 바꿀 수 없습니다",
+        "deleteError": "태그를 삭제할 수 없습니다",
+        "busy": "다른 설정 작업이 실행 중입니다. 끝난 뒤 다시 시도하세요.",
+        "mergeTitle": "태그를 병합할까요?",
+        "mergeMessage": "\"{{to}}\" 태그가 이미 있습니다(미디어: {{toCount}}). \"{{from}}\"(미디어: {{fromCount}})은(는) 여기에 병합된 뒤 삭제됩니다. 두 태그 모두 색상, 아이콘 또는 분류가 있으면 \"{{to}}\"의 것이 유지됩니다. 이 작업은 되돌릴 수 없습니다.",
+        "merge": "병합",
+        "deleteTitle": "태그를 삭제할까요?",
+        "deleteMessage": "태그 \"{{name}}\"이(가) 이 태그가 있는 모든 미디어에서 제거되며(미디어: {{count}}), 색상, 아이콘, 메타 태그도 함께 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+        "delete": "삭제"
       }
     }
   },

@@ -41,8 +41,8 @@
 use std::collections::VecDeque;
 
 use media_tagger_core::models::{
-    DbRootMapping, DuplicateGroup, DuplicateResolutionBatchInput, ScanProgress, ScanRoot,
-    ScanSummary, VideoToolStatus,
+    DbRootMapping, DeleteTagSummary, DuplicateGroup, DuplicateResolutionBatchInput,
+    RenameTagSummary, ScanProgress, ScanRoot, ScanSummary, VideoToolStatus,
 };
 
 use super::{
@@ -51,6 +51,7 @@ use super::{
     progress::{PhaseFilter, ThumbnailCounts},
     scan::{added_paths, normalize_folder_selection},
     status::{OperationSection, ProgressEvent, SectionStatus, StatusMessage},
+    tags::TagOperationOutcome,
     transfer::{BundleCounts, BundleInspection, CsvImported, PathDialogRequest},
 };
 use crate::{
@@ -62,6 +63,7 @@ use crate::{
 };
 
 mod data;
+mod tag_ops;
 
 /// The first ticket of the settings model's library commands. Its range ends where the
 /// lightbox model's begins.
@@ -132,6 +134,20 @@ pub enum SettingsCommand {
     SaveDuplicateChanges(Vec<DuplicateChange>),
     CancelDuplicateDelete,
     ConfirmDuplicateDelete,
+    /// Renames tag `tag_id` from `from` to `to` (merging it into the tag named `to`
+    /// when there is one), behind the mutation barrier. The tags page asks for it once
+    /// its own confirmation was given.
+    RenameTag {
+        tag_id: i64,
+        from: String,
+        to: String,
+    },
+    /// Deletes tag `tag_id` (named `name`) from every asset, behind the mutation
+    /// barrier.
+    DeleteTag {
+        tag_id: i64,
+        name: String,
+    },
 }
 
 /// The folders "Choose folder" added: the roots before and after.
@@ -176,6 +192,8 @@ pub enum SettingsReply {
     DuplicatesApplied(BackendResult<AppliedDuplicates>),
     /// The duplicate scan that follows a batch.
     DuplicatesRescanned(BackendResult<DuplicateScan>),
+    TagRenamed(BackendResult<RenameTagSummary>),
+    TagDeleted(BackendResult<DeleteTagSummary>),
 }
 
 /// Whether ffmpeg and ffprobe were found (`VideoToolStatus`).
@@ -307,6 +325,17 @@ pub enum SettingsCall {
     RescanDuplicates {
         op: OperationId,
     },
+    /// `rename_tag`, behind the mutation barrier.
+    RenameTag {
+        op: OperationId,
+        tag_id: i64,
+        name: String,
+    },
+    /// `delete_tag`, behind the mutation barrier.
+    DeleteTag {
+        op: OperationId,
+        tag_id: i64,
+    },
 }
 
 impl SettingsCall {
@@ -334,6 +363,10 @@ pub enum SettingsEffect {
     Roots(Vec<ScanRoot>),
     /// The startup-scan preference of `path` was saved.
     RootAutoScanSaved { path: String, enabled: bool },
+    /// A tag rename or delete ended, after the identity reset it called for (when the
+    /// barrier was granted) and before the library is read again: the tags page and the
+    /// search follow it.
+    TagOperation(TagOperationOutcome),
 }
 
 /// The folder dialog an operation waits for.
@@ -387,6 +420,17 @@ enum Kind {
     ApplyDuplicates {
         changes: usize,
     },
+    RenameTag {
+        ticket: Ticket,
+        tag_id: i64,
+        from: String,
+        to: String,
+    },
+    DeleteTag {
+        ticket: Ticket,
+        tag_id: i64,
+        name: String,
+    },
 }
 
 impl Kind {
@@ -407,6 +451,8 @@ impl Kind {
             Self::RestoreBundle { .. } => "restore-backup",
             Self::DuplicateScan => "duplicate-scan",
             Self::ApplyDuplicates { .. } => "apply-duplicates",
+            Self::RenameTag { .. } => "rename-tag",
+            Self::DeleteTag { .. } => "delete-tag",
         }
     }
 }
@@ -463,7 +509,7 @@ struct Start {
 /// The settings model.
 #[derive(Debug)]
 pub struct Settings {
-    statuses: [SectionStatus; 4],
+    statuses: [SectionStatus; 5],
     active: Option<Active>,
     last_op: u64,
     last_ticket: u64,
@@ -1042,6 +1088,8 @@ impl Settings {
             SettingsCommand::SaveDuplicateChanges(changes) => self.save_duplicate_changes(changes),
             SettingsCommand::CancelDuplicateDelete => self.cancel_duplicate_delete(),
             SettingsCommand::ConfirmDuplicateDelete => self.confirm_duplicate_delete(),
+            SettingsCommand::RenameTag { tag_id, from, to } => self.rename_tag(tag_id, from, to),
+            SettingsCommand::DeleteTag { tag_id, name } => self.delete_tag(tag_id, name),
         }
     }
 
@@ -1181,6 +1229,8 @@ impl Settings {
             SettingsReply::BundleImported(result) => self.bundle_imported(result),
             SettingsReply::DuplicatesFound(result) => self.duplicates_found(result),
             SettingsReply::DuplicatesApplied(result) => self.duplicates_applied(op, result),
+            SettingsReply::TagRenamed(result) => self.tag_renamed(result),
+            SettingsReply::TagDeleted(result) => self.tag_deleted(result),
             SettingsReply::DuplicatesRescanned(_) => Vec::new(),
             SettingsReply::FoldersAdded(result) => match result {
                 Ok(addition) => {
@@ -1352,6 +1402,23 @@ impl Settings {
                     mappings: mappings.clone(),
                 },
             )),
+            Kind::RenameTag {
+                ticket, tag_id, to, ..
+            } => Some((
+                *ticket,
+                SettingsCall::RenameTag {
+                    op,
+                    tag_id: *tag_id,
+                    name: to.clone(),
+                },
+            )),
+            Kind::DeleteTag { ticket, tag_id, .. } => Some((
+                *ticket,
+                SettingsCall::DeleteTag {
+                    op,
+                    tag_id: *tag_id,
+                },
+            )),
             _ => None,
         }
     }
@@ -1375,10 +1442,12 @@ impl Settings {
                 // is shown.
                 let roots = !matches!(
                     self.active.as_ref().map(|active| &active.kind),
-                    Some(Kind::ImportCsv { .. })
+                    Some(Kind::ImportCsv { .. } | Kind::RenameTag { .. } | Kind::DeleteTag { .. })
                 );
                 let message = self.failure(&error.to_string());
-                self.settle(true, roots, false, message)
+                let mut effects = self.tag_operation_failed(&message);
+                effects.extend(self.settle(true, roots, false, message));
+                effects
             }
             LibraryEvent::Refreshed { ticket, result } => {
                 let Some(settling) = self

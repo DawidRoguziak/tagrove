@@ -29,8 +29,8 @@ use media_tagger_client::{
     theme::ThemeName,
 };
 use media_tagger_core::models::{
-    SetTagMetaTagsSummary, TagCategory, TagCategoryFilter, TagCategoryMove, TagDefinitionPage,
-    TagDefinitionRow, TagInfo, TagLinks,
+    DeleteTagSummary, RenameTagSummary, SetTagMetaTagsSummary, TagCategory, TagCategoryFilter,
+    TagCategoryMove, TagDefinitionPage, TagDefinitionRow, TagInfo, TagLinks, TagListPage,
 };
 use media_tagger_gpui::{
     profile,
@@ -623,14 +623,15 @@ fn a_row_opens_the_modal_with_everything_of_the_tag_and_escape_closes_it(cx: &mu
     for size in ["search", "editor", "list"] {
         assert!(tags.drawn(&settings::icon_preview_selector(size)), "{size}");
     }
-    // The name is read-only until stage 8; Delete is drawn and does nothing.
+    // The name can be edited (Enter or Rename renames the tag).
+    assert!(tags.drawn(settings::EDITOR_RENAME_ID));
     let page = tags.page();
     let (name, read_only) = page.read_with(&tags.cx, |page, cx| {
         let input = page.tag_editor_name().expect("the name field").read(cx);
         (input.text().to_owned(), input.is_read_only())
     });
     assert_eq!(name, "tag-2");
-    assert!(read_only);
+    assert!(!read_only);
     // "Belongs here" lists the member as a chip.
     assert!(tags.drawn(&settings::member_id("kit")));
 
@@ -1294,4 +1295,225 @@ fn the_page_says_so_while_the_library_is_under_maintenance(cx: &mut TestAppConte
         reset: Some(LibraryReset::Restored),
     }));
     assert!(!tags.drawn(settings::MAINTENANCE_NOTICE_SELECTOR));
+}
+
+impl Tags {
+    /// Scripts what a rename, a merge and a delete need: "cat" (901) is the one name
+    /// another tag has; the library and its known tags read again after each.
+    fn script_operations(&mut self) {
+        self.fixture
+            .backend
+            .on_find_tag_definition(|name| Ok((name == "cat").then(|| row_of(901))))
+            .on_rename_tag(|id, name| {
+                let merged = name == "cat";
+                Ok(RenameTagSummary {
+                    tag: if merged {
+                        info(901)
+                    } else {
+                        TagInfo::plain(id, name)
+                    },
+                    merged,
+                    assets_updated: (id * 2) as usize,
+                    revision: 5,
+                })
+            })
+            .on_delete_tag(|id| {
+                Ok(DeleteTagSummary {
+                    assets_updated: (id * 2) as usize,
+                    revision: 6,
+                })
+            })
+            .on_list_tags(|_, _, _| {
+                Ok(TagListPage {
+                    items: Vec::new(),
+                    total: 0,
+                })
+            });
+    }
+
+    fn editor_tag(&mut self) -> Option<i64> {
+        self.window
+            .read_with(&self.cx, |shell, cx| {
+                shell
+                    .runtime()
+                    .read(cx)
+                    .model()
+                    .tags_page()
+                    .editor()
+                    .map(|editor| editor.tag_id())
+            })
+            .unwrap()
+    }
+
+    fn name_input(&mut self) -> gpui::Entity<media_tagger_gpui::ui::text_input::TextInput> {
+        self.page()
+            .read_with(&self.cx, |page, _| page.tag_editor_name().cloned())
+            .expect("the name field")
+    }
+
+    /// Types `name` into the modal's name field and presses Enter in it.
+    fn rename_with_enter(&mut self, name: &str) {
+        let input = self.name_input();
+        self.set_text(&input, name);
+        self.cx.update(|window, cx| {
+            let focus = input.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        });
+        self.key("enter");
+    }
+
+    fn tags_page<T>(
+        &mut self,
+        read: impl FnOnce(&media_tagger_client::settings::tags::TagsPage) -> T,
+    ) -> T {
+        self.window
+            .read_with(&self.cx, |shell, cx| {
+                read(shell.runtime().read(cx).model().tags_page())
+            })
+            .unwrap()
+    }
+
+    /// The line of the runner's tags section, in English.
+    fn operation_line(&mut self) -> String {
+        self.window
+            .read_with(&self.cx, |shell, cx| {
+                shell
+                    .runtime()
+                    .read(cx)
+                    .model()
+                    .settings()
+                    .status(media_tagger_client::settings::OperationSection::Tags)
+                    .message
+                    .resolve(&media_tagger_client::i18n::I18n::new(Language::En))
+            })
+            .unwrap()
+    }
+}
+
+#[gpui::test]
+fn enter_in_the_name_field_renames_a_tag_and_the_modal_stays_on_it(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.script_operations();
+    tags.open_editor(3);
+    tags.take_calls();
+
+    tags.rename_with_enter("Blond");
+    let calls = tags.calls();
+    assert!(calls.contains(&Call::FindTagDefinition {
+        name: "blond".to_owned()
+    }));
+    assert!(calls.contains(&Call::RenameTag {
+        tag_id: 3,
+        new_name: "blond".to_owned()
+    }));
+    assert!(
+        !tags.drawn(settings::MERGE_CONFIRM_ID),
+        "a free name asks nothing"
+    );
+    assert_eq!(tags.editor_tag(), Some(3));
+    assert_eq!(
+        tags.operation_line(),
+        "Tag \"tag-2\" renamed to \"blond\". Media updated: 6."
+    );
+}
+
+#[gpui::test]
+fn a_taken_name_asks_to_merge_first_and_the_modal_then_shows_the_target(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.script_operations();
+    tags.open_editor(3);
+    tags.take_calls();
+
+    tags.rename_with_enter("cat");
+    assert!(tags.drawn(settings::MERGE_CONFIRM_ID));
+    assert!(tags.drawn(settings::MERGE_MESSAGE_SELECTOR));
+    let confirm = tags
+        .tags_page(|page| page.merge_confirm())
+        .expect("the merge is asked about");
+    assert_eq!(
+        (
+            confirm.from.as_str(),
+            confirm.from_count,
+            confirm.to.as_str(),
+            confirm.to_count
+        ),
+        ("tag-2", 6, "cat", 1802)
+    );
+    assert!(!tags
+        .calls()
+        .iter()
+        .any(|call| call.method() == "rename_tag"));
+
+    // Escape closes the confirmation alone; the modal stays.
+    tags.key("escape");
+    tags.fade_out();
+    assert!(!tags.drawn(settings::MERGE_CONFIRM_ID));
+    assert_eq!(tags.editor_tag(), Some(3));
+
+    tags.click(settings::EDITOR_RENAME_ID);
+    assert!(tags.drawn(settings::MERGE_CONFIRM_ID));
+    tags.click(settings::MERGE_CONFIRM_ID);
+    assert!(tags.calls().contains(&Call::RenameTag {
+        tag_id: 3,
+        new_name: "cat".to_owned()
+    }));
+    tags.fade_out();
+    assert!(!tags.drawn(settings::MERGE_CONFIRM_ID));
+    assert_eq!(tags.editor_tag(), Some(901), "the modal shows the target");
+    let input = tags.name_input();
+    assert_eq!(tags.text(input), "cat");
+    assert!(tags.drawn(settings::EDITOR_NOTICE_SELECTOR));
+}
+
+#[gpui::test]
+fn delete_tag_asks_with_the_media_count_and_closes_the_modal(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Light, cx);
+    tags.script_operations();
+    tags.open_editor(3);
+    tags.take_calls();
+
+    tags.click(settings::EDITOR_DELETE_ID);
+    assert!(tags.drawn(settings::TAG_DELETE_CONFIRM_ID));
+    assert!(tags.drawn(settings::TAG_DELETE_MESSAGE_SELECTOR));
+    let confirm = tags
+        .tags_page(|page| page.tag_delete_confirm())
+        .expect("the delete is asked about");
+    assert_eq!((confirm.name.as_str(), confirm.media_count), ("tag-2", 6));
+    assert!(tags.calls().contains(&Call::GetTagDefinition { tag_id: 3 }));
+
+    // Cancel deletes nothing and leaves the modal.
+    tags.click(settings::TAG_DELETE_CANCEL_ID);
+    tags.fade_out();
+    assert!(!tags.drawn(settings::TAG_DELETE_CONFIRM_ID));
+    assert!(tags.editor_open());
+    assert!(!tags
+        .calls()
+        .iter()
+        .any(|call| call.method() == "delete_tag"));
+
+    tags.click(settings::EDITOR_DELETE_ID);
+    tags.click(settings::TAG_DELETE_CONFIRM_ID);
+    assert!(tags.calls().contains(&Call::DeleteTag { tag_id: 3 }));
+    assert!(!tags.editor_open());
+    tags.fade_out();
+    assert!(!tags.drawn(settings::EDITOR_DIALOG_ID));
+    assert!(!tags.drawn(settings::TAG_DELETE_CONFIRM_ID));
+    assert!(tags.drawn(settings::TAGS_STATUS_SELECTOR));
+    assert_eq!(
+        tags.operation_line(),
+        "Tag \"tag-2\" deleted. Media it was removed from: 6."
+    );
+}
+
+#[gpui::test]
+fn a_refused_name_is_the_modals_line_and_keeps_what_was_typed(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.script_operations();
+    tags.open_editor(3);
+    tags.take_calls();
+    tags.rename_with_enter("two words");
+    assert!(tags.drawn(settings::EDITOR_NOTICE_SELECTOR));
+    assert!(tags.calls().is_empty());
+    let input = tags.name_input();
+    assert_eq!(tags.text(input), "two words");
 }

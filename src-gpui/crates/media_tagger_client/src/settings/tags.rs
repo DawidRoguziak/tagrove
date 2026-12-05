@@ -39,9 +39,34 @@
 //!   the modal) through [`StatusMessage::Failed`], whose detail is the core's
 //!   `i18n:tags.errors.*` text translated by the view.
 //!
-//! Renaming, merging and deleting a tag are operations of the settings runner behind
-//! the mutation barrier (stage 8); the modal's name is read-only and its "Delete tag"
-//! is disabled ([`TagEditor::can_rename`], [`TagEditor::can_delete`]).
+//! # Renaming, merging and deleting a tag
+//!
+//! These rewrite assignments across the library, so they are not writes of the page
+//! but operations of the settings runner behind the library's mutation barrier
+//! (`settings::model`, `tag_ops`; plan tags v2, stage 8). The page validates and
+//! confirms; then it asks the runtime for the operation ([`TagsEffect::RenameTag`],
+//! [`TagsEffect::DeleteTag`]) and is told how it ended
+//! ([`TagsInput::TagOperationEnded`]).
+//!
+//! - **Rename** ([`TagsCommand::RenameTag`], Enter in the modal's name field or its
+//!   Rename button): a blank name or one the tag rule forbids is refused without a
+//!   call, the same name does nothing. Otherwise the page asks the backend which tag
+//!   has the new name (`find_tag_definition`) and reads the tag's own definition again.
+//!   No tag: the rename goes ahead. Another tag: the merge confirmation names both
+//!   tags and their media counts ([`TagsPage::merge_confirm`]); only its Confirm goes
+//!   ahead.
+//! - **Delete** ([`TagsCommand::RequestDeleteTag`]): the page reads the tag's
+//!   definition again and the confirmation shows its media count
+//!   ([`TagsPage::tag_delete_confirm`]).
+//! - **Going ahead** commits a colour that waits and lets every queued write of the page
+//!   go out first; the operation is asked for once none runs or waits. Until it ended
+//!   the modal offers no other rename or delete ([`TagsPage::tag_operation_busy`]).
+//! - **The end.** The operation's identity reset made the page forget what it read and
+//!   any write it held (they named ids the operation may have deleted). When the modal
+//!   was open on the tag at that moment, it opens again: on the tag that carries the
+//!   assets after a rename or merge, on the tag itself after a failure, with the outcome
+//!   as its line; after a delete it stays closed. A refusal of the runner (another
+//!   operation runs) is the modal's line.
 //!
 //! # Colours
 //!
@@ -76,8 +101,8 @@ use std::{
 };
 
 use media_tagger_core::models::{
-    tag_errors, SetTagMetaTagsSummary, TagCategory, TagCategoryFilter, TagCategoryMove,
-    TagDefinitionPage, TagDefinitionRow, TagInfo, TagLinks,
+    tag_errors, DeleteTagSummary, RenameTagSummary, SetTagMetaTagsSummary, TagCategory,
+    TagCategoryFilter, TagCategoryMove, TagDefinitionPage, TagDefinitionRow, TagInfo, TagLinks,
 };
 
 pub use editor::{with_slot, ColorPair, ColorSlot, TagEditor, MEMBERS_SHOWN};
@@ -118,6 +143,113 @@ pub const EDITOR_SAVE_ERROR: &str = "settings.tags.editor.saveError";
 /// The interface's own refusals of a tag name, next to the core's `tags.errors.*`.
 pub const EMPTY_NAME: &str = "tags.errors.emptyName";
 pub const INVALID_NAME: &str = "tags.errors.invalidName";
+/// The error prefixes of a rename (a merge) and of a delete, in the modal and on the
+/// runner's line.
+pub const RENAME_TAG_ERROR: &str = "settings.tags.operations.renameError";
+pub const DELETE_TAG_ERROR: &str = "settings.tags.operations.deleteError";
+/// The runner refused a rename or a delete: another settings operation runs.
+pub const OPERATION_BUSY: &str = "settings.tags.operations.busy";
+
+/// How a rename or a delete of the settings runner ended (see the module's
+/// documentation).
+#[derive(Debug, Clone, PartialEq)]
+pub enum TagOperationOutcome {
+    /// Tag `tag_id`, named `from`, was renamed; `summary.merged`: into another tag,
+    /// `summary.tag`, which now carries its assets.
+    Renamed {
+        tag_id: i64,
+        from: String,
+        summary: RenameTagSummary,
+    },
+    /// Tag `tag_id`, named `name`, was deleted.
+    Deleted {
+        tag_id: i64,
+        name: String,
+        summary: DeleteTagSummary,
+    },
+    /// The barrier was refused or the call failed: the operation's error line.
+    Failed { tag_id: i64, message: StatusMessage },
+    /// The runner did not start it: another operation runs.
+    Refused { tag_id: i64 },
+}
+
+impl TagOperationOutcome {
+    /// The tag the operation was asked for.
+    pub fn tag_id(&self) -> i64 {
+        match self {
+            Self::Renamed { tag_id, .. }
+            | Self::Deleted { tag_id, .. }
+            | Self::Failed { tag_id, .. }
+            | Self::Refused { tag_id } => *tag_id,
+        }
+    }
+
+    /// The name no tag has any more after a success: the renamed (or merged) tag's old
+    /// name, the deleted tag's name.
+    pub fn removed_name(&self) -> Option<&str> {
+        match self {
+            Self::Renamed { from, summary, .. }
+                if !from.eq_ignore_ascii_case(&summary.tag.name) =>
+            {
+                Some(from)
+            }
+            Self::Deleted { name, .. } => Some(name),
+            _ => None,
+        }
+    }
+}
+
+/// What the merge confirmation says: the tag renamed and the tag it merges into, with
+/// their media counts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeConfirm {
+    pub from: String,
+    pub from_count: i64,
+    pub to: String,
+    pub to_count: i64,
+}
+
+/// What the delete confirmation of a tag says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagDeleteConfirm {
+    pub name: String,
+    pub media_count: i64,
+}
+
+/// A rename or delete the page prepares or waits for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OperationKind {
+    Rename { to: String },
+    Delete,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OperationStage {
+    /// The rename asked which tag has the new name; only the reply to this request
+    /// counts.
+    Checking(RequestToken),
+    /// The merge confirmation is open: the tag that has the new name.
+    ConfirmMerge(TagDefinitionRow),
+    /// The delete read the tag's media count; only the reply to this request counts.
+    Counting(RequestToken),
+    /// The delete confirmation is open, with the media count.
+    ConfirmDelete(i64),
+    /// Going ahead: the page's own writes go out first.
+    Flushing,
+    /// Asked of the runner; waiting for its end.
+    Running,
+}
+
+#[derive(Debug, Clone)]
+struct TagOperation {
+    tag_id: i64,
+    /// The tag's name when the operation was asked for.
+    name: String,
+    kind: OperationKind,
+    stage: OperationStage,
+    /// The modal was open on the tag when the operation's reset came.
+    reopen: bool,
+}
 
 /// What the view asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,6 +325,15 @@ pub enum TagsCommand {
     RemoveMetaTag(String),
     /// "Show in gallery": the search becomes the tag and the settings close.
     ShowInGallery,
+    /// Rename the tag of the modal to the name typed (Enter in the name field, Rename).
+    RenameTag(String),
+    /// The merge confirmation's Merge and Cancel.
+    ConfirmTagMerge,
+    CancelTagMerge,
+    /// "Delete tag": reads the media count and opens the confirmation.
+    RequestDeleteTag,
+    ConfirmDeleteTag,
+    CancelDeleteTag,
 }
 
 /// A backend call of the page; answered with [`TagsInput::Reply`] and its token.
@@ -241,6 +382,11 @@ pub enum TagsCall {
         token: RequestToken,
         tag_id: i64,
     },
+    /// `find_tag_definition`: the tag a rename would merge into.
+    FindTag {
+        token: RequestToken,
+        name: String,
+    },
     UpdateStyle {
         token: RequestToken,
         tag_id: i64,
@@ -277,6 +423,8 @@ pub enum TagsReply {
     CategoryDeleted(BackendResult<usize>),
     Page(BackendResult<TagDefinitionPage>),
     Definition(BackendResult<Option<TagDefinitionRow>>),
+    /// The tag that has a name, if any.
+    Found(BackendResult<Option<TagDefinitionRow>>),
     Links(BackendResult<TagLinks>),
     /// A tag write (create, colours, category, icon).
     Tag(BackendResult<TagInfo>),
@@ -306,6 +454,8 @@ pub enum TagsInput {
     /// sent (the core would park it and run it on the replaced library, with ids of
     /// the old one): the queue waits, and a reset at the end of the operation drops it.
     Maintenance(bool),
+    /// The rename or delete the page asked for ended (after its reset).
+    TagOperationEnded(TagOperationOutcome),
 }
 
 /// What the page asks for.
@@ -323,6 +473,17 @@ pub enum TagsEffect {
     RefreshTagQuery,
     /// Search for this tag and close the settings.
     ShowInGallery(String),
+    /// Run the rename of tag `tag_id` from `from` to `to` as a settings operation.
+    RenameTag {
+        tag_id: i64,
+        from: String,
+        to: String,
+    },
+    /// Run the delete of tag `tag_id`, named `name`, as a settings operation.
+    DeleteTag {
+        tag_id: i64,
+        name: String,
+    },
 }
 
 /// A write of the queue.
@@ -374,9 +535,24 @@ enum Write {
 #[derive(Debug, Clone)]
 enum Pending {
     Categories,
-    Page { key: ListKey, page: usize },
-    Definition { tag_id: i64 },
-    Links { tag_id: i64 },
+    Page {
+        key: ListKey,
+        page: usize,
+    },
+    Definition {
+        tag_id: i64,
+    },
+    Links {
+        tag_id: i64,
+    },
+    /// Which tag has the name a rename of `tag_id` asks for.
+    FindTag {
+        tag_id: i64,
+    },
+    /// The media count of `tag_id` for its delete confirmation.
+    DeleteCount {
+        tag_id: i64,
+    },
     Write(Write),
 }
 
@@ -408,6 +584,8 @@ pub struct TagsPage {
     last_dialog: u64,
     /// The library's maintenance barrier is up: no write is sent.
     maintenance: bool,
+    /// The rename or delete prepared or waited for.
+    tag_operation: Option<TagOperation>,
 }
 
 /// Whether two name lists hold the same names, whatever their order and ASCII case: the
@@ -553,6 +731,57 @@ impl TagsPage {
     /// The icon dialog that waits to be opened, without taking it.
     pub fn dialog_request(&self) -> Option<&PathDialogRequest> {
         self.dialog_request.as_ref()
+    }
+
+    // Rename, merge and delete.
+
+    /// Whether a rename or a delete is prepared, confirmed or running: the modal offers
+    /// no other.
+    pub fn tag_operation_busy(&self) -> bool {
+        self.tag_operation.is_some()
+    }
+
+    /// Whether a rename or a delete was confirmed and is on its way to the runner or
+    /// runs there.
+    pub fn tag_operation_running(&self) -> bool {
+        self.tag_operation.as_ref().is_some_and(|operation| {
+            matches!(
+                operation.stage,
+                OperationStage::Flushing | OperationStage::Running
+            )
+        })
+    }
+
+    /// The merge confirmation, while it is open.
+    pub fn merge_confirm(&self) -> Option<MergeConfirm> {
+        let operation = self.tag_operation.as_ref()?;
+        let OperationStage::ConfirmMerge(target) = &operation.stage else {
+            return None;
+        };
+        let from_count = self
+            .editor
+            .as_ref()
+            .filter(|editor| editor.tag_id == operation.tag_id)
+            .and_then(TagEditor::media_count)
+            .unwrap_or_default();
+        Some(MergeConfirm {
+            from: operation.name.clone(),
+            from_count,
+            to: target.tag.name.clone(),
+            to_count: target.media_count,
+        })
+    }
+
+    /// The delete confirmation of the modal's tag, while it is open.
+    pub fn tag_delete_confirm(&self) -> Option<TagDeleteConfirm> {
+        let operation = self.tag_operation.as_ref()?;
+        let OperationStage::ConfirmDelete(media_count) = operation.stage else {
+            return None;
+        };
+        Some(TagDeleteConfirm {
+            name: operation.name.clone(),
+            media_count,
+        })
     }
 
     fn issue(&mut self, pending: Pending) -> RequestToken {
@@ -867,9 +1096,20 @@ impl TagsPage {
 
     fn close_editor(&mut self) {
         self.commit_tag_colors();
+        // A confirmation lies over the modal and goes with it; a confirmed operation
+        // runs on.
+        if !self.tag_operation_running() {
+            self.tag_operation = None;
+        }
         self.editor = None;
         self.pending.retain(|_, pending| {
-            !matches!(pending, Pending::Definition { .. } | Pending::Links { .. })
+            !matches!(
+                pending,
+                Pending::Definition { .. }
+                    | Pending::Links { .. }
+                    | Pending::FindTag { .. }
+                    | Pending::DeleteCount { .. }
+            )
         });
     }
 
@@ -947,6 +1187,173 @@ impl TagsPage {
         editor.meta_draft = Some(names.clone());
         let tag_id = editor.tag_id;
         self.enqueue(Write::MetaTags { tag_id, names });
+    }
+
+    /// Starts a rename of the modal's tag to `raw` (see the module's documentation).
+    fn request_rename(&mut self, raw: &str, effects: &mut Vec<TagsEffect>) {
+        if self.tag_operation.is_some() {
+            return;
+        }
+        let Some(editor) = self.loaded_editor() else {
+            return;
+        };
+        let refused = |key: &'static str| StatusMessage::FailedKey {
+            prefix: RENAME_TAG_ERROR,
+            key,
+            params: Params::new(),
+        };
+        let trimmed = js_trim(raw);
+        if trimmed.is_empty() {
+            editor.notice = Some(refused(EMPTY_NAME));
+            return;
+        }
+        let Some(to) = normalize_tags(vec![trimmed.to_owned()]).pop() else {
+            editor.notice = Some(refused(INVALID_NAME));
+            return;
+        };
+        let name = editor.name().unwrap_or_default().to_owned();
+        editor.notice = None;
+        if to.eq_ignore_ascii_case(&name) {
+            return;
+        }
+        let tag_id = editor.tag_id;
+        let token = self.issue(Pending::FindTag { tag_id });
+        self.tag_operation = Some(TagOperation {
+            tag_id,
+            name,
+            kind: OperationKind::Rename { to: to.clone() },
+            stage: OperationStage::Checking(token),
+            reopen: false,
+        });
+        effects.push(TagsEffect::Call(TagsCall::FindTag { token, name: to }));
+        // The merge confirmation shows the tag's media count as it is now.
+        self.reload_definition(effects);
+    }
+
+    /// Reads the media count of the modal's tag for its delete confirmation.
+    fn request_delete(&mut self, effects: &mut Vec<TagsEffect>) {
+        if self.tag_operation.is_some() {
+            return;
+        }
+        let Some(editor) = self.loaded_editor() else {
+            return;
+        };
+        editor.notice = None;
+        let (tag_id, name) = (editor.tag_id, editor.name().unwrap_or_default().to_owned());
+        let token = self.issue(Pending::DeleteCount { tag_id });
+        self.tag_operation = Some(TagOperation {
+            tag_id,
+            name,
+            kind: OperationKind::Delete,
+            stage: OperationStage::Counting(token),
+            reopen: false,
+        });
+        effects.push(TagsEffect::Call(TagsCall::GetDefinition { token, tag_id }));
+    }
+
+    /// A confirmation's Confirm (or a rename without one): the page's waiting colours
+    /// are committed and its writes go out before the operation is asked for
+    /// ([`Self::pump_tag_operation`]).
+    fn go_ahead(&mut self, confirmed: impl Fn(&OperationStage) -> bool) {
+        if !self
+            .tag_operation
+            .as_ref()
+            .is_some_and(|operation| confirmed(&operation.stage))
+        {
+            return;
+        }
+        self.commit_tag_colors();
+        self.commit_category_colors();
+        if let Some(operation) = self.tag_operation.as_mut() {
+            operation.stage = OperationStage::Flushing;
+        }
+    }
+
+    /// A refusal of the operation before it ran: shown in the modal of its tag.
+    fn drop_operation(&mut self, notice: StatusMessage) {
+        let Some(operation) = self.tag_operation.take() else {
+            return;
+        };
+        if let Some(editor) = self.editor_of(operation.tag_id) {
+            editor.notice = Some(notice);
+        }
+    }
+
+    /// Asks for the confirmed operation once none of the page's writes runs or waits.
+    fn pump_tag_operation(&mut self, effects: &mut Vec<TagsEffect>) {
+        if self.writing() || self.maintenance {
+            return;
+        }
+        let Some(operation) = self
+            .tag_operation
+            .as_mut()
+            .filter(|operation| operation.stage == OperationStage::Flushing)
+        else {
+            return;
+        };
+        operation.stage = OperationStage::Running;
+        let (tag_id, name) = (operation.tag_id, operation.name.clone());
+        effects.push(match &operation.kind {
+            OperationKind::Rename { to } => TagsEffect::RenameTag {
+                tag_id,
+                from: name,
+                to: to.clone(),
+            },
+            OperationKind::Delete => TagsEffect::DeleteTag { tag_id, name },
+        });
+    }
+
+    /// The operation the page asked for ended.
+    fn operation_ended(&mut self, outcome: TagOperationOutcome, effects: &mut Vec<TagsEffect>) {
+        let tag_id = outcome.tag_id();
+        let Some(operation) = self.tag_operation.take_if(|operation| {
+            operation.tag_id == tag_id && operation.stage == OperationStage::Running
+        }) else {
+            return;
+        };
+        let reopen = |page: &mut Self, tag_id: i64, effects: &mut Vec<TagsEffect>| {
+            if operation.reopen && page.visible && page.editor.is_none() {
+                page.open_editor(tag_id, effects);
+            }
+        };
+        match outcome {
+            TagOperationOutcome::Renamed { from, summary, .. } => {
+                let key = if summary.merged {
+                    "settings.tags.operations.mergedShort"
+                } else {
+                    "settings.tags.operations.renamedShort"
+                };
+                reopen(self, summary.tag.id, effects);
+                if let Some(editor) = self.editor_of(summary.tag.id) {
+                    editor.notice = Some(StatusMessage::key_with(
+                        key,
+                        Params::new()
+                            .with("from", from)
+                            .with("to", &summary.tag.name),
+                    ));
+                }
+            }
+            TagOperationOutcome::Deleted { .. } => {}
+            TagOperationOutcome::Failed { message, .. } => {
+                reopen(self, tag_id, effects);
+                if let Some(editor) = self.editor_of(tag_id) {
+                    editor.notice = Some(message);
+                }
+            }
+            TagOperationOutcome::Refused { .. } => {
+                let prefix = match operation.kind {
+                    OperationKind::Rename { .. } => RENAME_TAG_ERROR,
+                    OperationKind::Delete => DELETE_TAG_ERROR,
+                };
+                if let Some(editor) = self.editor_of(tag_id) {
+                    editor.notice = Some(StatusMessage::FailedKey {
+                        prefix,
+                        key: OPERATION_BUSY,
+                        params: Params::new(),
+                    });
+                }
+            }
+        }
     }
 
     fn command(&mut self, command: TagsCommand, effects: &mut Vec<TagsEffect>) {
@@ -1128,6 +1535,19 @@ impl TagsPage {
                 self.close_editor();
                 effects.push(TagsEffect::ShowInGallery(name));
             }
+            TagsCommand::RenameTag(name) => self.request_rename(&name, effects),
+            TagsCommand::ConfirmTagMerge => {
+                self.go_ahead(|stage| matches!(stage, OperationStage::ConfirmMerge(_)));
+            }
+            TagsCommand::RequestDeleteTag => self.request_delete(effects),
+            TagsCommand::ConfirmDeleteTag => {
+                self.go_ahead(|stage| matches!(stage, OperationStage::ConfirmDelete(_)));
+            }
+            TagsCommand::CancelTagMerge | TagsCommand::CancelDeleteTag => {
+                if !self.tag_operation_running() {
+                    self.tag_operation = None;
+                }
+            }
         }
     }
 
@@ -1179,6 +1599,17 @@ impl TagsPage {
     }
 
     fn library_reset(&mut self, effects: &mut Vec<TagsEffect>) {
+        // The reset of the operation the page asked for: it is told how it ended next,
+        // and opens the modal again if it was open on the tag now.
+        let editing = self.editor.as_ref().map(TagEditor::tag_id);
+        self.tag_operation = self
+            .tag_operation
+            .take()
+            .filter(|operation| operation.stage == OperationStage::Running)
+            .map(|operation| TagOperation {
+                reopen: editing == Some(operation.tag_id),
+                ..operation
+            });
         self.pending.clear();
         self.queue.clear();
         self.in_flight = None;
@@ -1257,6 +1688,53 @@ impl TagsPage {
                     Err(error) => {
                         editor.load_error =
                             Some(StatusMessage::failed(EDITOR_LOAD_ERROR, error.text()));
+                    }
+                }
+            }
+            (Pending::FindTag { tag_id }, TagsReply::Found(result)) => {
+                let checking = self.tag_operation.as_ref().is_some_and(|operation| {
+                    operation.tag_id == tag_id && operation.stage == OperationStage::Checking(token)
+                });
+                if !checking {
+                    return;
+                }
+                match result {
+                    Ok(Some(target)) if target.tag.id != tag_id => {
+                        if let Some(operation) = self.tag_operation.as_mut() {
+                            operation.stage = OperationStage::ConfirmMerge(target);
+                        }
+                    }
+                    // The name is the tag's own: nothing to rename.
+                    Ok(Some(_)) => self.tag_operation = None,
+                    Ok(None) => self.go_ahead(|stage| *stage == OperationStage::Checking(token)),
+                    Err(error) => {
+                        self.drop_operation(StatusMessage::failed(RENAME_TAG_ERROR, error.text()));
+                    }
+                }
+            }
+            (Pending::DeleteCount { tag_id }, TagsReply::Definition(result)) => {
+                let counting = self.tag_operation.as_ref().is_some_and(|operation| {
+                    operation.tag_id == tag_id && operation.stage == OperationStage::Counting(token)
+                });
+                if !counting {
+                    return;
+                }
+                match result {
+                    Ok(Some(row)) => {
+                        let media_count = row.media_count;
+                        if let Some(editor) = self.editor_of(tag_id) {
+                            editor.row = Some(row);
+                        }
+                        if let Some(operation) = self.tag_operation.as_mut() {
+                            operation.stage = OperationStage::ConfirmDelete(media_count);
+                        }
+                    }
+                    Ok(None) => self.drop_operation(StatusMessage::failed(
+                        DELETE_TAG_ERROR,
+                        tag_errors::TAG_NOT_FOUND,
+                    )),
+                    Err(error) => {
+                        self.drop_operation(StatusMessage::failed(DELETE_TAG_ERROR, error.text()));
                     }
                 }
             }
@@ -1508,9 +1986,11 @@ impl Model for TagsPage {
             TagsInput::IconPicked { op, result } => self.icon_picked(op, result),
             TagsInput::LibraryReset => self.library_reset(&mut effects),
             TagsInput::Maintenance(on) => self.maintenance = on,
+            TagsInput::TagOperationEnded(outcome) => self.operation_ended(outcome, &mut effects),
         }
         self.demand(&mut effects);
         self.pump_writes(&mut effects);
+        self.pump_tag_operation(&mut effects);
         effects
     }
 }
@@ -1589,6 +2069,11 @@ pub fn run_tags_call<I, W>(
             "get_tag_definition",
             move || backend.get_tag_definition(tag_id),
             move |result| answer(token, TagsReply::Definition(result)),
+        ),
+        TagsCall::FindTag { token, name } => dispatch.call(
+            "find_tag_definition",
+            move || backend.find_tag_definition(name),
+            move |result| answer(token, TagsReply::Found(result)),
         ),
         TagsCall::GetLinks { token, tag_id } => dispatch.call(
             "get_tag_links",

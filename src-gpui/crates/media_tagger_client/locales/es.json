@@ -114,6 +114,9 @@
       "groupNameMissingValue": "gN requiere un nombre de grupo después de los dos puntos.",
       "hasNoTagsInvalidCount": "tags solo acepta un número entero no negativo."
     },
+    "notices": {
+      "tagRemoved": "La búsqueda se ha borrado: la etiqueta «{{name}}» ya no existe."
+    },
     "suggestionsRetry": "Sugerencias no disponibles. Reintentar"
   },
   "gallery": {
@@ -422,7 +425,8 @@
         "scan": "Listo para escanear",
         "importExport": "Listo para importar/exportar",
         "danger": "No hay ninguna operación destructiva en curso",
-        "duplicates": "Listo para escanear duplicados"
+        "duplicates": "Listo para escanear duplicados",
+        "tags": "Listo para renombrar o eliminar etiquetas"
       }
     },
     "progress": {
@@ -613,6 +617,8 @@
         "saveError": "No se pudo guardar el cambio",
         "saving": "Guardando...",
         "name": "Nombre",
+        "rename": "Renombrar",
+        "nameHint": "Intro o Renombrar aplica el nuevo nombre. El nombre de otra etiqueta fusiona ambas etiquetas tras una confirmación.",
         "mediaCount": "Medios con esta etiqueta: {{count}}",
         "category": "Categoría",
         "noCategory": "Sin categoría",
@@ -637,6 +643,24 @@
         "editMember": "Editar la etiqueta {{name}}",
         "showInGallery": "Mostrar en la galería",
         "deleteTag": "Eliminar etiqueta"
+      },
+      "operations": {
+        "renaming": "Renombrando la etiqueta «{{from}}» a «{{to}}»...",
+        "deleting": "Eliminando la etiqueta «{{name}}»...",
+        "renamed": "Etiqueta «{{from}}» renombrada a «{{to}}». Medios actualizados: {{count}}.",
+        "merged": "Etiqueta «{{from}}» fusionada con «{{to}}». Medios actualizados: {{count}}.",
+        "deleted": "Etiqueta «{{name}}» eliminada. Medios de los que se quitó: {{count}}.",
+        "renamedShort": "Nombre anterior: «{{from}}».",
+        "mergedShort": "«{{from}}» se fusionó con esta etiqueta.",
+        "renameError": "No se pudo renombrar la etiqueta",
+        "deleteError": "No se pudo eliminar la etiqueta",
+        "busy": "Hay otra operación de ajustes en curso. Inténtalo de nuevo cuando termine.",
+        "mergeTitle": "¿Fusionar etiquetas?",
+        "mergeMessage": "Ya existe una etiqueta llamada «{{to}}» (medios: {{toCount}}). «{{from}}» (medios: {{fromCount}}) se fusionará con ella y se eliminará. Si ambas etiquetas tienen color, icono o categoría, «{{to}}» conserva los suyos. Esta acción no se puede deshacer.",
+        "merge": "Fusionar",
+        "deleteTitle": "¿Eliminar la etiqueta?",
+        "deleteMessage": "La etiqueta «{{name}}» se quitará de todos los medios que la tienen (medios: {{count}}), junto con sus colores, icono y metaetiquetas. Esta acción no se puede deshacer.",
+        "delete": "Eliminar"
       }
     }
   },

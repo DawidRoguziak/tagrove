@@ -55,7 +55,7 @@ pub use grammar::{
     ParsedSearchFilter, SearchFilterValidationError, MAX_TAG_COUNT,
 };
 pub use matcher::{build_tag_suggestions, Cancel, TagIndex, TagSuggestion};
-pub use model::{Search, SearchCommand};
+pub use model::{Search, SearchCommand, SearchNotice};
 pub use suggestions::{
     run_suggestion_effect, EditorId, SuggestionClient, SuggestionContext, SuggestionEffect,
     SuggestionEvent, SuggestionFailure, SuggestionInput, SuggestionRequest, SuggestionRunner,

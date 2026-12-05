@@ -114,6 +114,9 @@
       "groupNameMissingValue": "gN のコロンの後にグループ名を指定してください。",
       "hasNoTagsInvalidCount": "tags には 0 以上の整数のみ指定できます。"
     },
+    "notices": {
+      "tagRemoved": "検索をクリアしました：タグ「{{name}}」はもう存在しません。"
+    },
     "suggestionsRetry": "候補を表示できません。再試行"
   },
   "gallery": {
@@ -422,7 +425,8 @@
         "scan": "スキャンの準備完了",
         "importExport": "インポート/エクスポートの準備完了",
         "danger": "破壊的な操作は実行中ではありません",
-        "duplicates": "重複スキャンの準備完了"
+        "duplicates": "重複スキャンの準備完了",
+        "tags": "タグの名前変更・削除の準備完了"
       }
     },
     "progress": {
@@ -613,6 +617,8 @@
         "saveError": "変更を保存できませんでした",
         "saving": "保存中...",
         "name": "名前",
+        "rename": "名前を変更",
+        "nameHint": "Enter または「名前を変更」で新しい名前を適用します。別のタグの名前にすると、確認のあと2つのタグが統合されます。",
         "mediaCount": "このタグが付いたメディア：{{count}}",
         "category": "カテゴリ",
         "noCategory": "カテゴリなし",
@@ -637,6 +643,24 @@
         "editMember": "タグ {{name}} を編集",
         "showInGallery": "ギャラリーで表示",
         "deleteTag": "タグを削除"
+      },
+      "operations": {
+        "renaming": "タグ「{{from}}」の名前を「{{to}}」に変更しています...",
+        "deleting": "タグ「{{name}}」を削除しています...",
+        "renamed": "タグ「{{from}}」の名前を「{{to}}」に変更しました。更新したメディア：{{count}}。",
+        "merged": "タグ「{{from}}」を「{{to}}」に統合しました。更新したメディア：{{count}}。",
+        "deleted": "タグ「{{name}}」を削除しました。タグを外したメディア：{{count}}。",
+        "renamedShort": "以前の名前：「{{from}}」。",
+        "mergedShort": "「{{from}}」はこのタグに統合されました。",
+        "renameError": "タグの名前を変更できませんでした",
+        "deleteError": "タグを削除できませんでした",
+        "busy": "別の設定操作が実行中です。完了してからもう一度お試しください。",
+        "mergeTitle": "タグを統合しますか？",
+        "mergeMessage": "「{{to}}」という名前のタグがすでにあります（メディア：{{toCount}}）。「{{from}}」（メディア：{{fromCount}}）はこれに統合され、削除されます。両方のタグに色、アイコン、カテゴリがある場合は「{{to}}」のものが残ります。この操作は元に戻せません。",
+        "merge": "統合",
+        "deleteTitle": "タグを削除しますか？",
+        "deleteMessage": "タグ「{{name}}」は、付いているすべてのメディアから外され（メディア：{{count}}）、色、アイコン、メタタグも削除されます。この操作は元に戻せません。",
+        "delete": "削除"
       }
     }
   },

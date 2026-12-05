@@ -218,6 +218,19 @@ pub fn get_tag_definition(
         .optional()?)
 }
 
+/// The row of the tag named `name` (the tag rule of `utils/tags.rs`; case does not
+/// matter), or `None` when no tag has the name. A name the rule refuses is an error.
+pub fn find_tag_definition(
+    conn: &Connection,
+    name: &str,
+) -> anyhow::Result<Option<TagDefinitionRow>> {
+    let name = normalize_tag_name(name)?;
+    match tag_id_by_name(conn, &name)? {
+        Some(tag_id) => get_tag_definition(conn, tag_id),
+        None => Ok(None),
+    }
+}
+
 /// The direct meta-tags and members of a tag.
 pub fn get_tag_links(conn: &Connection, tag_id: i64) -> anyhow::Result<TagLinks> {
     existing_tag(conn, tag_id)?;
@@ -1252,6 +1265,28 @@ mod tests {
             )),
             tag_errors::CATEGORY_NOT_FOUND
         );
+    }
+
+    #[test]
+    fn a_tag_is_found_by_its_normalized_name() {
+        let mut conn = open();
+        let a = asset(&conn, "/m/a.jpg");
+        set_asset_tags(&conn, a, &tags(&["cat"])).unwrap();
+        let cat = tag(&conn, "cat");
+        create_tag(&mut conn, "dana", None).unwrap();
+
+        let found = find_tag_definition(&conn, " CAT ").unwrap().unwrap();
+        assert_eq!((found.tag.id, found.media_count), (cat, 1));
+        assert_eq!(
+            find_tag_definition(&conn, "dana")
+                .unwrap()
+                .unwrap()
+                .media_count,
+            0
+        );
+        assert_eq!(find_tag_definition(&conn, "blond").unwrap(), None);
+        assert!(find_tag_definition(&conn, "two words").is_err());
+        assert!(find_tag_definition(&conn, "  ").is_err());
     }
 
     #[test]

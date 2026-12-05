@@ -59,9 +59,10 @@ use media_tagger_client::{
         layout::{self, tags as measures},
         status::StatusMessage,
         tags::{
-            rows_in_view, ColorPair, ColorSlot, ListState as ListShown, RowState,
-            TagEditor as TagModal, TagsCommand, TagsInput, TAG_ROW_HEIGHT,
+            rows_in_view, ColorPair, ColorSlot, ListState as ListShown, MergeConfirm, RowState,
+            TagDeleteConfirm, TagEditor as TagModal, TagsCommand, TagsInput, TAG_ROW_HEIGHT,
         },
+        OperationSection,
     },
     tagging::{SuggestionPlacement, TagEditorVariant},
     text::FieldChrome,
@@ -134,6 +135,21 @@ pub const EDITOR_MEMBERS_MORE_SELECTOR: &str = "tag-editor:members-more";
 pub const EDITOR_SHOW_ID: &str = "tag-editor:show";
 pub const EDITOR_DELETE_ID: &str = "tag-editor:delete";
 pub const EDITOR_CLOSE_ID: &str = "tag-editor:close";
+/// The Rename button beside the name field.
+pub const EDITOR_RENAME_ID: &str = "tag-editor:rename";
+/// The line of a rename or delete that runs on the settings runner.
+pub const EDITOR_OPERATION_SELECTOR: &str = "tag-editor:operation";
+/// The line of the tags section of the runner on the tags card: the last rename,
+/// merge or delete.
+pub const TAGS_STATUS_SELECTOR: &str = "tags-page:status";
+/// The merge confirmation of a rename and the delete confirmation of a tag, drawn over
+/// the modal.
+pub const MERGE_CONFIRM_ID: &str = "tag-editor:merge-confirm";
+pub const MERGE_CANCEL_ID: &str = "tag-editor:merge-cancel";
+pub const MERGE_MESSAGE_SELECTOR: &str = "tag-editor:merge-message";
+pub const TAG_DELETE_CONFIRM_ID: &str = "tag-editor:delete-confirm";
+pub const TAG_DELETE_CANCEL_ID: &str = "tag-editor:delete-cancel";
+pub const TAG_DELETE_MESSAGE_SELECTOR: &str = "tag-editor:delete-message";
 
 /// The element id and debug selector of the row of the tag named `name`.
 pub fn row_id(name: &str) -> SharedString {
@@ -217,6 +233,9 @@ struct EditorParts {
     background: Entity<ColorPicker>,
     meta: Entity<MetaTagEditor>,
     name: Entity<TextInput>,
+    /// The tag and the stored name the name field was last given: a text being typed
+    /// stays until the tag or its stored name changes.
+    name_stamp: Option<(i64, String)>,
     /// What the editor's props were made from: the chips, the language, whether it is
     /// disabled.
     meta_stamp: Option<(Vec<String>, Language, bool)>,
@@ -261,6 +280,10 @@ pub(super) struct TagsState {
     modal: Entity<ModalState>,
     delete_modal: Entity<ModalState>,
     delete_snapshot: ModalSnapshot<String>,
+    merge_modal: Entity<ModalState>,
+    merge_snapshot: ModalSnapshot<Option<MergeConfirm>>,
+    tag_delete_modal: Entity<ModalState>,
+    tag_delete_snapshot: ModalSnapshot<Option<TagDeleteConfirm>>,
     /// The editor the modal showed last, for the dialog that fades out.
     last_editor: Option<TagModal>,
     parts: Option<EditorParts>,
@@ -295,6 +318,20 @@ fn slot_key(slot: ColorSlot) -> &'static str {
         ColorSlot::Text => "settings.tags.editor.textColor",
         ColorSlot::Background => "settings.tags.editor.backgroundColor",
     }
+}
+
+/// What a confirmation of the tags page shows and sends.
+struct ConfirmDialog {
+    id: &'static str,
+    modal: Entity<ModalState>,
+    title: String,
+    message: String,
+    message_selector: &'static str,
+    confirm_id: &'static str,
+    confirm_key: &'static str,
+    confirm: TagsCommand,
+    cancel_id: &'static str,
+    cancel: TagsCommand,
 }
 
 impl TagsState {
@@ -335,6 +372,8 @@ impl TagsState {
         );
         let modal = cx.new(ModalState::new);
         let delete_modal = cx.new(ModalState::new);
+        let merge_modal = cx.new(ModalState::new);
+        let tag_delete_modal = cx.new(ModalState::new);
         let list = ListState::new(0, ListAlignment::Top, px(measures::LIST_OVERDRAW));
         // A scroll of the list draws the page again: the rows in view and their icons
         // are worked out there.
@@ -366,6 +405,16 @@ impl TagsState {
                     view.tags_command(TagsCommand::CancelDeleteCategory, cx);
                 }
             }),
+            cx.subscribe_in(&merge_modal, window, |view, _, event, _, cx| {
+                if *event == ModalEvent::Dismiss {
+                    view.tags_command(TagsCommand::CancelTagMerge, cx);
+                }
+            }),
+            cx.subscribe_in(&tag_delete_modal, window, |view, _, event, _, cx| {
+                if *event == ModalEvent::Dismiss {
+                    view.tags_command(TagsCommand::CancelDeleteTag, cx);
+                }
+            }),
         ];
         let state = Self {
             new_category,
@@ -387,6 +436,10 @@ impl TagsState {
             modal,
             delete_modal,
             delete_snapshot: ModalSnapshot::new(),
+            merge_modal,
+            merge_snapshot: ModalSnapshot::new(),
+            tag_delete_modal,
+            tag_delete_snapshot: ModalSnapshot::new(),
             last_editor: None,
             parts: None,
             body_scroll: ScrollArea::new(),
@@ -525,6 +578,16 @@ impl SettingsView {
         &self.tags.delete_modal
     }
 
+    /// The merge confirmation of a rename.
+    pub fn tag_merge_modal(&self) -> &Entity<ModalState> {
+        &self.tags.merge_modal
+    }
+
+    /// The delete confirmation of a tag.
+    pub fn tag_delete_modal(&self) -> &Entity<ModalState> {
+        &self.tags.tag_delete_modal
+    }
+
     /// The pickers of the modal: text, then background; once it has opened.
     pub fn tag_editor_pickers(&self) -> Option<[&Entity<ColorPicker>; 2]> {
         self.tags
@@ -533,7 +596,7 @@ impl SettingsView {
             .map(|parts| [&parts.text, &parts.background])
     }
 
-    /// The modal's read-only name field, once it has opened.
+    /// The modal's name field, once it has opened.
     pub fn tag_editor_name(&self) -> Option<&Entity<TextInput>> {
         self.tags.parts.as_ref().map(|parts| &parts.name)
     }
@@ -605,6 +668,15 @@ impl SettingsView {
                 page.category_creations(),
                 page.tag_creations(),
                 page.delete_confirm().is_some(),
+            )
+        };
+        let (merge_open, tag_delete_open, renaming_locked) = {
+            let model = self.runtime.read(cx).model();
+            let page = model.tags_page();
+            (
+                page.merge_confirm().is_some(),
+                page.tag_delete_confirm().is_some(),
+                page.tag_operation_busy() || model.settings().is_locked(),
             )
         };
 
@@ -762,6 +834,8 @@ impl SettingsView {
         for (modal, open) in [
             (self.tags.modal.clone(), editor_open),
             (self.tags.delete_modal.clone(), delete_open),
+            (self.tags.merge_modal.clone(), merge_open),
+            (self.tags.tag_delete_modal.clone(), tag_delete_open),
         ] {
             modal.update(cx, |modal, cx| {
                 modal.set_close_on_escape(!locked, cx);
@@ -779,10 +853,23 @@ impl SettingsView {
                     }
                 });
             }
+            // The field shows the stored name when the tag or its stored name changes,
+            // and keeps a name being typed otherwise (a refused rename leaves it to
+            // correct).
             let name = editor.name().unwrap_or_default().to_owned();
+            let stamp = (editor.tag_id(), name.clone());
+            if parts.name_stamp.as_ref() != Some(&stamp) {
+                parts.name_stamp = Some(stamp);
+                parts.name.update(cx, |input, cx| {
+                    if input.text() != name {
+                        input.set_text(&name, cx);
+                    }
+                });
+            }
+            let read_only = !editor.can_rename() || renaming_locked;
             parts.name.update(cx, |input, cx| {
-                if input.text() != name {
-                    input.set_text(&name, cx);
+                if input.is_read_only() != read_only {
+                    input.set_read_only(read_only, cx);
                 }
             });
             if parts.meta_tag_id != Some(editor.tag_id()) {
@@ -822,6 +909,7 @@ impl SettingsView {
             }
         } else if let Some(parts) = &mut self.tags.parts {
             parts.meta_tag_id = None;
+            parts.name_stamp = None;
         }
     }
 
@@ -857,7 +945,6 @@ impl SettingsView {
             let mut input = TextInput::themed(window, cx);
             input.set_chrome(FieldChrome::Boxed, cx);
             input.set_height(Some(measures::FIELD_HEIGHT), cx);
-            input.set_read_only(true, cx);
             input.set_label(i18n.t("settings.tags.editor.name"), cx);
             input
         });
@@ -900,6 +987,7 @@ impl SettingsView {
             background,
             meta,
             name,
+            name_stamp: None,
             meta_stamp: None,
             meta_tag_id: None,
             _subscriptions: subscriptions,
@@ -978,6 +1066,21 @@ impl SettingsView {
     fn add_category(&mut self, cx: &mut Context<Self>) {
         let name = self.tags.new_category.read(cx).text().to_owned();
         self.tags_command(TagsCommand::CreateCategory { name }, cx);
+    }
+
+    /// Enter in the modal's name field or its Rename button. A read-only field (a tag
+    /// that is not loaded, an operation that runs) renames nothing.
+    fn rename_tag(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.tags.parts.as_ref().map(|parts| parts.name.clone()) else {
+            return;
+        };
+        let (name, read_only) = {
+            let input = input.read(cx);
+            (input.text().to_owned(), input.is_read_only())
+        };
+        if !read_only {
+            self.tags_command(TagsCommand::RenameTag(name), cx);
+        }
     }
 
     fn create_tag(&mut self, cx: &mut Context<Self>) {
@@ -1558,6 +1661,18 @@ impl SettingsView {
             }
         };
 
+        // The runner's line of the last rename, merge or delete (not its ready line).
+        let operation_status = {
+            let status = self
+                .runtime
+                .read(cx)
+                .model()
+                .settings()
+                .status(OperationSection::Tags);
+            (status.loading || status.message != StatusMessage::Ready(OperationSection::Tags))
+                .then(|| status.clone())
+        };
+
         card(theme)
             .debug_selector(|| TAGS_CARD_SELECTOR.to_owned())
             .child(heading(theme, i18n.t("settings.tags.list.heading")))
@@ -1582,7 +1697,18 @@ impl SettingsView {
                         notice
                             .as_ref()
                             .map(|notice| notice_line(LIST_NOTICE_SELECTOR, notice, i18n, theme)),
-                    ),
+                    )
+                    .children(operation_status.map(|status| {
+                        div()
+                            .debug_selector(|| TAGS_STATUS_SELECTOR.to_owned())
+                            .child(super::status_block(
+                                "tags-page-status",
+                                "tags-page:status-loader",
+                                &status,
+                                i18n,
+                                theme,
+                            ))
+                    })),
             )
             .child(body)
             .into_any_element()
@@ -1789,6 +1915,148 @@ impl SettingsView {
             .into_any_element()
     }
 
+    /// The merge confirmation of a rename: the tag renamed and the tag that has the
+    /// name, with their media counts. Drawn over the edit modal.
+    pub(super) fn tag_merge_dialog(
+        &mut self,
+        i18n: &I18n<'_>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let current = self.runtime.read(cx).model().tags_page().merge_confirm();
+        let confirm = self
+            .tags
+            .merge_snapshot
+            .update(current.is_some(), || current)
+            .clone()
+            .unwrap_or(MergeConfirm {
+                from: String::new(),
+                from_count: 0,
+                to: String::new(),
+                to_count: 0,
+            });
+        let text = i18n.t_with(
+            "settings.tags.operations.mergeMessage",
+            &Params::new()
+                .with("from", &confirm.from)
+                .with("fromCount", i18n.format_count(confirm.from_count))
+                .with("to", &confirm.to)
+                .with("toCount", i18n.format_count(confirm.to_count)),
+        );
+        self.confirm_dialog(
+            ConfirmDialog {
+                id: "tag-merge-dialog",
+                modal: self.tags.merge_modal.clone(),
+                title: i18n.t("settings.tags.operations.mergeTitle"),
+                message: text,
+                message_selector: MERGE_MESSAGE_SELECTOR,
+                confirm_id: MERGE_CONFIRM_ID,
+                confirm_key: "settings.tags.operations.merge",
+                confirm: TagsCommand::ConfirmTagMerge,
+                cancel_id: MERGE_CANCEL_ID,
+                cancel: TagsCommand::CancelTagMerge,
+            },
+            i18n,
+            theme,
+        )
+    }
+
+    /// The delete confirmation of a tag, with its media count read again. Drawn over the
+    /// edit modal.
+    pub(super) fn tag_delete_dialog(
+        &mut self,
+        i18n: &I18n<'_>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let current = self
+            .runtime
+            .read(cx)
+            .model()
+            .tags_page()
+            .tag_delete_confirm();
+        let confirm = self
+            .tags
+            .tag_delete_snapshot
+            .update(current.is_some(), || current)
+            .clone()
+            .unwrap_or(TagDeleteConfirm {
+                name: String::new(),
+                media_count: 0,
+            });
+        let text = i18n.t_with(
+            "settings.tags.operations.deleteMessage",
+            &Params::new()
+                .with("name", &confirm.name)
+                .with("count", i18n.format_count(confirm.media_count)),
+        );
+        self.confirm_dialog(
+            ConfirmDialog {
+                id: "tag-delete-dialog",
+                modal: self.tags.tag_delete_modal.clone(),
+                title: i18n.t("settings.tags.operations.deleteTitle"),
+                message: text,
+                message_selector: TAG_DELETE_MESSAGE_SELECTOR,
+                confirm_id: TAG_DELETE_CONFIRM_ID,
+                confirm_key: "settings.tags.operations.delete",
+                confirm: TagsCommand::ConfirmDeleteTag,
+                cancel_id: TAG_DELETE_CANCEL_ID,
+                cancel: TagsCommand::CancelDeleteTag,
+            },
+            i18n,
+            theme,
+        )
+    }
+
+    /// A small confirmation of the tags page: title, message, a danger button and
+    /// Cancel.
+    fn confirm_dialog(&self, dialog: ConfirmDialog, i18n: &I18n<'_>, theme: Theme) -> AnyElement {
+        let ConfirmDialog {
+            id,
+            modal,
+            title,
+            message,
+            message_selector,
+            confirm_id,
+            confirm_key,
+            confirm,
+            cancel_id,
+            cancel,
+        } = dialog;
+        Modal::new(id, &modal)
+            .label(title.clone())
+            .size(ModalSize::Small)
+            .theme(theme)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(layout::confirm::GAP))
+                    .child(modal::title(theme, title))
+                    .child(
+                        div()
+                            .debug_selector(move || message_selector.to_owned())
+                            .child(super::confirm_text(theme, message)),
+                    )
+                    .child(
+                        super::confirm_buttons()
+                            .child(hooks::target(
+                                Target::Button(confirm_key),
+                                Button::new(confirm_id, i18n.t(confirm_key))
+                                    .debug_selector(confirm_id)
+                                    .variant(ButtonVariant::Danger)
+                                    .on_click(self.tags_click(move || confirm.clone())),
+                            ))
+                            .child(
+                                Button::new(cancel_id, i18n.t("common.cancel"))
+                                    .debug_selector(cancel_id)
+                                    .on_click(self.tags_click(move || cancel.clone())),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
     /// The edit modal of one tag. It draws the editor it showed last while it fades out.
     pub(super) fn tag_editor_dialog(
         &mut self,
@@ -1806,6 +2074,20 @@ impl SettingsView {
             self.tags.last_editor = None;
             return Modal::new("tag-editor-dialog", &self.tags.modal).into_any_element();
         }
+        let (operation_line, renaming_locked) = {
+            let model = self.runtime.read(cx).model();
+            let page = model.tags_page();
+            (
+                page.tag_operation_running().then(|| {
+                    model
+                        .settings()
+                        .status(OperationSection::Tags)
+                        .message
+                        .clone()
+                }),
+                page.tag_operation_busy() || model.settings().is_locked(),
+            )
+        };
         let (live, categories, writing, maintenance, dialog_pending, members, members_hidden) = {
             let page = self.runtime.read(cx).model().tags_page();
             let editor = page.editor().cloned();
@@ -1861,8 +2143,16 @@ impl SettingsView {
                 .child(text)
         };
 
-        // The line under the title: the last refusal, or that a write runs.
-        let status = if let Some(notice) = editor.notice() {
+        // The line under the title: a rename or delete that runs, the last outcome or
+        // refusal, or that a write runs.
+        let status = if let Some(line) = &operation_line {
+            Some(loading_line(
+                "tag-editor-operation",
+                EDITOR_OPERATION_SELECTOR,
+                line.resolve(i18n),
+                theme,
+            ))
+        } else if let Some(notice) = editor.notice() {
             Some(notice_line(EDITOR_NOTICE_SELECTOR, notice, i18n, theme))
         } else if maintenance {
             Some(notice_line(
@@ -1906,16 +2196,45 @@ impl SettingsView {
                 let icons = self.runtime.read(cx).tag_icon_images().clone();
                 let mut sections: Vec<AnyElement> = Vec::new();
 
-                // Name (read-only until the maintenance operations of stage 8) and media.
+                // Name: Enter or Rename renames (a merge after a confirmation); media.
                 let media = editor.media_count().unwrap_or_default();
+                let can_rename = editor.can_rename() && !renaming_locked;
                 sections.push(
                     section(editor_text("settings.tags.editor.name"))
                         .child(
                             div()
-                                .id(EDITOR_NAME_ID)
-                                .debug_selector(|| EDITOR_NAME_ID.to_owned())
-                                .children(parts.as_ref().map(|(_, _, _, name)| name.clone())),
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(measures::CONTROLS_GAP))
+                                .child(
+                                    div()
+                                        .id(EDITOR_NAME_ID)
+                                        .debug_selector(|| EDITOR_NAME_ID.to_owned())
+                                        .flex_1()
+                                        .min_w(px(measures::FIELD_MIN_WIDTH))
+                                        .on_action(cx.listener(
+                                            |view, _: &field_actions::Confirm, _, cx| {
+                                                view.rename_tag(cx)
+                                            },
+                                        ))
+                                        .children(parts.as_ref().map(|(_, _, _, name)| {
+                                            hooks::target(Target::Field("tag-name"), name.clone())
+                                        })),
+                                )
+                                .child(hooks::target(
+                                    Target::Button("settings.tags.editor.rename"),
+                                    Button::new(
+                                        EDITOR_RENAME_ID,
+                                        editor_text("settings.tags.editor.rename"),
+                                    )
+                                    .debug_selector(EDITOR_RENAME_ID)
+                                    .height(measures::FIELD_HEIGHT)
+                                    .disabled(!can_rename)
+                                    .on_click(cx.listener(|view, _, _, cx| view.rename_tag(cx))),
+                                )),
                         )
+                        .child(hint(editor_text("settings.tags.editor.nameHint")))
                         .child(hint(
                             i18n.t_with(
                                 "settings.tags.editor.mediaCount",
@@ -2262,7 +2581,8 @@ impl SettingsView {
                 )
                 .debug_selector(EDITOR_DELETE_ID)
                 .variant(ButtonVariant::Danger)
-                .disabled(!editor.can_delete()),
+                .disabled(!editor.can_delete() || renaming_locked)
+                .on_click(self.tags_click(|| TagsCommand::RequestDeleteTag)),
             ))
             .child(hooks::target(
                 Target::Button("common.close"),

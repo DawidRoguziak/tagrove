@@ -114,6 +114,9 @@
       "groupNameMissingValue": "gN 的冒号后必须填写分组名称。",
       "hasNoTagsInvalidCount": "tags 仅接受非负整数。"
     },
+    "notices": {
+      "tagRemoved": "搜索已清空：标签“{{name}}”已不存在。"
+    },
     "suggestionsRetry": "建议不可用。重试"
   },
   "gallery": {
@@ -422,7 +425,8 @@
         "scan": "准备扫描",
         "importExport": "准备导入/导出",
         "danger": "没有正在运行的危险操作",
-        "duplicates": "准备扫描重复文件"
+        "duplicates": "准备扫描重复文件",
+        "tags": "可以重命名或删除标签"
       }
     },
     "progress": {
@@ -613,6 +617,8 @@
         "saveError": "无法保存更改",
         "saving": "正在保存...",
         "name": "名称",
+        "rename": "重命名",
+        "nameHint": "按 Enter 或“重命名”应用新名称。若使用其他标签的名称，确认后两个标签将合并。",
         "mediaCount": "带此标签的媒体：{{count}}",
         "category": "分类",
         "noCategory": "无分类",
@@ -637,6 +643,24 @@
         "editMember": "编辑标签 {{name}}",
         "showInGallery": "在图库中显示",
         "deleteTag": "删除标签"
+      },
+      "operations": {
+        "renaming": "正在将标签“{{from}}”重命名为“{{to}}”...",
+        "deleting": "正在删除标签“{{name}}”...",
+        "renamed": "已将标签“{{from}}”重命名为“{{to}}”。已更新的媒体：{{count}}。",
+        "merged": "已将标签“{{from}}”合并到“{{to}}”。已更新的媒体：{{count}}。",
+        "deleted": "已删除标签“{{name}}”。移除了该标签的媒体：{{count}}。",
+        "renamedShort": "原名称：“{{from}}”。",
+        "mergedShort": "“{{from}}”已合并到此标签。",
+        "renameError": "无法重命名标签",
+        "deleteError": "无法删除标签",
+        "busy": "另一个设置操作正在进行。请在其完成后重试。",
+        "mergeTitle": "合并标签？",
+        "mergeMessage": "名为“{{to}}”的标签已存在（媒体：{{toCount}}）。“{{from}}”（媒体：{{fromCount}}）将合并到其中并被删除。若两个标签都有颜色、图标或分类，“{{to}}”保留自己的。此操作无法撤销。",
+        "merge": "合并",
+        "deleteTitle": "删除标签？",
+        "deleteMessage": "标签“{{name}}”将从所有带有它的媒体中移除（媒体：{{count}}），其颜色、图标和元标签也一并删除。此操作无法撤销。",
+        "delete": "删除"
       }
     }
   },

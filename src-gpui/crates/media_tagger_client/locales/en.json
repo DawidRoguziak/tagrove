@@ -114,6 +114,9 @@
       "groupNameMissingValue": "gN requires a group value after the colon.",
       "hasNoTagsInvalidCount": "tags accepts only a non-negative integer value."
     },
+    "notices": {
+      "tagRemoved": "The search was cleared: the tag \"{{name}}\" no longer exists."
+    },
     "suggestionsRetry": "Suggestions unavailable. Retry"
   },
   "gallery": {
@@ -422,7 +425,8 @@
         "scan": "Ready to scan",
         "importExport": "Ready for import/export",
         "danger": "No destructive operation running",
-        "duplicates": "Ready to scan duplicates"
+        "duplicates": "Ready to scan duplicates",
+        "tags": "Ready to rename or delete tags"
       }
     },
     "progress": {
@@ -613,6 +617,8 @@
         "saveError": "The change could not be saved",
         "saving": "Saving...",
         "name": "Name",
+        "rename": "Rename",
+        "nameHint": "Enter or Rename applies the new name. A name another tag has merges the two tags after a confirmation.",
         "mediaCount": "Media with this tag: {{count}}",
         "category": "Category",
         "noCategory": "No category",
@@ -637,6 +643,24 @@
         "editMember": "Edit tag {{name}}",
         "showInGallery": "Show in gallery",
         "deleteTag": "Delete tag"
+      },
+      "operations": {
+        "renaming": "Renaming tag \"{{from}}\" to \"{{to}}\"...",
+        "deleting": "Deleting tag \"{{name}}\"...",
+        "renamed": "Tag \"{{from}}\" renamed to \"{{to}}\". Media updated: {{count}}.",
+        "merged": "Tag \"{{from}}\" merged into \"{{to}}\". Media updated: {{count}}.",
+        "deleted": "Tag \"{{name}}\" deleted. Media it was removed from: {{count}}.",
+        "renamedShort": "Renamed from \"{{from}}\".",
+        "mergedShort": "\"{{from}}\" was merged into this tag.",
+        "renameError": "The tag could not be renamed",
+        "deleteError": "The tag could not be deleted",
+        "busy": "Another settings operation is running. Try again when it finishes.",
+        "mergeTitle": "Merge tags?",
+        "mergeMessage": "A tag named \"{{to}}\" already exists (media: {{toCount}}). \"{{from}}\" (media: {{fromCount}}) will be merged into it and deleted. Where both tags have a colour, an icon or a category, \"{{to}}\" keeps its own. This cannot be undone.",
+        "merge": "Merge",
+        "deleteTitle": "Delete tag?",
+        "deleteMessage": "The tag \"{{name}}\" will be removed from every medium that has it (media: {{count}}), together with its colours, icon and meta-tags. This cannot be undone.",
+        "delete": "Delete"
       }
     }
   },

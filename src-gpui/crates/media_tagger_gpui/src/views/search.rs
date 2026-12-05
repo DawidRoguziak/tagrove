@@ -35,7 +35,7 @@ use media_tagger_client::{
         layout::{self, chip as chip_layout, field, highlight_runs, list, shortcut_hint},
         media_kind_label_key, media_kind_value, parse_media_kind_value, read_tag_token,
         split_draft, unchip_last, Chip, ChipKind, Combobox, ComboboxConfig, ComboboxEffect,
-        ComboboxKey, EditorId, SearchCommand, TagSuggestion, MEDIA_KIND_OPTIONS,
+        ComboboxKey, EditorId, SearchCommand, SearchNotice, TagSuggestion, MEDIA_KIND_OPTIONS,
     },
     shell::{search_row, tools_row},
     shortcuts::{ShortcutCommand, SHORTCUTS},
@@ -90,6 +90,9 @@ pub const SUBMIT_ID: &str = "search-submit";
 pub const RETRY_ID: &str = "search-suggestions-retry";
 pub const FAVORITES_ID: &str = "search-favorites";
 pub const VALIDATION_SELECTOR: &str = "search-validation";
+/// The notice under the field that is not an error: a search cleared because the tag it
+/// named was renamed, merged or deleted.
+pub const NOTICE_SELECTOR: &str = "search-notice";
 /// The box of the chips before the input; drawn only while there are chips.
 pub const CHIPS_SELECTOR: &str = "search-chips";
 
@@ -570,9 +573,29 @@ impl SearchBar {
         ]
     }
 
-    /// The validation message at the bottom of the island, while a submit was refused.
+    /// The validation message at the bottom of the island, while a submit was refused;
+    /// else the search's notice until the draft changes.
     pub fn validation(&self, i18n: &I18n<'_>, cx: &App) -> Option<AnyElement> {
-        let error = self.runtime.read(cx).model().search().validation_error()?;
+        let search = self.runtime.read(cx).model().search();
+        let Some(error) = search.validation_error() else {
+            let SearchNotice::TagRemoved { name } = search.notice()?;
+            return Some(
+                div()
+                    .debug_selector(|| NOTICE_SELECTOR.to_owned())
+                    .pt(px(layout::alert::PADDING_TOP))
+                    .child(
+                        Alert::new(
+                            NOTICE_SELECTOR,
+                            i18n.t_with(
+                                "search.notices.tagRemoved",
+                                &Params::new().with("name", name),
+                            ),
+                        )
+                        .tone(AlertTone::Info),
+                    )
+                    .into_any_element(),
+            );
+        };
         Some(
             div()
                 .debug_selector(|| VALIDATION_SELECTOR.to_owned())

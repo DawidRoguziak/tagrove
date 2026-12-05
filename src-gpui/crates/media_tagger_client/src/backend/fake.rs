@@ -176,6 +176,7 @@ fake_backend! {
     set_assets_media_group_bulk / on_set_assets_media_group_bulk / SetAssetsMediaGroupBulk(updates: Vec<MediaGroupUpdate>, media_group_key: Option<String>) -> BulkMediaGroupSummary;
     list_tag_definitions / on_list_tag_definitions / ListTagDefinitions(query: String, category: TagCategoryFilter, offset: i64, limit: i64) -> TagDefinitionPage;
     get_tag_definition / on_get_tag_definition / GetTagDefinition(tag_id: i64) -> Option<TagDefinitionRow>;
+    find_tag_definition / on_find_tag_definition / FindTagDefinition(name: String) -> Option<TagDefinitionRow>;
     get_tag_links / on_get_tag_links / GetTagLinks(tag_id: i64) -> TagLinks;
     create_tag / on_create_tag / CreateTag(name: String, category_id: Option<i64>) -> TagInfo;
     update_tag_style / on_update_tag_style / UpdateTagStyle(tag_id: i64, text_color: Option<u32>, bg_color: Option<u32>) -> TagInfo;

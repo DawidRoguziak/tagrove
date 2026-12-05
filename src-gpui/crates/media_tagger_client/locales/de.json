@@ -114,6 +114,9 @@
       "groupNameMissingValue": "gN erfordert einen Gruppennamen nach dem Doppelpunkt.",
       "hasNoTagsInvalidCount": "tags akzeptiert nur eine nicht negative ganze Zahl."
     },
+    "notices": {
+      "tagRemoved": "Die Suche wurde geleert: Den Tag „{{name}}“ gibt es nicht mehr."
+    },
     "suggestionsRetry": "Vorschläge nicht verfügbar. Erneut versuchen"
   },
   "gallery": {
@@ -422,7 +425,8 @@
         "scan": "Bereit zum Scannen",
         "importExport": "Bereit für Import/Export",
         "danger": "Keine destruktive Operation läuft",
-        "duplicates": "Bereit zum Duplikatscan"
+        "duplicates": "Bereit zum Duplikatscan",
+        "tags": "Bereit zum Umbenennen oder Löschen von Tags"
       }
     },
     "progress": {
@@ -613,6 +617,8 @@
         "saveError": "Die Änderung konnte nicht gespeichert werden",
         "saving": "Wird gespeichert...",
         "name": "Name",
+        "rename": "Umbenennen",
+        "nameHint": "Enter oder Umbenennen übernimmt den neuen Namen. Der Name eines anderen Tags führt beide Tags nach einer Bestätigung zusammen.",
         "mediaCount": "Medien mit diesem Tag: {{count}}",
         "category": "Kategorie",
         "noCategory": "Keine Kategorie",
@@ -637,6 +643,24 @@
         "editMember": "Tag {{name}} bearbeiten",
         "showInGallery": "In der Galerie zeigen",
         "deleteTag": "Tag löschen"
+      },
+      "operations": {
+        "renaming": "Tag „{{from}}“ wird in „{{to}}“ umbenannt...",
+        "deleting": "Tag „{{name}}“ wird gelöscht...",
+        "renamed": "Tag „{{from}}“ in „{{to}}“ umbenannt. Aktualisierte Medien: {{count}}.",
+        "merged": "Tag „{{from}}“ mit „{{to}}“ zusammengeführt. Aktualisierte Medien: {{count}}.",
+        "deleted": "Tag „{{name}}“ gelöscht. Medien, von denen er entfernt wurde: {{count}}.",
+        "renamedShort": "Früherer Name: „{{from}}“.",
+        "mergedShort": "„{{from}}“ wurde mit diesem Tag zusammengeführt.",
+        "renameError": "Der Tag konnte nicht umbenannt werden",
+        "deleteError": "Der Tag konnte nicht gelöscht werden",
+        "busy": "Eine andere Einstellungsoperation läuft. Versuche es erneut, wenn sie beendet ist.",
+        "mergeTitle": "Tags zusammenführen?",
+        "mergeMessage": "Ein Tag namens „{{to}}“ existiert bereits (Medien: {{toCount}}). „{{from}}“ (Medien: {{fromCount}}) wird damit zusammengeführt und gelöscht. Haben beide Tags eine Farbe, ein Symbol oder eine Kategorie, behält „{{to}}“ seine eigenen. Dies kann nicht rückgängig gemacht werden.",
+        "merge": "Zusammenführen",
+        "deleteTitle": "Tag löschen?",
+        "deleteMessage": "Der Tag „{{name}}“ wird von allen Medien entfernt, die ihn haben (Medien: {{count}}), zusammen mit seinen Farben, seinem Symbol und seinen Meta-Tags. Dies kann nicht rückgängig gemacht werden.",
+        "delete": "Löschen"
       }
     }
   },

@@ -431,6 +431,11 @@ impl Backend for CoreBackend {
         Ok(tags::get_tag_definition_service(database, tag_id)?)
     }
 
+    fn find_tag_definition(&self, name: String) -> BackendResult<Option<TagDefinitionRow>> {
+        let database = &self.state()?.database;
+        Ok(tags::find_tag_definition_service(database, &name)?)
+    }
+
     fn get_tag_links(&self, tag_id: i64) -> BackendResult<TagLinks> {
         let database = &self.state()?.database;
         Ok(tags::get_tag_links_service(database, tag_id)?)
@@ -541,13 +546,11 @@ impl Backend for CoreBackend {
     }
 
     fn rename_tag(&self, tag_id: i64, new_name: String) -> BackendResult<RenameTagSummary> {
-        let database = &self.state()?.database;
-        Ok(tags::rename_tag_service(database, tag_id, &new_name)?)
+        Ok(tags::rename_tag_service(self.state()?, tag_id, &new_name)?)
     }
 
     fn delete_tag(&self, tag_id: i64) -> BackendResult<DeleteTagSummary> {
-        let database = &self.state()?.database;
-        Ok(tags::delete_tag_service(database, tag_id)?)
+        Ok(tags::delete_tag_service(self.state()?, tag_id)?)
     }
 
     fn apply_selection_mutation(

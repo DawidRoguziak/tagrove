@@ -20,14 +20,17 @@ pub enum OperationSection {
     ImportExport,
     Danger,
     Duplicates,
+    /// Renaming, merging and deleting a tag on the tags page.
+    Tags,
 }
 
 impl OperationSection {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Scan,
         Self::ImportExport,
         Self::Danger,
         Self::Duplicates,
+        Self::Tags,
     ];
 
     /// `SECTION_READY_MESSAGE_KEYS`: the line of a section with nothing running.
@@ -37,6 +40,7 @@ impl OperationSection {
             Self::ImportExport => "settings.status.ready.importExport",
             Self::Danger => "settings.status.ready.danger",
             Self::Duplicates => "settings.status.ready.duplicates",
+            Self::Tags => "settings.status.ready.tags",
         }
     }
 
@@ -46,6 +50,7 @@ impl OperationSection {
             Self::ImportExport => 1,
             Self::Danger => 2,
             Self::Duplicates => 3,
+            Self::Tags => 4,
         }
     }
 
@@ -57,6 +62,7 @@ impl OperationSection {
             Self::ImportExport => Page::ImportExport,
             Self::Danger => Page::Danger,
             Self::Duplicates => Page::Duplicates,
+            Self::Tags => Page::Tags,
         }
     }
 }
@@ -347,6 +353,7 @@ mod tests {
                 SettingsSection::ImportExport,
                 SettingsSection::Danger,
                 SettingsSection::Duplicates,
+                SettingsSection::Tags,
             ]
         );
     }

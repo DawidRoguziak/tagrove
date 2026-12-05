@@ -824,7 +824,7 @@ fn tag_categories_are_created_edited_ordered_and_deleted() {
 }
 
 #[test]
-fn rename_tag_merges_into_an_existing_name_and_delete_tag_removes_a_tag_everywhere() {
+fn find_tag_definition_and_rename_tag_merging_into_an_existing_name_and_delete_tag() {
     let core = library(2);
     let backend = core.backend();
     let assets = ids(&everything(backend, "gallery").items);
@@ -835,6 +835,13 @@ fn rename_tag_merges_into_an_existing_name_and_delete_tag_removes_a_tag_everywhe
         .set_asset_tags(assets[1], vec!["kitty".into()], None)
         .unwrap();
     let kitty = tag_id(backend, "kitty");
+    let found = backend
+        .find_tag_definition(" CAT ".into())
+        .unwrap()
+        .unwrap();
+    assert_eq!((found.tag.name.as_str(), found.media_count), ("cat", 1));
+    assert_eq!(backend.find_tag_definition("blond".into()).unwrap(), None);
+    assert!(backend.find_tag_definition("two words".into()).is_err());
 
     let renamed = backend.rename_tag(kitty, "kitten".into()).unwrap();
     assert!(!renamed.merged);

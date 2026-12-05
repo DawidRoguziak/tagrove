@@ -10,16 +10,19 @@ use std::sync::Arc;
 
 use media_tagger_client::{
     backend::{
-        core_backend::test_support::TempCore, fake::Call, Backend, BackendError, FakeBackend,
+        core_backend::test_support::TempCore, fake::Call, AssetQueryRequest, Backend, BackendError,
+        FakeBackend,
     },
     exec::{Executor, ManualExecutor},
     i18n::{I18n, Language},
     model::Driver,
     prefs::MemoryPrefsStore,
     runtime::{AppRuntime, RuntimeConfig, RuntimeInput, RuntimeRunner},
+    search::{SearchCommand, SearchNotice},
     settings::{
+        tags::{TagsCommand, TagsInput},
         DialogTitle, DuplicateChange, OperationSection, PathDialogKind, PathDialogRequest,
-        SettingsCommand, SettingsInput,
+        SettingsCommand, SettingsInput, SettingsSection,
     },
     theme::ThemeName,
 };
@@ -28,8 +31,8 @@ use media_tagger_core::models::{
     DbBundleInspection, DbRootMapping, DuplicateAsset, DuplicateGroup,
     DuplicateResolutionBatchInput, DuplicateResolutionBatchStatus, DuplicateResolutionBatchSummary,
     DuplicateResolutionChangeInput, DuplicateResolutionItemResult, DuplicateResolutionItemStatus,
-    DuplicateScanSummary, ScanProgress, ScanRoot, StartAssetQueryResult, TagListPage,
-    VideoToolStatus,
+    DuplicateScanSummary, RenameTagSummary, ScanProgress, ScanRoot, StartAssetQueryResult, TagInfo,
+    TagListPage, VideoToolStatus,
 };
 
 struct Fixture {
@@ -223,6 +226,7 @@ impl Fixture {
 
 const IMPORT_EXPORT: OperationSection = OperationSection::ImportExport;
 const DUPLICATES: OperationSection = OperationSection::Duplicates;
+const TAGS: OperationSection = OperationSection::Tags;
 
 // createSettingsActions.test.tsx, "handles cancelled export/import dialog selections".
 #[test]
@@ -1713,4 +1717,142 @@ fn a_csv_export_imports_back_into_the_library_it_came_from() {
     assert_eq!(driver.model().query().total(), 1);
     assert!(!driver.model().library().maintenance_active());
     assert!(!driver.model().settings().is_locked());
+}
+
+// Plan tags v2, stage 8: a rename (a merge) is a runner operation behind the barrier,
+// as a CSV import is.
+#[test]
+fn a_tag_rename_waits_for_a_tag_write_in_flight_refuses_new_ones_and_resets_the_identity() {
+    let mut fx = Fixture::started(|backend| {
+        backend
+            .on_merge_asset_tags_bulk(|_, _| Err(BackendError::rejected("disk")))
+            .on_rename_tag(|_, name| {
+                Ok(RenameTagSummary {
+                    tag: TagInfo::plain(9, name),
+                    merged: true,
+                    assets_updated: 2,
+                    revision: 5,
+                })
+            });
+    });
+    let identity = fx.runtime().library().tags().epoch();
+
+    fx.driver.handle(merge(1, 1));
+    assert_eq!(fx.executor.pending(), 1, "the write is in flight");
+    fx.command(SettingsCommand::RenameTag {
+        tag_id: 4,
+        from: "kitty".into(),
+        to: "cat".into(),
+    });
+    assert!(fx.locked() && fx.runtime().library().maintenance_active());
+    assert_eq!(fx.line(TAGS), "Renaming tag \"kitty\" to \"cat\"...");
+    assert_eq!(fx.executor.pending(), 1, "the rename waits for the write");
+    fx.driver.handle(merge(2, 2));
+    assert_eq!(
+        fx.executor.pending(),
+        1,
+        "a write under the barrier is refused"
+    );
+
+    assert!(fx.executor.run_next());
+    while fx.driver.pump() > 0 {}
+    assert_eq!(fx.calls("rename_tag"), 0, "not run yet");
+    assert!(fx.executor.run_next());
+    while fx.driver.pump() > 0 {}
+    assert_eq!(fx.calls("rename_tag"), 1);
+    assert!(!fx.runtime().library().maintenance_active(), "barrier down");
+    assert_ne!(fx.runtime().library().tags().epoch(), identity);
+
+    fx.settle();
+    assert_eq!(
+        fx.line(TAGS),
+        "Tag \"kitty\" merged into \"cat\". Media updated: 2."
+    );
+    assert!(!fx.locked());
+    assert_eq!(fx.calls("merge_asset_tags_bulk"), 1);
+}
+
+#[test]
+fn a_tag_merged_on_the_tags_page_moves_its_media_and_clears_a_search_for_the_old_name() {
+    let core = TempCore::start();
+    let root = TempCore::text(&core.media_dir());
+    core.write_image("one.png");
+    core.write_image("two.png");
+    core.backend().add_scan_root(root.clone()).unwrap();
+    core.backend().scan_folder(root).unwrap();
+    let ids: Vec<i64> = match core
+        .backend()
+        .start_asset_query(AssetQueryRequest::new("ids", 10))
+        .unwrap()
+    {
+        StartAssetQueryResult::Ready { items, .. } => items.iter().map(|item| item.id).collect(),
+        other => panic!("a ready query, not {other:?}"),
+    };
+    core.backend()
+        .set_asset_tags(ids[0], vec!["kitty".into(), "cat".into()], None)
+        .unwrap();
+    core.backend()
+        .set_asset_tags(ids[1], vec!["kitty".into()], None)
+        .unwrap();
+    let kitty = core
+        .backend()
+        .find_tag_definition("kitty".into())
+        .unwrap()
+        .unwrap()
+        .tag
+        .id;
+
+    let (executor, mut driver) = core_runtime(&core);
+    let tags = |command| RuntimeInput::TagsPage(TagsInput::Command(command));
+    driver.handle(RuntimeInput::Search(SearchCommand::ApplyInput(
+        "kitty".into(),
+    )));
+    driver.handle(RuntimeInput::ShowSettingsPage(SettingsSection::Tags));
+    driver.handle(RuntimeInput::OpenSettings);
+    driver.handle(tags(TagsCommand::OpenEditor(kitty)));
+    settle(&executor, &mut driver);
+    assert_eq!(driver.model().query().total(), 2);
+
+    driver.handle(tags(TagsCommand::RenameTag("cat".into())));
+    settle(&executor, &mut driver);
+    let confirm = driver.model().tags_page().merge_confirm().expect("asked");
+    assert_eq!((confirm.from_count, confirm.to_count), (2, 1));
+    assert_eq!(
+        core.backend()
+            .find_tag_definition("kitty".into())
+            .unwrap()
+            .unwrap()
+            .media_count,
+        2
+    );
+
+    driver.handle(tags(TagsCommand::ConfirmTagMerge));
+    settle(&executor, &mut driver);
+    assert_eq!(
+        line_of(&driver, TAGS),
+        "Tag \"kitty\" merged into \"cat\". Media updated: 2."
+    );
+    assert_eq!(
+        core.backend().find_tag_definition("kitty".into()).unwrap(),
+        None
+    );
+    let model = driver.model();
+    assert_eq!(model.search().filter_input(), "");
+    assert_eq!(
+        model.search().notice(),
+        Some(&SearchNotice::TagRemoved {
+            name: "kitty".into()
+        })
+    );
+    assert!(model.query().filters().include.is_empty());
+    assert_eq!(model.query().total(), 2, "the gallery was read again");
+    let editor = model
+        .tags_page()
+        .editor()
+        .expect("the modal shows the target");
+    assert_eq!(
+        (editor.name(), editor.media_count()),
+        (Some("cat"), Some(2))
+    );
+    assert!(!model.library().maintenance_active() && !model.settings().is_locked());
 }

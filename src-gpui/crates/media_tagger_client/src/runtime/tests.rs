@@ -1780,3 +1780,89 @@ fn a_tags_write_asked_during_maintenance_never_reaches_a_restored_library() {
     assert!(!fx.runtime().tags_page().maintenance());
     assert_eq!(fx.calls("set_tag_category"), 0, "the reset dropped it");
 }
+
+#[test]
+fn a_tag_delete_clears_a_search_that_excludes_the_tag_and_closes_the_modal() {
+    use crate::settings::OperationSection;
+    use media_tagger_core::models::DeleteTagSummary;
+    let mut fx = tags_page_fixture();
+    fx.backend
+        .on_start_asset_query(|_| Ok(ready(1)))
+        .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["dana"], 1)))
+        .on_delete_tag(|_| {
+            Ok(DeleteTagSummary {
+                assets_updated: 2,
+                revision: 3,
+            })
+        });
+    fx.send(RuntimeInput::Search(SearchCommand::ApplyInput(
+        "-dana".into(),
+    )));
+    fx.send(RuntimeInput::ShowSettingsPage(SettingsSection::Tags));
+    fx.send(RuntimeInput::OpenSettings);
+    fx.send(tags(TagsCommand::OpenEditor(7)));
+    fx.settle();
+    assert_eq!(fx.runtime().query().filters().exclude, ["dana"]);
+
+    fx.send(tags(TagsCommand::RequestDeleteTag));
+    fx.settle();
+    let confirm = fx
+        .runtime()
+        .tags_page()
+        .tag_delete_confirm()
+        .expect("asked");
+    assert_eq!((confirm.name.as_str(), confirm.media_count), ("dana", 2));
+    assert_eq!(fx.calls("delete_tag"), 0, "nothing before the confirmation");
+    let queries = fx.calls("start_asset_query");
+
+    fx.send(tags(TagsCommand::ConfirmDeleteTag));
+    fx.settle();
+    assert_eq!(fx.calls("delete_tag"), 1);
+    assert!(fx.runtime().tags_page().editor().is_none());
+    assert_eq!(fx.runtime().search().filter_input(), "");
+    assert!(fx.runtime().query().filters().exclude.is_empty());
+    assert!(
+        fx.calls("start_asset_query") > queries,
+        "the query was read again"
+    );
+    let settings = fx.runtime().settings();
+    assert!(!settings.is_locked());
+    assert_eq!(
+        settings
+            .status(OperationSection::Tags)
+            .message
+            .summary_key(),
+        Some("settings.tags.operations.deleted")
+    );
+}
+
+#[test]
+fn a_tag_rename_asked_while_another_operation_runs_is_refused_in_the_modal() {
+    use crate::settings::tags::OPERATION_BUSY;
+    let mut fx = tags_page_fixture();
+    fx.backend
+        .on_find_tag_definition(|_| Ok(None))
+        .on_rescan_all_roots(|| Ok(summary(0)));
+    fx.send(RuntimeInput::ShowSettingsPage(SettingsSection::Tags));
+    fx.send(RuntimeInput::OpenSettings);
+    fx.send(tags(TagsCommand::OpenEditor(7)));
+    fx.settle();
+
+    // A rescan holds the runner; its call waits first in the queue.
+    fx.send(RuntimeInput::settings(SettingsCommand::RescanAll));
+    fx.send(tags(TagsCommand::RenameTag("blond".into())));
+    // The lookup and the definition answer while the rescan still runs.
+    while fx.executor.pending() > 1 {
+        assert!(fx.executor.run_nth(1));
+        while fx.driver.pump() > 0 {}
+    }
+    assert!(fx.runtime().settings().is_locked());
+    let editor = fx.runtime().tags_page().editor().expect("the modal stays");
+    assert_eq!(
+        editor.notice().and_then(|notice| notice.error_key()),
+        Some(OPERATION_BUSY)
+    );
+    assert!(!fx.runtime().tags_page().tag_operation_busy());
+    fx.settle();
+    assert_eq!(fx.calls("rename_tag"), 0);
+}

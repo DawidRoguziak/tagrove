@@ -114,6 +114,9 @@
       "groupNameMissingValue": "gN richiede un nome di gruppo dopo i due punti.",
       "hasNoTagsInvalidCount": "tags accetta solo un numero intero non negativo."
     },
+    "notices": {
+      "tagRemoved": "La ricerca è stata svuotata: il tag «{{name}}» non esiste più."
+    },
     "suggestionsRetry": "Suggerimenti non disponibili. Riprova"
   },
   "gallery": {
@@ -422,7 +425,8 @@
         "scan": "Pronto per la scansione",
         "importExport": "Pronto per importazione/esportazione",
         "danger": "Nessuna operazione distruttiva in esecuzione",
-        "duplicates": "Pronto per scansione duplicati"
+        "duplicates": "Pronto per scansione duplicati",
+        "tags": "Pronto per rinominare o eliminare tag"
       }
     },
     "progress": {
@@ -613,6 +617,8 @@
         "saveError": "Impossibile salvare la modifica",
         "saving": "Salvataggio...",
         "name": "Nome",
+        "rename": "Rinomina",
+        "nameHint": "Invio o Rinomina applica il nuovo nome. Il nome di un altro tag unisce i due tag dopo una conferma.",
         "mediaCount": "Media con questo tag: {{count}}",
         "category": "Categoria",
         "noCategory": "Nessuna categoria",
@@ -637,6 +643,24 @@
         "editMember": "Modifica il tag {{name}}",
         "showInGallery": "Mostra nella galleria",
         "deleteTag": "Elimina tag"
+      },
+      "operations": {
+        "renaming": "Rinomina del tag «{{from}}» in «{{to}}»...",
+        "deleting": "Eliminazione del tag «{{name}}»...",
+        "renamed": "Tag «{{from}}» rinominato in «{{to}}». Media aggiornati: {{count}}.",
+        "merged": "Tag «{{from}}» unito a «{{to}}». Media aggiornati: {{count}}.",
+        "deleted": "Tag «{{name}}» eliminato. Media da cui è stato rimosso: {{count}}.",
+        "renamedShort": "Nome precedente: «{{from}}».",
+        "mergedShort": "«{{from}}» è stato unito a questo tag.",
+        "renameError": "Impossibile rinominare il tag",
+        "deleteError": "Impossibile eliminare il tag",
+        "busy": "È in corso un'altra operazione delle impostazioni. Riprova quando sarà terminata.",
+        "mergeTitle": "Unire i tag?",
+        "mergeMessage": "Esiste già un tag di nome «{{to}}» (media: {{toCount}}). «{{from}}» (media: {{fromCount}}) verrà unito a esso ed eliminato. Se entrambi i tag hanno un colore, un'icona o una categoria, «{{to}}» mantiene i propri. L'operazione non può essere annullata.",
+        "merge": "Unisci",
+        "deleteTitle": "Eliminare il tag?",
+        "deleteMessage": "Il tag «{{name}}» verrà rimosso da tutti i media che lo hanno (media: {{count}}), insieme a colori, icona e meta-tag. L'operazione non può essere annullata.",
+        "delete": "Elimina"
       }
     }
   },

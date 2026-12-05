@@ -308,7 +308,7 @@ fn removing_the_searched_tag_in_the_lightbox_rebuilds_the_result() {
     for id in &ids[..1] {
         fx.core
             .backend()
-            .set_asset_tags(*id, vec!["cat".into()])
+            .set_asset_tags(*id, vec!["cat".into()], None)
             .expect("tag the medium");
     }
     fx.driver.handle(RuntimeInput::RefreshLibrary);
@@ -360,7 +360,7 @@ fn navigation_continues_from_where_a_medium_left_the_filtered_result() {
         for id in &ids {
             fx.core
                 .backend()
-                .set_asset_tags(*id, vec!["cat".into()])
+                .set_asset_tags(*id, vec!["cat".into()], None)
                 .expect("tag the medium");
         }
         fx.driver.handle(RuntimeInput::RefreshLibrary);

@@ -219,6 +219,7 @@ pub fn seed_library(
             .set_asset_tags(
                 asset.id,
                 entry.tags.iter().map(|tag| (*tag).to_owned()).collect(),
+                None,
             )
             .map_err(|error| failed(error.text().to_owned()))?;
     }
@@ -543,7 +544,7 @@ mod tests {
                     items: vec![row(40), row(10)],
                 })
             })
-            .on_set_asset_tags(|asset_id, tags| {
+            .on_set_asset_tags(|asset_id, tags, _| {
                 Ok(SetAssetTagsSummary {
                     vocabulary_changed: true,
                     query_impact: TagQueryImpact::None,
@@ -566,7 +567,7 @@ mod tests {
             .calls()
             .into_iter()
             .filter_map(|call| match call {
-                Call::SetAssetTags { asset_id, tags } => Some((asset_id, tags)),
+                Call::SetAssetTags { asset_id, tags, .. } => Some((asset_id, tags)),
                 _ => None,
             })
             .collect();

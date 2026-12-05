@@ -202,12 +202,7 @@ pub mod video_helpers {
                         tags: vec!["cat".to_owned()],
                     }))
                 })
-                .on_list_tags(|_, _, _| {
-                    Ok(TagListPage {
-                        items: vec!["cat".into()],
-                        total: 1,
-                    })
-                })
+                .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["cat"], 1)))
                 .on_request_thumbnail(|request, responder| {
                     responder.respond(ThumbnailReply::Ready(ThumbnailImage {
                         bytes: JPEG.to_vec(),

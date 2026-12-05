@@ -90,10 +90,182 @@ pub enum AssetQueryPositionResult {
     Stale,
 }
 
-#[derive(Debug, Serialize)]
+/// A tag with its definition (ADR 0076), as every list of tags returns it. Colours are
+/// `0xRRGGBBAA`; `None` is the look of the theme (or of the category). The icon itself
+/// is read with `get_tag_icons`; `icon_version` changes with every new icon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TagInfo {
+    pub id: i64,
+    pub name: String,
+    pub category_id: Option<i64>,
+    pub text_color: Option<u32>,
+    pub bg_color: Option<u32>,
+    pub icon_version: Option<i64>,
+    /// The tag has meta-tags or is the meta-tag of another tag.
+    pub has_links: bool,
+}
+
+impl TagInfo {
+    /// A tag without a definition: no category, colours, icon or links.
+    pub fn plain(id: i64, name: impl Into<String>) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            category_id: None,
+            text_color: None,
+            bg_color: None,
+            icon_version: None,
+            has_links: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TagListPage {
-    pub items: Vec<String>,
+    pub items: Vec<TagInfo>,
     pub total: i64,
+}
+
+impl TagListPage {
+    /// The names of the page's tags, in order.
+    pub fn names(&self) -> Vec<String> {
+        self.items.iter().map(|tag| tag.name.clone()).collect()
+    }
+
+    /// A page of tags without definitions named `names` (ids from 1), for fixtures.
+    pub fn of_names<S: Into<String>>(names: impl IntoIterator<Item = S>, total: i64) -> Self {
+        Self {
+            items: names
+                .into_iter()
+                .zip(1..)
+                .map(|(name, id)| TagInfo::plain(id, name))
+                .collect(),
+            total,
+        }
+    }
+}
+
+/// A category of tags (a "bucket"): its tags get their own field in the lightbox, in
+/// `position` order. Colours are the default of its tags.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TagCategory {
+    pub id: i64,
+    pub name: String,
+    pub position: i64,
+    pub text_color: Option<u32>,
+    pub bg_color: Option<u32>,
+}
+
+/// Which tags `list_tag_definitions` lists by category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TagCategoryFilter {
+    All,
+    /// Tags without a category.
+    Uncategorized,
+    Category(i64),
+}
+
+/// A row of the tags page: the tag, how many assets carry it and how many meta-tags it
+/// has (direct links only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TagDefinitionRow {
+    pub tag: TagInfo,
+    pub media_count: i64,
+    pub meta_tag_count: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TagDefinitionPage {
+    pub items: Vec<TagDefinitionRow>,
+    pub total: i64,
+}
+
+/// The direct links of one tag: its meta-tags and the tags that have it as a meta-tag
+/// (its members), each ordered by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TagLinks {
+    pub meta_tags: Vec<TagInfo>,
+    pub members: Vec<TagInfo>,
+}
+
+/// The stored icon of a tag: a 64×64 PNG with alpha.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct TagIcon {
+    pub tag_id: i64,
+    pub version: i64,
+    pub png: Vec<u8>,
+}
+
+impl std::fmt::Debug for TagIcon {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TagIcon")
+            .field("tag_id", &self.tag_id)
+            .field("version", &self.version)
+            .field("png", &self.png.len())
+            .finish()
+    }
+}
+
+/// Result of `set_tag_meta_tags`: the tag and its meta-tags as stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SetTagMetaTagsSummary {
+    pub tag: TagInfo,
+    pub meta_tags: Vec<TagInfo>,
+    /// A meta-tag was created by this write.
+    pub vocabulary_changed: bool,
+    pub revision: i64,
+}
+
+/// Direction of `move_tag_category`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TagCategoryMove {
+    Up,
+    Down,
+}
+
+/// Result of `rename_tag`. `merged`: the new name was another tag's, which now
+/// carries the assets and the definition of both; `tag` is that surviving tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RenameTagSummary {
+    pub tag: TagInfo,
+    pub merged: bool,
+    /// Assets that carried the renamed tag.
+    pub assets_updated: usize,
+    pub revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeleteTagSummary {
+    /// Assets the tag was removed from.
+    pub assets_updated: usize,
+    pub revision: i64,
+}
+
+/// Backend texts of refused tag-definition writes, in the `i18n:<key>` format the
+/// client translates and may match on.
+pub mod tag_errors {
+    /// Another tag already has the name (`create_tag`).
+    pub const TAG_EXISTS: &str = "i18n:tags.errors.exists";
+    /// No tag has the ID.
+    pub const TAG_NOT_FOUND: &str = "i18n:tags.errors.notFound";
+    /// A tag cannot be its own meta-tag.
+    pub const SELF_LINK: &str = "i18n:tags.errors.selfLink";
+    /// The meta-tag would close a cycle of meta-tags.
+    pub const LINK_CYCLE: &str = "i18n:tags.errors.cycle";
+    /// No category has the ID.
+    pub const CATEGORY_NOT_FOUND: &str = "i18n:tags.errors.categoryNotFound";
+    /// Another category already has the name.
+    pub const CATEGORY_EXISTS: &str = "i18n:tags.errors.categoryExists";
+    /// A category name is blank, too long or has a control character.
+    pub const CATEGORY_NAME_INVALID: &str = "i18n:tags.errors.categoryName";
+    /// The icon file is larger than `MAX_TAG_ICON_SOURCE_BYTES`.
+    pub const ICON_FILE_TOO_LARGE: &str = "i18n:tags.errors.iconFileTooLarge";
+    /// The icon picture has more than `MAX_TAG_ICON_SOURCE_PIXELS`.
+    pub const ICON_TOO_MANY_PIXELS: &str = "i18n:tags.errors.iconTooLarge";
+    /// The icon file is not a PNG, JPEG, WebP or GIF picture that decodes.
+    pub const ICON_UNREADABLE: &str = "i18n:tags.errors.iconUnreadable";
+    /// More than `MAX_TAG_ICON_BATCH` icons asked for at once.
+    pub const ICON_BATCH_TOO_LARGE: &str = "i18n:tags.errors.iconBatch";
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]

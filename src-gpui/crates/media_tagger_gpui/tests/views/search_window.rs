@@ -48,10 +48,7 @@ impl Fixture {
                 })
             })
             .on_list_tags(move |_, _, _| {
-                Ok(TagListPage {
-                    items: items.clone(),
-                    total: items.len() as i64,
-                })
+                Ok(TagListPage::of_names(items.clone(), items.len() as i64))
             })
             .on_scan_startup_roots(|| Ok(None))
             .on_list_scan_roots(|| Ok(Vec::new()));

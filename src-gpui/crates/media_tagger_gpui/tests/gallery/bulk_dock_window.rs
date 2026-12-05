@@ -109,7 +109,7 @@ impl Fixture {
                     tags: vec!["cat".to_owned(), "dog".to_owned()],
                 }))
             })
-            .on_set_asset_tags(|asset_id, tags| {
+            .on_set_asset_tags(|asset_id, tags, _| {
                 Ok(SetAssetTagsSummary {
                     vocabulary_changed: true,
                     query_impact: TagQueryImpact::None,
@@ -536,7 +536,7 @@ fn one_selected_asset_shows_its_tags_with_removal_and_the_heart_toggles_favorite
         .take_calls()
         .into_iter()
         .filter_map(|call| match call {
-            Call::SetAssetTags { asset_id, tags } => Some((asset_id, tags)),
+            Call::SetAssetTags { asset_id, tags, .. } => Some((asset_id, tags)),
             _ => None,
         })
         .collect();
@@ -1078,10 +1078,10 @@ fn the_group_key_row_keeps_a_fixed_track_for_the_generate_button(cx: &mut TestAp
 
 fn vocabulary(fixture: &Fixture, tags: &'static [&'static str]) {
     fixture.backend.on_list_tags(move |_, _, _| {
-        Ok(TagListPage {
-            items: tags.iter().map(|tag| (*tag).to_owned()).collect(),
-            total: tags.len() as i64,
-        })
+        Ok(TagListPage::of_names(
+            tags.iter().copied(),
+            tags.len() as i64,
+        ))
     });
 }
 

@@ -72,12 +72,7 @@ impl Fixture {
                     (start..=end).map(|index| index as i64 + 1).collect(),
                 ))
             })
-            .on_list_tags(|_, _, _| {
-                Ok(TagListPage {
-                    items: list(&["cat"]),
-                    total: 1,
-                })
-            })
+            .on_list_tags(|_, _, _| Ok(TagListPage::of_names(list(&["cat"]), 1)))
             .on_get_asset_details(|asset_id| {
                 Ok(Some(AssetDetails {
                     summary: asset(asset_id),
@@ -87,7 +82,7 @@ impl Fixture {
                     tags: list(&["cat"]),
                 }))
             })
-            .on_set_asset_tags(|asset_id, tags| {
+            .on_set_asset_tags(|asset_id, tags, _| {
                 Ok(SetAssetTagsSummary {
                     vocabulary_changed: true,
                     query_impact: TagQueryImpact::None,
@@ -208,7 +203,7 @@ fn one_selected_asset_loads_its_complete_tags_and_edits_replace_them() {
         .take_calls()
         .into_iter()
         .filter_map(|call| match call {
-            Call::SetAssetTags { asset_id, tags } => Some((asset_id, tags)),
+            Call::SetAssetTags { asset_id, tags, .. } => Some((asset_id, tags)),
             _ => None,
         })
         .collect();
@@ -692,7 +687,7 @@ fn removing_the_searched_tag_in_the_dock_rebuilds_the_result() {
         .map(|index| driver.model().query().asset_at(index).expect("a row").id)
         .collect();
     core.backend()
-        .set_asset_tags(ids[0], list(&["cat"]))
+        .set_asset_tags(ids[0], list(&["cat"]), None)
         .expect("tag the medium");
     driver.handle(RuntimeInput::Search(SearchCommand::ApplyInput(
         "cat".into(),

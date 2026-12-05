@@ -17,6 +17,8 @@ pub use animation_flags::*;
 mod query_sections;
 mod tag_definitions;
 pub use tag_definitions::*;
+mod tag_catalog;
+pub use tag_catalog::*;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -30,7 +32,7 @@ use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, Tran
 
 use crate::models::{
     AssetDetails, AssetSummary, AssetTagResult, DuplicateAsset, DuplicateGroup, NewAsset,
-    SetAssetTagsSummary, TagListPage, TagQueryImpact, ThumbnailAsset,
+    SetAssetTagsSummary, TagQueryImpact, ThumbnailAsset,
 };
 use crate::utils::{
     tags::{
@@ -1893,7 +1895,7 @@ mod tests {
         set_asset_tags(&conn, 1, &["cat".to_string(), "Vacation".to_string()]).expect("tags");
 
         let filtered = list_tags_page(&conn, "vaC", 0, 100).expect("filtered tags");
-        assert_eq!(filtered.items, vec!["vacation".to_string()]);
+        assert_eq!(filtered.names(), vec!["vacation".to_string()]);
     }
 
     #[test]
@@ -1917,7 +1919,7 @@ mod tests {
 
         let names = |q: &str| {
             let page = list_tags_page(&conn, q, 0, 100).expect("page");
-            (page.items, page.total)
+            (page.names(), page.total)
         };
         assert_eq!(names("%"), (vec!["50%".to_string()], 1));
         assert_eq!(

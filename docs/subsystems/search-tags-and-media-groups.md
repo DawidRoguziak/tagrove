@@ -76,7 +76,7 @@ Suggestion lists of the tag editors are placed over the window next to their fie
 
 The known tags (`library::vocabulary`, the model `KnownTags` inside the library model) are the shared in-memory tag source for suggestions, the tag editors and the tag-list fallback. Hydration pages through `list_tags` in pages of 200 (`VOCABULARY_PAGE_SIZE`) until `total` is loaded; the rules for refreshes, joins and failures are in [metadata coordination](#metadata-coordination). CSV import, database restore and clear-library run inside the library's mutation barrier and reset the tag state before it comes down ([settings operations](settings-operations.md)).
 
-The core stores case-insensitively unique tag names, and `list_tags` (`db::list_tags_page`):
+The core stores case-insensitively unique tag names, and `list_tags` (`db::list_tags_page`) returns each tag as a `TagInfo` with its definition (see [tag definitions on the port](#tag-definitions-on-the-port)); the known tags and the tag list keep only the names for now (`TagListPage::names`). It:
 
 - trims the query;
 - uses a case-insensitive literal-substring `lower(name) LIKE "%query%" ESCAPE '\'` lookup (the query's `\`, `%` and `_` are escaped, so they match themselves);
@@ -235,6 +235,28 @@ With one bulk-selected asset, the dock pins the asset's tag record and reads its
 With multiple selected assets, the dock is add-only. Every submitted nonempty trimmed, lowercased tag is sent at once through `merge_asset_tags_bulk`; the core keeps existing tags and merges the new value into every existing target without duplicates. Tags added during the current selection are shown as non-removable confirmation chips. A range selection sends the tag once with its spec (`apply_selection_mutation`, `Mutation::MergeTagsInSelection`): the core resolves the spec on the session vector and, inside one IMMEDIATE transaction, first checks that the session's dependency revision is unchanged. A changed or missing session returns `stale`, nothing is written, the dock shows the save error and the query refreshes (which clears the range selection with its notice). The spec merge is set-based (one insert per tag over a temporary ID table, exact `tag_count` recount for assets that gained a tag); it does not canonicalize legacy tag rows the way the per-asset merge does.
 
 A multi-asset result that processed no asset is not shown as success: the draft is kept and the library refreshes so stale selections can be pruned. Partial results publish only the acknowledged IDs, keep success for the durable processed subset, and also refresh the library. `updated_assets == 0` remains a valid no-op success when at least one asset was processed. After a dock tag submission settles, the tag field regains focus one frame later (unless the selection changed) so another tag can be entered at once; success clears the draft, while a rejection keeps it for correction or retry, patches nothing and shows an inline error.
+
+## Tag definitions on the port
+
+Tags v2 gives a tag a definition: a category, colours, an icon and meta-tags ([ADR 0076](../adr/0076-tag-definitions-schema-version-4-and-the-orphan-rule.md) for the schema, [ADR 0077](../adr/0077-tag-definitions-on-the-backend-port.md) for the port, storage rules in [database](database.md#reads-and-writes-of-definitions)). The `Backend` port carries it in these methods; their use cases are `usecases/tags.rs` of the core, and a refusal carries one of the `i18n:tags.errors.*` texts of `media_tagger_core::models::tag_errors`, which a model may match on.
+
+| Method | What it does |
+| --- | --- |
+| `list_tags` | Pages of `TagInfo` (`id`, `name`, `category_id`, `text_color`, `bg_color` as `0xRRGGBBAA`, `icon_version`, `has_links`), paged and filtered as above. |
+| `list_tag_definitions(query, category, offset, limit)` | Rows of the tags page: `TagInfo`, media count, meta-tag count; `TagCategoryFilter::All`, `Uncategorized` or `Category(id)`; ordered by name, 1–200 per page. |
+| `get_tag_definition(tag_id)` | One such row (its media count is what a delete confirmation shows), or `None`. |
+| `get_tag_links(tag_id)` | The tag's direct meta-tags and the tags that have it as meta-tag (`TagLinks`). |
+| `create_tag(name, category_id)` | A defined tag; the tag rule applies; a taken name is `TAG_EXISTS`. |
+| `update_tag_style`, `set_tag_category` | Both colours at once; the category (`None`: none). |
+| `set_tag_icon(tag_id, path)`, `clear_tag_icon` | The icon made by the core from a PNG, JPEG, WebP or GIF file (a new `icon_version`); refusals `ICON_FILE_TOO_LARGE`, `ICON_TOO_MANY_PIXELS`, `ICON_UNREADABLE`. |
+| `get_tag_icons(tag_ids)` | The PNG bytes and versions of at most `MAX_TAG_ICON_BATCH` (256) tags in one call; tags without an icon are left out. |
+| `set_tag_meta_tags(tag_id, names)` | Replaces the meta-tags (new names become defined tags); `SELF_LINK` and `LINK_CYCLE` refuse the whole write; a changed set bumps the library revision. |
+| `list_tag_categories`, `create_tag_category`, `update_tag_category`, `delete_tag_category`, `move_tag_category` | Categories in field order with dense positions; a deleted category's tags stay, uncategorized. |
+| `rename_tag(tag_id, new_name)` | Renames, or merges into the tag that has the name (`RenameTagSummary::merged`, the surviving tag, the assets that carried it). |
+| `delete_tag(tag_id)` | Removes the tag from every asset and deletes its definition. |
+| `set_asset_tags(asset_id, tags, new_tags_category)` | As before; a tag the write creates is put in `new_tags_category` in the same transaction. Every current caller passes `None`. |
+
+Definition writes (create, colours, category, icon, meta-tags, categories) are ordinary interactive writes on the user write connection. `rename_tag` and `delete_tag` rewrite assignments across the library in one transaction, like CSV import, and belong inside the library's mutation barrier ([settings operations](settings-operations.md#tag-rename-merge-and-delete)). Each method has its `FakeBackend` handler and a port test in `backend/core_tests.rs`; no model calls them yet.
 
 ## Favorites and media groups
 

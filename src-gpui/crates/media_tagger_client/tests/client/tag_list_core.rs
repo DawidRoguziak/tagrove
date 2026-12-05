@@ -82,13 +82,13 @@ fn tagged_library() -> TempCore {
     assert_eq!(ids.len(), 3);
     let numbered: Vec<String> = (0..150).map(|index| format!("number-{index:03}")).collect();
     backend
-        .set_asset_tags(ids[0], numbered)
+        .set_asset_tags(ids[0], numbered, None)
         .expect("tag the first image");
     backend
-        .set_asset_tags(ids[1], vec!["camera".into()])
+        .set_asset_tags(ids[1], vec!["camera".into()], None)
         .expect("tag the second image");
     backend
-        .set_asset_tags(ids[2], vec!["camera".into(), "cat".into()])
+        .set_asset_tags(ids[2], vec!["camera".into(), "cat".into()], None)
         .expect("tag the third image");
     core
 }
@@ -179,12 +179,7 @@ fn scripted(tags: &[&str]) -> Arc<FakeBackend> {
                 items: Vec::new(),
             })
         })
-        .on_list_tags(move |_, _, _| {
-            Ok(TagListPage {
-                items: items.clone(),
-                total: items.len() as i64,
-            })
-        });
+        .on_list_tags(move |_, _, _| Ok(TagListPage::of_names(items.clone(), items.len() as i64)));
     backend
 }
 
@@ -243,10 +238,7 @@ fn a_page_of_an_earlier_opening_is_dropped() {
     backend.on_list_tags(move |_, _, _| {
         let call = counter.fetch_add(1, Ordering::SeqCst);
         let tag = if call == 0 { "stale" } else { "fresh" };
-        Ok(TagListPage {
-            items: vec![tag.into()],
-            total: 1,
-        })
+        Ok(TagListPage::of_names([tag], 1))
     });
     let mut fx = Fixture::new(backend.clone());
     fx.send(RuntimeInput::Start);
@@ -294,6 +286,7 @@ fn literal_operator_like_tag_names_round_trip_through_the_list_and_search_on_the
         .set_asset_tags(
             ids[0],
             NAMES.iter().map(|name| (*name).to_owned()).collect(),
+            None,
         )
         .expect("tag the first image");
 

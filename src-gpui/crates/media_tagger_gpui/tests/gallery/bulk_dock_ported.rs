@@ -145,7 +145,7 @@ impl Fixture {
                     tags: vec!["cat".to_owned(), "dog".to_owned()],
                 }))
             })
-            .on_set_asset_tags(|asset_id, tags| {
+            .on_set_asset_tags(|asset_id, tags, _| {
                 Ok(SetAssetTagsSummary {
                     vocabulary_changed: true,
                     query_impact: TagQueryImpact::None,
@@ -407,12 +407,9 @@ fn assert_dock_recovered(
 
 fn dock_fixture() -> Fixture {
     let fixture = Fixture::library(7);
-    fixture.backend.on_list_tags(|_, _, _| {
-        Ok(TagListPage {
-            items: vec!["cat".to_owned()],
-            total: 1,
-        })
-    });
+    fixture
+        .backend
+        .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["cat"], 1)));
     // An untagged asset, as in the Tauri spec: an assigned "cat" is never suggested.
     fixture.backend.on_get_asset_details(|asset_id| {
         Ok(Some(AssetDetails {
@@ -483,12 +480,9 @@ fn one_selected_asset_loses_a_tag_by_its_chip_and_gains_tags_by_enter_and_from_t
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::library(7);
-    fixture.backend.on_list_tags(|_, _, _| {
-        Ok(TagListPage {
-            items: vec!["travel".to_owned(), "train".to_owned()],
-            total: 2,
-        })
-    });
+    fixture
+        .backend
+        .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["travel", "train"], 2)));
     let (window, mut cx) = open(&fixture, cx);
     select(&[0], &fixture, &mut cx);
     let editor = dock(&window, &cx).read_with(&cx, |dock, _| dock.editor().clone());
@@ -603,7 +597,7 @@ fn a_retired_selections_save_neither_clears_the_new_draft_nor_takes_the_focus(
         if !succeeds {
             fixture
                 .backend
-                .on_set_asset_tags(|_, _| Err(BackendError::rejected("retired save")));
+                .on_set_asset_tags(|_, _, _| Err(BackendError::rejected("retired save")));
         }
         let (window, mut cx) = open(&fixture, cx);
         select(&[1], &fixture, &mut cx);

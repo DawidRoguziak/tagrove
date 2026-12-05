@@ -53,10 +53,10 @@ impl Fixture {
             .on_list_tags(move |_, offset, limit| {
                 let start = (offset.max(0) as usize).min(tags.len());
                 let end = (start + limit.max(0) as usize).min(tags.len());
-                Ok(TagListPage {
-                    items: tags[start..end].to_vec(),
-                    total: tags.len() as i64,
-                })
+                Ok(TagListPage::of_names(
+                    tags[start..end].to_vec(),
+                    tags.len() as i64,
+                ))
             })
             .on_scan_startup_roots(|| Ok(None))
             .on_list_scan_roots(|| Ok(Vec::new()));

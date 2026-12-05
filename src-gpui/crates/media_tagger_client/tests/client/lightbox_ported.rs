@@ -169,13 +169,8 @@ impl Fx {
                 })
             })
             .on_get_asset_details(|id| Ok(Some(details(id, &["cat"]))))
-            .on_list_tags(|_, _, _| {
-                Ok(TagListPage {
-                    items: list(&["cat", "dog"]),
-                    total: 2,
-                })
-            })
-            .on_set_asset_tags(|id, tags| Ok(saved(id, tags)))
+            .on_list_tags(|_, _, _| Ok(TagListPage::of_names(list(&["cat", "dog"]), 2)))
+            .on_set_asset_tags(|id, tags, _| Ok(saved(id, tags)))
             .on_merge_asset_tags_bulk(|ids, tags| Ok(merged(ids, tags)))
             .on_set_asset_favorite(|_, _| Ok(()))
             .on_set_asset_media_group(|_, _, _| Ok(()))
@@ -350,7 +345,7 @@ impl Fx {
             .calls()
             .into_iter()
             .filter_map(|call| match call {
-                Call::SetAssetTags { asset_id, tags } => Some((asset_id, tags)),
+                Call::SetAssetTags { asset_id, tags, .. } => Some((asset_id, tags)),
                 _ => None,
             })
             .collect()
@@ -550,13 +545,14 @@ fn keeps_failed_details_and_failed_saves_independent() {
     assert!(!fx.view().tag_editing_disabled());
 
     fx.backend
-        .on_set_asset_tags(|_, _| Err(BackendError::rejected("write failed")));
+        .on_set_asset_tags(|_, _, _| Err(BackendError::rejected("write failed")));
     fx.save(&["bulk", "draft"]);
     fx.settle();
     assert!(fx.view().tag_failed());
     assert_eq!(fx.editor(), ["bulk", "draft"]);
 
-    fx.backend.on_set_asset_tags(|id, tags| Ok(saved(id, tags)));
+    fx.backend
+        .on_set_asset_tags(|id, tags, _| Ok(saved(id, tags)));
     fx.backend
         .on_get_asset_details(|id| Ok(Some(details(id, &["bulk"]))));
     fx.lightbox(LightboxCommand::RetryDetails);
@@ -599,7 +595,7 @@ fn coalesces_same_turn_saves_and_serializes_across_close_and_reopen() {
 fn retains_the_newest_queued_replacement_after_failure() {
     let mut fx = Fx::opened(3);
     fx.backend
-        .on_set_asset_tags(|_, _| Err(BackendError::rejected("failed")));
+        .on_set_asset_tags(|_, _, _| Err(BackendError::rejected("failed")));
     fx.save(&["a"]);
     fx.save(&["b"]);
     fx.settle();
@@ -607,7 +603,8 @@ fn retains_the_newest_queued_replacement_after_failure() {
     assert_eq!(fx.editor(), ["b"]);
     assert_eq!(fx.tag_saves().len(), 1);
 
-    fx.backend.on_set_asset_tags(|id, tags| Ok(saved(id, tags)));
+    fx.backend
+        .on_set_asset_tags(|id, tags, _| Ok(saved(id, tags)));
     fx.close();
     fx.select(1);
     fx.lightbox(LightboxCommand::RetryTags);
@@ -1492,7 +1489,7 @@ fn expect_retry_sends_rebased_edit(fx: &mut Fx) {
     assert!(!fx.view().tag_editing_disabled());
     assert_eq!(fx.editor(), ["a", "cat", "dog", "b"]);
 
-    fx.backend.on_set_asset_tags(|id, mut tags| {
+    fx.backend.on_set_asset_tags(|id, mut tags, _| {
         tags.sort();
         Ok(saved(id, tags))
     });

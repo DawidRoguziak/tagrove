@@ -407,7 +407,7 @@ impl TagList {
             PageRequest::First { fallback, .. } => {
                 let page = match result {
                     Ok(page) => TagPage {
-                        items: page.items,
+                        items: page.names(),
                         total: usize::try_from(page.total).unwrap_or(0),
                     },
                     Err(_) => fallback,
@@ -420,7 +420,7 @@ impl TagList {
             } => {
                 let page = match result {
                     Ok(next) => TagPage {
-                        items: merge_tag_pages(&self.page.items, &next.items),
+                        items: merge_tag_pages(&self.page.items, &next.names()),
                         total: usize::try_from(next.total).unwrap_or(0),
                     },
                     Err(_) => TagPage {

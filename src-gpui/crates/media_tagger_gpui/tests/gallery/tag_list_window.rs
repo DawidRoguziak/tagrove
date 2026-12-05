@@ -48,10 +48,7 @@ impl Fixture {
                 })
             })
             .on_list_tags(move |_, _, _| {
-                Ok(TagListPage {
-                    items: items.clone(),
-                    total: items.len() as i64,
-                })
+                Ok(TagListPage::of_names(items.clone(), items.len() as i64))
             })
             .on_scan_startup_roots(|| Ok(None))
             .on_list_scan_roots(|| Ok(Vec::new()));
@@ -402,15 +399,15 @@ impl Fixture {
                 .collect();
             let start = usize::try_from(offset).unwrap_or(0).min(matching.len());
             let count = page.min(usize::try_from(limit).unwrap_or(0));
-            Ok(TagListPage {
-                items: matching
+            Ok(TagListPage::of_names(
+                matching
                     .iter()
                     .skip(start)
                     .take(count)
                     .map(|tag| (*tag).clone())
-                    .collect(),
-                total: matching.len() as i64,
-            })
+                    .collect::<Vec<String>>(),
+                matching.len() as i64,
+            ))
         });
         fixture
     }

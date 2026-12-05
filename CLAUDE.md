@@ -40,9 +40,9 @@ The product name everywhere a user sees it is **Tagrove**. The internal names st
 src-gpui/                 the Cargo workspace (Cargo.toml: members, [workspace.dependencies]; one Cargo.lock; target/, target-e2e/)
   crates/media_tagger_core/      backend core (no GUI dependencies; ADR 0034)
     src/app/             startup phases (bootstrap.rs), AppState, workflow locks (locks.rs), instance lock
-    src/usecases/        workflows behind the Backend port (assets, scan, thumbs, import_export, video): validation, locks, db
+    src/usecases/        workflows behind the Backend port (assets, scan, thumbs, import_export, video, tags): validation, locks, db
     src/services/        query sessions, file mutation journal, db pool, scan, thumbnails, backup, csv, video source, progress
-    src/db.rs, db/       SQL: connections, schema, queries, mutations, scan_membership, thumbnails, query_revisions
+    src/db.rs, db/       SQL: connections, schema, queries, mutations, scan_membership, thumbnails, query_revisions, tag_definitions, tag_catalog
     src/indexer.rs, thumbs.rs, models.rs, error.rs, utils/, test_support.rs (feature test-support)
     tests/core/          the one integration binary `core` (main.rs + modules): architecture_boundaries, backend_e2e,
                          backend_integration, backend_runtime, tag_vocabulary, thumbnail_bulk, thumbnail_clear, support

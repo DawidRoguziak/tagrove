@@ -785,6 +785,18 @@ pub(crate) fn set_asset_tags_in_tx(
     asset_id: i64,
     tags: &[String],
 ) -> anyhow::Result<TagMutationOutcome> {
+    set_asset_tags_in_category_in_tx(tx, asset_id, tags, None)
+}
+
+/// [`set_asset_tags_in_tx`]; a tag this write creates is defined in `new_tags_category`
+/// (a `tag_meta` row with the category), in the same transaction. An existing tag keeps
+/// its category. The caller checks that the category exists.
+pub(crate) fn set_asset_tags_in_category_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    asset_id: i64,
+    tags: &[String],
+    new_tags_category: Option<i64>,
+) -> anyhow::Result<TagMutationOutcome> {
     let normalized = normalize_and_validate_tags(tags.to_vec())?;
     let existing = list_asset_tags_in_tx(tx, asset_id)?
         .ok_or_else(|| anyhow::anyhow!("Asset {asset_id} not found"))?;
@@ -832,13 +844,18 @@ pub(crate) fn set_asset_tags_in_tx(
         params![asset_id],
     )?;
     for tag in &normalized {
-        vocabulary_changed |= tx
+        let created = tx
             .prepare_cached("INSERT INTO tags(name) VALUES (?1) ON CONFLICT(name) DO NOTHING")?
             .execute(params![tag])?
             > 0;
+        vocabulary_changed |= created;
         let tag_id: i64 = tx
             .prepare_cached("SELECT id FROM tags WHERE name = ?1 COLLATE NOCASE")?
             .query_row(params![tag], |row| row.get(0))?;
+        if let (true, Some(category_id)) = (created, new_tags_category) {
+            tx.prepare_cached("INSERT INTO tag_meta(tag_id, category_id) VALUES (?1, ?2)")?
+                .execute(params![tag_id, category_id])?;
+        }
         removed_candidates.remove(&tag_id);
         tx.prepare_cached("INSERT OR IGNORE INTO asset_tags(asset_id, tag_id) VALUES (?1, ?2)")?
             .execute(params![asset_id, tag_id])?;
@@ -1033,9 +1050,28 @@ pub fn set_asset_tags_with_revision(
     asset_id: i64,
     tags: &[String],
 ) -> anyhow::Result<SetAssetTagsSummary> {
+    set_asset_tags_in_category_with_revision(conn, asset_id, tags, None)
+}
+
+/// [`set_asset_tags_with_revision`] where a tag the write creates gets the category
+/// `new_tags_category` atomically (tags v2: a new name typed into a category's field).
+/// An unknown category is refused before anything is written.
+pub fn set_asset_tags_in_category_with_revision(
+    conn: &mut Connection,
+    asset_id: i64,
+    tags: &[String],
+    new_tags_category: Option<i64>,
+) -> anyhow::Result<SetAssetTagsSummary> {
     let normalized = normalize_and_validate_tags(tags.to_vec())?;
     retry_immediate_transaction(conn, |tx| {
-        let outcome = set_asset_tags_in_tx(tx, asset_id, &normalized)?;
+        if let Some(category_id) = new_tags_category {
+            let exists = tx
+                .prepare_cached("SELECT EXISTS(SELECT 1 FROM tag_categories WHERE id = ?1)")?
+                .query_row(params![category_id], |row| row.get::<_, bool>(0))?;
+            anyhow::ensure!(exists, "{}", crate::models::tag_errors::CATEGORY_NOT_FOUND);
+        }
+        let outcome =
+            set_asset_tags_in_category_in_tx(tx, asset_id, &normalized, new_tags_category)?;
         let revision = bump_tag_revision(tx, &outcome.query_impact)?;
         Ok(SetAssetTagsSummary {
             asset_id,

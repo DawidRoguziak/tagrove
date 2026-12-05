@@ -261,7 +261,7 @@ impl WriteRequest {
     pub fn run(self, backend: &dyn Backend) -> BackendResult<WriteReply> {
         Ok(match self {
             Self::SetAssetTags { asset_id, tags } => {
-                WriteReply::TagsSet(backend.set_asset_tags(asset_id, tags)?)
+                WriteReply::TagsSet(backend.set_asset_tags(asset_id, tags, None)?)
             }
             Self::MergeAssetTagsBulk { asset_ids, tags } => {
                 WriteReply::TagsMerged(backend.merge_asset_tags_bulk(asset_ids, tags)?)

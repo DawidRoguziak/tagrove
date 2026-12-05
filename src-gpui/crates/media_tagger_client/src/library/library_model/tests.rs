@@ -151,13 +151,8 @@ impl Fixture {
                 })
             })
             .on_get_asset_details(|id| Ok(Some(detail(id))))
-            .on_list_tags(|_, _, _| {
-                Ok(TagListPage {
-                    items: list(&["cat", "dog"]),
-                    total: 2,
-                })
-            })
-            .on_set_asset_tags(|asset_id, tags| {
+            .on_list_tags(|_, _, _| Ok(TagListPage::of_names(list(&["cat", "dog"]), 2)))
+            .on_set_asset_tags(|asset_id, tags, _| {
                 let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
                 Ok(saved(asset_id, &tags))
             });
@@ -365,7 +360,7 @@ fn a_failed_refresh_reports_which_half_failed() {
 fn two_quick_tag_edits_of_one_asset_are_sent_one_after_the_other_and_merge() {
     let mut fx = Fixture::loaded();
     // The backend's spelling wins over what was asked for.
-    fx.fake.on_set_asset_tags(|asset_id, tags| {
+    fx.fake.on_set_asset_tags(|asset_id, tags, _| {
         let mut canonical: Vec<String> = tags.iter().map(|tag| tag.to_uppercase()).collect();
         canonical.dedup();
         Ok(SetAssetTagsSummary {
@@ -481,7 +476,7 @@ fn a_favorite_behind_a_pending_tag_save_is_sent_after_it_and_both_are_published(
 fn a_failed_write_publishes_nothing_and_the_next_one_starts_from_canonical_tags() {
     let mut fx = Fixture::loaded();
     let mut first_call = true;
-    fx.fake.on_set_asset_tags(move |asset_id, tags| {
+    fx.fake.on_set_asset_tags(move |asset_id, tags, _| {
         if std::mem::take(&mut first_call) {
             return Err(BackendError::rejected("locked"));
         }
@@ -657,7 +652,7 @@ fn favorites_restart_a_favorites_only_query_only_when_one_is_removed() {
 #[test]
 fn a_save_is_judged_by_the_filters_applied_when_it_settles() {
     let mut fx = Fixture::loaded();
-    fx.fake.on_set_asset_tags(|asset_id, _| {
+    fx.fake.on_set_asset_tags(|asset_id, _, _| {
         Ok(SetAssetTagsSummary {
             query_impact: TagQueryImpact::Tags {
                 changed_tags: list(&["dog"]),
@@ -1373,7 +1368,7 @@ fn removing_the_filtered_tag_takes_the_medium_out_of_the_result_through_the_real
     let ids: Vec<i64> = driver.model().query().assets().map(|row| row.id).collect();
     assert_eq!(ids.len(), 3);
     core.backend()
-        .set_asset_tags(ids[0], list(&["cat"]))
+        .set_asset_tags(ids[0], list(&["cat"]), None)
         .expect("tag the medium");
 
     driver.handle(LibraryInput::Query(QueryInput::SetViewport(Some(

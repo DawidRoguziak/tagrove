@@ -189,12 +189,8 @@ fn the_scan_stays_running_until_both_refreshes_answered() {
         .on_start_asset_query(|_| Ok(ready(1)))
         .on_scan_startup_roots(|| Ok(Some(summary(1))))
         .on_list_scan_roots(|| Ok(Vec::new()));
-    fx.backend.on_list_tags(|_, _, _| {
-        Ok(TagListPage {
-            items: vec!["cat".into()],
-            total: 1,
-        })
-    });
+    fx.backend
+        .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["cat"], 1)));
     fx.send(RuntimeInput::Start);
     // The query, the known tags, the scan, the roots, the preference save and the
     // video tools.
@@ -642,15 +638,10 @@ fn the_embedded_library_model_loads_details_and_queues_writes_through_the_runtim
     let mut fx = Fixture::new();
     fx.backend
         .on_start_asset_query(|_| Ok(ready(1)))
-        .on_list_tags(|_, _, _| {
-            Ok(TagListPage {
-                items: vec!["cat".into()],
-                total: 1,
-            })
-        })
+        .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["cat"], 1)))
         .on_get_asset_details(|id| Ok(Some(details(id))))
         .on_set_asset_favorite(|_, _| Ok(()))
-        .on_set_asset_tags(|asset_id, tags| {
+        .on_set_asset_tags(|asset_id, tags, _| {
             Ok(SetAssetTagsSummary {
                 vocabulary_changed: true,
                 query_impact: TagQueryImpact::None,
@@ -747,12 +738,7 @@ fn the_library_survives_settings_navigation_and_queries_in_pages_of_128() {
     let mut fx = Fixture::new();
     fx.backend
         .on_start_asset_query(|_| Ok(ready(1)))
-        .on_list_tags(|_, _, _| {
-            Ok(TagListPage {
-                items: vec!["cat".into()],
-                total: 1,
-            })
-        })
+        .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["cat"], 1)))
         .on_get_asset_details(|id| {
             Ok(Some(AssetDetails {
                 summary: AssetSummary {
@@ -1326,10 +1312,7 @@ fn the_tag_list_loads_its_pages_through_the_backend_and_applies_after_the_query_
         .on_start_asset_query(|_| Ok(ready(3)))
         .on_list_tags(|query, offset, limit| {
             assert_eq!((query.as_str(), offset, limit), ("", 0, 100));
-            Ok(TagListPage {
-                items: vec!["cat".into(), "dog".into()],
-                total: 2,
-            })
+            Ok(TagListPage::of_names(["cat", "dog"], 2))
         });
 
     fx.send(RuntimeInput::TagList(TagListInput::Open));
@@ -1372,12 +1355,7 @@ fn a_failed_query_keeps_the_tag_list_open_with_its_choices() {
     let mut fx = Fixture::new();
     fx.backend
         .on_start_asset_query(|_| Err(BackendError::rejected("offline")))
-        .on_list_tags(|_, _, _| {
-            Ok(TagListPage {
-                items: vec!["cat".into()],
-                total: 1,
-            })
-        });
+        .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["cat"], 1)));
     fx.send(RuntimeInput::TagList(TagListInput::Open));
     fx.settle();
     fx.send(RuntimeInput::TagList(TagListInput::DoubleClick {
@@ -1402,10 +1380,7 @@ fn the_tag_list_falls_back_to_the_known_tags_of_the_library() {
         .on_list_scan_roots(|| Ok(Vec::new()))
         .on_list_tags({
             let mut next = sequence(vec![
-                Ok(TagListPage {
-                    items: vec!["beta".into(), "alpha".into()],
-                    total: 2,
-                }),
+                Ok(TagListPage::of_names(["beta", "alpha"], 2)),
                 Err(BackendError::rejected("offline")),
             ]);
             move |_, _, _| next()

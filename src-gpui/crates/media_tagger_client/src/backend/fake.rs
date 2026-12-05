@@ -31,9 +31,11 @@ use media_tagger_core::models::{
     AssetQuerySectionsResult, AssetSummary, BulkFavoriteSummary, BulkMediaGroupSummary,
     BulkTagMergeSummary, ClearLibrarySummary, CsvExportSummary, CsvImportSummary,
     DbBundleExportSummary, DbBundleImportSummary, DbBundleInspection, DbRootMapping,
-    DeleteAssetSummary, DuplicateResolutionBatchInput, DuplicateResolutionBatchSummary,
-    DuplicateScanSummary, RemoveRootSummary, ScanProgress, ScanRoot, ScanSummary,
-    SelectionMutationResult, SetAssetTagsSummary, StartAssetQueryResult, TagListPage,
+    DeleteAssetSummary, DeleteTagSummary, DuplicateResolutionBatchInput,
+    DuplicateResolutionBatchSummary, DuplicateScanSummary, RemoveRootSummary, RenameTagSummary,
+    ScanProgress, ScanRoot, ScanSummary, SelectionMutationResult, SetAssetTagsSummary,
+    SetTagMetaTagsSummary, StartAssetQueryResult, TagCategory, TagCategoryFilter, TagCategoryMove,
+    TagDefinitionPage, TagDefinitionRow, TagIcon, TagInfo, TagLinks, TagListPage,
     ThumbnailRenderSummary, VideoToolStatus,
 };
 
@@ -166,12 +168,29 @@ fake_backend! {
     get_asset_summaries_by_ids / on_get_asset_summaries_by_ids / GetAssetSummariesByIds(asset_ids: Vec<i64>) -> Vec<AssetSummary>;
     get_asset_details / on_get_asset_details / GetAssetDetails(asset_id: i64) -> Option<AssetDetails>;
     list_tags / on_list_tags / ListTags(query: String, offset: i64, limit: i64) -> TagListPage;
-    set_asset_tags / on_set_asset_tags / SetAssetTags(asset_id: i64, tags: Vec<String>) -> SetAssetTagsSummary;
+    set_asset_tags / on_set_asset_tags / SetAssetTags(asset_id: i64, tags: Vec<String>, new_tags_category: Option<i64>) -> SetAssetTagsSummary;
     merge_asset_tags_bulk / on_merge_asset_tags_bulk / MergeAssetTagsBulk(asset_ids: Vec<i64>, tags: Vec<String>) -> BulkTagMergeSummary;
     set_asset_favorite / on_set_asset_favorite / SetAssetFavorite(asset_id: i64, is_favorite: bool) -> ();
     toggle_assets_favorite_bulk / on_toggle_assets_favorite_bulk / ToggleAssetsFavoriteBulk(asset_ids: Vec<i64>) -> BulkFavoriteSummary;
     set_asset_media_group / on_set_asset_media_group / SetAssetMediaGroup(asset_id: i64, media_group_key: Option<String>, media_group_order: Option<f64>) -> ();
     set_assets_media_group_bulk / on_set_assets_media_group_bulk / SetAssetsMediaGroupBulk(updates: Vec<MediaGroupUpdate>, media_group_key: Option<String>) -> BulkMediaGroupSummary;
+    list_tag_definitions / on_list_tag_definitions / ListTagDefinitions(query: String, category: TagCategoryFilter, offset: i64, limit: i64) -> TagDefinitionPage;
+    get_tag_definition / on_get_tag_definition / GetTagDefinition(tag_id: i64) -> Option<TagDefinitionRow>;
+    get_tag_links / on_get_tag_links / GetTagLinks(tag_id: i64) -> TagLinks;
+    create_tag / on_create_tag / CreateTag(name: String, category_id: Option<i64>) -> TagInfo;
+    update_tag_style / on_update_tag_style / UpdateTagStyle(tag_id: i64, text_color: Option<u32>, bg_color: Option<u32>) -> TagInfo;
+    set_tag_category / on_set_tag_category / SetTagCategory(tag_id: i64, category_id: Option<i64>) -> TagInfo;
+    set_tag_icon / on_set_tag_icon / SetTagIcon(tag_id: i64, path: String) -> TagInfo;
+    clear_tag_icon / on_clear_tag_icon / ClearTagIcon(tag_id: i64) -> TagInfo;
+    get_tag_icons / on_get_tag_icons / GetTagIcons(tag_ids: Vec<i64>) -> Vec<TagIcon>;
+    set_tag_meta_tags / on_set_tag_meta_tags / SetTagMetaTags(tag_id: i64, meta_tags: Vec<String>) -> SetTagMetaTagsSummary;
+    list_tag_categories / on_list_tag_categories / ListTagCategories() -> Vec<TagCategory>;
+    create_tag_category / on_create_tag_category / CreateTagCategory(name: String, text_color: Option<u32>, bg_color: Option<u32>) -> TagCategory;
+    update_tag_category / on_update_tag_category / UpdateTagCategory(category_id: i64, name: String, text_color: Option<u32>, bg_color: Option<u32>) -> TagCategory;
+    delete_tag_category / on_delete_tag_category / DeleteTagCategory(category_id: i64) -> usize;
+    move_tag_category / on_move_tag_category / MoveTagCategory(category_id: i64, direction: TagCategoryMove) -> Vec<TagCategory>;
+    rename_tag / on_rename_tag / RenameTag(tag_id: i64, new_name: String) -> RenameTagSummary;
+    delete_tag / on_delete_tag / DeleteTag(tag_id: i64) -> DeleteTagSummary;
     apply_selection_mutation / on_apply_selection_mutation / ApplySelectionMutation(selection: SelectionSpec, mutation: SelectionMutation) -> SelectionMutationResult;
     delete_asset / on_delete_asset / DeleteAsset(asset_id: i64) -> DeleteAssetSummary;
     find_duplicate_assets / on_find_duplicate_assets / FindDuplicateAssets() -> DuplicateScanSummary;

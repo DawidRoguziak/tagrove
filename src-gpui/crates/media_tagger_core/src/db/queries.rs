@@ -258,7 +258,7 @@ pub fn list_duplicate_groups(conn: &Connection) -> anyhow::Result<Vec<DuplicateG
 }
 
 /// Builds a literal-substring LIKE pattern (`ESCAPE '\\'`) from user text.
-fn tag_filter_like_pattern(query: &str) -> String {
+pub(super) fn tag_filter_like_pattern(query: &str) -> String {
     let mut out = String::with_capacity(query.len() + 2);
     out.push('%');
     for ch in query.to_lowercase().chars() {
@@ -269,53 +269,6 @@ fn tag_filter_like_pattern(query: &str) -> String {
     }
     out.push('%');
     out
-}
-
-pub fn list_tags_page(
-    conn: &Connection,
-    query: &str,
-    offset: i64,
-    limit: i64,
-) -> anyhow::Result<TagListPage> {
-    let safe_offset = offset.max(0);
-    let safe_limit = limit.clamp(1, 200);
-    let trimmed_query = query.trim();
-
-    let total = if trimmed_query.is_empty() {
-        conn.query_row("SELECT COUNT(*) FROM tags", [], |row| row.get::<_, i64>(0))?
-    } else {
-        let q = tag_filter_like_pattern(trimmed_query);
-        conn.query_row(
-            "SELECT COUNT(*) FROM tags WHERE lower(name) LIKE ?1 ESCAPE '\\'",
-            params![q],
-            |row| row.get::<_, i64>(0),
-        )?
-    };
-
-    let mut items = Vec::new();
-    if trimmed_query.is_empty() {
-        let mut stmt =
-            conn.prepare("SELECT name FROM tags ORDER BY name ASC LIMIT ?1 OFFSET ?2")?;
-        let rows = stmt.query_map(params![safe_limit, safe_offset], |row| {
-            row.get::<_, String>(0)
-        })?;
-        for row in rows {
-            items.push(row?);
-        }
-    } else {
-        let q = tag_filter_like_pattern(trimmed_query);
-        let mut stmt = conn.prepare(
-            "SELECT name FROM tags WHERE lower(name) LIKE ?1 ESCAPE '\\' ORDER BY name ASC LIMIT ?2 OFFSET ?3",
-        )?;
-        let rows = stmt.query_map(params![q, safe_limit, safe_offset], |row| {
-            row.get::<_, String>(0)
-        })?;
-        for row in rows {
-            items.push(row?);
-        }
-    }
-
-    Ok(TagListPage { items, total })
 }
 
 pub fn list_assets_for_csv_export(conn: &Connection) -> anyhow::Result<Vec<CsvAssetRow>> {

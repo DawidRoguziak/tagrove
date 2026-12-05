@@ -152,7 +152,9 @@ fn tag_mutation_summaries_report_whether_the_vocabulary_changed() {
     let (first, second, third) = (items[0].id, items[1].id, items[2].id);
 
     // A new tag enters the vocabulary.
-    let created = backend.set_asset_tags(first, vec!["cat".into()]).unwrap();
+    let created = backend
+        .set_asset_tags(first, vec!["cat".into()], None)
+        .unwrap();
     assert!(created.changed);
     assert!(created.vocabulary_changed);
     assert_eq!(created.tags, ["cat"]);
@@ -162,7 +164,9 @@ fn tag_mutation_summaries_report_whether_the_vocabulary_changed() {
     ));
 
     // A tag already in the vocabulary changes the asset only.
-    let reused = backend.set_asset_tags(second, vec!["cat".into()]).unwrap();
+    let reused = backend
+        .set_asset_tags(second, vec!["cat".into()], None)
+        .unwrap();
     assert!(reused.changed);
     assert!(!reused.vocabulary_changed);
     assert!(reused.revision > created.revision);
@@ -192,10 +196,14 @@ fn tag_mutation_summaries_report_whether_the_vocabulary_changed() {
     assert_eq!(tags, ["cat", "travel"]);
 
     // Removing the last use of a tag changes the vocabulary again.
-    let removed = backend.set_asset_tags(third, Vec::new()).unwrap();
+    let removed = backend.set_asset_tags(third, Vec::new(), None).unwrap();
     assert!(!removed.vocabulary_changed, "\"travel\" is still in use");
-    backend.set_asset_tags(first, vec!["cat".into()]).unwrap();
-    let last = backend.set_asset_tags(second, vec!["cat".into()]).unwrap();
+    backend
+        .set_asset_tags(first, vec!["cat".into()], None)
+        .unwrap();
+    let last = backend
+        .set_asset_tags(second, vec!["cat".into()], None)
+        .unwrap();
     assert!(
         last.vocabulary_changed,
         "the last use of \"travel\" is gone"

@@ -866,10 +866,10 @@ fn an_unchanged_vocabulary_refresh_does_not_rebuild_the_suggestion_index() {
     let source = Arc::clone(&listed);
     fx.backend.on_list_tags(move |_, _, _| {
         let items = source.lock().unwrap().clone();
-        Ok(TagListPage {
-            total: items.len() as i64,
-            items,
-        })
+        Ok(TagListPage::of_names(
+            items.iter().cloned(),
+            items.len() as i64,
+        ))
     });
     fx.send(RuntimeInput::library(LibraryInput::Vocabulary(
         VocabularyInput::Refresh { ticket: None },
@@ -1014,13 +1014,13 @@ fn applied_filters_count_the_matching_assets_of_the_real_core() {
     let ids = fx.ids(5);
     let backend = fx.core.backend();
     backend
-        .set_asset_tags(ids[0], strings(&["cat", "pet"]))
+        .set_asset_tags(ids[0], strings(&["cat", "pet"]), None)
         .expect("tag");
     backend
-        .set_asset_tags(ids[1], strings(&["cat"]))
+        .set_asset_tags(ids[1], strings(&["cat"]), None)
         .expect("tag");
     backend
-        .set_asset_tags(ids[2], strings(&["-holiday"]))
+        .set_asset_tags(ids[2], strings(&["-holiday"]), None)
         .expect("tag");
     backend.set_asset_favorite(ids[3], true).expect("favourite");
     backend

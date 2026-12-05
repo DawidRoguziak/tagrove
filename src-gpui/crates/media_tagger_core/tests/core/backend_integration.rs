@@ -215,7 +215,7 @@ fn merge_asset_tags_bulk_updates_multiple_assets_atomically() {
         .expect("tags")
         .items
         .iter()
-        .any(|tag| tag == "travel"));
+        .any(|tag| tag.name == "travel"));
 }
 
 #[test]

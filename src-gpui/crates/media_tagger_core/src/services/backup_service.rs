@@ -2407,19 +2407,19 @@ mod tests {
                 thumb_path: None,
             };
             db::upsert_scanned_asset(&conn, &asset, 1, &root_path, 1).expect("asset");
-            db::set_asset_tags(&conn, 1, &["dawid".to_string()]).expect("tags");
+            db::set_asset_tags(&conn, 1, &["dana".to_string()]).expect("tags");
             // `blond` has no asset: its definition keeps it.
             conn.execute_batch(
                 "INSERT INTO tags(name) VALUES ('blond');
                  INSERT INTO tag_categories(name, position, text_color)
                    VALUES ('People', 0, 4278190335);
                  INSERT INTO tag_meta(tag_id, category_id, bg_color)
-                   SELECT id, 1, 255 FROM tags WHERE name = 'dawid';
+                   SELECT id, 1, 255 FROM tags WHERE name = 'dana';
                  INSERT INTO tag_meta(tag_id) SELECT id FROM tags WHERE name = 'blond';
                  INSERT INTO tag_icons(tag_id, png, version)
-                   SELECT id, x'89504E470D0A1A0A00', 2 FROM tags WHERE name = 'dawid';
+                   SELECT id, x'89504E470D0A1A0A00', 2 FROM tags WHERE name = 'dana';
                  INSERT INTO tag_links(tag_id, meta_tag_id) SELECT a.id, b.id FROM tags a, tags b
-                   WHERE a.name = 'dawid' AND b.name = 'blond';",
+                   WHERE a.name = 'dana' AND b.name = 'blond';",
             )
             .expect("definitions");
             definitions(&conn)

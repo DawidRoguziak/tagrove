@@ -123,12 +123,7 @@ impl Fixture {
                     tags: vec!["cat".to_owned()],
                 }))
             })
-            .on_list_tags(|_, _, _| {
-                Ok(TagListPage {
-                    items: vec!["cat".into()],
-                    total: 1,
-                })
-            })
+            .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["cat"], 1)))
             .on_delete_asset(|_| {
                 Ok(DeleteAssetSummary {
                     removed_assets: 1,
@@ -717,7 +712,7 @@ fn a_side_panel_editor_with_many_chips_keeps_its_focused_field_in_view_at_1100_a
             tags: stored.clone(),
         }))
     });
-    fixture.backend.on_set_asset_tags(|asset_id, tags| {
+    fixture.backend.on_set_asset_tags(|asset_id, tags, _| {
         Ok(SetAssetTagsSummary {
             vocabulary_changed: true,
             query_impact: TagQueryImpact::None,

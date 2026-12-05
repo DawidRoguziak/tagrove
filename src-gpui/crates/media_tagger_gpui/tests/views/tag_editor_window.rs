@@ -92,12 +92,7 @@ impl Fixture {
                     items: Vec::new(),
                 })
             })
-            .on_list_tags(|_, _, _| {
-                Ok(TagListPage {
-                    items: vec!["cat".into(), "car".into()],
-                    total: 2,
-                })
-            });
+            .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["cat", "car"], 2)));
         let executor = Arc::new(ManualExecutor::new());
         let parts = RuntimeParts {
             config: RuntimeConfig {

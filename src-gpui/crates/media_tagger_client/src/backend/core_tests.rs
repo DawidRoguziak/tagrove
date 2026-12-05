@@ -11,10 +11,11 @@ use std::{
 };
 
 use media_tagger_core::models::{
-    AssetQueryPageResult, AssetQueryPositionResult, AssetQuerySectionsResult, AssetSummary,
-    DbRootMapping, DeleteSourceStatus, DuplicateResolutionBatchInput,
+    tag_errors, AssetQueryPageResult, AssetQueryPositionResult, AssetQuerySectionsResult,
+    AssetSummary, DbRootMapping, DeleteSourceStatus, DuplicateResolutionBatchInput,
     DuplicateResolutionBatchStatus, DuplicateResolutionChangeInput, DuplicateResolutionItemStatus,
-    ScanProgress, SelectionMutationResult, StartAssetQueryResult, TagQueryImpact,
+    ScanProgress, SelectionMutationResult, StartAssetQueryResult, TagCategoryFilter,
+    TagCategoryMove, TagQueryImpact,
 };
 
 use super::{
@@ -171,7 +172,7 @@ fn start_asset_query_applies_filters_and_the_anchor_offset() {
     let backend = core.backend();
     let all = everything(backend, "seed");
     backend
-        .set_asset_tags(all.items[0].id, vec!["cat".into()])
+        .set_asset_tags(all.items[0].id, vec!["cat".into()], None)
         .unwrap();
     backend.set_asset_favorite(all.items[1].id, true).unwrap();
 
@@ -433,7 +434,7 @@ fn get_asset_details_reads_the_path_and_tags_of_one_asset() {
     let backend = core.backend();
     let asset = &everything(backend, "gallery").items[0];
     backend
-        .set_asset_tags(asset.id, vec!["cat".into()])
+        .set_asset_tags(asset.id, vec!["cat".into()], None)
         .unwrap();
 
     let details = backend.get_asset_details(asset.id).unwrap().unwrap();
@@ -458,7 +459,11 @@ fn list_tags_pages_the_vocabulary_and_filters_by_text() {
     let backend = core.backend();
     let asset = &everything(backend, "gallery").items[0];
     backend
-        .set_asset_tags(asset.id, vec!["cat".into(), "castle".into(), "dog".into()])
+        .set_asset_tags(
+            asset.id,
+            vec!["cat".into(), "castle".into(), "dog".into()],
+            None,
+        )
         .unwrap();
 
     let all = backend.list_tags(String::new(), 0, 10).unwrap();
@@ -467,12 +472,380 @@ fn list_tags_pages_the_vocabulary_and_filters_by_text() {
 
     let matching = backend.list_tags("ca".into(), 0, 10).unwrap();
     assert_eq!(matching.total, 2);
-    let mut found = matching.items;
+    let mut found = matching.names();
     found.sort_unstable();
     assert_eq!(found, ["castle", "cat"]);
 
     let second = backend.list_tags(String::new(), 2, 10).unwrap();
     assert_eq!((second.total, second.items.len()), (3, 1));
+}
+
+// Tag definitions (tags v2).
+
+fn is_png(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+}
+
+/// The ID of the tag `name`, read through `list_tags`.
+fn tag_id(backend: &CoreBackend, name: &str) -> i64 {
+    backend
+        .list_tags(name.into(), 0, 200)
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|tag| tag.name == name)
+        .unwrap_or_else(|| panic!("tag {name}"))
+        .id
+}
+
+fn refused_with<T: std::fmt::Debug>(result: super::BackendResult<T>, text: &str) {
+    let error = result.expect_err("refused");
+    assert_eq!(error.kind(), BackendErrorKind::Rejected);
+    assert_eq!(error.text(), text);
+    assert!(error.i18n_key().is_some(), "{text} names a locale key");
+}
+
+#[test]
+fn list_tags_returns_each_tag_with_its_definition() {
+    let core = library(1);
+    let backend = core.backend();
+    let asset = everything(backend, "gallery").items[0].id;
+    backend
+        .set_asset_tags(asset, vec!["cat".into(), "dog".into()], None)
+        .unwrap();
+    let pets = backend
+        .create_tag_category("Pets".into(), None, None)
+        .unwrap();
+    let cat = tag_id(backend, "cat");
+    backend.set_tag_category(cat, Some(pets.id)).unwrap();
+    backend
+        .update_tag_style(cat, Some(0x0000_00ff), Some(0xffcc_0080))
+        .unwrap();
+    backend
+        .set_tag_icon(cat, TempCore::text(&core.write_image("icon.png")))
+        .unwrap();
+    backend
+        .set_tag_meta_tags(tag_id(backend, "dog"), vec!["animal".into()])
+        .unwrap();
+
+    let page = backend.list_tags(String::new(), 0, 10).unwrap();
+    assert_eq!(page.names(), ["animal", "cat", "dog"]);
+    let cat = &page.items[1];
+    assert_eq!(cat.category_id, Some(pets.id));
+    assert_eq!(
+        (cat.text_color, cat.bg_color),
+        (Some(0xff), Some(0xffcc_0080))
+    );
+    assert!(cat.icon_version.is_some() && !cat.has_links);
+    assert!(page.items[0].has_links && page.items[2].has_links);
+}
+
+#[test]
+fn list_tag_definitions_pages_tags_with_counts_and_get_tag_definition_reads_one() {
+    let core = library(2);
+    let backend = core.backend();
+    let assets = ids(&everything(backend, "gallery").items);
+    backend
+        .set_asset_tags(assets[0], vec!["anna".into(), "zoo".into()], None)
+        .unwrap();
+    backend
+        .set_asset_tags(assets[1], vec!["anna".into()], None)
+        .unwrap();
+    let people = backend
+        .create_tag_category("People".into(), None, None)
+        .unwrap();
+    let bob = backend.create_tag("bob".into(), Some(people.id)).unwrap();
+    backend
+        .set_tag_category(tag_id(backend, "anna"), Some(people.id))
+        .unwrap();
+    backend
+        .set_tag_meta_tags(tag_id(backend, "anna"), vec!["person".into()])
+        .unwrap();
+
+    let page = backend
+        .list_tag_definitions(String::new(), TagCategoryFilter::All, 0, 10)
+        .unwrap();
+    let rows: Vec<_> = page
+        .items
+        .iter()
+        .map(|row| (row.tag.name.as_str(), row.media_count, row.meta_tag_count))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("anna", 2, 1),
+            ("bob", 0, 0),
+            ("person", 0, 0),
+            ("zoo", 1, 0)
+        ]
+    );
+    let people_page = backend
+        .list_tag_definitions("B".into(), TagCategoryFilter::Category(people.id), 0, 10)
+        .unwrap();
+    assert_eq!(people_page.total, 1);
+    assert_eq!(people_page.items[0].tag, bob);
+    let uncategorized = backend
+        .list_tag_definitions(String::new(), TagCategoryFilter::Uncategorized, 1, 10)
+        .unwrap();
+    assert_eq!(uncategorized.total, 2);
+    assert_eq!(uncategorized.items[0].tag.name, "zoo");
+
+    let anna = backend
+        .get_tag_definition(tag_id(backend, "anna"))
+        .unwrap()
+        .unwrap();
+    assert_eq!((anna.media_count, anna.meta_tag_count), (2, 1));
+    assert_eq!(backend.get_tag_definition(9_999).unwrap(), None);
+}
+
+#[test]
+fn create_tag_makes_a_defined_tag_and_refuses_a_taken_name() {
+    let core = library(0);
+    let backend = core.backend();
+
+    let created = backend.create_tag(" Blond ".into(), None).unwrap();
+    assert_eq!(created.name, "blond");
+    assert_eq!(
+        backend.list_tags(String::new(), 0, 10).unwrap().items,
+        [created]
+    );
+    refused_with(
+        backend.create_tag("BLOND".into(), None),
+        tag_errors::TAG_EXISTS,
+    );
+    refused_with(
+        backend.create_tag("red".into(), Some(77)),
+        tag_errors::CATEGORY_NOT_FOUND,
+    );
+    let invalid = backend.create_tag("two words".into(), None).unwrap_err();
+    assert!(invalid.text().contains("Invalid tag"), "{invalid}");
+}
+
+#[test]
+fn update_tag_style_and_set_tag_category_store_the_definition() {
+    let core = library(0);
+    let backend = core.backend();
+    let tag = backend.create_tag("sky".into(), None).unwrap();
+    let places = backend
+        .create_tag_category("Places".into(), None, None)
+        .unwrap();
+
+    let styled = backend
+        .update_tag_style(tag.id, Some(0x1122_33ff), None)
+        .unwrap();
+    assert_eq!(
+        (styled.text_color, styled.bg_color),
+        (Some(0x1122_33ff), None)
+    );
+    let filed = backend.set_tag_category(tag.id, Some(places.id)).unwrap();
+    assert_eq!(filed.category_id, Some(places.id));
+    assert_eq!(filed.text_color, Some(0x1122_33ff));
+    assert_eq!(
+        backend.set_tag_category(tag.id, None).unwrap().category_id,
+        None
+    );
+    refused_with(
+        backend.update_tag_style(9_999, None, None),
+        tag_errors::TAG_NOT_FOUND,
+    );
+    refused_with(
+        backend.set_tag_category(tag.id, Some(9_999)),
+        tag_errors::CATEGORY_NOT_FOUND,
+    );
+}
+
+#[test]
+fn set_tag_icon_stores_a_64_pixel_png_that_get_tag_icons_reads() {
+    let core = library(0);
+    let backend = core.backend();
+    let first = backend.create_tag("first".into(), None).unwrap().id;
+    let second = backend.create_tag("second".into(), None).unwrap().id;
+    let picture = TempCore::text(&core.write_image("picture.png"));
+
+    let with_icon = backend.set_tag_icon(first, picture.clone()).unwrap();
+    let version = with_icon.icon_version.expect("an icon version");
+    let icons = backend.get_tag_icons(vec![first, second]).unwrap();
+    assert_eq!(icons.len(), 1);
+    assert_eq!((icons[0].tag_id, icons[0].version), (first, version));
+    assert!(is_png(&icons[0].png));
+    // The IHDR chunk: width and height.
+    assert_eq!(icons[0].png[16..24], [0, 0, 0, 64, 0, 0, 0, 64]);
+
+    let replaced = backend.set_tag_icon(first, picture).unwrap();
+    assert!(replaced.icon_version > Some(version));
+    assert_eq!(backend.clear_tag_icon(first).unwrap().icon_version, None);
+    assert!(backend.get_tag_icons(vec![first]).unwrap().is_empty());
+
+    let not_a_picture = core.root().join("notes.png");
+    fs::write(&not_a_picture, b"not a picture").unwrap();
+    refused_with(
+        backend.set_tag_icon(first, TempCore::text(&not_a_picture)),
+        tag_errors::ICON_UNREADABLE,
+    );
+    refused_with(
+        backend.get_tag_icons(vec![first; super::MAX_TAG_ICON_BATCH + 1]),
+        tag_errors::ICON_BATCH_TOO_LARGE,
+    );
+}
+
+#[test]
+fn set_tag_meta_tags_replaces_the_links_and_refuses_a_cycle() {
+    let core = library(1);
+    let backend = core.backend();
+    let asset = everything(backend, "gallery").items[0].id;
+    backend
+        .set_asset_tags(asset, vec!["dana".into()], None)
+        .unwrap();
+    let dana = tag_id(backend, "dana");
+
+    let linked = backend
+        .set_tag_meta_tags(dana, vec!["Blond".into()])
+        .unwrap();
+    assert!(linked.vocabulary_changed && linked.tag.has_links);
+    assert_eq!(linked.meta_tags.len(), 1);
+    let blond = linked.meta_tags[0].id;
+    let links = backend.get_tag_links(blond).unwrap();
+    assert!(links.meta_tags.is_empty());
+    assert_eq!(links.members, std::slice::from_ref(&linked.tag));
+
+    refused_with(
+        backend.set_tag_meta_tags(blond, vec!["dana".into()]),
+        tag_errors::LINK_CYCLE,
+    );
+    refused_with(
+        backend.set_tag_meta_tags(blond, vec!["blond".into()]),
+        tag_errors::SELF_LINK,
+    );
+    let cleared = backend.set_tag_meta_tags(dana, Vec::new()).unwrap();
+    assert!(cleared.meta_tags.is_empty() && cleared.revision > linked.revision);
+    // The created meta-tag is defined: it stays without assets and links.
+    assert_eq!(
+        backend.list_tags(String::new(), 0, 10).unwrap().names(),
+        ["blond", "dana"]
+    );
+    refused_with(backend.get_tag_links(9_999), tag_errors::TAG_NOT_FOUND);
+}
+
+#[test]
+fn tag_categories_are_created_edited_ordered_and_deleted() {
+    let core = library(0);
+    let backend = core.backend();
+    let people = backend
+        .create_tag_category("People".into(), Some(0xff), None)
+        .unwrap();
+    let places = backend
+        .create_tag_category("Places".into(), None, None)
+        .unwrap();
+    refused_with(
+        backend.create_tag_category("people".into(), None, None),
+        tag_errors::CATEGORY_EXISTS,
+    );
+    refused_with(
+        backend.create_tag_category("  ".into(), None, None),
+        tag_errors::CATEGORY_NAME_INVALID,
+    );
+
+    let renamed = backend
+        .update_tag_category(places.id, "Places to go".into(), None, Some(0x00ff_00ff))
+        .unwrap();
+    assert_eq!(
+        (renamed.name.as_str(), renamed.bg_color),
+        ("Places to go", Some(0x00ff_00ff))
+    );
+    let moved = backend
+        .move_tag_category(places.id, TagCategoryMove::Up)
+        .unwrap();
+    assert_eq!(
+        moved.iter().map(|c| (c.id, c.position)).collect::<Vec<_>>(),
+        [(places.id, 0), (people.id, 1)]
+    );
+    assert_eq!(backend.list_tag_categories().unwrap(), moved);
+
+    let anna = backend.create_tag("anna".into(), Some(people.id)).unwrap();
+    assert_eq!(backend.delete_tag_category(people.id).unwrap(), 1);
+    let categories = backend.list_tag_categories().unwrap();
+    assert_eq!(categories.len(), 1);
+    assert_eq!(categories[0].position, 0);
+    let row = backend.get_tag_definition(anna.id).unwrap().unwrap();
+    assert_eq!(row.tag.category_id, None, "its tags stay, uncategorized");
+    refused_with(
+        backend.delete_tag_category(people.id),
+        tag_errors::CATEGORY_NOT_FOUND,
+    );
+}
+
+#[test]
+fn rename_tag_merges_into_an_existing_name_and_delete_tag_removes_a_tag_everywhere() {
+    let core = library(2);
+    let backend = core.backend();
+    let assets = ids(&everything(backend, "gallery").items);
+    backend
+        .set_asset_tags(assets[0], vec!["kitty".into(), "cat".into()], None)
+        .unwrap();
+    backend
+        .set_asset_tags(assets[1], vec!["kitty".into()], None)
+        .unwrap();
+    let kitty = tag_id(backend, "kitty");
+
+    let renamed = backend.rename_tag(kitty, "kitten".into()).unwrap();
+    assert!(!renamed.merged);
+    assert_eq!(
+        (renamed.tag.id, renamed.tag.name.as_str()),
+        (kitty, "kitten")
+    );
+    assert_eq!(renamed.assets_updated, 2);
+
+    let merged = backend.rename_tag(kitty, "CAT".into()).unwrap();
+    assert!(merged.merged && merged.revision > renamed.revision);
+    assert_eq!(merged.tag.name, "cat");
+    assert_eq!(tags_of(backend, assets[0]), ["cat"]);
+    assert_eq!(tags_of(backend, assets[1]), ["cat"]);
+    let mut cats = AssetQueryRequest::new("cats", 1);
+    cats.tags_and = vec!["cat".into()];
+    assert_eq!(query(backend, cats).total, 2);
+    refused_with(
+        backend.rename_tag(kitty, "x".into()),
+        tag_errors::TAG_NOT_FOUND,
+    );
+
+    let deleted = backend.delete_tag(merged.tag.id).unwrap();
+    assert_eq!(deleted.assets_updated, 2);
+    assert!(deleted.revision > merged.revision);
+    assert!(tags_of(backend, assets[0]).is_empty());
+    assert_eq!(backend.list_tags(String::new(), 0, 10).unwrap().total, 0);
+    let mut untagged = AssetQueryRequest::new("untagged", 1);
+    untagged.meta_filter = Some(MetaFilter::HasNoTags { tag_count: 0 });
+    assert_eq!(query(backend, untagged).total, 2);
+}
+
+#[test]
+fn set_asset_tags_puts_the_tags_it_creates_in_the_given_category() {
+    let core = library(1);
+    let backend = core.backend();
+    let asset = everything(backend, "gallery").items[0].id;
+    backend
+        .set_asset_tags(asset, vec!["old".into()], None)
+        .unwrap();
+    let people = backend
+        .create_tag_category("People".into(), None, None)
+        .unwrap();
+
+    let saved = backend
+        .set_asset_tags(asset, vec!["old".into(), "anna".into()], Some(people.id))
+        .unwrap();
+    assert!(saved.vocabulary_changed);
+    let page = backend.list_tags(String::new(), 0, 10).unwrap();
+    let categories: Vec<_> = page
+        .items
+        .iter()
+        .map(|tag| (tag.name.as_str(), tag.category_id))
+        .collect();
+    assert_eq!(categories, [("anna", Some(people.id)), ("old", None)]);
+    refused_with(
+        backend.set_asset_tags(asset, vec!["new".into()], Some(9_999)),
+        tag_errors::CATEGORY_NOT_FOUND,
+    );
+    assert_eq!(tags_of(backend, asset), ["anna", "old"]);
 }
 
 // Tags, favorites and media groups.
@@ -484,7 +857,11 @@ fn set_asset_tags_stores_the_normalized_tags_and_returns_the_canonical_result() 
     let asset = &everything(backend, "gallery").items[0];
 
     let summary = backend
-        .set_asset_tags(asset.id, vec!["  Cat ".into(), "dog".into(), "cat".into()])
+        .set_asset_tags(
+            asset.id,
+            vec!["  Cat ".into(), "dog".into(), "cat".into()],
+            None,
+        )
         .unwrap();
 
     assert_eq!(summary.asset_id, asset.id);
@@ -499,11 +876,11 @@ fn set_asset_tags_stores_the_normalized_tags_and_returns_the_canonical_result() 
     assert_eq!(stored, ["cat", "dog"]);
 
     let again = backend
-        .set_asset_tags(asset.id, vec!["dog".into(), "cat".into()])
+        .set_asset_tags(asset.id, vec!["dog".into(), "cat".into()], None)
         .unwrap();
     assert!(!again.changed);
     assert!(backend
-        .set_asset_tags(asset.id, vec!["two words".into()])
+        .set_asset_tags(asset.id, vec!["two words".into()], None)
         .is_err());
     let mut unchanged = tags_of(backend, asset.id);
     unchanged.sort_unstable();
@@ -516,7 +893,9 @@ fn merge_asset_tags_bulk_adds_tags_without_removing_any() {
     let backend = core.backend();
     let session = everything(backend, "gallery");
     let (first, second) = (session.items[0].id, session.items[1].id);
-    backend.set_asset_tags(first, vec!["cat".into()]).unwrap();
+    backend
+        .set_asset_tags(first, vec!["cat".into()], None)
+        .unwrap();
 
     let summary = backend
         .merge_asset_tags_bulk(vec![first, second, first], vec!["Travel".into()])
@@ -1377,7 +1756,7 @@ fn export_tags_csv_and_import_tags_csv_carry_tags_between_libraries() {
     let backend = core.backend();
     let session = everything(backend, "gallery");
     backend
-        .set_asset_tags(session.items[0].id, vec!["cat".into(), "trip".into()])
+        .set_asset_tags(session.items[0].id, vec!["cat".into(), "trip".into()], None)
         .unwrap();
     let csv = out_file(&core, "tags.csv");
 
@@ -1386,7 +1765,7 @@ fn export_tags_csv_and_import_tags_csv_carry_tags_between_libraries() {
     assert!(Path::new(&csv).is_file());
 
     backend
-        .set_asset_tags(session.items[0].id, Vec::new())
+        .set_asset_tags(session.items[0].id, Vec::new(), None)
         .unwrap();
     assert!(tags_of(backend, session.items[0].id).is_empty());
     let imported = backend.import_tags_csv(csv).unwrap();
@@ -1431,7 +1810,9 @@ fn a_database_bundle_is_exported_inspected_and_restored() {
     let core = library(2);
     let backend = core.backend();
     let asset = everything(backend, "gallery").items[0].id;
-    backend.set_asset_tags(asset, vec!["kept".into()]).unwrap();
+    backend
+        .set_asset_tags(asset, vec!["kept".into()], None)
+        .unwrap();
     backend.render_all_thumbnails().unwrap();
     let bundle = out_file(&core, "backup.zip");
 
@@ -1447,7 +1828,7 @@ fn a_database_bundle_is_exported_inspected_and_restored() {
 
     // Change the library, then restore the bundle over it.
     backend
-        .set_asset_tags(asset, vec!["changed".into()])
+        .set_asset_tags(asset, vec!["changed".into()], None)
         .unwrap();
     let restored = backend
         .import_db_bundle(bundle, Vec::<DbRootMapping>::new())
@@ -1532,7 +1913,7 @@ fn calls_from_many_executor_threads_all_finish() {
             executor.spawn(Box::new(move || {
                 let outcome = match round {
                     0 => backend
-                        .set_asset_tags(asset.id, vec![format!("tag-{}", asset.id)])
+                        .set_asset_tags(asset.id, vec![format!("tag-{}", asset.id)], None)
                         .map(|_| ()),
                     1 => backend.set_asset_favorite(asset.id, true),
                     _ => backend.get_asset_details(asset.id).map(|_| ()),

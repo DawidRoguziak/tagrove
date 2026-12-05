@@ -215,13 +215,8 @@ impl Fixture {
                     tags,
                 }))
             })
-            .on_list_tags(|_, _, _| {
-                Ok(TagListPage {
-                    items: vec!["cat".into(), "dog".into(), "travel".into()],
-                    total: 3,
-                })
-            })
-            .on_set_asset_tags(move |asset_id, tags| {
+            .on_list_tags(|_, _, _| Ok(TagListPage::of_names(["cat", "dog", "travel"], 3)))
+            .on_set_asset_tags(move |asset_id, tags, _| {
                 saved_tags.lock().unwrap().insert(asset_id, tags.clone());
                 Ok(SetAssetTagsSummary {
                     vocabulary_changed: false,
@@ -571,7 +566,7 @@ fn retains_the_collapsed_panel_and_save_failure_throughout_exit(cx: &mut TestApp
     open_tile(&fixture, 0, &mut cx);
     fixture
         .backend
-        .on_set_asset_tags(|_, _| Err(BackendError::rejected("save")));
+        .on_set_asset_tags(|_, _, _| Err(BackendError::rejected("save")));
     command(
         &window,
         LightboxCommand::SaveTags(vec!["draft".into()]),
@@ -838,7 +833,8 @@ fn adds_suggestions_excludes_selected_tags_and_removes_chips(cx: &mut TestAppCon
         saves.last(),
         Some(&Call::SetAssetTags {
             asset_id: 1,
-            tags: vec!["dog".into()]
+            tags: vec!["dog".into()],
+            new_tags_category: None,
         })
     );
 }

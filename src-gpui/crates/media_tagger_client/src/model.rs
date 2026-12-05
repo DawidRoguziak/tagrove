@@ -504,7 +504,7 @@ mod tests {
                     }
                     match result {
                         Ok(page) => {
-                            self.tags = page.items;
+                            self.tags = page.names();
                             self.error = None;
                             self.status = Some("loaded");
                             let token = self.status_timer.begin(&mut self.tokens);
@@ -550,10 +550,7 @@ mod tests {
     }
 
     fn page(items: &[&str]) -> TagListPage {
-        TagListPage {
-            items: items.iter().map(|item| (*item).to_owned()).collect(),
-            total: items.len() as i64,
-        }
+        TagListPage::of_names(items.iter().copied(), items.len() as i64)
     }
 
     fn tag_search(

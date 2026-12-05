@@ -27,9 +27,11 @@ use media_tagger_core::models::{
     AssetQuerySectionsResult, AssetSummary, BulkFavoriteSummary, BulkMediaGroupSummary,
     BulkTagMergeSummary, ClearLibrarySummary, CsvExportSummary, CsvImportSummary,
     DbBundleExportSummary, DbBundleImportSummary, DbBundleInspection, DbRootMapping,
-    DeleteAssetSummary, DuplicateResolutionBatchInput, DuplicateResolutionBatchSummary,
-    DuplicateScanSummary, RemoveRootSummary, ScanRoot, ScanSummary, SelectionMutationResult,
-    SetAssetTagsSummary, StartAssetQueryResult, TagListPage, ThumbnailRenderSummary,
+    DeleteAssetSummary, DeleteTagSummary, DuplicateResolutionBatchInput,
+    DuplicateResolutionBatchSummary, DuplicateScanSummary, RemoveRootSummary, RenameTagSummary,
+    ScanRoot, ScanSummary, SelectionMutationResult, SetAssetTagsSummary, SetTagMetaTagsSummary,
+    StartAssetQueryResult, TagCategory, TagCategoryFilter, TagCategoryMove, TagDefinitionPage,
+    TagDefinitionRow, TagIcon, TagInfo, TagLinks, TagListPage, ThumbnailRenderSummary,
     VideoToolStatus,
 };
 
@@ -55,6 +57,8 @@ pub const DEFAULT_QUERY_PAGE_SIZE: usize = 128;
 pub const MAX_SUMMARY_BATCH: usize = 256;
 /// Length of a thumbnail version token (`AssetSummary::thumb_version`).
 pub const THUMB_VERSION_LEN: usize = 16;
+/// Most tags one [`Backend::get_tag_icons`] call accepts.
+pub const MAX_TAG_ICON_BATCH: usize = 256;
 
 /// The media kinds a query can be narrowed to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -290,10 +294,13 @@ pub trait Backend: Send + Sync + 'static {
 
     // Tags, favorites and media groups.
 
+    /// Replaces the tags of one asset. A tag the write creates gets the category
+    /// `new_tags_category` in the same transaction; an existing tag keeps its own.
     fn set_asset_tags(
         &self,
         asset_id: i64,
         tags: Vec<String>,
+        new_tags_category: Option<i64>,
     ) -> BackendResult<SetAssetTagsSummary>;
     fn merge_asset_tags_bulk(
         &self,
@@ -316,6 +323,77 @@ pub trait Backend: Send + Sync + 'static {
         updates: Vec<MediaGroupUpdate>,
         media_group_key: Option<String>,
     ) -> BackendResult<BulkMediaGroupSummary>;
+
+    // Tag definitions (tags v2, ADR 0076): the tags page and the vocabulary's styles.
+    // Refusals carry the texts of `media_tagger_core::models::tag_errors`.
+
+    /// A page of the tags page: tags with their definition, media count and meta-tag
+    /// count, filtered by a literal name substring and a category, ordered by name.
+    fn list_tag_definitions(
+        &self,
+        query: String,
+        category: TagCategoryFilter,
+        offset: i64,
+        limit: i64,
+    ) -> BackendResult<TagDefinitionPage>;
+    /// One row of the tags page (its media count is the delete confirmation's), or
+    /// `None` when no tag has the ID.
+    fn get_tag_definition(&self, tag_id: i64) -> BackendResult<Option<TagDefinitionRow>>;
+    /// The direct meta-tags of a tag and the tags that have it as a meta-tag.
+    fn get_tag_links(&self, tag_id: i64) -> BackendResult<TagLinks>;
+    /// Creates a defined tag; a name another tag has is refused (`TAG_EXISTS`).
+    fn create_tag(&self, name: String, category_id: Option<i64>) -> BackendResult<TagInfo>;
+    /// Sets both colours (`0xRRGGBBAA`; `None`: the category's or the theme's).
+    fn update_tag_style(
+        &self,
+        tag_id: i64,
+        text_color: Option<u32>,
+        bg_color: Option<u32>,
+    ) -> BackendResult<TagInfo>;
+    fn set_tag_category(&self, tag_id: i64, category_id: Option<i64>) -> BackendResult<TagInfo>;
+    /// Makes the tag's icon from the picture at `path` (PNG, JPEG, WebP or the first
+    /// frame of a GIF, within the core's size and pixel limits): a 64×64 PNG with a new
+    /// `icon_version`.
+    fn set_tag_icon(&self, tag_id: i64, path: String) -> BackendResult<TagInfo>;
+    fn clear_tag_icon(&self, tag_id: i64) -> BackendResult<TagInfo>;
+    /// The icons of at most [`MAX_TAG_ICON_BATCH`] tags; tags without one are left out.
+    fn get_tag_icons(&self, tag_ids: Vec<i64>) -> BackendResult<Vec<TagIcon>>;
+    /// Replaces the meta-tags of a tag; a new name creates a defined tag. A self-link
+    /// or a cycle is refused and nothing is written. A changed set bumps the library
+    /// revision.
+    fn set_tag_meta_tags(
+        &self,
+        tag_id: i64,
+        meta_tags: Vec<String>,
+    ) -> BackendResult<SetTagMetaTagsSummary>;
+    fn list_tag_categories(&self) -> BackendResult<Vec<TagCategory>>;
+    fn create_tag_category(
+        &self,
+        name: String,
+        text_color: Option<u32>,
+        bg_color: Option<u32>,
+    ) -> BackendResult<TagCategory>;
+    fn update_tag_category(
+        &self,
+        category_id: i64,
+        name: String,
+        text_color: Option<u32>,
+        bg_color: Option<u32>,
+    ) -> BackendResult<TagCategory>;
+    /// Deletes a category; its tags stay without one. Returns how many tags it had.
+    fn delete_tag_category(&self, category_id: i64) -> BackendResult<usize>;
+    /// Moves a category one place; returns every category in the new order.
+    fn move_tag_category(
+        &self,
+        category_id: i64,
+        direction: TagCategoryMove,
+    ) -> BackendResult<Vec<TagCategory>>;
+    /// Renames a tag, merging it into the tag that already has the name. Rewrites
+    /// assignments across the library: call it inside the library's mutation barrier.
+    fn rename_tag(&self, tag_id: i64, new_name: String) -> BackendResult<RenameTagSummary>;
+    /// Removes a tag from every asset and deletes its definition. Call it inside the
+    /// library's mutation barrier.
+    fn delete_tag(&self, tag_id: i64) -> BackendResult<DeleteTagSummary>;
 
     // Selection.
 

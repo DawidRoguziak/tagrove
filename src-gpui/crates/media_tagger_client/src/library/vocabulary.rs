@@ -263,7 +263,8 @@ impl KnownTags {
             }
         };
         let empty = page.items.is_empty();
-        pass.items.extend(page.items);
+        pass.items
+            .extend(page.items.into_iter().map(|tag| tag.name));
         let total = usize::try_from(page.total).unwrap_or(0);
         if !empty && pass.items.len() < total {
             let (request, effect) = self.load_page(pass.items.len());

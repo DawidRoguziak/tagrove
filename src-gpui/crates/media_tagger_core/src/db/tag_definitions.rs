@@ -5,8 +5,10 @@
 
 use super::*;
 
-/// The four tables and two indexes of tag definitions, created by `init_schema`
+/// The four tables and three indexes of tag definitions, created by `init_schema`
 /// (schema version 4). `tags`, `asset_tags` and `assets` are unchanged.
+/// `idx_tag_icons_version` covers the icon version, so a list of tags reads it without
+/// the icon's bytes (`tag_catalog.rs`).
 pub(super) const TAG_DEFINITION_SCHEMA_SQL: &str = "
     CREATE TABLE IF NOT EXISTS tag_categories (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,6 +36,7 @@ pub(super) const TAG_DEFINITION_SCHEMA_SQL: &str = "
     );
     CREATE INDEX IF NOT EXISTS idx_tag_links_meta ON tag_links(meta_tag_id, tag_id);
     CREATE INDEX IF NOT EXISTS idx_tag_meta_category ON tag_meta(category_id);
+    CREATE INDEX IF NOT EXISTS idx_tag_icons_version ON tag_icons(tag_id, version);
 ";
 
 /// The tables of tag definitions. A database has all of them or none (a backup of a
@@ -550,7 +553,7 @@ mod tests {
         upsert_asset(&conn, &asset("/media/a.jpg")).unwrap();
         conn.execute_batch(
             "INSERT INTO tags(id, name) VALUES
-               (1, 'cat'), (2, ' cat'), (3, 'blond'), (4, 'dawid'), (5, 'x'), (6, 'dog'), (7, ' dog');
+               (1, 'cat'), (2, ' cat'), (3, 'blond'), (4, 'dana'), (5, 'x'), (6, 'dog'), (7, ' dog');
              INSERT INTO asset_tags(asset_id, tag_id) VALUES (1, 2), (1, 7);
              UPDATE assets SET tag_count = 2;
              INSERT INTO tag_categories(id, name, position) VALUES (1, 'People', 0);
@@ -566,7 +569,7 @@ mod tests {
 
         set_asset_tags(&conn, 1, &["cat".into(), "dog".into()]).unwrap();
 
-        assert_eq!(names(&conn), ["blond", "cat", "dawid", "dog", "x"]);
+        assert_eq!(names(&conn), ["blond", "cat", "dana", "dog", "x"]);
         assert_eq!(list_asset_tags(&conn, 1).unwrap(), ["cat", "dog"]);
         // Fields the kept tag has stay; the ones it lacks come from the duplicate.
         assert_eq!(
@@ -666,8 +669,8 @@ mod tests {
     #[test]
     fn an_older_library_upgrades_to_version_4_in_place_and_again_without_change() {
         let fresh = tag_definition_objects(&open());
-        // Four tables, two indexes and the two automatic ones of the unique keys.
-        assert_eq!(fresh.len(), 8, "{fresh:?}");
+        // Four tables, three indexes and the two automatic ones of the unique keys.
+        assert_eq!(fresh.len(), 9, "{fresh:?}");
         for (version, compatibility) in [
             (1, BackupSchemaCompatibility::Version1),
             (2, BackupSchemaCompatibility::Version2),

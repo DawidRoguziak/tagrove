@@ -112,13 +112,8 @@ impl Fx {
                 })
             })
             .on_get_asset_details(|id| Ok(Some(details(id, &["cat"]))))
-            .on_list_tags(|_, _, _| {
-                Ok(TagListPage {
-                    items: list(&["cat", "dog"]),
-                    total: 2,
-                })
-            })
-            .on_set_asset_tags(|id, tags| Ok(saved(id, tags)))
+            .on_list_tags(|_, _, _| Ok(TagListPage::of_names(list(&["cat", "dog"]), 2)))
+            .on_set_asset_tags(|id, tags, _| Ok(saved(id, tags)))
             .on_set_asset_favorite(|_, _| Ok(()))
             .on_set_asset_media_group(|_, _, _| Ok(()))
             .on_delete_asset(|_| {
@@ -221,7 +216,7 @@ impl Fx {
             .calls()
             .into_iter()
             .filter_map(|call| match call {
-                Call::SetAssetTags { asset_id, tags } => Some((asset_id, tags)),
+                Call::SetAssetTags { asset_id, tags, .. } => Some((asset_id, tags)),
                 _ => None,
             })
             .collect()
@@ -344,7 +339,7 @@ fn a_failed_save_keeps_the_newest_tags_for_retry() {
     let mut fx = Fx::new(3);
     fx.open(1);
     fx.backend
-        .on_set_asset_tags(|_, _| Err(BackendError::rejected("failed")));
+        .on_set_asset_tags(|_, _, _| Err(BackendError::rejected("failed")));
     fx.save(&["a"]);
     fx.save(&["b"]);
     fx.settle();
@@ -352,7 +347,8 @@ fn a_failed_save_keeps_the_newest_tags_for_retry() {
     assert_eq!(fx.view().tag_editor(), ["b"]);
     assert_eq!(fx.tag_saves().len(), 1);
 
-    fx.backend.on_set_asset_tags(|id, tags| Ok(saved(id, tags)));
+    fx.backend
+        .on_set_asset_tags(|id, tags, _| Ok(saved(id, tags)));
     fx.lightbox(LightboxCommand::Close);
     fx.select(1);
     fx.lightbox(LightboxCommand::RetryTags);

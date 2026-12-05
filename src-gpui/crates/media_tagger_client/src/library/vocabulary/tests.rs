@@ -20,17 +20,14 @@ struct Fixture {
 }
 
 fn page(items: &[&str], total: i64) -> BackendResult<TagListPage> {
-    Ok(TagListPage {
-        items: items.iter().map(|item| (*item).to_owned()).collect(),
-        total,
-    })
+    Ok(TagListPage::of_names(items.iter().copied(), total))
 }
 
 fn numbered(range: std::ops::Range<usize>, total: i64) -> BackendResult<TagListPage> {
-    Ok(TagListPage {
-        items: range.map(|index| format!("tag-{index}")).collect(),
+    Ok(TagListPage::of_names(
+        range.map(|index| format!("tag-{index}")),
         total,
-    })
+    ))
 }
 
 impl Fixture {

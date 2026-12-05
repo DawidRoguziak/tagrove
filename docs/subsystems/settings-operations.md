@@ -104,6 +104,10 @@ The danger-zone button opens a named confirmation. No clear runs until YES is ch
 
 If the barrier itself is refused, the operation never ran: the library (and, except for CSV import, the roots) is read again all the same and the refusal is shown as the operation's error. This holds for CSV import and restore as well.
 
+## Tag rename, merge and delete
+
+The core has the use cases (`rename_tag`, `delete_tag` of the `Backend` port, `usecases/tags.rs`); no settings operation calls them yet. Each rewrites the assignments of one tag across the library in one immediate SQLite transaction on an ordinary admitted connection and bumps the library revision in it, as CSV import does; neither takes a workflow lock, because neither touches files or thumbnails. Like CSV import, they are meant to run as operations of the runner inside the library's mutation barrier, ending with `LibraryReset::Identity` (plan tags v2, stage 8); until then that is a convention, not something the core enforces. The answers carry what a confirmation and a summary need: `get_tag_definition` gives the media count before a delete, `RenameTagSummary` says whether the rename merged and how many assets carried the tag, `DeleteTagSummary` how many assets lost it. Storage rules: [database](database.md#reads-and-writes-of-definitions).
+
 ## Duplicate resolver
 
 "Start" opens the resolver and scans (`find_duplicate_assets` with its `duplicates-scan` progress, without maintenance loading). "Rescan" scans without changing dialog visibility. The model keeps the scan's groups, counts and revision; `Settings::duplicate_scan_generation` advances with every result that replaced them.

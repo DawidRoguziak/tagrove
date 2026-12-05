@@ -96,9 +96,9 @@ fn backend_end_to_end_csv_merge_and_library_clear_workflow() {
     assert_eq!(page.items[0].path, a.to_string_lossy().to_string());
 
     let all_tags = db::list_tags_page(&conn, "", 0, 500).expect("list tags");
-    assert!(all_tags.items.iter().any(|tag| tag == "vacation"));
-    assert!(all_tags.items.iter().any(|tag| tag == "summer"));
-    assert!(all_tags.items.iter().any(|tag| tag == "travel"));
+    assert!(all_tags.items.iter().any(|tag| tag.name == "vacation"));
+    assert!(all_tags.items.iter().any(|tag| tag.name == "summer"));
+    assert!(all_tags.items.iter().any(|tag| tag.name == "travel"));
 
     let (processed_groups, updated_groups) = db::set_assets_media_group_bulk(
         &mut conn,

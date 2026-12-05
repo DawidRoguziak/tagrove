@@ -186,13 +186,8 @@ impl Fx {
             })
             .on_get_asset_summaries_by_ids(|ids| Ok(ids.into_iter().map(asset).collect()))
             .on_get_asset_details(|id| Ok(Some(details(id, &["cat"]))))
-            .on_list_tags(|_, _, _| {
-                Ok(TagListPage {
-                    items: list(&["cat", "dog"]),
-                    total: 2,
-                })
-            })
-            .on_set_asset_tags(|id, tags| Ok(saved(id, tags)))
+            .on_list_tags(|_, _, _| Ok(TagListPage::of_names(list(&["cat", "dog"]), 2)))
+            .on_set_asset_tags(|id, tags, _| Ok(saved(id, tags)))
             .on_merge_asset_tags_bulk(|ids, tags| Ok(merged(ids, tags)))
             .on_toggle_assets_favorite_bulk(|ids| {
                 Ok(BulkFavoriteSummary {
@@ -384,7 +379,7 @@ impl Fx {
             .calls()
             .into_iter()
             .filter_map(|call| match call {
-                Call::SetAssetTags { asset_id, tags } => Some((asset_id, tags)),
+                Call::SetAssetTags { asset_id, tags, .. } => Some((asset_id, tags)),
                 _ => None,
             })
             .collect()
@@ -520,7 +515,7 @@ fn retains_canonical_tags_after_rejection_and_allows_retry() {
     let mut fx = Fx::new(2);
     fx.select(&[1]);
     let mut writes = 0;
-    fx.backend.on_set_asset_tags(move |id, tags| {
+    fx.backend.on_set_asset_tags(move |id, tags, _| {
         writes += 1;
         if writes == 1 {
             rejected()
@@ -1158,7 +1153,7 @@ fn does_not_reset_current_group_drafts_or_failures_when_a_retired_save_settles()
 fn does_not_update_a_disposed_controller_when_a_request_rejects() {
     let mut fx = Fx::new(2);
     fx.select(&[1]);
-    fx.backend.on_set_asset_tags(|_, _| rejected());
+    fx.backend.on_set_asset_tags(|_, _, _| rejected());
     let request = fx.add("dog");
     fx.send(RuntimeInput::Bulk(BulkInput::Dispose));
     fx.settle();
@@ -1297,7 +1292,7 @@ fn refreshes_a_matching_tag_filter_after_single_removal() {
         include: list(&["cat"]),
         ..LibraryFilters::default()
     });
-    fx.backend.on_set_asset_tags(|id, tags| {
+    fx.backend.on_set_asset_tags(|id, tags, _| {
         Ok(SetAssetTagsSummary {
             query_impact: TagQueryImpact::Tags {
                 changed_tags: list(&["cat"]),
@@ -1778,7 +1773,7 @@ fn ignores_a_retired_selections_tag_save_without_clearing_the_new_draft_or_steal
         let mut fx = Fx::new(2);
         fx.select(&[1]);
         if !succeeds {
-            fx.backend.on_set_asset_tags(|_, _| rejected());
+            fx.backend.on_set_asset_tags(|_, _, _| rejected());
         }
         let mut dock = Dock::new();
         fx.sync_dock(&mut dock);
@@ -1834,7 +1829,7 @@ fn asks_for_the_tag_field_focus_once_a_save_ended_and_the_field_is_enabled() {
 fn retains_the_added_tag_not_the_typed_prefix_when_saving_fails() {
     let mut fx = Fx::new(2);
     fx.select(&[1]);
-    fx.backend.on_set_asset_tags(|_, _| rejected());
+    fx.backend.on_set_asset_tags(|_, _, _| rejected());
     let mut dock = Dock::new();
     fx.sync_dock(&mut dock);
     dock.set_tag_draft("tra".into());

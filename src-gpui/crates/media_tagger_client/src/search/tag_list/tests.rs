@@ -10,10 +10,7 @@ fn vocabulary(items: &[&str]) -> Arc<Vec<String>> {
 }
 
 fn page(items: &[&str], total: i64) -> BackendResult<TagListPage> {
-    Ok(TagListPage {
-        items: items.iter().map(|item| (*item).to_owned()).collect(),
-        total,
-    })
+    Ok(TagListPage::of_names(items.iter().copied(), total))
 }
 
 fn offline() -> BackendResult<TagListPage> {

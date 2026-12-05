@@ -114,3 +114,4 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0074](0074-mutation-pass-in-the-review-opt-in.md) | The mutation pass is part of the review, opt-in in /review-changes | Accepted | 2026-12-04 |
 | [0075](0075-settings-show-one-page-at-a-time.md) | The settings show one page at a time | Accepted | 2026-12-05 |
 | [0076](0076-tag-definitions-schema-version-4-and-the-orphan-rule.md) | Tag definitions, schema version 4 and the orphan rule | Accepted | 2026-12-05 |
+| [0077](0077-tag-definitions-on-the-backend-port.md) | Tag definitions on the Backend port | Accepted | 2026-12-05 |

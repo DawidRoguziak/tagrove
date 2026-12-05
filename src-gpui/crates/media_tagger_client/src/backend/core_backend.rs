@@ -31,16 +31,18 @@ use media_tagger_core::{
         AssetQuerySectionsResult, AssetSummary, BulkFavoriteSummary, BulkMediaGroupSummary,
         BulkTagMergeSummary, ClearLibrarySummary, CsvExportSummary, CsvImportSummary,
         DbBundleExportSummary, DbBundleImportSummary, DbBundleInspection, DbRootMapping,
-        DeleteAssetSummary, DuplicateResolutionBatchInput, DuplicateResolutionBatchSummary,
-        DuplicateScanSummary, RemoveRootSummary, ScanProgress, ScanRoot, ScanSummary,
-        SelectionMutationResult, SetAssetTagsSummary, StartAssetQueryResult, TagListPage,
-        ThumbnailRenderSummary, VideoToolStatus,
+        DeleteAssetSummary, DeleteTagSummary, DuplicateResolutionBatchInput,
+        DuplicateResolutionBatchSummary, DuplicateScanSummary, RemoveRootSummary, RenameTagSummary,
+        ScanProgress, ScanRoot, ScanSummary, SelectionMutationResult, SetAssetTagsSummary,
+        SetTagMetaTagsSummary, StartAssetQueryResult, TagCategory, TagCategoryFilter,
+        TagCategoryMove, TagDefinitionPage, TagDefinitionRow, TagIcon, TagInfo, TagLinks,
+        TagListPage, ThumbnailRenderSummary, VideoToolStatus,
     },
     services::{
         asset_query_service, selection_service,
         thumb_service::{self, PendingThumbnail, ThumbnailRequestMode, ThumbnailRequestOutcome},
     },
-    usecases::{assets, import_export, scan, thumbs, video},
+    usecases::{assets, import_export, scan, tags, thumbs, video},
 };
 
 use super::{
@@ -54,6 +56,7 @@ use crate::{
 };
 
 const _: () = assert!(super::THUMB_VERSION_LEN == media_tagger_core::thumbs::THUMB_VERSION_LEN);
+const _: () = assert!(super::MAX_TAG_ICON_BATCH == tags::MAX_TAG_ICON_BATCH);
 
 /// The core's tag rule (`media_tagger_core::utils::tags`) for
 /// [`crate::library::tags`], so the client has no second implementation of it:
@@ -344,10 +347,12 @@ impl Backend for CoreBackend {
         &self,
         asset_id: i64,
         tags: Vec<String>,
+        new_tags_category: Option<i64>,
     ) -> BackendResult<SetAssetTagsSummary> {
         rejected(assets::set_asset_tags_service(
             asset_id,
             tags,
+            new_tags_category,
             self.state()?,
         ))
     }
@@ -406,6 +411,143 @@ impl Backend for CoreBackend {
             media_group_key,
             self.state()?,
         ))
+    }
+
+    fn list_tag_definitions(
+        &self,
+        query: String,
+        category: TagCategoryFilter,
+        offset: i64,
+        limit: i64,
+    ) -> BackendResult<TagDefinitionPage> {
+        let database = &self.state()?.database;
+        Ok(tags::list_tag_definitions_service(
+            database, &query, category, offset, limit,
+        )?)
+    }
+
+    fn get_tag_definition(&self, tag_id: i64) -> BackendResult<Option<TagDefinitionRow>> {
+        let database = &self.state()?.database;
+        Ok(tags::get_tag_definition_service(database, tag_id)?)
+    }
+
+    fn get_tag_links(&self, tag_id: i64) -> BackendResult<TagLinks> {
+        let database = &self.state()?.database;
+        Ok(tags::get_tag_links_service(database, tag_id)?)
+    }
+
+    fn create_tag(&self, name: String, category_id: Option<i64>) -> BackendResult<TagInfo> {
+        let database = &self.state()?.database;
+        Ok(tags::create_tag_service(database, &name, category_id)?)
+    }
+
+    fn update_tag_style(
+        &self,
+        tag_id: i64,
+        text_color: Option<u32>,
+        bg_color: Option<u32>,
+    ) -> BackendResult<TagInfo> {
+        let database = &self.state()?.database;
+        Ok(tags::update_tag_style_service(
+            database, tag_id, text_color, bg_color,
+        )?)
+    }
+
+    fn set_tag_category(&self, tag_id: i64, category_id: Option<i64>) -> BackendResult<TagInfo> {
+        let database = &self.state()?.database;
+        Ok(tags::set_tag_category_service(
+            database,
+            tag_id,
+            category_id,
+        )?)
+    }
+
+    fn set_tag_icon(&self, tag_id: i64, path: String) -> BackendResult<TagInfo> {
+        let database = &self.state()?.database;
+        Ok(tags::set_tag_icon_service(database, tag_id, &path)?)
+    }
+
+    fn clear_tag_icon(&self, tag_id: i64) -> BackendResult<TagInfo> {
+        let database = &self.state()?.database;
+        Ok(tags::clear_tag_icon_service(database, tag_id)?)
+    }
+
+    fn get_tag_icons(&self, tag_ids: Vec<i64>) -> BackendResult<Vec<TagIcon>> {
+        let database = &self.state()?.database;
+        Ok(tags::get_tag_icons_service(database, &tag_ids)?)
+    }
+
+    fn set_tag_meta_tags(
+        &self,
+        tag_id: i64,
+        meta_tags: Vec<String>,
+    ) -> BackendResult<SetTagMetaTagsSummary> {
+        let database = &self.state()?.database;
+        Ok(tags::set_tag_meta_tags_service(
+            database, tag_id, meta_tags,
+        )?)
+    }
+
+    fn list_tag_categories(&self) -> BackendResult<Vec<TagCategory>> {
+        let database = &self.state()?.database;
+        Ok(tags::list_tag_categories_service(database)?)
+    }
+
+    fn create_tag_category(
+        &self,
+        name: String,
+        text_color: Option<u32>,
+        bg_color: Option<u32>,
+    ) -> BackendResult<TagCategory> {
+        let database = &self.state()?.database;
+        Ok(tags::create_tag_category_service(
+            database, &name, text_color, bg_color,
+        )?)
+    }
+
+    fn update_tag_category(
+        &self,
+        category_id: i64,
+        name: String,
+        text_color: Option<u32>,
+        bg_color: Option<u32>,
+    ) -> BackendResult<TagCategory> {
+        let database = &self.state()?.database;
+        Ok(tags::update_tag_category_service(
+            database,
+            category_id,
+            &name,
+            text_color,
+            bg_color,
+        )?)
+    }
+
+    fn delete_tag_category(&self, category_id: i64) -> BackendResult<usize> {
+        let database = &self.state()?.database;
+        Ok(tags::delete_tag_category_service(database, category_id)?)
+    }
+
+    fn move_tag_category(
+        &self,
+        category_id: i64,
+        direction: TagCategoryMove,
+    ) -> BackendResult<Vec<TagCategory>> {
+        let database = &self.state()?.database;
+        Ok(tags::move_tag_category_service(
+            database,
+            category_id,
+            direction,
+        )?)
+    }
+
+    fn rename_tag(&self, tag_id: i64, new_name: String) -> BackendResult<RenameTagSummary> {
+        let database = &self.state()?.database;
+        Ok(tags::rename_tag_service(database, tag_id, &new_name)?)
+    }
+
+    fn delete_tag(&self, tag_id: i64) -> BackendResult<DeleteTagSummary> {
+        let database = &self.state()?.database;
+        Ok(tags::delete_tag_service(database, tag_id)?)
     }
 
     fn apply_selection_mutation(

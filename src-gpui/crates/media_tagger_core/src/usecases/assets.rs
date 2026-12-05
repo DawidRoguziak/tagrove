@@ -190,9 +190,13 @@ fn normalize_query_filters(
     })
 }
 
+/// Replaces the tags of one asset. A tag this write creates gets the category
+/// `new_tags_category` in the same transaction (`None`: no category); an existing tag
+/// keeps its own.
 pub fn set_asset_tags_service(
     asset_id: i64,
     tags: Vec<String>,
+    new_tags_category: Option<i64>,
     state: &AppState,
 ) -> Result<SetAssetTagsSummary, String> {
     (|| {
@@ -200,7 +204,12 @@ pub fn set_asset_tags_service(
         let started = Instant::now();
         let mut conn = state.database.admit()?.user_write_connection()?;
         let pool_wait = started.elapsed();
-        let summary = db::set_asset_tags_with_revision(&mut conn, asset_id, &tags)?;
+        let summary = db::set_asset_tags_in_category_with_revision(
+            &mut conn,
+            asset_id,
+            &tags,
+            new_tags_category,
+        )?;
         log_user_write_perf("set_asset_tags", started, pool_wait);
         Ok(summary)
     })()

@@ -200,6 +200,19 @@ fn open(
     (window, cx, dock)
 }
 
+/// Enter on a focused button: GPUI's keyboard click completes on the key's release.
+fn press_enter(cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").expect("a key"),
+    });
+}
+
+fn focused_option(dock: &Entity<BulkDock>, cx: &mut VisualTestContext) -> Option<usize> {
+    let dock = dock.clone();
+    cx.update(|window, cx| dock.read(cx).category_option_focused(window))
+}
+
 fn scope(dock: &Entity<BulkDock>, cx: &VisualTestContext) -> Option<TagCategoryFilter> {
     dock.read_with(cx, |dock, cx| dock.editor().read(cx).props().scope)
 }
@@ -374,6 +387,56 @@ fn more_categories_get_a_list(cx: &mut TestAppContext) {
     assert_eq!(
         dock.read_with(&cx, |dock, _| dock.dock().tag_category()),
         Some(14)
+    );
+}
+
+/// The list is drawn deferred, so its tab stops come last in the window: opening it moves
+/// the focus onto the chosen option, and Tab walks the options from there (Enter chooses).
+#[gpui::test]
+fn the_focus_goes_into_the_open_list_and_tab_walks_its_options(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(6);
+    let (_window, mut cx, dock) = open(&fixture, cx);
+    let button = cx
+        .debug_bounds(bulk_dock::CATEGORY_BUTTON_ID)
+        .expect("the list's button");
+    cx.simulate_click(button.center(), Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(dock.read_with(&cx, |dock, _| dock.category_list_open()));
+
+    // The tags without a category are chosen: Tab goes to the first category, which Enter
+    // chooses, and the list closes.
+    assert_eq!(
+        focused_option(&dock, &mut cx),
+        Some(0),
+        "the chosen option has the focus"
+    );
+    cx.simulate_keystrokes("tab");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        focused_option(&dock, &mut cx),
+        Some(1),
+        "Tab reached the next option"
+    );
+    press_enter(&mut cx);
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        dock.read_with(&cx, |dock, _| dock.dock().tag_category()),
+        Some(10)
+    );
+    assert!(!dock.read_with(&cx, |dock, _| dock.category_list_open()));
+
+    // Opened again, the list starts on the chosen category: Shift+Tab goes back to the tags
+    // without one.
+    cx.simulate_click(button.center(), Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(dock.read_with(&cx, |dock, _| dock.category_list_open()));
+    cx.simulate_keystrokes("shift-tab");
+    settle(&fixture, &mut cx);
+    press_enter(&mut cx);
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        dock.read_with(&cx, |dock, _| dock.dock().tag_category()),
+        None
     );
 }
 

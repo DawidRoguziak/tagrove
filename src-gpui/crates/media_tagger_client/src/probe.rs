@@ -268,6 +268,13 @@ pub enum Target<'a> {
     Field(&'a str),
     /// The gallery's timeline rail.
     TimelineRail,
+    /// A control without a label key or a text field of its own, by an id of lowercase
+    /// letters, digits and dashes: a tag's row on the tags page (`tags-row-<name>`), the
+    /// category choices of its modal (`tag-category-none`, `tag-category-<id>`), the hex
+    /// fields of its two pickers (`tag-text-hex`, `tag-background-hex`) and the category
+    /// switch of the bulk dock (`bulk-category-switch`, `bulk-category-button`,
+    /// `bulk-category-option-none`, `bulk-category-option-<id>`).
+    Control(&'a str),
 }
 
 impl<'a> Target<'a> {
@@ -284,6 +291,7 @@ impl<'a> Target<'a> {
             Self::Button(key) => format!("button:{key}"),
             Self::Field(id) => format!("field:{id}"),
             Self::TimelineRail => "timeline-rail".to_owned(),
+            Self::Control(id) => format!("control:{id}"),
         }
     }
 
@@ -328,6 +336,7 @@ impl<'a> Target<'a> {
             "settings-nav" if id(rest) => Some(Self::SettingsNav(rest)),
             "button" if key(rest) => Some(Self::Button(rest)),
             "field" if id(rest) => Some(Self::Field(rest)),
+            "control" if id(rest) => Some(Self::Control(rest)),
             _ => None,
         }
     }
@@ -1514,6 +1523,11 @@ mod tests {
             ),
             ("timeline-rail", Target::TimelineRail),
             ("field:lightbox-tag", Target::Field("lightbox-tag")),
+            ("control:tags-row-dana", Target::Control("tags-row-dana")),
+            (
+                "control:tag-category-none",
+                Target::Control("tag-category-none"),
+            ),
         ] {
             assert_eq!(Target::parse(name), Some(target), "{name}");
             assert_eq!(target.name(), name);
@@ -1544,6 +1558,9 @@ mod tests {
             "button:a/b",
             "field:",
             "field:Lightbox",
+            "control:",
+            "control:Tags-row",
+            "control:a b",
             "lightbox:close",
             long.as_str(),
         ] {

@@ -50,7 +50,7 @@ bun run gpui:control stop <session>                    # always stop what you st
 Aim at named targets instead of pixels with `@name` (`click <session> @search-field`, `drag <session> @tile:0 @tile:5`);
 `locate <session> <name>` prints where a target is drawn. The names are the allowlist of
 `testing.md`, "Named targets" (`tile:<n>`, `search-field`, `settings-button`, `bulk-toggle`,
-`button:<i18n-key>`, `field:<id>`, `timeline-rail`, ...).
+`button:<i18n-key>`, `field:<id>`, `control:<id>`, `timeline-rail`, ...).
 
 The search field draws each token followed by a space as a chip before its input (ADR 0072):
 `type <session> "cat -dog "` gives two chips and an empty input (`search.text` is the whole
@@ -80,6 +80,40 @@ bun run gpui:control click <session> @settings-nav:appearance
 bun run gpui:control click <session> @button:settings.palette.tealCoral
 bun run gpui:control wait <session> palette teal-coral
 ```
+
+Tags (plan "tags v2"). `--scenario settings-tags` opens the Tags page on the control seed with the
+categories People (id 1) and Traits (id 2), the tags `dana` and `eli` (People), `blond` (Traits) and
+`cat` (no definition), and the link dana -> blond. A tag's row is `@control:tags-row-<name>`; its modal
+opens with a click and Escape closes it. The recipes, each on the page or window it names:
+
+```sh
+# an icon through the file dialog (a PNG, JPEG, WebP or GIF inside the scratch root, e.g. icons/dana.png)
+bun run gpui:control dialog <session> icons/dana.png
+bun run gpui:control click <session> @control:tags-row-dana
+bun run gpui:control click <session> @button:settings.tags.editor.chooseIcon
+# colours: the hex field of each picker takes #RRGGBBAA and Enter writes it
+bun run gpui:control click <session> @control:tag-text-hex      # then keys Control a, type "#ff0000ff", keys Enter
+bun run gpui:control click <session> @control:tag-background-hex
+# a category of the modal (none or the category's ID) and a meta-tag (the modal's field is field:lightbox-tag)
+bun run gpui:control click <session> @control:tag-category-1
+bun run gpui:control click <session> @field:lightbox-tag        # type "eli", keys Enter
+# rename, merge and delete: the name field, then the button; a name that is taken and a delete ask first
+bun run gpui:control click <session> @field:tag-name            # keys Control a, type "kit"
+bun run gpui:control click <session> @button:settings.tags.editor.rename
+bun run gpui:control click <session> @button:settings.tags.operations.merge   # or .delete after settings.tags.editor.deleteTag
+```
+
+A modal's body scrolls: a target it clips is refused by `locate`, so `wheel <session> 720 450 4` until it
+is drawn. Category buckets: the lightbox has one tag field a category, `@field:lightbox-tag` for the
+tags without one and `@field:lightbox-tag-<id>` for a category; `probe` shows them as
+`lightbox.asset.buckets` (`[{category, name, tags}]`) and `notices` carries a refused name (a tag of
+another category). A chip's × is `@control:lightbox-tag-<id>-remove-<n>`. The dock's tag field works in
+the category its switch shows (`dock.tagCategory`): with up to four categories the switch is the segmented
+group `@control:bulk-category-switch` (click its first option, then the arrow keys), with more a button
+`@control:bulk-category-button` that opens a list whose options are
+`@control:bulk-category-option-none` and `-<id>`; the focus goes into the list, and Tab and Shift+Tab walk
+its options. After `halt`, `tag_categories`, `tag_meta`, `tag_icons` and `tag_links` hold the writes
+(`e2e/gpui/specs/tags-v2.js` has the queries).
 
 Every input command returns once the application is idle again, with a snapshot; a script of
 commands needs no sleeps. The first input activates the window (focus rings and the caret need an

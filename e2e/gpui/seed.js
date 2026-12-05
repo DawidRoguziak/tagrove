@@ -16,6 +16,8 @@ import { copyPngFixtures, createPlayableFixtures } from "../fixtures.js";
 // at startup (`seed_media`, src-gpui/crates/media_tagger_gpui/src/scenario.rs).
 // `broken` is `control` and two more files (`addBrokenFiles`): a PNG that is not a picture and a
 // small valid MP4 that a test can corrupt later.
+// `tags` is `control` as it stands: the application makes the tag definitions of the scenario
+// (categories, defined tags and a link) before its window opens (`Seed::Tags`, scenario.rs).
 // `large:<n>` (`LARGE_SEED`, 1 to `LARGE_SEED_MAX`) is a generator for the scale tier, no scenario
 // seed: it is not in SEEDS, but `validateSeed` and `seedMedia` accept it.
 export const SEEDS = Object.freeze([
@@ -24,7 +26,8 @@ export const SEEDS = Object.freeze([
   "duplicates",
   "timeline",
   "startup-roots",
-  "broken"
+  "broken",
+  "tags"
 ]);
 const execFileAsync = promisify(execFile);
 export const CONTROL_PNG_PREFIX = "control";

@@ -8,7 +8,7 @@
 //! touches neither a display nor the disk.
 //!
 //! A scenario with media ([`Seed::Control`], [`Seed::Duplicates`], [`Seed::Timeline`],
-//! [`Seed::Broken`]; [`Seed::StartupRoots`] adds its two subfolders as two roots, one with the
+//! [`Seed::Broken`], [`Seed::Tags`]; [`Seed::StartupRoots`] adds its two subfolders as two roots, one with the
 //! startup scan on)
 //! indexes the directory the harness seeded and named in
 //! `MEDIATAGGER_GPUI_SCENARIO_MEDIA`: [`seed_library`] adds it as the one scan root and scans it
@@ -16,6 +16,7 @@
 //! group of [`Seed::Timeline`] is written there as well.
 
 use std::{
+    collections::HashMap,
     ffi::OsString,
     fmt::{Display, Formatter},
     path::Path,
@@ -26,9 +27,9 @@ use media_tagger_client::{
     bulk::build_bulk_media_group_assignments,
     runtime::DEFAULT_TILE_SIZE,
     scenario::{
-        self, Scenario, ScenarioClick, ScenarioDock, ScenarioLightbox, ScenarioSearch,
-        ScenarioSettings, ScenarioTagList, ScenarioTags, Seed, SCENARIO_MEDIA_VARIABLE,
-        STARTUP_ROOT_MARKED, STARTUP_ROOT_UNMARKED,
+        self, Scenario, ScenarioClick, ScenarioDefinitions, ScenarioDock, ScenarioLightbox,
+        ScenarioSearch, ScenarioSettings, ScenarioTagList, ScenarioTags, Seed,
+        SCENARIO_MEDIA_VARIABLE, STARTUP_ROOT_MARKED, STARTUP_ROOT_UNMARKED,
     },
     theme::ThemeName,
 };
@@ -186,6 +187,10 @@ pub fn start_state(profile: Profile, scenario: Option<&str>) -> Result<StartStat
 /// value of [`SCENARIO_MEDIA_VARIABLE`]: the directory the harness seeded. It becomes
 /// the library's one scan root and is scanned. [`Seed::Empty`] touches nothing.
 ///
+/// The tag definitions of the seed ([`Seed::definitions`]) are made next, before any tile is
+/// tagged: the categories in order, then the defined tags with their categories, then the
+/// links, so a tag written on a tile keeps the category it was defined with.
+///
 /// Then `tags` are set on their tiles: the unfiltered library is read once and each
 /// entry's tile, by its index there, gets its tags. The media group of the seed ([`Seed::group`]) is written
 /// from the same read, with the orders 1 to n the bulk dock gives its board.
@@ -199,11 +204,14 @@ pub fn seed_library(
     backend: &dyn Backend,
 ) -> Result<(), ScenarioError> {
     seed_media(seed, media, backend)?;
+    let failed = |reason: String| ScenarioError::SeedFailed(reason);
+    if let Some(definitions) = seed.definitions() {
+        seed_definitions(definitions, backend)?;
+    }
     let group = seed.group();
     if tags.is_empty() && group.is_none() {
         return Ok(());
     }
-    let failed = |reason: String| ScenarioError::SeedFailed(reason);
     let items = match backend
         .start_asset_query(AssetQueryRequest::new("gpui-scenario-seed", 1))
         .map_err(|error| failed(error.text().to_owned()))?
@@ -244,6 +252,51 @@ pub fn seed_library(
     Ok(())
 }
 
+/// Makes the categories, the defined tags and the links of a seed.
+fn seed_definitions(
+    definitions: ScenarioDefinitions,
+    backend: &dyn Backend,
+) -> Result<(), ScenarioError> {
+    let failed = |error: media_tagger_client::backend::BackendError| {
+        ScenarioError::SeedFailed(error.text().to_owned())
+    };
+    let mut categories = HashMap::new();
+    for category in definitions.categories {
+        let made = backend
+            .create_tag_category(category.name.to_owned(), None, None)
+            .map_err(failed)?;
+        categories.insert(category.name, made.id);
+    }
+    let mut ids = Vec::new();
+    for tag in definitions.tags {
+        let category_id = match tag.category {
+            Some(name) => Some(*categories.get(name).ok_or_else(|| {
+                ScenarioError::SeedFailed(format!("no category {name:?} for tag {:?}", tag.name))
+            })?),
+            None => None,
+        };
+        let made = backend
+            .create_tag(tag.name.to_owned(), category_id)
+            .map_err(failed)?;
+        ids.push(made.id);
+    }
+    for (tag, id) in definitions.tags.iter().zip(ids) {
+        if tag.meta_tags.is_empty() {
+            continue;
+        }
+        backend
+            .set_tag_meta_tags(
+                id,
+                tag.meta_tags
+                    .iter()
+                    .map(|name| (*name).to_owned())
+                    .collect(),
+            )
+            .map_err(failed)?;
+    }
+    Ok(())
+}
+
 /// The directory the harness seeded: set, a directory, and UTF-8.
 fn seeded_directory(media: Option<OsString>) -> Result<String, ScenarioError> {
     let media = media
@@ -263,7 +316,7 @@ fn seed_media(
     match seed {
         Seed::Empty => Ok(()),
         // The harness wrote the seed's files, the duplicate in its subfolder included.
-        Seed::Control | Seed::Duplicates | Seed::Timeline | Seed::Broken => {
+        Seed::Control | Seed::Duplicates | Seed::Timeline | Seed::Broken | Seed::Tags => {
             let media = seeded_directory(media)?;
             backend
                 .scan_folder(media)
@@ -731,6 +784,99 @@ mod tests {
         assert_eq!(
             seed_library(Seed::Timeline, None, &[], &FakeBackend::new()),
             Err(ScenarioError::MediaUnset)
+        );
+    }
+
+    #[test]
+    fn the_tags_seed_defines_categories_tags_and_links_before_it_tags_the_tiles() {
+        use media_tagger_client::scenario::SETTINGS_TAGS_TILES;
+        use media_tagger_core::models::{
+            SetAssetTagsSummary, SetTagMetaTagsSummary, TagCategory, TagInfo, TagQueryImpact,
+        };
+        let media = tempfile::tempdir().expect("tempdir");
+        let backend = library(&[40, 10, 30, 20, 50]);
+        backend
+            .on_create_tag_category(|name, _, _| {
+                Ok(TagCategory {
+                    id: if name == "People" { 1 } else { 2 },
+                    name,
+                    position: 1,
+                    text_color: None,
+                    bg_color: None,
+                })
+            })
+            .on_create_tag(|name, category_id| {
+                let id = match name.as_str() {
+                    "dana" => 11,
+                    "eli" => 12,
+                    _ => 13,
+                };
+                Ok(TagInfo {
+                    category_id,
+                    ..TagInfo::plain(id, name)
+                })
+            })
+            .on_set_tag_meta_tags(|tag_id, meta_tags| {
+                Ok(SetTagMetaTagsSummary {
+                    tag: TagInfo::plain(tag_id, "dana"),
+                    meta_tags: meta_tags
+                        .into_iter()
+                        .map(|name| TagInfo::plain(13, name))
+                        .collect(),
+                    vocabulary_changed: false,
+                    revision: 5,
+                })
+            })
+            .on_set_asset_tags(|asset_id, tags, _| {
+                Ok(SetAssetTagsSummary {
+                    vocabulary_changed: true,
+                    query_impact: TagQueryImpact::None,
+                    asset_id,
+                    changed: true,
+                    tags,
+                    revision: 6,
+                })
+            });
+
+        seed_library(
+            Seed::Tags,
+            Some(OsString::from(media.path())),
+            &SETTINGS_TAGS_TILES,
+            &backend,
+        )
+        .expect("seeded");
+
+        let calls = backend.calls();
+        let summary: Vec<String> = calls
+            .iter()
+            .filter_map(|call| match call {
+                Call::CreateTagCategory { name, .. } => Some(format!("category {name}")),
+                Call::CreateTag { name, category_id } => {
+                    Some(format!("tag {name} {category_id:?}"))
+                }
+                Call::SetTagMetaTags { tag_id, meta_tags } => {
+                    Some(format!("link {tag_id} {meta_tags:?}"))
+                }
+                Call::SetAssetTags { asset_id, tags, .. } => {
+                    Some(format!("asset {asset_id} {tags:?}"))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                "category People",
+                "category Traits",
+                "tag dana Some(1)",
+                "tag eli Some(1)",
+                "tag blond Some(2)",
+                "link 11 [\"blond\"]",
+                "asset 10 [\"dana\", \"cat\"]",
+                "asset 30 [\"eli\"]",
+                "asset 20 [\"blond\"]",
+                "asset 50 [\"dana\"]",
+            ]
         );
     }
 

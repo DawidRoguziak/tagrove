@@ -73,7 +73,7 @@ fn the_e2e_profile_refuses_an_unknown_scenario_before_the_display_check() {
          group-order-modal, lightbox-image, lightbox-image-zoomed, lightbox-gif, lightbox-video, \
          lightbox-delete-confirm, settings-scan, settings-appearance-language, \
          settings-danger-about, settings-import-export, settings-duplicates, \
-         duplicates-resolver, gallery-timeline, gallery-timeline-hover, \
+         settings-tags, duplicates-resolver, gallery-timeline, gallery-timeline-hover, \
          gallery-timeline-focus, gallery-timeline-light, gallery-timeline-light-hover, \
          gallery-timeline-light-focus, startup-roots, broken, kit"
     );

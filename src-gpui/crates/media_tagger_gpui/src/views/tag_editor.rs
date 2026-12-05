@@ -429,9 +429,14 @@ impl TagEditor {
         let remove = self.props.remove_label.as_ref().map(|label| {
             let owned = tag.to_owned();
             let this = cx.entity().downgrade();
+            let field = match self.props.variant {
+                TagEditorVariant::Lightbox => lightbox_field_target(category),
+                TagEditorVariant::Bulk => "dock-tag".to_owned(),
+            };
             div()
                 .debug_selector(move || suffixed(&remove_selector(index), category))
-                .child(
+                .child(hooks::target(
+                    Target::Control(&format!("{field}-remove-{index}")),
                     Button::icon(("tag-editor-remove", index), IconName::Close, label(tag))
                         .size(metrics.remove_size)
                         .icon_size(metrics.remove_icon_size)
@@ -449,7 +454,7 @@ impl TagEditor {
                             })
                             .ok();
                         }),
-                )
+                ))
                 .into_any_element()
         });
         TagChip::new(

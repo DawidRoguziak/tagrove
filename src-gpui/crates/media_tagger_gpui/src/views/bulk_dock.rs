@@ -396,6 +396,13 @@ impl BulkDock {
         &self.category_control
     }
 
+    /// The position of the option of the open category list that has the focus.
+    pub fn category_option_focused(&self, window: &Window) -> Option<usize> {
+        self.category_focus
+            .iter()
+            .position(|handle| handle.is_focused(window))
+    }
+
     /// Whether the list of the category switch (more than four categories) is open.
     pub fn category_list_open(&self) -> bool {
         self.category_layer.is_some()
@@ -489,6 +496,19 @@ impl BulkDock {
             window,
             cx,
         ));
+        // The list is drawn deferred, so its stops come last in the window's tab order and
+        // Tab from the button would skip it: the focus goes into the list, to the chosen
+        // option, and Tab and Shift+Tab walk the options from there. Closing the list gives
+        // the focus back to what had it (`layers::release`).
+        let current_handle = self
+            .category_options
+            .0
+            .iter()
+            .position(|(category, _)| *category == current)
+            .and_then(|index| self.category_focus.get(index));
+        if let Some(handle) = current_handle {
+            window.focus(handle, cx);
+        }
         cx.notify();
     }
 
@@ -734,7 +754,13 @@ impl BulkDock {
             .text_color(color(roles.on_surface_variant))
             .child(label.clone());
         if switch == CategorySwitch::Segmented {
-            return Some(row.child(self.category_control.clone()).into_any_element());
+            return Some(
+                row.child(hooks::target(
+                    Target::Control("bulk-category-switch"),
+                    self.category_control.clone(),
+                ))
+                .into_any_element(),
+            );
         }
         let current = self.dock.tag_category();
         let current_label = options
@@ -762,15 +788,21 @@ impl BulkDock {
                         Some(handle) => button.track_focus(handle),
                         None => button,
                     };
-                    button
-                        .variant(ButtonVariant::Ghost)
-                        .debug_selector(category_option_id(category))
-                        .theme(theme)
-                        .full_width(true)
-                        .pressed(category == current)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.select_category(category, window, cx)
-                        }))
+                    hooks::target(
+                        Target::Control(&format!(
+                            "bulk-category-option-{}",
+                            category_value(category)
+                        )),
+                        button
+                            .variant(ButtonVariant::Ghost)
+                            .debug_selector(category_option_id(category))
+                            .theme(theme)
+                            .full_width(true)
+                            .pressed(category == current)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.select_category(category, window, cx)
+                            })),
+                    )
                 });
             // Above the field, as its suggestions: the dock sits at the window's foot. The
             // list hangs from the button's top-left corner, so it never covers the button.
@@ -819,7 +851,10 @@ impl BulkDock {
                                 MouseButton::Left,
                                 cx.listener(|this, event, _, _| this.press_category_button(event)),
                             )
-                            .child(button),
+                            .child(hooks::target(
+                                Target::Control("bulk-category-button"),
+                                button,
+                            )),
                     )
                     .children(list),
             )

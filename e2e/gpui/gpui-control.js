@@ -111,7 +111,7 @@ Observe:
   locate <name>     Where the last frame drew a named target, in window pixels, and its
                     middle: tile:<index>, search-field, settings-button, bulk-toggle,
                     theme-card:<id>, language-field, settings-nav:<section>,
-                    button:<i18n-key>, field:<id>, timeline-rail (ADR 0063)
+                    button:<i18n-key>, field:<id>, control:<id>, timeline-rail (ADR 0063)
 Act (x and y are pixels of the 1440x900 window, or @name for the middle of a named target
 in move, click, dblclick and drag: click @search-field, drag @tile:0 @tile:5; each command
 returns the snapshot once the application is idle again, and fails when it is not idle

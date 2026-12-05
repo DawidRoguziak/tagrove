@@ -33,6 +33,8 @@
 
 use std::{cell::Cell, rc::Rc};
 
+use crate::control::hooks::{self, Target};
+
 use gpui::{
     actions, canvas, div, prelude::*, px, relative, App, Bounds, Context, DispatchPhase, Entity,
     EventEmitter, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -144,6 +146,9 @@ pub struct ColorPicker {
     dragging: bool,
     /// The hex text was applied and is no colour.
     hex_invalid: bool,
+    /// Names the hex field for the E2E control surface (`control:<prefix>-hex`); none: the
+    /// default `control:color-hex`.
+    control_prefix: Option<&'static str>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -283,6 +288,7 @@ impl ColorPicker {
             field_span: Rc::default(),
             dragging: false,
             hex_invalid: false,
+            control_prefix: None,
             texts,
             _subscriptions: subscriptions,
         }
@@ -333,6 +339,11 @@ impl ColorPicker {
 
     pub fn alpha_slider(&self) -> &Entity<Slider> {
         &self.alpha
+    }
+
+    /// Names the hex field `control:<prefix>-hex` for the E2E control surface.
+    pub fn set_control_prefix(&mut self, prefix: &'static str) {
+        self.control_prefix = Some(prefix);
     }
 
     pub fn hex_input(&self) -> &Entity<TextInput> {
@@ -757,7 +768,8 @@ impl Render for ColorPicker {
                     .flex()
                     .flex_col()
                     .gap(px(4.))
-                    .child(
+                    .child(hooks::target(
+                        Target::Control(&format!("{}-hex", self.control_prefix.unwrap_or("color"))),
                         div()
                             .id("color-hex")
                             .debug_selector(|| "color-hex".into())
@@ -770,7 +782,7 @@ impl Render for ColorPicker {
                                 }
                             }))
                             .child(self.hex.clone()),
-                    )
+                    ))
                     .when(self.hex_invalid, |column| {
                         column.child(
                             div()

@@ -1,6 +1,6 @@
 # Tagi v2: miniatury, kolory, meta-tagi i kategorie
 
-Plan wieloetapowy dla gałęzi `feature/tags-v2`. Stan: **plan zaakceptowany co do zakresu**. Podjęte decyzje są w sekcji [Decyzje](#decyzje); implementacja rusza w osobnej sesji.
+Plan wieloetapowy dla gałęzi `feature/tags-v2`. Stan: **zrealizowany** (etapy 0 do 11 na gałęzi `feature/tags-v2`, zob. [Stan realizacji](#stan-realizacji)). Podjęte decyzje są w sekcji [Decyzje](#decyzje).
 
 ## Cel
 
@@ -214,3 +214,7 @@ Kolejność ma znaczenie: od 1 do 3 to rdzeń, od 4 do 6 fundamenty interfejsu, 
 4. **Migracja.** Struktura istniejących tabel się nie zmienia, więc nie ma osobnego narzędzia ani mapowania danych. *(Potwierdzone.)*
 5. **`SCHEMA_VERSION = 4`, bez powrotu.** Bez podbicia wersji starsza binarka otworzyłaby bibliotekę i swoim sprzątaniem sierot skasowała zdefiniowane tagi bez mediów razem z ich metadanymi. *(Rekomendacja; do zgłoszenia sprzeciwu przed etapem 1.)*
 6. **Etap 0**, czyli poprawka błędu 2 z backlogu, jest w planie. *(Rekomendacja; można go wyrzucić.)*
+
+## Stan realizacji
+
+Etapy 0 do 11 są zrealizowane na gałęzi `feature/tags-v2`; każdy etap to jeden commit (etap 0: `5a35036`, 1: `06744fd`, 2: `d620d49`, 3: `f7c9a06`, 4: `c26a5ba`, 5: `c8e0f4f`, 6: `90aeb46`, 7: `7a9b106`, 8: `9418004`, 9: `824a24a`, 10: `39c9e44`; etap 11 jest w commicie, który zamyka plan). Etap 11 dodał scenariusz `settings-tags` (seed `tags`), spec `tags-v2` w warstwie `core`, cele `control:<id>` okna sterującego i przepisy `verify-mediatagger`, a w dokumentacji uzupełnił `database.md`, `search-tags-and-media-groups.md`, `settings-operations.md`, `data-safety-and-portability.md` i `testing.md`. W prawdziwym oknie wyszło jedno odstępstwo od założeń: lista kategorii w docku jest rysowana jako `deferred`, więc Tab z przycisku pomijał jej opcje; teraz otwarcie listy przenosi fokus na wybraną opcję.

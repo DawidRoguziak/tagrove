@@ -21,6 +21,7 @@
   "settings-danger-about": "Podstrona „O programie”.",
   "settings-import-export": "Podstrona importu/eksportu.",
   "settings-duplicates": "Podstrona duplikatów po skanie z wynikami.",
+  "settings-tags": "Podstrona Tagi: dwie kategorie (People, Traits), tagi dana, eli, blond (z linkiem dana → blond) i cat bez definicji na czterech obrazach seeda control.",
   "duplicates-resolver": "Dialog rozstrzygania duplikatów z jedną grupą.",
   "gallery-timeline": "Seed osi czasu: 120 jednolitych PNG w 30 miesiącach trzech lat, 5 bez daty, jedna grupa mediów na granicy miesięcy; galeria w spoczynku z szyną osi czasu i paskiem pozycji, kursor poza kaflami; oba okna aktywne.",
   "gallery-timeline-hover": "Ten sam seed, kursor nad szyną w 40% jej wysokości: etykieta miesiąca i lata przy znacznikach.",

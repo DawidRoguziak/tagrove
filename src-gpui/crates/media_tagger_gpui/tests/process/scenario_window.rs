@@ -167,6 +167,7 @@ reopen_each_scenario! {
         settings_danger_about => "settings-danger-about",
         settings_import_export => "settings-import-export",
         settings_duplicates => "settings-duplicates",
+        settings_tags => "settings-tags",
         duplicates_resolver => "duplicates-resolver",
         gallery_timeline => "gallery-timeline",
         gallery_timeline_hover => "gallery-timeline-hover",

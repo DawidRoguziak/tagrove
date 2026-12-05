@@ -505,7 +505,7 @@ function key(name) {
 // `media_tagger_client::probe::Target::parse`.
 export const TARGET_NAME_MAX = 160;
 const TARGET_NAME =
-  /^(search-field|settings-button|bulk-toggle|language-field|timeline-rail|tile:(0|[1-9]\d{0,8})|theme-card:[a-z0-9-]+|settings-nav:[a-z0-9-]+|button:[A-Za-z0-9._-]+|field:[a-z0-9-]+)$/;
+  /^(search-field|settings-button|bulk-toggle|language-field|timeline-rail|tile:(0|[1-9]\d{0,8})|theme-card:[a-z0-9-]+|settings-nav:[a-z0-9-]+|button:[A-Za-z0-9._-]+|field:[a-z0-9-]+|control:[a-z0-9-]+)$/;
 // The pointer commands whose points may be named targets: `click @search-field`, `drag @a @b`.
 export const TARGET_COMMANDS = Object.freeze(["move", "click", "dblclick", "drag"]);
 
@@ -514,7 +514,7 @@ export function parseTargetName(text) {
   const name = typeof text === "string" && text.startsWith("@") ? text.slice(1) : text;
   if (typeof name !== "string" || name.length > TARGET_NAME_MAX || !TARGET_NAME.test(name))
     throw invalid(
-      "a target is tile:<index>, search-field, settings-button, bulk-toggle, theme-card:<id>, language-field, settings-nav:<section>, button:<i18n-key>, field:<id> or timeline-rail"
+      "a target is tile:<index>, search-field, settings-button, bulk-toggle, theme-card:<id>, language-field, settings-nav:<section>, button:<i18n-key>, field:<id>, control:<id> or timeline-rail"
     );
   return name;
 }

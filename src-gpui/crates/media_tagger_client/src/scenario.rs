@@ -48,6 +48,10 @@ pub enum Seed {
     /// [`Control`](Self::Control) and two files older than all of it: a PNG that is not a
     /// picture and a valid MP4 a test can corrupt later (`addBrokenFiles`).
     Broken,
+    /// [`Control`](Self::Control) and the tag definitions of [`TAG_DEFINITIONS`]: two
+    /// categories, three defined tags and one link. The harness writes the same files as
+    /// for `control`; the definitions are made before the window opens.
+    Tags,
 }
 
 /// The two roots of [`Seed::StartupRoots`] below the seeded directory, and the one
@@ -66,6 +70,20 @@ impl Seed {
             Self::Timeline => "timeline",
             Self::StartupRoots => "startup-roots",
             Self::Broken => "broken",
+            Self::Tags => "tags",
+        }
+    }
+
+    /// The tag definitions the seed's library holds before the window opens.
+    pub const fn definitions(self) -> Option<ScenarioDefinitions> {
+        match self {
+            Self::Tags => Some(TAG_DEFINITIONS),
+            Self::Empty
+            | Self::Control
+            | Self::Duplicates
+            | Self::Timeline
+            | Self::StartupRoots
+            | Self::Broken => None,
         }
     }
 
@@ -73,12 +91,87 @@ impl Seed {
     pub const fn group(self) -> Option<ScenarioGroup> {
         match self {
             Self::Timeline => Some(TIMELINE_GROUP),
-            Self::Empty | Self::Control | Self::Duplicates | Self::StartupRoots | Self::Broken => {
-                None
-            }
+            Self::Empty
+            | Self::Control
+            | Self::Duplicates
+            | Self::StartupRoots
+            | Self::Broken
+            | Self::Tags => None,
         }
     }
 }
+
+/// A category of a seed's tag definitions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScenarioCategory {
+    pub name: &'static str,
+}
+
+/// A tag a seed defines: its name, its category (by name) and its meta-tags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScenarioTagDefinition {
+    pub name: &'static str,
+    pub category: Option<&'static str>,
+    pub meta_tags: &'static [&'static str],
+}
+
+/// The categories and defined tags of a seed, made through the backend before the window
+/// opens ([`Seed::definitions`]; the adapter's `seed_library`). Categories come first, in
+/// order, then the tags with their categories, then the links.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScenarioDefinitions {
+    pub categories: &'static [ScenarioCategory],
+    pub tags: &'static [ScenarioTagDefinition],
+}
+
+/// The definitions of [`Seed::Tags`]: `dana` and `eli` in "People", `blond` in "Traits",
+/// and `dana` has the meta-tag `blond`. `cat` is tagged on a tile
+/// ([`SETTINGS_TAGS_TILES`]) without a definition.
+pub const TAG_DEFINITIONS: ScenarioDefinitions = ScenarioDefinitions {
+    categories: &[
+        ScenarioCategory { name: "People" },
+        ScenarioCategory { name: "Traits" },
+    ],
+    tags: &[
+        ScenarioTagDefinition {
+            name: "dana",
+            category: Some("People"),
+            meta_tags: &["blond"],
+        },
+        ScenarioTagDefinition {
+            name: "eli",
+            category: Some("People"),
+            meta_tags: &[],
+        },
+        ScenarioTagDefinition {
+            name: "blond",
+            category: Some("Traits"),
+            meta_tags: &[],
+        },
+    ],
+};
+
+/// `settings-tags`: the control PNGs tagged so that the meta-tag shows in a search
+/// (`blond` finds the media of `dana` too): the first PNG `dana` and `cat`, the second
+/// `eli`, the third `blond`, the fourth `dana`.
+pub const SETTINGS_TAGS_TILES: [ScenarioTags; 4] = [
+    ScenarioTags {
+        index: 1,
+        tags: &["dana", "cat"],
+    },
+    ScenarioTags {
+        index: 2,
+        tags: &["eli"],
+    },
+    ScenarioTags {
+        index: 3,
+        tags: &["blond"],
+    },
+    ScenarioTags {
+        index: 4,
+        tags: &["dana"],
+    },
+];
 
 /// A media group of a seed: tiles of the unfiltered library, by their index there, in
 /// the order of the group, and the group's key. The adapter sets it through the backend
@@ -346,6 +439,12 @@ pub const SETTINGS_DUPLICATES: ScenarioSettings = ScenarioSettings {
     first_root_auto_scan: None,
     duplicates: Some(ScenarioDuplicates::Scanned),
 };
+/// `settings-tags`: the Tags page.
+pub const SETTINGS_TAGS: ScenarioSettings = ScenarioSettings {
+    section: Some(SettingsSection::Tags),
+    first_root_auto_scan: None,
+    duplicates: None,
+};
 /// `duplicates-resolver`: the resolver open on the seed's one group.
 pub const DUPLICATES_RESOLVER: ScenarioSettings = ScenarioSettings {
     section: Some(SettingsSection::Duplicates),
@@ -429,7 +528,7 @@ pub fn selection_inputs(
 }
 
 /// Every scenario the GPUI interface can start in, on a fresh profile.
-pub const SCENARIOS: [Scenario; 31] = [
+pub const SCENARIOS: [Scenario; 32] = [
     Scenario {
         id: "shell-empty",
         theme: ThemeName::Dark,
@@ -723,6 +822,19 @@ pub const SCENARIOS: [Scenario; 31] = [
         dock: None,
         lightbox: None,
         settings: Some(SETTINGS_DUPLICATES),
+    },
+    Scenario {
+        id: "settings-tags",
+        theme: ThemeName::Dark,
+        seed: Seed::Tags,
+        tile_size: DEFAULT_TILE_SIZE,
+        selection: &[],
+        tags: &SETTINGS_TAGS_TILES,
+        search: None,
+        tag_list: None,
+        dock: None,
+        lightbox: None,
+        settings: Some(SETTINGS_TAGS),
     },
     Scenario {
         id: "duplicates-resolver",
@@ -1148,7 +1260,9 @@ mod tests {
             if !scenario.id.starts_with("search-") {
                 assert!(scenario.search.is_none(), "{}", scenario.id);
             }
-            if !scenario.id.starts_with("search-") && scenario.id != "tag-list-modal" {
+            if !scenario.id.starts_with("search-")
+                && !["tag-list-modal", "settings-tags"].contains(&scenario.id)
+            {
                 assert!(scenario.tags.is_empty(), "{}", scenario.id);
             }
         }
@@ -1309,6 +1423,50 @@ mod tests {
     }
 
     #[test]
+    fn the_tags_scenario_defines_tags_on_the_control_media_and_opens_the_tags_page() {
+        use super::{SETTINGS_TAGS, SETTINGS_TAGS_TILES, TAG_DEFINITIONS};
+        let scenario = find("settings-tags").expect("settings-tags is a scenario");
+        assert_eq!(scenario.seed, Seed::Tags);
+        assert_eq!(scenario.theme, ThemeName::Dark);
+        assert_eq!(scenario.settings, Some(SETTINGS_TAGS));
+        assert_eq!(scenario.tags, &SETTINGS_TAGS_TILES[..]);
+        assert_eq!(Seed::Tags.definitions(), Some(TAG_DEFINITIONS));
+        for scenario in SCENARIOS {
+            assert_eq!(
+                scenario.seed == Seed::Tags,
+                scenario.id == "settings-tags",
+                "{}",
+                scenario.id
+            );
+        }
+        for seed in [
+            Seed::Empty,
+            Seed::Control,
+            Seed::Duplicates,
+            Seed::Timeline,
+            Seed::StartupRoots,
+            Seed::Broken,
+        ] {
+            assert_eq!(seed.definitions(), None, "{seed:?}");
+        }
+        // Every category a tag names is defined, every meta-tag is a defined tag, and the
+        // tiles hold only the control PNGs (indexes 1 to 4 of the control seed).
+        let categories: Vec<_> = TAG_DEFINITIONS.categories.iter().map(|c| c.name).collect();
+        let tags: Vec<_> = TAG_DEFINITIONS.tags.iter().map(|tag| tag.name).collect();
+        for tag in TAG_DEFINITIONS.tags {
+            if let Some(category) = tag.category {
+                assert!(categories.contains(&category), "{}", tag.name);
+            }
+            for meta in tag.meta_tags {
+                assert!(tags.contains(meta), "{meta}");
+            }
+        }
+        assert!(SETTINGS_TAGS_TILES
+            .iter()
+            .all(|entry| (1..=4).contains(&entry.index)));
+    }
+
+    #[test]
     fn the_timeline_scenarios_start_on_the_timeline_seed_and_get_their_input_from_the_harness() {
         use super::TIMELINE_GROUP;
         for (id, theme) in [
@@ -1346,7 +1504,7 @@ mod tests {
 
         // The seed's media group is the one `e2e/gpui/seed.js` names.
         assert_eq!(Seed::Timeline.group(), Some(TIMELINE_GROUP));
-        for seed in [Seed::Empty, Seed::Control, Seed::Duplicates] {
+        for seed in [Seed::Empty, Seed::Control, Seed::Duplicates, Seed::Tags] {
             assert_eq!(seed.group(), None, "{seed:?}");
         }
         let seed = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
@@ -1381,6 +1539,7 @@ mod tests {
             Seed::Timeline,
             Seed::StartupRoots,
             Seed::Broken,
+            Seed::Tags,
         ]
         .iter()
         .map(|seed| format!("{:?}", seed.name()))

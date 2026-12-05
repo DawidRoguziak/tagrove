@@ -65,7 +65,8 @@ test("knows the named seeds and the large generator", () => {
     "duplicates",
     "timeline",
     "startup-roots",
-    "broken"
+    "broken",
+    "tags"
   ]);
   for (const seed of SEEDS) assert.equal(validateSeed(seed), seed);
   for (const seed of ["large:1", "large:100000"]) assert.equal(validateSeed(seed), seed);

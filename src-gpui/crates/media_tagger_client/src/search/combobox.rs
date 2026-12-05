@@ -28,6 +28,8 @@
 
 use std::sync::Arc;
 
+use media_tagger_core::models::{TagCategoryFilter, TagInfo};
+
 use super::{
     active_token::{
         apply_suggestion_to_value, collect_used_tags, read_active_token, suggestion_replacement,
@@ -35,7 +37,7 @@ use super::{
     matcher::{is_meta_filter_query, TagSuggestion},
     suggestions::{
         EditorId, SuggestionContext, SuggestionEvent, SuggestionFailure, SuggestionInput,
-        SuggestionRequest,
+        SuggestionRequest, SuggestionScope,
     },
     text::js_trim,
 };
@@ -123,6 +125,11 @@ pub struct Combobox {
     active: Option<usize>,
     vocabulary: Arc<Vec<String>>,
     excluded: Vec<String>,
+    /// The subset of the vocabulary this field suggests from ([`Self::set_scope`]);
+    /// `None`: all of it.
+    scope_filter: Option<TagCategoryFilter>,
+    /// The vocabulary's tag list a scoped field searches.
+    definitions: Arc<Vec<TagInfo>>,
     retry: u64,
     /// The request on its way, with its vocabulary.
     sent: Option<(SuggestionRequest, Arc<Vec<String>>)>,
@@ -153,6 +160,8 @@ impl Combobox {
             },
             vocabulary,
             excluded: Vec::new(),
+            scope_filter: None,
+            definitions: Arc::new(Vec::new()),
             retry: 0,
             sent: None,
             answer: None,
@@ -223,6 +232,10 @@ impl Combobox {
             token: read_active_token(&self.value, self.caret),
             used: collect_used_tags(&self.value, &self.excluded),
             excluded: self.excluded.clone(),
+            scope: self.scope_filter.map(|filter| SuggestionScope {
+                filter,
+                tags: Arc::clone(&self.definitions),
+            }),
         }
     }
 
@@ -361,6 +374,31 @@ impl Combobox {
         }
         self.vocabulary = Arc::clone(vocabulary);
         self.done(Vec::new())
+    }
+
+    /// The subset of the vocabulary to suggest from: `filter` over the vocabulary's tag
+    /// list `tags` (the uncategorized tags, or one category's), or all of it (`None`).
+    /// The same filter over the same `Arc` changes nothing; without a filter the list is
+    /// not looked at.
+    pub fn set_scope(
+        &mut self,
+        filter: Option<TagCategoryFilter>,
+        tags: &Arc<Vec<TagInfo>>,
+    ) -> Vec<ComboboxEffect> {
+        let same_tags = filter.is_none() || Arc::ptr_eq(tags, &self.definitions);
+        if filter == self.scope_filter && same_tags {
+            return Vec::new();
+        }
+        self.scope_filter = filter;
+        if filter.is_some() {
+            self.definitions = Arc::clone(tags);
+        }
+        self.done(Vec::new())
+    }
+
+    /// The subset the field suggests from ([`Self::set_scope`]).
+    pub fn scope(&self) -> Option<TagCategoryFilter> {
+        self.scope_filter
     }
 
     /// Tags never to suggest (`excludedTags`).

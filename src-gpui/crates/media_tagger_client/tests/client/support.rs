@@ -51,6 +51,7 @@ pub fn merge(ticket: u64, asset_id: i64) -> RuntimeInput {
         mutation: Mutation::MergeTags {
             asset_ids: vec![asset_id],
             tags: vec!["synthetic".into()],
+            new_tags_category: None,
         },
     })
 }

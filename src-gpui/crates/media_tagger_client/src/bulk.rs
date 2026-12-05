@@ -33,7 +33,9 @@ pub mod selected_summaries;
 pub mod tag_merge;
 
 pub use board::{BoardDrag, BoardKey, BoardLayout, DragEffect, InsertionLine};
-pub use dock::{Dock, DockEffect, DockTab, OrderContext, TabKey};
+pub use dock::{
+    CategorySwitch, Dock, DockEffect, DockTab, OrderContext, TabKey, SEGMENTED_CATEGORIES_MAX,
+};
 pub use group_order::{
     build_bulk_media_group_assignments, derive_bulk_group_selection_state, normalize_group_key,
     parse_media_group_order, reorder_asset_ids_by_drop, unique_ordered_asset_ids,

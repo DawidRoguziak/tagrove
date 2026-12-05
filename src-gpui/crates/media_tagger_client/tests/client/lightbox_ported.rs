@@ -537,6 +537,7 @@ fn keeps_failed_details_and_failed_saves_independent() {
         Mutation::MergeTags {
             asset_ids: vec![1],
             tags: list(&["bulk"]),
+            new_tags_category: None,
         },
     );
     fx.settle();
@@ -622,6 +623,7 @@ fn queues_behind_an_external_writer_and_rebases_its_intent_onto_the_winner_witho
         Mutation::SaveTags {
             asset_id: 1,
             edit: TagEdit::Replace(list(&["cat", "external"])),
+            new_tags_category: None,
         },
     );
     fx.save(&["mine"]);
@@ -850,6 +852,7 @@ fn queues_repeated_metadata_commands_stays_pending_until_the_last_settles_and_re
         Mutation::MergeTags {
             asset_ids: vec![1],
             tags: list(&["cat"]),
+            new_tags_category: None,
         },
     );
     fx.backend
@@ -1380,6 +1383,7 @@ fn re_reads_details_read_during_a_range_write_so_the_tag_editor_and_retry_work_a
         Mutation::MergeTagsInSelection {
             selection: first_three(),
             tags: list(&["dog"]),
+            new_tags_category: None,
         },
     );
     assert_eq!(fx.count("apply_selection_mutation"), 0);
@@ -1458,6 +1462,7 @@ fn race_range_write_behind_save(close_before_save: bool) -> Fx {
         Mutation::MergeTagsInSelection {
             selection: first_three(),
             tags: list(&["dog"]),
+            new_tags_category: None,
         },
     );
     assert_eq!(

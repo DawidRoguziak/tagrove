@@ -674,6 +674,7 @@ fn the_embedded_library_model_loads_details_and_queues_writes_through_the_runtim
                 add: vec!["dog".into()],
                 remove: Vec::new(),
             },
+            new_tags_category: None,
         },
     }));
     fx.send(RuntimeInput::library(LibraryInput::Mutate {

@@ -30,6 +30,7 @@ use media_tagger_client::{
     text::FieldChrome,
     theme::TYPOGRAPHY,
 };
+use media_tagger_core::models::TagCategoryFilter;
 
 use super::search::{suggestion_list_body, SuggestionListIds};
 use crate::control::hooks::{self, Target};
@@ -68,6 +69,13 @@ pub struct TagEditorProps {
     /// Chips get a remove button with this name; `None`: add-only chips.
     pub remove_label: Option<RemoveLabel>,
     pub placement: SuggestionPlacement,
+    /// What the field suggests: the whole vocabulary (`None`), the tags without a
+    /// category or those of one category (plan "tags v2", decision 2).
+    pub scope: Option<TagCategoryFilter>,
+    /// The category whose field this is (the lightbox's side panel has one per
+    /// category): its debug selectors end in `:<id>` and its E2E name in `-<id>`
+    /// ([`suffixed`]). `None`: the plain names.
+    pub category: Option<i64>,
 }
 
 /// What the editor asks of its owner.
@@ -80,6 +88,24 @@ pub enum TagEditorEvent {
     AddTag(String),
     /// A chip's remove button (`onRemoveTag`).
     RemoveTag(String),
+}
+
+/// A debug selector of an editor: `base` for the plain names, `base:<id>` for the field
+/// of category `id`.
+pub fn suffixed(base: &str, category: Option<i64>) -> String {
+    match category {
+        None => base.to_owned(),
+        Some(id) => format!("{base}:{id}"),
+    }
+}
+
+/// The E2E name (`field:<id>`) of the field of a lightbox's tag editor: `lightbox-tag`
+/// for the general field, `lightbox-tag-<id>` for the field of category `id`.
+pub fn lightbox_field_target(category: Option<i64>) -> String {
+    match category {
+        None => "lightbox-tag".to_owned(),
+        Some(id) => format!("lightbox-tag-{id}"),
+    }
 }
 
 /// The debug selector of the field's box and of the suggestion list.
@@ -262,7 +288,16 @@ impl TagEditor {
             input.set_placeholder(placeholder, cx);
             input.set_disabled(disabled, window, cx);
         });
+        let definitions = self
+            .runtime
+            .read(cx)
+            .model()
+            .library()
+            .vocabulary()
+            .tags()
+            .clone();
         let mut effects = self.combobox.set_excluded(self.props.tags.clone());
+        effects.extend(self.combobox.set_scope(self.props.scope, &definitions));
         effects.extend(self.combobox.set_disabled(disabled));
         self.run(effects, window, cx);
         self.reveal_input(window, cx);
@@ -353,8 +388,12 @@ impl TagEditor {
         let events = self
             .runtime
             .update(cx, |runtime, _| runtime.take_suggestion_events_for(editor));
-        let vocabulary = self.runtime.read(cx).model().library().known_tags().clone();
+        let (vocabulary, definitions) = {
+            let known = self.runtime.read(cx).model().library().vocabulary();
+            (known.known_tags().clone(), known.tags().clone())
+        };
         let mut effects = self.combobox.set_vocabulary(&vocabulary);
+        effects.extend(self.combobox.set_scope(self.props.scope, &definitions));
         for event in events {
             effects.extend(self.combobox.receive(event));
         }
@@ -386,11 +425,12 @@ impl TagEditor {
             visuals.background,
         );
         let metrics = TagChipSize::Editor.metrics();
+        let category = self.props.category;
         let remove = self.props.remove_label.as_ref().map(|label| {
             let owned = tag.to_owned();
             let this = cx.entity().downgrade();
             div()
-                .debug_selector(move || remove_selector(index))
+                .debug_selector(move || suffixed(&remove_selector(index), category))
                 .child(
                     Button::icon(("tag-editor-remove", index), IconName::Close, label(tag))
                         .size(metrics.remove_size)
@@ -420,10 +460,10 @@ impl TagEditor {
             theme,
         )
         .icon(icon_of(look, icons))
-        .icon_selector(icon_selector(index))
+        .icon_selector(suffixed(&icon_selector(index), category))
         .remove(remove)
         .element()
-        .debug_selector(move || chip_selector(index))
+        .debug_selector(move || suffixed(&chip_selector(index), category))
         // A press on a chip is no press on the frame's blank space.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .into_any_element()
@@ -580,8 +620,9 @@ impl Render for TagEditor {
         .top_0()
         .left_0()
         .size_full();
+        let category = self.props.category;
         let field = div()
-            .debug_selector(|| INPUT_SELECTOR.to_owned())
+            .debug_selector(move || suffixed(INPUT_SELECTOR, category))
             .relative()
             .when(separate, |field| field.w_full())
             .when(!separate, |field| {
@@ -625,20 +666,21 @@ impl Render for TagEditor {
             .child(measure)
             .children(self.suggestion_list(decor, window, cx));
         let field_target = match self.props.variant {
-            TagEditorVariant::Lightbox => "lightbox-tag",
-            TagEditorVariant::Bulk => "dock-tag",
+            TagEditorVariant::Lightbox => lightbox_field_target(category),
+            TagEditorVariant::Bulk => "dock-tag".to_owned(),
         };
-        let field = hooks::target(Target::Field(field_target), field).into_any_element();
+        let field = hooks::target(Target::Field(&field_target), field).into_any_element();
         let mut after_field: Vec<AnyElement> = Vec::new();
         // After a failed suggestion search, until the context changes: focuses the
         // field, opens its session and searches again (`search.suggestionsRetry`).
         if self.combobox.failed() {
             let this = cx.entity().downgrade();
             let label = self.runtime.read(cx).i18n().t("search.suggestionsRetry");
+            let retry = suffixed(RETRY_ID, category);
             after_field.push(
-                Button::new(RETRY_ID, label)
+                Button::new(SharedString::from(retry.clone()), label)
                     .variant(ButtonVariant::Ghost)
-                    .debug_selector(RETRY_ID)
+                    .debug_selector(retry)
                     .on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| {
                             let effects = this.combobox.retry();
@@ -656,7 +698,7 @@ impl Render for TagEditor {
             let chips = (!children.is_empty()).then(|| {
                 div()
                     .id(CHIPS_SELECTOR)
-                    .debug_selector(|| CHIPS_SELECTOR.to_owned())
+                    .debug_selector(move || suffixed(CHIPS_SELECTOR, category))
                     .track_scroll(&self.scroll)
                     .overflow_y_scroll()
                     .flex()
@@ -669,7 +711,7 @@ impl Render for TagEditor {
             });
             return div()
                 .id("tag-editor")
-                .debug_selector(move || variant.test_id().to_owned())
+                .debug_selector(move || suffixed(variant.test_id(), category))
                 .flex()
                 .flex_col()
                 .gap(px(layout::LIGHTBOX_FIELD_GAP))
@@ -682,7 +724,7 @@ impl Render for TagEditor {
         children.extend(after_field);
         div()
             .id("tag-editor")
-            .debug_selector(move || variant.test_id().to_owned())
+            .debug_selector(move || suffixed(variant.test_id(), category))
             .track_scroll(&self.scroll)
             .overflow_y_scroll()
             .flex()

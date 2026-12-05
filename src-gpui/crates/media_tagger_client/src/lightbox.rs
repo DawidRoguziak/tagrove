@@ -27,6 +27,7 @@
 //! them in a [`Session`]. Contract: `docs/subsystems/lightbox.md` ("GPUI port: the
 //! lightbox model" and "GPUI port: the lightbox view").
 
+pub mod buckets;
 pub mod delete_confirm;
 pub mod image_controls;
 pub mod info;
@@ -40,6 +41,7 @@ pub mod reduce;
 pub mod session;
 pub mod video;
 
+pub use buckets::{placement, tag_buckets, tag_buckets_of, Placement, TagBucket, TagField};
 pub use delete_confirm::{DeleteConfirm, DeleteNotice};
 pub use image_controls::{
     Fullscreen, ImageControls, ImageRect, StageCursor, Viewport, WheelMode, WindowFullscreen,
@@ -72,7 +74,9 @@ pub use reduce::{
     DecodePlan, FileLimits, FilePlan, Reduction, RowOrder, Samples, HEAD_BYTES, MAX_STREAMED_BYTES,
     MAX_STREAMED_SIDE,
 };
-pub use session::{AddTag, Dismissal, FocusTarget, KeyOutcome, Session, Shown, ViewerKey};
+pub use session::{
+    AddTag, Dismissal, FocusTarget, KeyOutcome, Session, Shown, TagNotice, ViewerKey,
+};
 
 #[cfg(test)]
 mod tests {

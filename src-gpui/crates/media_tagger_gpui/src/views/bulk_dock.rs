@@ -19,25 +19,28 @@ mod board;
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    actions, canvas, div, prelude::*, px, AnyElement, App, Context, Entity, FocusHandle, Focusable,
-    KeyBinding, MouseButton, Pixels, Role, SharedString, Size, Subscription, Window,
+    actions, anchored, canvas, deferred, div, prelude::*, px, AnyElement, App, ClickEvent, Context,
+    Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, Role,
+    SharedString, Size, Subscription, Window,
 };
 use media_tagger_client::{
     bulk::{
         layout::{dock as dock_layout, group, header, order_modal, tabs},
-        BulkCommand, BulkView, Dock, DockEffect, DockTab, GroupSaveResult, TabKey, TagMode,
+        BulkCommand, BulkView, CategorySwitch, Dock, DockEffect, DockTab, GroupSaveResult, TabKey,
+        TagMode,
     },
     controls::{AlertTone, ButtonVariant, FocusRing},
     gallery::TileRequest,
     i18n::{I18n, Language, Params},
     icons::IconName,
-    overlay::ModalSize,
+    overlay::{LayerId, ModalSize},
     runtime::RuntimeInput,
     scenario::ScenarioDock,
     tagging::{SuggestionPlacement, TagEditorVariant},
     text::FieldChrome,
     theme::{Theme, RADII, TYPOGRAPHY},
 };
+use media_tagger_core::models::TagCategoryFilter;
 
 use self::board::{BoardKind, BoardState};
 use super::{
@@ -54,8 +57,10 @@ use crate::{
         button::{keyed_focus_handle, Button},
         fonts,
         icon::Icon,
+        layers::{self, LayerOptions},
         modal::{Modal, ModalEvent, ModalState},
         scrollbar::{OverlayScrollbar, ScrollArea},
+        segmented::{SegmentedControl, SegmentedEvent, SegmentedOption},
         text_input::{TextInput, TextInputEvent},
         theme::{self, box_shadows, color, focus_ring, square_focus_ring, weight, RingBorder},
         tooltip::TooltipExt,
@@ -115,6 +120,38 @@ pub const TAG_LOAD_FAILED_SELECTOR: &str = "bulk-tag-load-failed";
 pub const TAG_SAVE_FAILED_SELECTOR: &str = "bulk-tag-save-failed";
 pub const GROUP_CONFLICT_SELECTOR: &str = "bulk-group-conflict";
 pub const GROUP_FAILED_SELECTOR: &str = "bulk-group-failed";
+/// The category switch of the tag field (plan "tags v2"): the row, and in it the
+/// segmented control (up to four categories) or the list's button, the list and its
+/// options (`bulk-tag-category-option:none`, `bulk-tag-category-option:<id>`).
+pub const CATEGORY_SWITCH_SELECTOR: &str = "bulk-tag-category";
+pub const CATEGORY_BUTTON_ID: &str = "bulk-tag-category-button";
+pub const CATEGORY_LIST_SELECTOR: &str = "bulk-tag-category-list";
+/// How many options the category list shows before it scrolls.
+pub const CATEGORY_LIST_ROWS: usize = 10;
+/// The list's height cap: the rows (32 px buttons, 2 px apart), its 4 px padding and
+/// its 1 px border.
+const CATEGORY_LIST_MAX_HEIGHT: f32 = CATEGORY_LIST_ROWS as f32 * 32.0
+    + (CATEGORY_LIST_ROWS - 1) as f32 * 2.0
+    + 2.0 * 4.0
+    + 2.0 * 1.0;
+
+/// The element id and debug selector of an option of the category list; also the
+/// value of a segment of the segmented switch without the prefix.
+pub fn category_option_id(category: Option<i64>) -> SharedString {
+    format!("bulk-tag-category-option:{}", category_value(category)).into()
+}
+
+/// The value of the category switch's segment for `category`: `none` or the ID.
+pub fn category_value(category: Option<i64>) -> SharedString {
+    match category {
+        None => "none".into(),
+        Some(id) => id.to_string().into(),
+    }
+}
+
+fn category_of_value(value: &str) -> Option<i64> {
+    value.parse().ok()
+}
 
 pub use board::{
     grid_selector, handle_selector, insertion_line_selector, name_selector, tile_selector,
@@ -153,6 +190,8 @@ struct EditorStamp {
     disabled: bool,
     removable: bool,
     language: Option<Language>,
+    /// The category the field works in.
+    category: Option<i64>,
 }
 
 pub struct BulkDock {
@@ -163,6 +202,24 @@ pub struct BulkDock {
     editor_stamp: EditorStamp,
     /// The tag draft the editor's field was last known to show.
     seen_draft: String,
+    /// The category switch with up to four categories, and the options it was last
+    /// given (with the language of their labels).
+    category_control: Entity<SegmentedControl>,
+    category_options: (Vec<(Option<i64>, String)>, Option<Language>),
+    /// The open list of the category switch with more than four categories.
+    category_layer: Option<LayerId>,
+    /// The scroll state of that list, which shows at most [`CATEGORY_LIST_ROWS`] options.
+    category_scroll: ScrollArea,
+    /// A tab stop per option of the open list, and the subscriptions that bring a
+    /// focused option into view; both are emptied when the list closes.
+    category_focus: Vec<FocusHandle>,
+    category_focus_subscriptions: Vec<Subscription>,
+    /// Where the last press outside the open category list closed it. The button's own
+    /// mouse down turns it into `press_closed_category_list`, so the click that follows
+    /// the press does not open the list again.
+    category_closed_at: Option<Point<Pixels>>,
+    /// The current press on the category button closed the open list.
+    press_closed_category_list: bool,
     group_key: Entity<TextInput>,
     modal: Entity<ModalState>,
     /// The key and the order the larger view showed while it was open: its closing
@@ -213,6 +270,7 @@ impl BulkDock {
                     variant: TagEditorVariant::Bulk,
                     placement: SuggestionPlacement::Above,
                     disabled: true,
+                    scope: Some(TagCategoryFilter::Uncategorized),
                     ..TagEditorProps::default()
                 },
                 window,
@@ -233,7 +291,19 @@ impl BulkDock {
             modal.set_restore_focus(Some(open_modal_focus.clone()));
             modal
         });
+        let category_control = cx.new(|cx| {
+            SegmentedControl::new(
+                i18n.t("bulk.tagCategory.label"),
+                Vec::new(),
+                Some(category_value(None)),
+                cx,
+            )
+        });
         let subscriptions = vec![
+            cx.subscribe_in(&category_control, window, |this, _, event, window, cx| {
+                let SegmentedEvent::Change(value) = event;
+                this.select_category(category_of_value(value), window, cx);
+            }),
             cx.subscribe_in(&editor, window, |this, _, event, window, cx| {
                 this.editor_event(event, window, cx)
             }),
@@ -264,10 +334,14 @@ impl BulkDock {
                 }
             }),
         ];
-        // The boards go with the dock: their thumbnails are no longer asked for.
+        // The boards go with the dock: their thumbnails are no longer asked for. An open
+        // category list leaves no layer behind.
         cx.on_release(|this: &mut Self, cx| {
             this.thumbnails
                 .update(cx, |thumbnails, _| thumbnails.sync_board(Vec::new()));
+            if let Some(layer) = this.category_layer.take() {
+                layers::forget(layer, cx);
+            }
         })
         .detach();
         let mut dock = Self {
@@ -277,6 +351,14 @@ impl BulkDock {
             editor,
             editor_stamp: EditorStamp::default(),
             seen_draft: String::new(),
+            category_control,
+            category_options: (Vec::new(), None),
+            category_layer: None,
+            category_scroll: ScrollArea::new(),
+            category_focus: Vec::new(),
+            category_focus_subscriptions: Vec::new(),
+            category_closed_at: None,
+            press_closed_category_list: false,
             group_key,
             modal,
             modal_frame: (String::new(), Vec::new()),
@@ -307,6 +389,116 @@ impl BulkDock {
     /// The tag editor of the header row.
     pub fn editor(&self) -> &Entity<TagEditor> {
         &self.editor
+    }
+
+    /// The segmented category switch (shown with one to four categories).
+    pub fn category_control(&self) -> &Entity<SegmentedControl> {
+        &self.category_control
+    }
+
+    /// Whether the list of the category switch (more than four categories) is open.
+    pub fn category_list_open(&self) -> bool {
+        self.category_layer.is_some()
+    }
+
+    /// The category switch: the tag field suggests from `category` and creates new
+    /// names in it; an open list closes.
+    pub fn select_category(
+        &mut self,
+        category: Option<i64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dock.select_tag_category(category);
+        self.close_category_list(window, cx);
+        self.apply(window, cx);
+        cx.notify();
+    }
+
+    /// A press outside the open list closes it and remembers where, for the button.
+    fn press_out_of_category_list(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.category_layer.is_some() {
+            self.category_closed_at = Some(event.position);
+        }
+        self.close_category_list(window, cx);
+    }
+
+    /// A press on the category button: the list's press-out handler runs first (capture
+    /// phase), so a press it closed the list with is the one recorded there.
+    fn press_category_button(&mut self, event: &MouseDownEvent) {
+        self.press_closed_category_list = self.category_closed_at.take() == Some(event.position);
+    }
+
+    /// A click on the category button opens or closes the list; one whose press
+    /// already closed the list leaves it closed.
+    fn click_category_button(
+        &mut self,
+        event: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(event, ClickEvent::Mouse(_))
+            && std::mem::take(&mut self.press_closed_category_list)
+        {
+            return;
+        }
+        self.toggle_category_list(window, cx);
+    }
+
+    fn toggle_category_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.category_layer.is_some() {
+            self.close_category_list(window, cx);
+            return;
+        }
+        let view = cx.entity().downgrade();
+        let count = self.category_options.0.len();
+        self.category_focus = (0..count)
+            .map(|_| cx.focus_handle().tab_stop(true))
+            .collect();
+        self.category_focus_subscriptions = self
+            .category_focus
+            .iter()
+            .enumerate()
+            .map(|(index, handle)| {
+                cx.on_focus(handle, window, move |this, _, cx| {
+                    this.category_scroll.handle.scroll_to_item(index);
+                    cx.notify();
+                })
+            })
+            .collect();
+        // The chosen category is in view when the list opens.
+        let current = self.dock.tag_category();
+        if let Some(index) = self
+            .category_options
+            .0
+            .iter()
+            .position(|(category, _)| *category == current)
+        {
+            self.category_scroll.handle.scroll_to_item(index);
+        }
+        self.category_layer = Some(layers::register(
+            LayerOptions::nonmodal(move |window, cx| {
+                view.update(cx, |view, cx| view.close_category_list(window, cx))
+                    .ok();
+            }),
+            window,
+            cx,
+        ));
+        cx.notify();
+    }
+
+    fn close_category_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(layer) = self.category_layer.take() {
+            self.category_focus.clear();
+            self.category_focus_subscriptions.clear();
+            layers::release(layer, None, window, cx);
+            cx.notify();
+        }
     }
 
     /// The group key field of the group tab.
@@ -472,6 +664,169 @@ impl BulkDock {
         effects
     }
 
+    /// Gives the segmented category switch the categories (`None` first: the tags
+    /// without one) and the dock's choice.
+    fn apply_category_switch(
+        &mut self,
+        i18n: I18n<'static>,
+        language: Language,
+        cx: &mut Context<Self>,
+    ) {
+        let options: Vec<(Option<i64>, String)> = {
+            let runtime = self.runtime.read(cx);
+            let categories = runtime.model().library().vocabulary().categories();
+            std::iter::once((None, i18n.t("bulk.tagCategory.none")))
+                .chain(
+                    categories
+                        .iter()
+                        .map(|category| (Some(category.id), category.name.clone())),
+                )
+                .collect()
+        };
+        let value = category_value(self.dock.tag_category());
+        let stamp = (options, Some(language));
+        let changed = stamp != self.category_options;
+        if changed {
+            self.category_options = stamp;
+        }
+        let options = changed.then(|| {
+            self.category_options
+                .0
+                .iter()
+                .map(|(category, label)| {
+                    SegmentedOption::new(category_value(*category), label.clone())
+                })
+                .collect::<Vec<_>>()
+        });
+        self.category_control.update(cx, |control, cx| {
+            if let Some(options) = options {
+                control.set_label(i18n.t("bulk.tagCategory.label"), cx);
+                control.set_options(options, cx);
+            }
+            control.set_value(Some(value), cx);
+        });
+    }
+
+    /// The category switch under the tag field: nothing without categories, the
+    /// segmented control for up to four, a button with a list for more.
+    fn category_switch(
+        &self,
+        i18n: &I18n<'_>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let options = &self.category_options.0;
+        let switch = CategorySwitch::for_count(options.len().saturating_sub(1));
+        if switch == CategorySwitch::None {
+            return None;
+        }
+        let tokens = theme.tokens();
+        let roles = &tokens.roles;
+        let label = i18n.t("bulk.tagCategory.label");
+        let row = div()
+            .id(CATEGORY_SWITCH_SELECTOR)
+            .debug_selector(|| CATEGORY_SWITCH_SELECTOR.to_owned())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(header::GAP))
+            .text_size(px(TYPOGRAPHY.label_md.size))
+            .text_color(color(roles.on_surface_variant))
+            .child(label.clone());
+        if switch == CategorySwitch::Segmented {
+            return Some(row.child(self.category_control.clone()).into_any_element());
+        }
+        let current = self.dock.tag_category();
+        let current_label = options
+            .iter()
+            .find(|(category, _)| *category == current)
+            .map_or_else(String::new, |(_, label)| label.clone());
+        let open = self.category_layer.is_some();
+        let button =
+            Button::new(CATEGORY_BUTTON_ID, current_label)
+                .variant(ButtonVariant::Ghost)
+                .debug_selector(CATEGORY_BUTTON_ID)
+                .theme(theme)
+                .on_click(cx.listener(|this, event, window, cx| {
+                    this.click_category_button(event, window, cx)
+                }));
+        let list = open.then(|| {
+            let focus = &self.category_focus;
+            let options = options
+                .iter()
+                .enumerate()
+                .map(|(index, (category, label))| {
+                    let category = *category;
+                    let button = Button::new(category_option_id(category), label.clone());
+                    let button = match focus.get(index) {
+                        Some(handle) => button.track_focus(handle),
+                        None => button,
+                    };
+                    button
+                        .variant(ButtonVariant::Ghost)
+                        .debug_selector(category_option_id(category))
+                        .theme(theme)
+                        .full_width(true)
+                        .pressed(category == current)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.select_category(category, window, cx)
+                        }))
+                });
+            // Above the field, as its suggestions: the dock sits at the window's foot. The
+            // list hangs from the button's top-left corner, so it never covers the button.
+            div().absolute().top_0().left_0().child(
+                deferred(
+                    anchored()
+                        .anchor(gpui::Anchor::BottomLeft)
+                        .snap_to_window()
+                        .child(
+                            div()
+                                .id(CATEGORY_LIST_SELECTOR)
+                                .debug_selector(|| CATEGORY_LIST_SELECTOR.to_owned())
+                                .role(Role::ListBox)
+                                .aria_label(SharedString::from(label))
+                                .occlude()
+                                .track_scroll(&self.category_scroll.handle)
+                                .overflow_y_scroll()
+                                .max_h(px(CATEGORY_LIST_MAX_HEIGHT))
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .p(px(4.0))
+                                .rounded(px(RADII.md))
+                                .border_1()
+                                .border_color(color(roles.outline_variant))
+                                .bg(color(tokens.island_fill()))
+                                .shadow(box_shadows(tokens.shadows.popover))
+                                .font_family(fonts::SANS)
+                                .on_mouse_down_out(cx.listener(|this, event, window, cx| {
+                                    this.press_out_of_category_list(event, window, cx)
+                                }))
+                                .children(options)
+                                .child(self.category_scroll.bar_element()),
+                        ),
+                )
+                .with_priority(2),
+            )
+        });
+        Some(
+            row.child(
+                div()
+                    .relative()
+                    .child(
+                        div()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, event, _, _| this.press_category_button(event)),
+                            )
+                            .child(button),
+                    )
+                    .children(list),
+            )
+            .into_any_element(),
+        )
+    }
+
     /// Gives the tag editor, the group key field and the larger view's dialog what the
     /// model and the dock say now.
     fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -492,6 +847,7 @@ impl BulkDock {
                         disabled: Dock::tag_controls_disabled(view),
                         removable: mode == TagMode::Single,
                         language: Some(language),
+                        category: dock.tag_category(),
                     },
                     view.group_key_draft().to_owned(),
                     Dock::group_controls_disabled(view),
@@ -524,6 +880,11 @@ impl BulkDock {
                     }) as super::tag_editor::RemoveLabel
                 }),
                 placement: SuggestionPlacement::Above,
+                scope: Some(match stamp.category {
+                    None => TagCategoryFilter::Uncategorized,
+                    Some(id) => TagCategoryFilter::Category(id),
+                }),
+                category: None,
             };
             self.editor_stamp = stamp;
             self.editor
@@ -535,6 +896,7 @@ impl BulkDock {
             self.editor
                 .update(cx, |editor, cx| editor.set_draft(&draft, window, cx));
         }
+        self.apply_category_switch(i18n, language, cx);
 
         self.group_key.update(cx, |input, cx| {
             if input.text() != group_draft {
@@ -1402,6 +1764,8 @@ impl Render for BulkDock {
                     ),
             )
             .child(self.counter(shown.count, &i18n, theme, window, cx));
+        // A choice of the switch writes nothing: it stays usable while the field waits.
+        let category_switch = self.category_switch(&i18n, theme, cx);
 
         let panel = match self.dock.tab() {
             DockTab::Tags => {
@@ -1441,6 +1805,7 @@ impl Render for BulkDock {
                 .debug_selector(NOTICE_SELECTOR)
             }))
             .child(header)
+            .children(category_switch)
             .children(self.feedback(&i18n, theme, cx))
             .child(self.tablist(&i18n, theme, window, cx))
             .child(panel)

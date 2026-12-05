@@ -729,8 +729,9 @@ mod tests {
         let expected: Vec<(String, usize, usize)> = [
             // The order board (`GroupOrderBoard.tsx`).
             ("board.rs", 1, 1),
-            // The expanded dock (`.bulk-dock--expanded`).
-            ("bulk_dock.rs", 1, 1),
+            // The expanded dock (`.bulk-dock--expanded`) and the category list of its tag
+            // field (tags v2, more than four categories).
+            ("bulk_dock.rs", 2, 2),
             // The resolver's list (`DuplicateResolverDialog.tsx`).
             ("duplicates.rs", 1, 1),
             // A suggestion list (`SearchSuggestionsList.tsx`).

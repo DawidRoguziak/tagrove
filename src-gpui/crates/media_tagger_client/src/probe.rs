@@ -25,7 +25,7 @@ use crate::{
     backend::MetaFilter,
     bulk::Dock,
     i18n::Language,
-    lightbox::{NavigationStatus, Shown},
+    lightbox::{tag_buckets_of, NavigationStatus, Shown, TagBucket},
     runtime::{AppRuntime, View},
     search::{media_kind_value, FilterDescriptor},
     settings::Settings,
@@ -733,6 +733,9 @@ pub struct LightboxFacts {
     /// The tags the tag editor shows (`lightbox.asset` of a snapshot): the canonical tags, or
     /// the unsaved ones while a save is pending or after it failed (see the tag-failed notice).
     pub tags: Vec<String>,
+    /// `tags` by the side panel's field (`lightbox.asset.buckets`): the general field,
+    /// then one per category in position order (plan "tags v2").
+    pub buckets: Vec<TagBucket>,
     pub favorite: bool,
     /// The media group's key and order.
     pub group: Option<(String, Option<f64>)>,
@@ -791,6 +794,7 @@ impl ModelFacts {
                 file_name: selected.summary.file_name.clone(),
                 kind: selected.summary.kind.clone(),
                 tags: lightbox.tag_editor().to_vec(),
+                buckets: tag_buckets_of(lightbox.tag_editor(), lightbox.library.vocabulary()),
                 favorite: selected.summary.is_favorite,
                 group: selected
                     .summary
@@ -997,6 +1001,8 @@ pub struct DockFacts {
     /// `tags` or `group`.
     pub tab: &'static str,
     pub tag_draft: String,
+    /// The category the tag field works in (`None`: the tags without one).
+    pub tag_category: Option<i64>,
     pub group_key: String,
     /// The file names of the order board (the larger view's while it is open), in
     /// their order; names not loaded yet are empty.
@@ -1249,6 +1255,7 @@ impl Snapshot {
                     json!({
                         "tab": dock.tab,
                         "tagDraft": dock.tag_draft,
+                        "tagCategory": dock.tag_category,
                         "groupKey": dock.group_key,
                         "board": dock.board,
                     })
@@ -1303,6 +1310,15 @@ impl Snapshot {
                         "kind": lightbox.kind,
                         "asset": {
                             "tags": lightbox.tags,
+                            "buckets": lightbox
+                                .buckets
+                                .iter()
+                                .map(|bucket| json!({
+                                    "category": bucket.field.category(),
+                                    "name": bucket.name,
+                                    "tags": bucket.tags,
+                                }))
+                                .collect::<Vec<_>>(),
                             "favorite": lightbox.favorite,
                             "group": lightbox.group.as_ref().map_or(Value::Null, |(key, order)| {
                                 json!({ "key": key, "order": order })
@@ -1361,6 +1377,7 @@ mod tests {
         Screen, ScrollbarFacts, SettingsFacts, Snapshot, Target, TimelineFacts, VideoFacts,
         WindowFacts, ZoomFacts, MAX_DIALOG_PATHS, MAX_REQUEST_BYTES, MAX_REQUEST_ID, REPLY_PREFIX,
     };
+    use crate::lightbox::{TagBucket, TagField};
     use crate::{
         backend::FakeBackend,
         exec::ManualExecutor,
@@ -1835,6 +1852,18 @@ mod tests {
             file_name: "clip.mp4".to_owned(),
             kind: "video".to_owned(),
             tags: vec!["beach".to_owned(), "sunset".to_owned()],
+            buckets: vec![
+                TagBucket {
+                    field: TagField::General,
+                    name: None,
+                    tags: vec!["beach".to_owned()],
+                },
+                TagBucket {
+                    field: TagField::Category(2),
+                    name: Some("Places".to_owned()),
+                    tags: vec!["sunset".to_owned()],
+                },
+            ],
             favorite: true,
             group: Some(("trip".to_owned(), Some(2.0))),
         });
@@ -1924,6 +1953,7 @@ mod tests {
                 dock: Some(DockFacts {
                     tab: "group",
                     tag_draft: "sea".to_owned(),
+                    tag_category: Some(2),
                     group_key: "trip".to_owned(),
                     board: vec!["a.png".to_owned(), "b.png".to_owned()],
                 }),
@@ -1986,7 +2016,13 @@ mod tests {
                     "count": 0,
                     "rectangle": { "left": 10.0, "top": 20.0, "width": 101.0, "height": 50.0 }
                 },
-                "dock": { "tab": "group", "tagDraft": "sea", "groupKey": "trip", "board": ["a.png", "b.png"] },
+                "dock": {
+                    "tab": "group",
+                    "tagDraft": "sea",
+                    "tagCategory": 2,
+                    "groupKey": "trip",
+                    "board": ["a.png", "b.png"]
+                },
                 "gallery": {
                     "tileSize": 188,
                     "scrollTop": 12.0,
@@ -2013,6 +2049,10 @@ mod tests {
                     "kind": "video",
                     "asset": {
                         "tags": ["beach", "sunset"],
+                        "buckets": [
+                            { "category": null, "name": null, "tags": ["beach"] },
+                            { "category": 2, "name": "Places", "tags": ["sunset"] }
+                        ],
                         "favorite": true,
                         "group": { "key": "trip", "order": 2.0 }
                     },

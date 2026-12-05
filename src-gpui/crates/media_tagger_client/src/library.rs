@@ -51,8 +51,8 @@ pub use library_model::{
     LibraryRunner, RefreshError,
 };
 pub use mutations::{
-    MetadataCommit, MetadataPatch, Mutation, MutationError, MutationOutcome, TagEdit, WriteReply,
-    WriteRequest,
+    MetadataCommit, MetadataPatch, Mutation, MutationError, MutationOutcome, TagEdit, WriteDone,
+    WriteReply, WriteRequest,
 };
 pub use page_cache::{AssetPatch, PageCache, SummaryPatch, MAX_CACHED_PAGES};
 pub use query::{

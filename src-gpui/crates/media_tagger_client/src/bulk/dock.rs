@@ -83,6 +83,31 @@ pub enum TabKey {
     End,
 }
 
+/// How the dock offers the tag categories (plan "tags v2"): no switch without
+/// categories, a segmented control for a few, a list for more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CategorySwitch {
+    None,
+    Segmented,
+    List,
+}
+
+/// The most categories the segmented switch shows; more go in a list.
+pub const SEGMENTED_CATEGORIES_MAX: usize = 4;
+
+impl CategorySwitch {
+    /// The switch for `categories` categories.
+    pub const fn for_count(categories: usize) -> Self {
+        if categories == 0 {
+            Self::None
+        } else if categories <= SEGMENTED_CATEGORIES_MAX {
+            Self::Segmented
+        } else {
+            Self::List
+        }
+    }
+}
+
 /// What an order draft belongs to: the selected IDs and the normalized group key
 /// (`orderContext`). Another selection or key starts the inline draft again and
 /// closes the larger view.
@@ -124,6 +149,9 @@ pub struct Dock {
     selection_empty: Option<bool>,
     tag_draft: String,
     tag_invalid: bool,
+    /// The category the tag field suggests from and creates new names in; `None`:
+    /// the tags without a category.
+    tag_category: Option<i64>,
     /// The selection whose tag field gets the focus once it is enabled again.
     pending_tag_focus: Option<u64>,
     last_selection: Option<u64>,
@@ -379,6 +407,13 @@ impl Dock {
                 self.tab = DockTab::Tags;
             }
         }
+        // A category that is gone (deleted on the tags page, a cleared library) leaves
+        // the switch on the tags without one.
+        if let Some(category) = self.tag_category {
+            if view.library.vocabulary().category(category).is_none() {
+                self.tag_category = None;
+            }
+        }
         let context = Self::order_context(view);
         if self
             .modal_context
@@ -424,6 +459,17 @@ impl Dock {
         self.tag_invalid = false;
     }
 
+    /// The category the tag field works in ([`Self::select_tag_category`]).
+    pub fn tag_category(&self) -> Option<i64> {
+        self.tag_category
+    }
+
+    /// The category switch: the tag field suggests the tags of `category` (`None`:
+    /// the tags without one) and creates a new name in it. Adding stays add-only.
+    pub fn select_tag_category(&mut self, category: Option<i64>) {
+        self.tag_category = category;
+    }
+
     /// Enter in the tag field or a picked suggestion (`addTagAndRestoreFocus`). An
     /// invalid draft stays for correction instead of being cleared silently.
     pub fn add_tag(&mut self, tag: &str, view: &BulkView<'_>) -> Vec<DockEffect> {
@@ -439,6 +485,7 @@ impl Dock {
         vec![DockEffect::Bulk(BulkCommand::AddTag {
             request,
             tag: attempted,
+            category: self.tag_category,
         })]
     }
 

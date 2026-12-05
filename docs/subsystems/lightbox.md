@@ -76,7 +76,7 @@ video in [the video](#the-video); animated pictures follow
   `Mutation::SaveTags` with `TagEdit::Change`, the tags the editor added and removed relative
   to the canonical list it was made on, which the library applies to the canonical tags of the
   moment it sends. A writer queued ahead is therefore merged, not undone, and the editor shows
-  the same merge as soon as that writer's tags are published. The backend stores tags sorted. A refused or failed write keeps the wanted tags with Retry, also when the lightbox is
+  the same merge as soon as that writer's tags are published. The backend stores tags sorted. A save into a category deleted meanwhile (`CATEGORY_NOT_FOUND`) drops that category from the pending write (`TagIntent::failed_without_category`) and re-reads the known tags, so Retry sends the tags without it and the field disappears. A refused or failed write keeps the wanted tags with Retry, also when the lightbox is
   closed and reopened; a queued edit whose base a selection-wide write dropped fails instead of
   looking saved, and its Retry merges it onto the re-read tags. An identity reset closes the
   selection and forgets every intent, and the answer of a write from before publishes
@@ -199,12 +199,35 @@ videos since epic E21 ([the video](#the-video)).
   `label-md`. In the panel they wrap in a row of their own (scrolling past 200 px) above a
   36 px boxed field, `gap-gutter-md` apart, as the mockup's Tagging section without its
   counters (`TagEditorVariant::separate_field`); the dock keeps chips and field in one
-  frame. Information sits at the foot of the panel (an auto top margin, so it follows the
+  frame. Below the general field the panel has one field per tag category (plan "tags v2"),
+  described under **Tag fields by category**. Information sits at the foot of the panel (an auto top margin, so it follows the
   sections once they fill the panel and it scrolls) and opens with a chevron into rows of a
   100 px label column and `mono-sm` values. The action rail is a pill of round 36 px buttons with dividers between
   favourite and reset, the summary (dimensions in `primary`, the kind as the tiles' badge)
   and fullscreen and delete; a compact rail keeps two rows in a card. The video bar takes
   the palette's dark roles in both modes (`lightbox::video::controls::style`).
+- **Tag fields by category** (plan "tags v2", decisions 1 to 3). The general "Tags" field
+  comes first and shows the chips of the tags without a category (and of a tag the
+  vocabulary does not know yet); under it each category has a field in `position` order, with
+  the category's name over it (`lightbox-tag-field:<id>`, `lightbox-tag-field-heading:<id>`),
+  the chips of its tags and suggestions from its tags only. The general field suggests the
+  tags without a category only, but the exact name of a categorized tag typed into it is
+  assigned, and its chip shows in its category's field. A new name typed into a category's
+  field is created in that category with the write (`LightboxCommand::SaveTagsIn`,
+  `set_asset_tags` with `new_tags_category`); the name of a tag of another category, or of
+  one without a category, is refused there with a notice under the field
+  (`lightbox-tag-elsewhere:<id>`, `lightbox.tagInOtherCategory` or
+  `lightbox.tagWithoutCategory`) and the draft stays. The fields are views of one list:
+  `lightbox::tag_buckets_of` sorts the medium's tags into them (`Shown::buckets`), and every
+  save still sends the medium's complete list through the model's write queue, which
+  publishes the canonical result as before. The tags added in fields of different categories
+  before a save answered go in one write per category, each creating its new names in its
+  own category (`TagIntent::start`, `TagWrite`); the removals go with the first. Each field
+  keeps its own draft and notice in the session (`Session::draft_in`, `tag_notice_in`), which
+  another asset clears. Meta-tags are never shown. The view keeps one `TagEditor` per
+  category and makes or drops them as the categories change; a field that stays keeps its
+  editor, its focus and its draft. Tab goes through the fields in their order (each field's
+  chip buttons, then its input), and after Enter the field that took the tag keeps the focus.
 - **Layout.** The dialog keeps 20 px to the window's edges up to 1920 x 1280 (`shell::size`).
   At 768 px and wider the side panel is a 360 px column; below, it is a drawer over the
   media with a scrim, closed until asked for. It slides out in 200 ms and keeps its place
@@ -245,7 +268,7 @@ videos since epic E21 ([the video](#the-video)).
 - **Keys.** `KeyContext::Lightbox` (inside the shell's, not the gallery's) binds Arrow left
   and right, `f` and `F`, `0`, `+`, `=` and `-`. All but the arrows are bound outside a text
   field only; a focused field binds the arrows itself. Escape in a field of the side panel
-  (the tag editor's, the media group's) takes the focus out of it to the dialog first, unless
+  (any tag field's, the media group's) takes the focus out of it to the dialog first, unless
   a confirmation is open or the lightbox is fullscreen; a press on a part of the dialog that
   no control takes (the stage, the picture, a text, a blank part of the panel, a disabled
   button) does the same, so the arrows go to the previous and next result again
@@ -548,7 +571,8 @@ When changing lightbox behavior:
   cached reselection, coalesced saves, a save behind another writer, a save that does not
   follow navigation, favorite queueing, wrap and rapid navigation, a failed page with Retry,
   position recovery, missing and failed lookups, deletion and its refusal, the deletions a
-  disposed model answers, identity reset,
+  disposed model answers, identity reset, a save from a category's field and tags of two
+  fields in one write per category,
   selection-wide writes, group drafts, the cached row), the intents and pending writes
   (`intents.rs`), the presentation machines (`presentation.rs`) and the delete confirmation
   with the confirmation word of every language (`delete_confirm.rs`).
@@ -583,9 +607,15 @@ When changing lightbox behavior:
   codings without a bounded decode, and the area filter: whole and fractional reductions,
   every sample layout, transparency, rows that arrive bottom up, the widest row), `info.rs` (bytes,
   durations, the rail summary and the Information rows), `layout.rs` and `session.rs`
-  (selection-scoped state, adding and removing tags, Escape, a running deletion and a
+  (selection-scoped state, adding and removing tags, a category's field with its own draft,
+  its save with the category and its refusal of another field's tag, Escape, a running deletion and a
   refusal, the backdrop, the viewer's keys, fullscreen, the focus after the panel and the
   confirmation, the rail under the pointer, the fades and the slide).
+  `src-gpui/crates/media_tagger_gpui/tests/lightbox/tag_fields_window.rs` covers the tag fields by
+  category: one field per category in position order with its own chips and selectors, Tab
+  through them in that order, suggestions only from each field's tags, a categorized tag
+  typed into the general field landing in its category's field, a new name created in the
+  field's category, and the refusal of another field's tag with its notice.
   `src-gpui/crates/media_tagger_gpui/tests/lightbox/lightbox_window.rs` opens the lightbox from a
   tile in the main window with the scripted backend and synthetic picture files in a
   temporary directory: the decoded picture fitted to the stage, the zoom and arrow keys, a

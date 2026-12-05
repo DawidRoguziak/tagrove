@@ -214,6 +214,10 @@
       "tabGroup": "그룹 및 순서",
       "clearSelectionAria": "선택 해제({{count}}개 선택됨)",
       "collapsedHint": "선택"
+    },
+    "tagCategory": {
+      "label": "분류",
+      "none": "분류 없음"
     }
   },
   "lightbox": {
@@ -258,6 +262,10 @@
     "taggingSuggestions": "태깅 제안",
     "mediaGroup": "미디어 그룹",
     "removeTagAria": "태그 {{tag}} 제거",
+    "addCategoryTag": "{{category}}에 태그 추가",
+    "categoryTagPlaceholder": "입력하여 {{category}}에 추가",
+    "tagInOtherCategory": "'{{tag}}'은(는) {{category}}에 속합니다. 해당 칸에서 추가하세요.",
+    "tagWithoutCategory": "'{{tag}}'에는 분류가 없습니다. 일반 태그 칸에서 추가하세요.",
     "showInfo": "정보 표시",
     "hideInfo": "정보 숨기기",
     "info": "정보",

@@ -214,6 +214,10 @@
       "tabGroup": "Group & order",
       "clearSelectionAria": "Clear selection ({{count}} selected)",
       "collapsedHint": "Select items"
+    },
+    "tagCategory": {
+      "label": "Category",
+      "none": "No category"
     }
   },
   "lightbox": {
@@ -258,6 +262,10 @@
     "taggingSuggestions": "Tagging suggestions",
     "mediaGroup": "Media group",
     "removeTagAria": "Remove tag {{tag}}",
+    "addCategoryTag": "Add tag to {{category}}",
+    "categoryTagPlaceholder": "Type to add to {{category}}",
+    "tagInOtherCategory": "“{{tag}}” is in {{category}}. Add it in that field.",
+    "tagWithoutCategory": "“{{tag}}” has no category. Add it in the general tag field.",
     "showInfo": "Show info",
     "hideInfo": "Hide info",
     "info": "Info",

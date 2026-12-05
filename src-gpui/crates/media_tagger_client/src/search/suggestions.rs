@@ -23,8 +23,11 @@ use std::{
     },
 };
 
+use media_tagger_core::models::{TagCategoryFilter, TagInfo};
+
 use super::{
     active_token::ActiveToken,
+    category_index::CategoryIndexCache,
     matcher::{build_tag_suggestions, Cancel, Cancelled, TagIndex, TagSuggestion},
 };
 use crate::model::{Dispatch, Model, Runner};
@@ -45,6 +48,38 @@ impl EditorId {
     }
 }
 
+/// The part of the vocabulary a field suggests from (plan "tags v2", decision 2): the
+/// tags without a category, or those of one category, of the vocabulary's tag list.
+/// The list is identified by its `Arc`, as the vocabulary of names is: a new list is a
+/// new scope, and an answer for the old one is not shown.
+#[derive(Debug, Clone)]
+pub struct SuggestionScope {
+    pub filter: TagCategoryFilter,
+    pub tags: Arc<Vec<TagInfo>>,
+}
+
+impl PartialEq for SuggestionScope {
+    fn eq(&self, other: &Self) -> bool {
+        self.filter == other.filter && Arc::ptr_eq(&self.tags, &other.tags)
+    }
+}
+
+impl Eq for SuggestionScope {}
+
+impl std::hash::Hash for SuggestionScope {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        match self.filter {
+            TagCategoryFilter::All => 0_u8.hash(state),
+            TagCategoryFilter::Uncategorized => 1_u8.hash(state),
+            TagCategoryFilter::Category(id) => {
+                2_u8.hash(state);
+                id.hash(state);
+            }
+        }
+        Arc::as_ptr(&self.tags).hash(state);
+    }
+}
+
 /// What a request's answer belongs to: the active token, the tags already used and
 /// the hard exclusions (`context` of `createSuggestions`). A failure belongs to it too.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
@@ -54,6 +89,9 @@ pub struct SuggestionContext {
     pub used: BTreeSet<String>,
     /// Tags never to suggest (an editor's assigned tags), as given.
     pub excluded: Vec<String>,
+    /// The tags searched: one category's or the uncategorized ones; `None`: the whole
+    /// vocabulary.
+    pub scope: Option<SuggestionScope>,
 }
 
 /// One request of a field: its context and how often the field asked to retry.
@@ -312,10 +350,12 @@ impl Model for SuggestionClient {
 }
 
 /// The search index of the latest vocabulary, kept between searches; a new vocabulary
-/// replaces it.
+/// replaces it. The indexes of the scoped fields ([`SuggestionScope`]) are kept the same
+/// way, one per category of the latest tag list ([`CategoryIndexCache`]).
 #[derive(Debug, Default)]
 pub struct SuggestionIndexCache {
     index: Mutex<Option<Arc<TagIndex>>>,
+    categories: CategoryIndexCache,
 }
 
 impl SuggestionIndexCache {
@@ -337,6 +377,17 @@ impl SuggestionIndexCache {
         let index = Arc::new(TagIndex::new(Arc::clone(vocabulary)));
         *cached = Some(Arc::clone(&index));
         index
+    }
+
+    /// The index of the tags `scope` names, built now unless it is cached for the
+    /// same tag list.
+    pub fn scoped_index(&self, scope: &SuggestionScope) -> Arc<TagIndex> {
+        self.categories.index(&scope.tags, scope.filter)
+    }
+
+    /// How many scoped indexes were built so far; for tests of the cache's reuse.
+    pub fn scoped_builds(&self) -> u64 {
+        self.categories.builds()
     }
 }
 
@@ -365,7 +416,11 @@ pub fn run_suggestion_effect<I, W>(
                     if cancel.is_cancelled() {
                         return Ok(Err(Cancelled));
                     }
-                    let index = cache.index(&vocabulary);
+                    // Built here, on the executor, never on the UI thread.
+                    let index = match &context.scope {
+                        Some(scope) => cache.scoped_index(scope),
+                        None => cache.index(&vocabulary),
+                    };
                     // Hard exclusions are stored names, compared as given.
                     let excluded: HashSet<String> = context.excluded.iter().cloned().collect();
                     Ok(build_tag_suggestions(

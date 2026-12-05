@@ -3,6 +3,7 @@
 
 mod bulk_dock_ported;
 mod bulk_dock_window;
+mod dock_categories_window;
 mod gallery_grid;
 mod gallery_position;
 mod gallery_position_render;

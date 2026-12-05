@@ -9,7 +9,7 @@ use media_tagger_client::{
     bulk::{Dock, DockTab},
     exec::Activity,
     lightbox::media::LoadState,
-    lightbox::DeleteNotice,
+    lightbox::{DeleteNotice, TagNotice},
     probe::{
         dialog, notice_source, scroller, Busy, ConfirmFacts, DockFacts, GalleryFacts, Look,
         ModelFacts, Notice, PanelFacts, RectangleFacts, RendererFacts, ScrollbarFacts,
@@ -197,6 +197,7 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
                     DockTab::Group => "group",
                 },
                 tag_draft: dock.tag_draft().to_owned(),
+                tag_category: dock.tag_category(),
                 group_key: Dock::normalized_group_key(&view).to_owned(),
                 board: order
                     .iter()
@@ -263,12 +264,19 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
         if confirm.is_open() {
             facts.dialogs.push(dialog::DELETE_ASSET);
         }
-        if session.tag_invalid() {
-            facts.notices.push(Notice::new(
-                notice_source::LIGHTBOX,
-                "error",
-                "search.errors.tagInvalidCharacters",
-            ));
+        // The notice under one of the tag fields (plan "tags v2": a category's field
+        // refuses a tag of another field).
+        if let Some((_, notice)) = session.tag_notice() {
+            let key = match notice {
+                TagNotice::Invalid => "search.errors.tagInvalidCharacters",
+                TagNotice::Elsewhere {
+                    category: Some(_), ..
+                } => "lightbox.tagInOtherCategory",
+                TagNotice::Elsewhere { category: None, .. } => "lightbox.tagWithoutCategory",
+            };
+            facts
+                .notices
+                .push(Notice::new(notice_source::LIGHTBOX, "error", key));
         }
         if confirm.error().is_some() {
             facts.notices.push(Notice::new(

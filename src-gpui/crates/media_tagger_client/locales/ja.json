@@ -214,6 +214,10 @@
       "tabGroup": "グループと順序",
       "clearSelectionAria": "選択を解除（{{count}} 件選択中）",
       "collapsedHint": "選択"
+    },
+    "tagCategory": {
+      "label": "カテゴリ",
+      "none": "カテゴリなし"
     }
   },
   "lightbox": {
@@ -258,6 +262,10 @@
     "taggingSuggestions": "タグ付け候補",
     "mediaGroup": "メディアグループ",
     "removeTagAria": "タグ {{tag}} を削除",
+    "addCategoryTag": "{{category}}にタグを追加",
+    "categoryTagPlaceholder": "入力して{{category}}に追加",
+    "tagInOtherCategory": "「{{tag}}」は{{category}}のタグです。その欄で追加してください。",
+    "tagWithoutCategory": "「{{tag}}」にはカテゴリがありません。一般のタグ欄で追加してください。",
     "showInfo": "情報を表示",
     "hideInfo": "情報を隠す",
     "info": "情報",

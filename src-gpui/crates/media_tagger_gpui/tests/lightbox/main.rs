@@ -7,5 +7,6 @@ mod lightbox_ported;
 mod lightbox_render;
 mod lightbox_window;
 mod support;
+mod tag_fields_window;
 mod video_ported;
 mod video_window;

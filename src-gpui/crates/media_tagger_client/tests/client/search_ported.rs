@@ -620,6 +620,7 @@ fn request_for(value: &str) -> SuggestionRequest {
             token: read_active_token(value, value.len()),
             used: collect_used_tags(value, &[]),
             excluded: Vec::new(),
+            scope: None,
         },
         retry: 0,
     }

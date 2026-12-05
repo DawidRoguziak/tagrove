@@ -242,6 +242,7 @@ impl Fx {
         self.bulk(BulkCommand::AddTag {
             request,
             tag: tag.to_owned(),
+            category: None,
         });
         request
     }
@@ -546,6 +547,7 @@ fn queues_single_asset_saves_behind_other_writers_and_keeps_every_quick_addition
         Mutation::MergeTags {
             asset_ids: vec![1],
             tags: list(&["external"]),
+            new_tags_category: None,
         },
     );
     assert_eq!(fx.executor.pending(), 1);
@@ -641,6 +643,7 @@ fn queues_a_merge_behind_a_writer_on_one_target_and_sends_the_complete_id_set() 
         Mutation::MergeTags {
             asset_ids: vec![2],
             tags: list(&["other"]),
+            new_tags_category: None,
         },
     );
     let pending = fx.executor.pending();
@@ -1241,6 +1244,7 @@ fn publishes_only_returned_tag_lists_and_keeps_durable_feedback_after_refresh_fa
         Mutation::MergeTags {
             asset_ids: vec![2],
             tags: list(&["next"]),
+            new_tags_category: None,
         },
     );
     fx.settle();
@@ -1369,6 +1373,7 @@ fn queues_group_saves_behind_another_writer_and_repeated_saves_behind_each_other
         Mutation::MergeTags {
             asset_ids: vec![2],
             tags: list(&["other"]),
+            new_tags_category: None,
         },
     );
     let first = fx.apply(None);
@@ -1447,6 +1452,7 @@ fn enables_the_editor_when_another_owner_publishes_canonical_tags_before_an_old_
         Mutation::MergeTags {
             asset_ids: vec![1],
             tags: list(&["shared"]),
+            new_tags_category: None,
         },
     );
     fx.answer_last();

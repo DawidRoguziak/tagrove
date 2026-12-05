@@ -112,8 +112,14 @@ pub enum TagMode {
 pub enum BulkCommand {
     /// `onGroupKeyDraftChange`.
     SetGroupKeyDraft(String),
-    /// `onAddTag`; answered with [`BulkEvent::TagSettled`].
-    AddTag { request: u64, tag: String },
+    /// `onAddTag`; answered with [`BulkEvent::TagSettled`]. A new name is created in
+    /// `category`, the one the dock's category switch shows (plan "tags v2"); an
+    /// existing tag keeps its own.
+    AddTag {
+        request: u64,
+        tag: String,
+        category: Option<i64>,
+    },
     /// `onRemoveTag`; answered with [`BulkEvent::TagSettled`].
     RemoveTag { request: u64, tag: String },
     /// `onToggleFavorite`.
@@ -708,6 +714,7 @@ impl Bulk {
         request: u64,
         raw: &str,
         remove: bool,
+        category: Option<i64>,
         env: &BulkEnv<'_>,
         effects: &mut Vec<BulkEffect>,
     ) {
@@ -716,6 +723,8 @@ impl Bulk {
         } else {
             normalize_bulk_tag(raw)
         };
+        // A removal creates nothing.
+        let category = category.filter(|_| !remove);
         let context = self.context(env);
         if !env.selection.enabled() || env.selection.busy() || context.count == 0 || tag.is_empty()
         {
@@ -727,7 +736,17 @@ impl Bulk {
             // backend, and add-only.
             let mutation = capture
                 .spec_mutation(SelectionWrite::MergeTags(vec![tag.clone()]))
-                .filter(|_| !remove);
+                .filter(|_| !remove)
+                .map(|mutation| match mutation {
+                    Mutation::MergeTagsInSelection {
+                        selection, tags, ..
+                    } => Mutation::MergeTagsInSelection {
+                        selection,
+                        tags,
+                        new_tags_category: category,
+                    },
+                    other => other,
+                });
             let Some(mutation) = mutation else {
                 return self.tag_settled(request, false);
             };
@@ -764,7 +783,11 @@ impl Bulk {
             return self.send(
                 context,
                 Write::SingleTag { request },
-                Mutation::SaveTags { asset_id, edit },
+                Mutation::SaveTags {
+                    asset_id,
+                    edit,
+                    new_tags_category: category,
+                },
                 effects,
             );
         }
@@ -773,6 +796,7 @@ impl Bulk {
         let mutation = Mutation::MergeTags {
             asset_ids: ids.to_vec(),
             tags: vec![tag.clone()],
+            new_tags_category: category,
         };
         self.send(
             context,
@@ -1110,11 +1134,15 @@ impl Bulk {
                     self.dirty = true;
                     self.group_draft = value;
                 }
-                BulkCommand::AddTag { request, tag } => {
-                    self.save_tag(request, &tag, false, env, &mut effects);
+                BulkCommand::AddTag {
+                    request,
+                    tag,
+                    category,
+                } => {
+                    self.save_tag(request, &tag, false, category, env, &mut effects);
                 }
                 BulkCommand::RemoveTag { request, tag } => {
-                    self.save_tag(request, &tag, true, env, &mut effects);
+                    self.save_tag(request, &tag, true, None, env, &mut effects);
                 }
                 BulkCommand::ToggleFavorite => self.toggle_favorite(env, &mut effects),
                 BulkCommand::ApplyGroup { request, order } => {

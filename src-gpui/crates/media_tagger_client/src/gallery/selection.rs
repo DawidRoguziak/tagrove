@@ -377,7 +377,11 @@ impl SelectionCapture {
         }
         let selection = self.spec.clone()?;
         Some(match write {
-            SelectionWrite::MergeTags(tags) => Mutation::MergeTagsInSelection { selection, tags },
+            SelectionWrite::MergeTags(tags) => Mutation::MergeTagsInSelection {
+                selection,
+                tags,
+                new_tags_category: None,
+            },
             SelectionWrite::ToggleFavorites => Mutation::ToggleFavoritesInSelection { selection },
             SelectionWrite::SetMediaGroup(key) => {
                 Mutation::SetMediaGroupInSelection { selection, key }

@@ -214,6 +214,10 @@
       "tabGroup": "Skupina a pořadí",
       "clearSelectionAria": "Zrušit výběr (vybráno: {{count}})",
       "collapsedHint": "Vyberte"
+    },
+    "tagCategory": {
+      "label": "Kategorie",
+      "none": "Bez kategorie"
     }
   },
   "lightbox": {
@@ -258,6 +262,10 @@
     "taggingSuggestions": "Návrhy tagování",
     "mediaGroup": "Skupina médií",
     "removeTagAria": "Odstranit tag {{tag}}",
+    "addCategoryTag": "Přidat tag do: {{category}}",
+    "categoryTagPlaceholder": "Pište pro přidání do: {{category}}",
+    "tagInOtherCategory": "„{{tag}}“ patří do kategorie {{category}}. Přidejte ho v jejím poli.",
+    "tagWithoutCategory": "„{{tag}}“ nemá kategorii. Přidejte ho v obecném poli tagů.",
     "showInfo": "Zobrazit informace",
     "hideInfo": "Skrýt informace",
     "info": "Informace",

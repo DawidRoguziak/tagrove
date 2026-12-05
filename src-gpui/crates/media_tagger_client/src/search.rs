@@ -59,5 +59,6 @@ pub use model::{Search, SearchCommand, SearchNotice};
 pub use suggestions::{
     run_suggestion_effect, EditorId, SuggestionClient, SuggestionContext, SuggestionEffect,
     SuggestionEvent, SuggestionFailure, SuggestionInput, SuggestionRequest, SuggestionRunner,
+    SuggestionScope,
 };
 pub use tokens::{read_tag_token, serialize_tag_token, TagToken};

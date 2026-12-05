@@ -12,9 +12,10 @@
 //! same for every call. The view owns the focus handles and the window; the session
 //! only names what should get the focus ([`FocusTarget`]).
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use super::{
+    buckets::{placement, tag_buckets_of, Placement, TagBucket, TagField},
     delete_confirm::{DeleteConfirm, DeleteNotice},
     image_controls::{Fullscreen, ImageControls},
     media::StageKind,
@@ -32,6 +33,8 @@ pub struct Shown {
     pub selected_index: Option<usize>,
     pub navigation: NavigationStatus,
     pub tags: Vec<String>,
+    /// `tags` by field: the general one, then one per category ([`TagBucket`]).
+    pub buckets: Vec<TagBucket>,
     pub tag_saving: bool,
     pub tag_failed: bool,
     pub tag_details_loading: bool,
@@ -56,6 +59,7 @@ impl Shown {
             selected_index: view.selected_index(),
             navigation: view.navigation_status(),
             tags: view.tag_editor().to_vec(),
+            buckets: tag_buckets_of(view.tag_editor(), view.library.vocabulary()),
             tag_saving: view.tag_saving(),
             tag_failed: view.tag_failed(),
             tag_details_loading: view.tag_details_loading(),
@@ -142,16 +146,31 @@ pub enum KeyOutcome {
     ToggleWindowFullscreen,
 }
 
-/// What the tag field's Enter or a picked suggestion does.
+/// What a tag field's Enter or a picked suggestion does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AddTag {
     /// Editing is disabled, the draft is blank or the tag is assigned already.
     Nothing,
     /// The tag holds a forbidden character: the draft stays and the notice shows.
     Invalid,
+    /// The tag belongs to another category's field (or to the general one): the draft
+    /// stays and the notice says where it belongs.
+    Refused,
     /// Send `LightboxCommand::SaveTags` with this list; the draft was cleared and the
     /// field gets the focus back one frame later.
     Save(Vec<String>),
+    /// The same from a category's field: send `LightboxCommand::SaveTagsIn`, which
+    /// creates a new name in that category.
+    SaveIn { tags: Vec<String>, category: i64 },
+}
+
+/// The notice under a tag field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TagNotice {
+    /// The draft holds a forbidden character.
+    Invalid,
+    /// `tag` is a tag of the category `category` (`None`: of none), not of this field's.
+    Elsewhere { tag: String, category: Option<i64> },
 }
 
 /// A value between 0 and 1 that moves to its target over a fixed time when the target
@@ -233,8 +252,12 @@ pub struct Session {
     /// finished for the next.
     generation: u64,
     info: bool,
+    /// The general tag field's text.
     draft: String,
-    tag_invalid: bool,
+    /// The texts of the categories' tag fields.
+    category_drafts: HashMap<i64, String>,
+    /// The notice under one tag field.
+    tag_notice: Option<(TagField, TagNotice)>,
     rail_hovered: bool,
     /// The controls never fade (a comparison scenario).
     pinned: bool,
@@ -275,7 +298,8 @@ impl Session {
             generation: 0,
             info: false,
             draft: String::new(),
-            tag_invalid: false,
+            category_drafts: HashMap::new(),
+            tag_notice: None,
             rail_hovered: false,
             pinned: false,
             was_visible: None,
@@ -329,14 +353,37 @@ impl Session {
         self.info
     }
 
-    /// The tag field's text.
+    /// The general tag field's text.
     pub fn draft(&self) -> &str {
         &self.draft
     }
 
-    /// The notice under the tag field: the draft holds a forbidden character.
+    /// The text of a tag field.
+    pub fn draft_in(&self, field: TagField) -> &str {
+        match field {
+            TagField::General => &self.draft,
+            TagField::Category(id) => self.category_drafts.get(&id).map_or("", String::as_str),
+        }
+    }
+
+    /// The notice under the general tag field: the draft holds a forbidden character.
     pub fn tag_invalid(&self) -> bool {
-        self.tag_invalid
+        self.tag_notice_in(TagField::General) == Some(&TagNotice::Invalid)
+    }
+
+    /// The notice under a tag field, with its field.
+    pub fn tag_notice(&self) -> Option<(TagField, &TagNotice)> {
+        self.tag_notice
+            .as_ref()
+            .map(|(field, notice)| (*field, notice))
+    }
+
+    /// The notice under a tag field.
+    pub fn tag_notice_in(&self, field: TagField) -> Option<&TagNotice> {
+        self.tag_notice
+            .as_ref()
+            .filter(|(on, _)| *on == field)
+            .map(|(_, notice)| notice)
     }
 
     /// Counts the selected assets of this opening.
@@ -361,7 +408,8 @@ impl Session {
             self.generation += 1;
             self.info = false;
             self.draft.clear();
-            self.tag_invalid = false;
+            self.category_drafts.clear();
+            self.tag_notice = None;
         }
         self.confirm.sync(Some(id));
         self.sync_lock(now);
@@ -555,35 +603,76 @@ impl Session {
 
     // ----- tags -----
 
-    /// The tag field's text changed by typing.
+    /// The general tag field's text changed by typing.
     pub fn set_draft(&mut self, draft: impl Into<String>) {
-        self.draft = draft.into();
-        self.tag_invalid = false;
+        self.set_draft_in(TagField::General, draft);
     }
 
-    /// Enter in the tag field or a picked suggestion (`addTag`).
+    /// A tag field's text changed by typing; its notice goes.
+    pub fn set_draft_in(&mut self, field: TagField, draft: impl Into<String>) {
+        let draft = draft.into();
+        match field {
+            TagField::General => self.draft = draft,
+            TagField::Category(id) => {
+                if draft.is_empty() {
+                    self.category_drafts.remove(&id);
+                } else {
+                    self.category_drafts.insert(id, draft);
+                }
+            }
+        }
+        if self.tag_notice.as_ref().is_some_and(|(on, _)| *on == field) {
+            self.tag_notice = None;
+        }
+    }
+
+    /// Enter in the general tag field or a picked suggestion (`addTag`).
     pub fn add_tag(&mut self, value: &str, shown: &Shown) -> AddTag {
+        self.add_tag_in(TagField::General, value, shown, |_| None)
+    }
+
+    /// Enter in a tag field or a picked suggestion. `known(tag)`: `None` for a name no
+    /// tag has, else the category of the tag (`Some(None)`: none); only a category's
+    /// field asks ([`placement`]).
+    pub fn add_tag_in(
+        &mut self,
+        field: TagField,
+        value: &str,
+        shown: &Shown,
+        known: impl Fn(&str) -> Option<Option<i64>>,
+    ) -> AddTag {
         if !self.active || shown.tag_editing_disabled {
             return AddTag::Nothing;
         }
         let tag = crate::search::text::js_trim(value).to_lowercase();
         if !is_valid_tag(&tag) {
             // The draft stays so that it can be corrected; an empty one stays silent.
-            self.tag_invalid = !tag.is_empty();
-            return if self.tag_invalid {
+            let invalid = !tag.is_empty();
+            self.tag_notice = invalid.then_some((field, TagNotice::Invalid));
+            return if invalid {
                 AddTag::Invalid
             } else {
                 AddTag::Nothing
             };
         }
-        self.tag_invalid = false;
+        if field != TagField::General {
+            if let Placement::Elsewhere(category) = placement(field, known(&tag)) {
+                self.tag_notice = Some((field, TagNotice::Elsewhere { tag, category }));
+                return AddTag::Refused;
+            }
+        }
+        self.tag_notice = None;
         if shown.tags.contains(&tag) {
             return AddTag::Nothing;
         }
         let mut tags = shown.tags.clone();
         tags.push(tag);
-        self.draft.clear();
-        AddTag::Save(normalize_tags(tags))
+        self.set_draft_in(field, "");
+        let tags = normalize_tags(tags);
+        match field {
+            TagField::General => AddTag::Save(tags),
+            TagField::Category(category) => AddTag::SaveIn { tags, category },
+        }
     }
 
     /// A chip's remove button: the list to save, unless editing is disabled.
@@ -929,6 +1018,7 @@ mod tests {
             selected_index: Some(0),
             navigation: NavigationStatus::Ready,
             tags: vec!["cat".into()],
+            buckets: Vec::new(),
             tag_saving: false,
             tag_failed: false,
             tag_details_loading: false,
@@ -1015,6 +1105,77 @@ mod tests {
         assert_eq!(session.add_tag("dog", &disabled), AddTag::Nothing);
         assert_eq!(session.remove_tag("cat", &disabled), None);
         assert_eq!(session.remove_tag("cat", &shown), Some(Vec::new()));
+    }
+
+    /// Plan "tags v2": a category's field keeps its own draft and notice, saves with
+    /// its category and refuses the tags of another field; the general field assigns
+    /// any tag.
+    #[test]
+    fn a_category_field_has_its_own_draft_and_refuses_other_categories() {
+        let mut session = session(false);
+        let shown = shown(1, "image");
+        session.sync(&shown, MS(0));
+        let people = TagField::Category(7);
+        // "blond" is a tag of category 3, "cat" has none, "eve" is a person.
+        let known = |tag: &str| match tag {
+            "blond" => Some(Some(3)),
+            "cat" | "dog" => Some(None),
+            "eve" => Some(Some(7)),
+            _ => None,
+        };
+
+        session.set_draft_in(people, "Dana");
+        assert_eq!(session.draft_in(people), "Dana");
+        assert_eq!(session.draft(), "", "the general field keeps its own");
+        assert_eq!(
+            session.add_tag_in(people, "Dana", &shown, known),
+            AddTag::SaveIn {
+                tags: vec!["cat".into(), "dana".into()],
+                category: 7,
+            },
+            "a new name is created in the field's category"
+        );
+        assert_eq!(session.draft_in(people), "");
+        assert_eq!(
+            session.add_tag_in(people, "eve", &shown, known),
+            AddTag::SaveIn {
+                tags: vec!["cat".into(), "eve".into()],
+                category: 7,
+            }
+        );
+
+        session.set_draft_in(people, "blond");
+        assert_eq!(
+            session.add_tag_in(people, "blond", &shown, known),
+            AddTag::Refused
+        );
+        assert_eq!(
+            session.tag_notice_in(people),
+            Some(&TagNotice::Elsewhere {
+                tag: "blond".into(),
+                category: Some(3),
+            })
+        );
+        assert_eq!(session.draft_in(people), "blond", "the draft stays");
+        assert_eq!(session.tag_notice_in(TagField::General), None);
+        assert!(!session.tag_invalid());
+        assert_eq!(
+            session.add_tag_in(people, "dog", &shown, known),
+            AddTag::Refused,
+            "a tag without a category belongs to the general field"
+        );
+        session.set_draft_in(people, "blon");
+        assert_eq!(session.tag_notice_in(people), None, "typing clears it");
+
+        // The general field assigns the exact name of any tag.
+        assert_eq!(
+            session.add_tag_in(TagField::General, "blond", &shown, known),
+            AddTag::Save(vec!["cat".into(), "blond".into()])
+        );
+        // Another asset starts every field over.
+        session.set_draft_in(people, "x");
+        session.sync(&self::shown(2, "image"), MS(1));
+        assert_eq!(session.draft_in(people), "");
     }
 
     #[test]

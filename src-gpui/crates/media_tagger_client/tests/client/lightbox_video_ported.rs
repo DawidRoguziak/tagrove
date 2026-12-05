@@ -622,6 +622,7 @@ fn shown(id: i64, kind: &str) -> Shown {
         selected_index: Some(0),
         navigation: NavigationStatus::Ready,
         tags: vec!["cat".into()],
+        buckets: Vec::new(),
         tag_saving: false,
         tag_failed: false,
         tag_details_loading: false,

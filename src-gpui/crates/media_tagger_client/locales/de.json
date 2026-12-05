@@ -214,6 +214,10 @@
       "tabGroup": "Gruppe & Reihenfolge",
       "clearSelectionAria": "Auswahl aufheben ({{count}} ausgewählt)",
       "collapsedHint": "Auswählen"
+    },
+    "tagCategory": {
+      "label": "Kategorie",
+      "none": "Keine Kategorie"
     }
   },
   "lightbox": {
@@ -258,6 +262,10 @@
     "taggingSuggestions": "Tagging-Vorschläge",
     "mediaGroup": "Mediengruppe",
     "removeTagAria": "Tag {{tag}} entfernen",
+    "addCategoryTag": "Tag zu {{category}} hinzufügen",
+    "categoryTagPlaceholder": "Tippen, um zu {{category}} hinzuzufügen",
+    "tagInOtherCategory": "„{{tag}}“ gehört zu {{category}}. Füge es in deren Feld hinzu.",
+    "tagWithoutCategory": "„{{tag}}“ hat keine Kategorie. Füge es im allgemeinen Tag-Feld hinzu.",
     "showInfo": "Informationen anzeigen",
     "hideInfo": "Informationen ausblenden",
     "info": "Info",

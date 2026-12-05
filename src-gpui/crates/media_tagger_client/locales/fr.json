@@ -214,6 +214,10 @@
       "tabGroup": "Groupe et ordre",
       "clearSelectionAria": "Effacer la sélection ({{count}} sélectionnés)",
       "collapsedHint": "Sélectionner"
+    },
+    "tagCategory": {
+      "label": "Catégorie",
+      "none": "Aucune catégorie"
     }
   },
   "lightbox": {
@@ -258,6 +262,10 @@
     "taggingSuggestions": "Suggestions de tags",
     "mediaGroup": "Groupe de médias",
     "removeTagAria": "Supprimer le tag {{tag}}",
+    "addCategoryTag": "Ajouter un tag à {{category}}",
+    "categoryTagPlaceholder": "Tapez pour ajouter à {{category}}",
+    "tagInOtherCategory": "« {{tag}} » appartient à {{category}}. Ajoutez-le dans ce champ.",
+    "tagWithoutCategory": "« {{tag}} » n'a pas de catégorie. Ajoutez-le dans le champ de tags général.",
     "showInfo": "Afficher les informations",
     "hideInfo": "Masquer les informations",
     "info": "Infos",

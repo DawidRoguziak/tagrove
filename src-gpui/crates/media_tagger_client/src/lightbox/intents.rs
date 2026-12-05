@@ -30,6 +30,15 @@ pub fn rebased(list: &[String], confirmed: &[String], canonical: &[String]) -> V
     normalize_tags(next)
 }
 
+/// What one write of an intent sends: the tags to add and to remove, and the
+/// category of the tags it creates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TagWrite {
+    pub add: Vec<String>,
+    pub remove: Vec<String>,
+    pub new_tags_category: Option<i64>,
+}
+
 /// What the tag editor of one asset wants saved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TagIntent {
@@ -43,6 +52,11 @@ pub(super) struct TagIntent {
     pub state: WriteState,
     /// The write that is on its way.
     flight: Option<Flight>,
+    /// The field each added tag was typed into: `Some` for a category's field, whose
+    /// new names are created in that category (plan "tags v2"); `None` for the general
+    /// field. One write carries one category, so tags added in fields of different
+    /// categories go in successive writes.
+    categories: HashMap<String, Option<i64>>,
 }
 
 /// A tag write that was handed to the library and is not answered yet.
@@ -55,6 +69,8 @@ struct Flight {
     /// `wanted` over the canonical tags as they are now: what the backend is asked
     /// to store.
     sent: Vec<String>,
+    /// The category the write creates its new tags in.
+    category: Option<i64>,
 }
 
 impl TagIntent {
@@ -65,7 +81,18 @@ impl TagIntent {
             desired: None,
             state: WriteState::Idle,
             flight: None,
+            categories: HashMap::new(),
         }
+    }
+
+    /// The editor wants `next`; the tags it adds were typed into the field of
+    /// `category` (`None`: the general field).
+    pub fn want(&mut self, next: Vec<String>, category: Option<i64>) {
+        let before = self.desired.as_ref().unwrap_or(&self.confirmed);
+        for tag in next.iter().filter(|tag| !before.contains(tag)) {
+            self.categories.insert(tag.clone(), category);
+        }
+        self.desired = Some(next);
     }
 
     /// `rebase`: the canonical tags changed under an intent that is not being
@@ -79,11 +106,25 @@ impl TagIntent {
 
     /// The tags to add to and to remove from the canonical list, and the intent
     /// becomes pending. `None` without something to save.
-    pub fn start(&mut self) -> Option<(Vec<String>, Vec<String>)> {
+    ///
+    /// The tags added in fields of another category than the first added tag's wait
+    /// for the next write: the backend creates the new tags of one write in one
+    /// category. The write still removes everything the editor removed.
+    pub fn start(&mut self) -> Option<TagWrite> {
         let desired = self.desired.clone()?;
-        let add = desired
+        let category_of = |tag: &String| self.categories.get(tag).copied().flatten();
+        let added: Vec<&String> = desired
             .iter()
             .filter(|tag| !self.confirmed.contains(tag))
+            .collect();
+        let category = added.first().and_then(|tag| category_of(tag));
+        let (add, later): (Vec<&String>, Vec<&String>) = added
+            .into_iter()
+            .partition(|tag| category_of(tag) == category);
+        let add: Vec<String> = add.into_iter().cloned().collect();
+        let wanted: Vec<String> = desired
+            .iter()
+            .filter(|tag| !later.contains(tag))
             .cloned()
             .collect();
         let remove = self
@@ -94,11 +135,16 @@ impl TagIntent {
             .collect();
         self.flight = Some(Flight {
             base: self.confirmed.clone(),
-            wanted: desired.clone(),
-            sent: desired,
+            wanted: wanted.clone(),
+            sent: wanted,
+            category,
         });
         self.state = WriteState::Pending;
-        Some((add, remove))
+        Some(TagWrite {
+            add,
+            remove,
+            new_tags_category: category,
+        })
     }
 
     /// The canonical tags changed while the write waits behind another writer: the
@@ -127,6 +173,11 @@ impl TagIntent {
         if self.desired.is_some() && self.desired == sent {
             self.desired = None;
         }
+        // Only the tags still to be added keep the field they came from.
+        let desired = self.desired.as_deref().unwrap_or_default();
+        let confirmed = &self.confirmed;
+        self.categories
+            .retain(|tag, _| desired.contains(tag) && !confirmed.contains(tag));
         self.state = WriteState::Idle;
     }
 
@@ -134,6 +185,17 @@ impl TagIntent {
     pub fn failed(&mut self) {
         self.flight = None;
         self.state = WriteState::Failed;
+    }
+
+    /// The write failed because the category it creates its tags in no longer exists:
+    /// the tags typed into that category's field stay wanted, but as tags of the
+    /// general field, so Retry does not send the same category again.
+    pub fn failed_without_category(&mut self) {
+        let gone = self.flight.as_ref().and_then(|flight| flight.category);
+        if gone.is_some() {
+            self.categories.retain(|_, category| *category != gone);
+        }
+        self.failed();
     }
 }
 
@@ -230,10 +292,18 @@ impl<T> PendingWrites<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::{rebased, PendingWrites, TagIntent, WriteState};
+    use super::{rebased, PendingWrites, TagIntent, TagWrite, WriteState};
 
     fn list(tags: &[&str]) -> Vec<String> {
         tags.iter().map(|tag| (*tag).to_owned()).collect()
+    }
+
+    fn write(add: &[&str], remove: &[&str], category: Option<i64>) -> Option<TagWrite> {
+        Some(TagWrite {
+            add: list(add),
+            remove: list(remove),
+            new_tags_category: category,
+        })
     }
 
     #[test]
@@ -270,7 +340,7 @@ mod tests {
     fn an_intent_is_saved_when_the_editor_did_not_move_on() {
         let mut intent = TagIntent::new(1, &list(&["cat"]));
         intent.desired = Some(list(&["cat", "a"]));
-        assert_eq!(intent.start(), Some((list(&["a"]), Vec::new())));
+        assert_eq!(intent.start(), write(&["a"], &[], None));
         assert_eq!(intent.state, WriteState::Pending);
 
         intent.saved(list(&["a", "cat"]));
@@ -290,7 +360,7 @@ mod tests {
         assert_eq!(intent.desired, Some(list(&["cat", "final"])));
         assert_eq!(
             intent.start(),
-            Some((list(&["final"]), list(&["a"]))),
+            write(&["final"], &["a"], None),
             "the next write removes what the first one added"
         );
     }
@@ -299,7 +369,7 @@ mod tests {
     fn a_waiting_write_is_merged_onto_the_tags_of_the_writer_ahead() {
         let mut intent = TagIntent::new(1, &list(&["cat"]));
         intent.desired = Some(list(&["mine"]));
-        assert_eq!(intent.start(), Some((list(&["mine"]), list(&["cat"]))));
+        assert_eq!(intent.start(), write(&["mine"], &["cat"], None));
 
         intent.rebase_pending(&list(&["cat", "external"]));
         assert_eq!(intent.desired, Some(list(&["external", "mine"])));
@@ -325,6 +395,56 @@ mod tests {
 
         intent.rebase(&list(&["cat", "dog"]));
         assert_eq!(intent.desired, Some(list(&["dog", "b"])));
+    }
+
+    /// Tags typed into fields of different categories go in successive writes, each
+    /// creating its new tags in its own category; the removals go with the first.
+    #[test]
+    fn tags_of_different_fields_go_in_one_write_per_category() {
+        let mut intent = TagIntent::new(1, &list(&["cat"]));
+        intent.want(list(&["dana"]), Some(7));
+        intent.want(list(&["dana", "blond"]), Some(9));
+        intent.want(list(&["dana", "blond", "dog"]), None);
+        intent.want(list(&["dana", "blond", "dog", "eve"]), Some(7));
+        assert_eq!(intent.start(), write(&["dana", "eve"], &["cat"], Some(7)));
+
+        intent.saved(list(&["dana", "eve"]));
+        assert_eq!(intent.state, WriteState::Idle);
+        assert_eq!(
+            intent.desired,
+            Some(list(&["dana", "blond", "dog", "eve"])),
+            "the rest is still wanted"
+        );
+        assert_eq!(intent.start(), write(&["blond"], &[], Some(9)));
+        intent.saved(list(&["dana", "eve", "blond"]));
+        assert_eq!(intent.start(), write(&["dog"], &[], None));
+        intent.saved(list(&["dana", "eve", "blond", "dog"]));
+        assert_eq!(intent.desired, None);
+        assert!(
+            intent.categories.is_empty(),
+            "nothing is remembered once saved"
+        );
+    }
+
+    /// The category of the failed write is gone: its tags stay wanted, as tags of the
+    /// general field, so Retry cannot send the gone category again.
+    #[test]
+    fn a_write_into_a_gone_category_is_retried_as_the_general_field() {
+        let mut intent = TagIntent::new(1, &list(&["cat"]));
+        intent.want(list(&["cat", "dana"]), Some(7));
+        intent.want(list(&["cat", "dana", "blond"]), Some(9));
+        assert_eq!(intent.start(), write(&["dana"], &[], Some(7)));
+        intent.failed_without_category();
+        assert_eq!(intent.state, WriteState::Failed);
+        assert_eq!(intent.desired, Some(list(&["cat", "dana", "blond"])));
+
+        // The retry takes what was typed into the gone category with the general
+        // field; the other category is left alone.
+        assert_eq!(intent.start(), write(&["dana"], &[], None));
+        intent.failed();
+        assert_eq!(intent.start(), write(&["dana"], &[], None));
+        intent.saved(list(&["cat", "dana"]));
+        assert_eq!(intent.start(), write(&["blond"], &[], Some(9)));
     }
 
     #[test]

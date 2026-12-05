@@ -61,6 +61,7 @@ fn shown_of(summary: AssetSummary, tags: &[&str]) -> Shown {
         selected_index: Some(0),
         navigation: NavigationStatus::Ready,
         tags,
+        buckets: Vec::new(),
         tag_saving: false,
         tag_failed: false,
         tag_details_loading: false,

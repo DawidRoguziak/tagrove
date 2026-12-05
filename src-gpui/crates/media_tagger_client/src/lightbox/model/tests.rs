@@ -357,6 +357,61 @@ fn a_failed_save_keeps_the_newest_tags_for_retry() {
     assert!(!fx.view().tag_failed());
 }
 
+/// Plan "tags v2": the category a save creates its tags in was deleted meanwhile. The
+/// core refuses with the category's error; the tags stay wanted for Retry as tags of
+/// the general field, the vocabulary is read again, and Retry does not loop on the
+/// same refusal.
+#[test]
+fn a_save_into_a_deleted_category_is_retried_without_it() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    fx.backend.on_set_asset_tags(|id, tags, category| {
+        if category == Some(7) {
+            return Err(BackendError::rejected(
+                media_tagger_core::models::tag_errors::CATEGORY_NOT_FOUND,
+            ));
+        }
+        Ok(saved(id, tags))
+    });
+    let reads = |fx: &Fx| {
+        fx.backend
+            .called_methods()
+            .into_iter()
+            .filter(|method| *method == "list_tags")
+            .count()
+    };
+    let before = reads(&fx);
+    fx.lightbox(LightboxCommand::SaveTagsIn {
+        tags: list(&["cat", "dana"]),
+        category: 7,
+    });
+    fx.settle();
+    assert!(fx.view().tag_failed());
+    assert_eq!(fx.view().tag_editor(), ["cat", "dana"]);
+    assert_eq!(reads(&fx), before + 1, "the vocabulary is read again");
+
+    fx.lightbox(LightboxCommand::RetryTags);
+    fx.settle();
+    assert!(!fx.view().tag_failed());
+    assert_eq!(fx.view().tag_editor(), ["cat", "dana"]);
+    let categories: Vec<Option<i64>> = fx
+        .backend
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::SetAssetTags {
+                new_tags_category, ..
+            } => Some(new_tags_category),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        categories,
+        [Some(7), None],
+        "the retry goes without the category"
+    );
+}
+
 #[test]
 fn a_save_behind_another_writer_is_merged_onto_its_result() {
     let mut fx = Fx::new(3);
@@ -367,6 +422,7 @@ fn a_save_behind_another_writer_is_merged_onto_its_result() {
         mutation: Mutation::SaveTags {
             asset_id: 1,
             edit: TagEdit::Replace(list(&["cat", "external"])),
+            new_tags_category: None,
         },
     }));
     fx.save(&["mine"]);
@@ -799,6 +855,7 @@ fn an_edit_overtaken_by_a_range_write_fails_and_retry_sends_it_merged() {
                 included: Vec::new(),
             },
             tags: list(&["dog"]),
+            new_tags_category: None,
         },
     }));
     assert_eq!(
@@ -1067,4 +1124,42 @@ fn a_disposed_model_answers_queued_and_later_deletions_and_sends_nothing() {
         1,
         "only the deletion that was sent before the disposal"
     );
+}
+
+/// Plan "tags v2": a save from a category's field creates its new names in that
+/// category, and tags added in fields of different categories before the first save
+/// answered go in one write per category, each with the complete list of the medium.
+#[test]
+fn a_save_from_a_category_field_creates_its_new_tags_in_that_category() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    fx.lightbox(LightboxCommand::SaveTagsIn {
+        tags: list(&["cat", "dana"]),
+        category: 7,
+    });
+    fx.save(&["cat", "dana", "dog"]);
+    fx.settle();
+
+    let saves: Vec<(Vec<String>, Option<i64>)> = fx
+        .backend
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::SetAssetTags {
+                tags,
+                new_tags_category,
+                ..
+            } => Some((tags, new_tags_category)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        saves,
+        [
+            (list(&["cat", "dana"]), Some(7)),
+            (list(&["cat", "dana", "dog"]), None),
+        ]
+    );
+    assert_eq!(fx.view().tag_editor(), list(&["cat", "dana", "dog"]));
+    assert!(!fx.view().tag_saving());
 }

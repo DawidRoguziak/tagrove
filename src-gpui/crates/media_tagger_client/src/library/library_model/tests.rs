@@ -118,7 +118,11 @@ fn add(tag: &str) -> TagEdit {
 }
 
 fn save(asset_id: i64, edit: TagEdit) -> Mutation {
-    Mutation::SaveTags { asset_id, edit }
+    Mutation::SaveTags {
+        asset_id,
+        edit,
+        new_tags_category: None,
+    }
 }
 
 fn favorite(asset_id: i64, favorite: bool) -> Mutation {
@@ -552,6 +556,7 @@ fn a_bulk_write_waits_for_every_asset_and_publishes_only_acknowledged_ids() {
     let merge = fx.mutate(Mutation::MergeTags {
         asset_ids: vec![1, 2, 1],
         tags: list(&["dog"]),
+        new_tags_category: None,
     });
     assert_eq!(fx.calls("merge_asset_tags_bulk"), 0);
     assert_eq!(fx.executor.pending(), 1, "only the favorite was sent");
@@ -587,6 +592,97 @@ fn a_bulk_write_waits_for_every_asset_and_publishes_only_acknowledged_ids() {
     // An asset went missing: the query is read again.
     assert_eq!(fx.calls("start_asset_query"), 2);
     assert!(fx.library().tags().is_idle());
+}
+
+/// A tag defined ahead of a merge is committed on its own and bumps no revision: the
+/// known tags are read again whatever became of the merge, once when it went through.
+#[test]
+fn a_tag_defined_before_a_merge_refreshes_the_vocabulary_whatever_the_merge_answers() {
+    fn create(fx: &Fixture) {
+        fx.fake.on_create_tag(|name, category_id| {
+            Ok(media_tagger_core::models::TagInfo {
+                category_id,
+                ..media_tagger_core::models::TagInfo::plain(9, name)
+            })
+        });
+    }
+    let merge = |new_tags_category| Mutation::MergeTags {
+        asset_ids: vec![1],
+        tags: list(&["dana"]),
+        new_tags_category,
+    };
+
+    // The merge fails: the created tag is not lost to the vocabulary.
+    let mut fx = Fixture::loaded();
+    create(&fx);
+    fx.fake
+        .on_merge_asset_tags_bulk(|_, _| Err(BackendError::rejected("the merge failed")));
+    let before = fx.calls("list_tags");
+    let failed = fx.mutate(merge(Some(7)));
+    fx.settle();
+    assert!(matches!(
+        settled(&mut fx.events(), failed),
+        Some(Err(MutationError::Backend(_)))
+    ));
+    assert_eq!(fx.calls("create_tag"), 1);
+    assert_eq!(fx.calls("list_tags"), before + 1);
+
+    // Without a category nothing is created and nothing is read again.
+    let before = fx.calls("list_tags");
+    fx.mutate(merge(None));
+    fx.settle();
+    assert_eq!(fx.calls("create_tag"), 1);
+    assert_eq!(fx.calls("list_tags"), before);
+
+    // The merge goes through: one read, not two.
+    let mut fx = Fixture::loaded();
+    create(&fx);
+    fx.fake
+        .on_merge_asset_tags_bulk(|_, _| Ok(merged(&[(1, &["cat", "dana"])])));
+    let before = fx.calls("list_tags");
+    let done = fx.mutate(merge(Some(7)));
+    fx.settle();
+    assert!(matches!(settled(&mut fx.events(), done), Some(Ok(_))));
+    assert_eq!(fx.calls("list_tags"), before + 1);
+
+    // A write on a selection whose session is gone (Stale) defined it as well.
+    let mut fx = Fixture::loaded();
+    create(&fx);
+    fx.fake
+        .on_apply_selection_mutation(|_, _| Ok(SelectionMutationResult::Stale));
+    let before = fx.calls("list_tags");
+    let stale = fx.mutate(Mutation::MergeTagsInSelection {
+        selection: SelectionSpec::default(),
+        tags: list(&["dana"]),
+        new_tags_category: Some(7),
+    });
+    fx.settle();
+    assert!(matches!(
+        settled(&mut fx.events(), stale),
+        Some(Ok(MutationOutcome::Selection(
+            SelectionMutationResult::Stale
+        )))
+    ));
+    assert_eq!(fx.calls("create_tag"), 1);
+    assert_eq!(fx.calls("list_tags"), before + 1);
+
+    // A selection write that fails.
+    let mut fx = Fixture::loaded();
+    create(&fx);
+    fx.fake
+        .on_apply_selection_mutation(|_, _| Err(BackendError::rejected("the write failed")));
+    let before = fx.calls("list_tags");
+    let failed = fx.mutate(Mutation::MergeTagsInSelection {
+        selection: SelectionSpec::default(),
+        tags: list(&["dana"]),
+        new_tags_category: Some(7),
+    });
+    fx.settle();
+    assert!(matches!(
+        settled(&mut fx.events(), failed),
+        Some(Err(MutationError::Backend(_)))
+    ));
+    assert_eq!(fx.calls("list_tags"), before + 1);
 }
 
 /// mutations.test.ts "patches favorites in query and details and publishes only
@@ -1045,6 +1141,7 @@ fn a_selection_write_takes_the_library_turn_and_drops_every_cached_tag_list() {
     let merge = fx.mutate(Mutation::MergeTagsInSelection {
         selection: selection.clone(),
         tags: list(&["dog"]),
+        new_tags_category: None,
     });
     // A later write on an unrelated asset waits for the selection write.
     let later = fx.mutate(favorite(9, true));
@@ -1281,6 +1378,7 @@ fn the_library_writes_through_the_real_core() {
         mutation: Mutation::MergeTags {
             asset_ids: vec![ids[1], 9_999, ids[2]],
             tags: list(&["trip"]),
+            new_tags_category: None,
         },
     });
     wait(&mut driver, &mut events, &|library, events| {
@@ -1659,6 +1757,7 @@ fn a_partial_bulk_merge_leaves_the_unacknowledged_asset_on_its_canonical_tags() 
     let merge = fx.mutate(Mutation::MergeTags {
         asset_ids: vec![1, 2],
         tags: list(&["dog"]),
+        new_tags_category: None,
     });
     fx.settle();
 
@@ -1735,6 +1834,7 @@ fn a_queued_tag_edit_is_refused_when_its_list_was_dropped_before_it_started() {
     fx.mutate(Mutation::MergeTagsInSelection {
         selection: SelectionSpec::default(),
         tags: list(&["bird"]),
+        new_tags_category: None,
     });
     assert!(
         fx.library().can_edit_tags(1),

@@ -187,3 +187,66 @@ fn events_are_taken_per_editor() {
     assert_eq!(client.take_events_for(two).len(), 0);
     assert_eq!(client.take_events().len(), 1);
 }
+
+/// Plan "tags v2", decision 2: a scoped request searches only its category's tags (or
+/// the uncategorized ones), with the index built on the executor and kept for the
+/// same tag list.
+#[test]
+fn a_scoped_request_suggests_only_its_category() {
+    use media_tagger_core::models::{TagCategoryFilter, TagInfo};
+
+    use super::{SuggestionRunner, SuggestionScope};
+    use crate::{
+        exec::{Executor, ManualExecutor},
+        model::Driver,
+    };
+
+    let tag = |id: i64, name: &str, category_id: Option<i64>| TagInfo {
+        category_id,
+        ..TagInfo::plain(id, name)
+    };
+    let definitions = Arc::new(vec![
+        tag(1, "dart", None),
+        tag(2, "dana", Some(7)),
+        tag(3, "dave", Some(7)),
+        tag(4, "dawn", Some(9)),
+    ]);
+    let names = vocabulary(&["dart", "dana", "dave", "dawn"]);
+    let executor = Arc::new(ManualExecutor::new());
+    let mut driver = Driver::new(
+        SuggestionClient::new(),
+        SuggestionRunner::new(),
+        executor.clone() as Arc<dyn Executor>,
+    );
+    let editor = EditorId::next();
+    let mut ask = |filter: Option<TagCategoryFilter>| {
+        let mut request = request("da", 0);
+        request.context.scope = filter.map(|filter| SuggestionScope {
+            filter,
+            tags: Arc::clone(&definitions),
+        });
+        driver.handle(SuggestionInput::Search {
+            editor,
+            vocabulary: Arc::clone(&names),
+            request,
+        });
+        while executor.run_all() > 0 || driver.pump() > 0 {}
+        settled(driver.model_mut())
+    };
+    let values = |found: Vec<(EditorId, Result<Vec<String>, SuggestionFailure>)>| {
+        let [(_, Ok(mut values))] = <[_; 1]>::try_from(found).expect("one answer") else {
+            panic!("the search failed");
+        };
+        values.sort();
+        values
+    };
+    assert_eq!(
+        values(ask(Some(TagCategoryFilter::Category(7)))),
+        ["dana", "dave"]
+    );
+    assert_eq!(
+        values(ask(Some(TagCategoryFilter::Uncategorized))),
+        ["dart"]
+    );
+    assert_eq!(values(ask(None)), ["dana", "dart", "dave", "dawn"]);
+}

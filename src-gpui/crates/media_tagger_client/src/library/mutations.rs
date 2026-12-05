@@ -18,7 +18,7 @@ use std::{
 };
 
 use media_tagger_core::models::{
-    AssetDetails, BulkFavoriteSummary, BulkMediaGroupSummary, BulkTagMergeSummary,
+    tag_errors, AssetDetails, BulkFavoriteSummary, BulkMediaGroupSummary, BulkTagMergeSummary,
     DeleteAssetSummary, SelectionMutationResult, SetAssetTagsSummary,
 };
 
@@ -101,11 +101,18 @@ pub enum Mutation {
     SaveTags {
         asset_id: i64,
         edit: TagEdit,
+        /// A tag this write creates goes in this category, in the same transaction
+        /// (plan "tags v2": a new name typed into a category's field); an existing tag
+        /// keeps its own.
+        new_tags_category: Option<i64>,
     },
     /// Adds tags to every asset; never removes any (`merge_asset_tags_bulk`).
     MergeTags {
         asset_ids: Vec<i64>,
         tags: Vec<String>,
+        /// A tag no tag has yet is first created in this category
+        /// ([`WriteRequest::run`]).
+        new_tags_category: Option<i64>,
     },
     SetFavorite {
         asset_id: i64,
@@ -132,6 +139,8 @@ pub enum Mutation {
     MergeTagsInSelection {
         selection: SelectionSpec,
         tags: Vec<String>,
+        /// As [`Mutation::MergeTags`]'s.
+        new_tags_category: Option<i64>,
     },
     /// Favorites a selection spec unless all of it already is, then clears it.
     ToggleFavoritesInSelection {
@@ -161,9 +170,14 @@ impl Mutation {
     /// group key of a single-asset or selection write trimmed, blank as no group.
     pub(super) fn normalized(self) -> Self {
         match self {
-            Self::MergeTags { asset_ids, tags } => Self::MergeTags {
+            Self::MergeTags {
+                asset_ids,
+                tags,
+                new_tags_category,
+            } => Self::MergeTags {
                 asset_ids: unique(asset_ids),
                 tags,
+                new_tags_category,
             },
             Self::ToggleFavorites { asset_ids } => Self::ToggleFavorites {
                 asset_ids: unique(asset_ids),
@@ -212,10 +226,12 @@ pub enum WriteRequest {
     SetAssetTags {
         asset_id: i64,
         tags: Vec<String>,
+        new_tags_category: Option<i64>,
     },
     MergeAssetTagsBulk {
         asset_ids: Vec<i64>,
         tags: Vec<String>,
+        new_tags_category: Option<i64>,
     },
     SetAssetFavorite {
         asset_id: i64,
@@ -239,7 +255,34 @@ pub enum WriteRequest {
     ApplySelectionMutation {
         selection: SelectionSpec,
         mutation: SelectionMutation,
+        /// Tags a `MergeTags` adds that no tag has yet are first created in it.
+        new_tags_category: Option<i64>,
     },
+}
+
+/// Creates each of `tags` that no tag has yet as a defined tag of `category`, before
+/// a merge adds them (`merge_asset_tags_bulk` and `apply_selection_mutation` take no
+/// category). A name another tag has already is left as it is, in its own category.
+/// Not in the merge's transaction: a merge that fails after it leaves the new tag
+/// defined and without media, as the tags page's "New tag" makes one. `true` when one
+/// was created (also when a later one fails), so the vocabulary is read again.
+fn define_new_tags(
+    backend: &dyn Backend,
+    tags: &[String],
+    category: Option<i64>,
+    created: &mut bool,
+) -> BackendResult<()> {
+    let Some(category) = category else {
+        return Ok(());
+    };
+    for tag in tags {
+        match backend.create_tag(tag.clone(), Some(category)) {
+            Ok(_) => *created = true,
+            Err(error) if error.text() == tag_errors::TAG_EXISTS => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 impl WriteRequest {
@@ -257,14 +300,33 @@ impl WriteRequest {
         }
     }
 
-    /// Calls the backend. Blocking: the runner runs it on the executor.
-    pub fn run(self, backend: &dyn Backend) -> BackendResult<WriteReply> {
+    /// Calls the backend. Blocking: the runner runs it on the executor. The answer
+    /// says whether a tag was defined first, whatever became of the write itself.
+    pub fn run(self, backend: &dyn Backend) -> WriteDone {
+        let mut defined_tags = false;
+        let result = self.call(backend, &mut defined_tags);
+        WriteDone {
+            defined_tags,
+            result,
+        }
+    }
+
+    fn call(self, backend: &dyn Backend, defined_tags: &mut bool) -> BackendResult<WriteReply> {
         Ok(match self {
-            Self::SetAssetTags { asset_id, tags } => {
-                WriteReply::TagsSet(backend.set_asset_tags(asset_id, tags, None)?)
-            }
-            Self::MergeAssetTagsBulk { asset_ids, tags } => {
-                WriteReply::TagsMerged(backend.merge_asset_tags_bulk(asset_ids, tags)?)
+            Self::SetAssetTags {
+                asset_id,
+                tags,
+                new_tags_category,
+            } => WriteReply::TagsSet(backend.set_asset_tags(asset_id, tags, new_tags_category)?),
+            Self::MergeAssetTagsBulk {
+                asset_ids,
+                tags,
+                new_tags_category,
+            } => {
+                define_new_tags(backend, &tags, new_tags_category, defined_tags)?;
+                let mut summary = backend.merge_asset_tags_bulk(asset_ids, tags)?;
+                summary.vocabulary_changed |= *defined_tags;
+                WriteReply::TagsMerged(summary)
             }
             Self::SetAssetFavorite { asset_id, favorite } => {
                 backend.set_asset_favorite(asset_id, favorite)?;
@@ -288,9 +350,32 @@ impl WriteRequest {
             Self::ApplySelectionMutation {
                 selection,
                 mutation,
-            } => WriteReply::Selection(backend.apply_selection_mutation(selection, mutation)?),
+                new_tags_category,
+            } => {
+                if let SelectionMutation::MergeTags { tags } = &mutation {
+                    define_new_tags(backend, tags, new_tags_category, defined_tags)?;
+                }
+                let mut result = backend.apply_selection_mutation(selection, mutation)?;
+                if let SelectionMutationResult::Ready {
+                    vocabulary_changed, ..
+                } = &mut result
+                {
+                    *vocabulary_changed |= *defined_tags;
+                }
+                WriteReply::Selection(result)
+            }
         })
     }
+}
+
+/// What [`WriteRequest::run`] came back with.
+#[derive(Debug)]
+pub struct WriteDone {
+    /// A tag was created before the write: the vocabulary changed whatever the write's
+    /// own answer is (an error, a stale session, assets that are gone), because the
+    /// definition is committed on its own and a retry finds the name taken.
+    pub defined_tags: bool,
+    pub result: BackendResult<WriteReply>,
 }
 
 /// The backend's answer to a [`WriteRequest`].
@@ -342,20 +427,33 @@ pub(super) fn request_of(
     canonical: Option<&[String]>,
 ) -> Result<(WriteRequest, Sent), MutationError> {
     Ok(match mutation {
-        Mutation::SaveTags { asset_id, edit } => {
+        Mutation::SaveTags {
+            asset_id,
+            edit,
+            new_tags_category,
+        } => {
             let tags = edit.resolve(canonical.ok_or(MutationError::TagsNotLoaded)?);
             (
                 WriteRequest::SetAssetTags {
                     asset_id,
                     tags: tags.clone(),
+                    new_tags_category,
                 },
                 Sent::SaveTags { requested: tags },
             )
         }
-        Mutation::MergeTags { asset_ids, tags } => {
+        Mutation::MergeTags {
+            asset_ids,
+            tags,
+            new_tags_category,
+        } => {
             let requested = asset_ids.len();
             (
-                WriteRequest::MergeAssetTagsBulk { asset_ids, tags },
+                WriteRequest::MergeAssetTagsBulk {
+                    asset_ids,
+                    tags,
+                    new_tags_category,
+                },
                 Sent::MergeTags { requested },
             )
         }
@@ -405,24 +503,32 @@ pub(super) fn request_of(
 
 /// The backend call of a write on a selection spec.
 pub(super) fn selection_request_of(mutation: Mutation) -> Option<WriteRequest> {
-    let (selection, mutation) = match mutation {
-        Mutation::MergeTagsInSelection { selection, tags } => {
-            (selection, SelectionMutation::MergeTags { tags })
-        }
+    let (selection, mutation, new_tags_category) = match mutation {
+        Mutation::MergeTagsInSelection {
+            selection,
+            tags,
+            new_tags_category,
+        } => (
+            selection,
+            SelectionMutation::MergeTags { tags },
+            new_tags_category,
+        ),
         Mutation::ToggleFavoritesInSelection { selection } => {
-            (selection, SelectionMutation::ToggleFavorite)
+            (selection, SelectionMutation::ToggleFavorite, None)
         }
         Mutation::SetMediaGroupInSelection { selection, key } => (
             selection,
             SelectionMutation::SetMediaGroup {
                 media_group_key: key,
             },
+            None,
         ),
         _ => return None,
     };
     Some(WriteRequest::ApplySelectionMutation {
         selection,
         mutation,
+        new_tags_category,
     })
 }
 
@@ -651,7 +757,14 @@ mod tests {
                 remove: Vec::new(),
             },
         ] {
-            let refused = request_of(Mutation::SaveTags { asset_id: 1, edit }, None);
+            let refused = request_of(
+                Mutation::SaveTags {
+                    asset_id: 1,
+                    edit,
+                    new_tags_category: None,
+                },
+                None,
+            );
             assert!(matches!(refused, Err(MutationError::TagsNotLoaded)));
         }
     }
@@ -662,6 +775,7 @@ mod tests {
             Mutation::MergeTags {
                 asset_ids: vec![2, 1, 2, 1],
                 tags: list(&["dog"]),
+                new_tags_category: None,
             }
             .normalized()
             .asset_ids(),

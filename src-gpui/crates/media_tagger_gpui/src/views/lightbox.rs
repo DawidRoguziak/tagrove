@@ -56,7 +56,7 @@ use media_tagger_client::{
     lightbox::{
         is_narrow, layout, AddTag, DeleteNotice, Dismissal, FocusTarget, ImageRect, KeyOutcome,
         LightboxCommand, LightboxEvent, LoadState, MediaSource, Session, Shown, StageContent,
-        StageCursor, StageKind, ViewerKey, Viewport, WindowFullscreen,
+        StageCursor, StageKind, TagField, ViewerKey, Viewport, WindowFullscreen,
     },
     overlay::{ModalMotion, ModalSize},
     runtime::RuntimeInput,
@@ -147,6 +147,13 @@ pub const GENERATE_GROUP_ID: &str = "lightbox-generate-media-group";
 pub const APPLY_GROUP_ID: &str = "lightbox-apply-media-group";
 pub const TAG_PANEL_SELECTOR: &str = "lightbox-tag-panel";
 pub const TAG_INVALID_SELECTOR: &str = "lightbox-tag-invalid";
+/// The field of a category with its heading: `lightbox-tag-field:<id>` (plan "tags v2").
+pub const TAG_FIELD_SELECTOR: &str = "lightbox-tag-field";
+/// The heading of a category's field: `lightbox-tag-field-heading:<id>`.
+pub const TAG_FIELD_HEADING_SELECTOR: &str = "lightbox-tag-field-heading";
+/// The notice of a category's field that refused a tag of another field:
+/// `lightbox-tag-elsewhere:<id>` (an invalid name there: `lightbox-tag-invalid:<id>`).
+pub const TAG_ELSEWHERE_SELECTOR: &str = "lightbox-tag-elsewhere";
 pub const TAG_DETAILS_LOADING_SELECTOR: &str = "lightbox-tag-details-loading";
 pub const TAG_DETAILS_FAILED_SELECTOR: &str = "lightbox-tag-details-failed";
 pub const RETRY_TAG_DETAILS_ID: &str = "lightbox-retry-tag-details";
@@ -234,6 +241,19 @@ struct EditorStamp {
     tags: Vec<String>,
     disabled: bool,
     language: Option<Language>,
+    /// The category's name, for a category's field.
+    name: Option<String>,
+}
+
+/// The tag field of one category in the side panel (plan "tags v2"), below the
+/// general one, in the categories' `position` order.
+struct CategoryField {
+    id: i64,
+    editor: Entity<TagEditor>,
+    stamp: EditorStamp,
+    /// The draft the editor's field was last known to show.
+    seen_draft: String,
+    _subscription: Subscription,
 }
 
 /// Everything one frame draws, read once.
@@ -302,10 +322,13 @@ pub struct LightboxView {
     window_was_fullscreen: bool,
     /// Asks the window for the other fullscreen state (`Window::toggle_fullscreen`).
     toggle_window: Rc<dyn Fn(&mut Window)>,
+    /// The general "Tags" field: the tags without a category.
     editor: Entity<TagEditor>,
     editor_stamp: EditorStamp,
     /// The tag draft the editor's field was last known to show.
     seen_draft: String,
+    /// The fields of the categories, in `position` order.
+    category_fields: Vec<CategoryField>,
     group_key: Entity<TextInput>,
     group_order: Entity<TextInput>,
     confirm_input: Entity<TextInput>,
@@ -374,6 +397,7 @@ impl LightboxView {
                     variant: TagEditorVariant::Lightbox,
                     placement: SuggestionPlacement::default(),
                     disabled: true,
+                    scope: Some(TagField::General.filter()),
                     ..TagEditorProps::default()
                 },
                 window,
@@ -452,7 +476,7 @@ impl LightboxView {
                 }
             }),
             cx.subscribe_in(&editor, window, |this, _, event, window, cx| {
-                this.editor_event(event, window, cx)
+                this.editor_event(TagField::General, event, window, cx)
             }),
             cx.subscribe_in(&group_key, window, |this, input, event, _, cx| {
                 if *event != TextInputEvent::Changed {
@@ -531,6 +555,7 @@ impl LightboxView {
             editor,
             editor_stamp: EditorStamp::default(),
             seen_draft: String::new(),
+            category_fields: Vec::new(),
             group_key,
             group_order,
             confirm_input,
@@ -624,9 +649,26 @@ impl LightboxView {
         self.rate_menu_open()
     }
 
-    /// The tag editor of the side panel.
+    /// The general tag editor of the side panel.
     pub fn editor(&self) -> &Entity<TagEditor> {
         &self.editor
+    }
+
+    /// The tag editor of a field of the side panel, once it is drawn.
+    pub fn editor_of(&self, field: TagField) -> Option<&Entity<TagEditor>> {
+        match field {
+            TagField::General => Some(&self.editor),
+            TagField::Category(id) => self
+                .category_fields
+                .iter()
+                .find(|entry| entry.id == id)
+                .map(|entry| &entry.editor),
+        }
+    }
+
+    /// The categories whose fields the side panel has, in their order.
+    pub fn category_field_ids(&self) -> Vec<i64> {
+        self.category_fields.iter().map(|entry| entry.id).collect()
     }
 
     pub fn group_key_input(&self) -> &Entity<TextInput> {
@@ -768,10 +810,14 @@ impl LightboxView {
         }
     }
 
-    /// Whether a text field of the side panel has the focus: the tag editor's or a
+    /// Whether a text field of the side panel has the focus: a tag editor's or a
     /// field of the media group.
     fn side_field_focused(&self, window: &Window, cx: &App) -> bool {
         self.editor.focus_handle(cx).is_focused(window)
+            || self
+                .category_fields
+                .iter()
+                .any(|entry| entry.editor.focus_handle(cx).is_focused(window))
             || self.group_key.focus_handle(cx).is_focused(window)
             || self.group_order.focus_handle(cx).is_focused(window)
     }
@@ -1108,43 +1154,13 @@ impl LightboxView {
         }
         self.run_script(&shown, content, cx);
 
+        if self.session.is_none() {
+            return;
+        }
+        self.apply_tag_fields(&shown, active, language, i18n, window, cx);
         let Some(session) = self.session.as_ref() else {
             return;
         };
-        let stamp = EditorStamp {
-            tags: shown.tags.clone(),
-            disabled: shown.tag_editing_disabled || !active,
-            language: Some(language),
-        };
-        if stamp != self.editor_stamp {
-            let remove_i18n = i18n;
-            let props = TagEditorProps {
-                variant: TagEditorVariant::Lightbox,
-                tags: stamp.tags.clone(),
-                empty_text: None,
-                loading_text: None,
-                disabled: stamp.disabled,
-                input_label: i18n.t("lightbox.addTag").into(),
-                list_label: i18n.t("lightbox.taggingSuggestions").into(),
-                placeholder: i18n.t("lightbox.tagInputPlaceholder").into(),
-                remove_label: Some(Rc::new(move |tag: &str| {
-                    SharedString::from(
-                        remove_i18n
-                            .t_with("lightbox.removeTagAria", &Params::new().with("tag", tag)),
-                    )
-                }) as RemoveLabel),
-                placement: SuggestionPlacement::default(),
-            };
-            self.editor_stamp = stamp;
-            self.editor
-                .update(cx, |editor, cx| editor.set_props(props, window, cx));
-        }
-        if session.draft() != self.seen_draft {
-            self.seen_draft = session.draft().to_owned();
-            let draft = self.seen_draft.clone();
-            self.editor
-                .update(cx, |editor, cx| editor.set_draft(&draft, window, cx));
-        }
         let deleting = session.confirm().deleting();
         let confirm_text = session.confirm().text().to_owned();
         self.group_key.update(cx, |input, cx| {
@@ -1165,6 +1181,169 @@ impl LightboxView {
             }
             input.set_disabled(deleting || !active, window, cx);
         });
+    }
+
+    /// Gives the tag fields of the side panel their chips, texts and drafts: the
+    /// general field, then one field per category (plan "tags v2"), made and dropped
+    /// as the categories come and go. Each field's props are rebuilt only when its
+    /// stamp changed.
+    fn apply_tag_fields(
+        &mut self,
+        shown: &Shown,
+        active: bool,
+        language: Language,
+        i18n: I18n<'static>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.sync_category_fields(shown, window, cx);
+        let disabled = shown.tag_editing_disabled || !active;
+        let props = |stamp: &EditorStamp, field: TagField| {
+            let (input_label, placeholder) = match &stamp.name {
+                None => (
+                    i18n.t("lightbox.addTag"),
+                    i18n.t("lightbox.tagInputPlaceholder"),
+                ),
+                Some(name) => {
+                    let params = Params::new().with("category", name);
+                    (
+                        i18n.t_with("lightbox.addCategoryTag", &params),
+                        i18n.t_with("lightbox.categoryTagPlaceholder", &params),
+                    )
+                }
+            };
+            TagEditorProps {
+                variant: TagEditorVariant::Lightbox,
+                tags: stamp.tags.clone(),
+                empty_text: None,
+                loading_text: None,
+                disabled: stamp.disabled,
+                input_label: input_label.into(),
+                list_label: i18n.t("lightbox.taggingSuggestions").into(),
+                placeholder: placeholder.into(),
+                remove_label: Some(Rc::new(move |tag: &str| {
+                    SharedString::from(
+                        i18n.t_with("lightbox.removeTagAria", &Params::new().with("tag", tag)),
+                    )
+                }) as RemoveLabel),
+                placement: SuggestionPlacement::default(),
+                scope: Some(field.filter()),
+                category: field.category(),
+            }
+        };
+        let general = EditorStamp {
+            tags: shown
+                .buckets
+                .first()
+                .map_or_else(|| shown.tags.clone(), |bucket| bucket.tags.clone()),
+            disabled,
+            language: Some(language),
+            name: None,
+        };
+        if general != self.editor_stamp {
+            let props = props(&general, TagField::General);
+            self.editor_stamp = general;
+            self.editor
+                .update(cx, |editor, cx| editor.set_props(props, window, cx));
+        }
+        let draft = self
+            .session
+            .as_ref()
+            .map_or("", |session| session.draft_in(TagField::General));
+        if draft != self.seen_draft {
+            self.seen_draft = draft.to_owned();
+            let draft = self.seen_draft.clone();
+            self.editor
+                .update(cx, |editor, cx| editor.set_draft(&draft, window, cx));
+        }
+        let buckets = shown.buckets.iter().skip(1);
+        for (entry, bucket) in self.category_fields.iter_mut().zip(buckets) {
+            let stamp = EditorStamp {
+                tags: bucket.tags.clone(),
+                disabled,
+                language: Some(language),
+                name: bucket.name.clone(),
+            };
+            if stamp != entry.stamp {
+                let props = props(&stamp, bucket.field);
+                entry.stamp = stamp;
+                entry
+                    .editor
+                    .update(cx, |editor, cx| editor.set_props(props, window, cx));
+            }
+            let draft = self
+                .session
+                .as_ref()
+                .map_or("", |session| session.draft_in(bucket.field));
+            if draft != entry.seen_draft {
+                entry.seen_draft = draft.to_owned();
+                let draft = entry.seen_draft.clone();
+                entry
+                    .editor
+                    .update(cx, |editor, cx| editor.set_draft(&draft, window, cx));
+            }
+        }
+    }
+
+    /// Makes the fields of the categories `shown` has and drops the others, in the
+    /// categories' order; a field that stays keeps its editor, with its focus and
+    /// draft.
+    fn sync_category_fields(&mut self, shown: &Shown, window: &mut Window, cx: &mut Context<Self>) {
+        let wanted: Vec<i64> = shown
+            .buckets
+            .iter()
+            .filter_map(|bucket| bucket.field.category())
+            .collect();
+        if wanted
+            .iter()
+            .eq(self.category_fields.iter().map(|entry| &entry.id))
+        {
+            return;
+        }
+        let mut old = std::mem::take(&mut self.category_fields);
+        for id in wanted {
+            let entry = match old.iter().position(|entry| entry.id == id) {
+                Some(at) => old.remove(at),
+                None => self.category_field(id, window, cx),
+            };
+            self.category_fields.push(entry);
+        }
+        cx.notify();
+    }
+
+    /// A new field for the category `id`.
+    fn category_field(
+        &self,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> CategoryField {
+        let field = TagField::Category(id);
+        let editor = cx.new(|cx| {
+            TagEditor::new(
+                self.runtime.clone(),
+                TagEditorProps {
+                    variant: TagEditorVariant::Lightbox,
+                    placement: SuggestionPlacement::default(),
+                    disabled: true,
+                    scope: Some(field.filter()),
+                    category: Some(id),
+                    ..TagEditorProps::default()
+                },
+                window,
+                cx,
+            )
+        });
+        let subscription = cx.subscribe_in(&editor, window, move |this, _, event, window, cx| {
+            this.editor_event(field, event, window, cx)
+        });
+        CategoryField {
+            id,
+            editor,
+            stamp: EditorStamp::default(),
+            seen_draft: String::new(),
+            _subscription: subscription,
+        }
     }
 
     /// Plays the animation of the stage's picture while the lightbox is active, holds
@@ -1531,6 +1710,7 @@ impl LightboxView {
 
     fn editor_event(
         &mut self,
+        field: TagField,
         event: &TagEditorEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1540,13 +1720,35 @@ impl LightboxView {
         };
         match event {
             TagEditorEvent::DraftChanged(text) => {
-                self.seen_draft.clone_from(text);
-                session.set_draft(text.clone());
+                match field {
+                    TagField::General => self.seen_draft.clone_from(text),
+                    TagField::Category(id) => {
+                        if let Some(entry) =
+                            self.category_fields.iter_mut().find(|entry| entry.id == id)
+                        {
+                            entry.seen_draft.clone_from(text);
+                        }
+                    }
+                }
+                session.set_draft_in(field, text.clone());
             }
             TagEditorEvent::AddTag(tag) => {
-                if let AddTag::Save(tags) = session.add_tag(tag, shown) {
+                let added = {
+                    let known = self.runtime.read(cx).model().library().vocabulary();
+                    session.add_tag_in(field, tag, shown, |name| {
+                        known.info_by_name(name).map(|info| info.category_id)
+                    })
+                };
+                let command = match added {
+                    AddTag::Save(tags) => Some(LightboxCommand::SaveTags(tags)),
+                    AddTag::SaveIn { tags, category } => {
+                        Some(LightboxCommand::SaveTagsIn { tags, category })
+                    }
+                    AddTag::Nothing | AddTag::Invalid | AddTag::Refused => None,
+                };
+                if let Some(command) = command {
                     let generation = session.generation();
-                    self.command(LightboxCommand::SaveTags(tags), cx);
+                    self.command(command, cx);
                     if !self.scripted {
                         // One frame later, when the field shows the cleared draft; not
                         // for another asset and not once the lightbox closed.
@@ -1554,8 +1756,11 @@ impl LightboxView {
                             let current = this.session.as_ref().is_some_and(|session| {
                                 session.is_active() && session.generation() == generation
                             });
-                            if current && !this.editor.read(cx).editing_disabled() {
-                                let focus = this.editor.focus_handle(cx);
+                            let Some(editor) = this.editor_of(field).filter(|_| current) else {
+                                return;
+                            };
+                            if !editor.read(cx).editing_disabled() {
+                                let focus = editor.focus_handle(cx);
                                 window.focus(&focus, cx);
                             }
                         });

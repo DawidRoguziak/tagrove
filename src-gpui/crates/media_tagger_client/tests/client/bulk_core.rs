@@ -23,8 +23,9 @@ use media_tagger_client::{
     theme::ThemeName,
 };
 use media_tagger_core::models::{
-    AssetDetails, AssetSummary, AssetTagResult, BulkFavoriteSummary, BulkMediaGroupSummary,
-    BulkTagMergeSummary, SetAssetTagsSummary, StartAssetQueryResult, TagListPage, TagQueryImpact,
+    tag_errors, AssetDetails, AssetSummary, AssetTagResult, BulkFavoriteSummary,
+    BulkMediaGroupSummary, BulkTagMergeSummary, SetAssetTagsSummary, StartAssetQueryResult,
+    TagInfo, TagListPage, TagQueryImpact,
 };
 
 const TOTAL: i64 = 6;
@@ -171,11 +172,13 @@ fn one_selected_asset_loads_its_complete_tags_and_edits_replace_them() {
     fx.bulk(BulkCommand::AddTag {
         request: 1,
         tag: "  Dog ".into(),
+        category: None,
     });
     assert!(fx.runtime().bulk().tag_applying());
     fx.bulk(BulkCommand::AddTag {
         request: 2,
         tag: "CAT".into(),
+        category: None,
     });
     fx.settle();
     assert_eq!(
@@ -227,6 +230,7 @@ fn unknown_tags_are_never_replaced_and_a_failed_read_is_retried_on_request() {
     fx.bulk(BulkCommand::AddTag {
         request: 1,
         tag: "dog".into(),
+        category: None,
     });
     fx.settle();
     assert_eq!(
@@ -292,6 +296,7 @@ fn a_discarded_tag_read_is_repeated_only_after_the_query_refresh_on_its_way() {
         mutation: Mutation::MergeTags {
             asset_ids: vec![1],
             tags: list(&["dog"]),
+            new_tags_category: None,
         },
     }));
     answer_first(&mut fx);
@@ -346,6 +351,7 @@ fn a_partial_merge_publishes_only_the_acknowledged_assets() {
     fx.bulk(BulkCommand::AddTag {
         request: 7,
         tag: "Trip".into(),
+        category: None,
     });
     fx.settle();
 
@@ -522,6 +528,7 @@ fn feedback_of_a_write_whose_selection_changed_is_dropped() {
     fx.bulk(BulkCommand::AddTag {
         request: 1,
         tag: "trip".into(),
+        category: None,
     });
     // The selection changes while the write is on its way.
     fx.select(&[3]);
@@ -546,6 +553,7 @@ fn feedback_of_a_write_whose_selection_changed_is_dropped() {
     fx.bulk(BulkCommand::AddTag {
         request: 2,
         tag: "trip".into(),
+        category: None,
     });
     fx.settle();
     assert!(fx.runtime().bulk().tag_save_failed());
@@ -603,6 +611,7 @@ fn the_dock_writes_tags_favorites_and_groups_on_the_real_core() {
     driver.handle(RuntimeInput::bulk(BulkCommand::AddTag {
         request: 1,
         tag: "Cat".into(),
+        category: None,
     }));
     settle(&mut driver);
     assert_eq!(details(ids[0]).tags, ["cat"]);
@@ -616,6 +625,7 @@ fn the_dock_writes_tags_favorites_and_groups_on_the_real_core() {
     driver.handle(RuntimeInput::bulk(BulkCommand::AddTag {
         request: 2,
         tag: "trip".into(),
+        category: None,
     }));
     driver.handle(RuntimeInput::bulk(BulkCommand::ToggleFavorite));
     settle(&mut driver);
@@ -723,5 +733,128 @@ fn removing_the_searched_tag_in_the_dock_rebuilds_the_result() {
         driver.model().query().total(),
         0,
         "the medium left the result"
+    );
+}
+
+/// Plan "tags v2": the dock's category switch puts a new name in its category. One
+/// asset gets it in the write's own transaction (`set_asset_tags`); several get it
+/// created first, a name another tag has stays as it is, and the vocabulary is read
+/// again although the merge itself created no tag. Adding stays add-only.
+#[test]
+fn a_new_name_added_with_a_category_is_created_in_it() {
+    let mut fx = Fixture::library();
+    fx.select(&[2]);
+    fx.backend.take_calls();
+    fx.bulk(BulkCommand::AddTag {
+        request: 1,
+        tag: "dana".into(),
+        category: Some(7),
+    });
+    fx.settle();
+    let single: Vec<_> = fx
+        .backend
+        .take_calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::SetAssetTags {
+                tags,
+                new_tags_category,
+                ..
+            } => Some((tags, new_tags_category)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(single, [(list(&["cat", "dana"]), Some(7))]);
+
+    fx.backend
+        .on_create_tag(|name, category_id| {
+            if name == "cat" {
+                return Err(BackendError::rejected(tag_errors::TAG_EXISTS));
+            }
+            Ok(TagInfo {
+                category_id,
+                ..TagInfo::plain(9, name)
+            })
+        })
+        .on_merge_asset_tags_bulk(|asset_ids, tags| {
+            Ok(BulkTagMergeSummary {
+                vocabulary_changed: false,
+                query_impact: TagQueryImpact::None,
+                processed_assets: asset_ids.len(),
+                updated_assets: asset_ids.len(),
+                processed_asset_ids: asset_ids.clone(),
+                updated_asset_ids: asset_ids.clone(),
+                results: asset_ids
+                    .iter()
+                    .map(|asset_id| AssetTagResult {
+                        asset_id: *asset_id,
+                        changed: true,
+                        tags: [list(&["cat"]), tags.clone()].concat(),
+                    })
+                    .collect(),
+                revision: 3,
+            })
+        });
+    fx.select(&[3]);
+    fx.backend.take_calls();
+    for (request, tag) in [(2, "eve"), (3, "cat")] {
+        fx.bulk(BulkCommand::AddTag {
+            request,
+            tag: tag.into(),
+            category: Some(7),
+        });
+    }
+    fx.settle();
+    let calls = fx.backend.take_calls();
+    let writes: Vec<&Call> = calls
+        .iter()
+        .filter(|call| {
+            matches!(
+                call,
+                Call::CreateTag { .. } | Call::MergeAssetTagsBulk { .. }
+            )
+        })
+        .collect();
+    assert_eq!(
+        writes,
+        [
+            &Call::CreateTag {
+                name: "eve".into(),
+                category_id: Some(7),
+            },
+            &Call::MergeAssetTagsBulk {
+                asset_ids: vec![2, 3],
+                tags: list(&["eve"]),
+            },
+            &Call::CreateTag {
+                name: "cat".into(),
+                category_id: Some(7),
+            },
+            &Call::MergeAssetTagsBulk {
+                asset_ids: vec![2, 3],
+                tags: list(&["cat"]),
+            },
+        ]
+    );
+    assert!(
+        calls.iter().any(|call| call.method() == "list_tags"),
+        "the vocabulary is read again for the tag the dock created"
+    );
+    assert_eq!(
+        fx.events(),
+        [
+            BulkEvent::TagSettled {
+                request: 1,
+                saved: true
+            },
+            BulkEvent::TagSettled {
+                request: 2,
+                saved: true
+            },
+            BulkEvent::TagSettled {
+                request: 3,
+                saved: true
+            }
+        ]
     );
 }

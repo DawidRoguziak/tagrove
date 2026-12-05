@@ -50,16 +50,17 @@
 use std::collections::HashMap;
 
 use media_tagger_core::models::{
-    AssetDetails, AssetQueryPositionResult, AssetSummary, DeleteAssetSummary, DeleteSourceStatus,
+    tag_errors, AssetDetails, AssetQueryPositionResult, AssetSummary, DeleteAssetSummary,
+    DeleteSourceStatus,
 };
 
-use super::intents::{PendingWrites, TagIntent, WriteState};
+use super::intents::{PendingWrites, TagIntent, TagWrite, WriteState};
 use crate::{
     bulk::{parse_media_group_order, GroupOrderDraft, BULK_TICKET_BASE},
     library::{
         normalize_tags, DetailsResult, Library, LibraryEvent, LibraryInput, MetadataCommit,
         Mutation, MutationError, MutationOutcome, QueryError, QueryEvent, QueryInput, TagEdit,
-        TagStateError, TagToken, Ticket,
+        TagStateError, TagToken, Ticket, VocabularyInput,
     },
 };
 
@@ -186,8 +187,15 @@ pub enum LightboxCommand {
     Close,
     Previous,
     Next,
-    /// `saveTags`: the complete list the editor shows now.
+    /// `saveTags`: the complete list the editor shows now; the tags it adds were typed
+    /// into the general field.
     SaveTags(Vec<String>),
+    /// The same, with the tags it adds typed into the field of `category`: a new name
+    /// among them is created in that category (plan "tags v2").
+    SaveTagsIn {
+        tags: Vec<String>,
+        category: i64,
+    },
     RetryTags,
     RetryDetails,
     RetryNavigation,
@@ -1065,7 +1073,12 @@ impl Lightbox {
             self.sync_tags(env);
             return;
         }
-        let Some((add, remove)) = intent.start() else {
+        let Some(TagWrite {
+            add,
+            remove,
+            new_tags_category,
+        }) = intent.start()
+        else {
             return;
         };
         let write = PendingWrite::Tags {
@@ -1078,15 +1091,17 @@ impl Lightbox {
             Mutation::SaveTags {
                 asset_id,
                 edit: TagEdit::Change { add, remove },
+                new_tags_category,
             },
             effects,
         );
     }
 
-    /// `saveTags`.
+    /// `saveTags`; `category`: the field the added tags were typed into.
     fn save_tags(
         &mut self,
         next: Vec<String>,
+        category: Option<i64>,
         env: &LightboxEnv<'_>,
         effects: &mut Vec<LightboxEffect>,
     ) {
@@ -1103,7 +1118,7 @@ impl Lightbox {
                 .insert(asset_id, TagIntent::new(self.last_intent, canonical.tags));
         }
         if let Some(intent) = self.intents.get_mut(&asset_id) {
-            intent.desired = Some(normalize_tags(next));
+            intent.want(normalize_tags(next), category);
             if intent.state != WriteState::Pending {
                 intent.state = WriteState::Idle;
             }
@@ -1226,6 +1241,18 @@ impl Lightbox {
                 match result {
                     Ok(MutationOutcome::TagsSaved { summary, .. }) => {
                         intent.saved(normalize_tags(summary.tags));
+                    }
+                    // The category the new tags were to be created in is gone: the
+                    // tags stay wanted as tags of the general field (Retry would
+                    // otherwise send the same category again), and the vocabulary is
+                    // read again so the category's field goes.
+                    Err(MutationError::Backend(error))
+                        if error.text() == tag_errors::CATEGORY_NOT_FOUND =>
+                    {
+                        intent.failed_without_category();
+                        effects.push(LightboxEffect::library(LibraryInput::Vocabulary(
+                            VocabularyInput::RefreshAfterDefinitionWrite { ticket: None },
+                        )));
                     }
                     _ => intent.failed(),
                 }
@@ -1456,7 +1483,10 @@ impl Lightbox {
             LightboxCommand::Close => self.select(None, None, env, effects),
             LightboxCommand::Previous => self.navigate(Step::Previous, env, effects),
             LightboxCommand::Next => self.navigate(Step::Next, env, effects),
-            LightboxCommand::SaveTags(tags) => self.save_tags(tags, env, effects),
+            LightboxCommand::SaveTags(tags) => self.save_tags(tags, None, env, effects),
+            LightboxCommand::SaveTagsIn { tags, category } => {
+                self.save_tags(tags, Some(category), env, effects);
+            }
             LightboxCommand::RetryTags => self.retry_tags(env, effects),
             LightboxCommand::RetryDetails => {
                 if let Some(asset_id) = self.current_id() {

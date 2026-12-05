@@ -609,7 +609,8 @@ fn a_range_selection_is_written_through_its_spec() {
         capture.spec_mutation(SelectionWrite::MergeTags(vec!["cat".into()])),
         Some(Mutation::MergeTagsInSelection {
             selection: selection.clone(),
-            tags: vec!["cat".into()]
+            tags: vec!["cat".into()],
+            new_tags_category: None
         })
     );
     assert_eq!(

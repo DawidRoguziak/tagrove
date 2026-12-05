@@ -902,6 +902,9 @@ impl SettingsView {
                         )
                     }) as RemoveLabel),
                     placement: SuggestionPlacement::default(),
+                    // A meta-tag can be any tag.
+                    scope: None,
+                    category: None,
                 };
                 parts
                     .meta

@@ -512,6 +512,7 @@ test("a pointer command may name a target instead of a point (ADR 0063)", () => 
     "settings-nav:import-export",
     "button:settings.scan.rescanAll",
     "field:lightbox-tag",
+    "field:lightbox-tag-7",
     "timeline-rail"
   ]) {
     assert.equal(parseTargetName(name), name);

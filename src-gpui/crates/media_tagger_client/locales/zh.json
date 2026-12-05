@@ -214,6 +214,10 @@
       "tabGroup": "分组与顺序",
       "clearSelectionAria": "清除选择（已选 {{count}} 项）",
       "collapsedHint": "选择"
+    },
+    "tagCategory": {
+      "label": "分类",
+      "none": "无分类"
     }
   },
   "lightbox": {
@@ -258,6 +262,10 @@
     "taggingSuggestions": "标签建议",
     "mediaGroup": "媒体分组",
     "removeTagAria": "移除标签 {{tag}}",
+    "addCategoryTag": "向{{category}}添加标签",
+    "categoryTagPlaceholder": "输入以添加到{{category}}",
+    "tagInOtherCategory": "“{{tag}}”属于{{category}}。请在该栏中添加。",
+    "tagWithoutCategory": "“{{tag}}”没有分类。请在通用标签栏中添加。",
     "showInfo": "显示信息",
     "hideInfo": "隐藏信息",
     "info": "信息",

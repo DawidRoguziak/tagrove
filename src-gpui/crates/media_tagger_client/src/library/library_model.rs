@@ -162,6 +162,8 @@ pub enum LibraryInput {
     WriteFinished {
         token: RequestToken,
         result: BackendResult<WriteReply>,
+        /// A tag was created before the write ([`WriteDone::defined_tags`]).
+        defined_tags: bool,
     },
 }
 
@@ -698,16 +700,33 @@ impl Library {
         &mut self,
         token: RequestToken,
         result: BackendResult<WriteReply>,
+        defined_tags: bool,
         effects: &mut Vec<LibraryEffect>,
     ) {
         let ready = match self.flights.remove(&token) {
-            Some(Flight::Assets(flight)) => self.finish_asset_write(flight, result, effects),
+            Some(Flight::Assets(flight)) => {
+                self.finish_asset_write(flight, result, defined_tags, effects)
+            }
             Some(Flight::Selection {
                 turn,
                 ticket,
                 merges_tags,
-            }) => self.finish_selection_write(turn, ticket, merges_tags, result, effects),
-            None => return,
+            }) => self.finish_selection_write(
+                turn,
+                ticket,
+                merges_tags,
+                result,
+                defined_tags,
+                effects,
+            ),
+            None => {
+                // The write's own flight was forgotten (a reset); a tag it defined
+                // is still defined.
+                if defined_tags {
+                    self.refresh_after_definition(effects);
+                }
+                return;
+            }
         };
         // After this write's own refreshes and tombstones, so a write queued behind a
         // deletion sees the asset gone.
@@ -718,6 +737,7 @@ impl Library {
         &mut self,
         flight: AssetFlight,
         result: BackendResult<WriteReply>,
+        defined_tags: bool,
         effects: &mut Vec<LibraryEffect>,
     ) -> Vec<TurnId> {
         let AssetFlight {
@@ -784,10 +804,19 @@ impl Library {
         }
         let ready = self.tags.release(turn);
         match result {
-            Err(error) => self.settle_mutation(ticket, Err(error)),
+            Err(error) => {
+                if defined_tags {
+                    self.refresh_after_definition(effects);
+                }
+                self.settle_mutation(ticket, Err(error));
+            }
             Ok((reply, _)) => {
                 if accepted {
+                    // The merge's own refresh reads the vocabulary again when it
+                    // defined a tag (the summary says so).
                     self.after_write(&sent, &reply, effects);
+                } else if defined_tags {
+                    self.refresh_after_definition(effects);
                 }
                 match outcome_of(sent, reply) {
                     Ok(outcome @ MutationOutcome::Deleted(_)) if accepted => {
@@ -811,6 +840,7 @@ impl Library {
         ticket: Ticket,
         merges_tags: bool,
         result: BackendResult<WriteReply>,
+        defined_tags: bool,
         effects: &mut Vec<LibraryEffect>,
     ) -> Vec<TurnId> {
         // Detail reads that ran during the write saw old metadata.
@@ -821,7 +851,12 @@ impl Library {
                 match &result {
                     // Nothing was written; the refresh tells the selection that its
                     // session is gone.
-                    SelectionMutationResult::Stale => self.refresh_query(effects),
+                    SelectionMutationResult::Stale => {
+                        self.refresh_query(effects);
+                        if defined_tags {
+                            self.refresh_after_definition(effects);
+                        }
+                    }
                     SelectionMutationResult::Ready {
                         query_impact,
                         vocabulary_changed,
@@ -838,8 +873,20 @@ impl Library {
             Ok(_) => Err(MutationError::unexpected()),
             Err(error) => Err(MutationError::Backend(error)),
         };
+        if defined_tags && !matches!(outcome, Ok(MutationOutcome::Selection(_))) {
+            self.refresh_after_definition(effects);
+        }
         self.settle_mutation(ticket, outcome);
         ready
+    }
+
+    /// A tag was defined ahead of a write that did not publish it: the vocabulary is
+    /// read again (a definition write bumps no revision, so nothing else would).
+    fn refresh_after_definition(&mut self, effects: &mut Vec<LibraryEffect>) {
+        self.vocabulary_input(
+            VocabularyInput::RefreshAfterDefinitionWrite { ticket: None },
+            effects,
+        );
     }
 
     /// `tagRefresh`: the query when the applied filters name a changed tag (or an
@@ -1065,8 +1112,12 @@ impl Model for Library {
             LibraryInput::DetailsLoaded { token, result } => {
                 self.on_details_loaded(token, result);
             }
-            LibraryInput::WriteFinished { token, result } => {
-                self.on_write_finished(token, result, &mut effects);
+            LibraryInput::WriteFinished {
+                token,
+                result,
+                defined_tags,
+            } => {
+                self.on_write_finished(token, result, defined_tags, &mut effects);
             }
         }
         self.settle();
@@ -1109,8 +1160,22 @@ pub fn run_library_effect<I, W>(
             let backend = Arc::clone(backend);
             dispatch.call(
                 request.operation(),
-                move || request.run(backend.as_ref()),
-                move |result| wrap(LibraryInput::WriteFinished { token, result }),
+                move || Ok(request.run(backend.as_ref())),
+                // A worker that failed outright has no say on a tag it defined.
+                move |done| {
+                    wrap(match done {
+                        Ok(done) => LibraryInput::WriteFinished {
+                            token,
+                            result: done.result,
+                            defined_tags: done.defined_tags,
+                        },
+                        Err(error) => LibraryInput::WriteFinished {
+                            token,
+                            result: Err(error),
+                            defined_tags: false,
+                        },
+                    })
+                },
             );
         }
     }

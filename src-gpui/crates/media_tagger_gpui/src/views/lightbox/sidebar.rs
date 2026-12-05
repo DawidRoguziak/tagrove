@@ -21,7 +21,7 @@ use media_tagger_client::{
     lightbox::{
         info_rows,
         layout::{confirm, info, sidebar},
-        LightboxCommand,
+        LightboxCommand, TagField, TagNotice,
     },
     theme::{ColorRoles, TYPOGRAPHY},
 };
@@ -33,7 +33,8 @@ use super::{
     INFO_PANEL_SELECTOR, INFO_SECTION_SELECTOR, INFO_TOGGLE_ID, RETRY_TAGS_ID,
     RETRY_TAG_DETAILS_ID, SIDEBAR_CLOSE_ID, SIDEBAR_SCRIM_SELECTOR, SIDEBAR_SELECTOR,
     SIDEBAR_UPPER_SELECTOR, TAG_DETAILS_FAILED_SELECTOR, TAG_DETAILS_LOADING_SELECTOR,
-    TAG_FAILED_SELECTOR, TAG_INVALID_SELECTOR, TAG_PANEL_SELECTOR, TAG_SAVING_SELECTOR,
+    TAG_ELSEWHERE_SELECTOR, TAG_FAILED_SELECTOR, TAG_FIELD_HEADING_SELECTOR, TAG_FIELD_SELECTOR,
+    TAG_INVALID_SELECTOR, TAG_PANEL_SELECTOR, TAG_SAVING_SELECTOR,
 };
 use crate::control::hooks::{self, Target};
 use crate::ui::focus_visible;
@@ -45,6 +46,7 @@ use crate::ui::{
     theme::{color, square_focus_ring, weight, RingBorder},
     tooltip::TooltipExt,
 };
+use crate::views::tag_editor::suffixed;
 
 /// A section heading: `label-lg` (14/20, 600) in `on_surface`.
 fn heading(text: String, roles: &ColorRoles) -> gpui::Div {
@@ -320,6 +322,77 @@ impl LightboxView {
                 .tone(AlertTone::Error)
                 .theme(frame.theme)
                 .debug_selector(TAG_INVALID_SELECTOR),
+            );
+        }
+        // One field per category, in `position` order, with the category's name over
+        // it and its own notice under it (plan "tags v2").
+        for bucket in shown.buckets.iter().skip(1) {
+            let TagField::Category(id) = bucket.field else {
+                continue;
+            };
+            let Some(editor) = self.editor_of(bucket.field).cloned() else {
+                continue;
+            };
+            let name = bucket.name.clone().unwrap_or_default();
+            let notice = self
+                .session
+                .as_ref()
+                .and_then(|session| session.tag_notice_in(bucket.field))
+                .map(|notice| match notice {
+                    TagNotice::Invalid => (
+                        suffixed(TAG_INVALID_SELECTOR, Some(id)),
+                        i18n.t("search.errors.tagInvalidCharacters"),
+                    ),
+                    TagNotice::Elsewhere { tag, category } => {
+                        let other = category.and_then(|other| {
+                            self.runtime
+                                .read(cx)
+                                .model()
+                                .library()
+                                .vocabulary()
+                                .category(other)
+                                .map(|category| category.name.clone())
+                        });
+                        let text = match other {
+                            Some(other) => i18n.t_with(
+                                "lightbox.tagInOtherCategory",
+                                &Params::new().with("tag", tag).with("category", &other),
+                            ),
+                            None => i18n.t_with(
+                                "lightbox.tagWithoutCategory",
+                                &Params::new().with("tag", tag),
+                            ),
+                        };
+                        (suffixed(TAG_ELSEWHERE_SELECTOR, Some(id)), text)
+                    }
+                });
+            let heading_selector = suffixed(TAG_FIELD_HEADING_SELECTOR, Some(id));
+            let field_selector = suffixed(TAG_FIELD_SELECTOR, Some(id));
+            tags = tags.child(
+                div()
+                    .debug_selector(move || field_selector.clone())
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap(px(sidebar::TAG_GAP))
+                    .child(
+                        div()
+                            .debug_selector(move || heading_selector.clone())
+                            .text_size(px(TYPOGRAPHY.label_md.size))
+                            .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                            .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                            .text_color(color(roles.on_surface_variant))
+                            .child(name),
+                    )
+                    .child(editor)
+                    .children(notice.map(|(selector, text)| {
+                        let id = SharedString::from(selector.clone());
+                        div().debug_selector(move || selector.clone()).child(
+                            Alert::new(id, text)
+                                .tone(AlertTone::Error)
+                                .theme(frame.theme),
+                        )
+                    })),
             );
         }
         if shown.tag_details_loading {

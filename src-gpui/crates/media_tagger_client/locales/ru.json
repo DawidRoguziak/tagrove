@@ -214,6 +214,10 @@
       "tabGroup": "Группа и порядок",
       "clearSelectionAria": "Снять выделение (выбрано: {{count}})",
       "collapsedHint": "Выберите"
+    },
+    "tagCategory": {
+      "label": "Категория",
+      "none": "Без категории"
     }
   },
   "lightbox": {
@@ -258,6 +262,10 @@
     "taggingSuggestions": "Подсказки тегирования",
     "mediaGroup": "Группа медиа",
     "removeTagAria": "Удалить тег {{tag}}",
+    "addCategoryTag": "Добавить тег в {{category}}",
+    "categoryTagPlaceholder": "Введите, чтобы добавить в {{category}}",
+    "tagInOtherCategory": "«{{tag}}» относится к категории {{category}}. Добавьте его в её поле.",
+    "tagWithoutCategory": "У «{{tag}}» нет категории. Добавьте его в общем поле тегов.",
     "showInfo": "Показать информацию",
     "hideInfo": "Скрыть информацию",
     "info": "Информация",

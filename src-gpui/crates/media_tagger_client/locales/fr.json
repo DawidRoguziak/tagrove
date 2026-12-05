@@ -279,7 +279,8 @@
   "settings": {
     "page": {
       "heading": "Paramètres",
-      "description": "Gérez l’apparence, les sources de la bibliothèque et les données de l’application."
+      "description": "Gérez l’apparence, les sources de la bibliothèque et les données de l’application.",
+      "busy": "{{section}} : opération en cours"
     },
     "appearance": {
       "heading": "Apparence",

@@ -48,6 +48,17 @@ impl OperationSection {
             Self::Duplicates => 3,
         }
     }
+
+    /// The settings page the section's status is shown on.
+    pub const fn page(self) -> super::SettingsSection {
+        use super::SettingsSection as Page;
+        match self {
+            Self::Scan => Page::Scan,
+            Self::ImportExport => Page::ImportExport,
+            Self::Danger => Page::Danger,
+            Self::Duplicates => Page::Duplicates,
+        }
+    }
 }
 
 /// A progress event as a section keeps it: `ScanProgress` with equality.
@@ -324,6 +335,21 @@ pub fn progress_bar(progress: &ScanProgress) -> (Option<usize>, usize) {
 mod tests {
     use super::*;
     use crate::i18n::Language;
+    use crate::settings::SettingsSection;
+
+    #[test]
+    fn every_status_is_shown_on_the_page_of_its_name() {
+        let pages = OperationSection::ALL.map(OperationSection::page);
+        assert_eq!(
+            pages,
+            [
+                SettingsSection::Scan,
+                SettingsSection::ImportExport,
+                SettingsSection::Danger,
+                SettingsSection::Duplicates,
+            ]
+        );
+    }
 
     #[test]
     fn every_section_starts_ready_and_its_line_follows_the_language() {

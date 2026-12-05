@@ -279,7 +279,8 @@
   "settings": {
     "page": {
       "heading": "Impostazioni",
-      "description": "Gestisci aspetto, origini della libreria e dati dell’applicazione."
+      "description": "Gestisci aspetto, origini della libreria e dati dell’applicazione.",
+      "busy": "{{section}}: operazione in corso"
     },
     "appearance": {
       "heading": "Aspetto",

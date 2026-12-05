@@ -279,7 +279,8 @@
   "settings": {
     "page": {
       "heading": "设置",
-      "description": "管理外观、媒体库来源和应用数据。"
+      "description": "管理外观、媒体库来源和应用数据。",
+      "busy": "{{section}}：操作进行中"
     },
     "appearance": {
       "heading": "外观",

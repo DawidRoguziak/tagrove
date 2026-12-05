@@ -127,7 +127,7 @@ use crate::{
         progress::ThumbnailCounts,
         transfer::{BundleCounts, BundleInspection, CsvImported},
         FolderPickerRequest, OperationId, PathDialogRequest, Settings, SettingsCall,
-        SettingsCommand, SettingsEffect, SettingsInput, SettingsReply,
+        SettingsCommand, SettingsEffect, SettingsInput, SettingsReply, SettingsSection,
     },
     theme::{Palette, Theme, ThemeName},
 };
@@ -231,6 +231,8 @@ pub enum RuntimeInput {
     CloseSettings,
     /// "Add first folder": the settings page with the scan section highlighted.
     OpenFirstFolderSettings,
+    /// A link of the settings navigation: the page it names is shown.
+    ShowSettingsPage(SettingsSection),
     SetTheme(ThemeName),
     /// The palette of design v2, stored and published like the theme.
     SetPalette(Palette),
@@ -356,6 +358,9 @@ pub enum RuntimeEffect {
 pub struct AppRuntime {
     view: View,
     highlight_scan: bool,
+    /// The page the settings show; kept while the application runs, so the settings
+    /// open where they were left.
+    settings_page: SettingsSection,
     theme: ThemeName,
     palette: Palette,
     language: Language,
@@ -404,6 +409,7 @@ impl AppRuntime {
         Self {
             view: View::default(),
             highlight_scan: false,
+            settings_page: SettingsSection::default(),
             theme: config.theme,
             palette: config.palette,
             language: config.language,
@@ -441,6 +447,12 @@ impl AppRuntime {
     /// folder").
     pub fn highlight_scan(&self) -> bool {
         self.highlight_scan
+    }
+
+    /// The page the settings show: the one shown last, the scan page at first and
+    /// after "Add first folder".
+    pub fn settings_page(&self) -> SettingsSection {
+        self.settings_page
     }
 
     pub fn theme(&self) -> ThemeName {
@@ -1023,7 +1035,12 @@ impl AppRuntime {
             }
             RuntimeInput::OpenFirstFolderSettings => {
                 self.highlight_scan = true;
+                self.settings_page = SettingsSection::Scan;
                 self.view = View::Settings;
+                Vec::new()
+            }
+            RuntimeInput::ShowSettingsPage(page) => {
+                self.settings_page = page;
                 Vec::new()
             }
             RuntimeInput::SetTheme(theme) => {

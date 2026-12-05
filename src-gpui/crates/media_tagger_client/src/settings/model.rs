@@ -47,6 +47,7 @@ use media_tagger_core::models::{
 
 use super::{
     duplicates::{AppliedDuplicates, DuplicateChange, DuplicateScan, PendingDuplicateDelete},
+    navigation::SettingsSection,
     progress::{PhaseFilter, ThumbnailCounts},
     scan::{added_paths, normalize_folder_selection},
     status::{OperationSection, ProgressEvent, SectionStatus, StatusMessage},
@@ -560,6 +561,14 @@ impl Settings {
     /// The status of a section: loading, its line and its progress.
     pub fn status(&self, section: OperationSection) -> &SectionStatus {
         &self.statuses[section.index()]
+    }
+
+    /// Whether an operation shown on `page` is loading: the navigation marks that
+    /// page's link while another page is shown.
+    pub fn page_busy(&self, page: SettingsSection) -> bool {
+        OperationSection::ALL
+            .into_iter()
+            .any(|section| section.page() == page && self.status(section).loading)
     }
 
     /// `thumbnailBulkRunning`: a bulk render runs; its Stop button is shown.

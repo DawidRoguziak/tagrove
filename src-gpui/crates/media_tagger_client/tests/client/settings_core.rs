@@ -12,7 +12,7 @@ use media_tagger_client::{
     model::Driver,
     prefs::MemoryPrefsStore,
     runtime::{AppRuntime, RuntimeConfig, RuntimeInput, RuntimeRunner},
-    settings::{OperationSection, SettingsCommand, StatusMessage},
+    settings::{OperationSection, SettingsCommand, SettingsSection, StatusMessage},
     theme::ThemeName,
 };
 use media_tagger_core::models::{
@@ -127,6 +127,25 @@ fn the_startup_scan_holds_the_lock_and_a_launch_without_work_leaves_the_line_emp
     let tools = settings.video_tools().expect("read at start");
     assert!(tools.ffmpeg && !tools.ffprobe);
     assert_eq!(fx.calls("get_video_tool_status"), 1);
+}
+
+#[test]
+fn the_page_of_a_running_operation_is_busy_until_it_ends() {
+    let mut fx = Fixture::started();
+    fx.backend.on_rescan_all_roots(|| Ok(summary(2)));
+    let busy = |fx: &Fixture| {
+        SettingsSection::ALL
+            .into_iter()
+            .filter(|page| fx.runtime().settings().page_busy(*page))
+            .collect::<Vec<_>>()
+    };
+    assert!(busy(&fx).is_empty());
+
+    fx.command(SettingsCommand::RescanAll);
+    assert_eq!(busy(&fx), [SettingsSection::Scan]);
+
+    fx.settle();
+    assert!(busy(&fx).is_empty());
 }
 
 #[test]

@@ -279,7 +279,8 @@
   "settings": {
     "page": {
       "heading": "Einstellungen",
-      "description": "Darstellung, Bibliotheksquellen und Anwendungsdaten verwalten."
+      "description": "Darstellung, Bibliotheksquellen und Anwendungsdaten verwalten.",
+      "busy": "{{section}}: Vorgang läuft"
     },
     "appearance": {
       "heading": "Darstellung",

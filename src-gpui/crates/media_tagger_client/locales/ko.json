@@ -279,7 +279,8 @@
   "settings": {
     "page": {
       "heading": "설정",
-      "description": "화면, 라이브러리 소스 및 앱 데이터를 관리합니다."
+      "description": "화면, 라이브러리 소스 및 앱 데이터를 관리합니다.",
+      "busy": "{{section}}: 작업 진행 중"
     },
     "appearance": {
       "heading": "모양",

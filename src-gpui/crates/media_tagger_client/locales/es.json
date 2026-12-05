@@ -279,7 +279,8 @@
   "settings": {
     "page": {
       "heading": "Ajustes",
-      "description": "Gestiona la apariencia, las fuentes de la biblioteca y los datos de la aplicación."
+      "description": "Gestiona la apariencia, las fuentes de la biblioteca y los datos de la aplicación.",
+      "busy": "{{section}}: operación en curso"
     },
     "appearance": {
       "heading": "Apariencia",

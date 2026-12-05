@@ -279,7 +279,8 @@
   "settings": {
     "page": {
       "heading": "Ustawienia",
-      "description": "Zarządzaj wyglądem, źródłami biblioteki i danymi aplikacji."
+      "description": "Zarządzaj wyglądem, źródłami biblioteki i danymi aplikacji.",
+      "busy": "{{section}}: trwa operacja"
     },
     "appearance": {
       "heading": "Wygląd",

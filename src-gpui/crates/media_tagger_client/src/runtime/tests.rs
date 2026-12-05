@@ -18,7 +18,7 @@ use crate::{
     library::QueryError,
     model::Driver,
     prefs::{MemoryPrefsStore, Prefs, PrefsStore},
-    settings::SettingsCommand,
+    settings::{SettingsCommand, SettingsSection},
     theme::{Palette, Theme, ThemeName},
 };
 
@@ -360,6 +360,28 @@ fn views_switch_and_the_scan_highlight_ends_with_back() {
     fx.send(RuntimeInput::OpenSettings);
     assert!(!fx.runtime().highlight_scan());
     assert_eq!(fx.executor.pending(), 0, "switching views calls no backend");
+}
+
+#[test]
+fn the_settings_open_on_the_page_shown_last_and_add_first_folder_on_the_scan_page() {
+    let mut fx = Fixture::new();
+    assert_eq!(fx.runtime().settings_page(), SettingsSection::Scan);
+
+    fx.send(RuntimeInput::OpenSettings);
+    fx.send(RuntimeInput::ShowSettingsPage(SettingsSection::Duplicates));
+    assert_eq!(fx.runtime().settings_page(), SettingsSection::Duplicates);
+    fx.send(RuntimeInput::CloseSettings);
+    fx.send(RuntimeInput::OpenSettings);
+    assert_eq!(
+        fx.runtime().settings_page(),
+        SettingsSection::Duplicates,
+        "the page outlives the visit"
+    );
+
+    fx.send(RuntimeInput::CloseSettings);
+    fx.send(RuntimeInput::OpenFirstFolderSettings);
+    assert_eq!(fx.runtime().settings_page(), SettingsSection::Scan);
+    assert_eq!(fx.executor.pending(), 0, "showing a page calls no backend");
 }
 
 #[test]

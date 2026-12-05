@@ -279,7 +279,8 @@
   "settings": {
     "page": {
       "heading": "Nastavení",
-      "description": "Spravujte vzhled, zdroje knihovny a data aplikace."
+      "description": "Spravujte vzhled, zdroje knihovny a data aplikace.",
+      "busy": "{{section}}: probíhá operace"
     },
     "appearance": {
       "heading": "Vzhled",

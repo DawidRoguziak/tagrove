@@ -279,7 +279,8 @@
   "settings": {
     "page": {
       "heading": "設定",
-      "description": "外観、ライブラリの保存場所、アプリデータを管理します。"
+      "description": "外観、ライブラリの保存場所、アプリデータを管理します。",
+      "busy": "{{section}}：処理中"
     },
     "appearance": {
       "heading": "外観",

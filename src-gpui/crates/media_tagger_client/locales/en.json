@@ -279,7 +279,8 @@
   "settings": {
     "page": {
       "heading": "Settings",
-      "description": "Manage appearance, library sources and application data."
+      "description": "Manage appearance, library sources and application data.",
+      "busy": "{{section}}: operation running"
     },
     "appearance": {
       "heading": "Appearance",

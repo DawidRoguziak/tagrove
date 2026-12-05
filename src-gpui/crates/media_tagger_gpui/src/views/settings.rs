@@ -1,6 +1,6 @@
-//! The settings page (`AppSettingsView.tsx`, `SettingsPanel.tsx`): its header with
-//! Back, the logo, the heading and the window controls, the navigation, the sections
-//! and the dialogs of the page. The import/export section is in [`import_export`],
+//! The settings (`AppSettingsView.tsx`, `SettingsPanel.tsx`): the header with Back, the
+//! logo, the heading and the window controls, the navigation, the page it shows and the
+//! dialogs. The import/export section is in [`import_export`],
 //! the duplicate section with its resolver in [`duplicates`].
 //!
 //! The page is a non-modal layer of the layer stack while it is shown, so Escape
@@ -8,35 +8,30 @@
 //! page and knows where the focus goes back to.
 //!
 //! Everything that must outlive the page (the operations, their statuses, the
-//! confirmations, the video tools) lives in the runtime's settings model; the page
-//! keeps only what the Solid page loses when it unmounts: the scroll position, the
-//! expanded root list, the open language list, the open legal texts, the address of a
-//! link that could not be opened and the form of the duplicate resolver.
+//! confirmations, the video tools) lives in the runtime's settings model, and so does the
+//! page shown (`AppRuntime::settings_page`), so the settings open where they were left;
+//! the view keeps the scroll position, the expanded root list, the open language list,
+//! the open legal texts, the address of a link that could not be opened and the form of
+//! the duplicate resolver.
+//!
+//! Pages (ADR 0075): the navigation shows one section at a time, the page of its link,
+//! and marks it; only that page is drawn. Another page starts at its top; the link of the
+//! page shown leaves it where it is. A link whose page has an operation running while
+//! another page is shown carries a spinner (`Settings::page_busy`).
 //!
 //! Layout (design v2, `docs/design/mockups/settings.html`): the header card above a
-//! page at most 1152 px wide and centred; the sections scroll below the header and the
-//! navigation stays beside the first section, 124 px below the top of the window. The
-//! scrolled container spans the window and its children are exactly the seven sections,
-//! in page order, so the scroll handle knows where each one is; its padding puts them in
-//! the page's column (`layout::columns`).
+//! page at most 1152 px wide and centred; the page scrolls below the header and the
+//! navigation stays beside it, 124 px below the top of the window. The scrolled
+//! container spans the window; its padding puts the page in the page's column
+//! (`layout::columns`).
 //!
 //! Focus: Tab goes through the header, the navigation links and then the controls of
-//! the sections, the order of the Tauri page's DOM. A section is focusable without
-//! being a tab stop (`tabindex="-1"` of `SettingsPanel.tsx`). Activating a navigation link, by pointer or by keyboard, moves
-//! the focus to its section, so the next Tab reaches the first control of that section;
-//! the section shows the focus ring only while the keyboard is in use.
-//!
-//! Scrolling by code: a navigation link jumps to its section, as the Tauri page's
-//! `behavior: "instant"` does. A page opened by "Add first folder" brings its scan
-//! section to the middle once, animated as WebKit animates it unless motion is reduced
-//! (`media_tagger_client::settings::scroll`); frames are asked for only while that
-//! scroll runs.
+//! the page shown. The page is focusable without being a tab stop (`tabindex="-1"` of
+//! `SettingsPanel.tsx`). Activating a navigation link, by pointer or by keyboard, shows
+//! its page and moves the focus to it, so the next Tab reaches its first control; the
+//! page shows the focus ring only while the keyboard is in use.
 
-use std::{
-    cell::Cell,
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use std::{cell::Cell, rc::Rc};
 
 use gpui::{
     actions, anchored, canvas, deferred, div, point, prelude::*, px, relative, AnyElement, App,
@@ -53,10 +48,8 @@ use media_tagger_client::{
     settings::{
         about::{self, AboutLink, LegalText},
         layout,
-        navigation::{scroll_target, NavigationMark, ScrollMetrics},
         progress::progress_label,
         scan::{expand_toggle_key, has_expand_toggle, video_tool_line, visible_roots},
-        scroll::{center_scroll_target, ScrollAnimator},
         status::progress_bar,
         OperationSection, SectionStatus, SettingsCommand, SettingsSection,
     },
@@ -208,7 +201,12 @@ pub fn init(cx: &mut App) {
 /// The theme cards in page order.
 const THEME_CHOICES: [ThemeName; 2] = [ThemeName::Light, ThemeName::Dark];
 
-/// The element id of a section's anchor (`settings-<id>`).
+/// The spinner of a navigation link whose page has an operation running.
+pub fn nav_busy_selector(section: SettingsSection) -> String {
+    format!("settings-nav-busy-{}", section.id())
+}
+
+/// The element id of a page (`settings-<id>`).
 pub fn section_id(section: SettingsSection) -> SharedString {
     format!("settings-{}", section.id()).into()
 }
@@ -267,9 +265,6 @@ pub struct SettingsView {
     scroll: ScrollHandle,
     /// The overlay bar of the page.
     scroll_bar: OverlayScrollbar,
-    /// What the last navigation click left marked: its section, when the click moved
-    /// nothing, until the page scrolls or the window is resized.
-    mark: NavigationMark,
     roots_expanded: bool,
     language_layer: Option<LayerId>,
     /// Where the last press outside the open list closed it. The field's own mouse down
@@ -292,18 +287,8 @@ pub struct SettingsView {
     /// disabled while a link is opened and a disabled button gives the focus up; it
     /// gets it back with the answer.
     link_focus_return: Option<AboutLink>,
-    /// The page was opened by "Add first folder" and has not brought its scan section
-    /// to the middle yet: that waits for the first frame that laid the page out.
-    highlight_scroll_pending: bool,
-    /// The animated scroll of the page.
-    scroll_animation: ScrollAnimator,
-    /// The start of the clock the animated scroll is asked with.
-    clock_origin: Instant,
-    /// A scenario's navigation click waits for the frame that lays out the page the
-    /// launch's work left; that frame has been drawn.
-    scripted_page_laid_out: bool,
-    /// The sections: focusable, not tab stops (`tabindex="-1"`).
-    section_focus: [FocusHandle; SettingsSection::ALL.len()],
+    /// The page shown: focusable, not a tab stop (`tabindex="-1"`).
+    page_focus: FocusHandle,
     /// Tab stops of the page's own controls: the navigation links, the theme cards (the
     /// checked one is the group's only stop), the language field and the legal summaries.
     nav_focus: [FocusHandle; SettingsSection::ALL.len()],
@@ -337,7 +322,6 @@ impl SettingsView {
         let duplicate_delete_modal = cx.new(ModalState::new);
         let import_overwrite_modal = cx.new(ModalState::new);
         let thumbnails = runtime.read(cx).thumbnails().clone();
-        let highlight_scroll_pending = runtime.read(cx).model().highlight_scan();
         let link_address = cx.new(|cx| {
             let mut input = TextInput::themed(window, cx);
             input.set_read_only(true, cx);
@@ -364,14 +348,6 @@ impl SettingsView {
             cx.observe_in(&runtime, window, |view, _, window, cx| {
                 view.sync(window, cx)
             }),
-            // The `resize` listener of `SettingsNavigation.tsx`: the navigation marks
-            // by position again. GPUI calls a bounds observer for a window that only
-            // moved as well, which is no resize: the size of the viewport decides.
-            cx.observe_window_bounds(window, |view, window, cx| {
-                if view.mark.window_bounds_changed(window_viewport(window)) {
-                    cx.notify();
-                }
-            }),
             cx.subscribe_in(&remove_modal, window, |view, _, event, _, cx| {
                 if *event == ModalEvent::Dismiss {
                     view.command(SettingsCommand::CancelRemoveRoot, cx);
@@ -397,7 +373,6 @@ impl SettingsView {
             drag: Rc::default(),
             scroll: ScrollHandle::new(),
             scroll_bar: OverlayScrollbar::new(),
-            mark: NavigationMark::new(window_viewport(window)),
             roots_expanded: false,
             language_layer: None,
             language_closed_at: None,
@@ -408,11 +383,7 @@ impl SettingsView {
             link_opening: about::LinkOpening::new(),
             link_address,
             link_focus_return: None,
-            highlight_scroll_pending,
-            scroll_animation: ScrollAnimator::new(),
-            clock_origin: cx.background_executor().now(),
-            scripted_page_laid_out: false,
-            section_focus: std::array::from_fn(|_| cx.focus_handle()),
+            page_focus: cx.focus_handle(),
             nav_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             theme_focus: std::array::from_fn(|_| cx.focus_handle()),
             palette_focus: std::array::from_fn(|_| cx.focus_handle()),
@@ -439,12 +410,12 @@ impl SettingsView {
         self.runtime.read(cx).model().highlight_scan()
     }
 
-    /// The scroll handle of the sections.
+    /// The scroll handle of the page shown.
     pub fn scroll_handle(&self) -> &ScrollHandle {
         &self.scroll
     }
 
-    /// The overlay bar of the sections' scroller.
+    /// The overlay bar of the page's scroller.
     pub fn scrollbar(&self) -> &OverlayScrollbar {
         &self.scroll_bar
     }
@@ -494,10 +465,10 @@ impl SettingsView {
         &self.nav_focus[section.index()]
     }
 
-    /// The focus handle of a section: where the focus goes when its navigation link is
-    /// activated.
-    pub fn section_focus(&self, section: SettingsSection) -> &FocusHandle {
-        &self.section_focus[section.index()]
+    /// The focus handle of the page shown: where the focus goes when a navigation link
+    /// is activated.
+    pub fn page_focus(&self) -> &FocusHandle {
+        &self.page_focus
     }
 
     /// The path the remove confirmation shows: the root it asks about, kept while the
@@ -539,11 +510,6 @@ impl SettingsView {
         &self.link_address
     }
 
-    /// The page is scrolling by itself and asks for frames.
-    pub fn scroll_animation_running(&self) -> bool {
-        self.scroll_animation.is_running()
-    }
-
     /// The focus handle of a legal text's summary.
     pub fn legal_focus(&self, text: LegalText) -> &FocusHandle {
         &self.legal_focus[text as usize]
@@ -559,112 +525,35 @@ impl SettingsView {
         self.roots_expanded
     }
 
-    /// The section the navigation marks now.
-    pub fn active_section(&self) -> SettingsSection {
-        let offset = f32::from(self.scroll.offset().y);
-        let tops: Vec<f32> = (0..SettingsSection::ALL.len())
-            .map_while(|index| self.scroll.bounds_for_item(index))
-            .map(|bounds| f32::from(bounds.top()) + offset)
-            .collect();
-        self.mark.active(&tops, self.metrics())
+    /// The page shown, which the navigation marks: the runtime's, so the settings open
+    /// where they were left.
+    pub fn page(&self, cx: &App) -> SettingsSection {
+        self.runtime.read(cx).model().settings_page()
     }
 
-    fn metrics(&self) -> ScrollMetrics {
-        ScrollMetrics {
-            offset: -f32::from(self.scroll.offset().y),
-            max_offset: f32::from(self.scroll.max_offset().y).max(0.0),
-        }
-    }
-
-    /// A navigation link activated by pointer or by keyboard (`onClick` of
-    /// `SettingsNavigation.tsx`): the focus moves to the link's section, which is then
-    /// scrolled to and marked ([`Self::navigate`]).
+    /// A navigation link activated by pointer or by keyboard: its page is shown from
+    /// its top, and the focus moves to the page, so the next Tab reaches its first
+    /// control. An open language list goes with the page it belongs to.
     pub fn activate_section(
         &mut self,
         section: SettingsSection,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.focus(&self.section_focus[section.index()], cx);
-        self.navigate(section, cx);
+        self.close_language_list(window, cx);
+        self.show_page(section, cx);
+        window.focus(&self.page_focus, cx);
     }
 
-    /// The scrolling of an activated navigation link: its section to the top of the
-    /// page, below the header (`scrollIntoView({ block: "start" })` with the section's
-    /// scroll margin). What is marked afterwards is [`NavigationMark`]'s: the position
-    /// when the page moved, as after the scroll event of the Tauri page, and the
-    /// clicked section when it did not.
-    ///
-    /// The scroll is a jump (`behavior: "instant"`), and it ends a scroll the page was
-    /// making by itself.
-    pub fn navigate(&mut self, section: SettingsSection, cx: &mut Context<Self>) {
-        self.highlight_scroll_pending = false;
-        self.scroll_animation.cancel();
-        let metrics = self.metrics();
-        let mut after = metrics.offset;
-        if let Some(bounds) = self.scroll.bounds_for_item(section.index()) {
-            let top = f32::from(bounds.top()) - metrics.offset;
-            let viewport_top = f32::from(self.scroll.bounds().top());
-            after = scroll_target(top, viewport_top, metrics);
-            self.scroll.set_offset(point(px(0.), px(-after)));
+    /// Shows `section`'s page from its top; the page shown already stays where it is.
+    pub fn show_page(&mut self, section: SettingsSection, cx: &mut Context<Self>) {
+        if self.page(cx) != section {
+            self.runtime.update(cx, |runtime, cx| {
+                runtime.send(RuntimeInput::ShowSettingsPage(section), cx)
+            });
+            self.scroll.set_offset(point(px(0.), px(0.)));
         }
-        self.mark.click(section, metrics.offset, after);
         cx.notify();
-    }
-
-    /// The time on the clock the animated scroll is asked with: the executor's, which
-    /// a test advances by hand.
-    fn now(&self, cx: &App) -> Duration {
-        cx.background_executor()
-            .now()
-            .saturating_duration_since(self.clock_origin)
-    }
-
-    /// The scrolls the page makes by itself, once a frame. A page opened by "Add first
-    /// folder" brings the middle of its scan section to the middle of the window
-    /// (`scrollIntoView({ block: "center" })` in `ScanSettingsSection.tsx`), in the
-    /// first frame that knows where the section lies: animated, or at once with
-    /// reduced motion. A running scroll then moves the page and asks for the next
-    /// frame; anything else that moved the page since the last one ended it.
-    fn drive_scroll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let now = self.now(cx);
-        if self.highlight_scroll_pending {
-            // The places are those of the frame before; the last section is there
-            // once the whole page was laid out.
-            let laid_out = self
-                .scroll
-                .bounds_for_item(SettingsSection::ALL.len() - 1)
-                .is_some();
-            match self.scroll.bounds_for_item(SettingsSection::Scan.index()) {
-                Some(section) if laid_out => {
-                    self.highlight_scroll_pending = false;
-                    let metrics = self.metrics();
-                    let target = center_scroll_target(
-                        f32::from(section.top()) - metrics.offset,
-                        f32::from(section.size.height),
-                        f32::from(window.viewport_size().height),
-                        metrics,
-                    );
-                    let jump = self.scroll_animation.scroll_to(
-                        metrics.offset,
-                        target,
-                        now,
-                        cx.reduce_motion(),
-                    );
-                    if let Some(offset) = jump {
-                        self.scroll.set_offset(point(px(0.), px(-offset)));
-                    }
-                }
-                _ => window.request_animation_frame(),
-            }
-        }
-        let frame = self.scroll_animation.frame(self.metrics().offset, now);
-        if let Some(offset) = frame.offset() {
-            self.scroll.set_offset(point(px(0.), px(-offset)));
-        }
-        if self.scroll_animation.is_running() {
-            window.request_animation_frame();
-        }
     }
 
     /// A click on a link of the About section (`openLink` of `AboutSection.tsx`): the
@@ -912,11 +801,6 @@ impl SettingsView {
 
 /// The size of the window's viewport (width, height), which tells a resized window from
 /// a moved one for the navigation's mark.
-fn window_viewport(window: &Window) -> (f32, f32) {
-    let size = window.viewport_size();
-    (f32::from(size.width), f32::from(size.height))
-}
-
 fn theme_index(choice: ThemeName) -> usize {
     THEME_CHOICES
         .iter()
@@ -1161,10 +1045,15 @@ impl SettingsView {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
         let tint = layout::tint_percent(theme.mode);
-        let active = self.active_section();
+        let active = self.page(cx);
+        let settings = self.runtime.read(cx).model().settings();
+        let busy = SettingsSection::ALL.map(|section| settings.page_busy(section));
         let keyboard = focus_visible::is_visible(window, cx);
         let links = SettingsSection::ALL.map(|section| {
             let current = section == active;
+            let label = i18n.t(section.label_key());
+            // A page whose operation runs while another page is shown says so.
+            let busy = busy[section.index()] && !current;
             // "Danger zone" is drawn in the error colour, marked or not.
             let danger = section == SettingsSection::Danger;
             let handle = &self.nav_focus[section.index()];
@@ -1188,7 +1077,27 @@ impl SettingsView {
                     view.activate_section(section, window, cx)
                 }))
                 .child(Icon::new(section.icon()).size(layout::nav::ICON_SIZE))
-                .child(i18n.t(section.label_key()))
+                .child(div().flex_1().min_w_0().child(label.clone()))
+                .when(busy, |link| {
+                    let muted = color(roles.on_surface_variant);
+                    link.aria_label(SharedString::from(i18n.t_with(
+                        "settings.page.busy",
+                        &media_tagger_client::i18n::Params::new().with("section", &label),
+                    )))
+                    .child(
+                        div()
+                            .flex_none()
+                            .debug_selector(move || nav_busy_selector(section))
+                            .child(
+                                Spinner::new(
+                                    ("settings-nav-busy", section.index()),
+                                    SpinnerSize::ExtraSmall,
+                                )
+                                .color(muted)
+                                .theme(theme),
+                            ),
+                    )
+                })
                 // The link clips its children, so the ring lies inside its edge.
                 .when(focus_visible, |link| {
                     let ring = FocusRing::base(tokens);
@@ -2359,36 +2268,6 @@ impl Render for SettingsView {
         let runtime = self.runtime.downgrade();
         let back = SharedString::from(i18n.t("common.back"));
 
-        self.drive_scroll(window, cx);
-
-        // A scenario's navigation click. The runtime holds it back until the launch's
-        // work has ended; the section's place is read from the frame before, so the
-        // click is made one frame after the page that work left was laid out.
-        if self.runtime.read(cx).scripted_settings_section().is_some() {
-            let laid_out = self
-                .scroll
-                .bounds_for_item(SettingsSection::ALL.len() - 1)
-                .is_some();
-            if self.scripted_page_laid_out && laid_out {
-                let section = self
-                    .runtime
-                    .update(cx, |runtime, _| runtime.take_scripted_settings_section());
-                if let Some(section) = section {
-                    self.activate_section(section, window, cx);
-                    // A start state is a state at rest: its capture shows no scrollbar.
-                    self.scroll_bar.rest();
-                    // What the scenario does after the click can go on.
-                    self.runtime
-                        .update(cx, |runtime, cx| runtime.scripted_section_clicked(cx));
-                }
-            } else {
-                self.scripted_page_laid_out = true;
-                window.request_animation_frame();
-            }
-        } else {
-            self.scripted_page_laid_out = false;
-        }
-
         // The header card of design v2 (D17): Back, the logo, the heading and the window
         // buttons, at most as wide as the page and centred. The page does not scroll
         // under it. The strip around it and the card itself move the window.
@@ -2490,39 +2369,34 @@ impl Render for SettingsView {
         )
         .child(header_box);
 
-        let sections = [
-            self.scan_section(&i18n, theme, cx),
-            self.appearance_section(&i18n, theme, window, cx),
-            self.language_section(&i18n, theme, window, cx),
-            self.import_export_section(&i18n, theme, cx),
-            self.duplicates_section(&i18n, theme, cx),
-            self.danger_section(&i18n, theme, cx),
-            self.about_section(&i18n, theme, window, cx),
-        ];
-        let keyboard = focus_visible::is_visible(window, cx);
+        // Only the page shown is drawn.
+        let page = self.page(cx);
+        let content = match page {
+            SettingsSection::Scan => self.scan_section(&i18n, theme, cx),
+            SettingsSection::Appearance => self.appearance_section(&i18n, theme, window, cx),
+            SettingsSection::Language => self.language_section(&i18n, theme, window, cx),
+            SettingsSection::ImportExport => self.import_export_section(&i18n, theme, cx),
+            SettingsSection::Duplicates => self.duplicates_section(&i18n, theme, cx),
+            SettingsSection::Danger => self.danger_section(&i18n, theme, cx),
+            SettingsSection::About => self.about_section(&i18n, theme, window, cx),
+        };
+        let focus_visible =
+            focus_visible::is_visible(window, cx) && self.page_focus.is_focused(window);
         let section_ring = FocusRing::base(tokens);
-        let sections = SettingsSection::ALL
-            .into_iter()
-            .zip(sections)
-            .map(|(section, content)| {
-                let handle = &self.section_focus[section.index()];
-                let focus_visible = keyboard && handle.is_focused(window);
-                div()
-                    .id(section_id(section))
-                    .debug_selector(move || section_id(section).to_string())
-                    .track_focus(handle)
-                    .relative()
-                    .min_w_0()
-                    .child(content)
-                    // Around the section's card, with its radius.
-                    .when(focus_visible, |wrapper| {
-                        wrapper.child(
-                            focus_ring(section_ring, layout::card::RADIUS, RingBorder::NONE)
-                                .debug_selector(|| SECTION_FOCUS_RING_SELECTOR.to_owned()),
-                        )
-                    })
-            })
-            .collect::<Vec<_>>();
+        let page_element = div()
+            .id(section_id(page))
+            .debug_selector(move || section_id(page).to_string())
+            .track_focus(&self.page_focus)
+            .relative()
+            .min_w_0()
+            .child(content)
+            // Around the page's card, with its radius.
+            .when(focus_visible, |wrapper| {
+                wrapper.child(
+                    focus_ring(section_ring, layout::card::RADIUS, RingBorder::NONE)
+                        .debug_selector(|| SECTION_FOCUS_RING_SELECTOR.to_owned()),
+                )
+            });
         let columns = layout::columns(f32::from(window.viewport_size().width));
         let body = div()
             .id(BODY_SELECTOR)
@@ -2538,11 +2412,7 @@ impl Render for SettingsView {
             .pb(px(layout::PAGE_PADDING_BOTTOM))
             .pl(px(columns.sections_left))
             .pr(px(columns.sections_right))
-            // The navigation follows the scroll position.
-            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-            .children(sections)
-            // After the sections: `active_section` and `navigate` find a section by
-            // its place among the scroller's children.
+            .child(page_element)
             .child(self.scroll_bar.element(&self.scroll));
 
         let nav = self.nav(&i18n, theme, window, cx);

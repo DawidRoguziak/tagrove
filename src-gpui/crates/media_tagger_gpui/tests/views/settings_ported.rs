@@ -27,7 +27,7 @@ use media_tagger_client::{
     },
     settings::{
         about::{info, AboutLink},
-        layout, navigation, OperationSection, SettingsCommand, SettingsSection,
+        navigation, OperationSection, SettingsCommand, SettingsSection,
     },
     theme::ThemeName,
 };
@@ -517,7 +517,7 @@ fn a_running_operation_disables_the_sections_actions(cx: &mut TestAppContext) {
     press(settings::RENDER_ALL_ID, &mut cx);
     press(settings::RENDER_FAILED_ID, &mut cx);
     view(&window, &cx).update(&mut cx, |view, cx| {
-        view.navigate(SettingsSection::Danger, cx)
+        view.show_page(SettingsSection::Danger, cx)
     });
     cx.run_until_parked();
     press(settings::CLEAR_LIBRARY_ID, &mut cx);
@@ -549,6 +549,34 @@ fn the_status_shows_a_spinner_while_its_operation_runs(cx: &mut TestAppContext) 
     assert_eq!(scan_line(&window, &cx), "Rescanning all folders...");
     settle(&fixture, &mut cx);
     assert!(!drawn(settings::SCAN_LOADER_SELECTOR, &mut cx));
+}
+
+/// A page whose operation runs while another page is shown: its navigation link shows a
+/// spinner until the operation ends; the link of the page shown shows none.
+#[gpui::test]
+fn the_link_of_a_page_with_a_running_operation_shows_a_spinner(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_roots(1);
+    let (window, mut cx) = open_settings(&fixture, cx);
+    let spinners = |cx: &mut VisualTestContext| {
+        SettingsSection::ALL
+            .into_iter()
+            .filter(|section| drawn(settings::nav_busy_selector(*section), cx))
+            .collect::<Vec<_>>()
+    };
+    assert!(spinners(&mut cx).is_empty());
+
+    press(settings::RESCAN_ALL_ID, &mut cx);
+    assert!(drawn(settings::SCAN_LOADER_SELECTOR, &mut cx));
+    assert!(spinners(&mut cx).is_empty(), "the scan page is shown");
+
+    view(&window, &cx).update(&mut cx, |view, cx| {
+        view.show_page(SettingsSection::Appearance, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(spinners(&mut cx), [SettingsSection::Scan]);
+
+    settle(&fixture, &mut cx);
+    assert!(spinners(&mut cx).is_empty(), "the operation ended");
 }
 
 /// RemoveScanRootConfirmDialog.test.tsx and ClearLibraryConfirmDialog.test.tsx "disables
@@ -613,7 +641,7 @@ fn the_confirmations_run_their_operations(cx: &mut TestAppContext) {
     let_dialogs_fade(&mut cx);
 
     view(&window, &cx).update(&mut cx, |view, cx| {
-        view.navigate(SettingsSection::Danger, cx)
+        view.show_page(SettingsSection::Danger, cx)
     });
     cx.run_until_parked();
     click(settings::CLEAR_LIBRARY_ID, &fixture, &mut cx);
@@ -668,7 +696,7 @@ fn open_about(
     let (window, mut cx) = open_settings(fixture, cx);
     let scripted = ScriptedOpener::install(&mut cx);
     view(&window, &cx).update(&mut cx, |view, cx| {
-        view.navigate(SettingsSection::About, cx)
+        view.show_page(SettingsSection::About, cx)
     });
     cx.run_until_parked();
     (window, cx, scripted)
@@ -809,7 +837,7 @@ fn a_page_without_an_opener_shows_the_address(cx: &mut TestAppContext) {
     let (window, mut cx) = open_settings(&fixture, cx);
     let page = view(&window, &cx);
     page.update(&mut cx, |view, cx| {
-        view.navigate(SettingsSection::About, cx)
+        view.show_page(SettingsSection::About, cx)
     });
     cx.run_until_parked();
 
@@ -876,10 +904,10 @@ fn the_links_are_disabled_while_one_is_opened_and_the_focus_comes_back(cx: &mut 
 }
 
 /// AboutSection.test.tsx "places About last and moves navigation focus to its section":
-/// About is the last link and the last section, its link marks it, and scrolling back
-/// to the top marks the first section again.
+/// About is the last link, its link shows and marks its page, and the first link the
+/// first page again.
 #[gpui::test]
-fn about_is_last_and_the_mark_follows_the_scroll_position(cx: &mut TestAppContext) {
+fn about_is_last_and_its_link_shows_its_page(cx: &mut TestAppContext) {
     let fixture = Fixture::with_roots(1);
     let (window, mut cx) = open_settings(&fixture, cx);
     let link_tops: Vec<_> = SettingsSection::ALL
@@ -890,22 +918,10 @@ fn about_is_last_and_the_mark_follows_the_scroll_position(cx: &mut TestAppContex
                 .top()
         })
         .collect();
-    let section_tops: Vec<_> = SettingsSection::ALL
-        .iter()
-        .map(|section| {
-            cx.debug_bounds(leak(settings::section_id(*section).to_string()))
-                .expect("the section is drawn")
-                .top()
-        })
-        .collect();
     assert_eq!(SettingsSection::ALL.last(), Some(&SettingsSection::About));
     assert!(
         link_tops.windows(2).all(|pair| pair[0] < pair[1]),
         "About's link is last"
-    );
-    assert!(
-        section_tops.windows(2).all(|pair| pair[0] < pair[1]),
-        "About's section is last"
     );
 
     click(
@@ -915,21 +931,33 @@ fn about_is_last_and_the_mark_follows_the_scroll_position(cx: &mut TestAppContex
     );
     let page = view(&window, &cx);
     assert_eq!(
-        page.read_with(&cx, |view, _| view.active_section()),
+        page.read_with(&cx, |view, cx| view.page(cx)),
         SettingsSection::About
     );
-    page.update(&mut cx, |view, cx| view.navigate(SettingsSection::Scan, cx));
-    cx.run_until_parked();
+    assert!(cx
+        .debug_bounds(leak(
+            settings::section_id(SettingsSection::About).to_string()
+        ))
+        .is_some());
+    click(
+        settings::nav_link_id(SettingsSection::Scan),
+        &fixture,
+        &mut cx,
+    );
     assert_eq!(
-        page.read_with(&cx, |view, _| view.active_section()),
+        page.read_with(&cx, |view, cx| view.page(cx)),
         SettingsSection::Scan
     );
+    assert!(cx
+        .debug_bounds(leak(
+            settings::section_id(SettingsSection::About).to_string()
+        ))
+        .is_none());
 }
 
 /// Acceptance "Parytet `settings-scan`, `settings-appearance-language`,
 /// `settings-danger-about`", the part a test can observe without a display: each
-/// scenario's start state opens the page, scrolls the section its Tauri steps click to
-/// and marks it, and `settings-scan` turns the one root's startup scan on through the
+/// scenario's start state opens the settings on the page its steps click, and `settings-scan` turns the one root's startup scan on through the
 /// backend once the startup scan has ended.
 #[gpui::test]
 fn the_settings_scenarios_reach_their_start_states(cx: &mut TestAppContext) {
@@ -959,12 +987,12 @@ fn the_settings_scenarios_reach_their_start_states(cx: &mut TestAppContext) {
 
         let page = view(&window, &vcx);
         assert_eq!(
-            page.read_with(&vcx, |view, _| view.active_section()),
+            page.read_with(&vcx, |view, cx| view.page(cx)),
             section,
             "{scenario:?}"
         );
-        // A scenario's start state is a state at rest: the scroll its click made shows
-        // no scrollbar in the capture, half a second later or at any time.
+        // A scenario's start state is a state at rest: no scrollbar in the capture, half
+        // a second later or at any time.
         vcx.executor()
             .advance_clock(std::time::Duration::from_millis(500));
         vcx.update(|window, cx| window.simulate_next_frame(cx));
@@ -973,34 +1001,22 @@ fn the_settings_scenarios_reach_their_start_states(cx: &mut TestAppContext) {
             assert!(!view.scrollbar().is_visible(), "{scenario:?}");
             assert!(!view.scrollbar().has_timer(), "{scenario:?}");
         });
-        // The click is made on the page the launch's work left, so the section lands
-        // where a click on the settled Tauri page puts it.
-        let section_bounds = |section: SettingsSection, cx: &mut VisualTestContext| {
-            cx.debug_bounds(leak(settings::section_id(section).to_string()))
-                .expect("the section is drawn")
-        };
-        match section {
-            SettingsSection::Appearance => assert_eq!(
-                section_bounds(section, &mut vcx).top(),
-                gpui::px(navigation::SCROLL_MARGIN_TOP),
-                "{scenario:?}"
-            ),
-            SettingsSection::About => {
-                let viewport = vcx.update(|window, _| window.viewport_size());
-                assert_eq!(
-                    viewport.height - section_bounds(section, &mut vcx).bottom(),
-                    gpui::px(layout::PAGE_PADDING_BOTTOM),
-                    "{scenario:?}"
-                );
-            }
-            _ => {}
-        }
-        // A pointer click: the focus is on the clicked link's section, without a ring.
-        if let Some(target) = scenario.section {
-            let handle = page.read_with(&vcx, |view, _| view.section_focus(target).clone());
+        // The page alone, from its top.
+        assert_eq!(
+            vcx.debug_bounds(leak(settings::section_id(section).to_string()))
+                .expect("the page is drawn")
+                .top(),
+            gpui::px(navigation::PAGE_TOP),
+            "{scenario:?}"
+        );
+        for other in SettingsSection::ALL
+            .into_iter()
+            .filter(|other| *other != section)
+        {
             assert!(
-                vcx.update(|window, _| handle.is_focused(window)),
-                "{scenario:?}"
+                vcx.debug_bounds(leak(settings::section_id(other).to_string()))
+                    .is_none(),
+                "{scenario:?}: {other:?} is not drawn"
             );
         }
         assert!(

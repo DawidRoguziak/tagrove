@@ -1,6 +1,6 @@
 # Podstrony ustawień
 
-Status: zatwierdzony 2026-12-05 z decyzjami D1–D9 jak niżej; w realizacji. Samodzielny plan, nie epik portu GPUI.
+Status: zatwierdzony 2026-12-05 z decyzjami D1–D9 jak niżej; w realizacji (E1, E2 zrobione; [ADR 0075](../../adr/0075-settings-show-one-page-at-a-time.md)). Samodzielny plan, nie epik portu GPUI.
 
 Przed startem przeczytaj `CLAUDE.md`, `docs/subsystems/settings-operations.md` („The settings page”), `docs/frontend/gpui-architecture.md` („Traps of the pinned GPUI”: kolejność Tab, pomiar treści przewijanej) i `docs/development/testing.md` („GPUI window driver and session test”, tabela „State probe”).
 

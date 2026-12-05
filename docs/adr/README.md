@@ -112,3 +112,4 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0072](0072-search-field-chips-are-a-view-of-the-draft.md) | The search field's chips are a view of the draft, and a chip's × submits | Accepted | 2026-12-04 |
 | [0073](0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md) | Mutation testing with cargo-mutants, only inside a bubblewrap sandbox | Accepted; its "`/review-changes` stays read-only" superseded by [0074](0074-mutation-pass-in-the-review-opt-in.md) | 2026-12-04 |
 | [0074](0074-mutation-pass-in-the-review-opt-in.md) | The mutation pass is part of the review, opt-in in /review-changes | Accepted | 2026-12-04 |
+| [0075](0075-settings-show-one-page-at-a-time.md) | The settings show one page at a time | Accepted | 2026-12-05 |

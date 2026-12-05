@@ -1068,7 +1068,7 @@ pub struct TimelineFacts {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsFacts {
-    /// The section the navigation marks.
+    /// The id of the page shown, which the navigation marks.
     pub section: &'static str,
     pub scroll_top: f32,
 }

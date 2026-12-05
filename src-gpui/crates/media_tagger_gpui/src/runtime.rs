@@ -33,7 +33,6 @@ use media_tagger_client::{
     settings::{
         transfer::{export_file_name_at, ExportClock},
         FolderPickerRequest, PathDialogKind, PathDialogRequest, SettingsCommand, SettingsInput,
-        SettingsSection,
     },
     theme::Theme,
 };
@@ -130,8 +129,6 @@ pub struct Runtime {
     scripted_dock: Option<ScenarioDock>,
     /// The lightbox a comparison scenario opens once the row of its tile is loaded.
     scripted_lightbox: Option<ScenarioLightbox>,
-    /// The settings section a comparison scenario scrolls to.
-    scripted_settings_section: Option<SettingsSection>,
     /// The startup-scan switch a comparison scenario sets on the first root.
     scripted_auto_scan: Option<bool>,
     /// What a comparison scenario does with the duplicate resolver, and whether its
@@ -183,7 +180,6 @@ impl Runtime {
             scripted_tag_list_focus: None,
             scripted_dock: None,
             scripted_lightbox: None,
-            scripted_settings_section: None,
             scripted_auto_scan: None,
             scripted_duplicates: None,
             scripted_duplicates_started: false,
@@ -264,55 +260,21 @@ impl Runtime {
         self.scripted_lightbox.take()
     }
 
-    /// Opens the settings page of a comparison scenario: the page at once, its section
-    /// once the launch's work has ended and the page it left is laid out
-    /// ([`Self::take_scripted_settings_section`]), and the startup-scan switch of the
-    /// first root once the startup scan has ended and the roots are listed.
+    /// Opens the settings of a comparison scenario on the scenario's page (the scan
+    /// page when it names none), and the startup-scan switch of the first root once the
+    /// startup scan has ended and the roots are listed.
     pub fn script_settings(&mut self, settings: ScenarioSettings, cx: &mut Context<Self>) {
         self.driver.handle(RuntimeInput::OpenSettings);
-        self.scripted_settings_section = settings.section;
+        self.driver.handle(RuntimeInput::ShowSettingsPage(
+            settings.section.unwrap_or_default(),
+        ));
         self.scripted_auto_scan = settings.first_root_auto_scan;
         self.scripted_duplicates = settings.duplicates;
         self.scripted_duplicates_started = false;
         self.publish(cx);
     }
 
-    /// The settings section a scenario scrolls to, without taking it, once its
-    /// navigation click can be made: the launch's work has ended (the startup scan with
-    /// its refreshes, the root listing, the read of the video tools) and no operation
-    /// runs, so the scan section above the target has the height it keeps. The Tauri
-    /// steps click on a page in that state; a click made earlier would leave the
-    /// section short of its place by what the scan section grows afterwards.
-    pub fn scripted_settings_section(&self) -> Option<SettingsSection> {
-        let model = self.driver.model();
-        let settings = model.settings();
-        if !model.is_started()
-            || model.maintenance_loading()
-            || model.scan_roots_loading()
-            || settings.is_locked()
-            || settings.video_tools().is_none()
-            || self.scripted_auto_scan.is_some()
-        {
-            return None;
-        }
-        self.scripted_settings_section
-    }
-
-    /// The settings section a scenario scrolls to, once its click can be made
-    /// ([`Self::scripted_settings_section`]); answers once.
-    pub fn take_scripted_settings_section(&mut self) -> Option<SettingsSection> {
-        let section = self.scripted_settings_section()?;
-        self.scripted_settings_section = None;
-        Some(section)
-    }
-
-    /// The view made the scripted navigation click: what the scenario does after it
-    /// (the duplicate section's "Start") can go on.
-    pub fn scripted_section_clicked(&mut self, cx: &mut Context<Self>) {
-        self.publish(cx);
-    }
-
-    /// The duplicate steps of a scenario, after its navigation click: "Start" once the
+    /// The duplicate steps of a scenario, on its page: "Start" once the
     /// launch's work has ended and no operation runs, and, for the scenario that shows
     /// the section, "Close" of the resolver once that scan has answered.
     fn run_scripted_duplicates(&mut self) {
@@ -320,8 +282,7 @@ impl Runtime {
             return;
         };
         let model = self.driver.model();
-        if self.scripted_settings_section.is_some()
-            || self.scripted_auto_scan.is_some()
+        if self.scripted_auto_scan.is_some()
             || !model.is_started()
             || model.maintenance_loading()
             || model.scan_roots_loading()

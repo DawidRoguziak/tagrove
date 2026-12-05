@@ -235,12 +235,12 @@ fn the_import_export_section_asks_the_platform_for_a_file_and_exports_to_it(
         .backend
         .on_export_tags_csv(|_| Ok(CsvExportSummary { rows: 4 }));
     let (window, mut cx) = open_settings(&fixture, cx);
+    assert!(
+        !drawn(settings::IMPORT_EXPORT_SECTION_SELECTOR, &mut cx),
+        "another page is shown"
+    );
+    show(&window, SettingsSection::Duplicates, &mut cx);
     for selector in [
-        settings::IMPORT_EXPORT_SECTION_SELECTOR,
-        settings::EXPORT_CSV_ID,
-        settings::IMPORT_CSV_ID,
-        settings::EXPORT_DB_BUNDLE_ID,
-        settings::IMPORT_DB_BUNDLE_ID,
         settings::DUPLICATES_SECTION_SELECTOR,
         settings::START_DUPLICATES_ID,
     ] {
@@ -248,16 +248,26 @@ fn the_import_export_section_asks_the_platform_for_a_file_and_exports_to_it(
     }
     assert!(!drawn(settings::DUPLICATES_LAST_RESULT_SELECTOR, &mut cx));
 
-    // The navigation brings the section to the page's scroll margin.
+    // The navigation shows the section's page.
     show(&window, SettingsSection::ImportExport, &mut cx);
+    for selector in [
+        settings::IMPORT_EXPORT_SECTION_SELECTOR,
+        settings::EXPORT_CSV_ID,
+        settings::IMPORT_CSV_ID,
+        settings::EXPORT_DB_BUNDLE_ID,
+        settings::IMPORT_DB_BUNDLE_ID,
+    ] {
+        assert!(drawn(selector, &mut cx), "{selector} is drawn");
+    }
+    assert!(!drawn(settings::DUPLICATES_SECTION_SELECTOR, &mut cx));
     let top = cx
         .debug_bounds(settings::IMPORT_EXPORT_SECTION_SELECTOR)
         .expect("the section is drawn")
         .top();
     assert_eq!(
         top,
-        gpui::px(navigation::SCROLL_MARGIN_TOP),
-        "the section starts at the scroll margin"
+        gpui::px(navigation::PAGE_TOP),
+        "the page starts below the header"
     );
 
     click(settings::EXPORT_CSV_ID, &fixture, &mut cx);
@@ -1301,8 +1311,7 @@ fn the_data_scenarios_reach_their_start_states(cx: &mut TestAppContext) {
         runtime.update(&mut vcx, |runtime, cx| {
             runtime.script_settings(scenario, cx)
         });
-        // The navigation click waits for a laid-out page, the steps after it for the
-        // click: a few frames.
+        // The steps wait for the launch's work: a few frames.
         for _ in 0..6 {
             settle(&fixture, &mut vcx);
             vcx.update(|window, _| window.refresh());
@@ -1310,16 +1319,16 @@ fn the_data_scenarios_reach_their_start_states(cx: &mut TestAppContext) {
         settle(&fixture, &mut vcx);
 
         let page = view(&window, &vcx);
-        // The section is at the page's scroll margin and marked.
+        // The page is shown from its top and marked.
         let id: &'static str =
             Box::leak(settings::section_id(section).to_string().into_boxed_str());
         assert_eq!(
             vcx.debug_bounds(id).expect("the section is drawn").top(),
-            gpui::px(navigation::SCROLL_MARGIN_TOP),
+            gpui::px(navigation::PAGE_TOP),
             "{scenario:?}"
         );
         assert_eq!(
-            page.read_with(&vcx, |page, _| page.active_section()),
+            page.read_with(&vcx, |page, cx| page.page(cx)),
             section,
             "{scenario:?}"
         );

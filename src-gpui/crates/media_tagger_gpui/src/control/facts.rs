@@ -209,7 +209,7 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
         let settings = settings.read(cx);
         let handle = settings.scroll_handle();
         facts.settings = Some(SettingsFacts {
-            section: settings.active_section().id(),
+            section: settings.page(cx).id(),
             scroll_top: ScrollSource::offset(handle),
         });
         facts.scrollbars.push(scrollbar(

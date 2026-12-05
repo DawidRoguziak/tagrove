@@ -191,14 +191,14 @@ pub mod settings_data_helpers {
         }
     }
 
-    /// Scrolls `section` to the top of the page, as its navigation link does.
+    /// Shows `section`'s page, as its navigation link does.
     pub fn show(
         window: &WindowHandle<ShellView>,
         section: SettingsSection,
         cx: &mut VisualTestContext,
     ) {
         let page = view(window, cx);
-        page.update(cx, |page, cx| page.navigate(section, cx));
+        page.update(cx, |page, cx| page.show_page(section, cx));
         cx.run_until_parked();
     }
 

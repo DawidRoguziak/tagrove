@@ -183,7 +183,7 @@ impl Headless {
         self.settle();
     }
 
-    fn navigate(&mut self, section: SettingsSection) {
+    fn show_page(&mut self, section: SettingsSection) {
         let window = self.window;
         self.cx.update(|cx| {
             let view = window
@@ -192,7 +192,7 @@ impl Headless {
                 .settings()
                 .cloned()
                 .expect("the settings page is shown");
-            view.update(cx, |view, cx| view.navigate(section, cx));
+            view.update(cx, |view, cx| view.show_page(section, cx));
         });
         self.settle();
     }
@@ -206,7 +206,7 @@ impl Headless {
                 .settings()
                 .cloned()
                 .expect("the settings page is shown");
-            view.read(cx).active_section()
+            view.read(cx).page(cx)
         })
     }
 
@@ -309,7 +309,7 @@ fn near(got: [u8; 3], want: [u8; 3]) -> bool {
 }
 
 #[test]
-fn the_settings_page_draws_its_sections_and_marks_the_one_in_view() {
+fn the_settings_draw_the_page_shown_and_mark_its_link() {
     if !renderer_available() {
         return;
     }
@@ -319,8 +319,8 @@ fn the_settings_page_draws_its_sections_and_marks_the_one_in_view() {
         assert_eq!(headless.active(), SettingsSection::Scan);
         let name = theme.css_name();
         // The current link is drawn in `primary` at the tint of its mode over the
-        // navigation's `surface_container_low`: the navigation starts beside the first
-        // section, its first link 9 px in; the point lies right of the label.
+        // navigation's `surface_container_low`: the navigation starts beside the page,
+        // its first link 9 px in; the point lies right of the label.
         let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
         let nav = layout::columns(WINDOW_SIZE.0).nav_left;
         let top = layout::nav::TOP + 1.0 + layout::nav::PADDING;
@@ -338,11 +338,11 @@ fn the_settings_page_draws_its_sections_and_marks_the_one_in_view() {
         );
         assert!(near(link, want), "{name}: {link:?}, wanted {want:?}");
 
-        headless.navigate(SettingsSection::Appearance);
+        headless.show_page(SettingsSection::Appearance);
         assert_eq!(headless.active(), SettingsSection::Appearance);
         headless.pixel(&format!("settings-appearance-{name}.png"), 0.0, 0.0);
 
-        headless.navigate(SettingsSection::About);
+        headless.show_page(SettingsSection::About);
         assert_eq!(headless.active(), SettingsSection::About);
         headless.pixel(&format!("settings-about-{name}.png"), 0.0, 0.0);
     }
@@ -368,7 +368,7 @@ fn a_palette_draws_the_whole_page_in_its_colours() {
             Palette::Indigo,
         ] {
             headless.send(RuntimeInput::SetPalette(palette));
-            headless.navigate(SettingsSection::Appearance);
+            headless.show_page(SettingsSection::Appearance);
             let tokens = Theme::new(palette, mode).tokens();
             let name = format!("{}-{}", palette.css_name(), mode.css_name());
             let frame = headless.frame(&format!("settings-appearance-{name}.png"));
@@ -392,7 +392,7 @@ fn a_palette_draws_the_whole_page_in_its_colours() {
                 near(link, want),
                 "{name}: the link is {link:?}, wanted {want:?}"
             );
-            let card = frame.at(card_left() + 8.0, navigation::SCROLL_MARGIN_TOP + 8.0);
+            let card = frame.at(card_left() + 8.0, navigation::PAGE_TOP + 8.0);
             assert!(
                 near(card, opaque(layout::card_fill(tokens))),
                 "{name}: the card is {card:?}"
@@ -414,7 +414,7 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
         let name = theme.css_name();
         let mut headless = Headless::open(theme);
         headless.send(RuntimeInput::OpenSettings);
-        headless.navigate(SettingsSection::About);
+        headless.show_page(SettingsSection::About);
         let before = headless.capture(None);
 
         // No opener is installed here, so the link counts as not opened.
@@ -503,15 +503,15 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
 }
 
 /// The measures of the page and a section card that the checks below read pixels by:
-/// the card's left and right edges, and the first operation row of a data card brought
-/// to the scroll margin (border, padding, the heading's line, the gap).
+/// the card's left and right edges, and the first operation row of a data page's card
+/// (border, padding, the heading's line, the gap).
 fn card_left() -> f32 {
     layout::columns(WINDOW_SIZE.0).sections_left
 }
 fn card_right() -> f32 {
     WINDOW_SIZE.0 - layout::columns(WINDOW_SIZE.0).sections_right
 }
-const FIRST_ROW_TOP: f32 = navigation::SCROLL_MARGIN_TOP
+const FIRST_ROW_TOP: f32 = navigation::PAGE_TOP
     + 1.0
     + layout::card::PADDING
     + layout::card::HEADING.size * layout::card::HEADING.line_height
@@ -534,13 +534,13 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
         let row_x = card_left() + 1.0 + layout::card::PADDING + 4.0;
         let row_y = FIRST_ROW_TOP + 4.0;
 
-        // The import/export card at the scroll margin, with its first operation row.
-        headless.navigate(SettingsSection::ImportExport);
+        // The import/export page, with its first operation row.
+        headless.show_page(SettingsSection::ImportExport);
         assert_eq!(headless.active(), SettingsSection::ImportExport);
         let frame = headless.frame(&format!("settings-import-export-{name}.png"));
         assert!(
             near(
-                frame.at(card_left() + 8.0, navigation::SCROLL_MARGIN_TOP + 8.0),
+                frame.at(card_left() + 8.0, navigation::PAGE_TOP + 8.0),
                 opaque(layout::card_fill(tokens))
             ),
             "{name}: the card"
@@ -551,7 +551,7 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
         );
 
         // The resolver on the scan's one group.
-        headless.navigate(SettingsSection::Duplicates);
+        headless.show_page(SettingsSection::Duplicates);
         let page_corner = headless.capture(None).at(8.0, WINDOW_SIZE.1 - 8.0);
         headless.command(SettingsCommand::StartDuplicates);
         headless.fade();

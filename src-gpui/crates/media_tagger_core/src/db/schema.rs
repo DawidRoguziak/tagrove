@@ -102,6 +102,8 @@ pub fn init_schema(conn: &Connection) -> anyhow::Result<()> {
         CREATE INDEX IF NOT EXISTS idx_thumbnail_failures_last_failed_at ON thumbnail_failures(last_failed_at DESC);
         ",
     )?;
+    // Before any migration below: their orphan sweeps read these tables (ADR 0076).
+    conn.execute_batch(TAG_DEFINITION_SCHEMA_SQL)?;
     ensure_assets_is_favorite_column(conn)?;
     if !conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('scan_roots') WHERE name = 'auto_scan_on_startup')",
@@ -261,6 +263,7 @@ fn validate_backup_database_except_journal(
             SCHEMA_VERSION => BackupSchemaCompatibility::Current,
             1 => BackupSchemaCompatibility::Version1,
             2 => BackupSchemaCompatibility::Version2,
+            3 => BackupSchemaCompatibility::Version3,
             _ => anyhow::bail!("unsupported Tagrove schema version {schema_version}"),
         }
     } else if application_id == 0 && schema_version == 0 && allow_legacy {
@@ -273,7 +276,9 @@ fn validate_backup_database_except_journal(
 
     if matches!(
         compatibility,
-        BackupSchemaCompatibility::Current | BackupSchemaCompatibility::Version2
+        BackupSchemaCompatibility::Current
+            | BackupSchemaCompatibility::Version3
+            | BackupSchemaCompatibility::Version2
     ) {
         validate_table_columns(conn, "scan_roots", &["auto_scan_on_startup"])?;
         validate_column_constraints(conn, "scan_roots", "auto_scan_on_startup", true, 0)?;
@@ -286,7 +291,10 @@ fn validate_backup_database_except_journal(
             "backup contains invalid startup scan preferences"
         );
     }
-    if compatibility == BackupSchemaCompatibility::Current {
+    if matches!(
+        compatibility,
+        BackupSchemaCompatibility::Current | BackupSchemaCompatibility::Version3
+    ) {
         validate_table_columns(conn, "thumbnail_failures", &["source_record_version"])?;
         validate_column_constraints(conn, "thumbnail_failures", "source_record_version", true, 0)?;
         let invalid: i64 = conn.query_row("SELECT COUNT(*) FROM thumbnail_failures WHERE typeof(source_record_version) <> 'integer' OR source_record_version < 1", [], |row| row.get(0))?;
@@ -297,6 +305,8 @@ fn validate_backup_database_except_journal(
     }
     validate_backup_schema(conn, compatibility)?;
     validate_backup_data(conn, compatibility)?;
+    // Optional in every version: absent before 4 (ADR 0076).
+    validate_backup_tag_definitions(conn)?;
     Ok(compatibility)
 }
 
@@ -540,7 +550,10 @@ pub(super) fn has_unique_index(
             .map(String::as_str)
             .eq(expected.iter().copied())
         {
-            if table == "tags" && expected.len() == 1 && expected[0] == "name" {
+            if matches!(table, "tags" | "tag_categories")
+                && expected.len() == 1
+                && expected[0] == "name"
+            {
                 let mut xinfo_stmt =
                     conn.prepare(&format!("PRAGMA index_xinfo(\"{escaped_name}\")"))?;
                 let xinfo_rows = xinfo_stmt.query_map([], |row| {
@@ -577,6 +590,26 @@ pub(super) fn has_cascade_foreign_key(
     expected_table: &str,
     expected_to: &str,
 ) -> anyhow::Result<bool> {
+    has_foreign_key(
+        conn,
+        table,
+        expected_from,
+        expected_table,
+        expected_to,
+        "CASCADE",
+    )
+}
+
+/// Whether `table` declares the single-column foreign key `expected_from` →
+/// `expected_table(expected_to)` with the delete action `expected_on_delete`.
+pub(super) fn has_foreign_key(
+    conn: &Connection,
+    table: &str,
+    expected_from: &str,
+    expected_table: &str,
+    expected_to: &str,
+    expected_on_delete: &str,
+) -> anyhow::Result<bool> {
     let mut stmt = conn.prepare(&format!("PRAGMA foreign_key_list({table})"))?;
     let rows = stmt.query_map([], |row| {
         Ok((
@@ -602,7 +635,7 @@ pub(super) fn has_cascade_foreign_key(
             && parts[0].2.eq_ignore_ascii_case(expected_from)
             && parts[0].1.eq_ignore_ascii_case(expected_table)
             && parts[0].3.eq_ignore_ascii_case(expected_to)
-            && parts[0].4.eq_ignore_ascii_case("CASCADE")
+            && parts[0].4.eq_ignore_ascii_case(expected_on_delete)
         {
             return Ok(true);
         }
@@ -653,6 +686,7 @@ pub(super) fn validate_table_columns(
             | "staging_path"
             | "final_path" => "TEXT",
             "media_group_order" => "REAL",
+            "png" => "BLOB",
             _ => "INTEGER",
         };
         anyhow::ensure!(

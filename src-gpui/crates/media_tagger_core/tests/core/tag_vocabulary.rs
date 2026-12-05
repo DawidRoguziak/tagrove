@@ -185,7 +185,7 @@ fn tag_indexes_are_idempotent_and_used_on_new_and_existing_databases() {
         assert_eq!(conn.query_row("SELECT count(*) FROM pragma_index_list('tags') WHERE name='idx_tags_normalized_name' AND \"unique\"=0", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
         for (sql, required) in [
             ("SELECT id,name FROM tags WHERE lower(trim(name))=?1 ORDER BY CASE WHEN name=?1 COLLATE BINARY THEN 0 ELSE 1 END,id", "idx_tags_normalized_name"),
-            ("DELETE FROM tags WHERE id=?1 AND NOT EXISTS (SELECT 1 FROM asset_tags WHERE tag_id=?1)", "idx_asset_tags_tag"),
+            (db::DELETE_ORPHAN_TAG_BY_ID_SQL, "idx_asset_tags_tag"),
         ] {
             let plan: Vec<String> = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap()
                 .query_map(params![1], |row| row.get(3)).unwrap().collect::<Result<_, _>>().unwrap();

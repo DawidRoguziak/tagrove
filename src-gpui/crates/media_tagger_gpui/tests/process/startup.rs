@@ -289,8 +289,9 @@ fn files_below(dir: &Path) -> Vec<(String, Vec<u8>)> {
 }
 
 /// The release profile opens the library the Tauri release left behind as it is (ADR
-/// 0059): the same directory, `media.db` in the current schema and `thumbs/`, read
-/// without a migration. What WebKitGTK kept in the profile directory stays untouched, and
+/// 0059): the same directory, `media.db` of schema version 3 and `thumbs/`. Its data is
+/// read without a migration; `init_schema` only adds the tables of tag definitions and
+/// raises the schema version to 4 (ADR 0076). What WebKitGTK kept in the profile directory stays untouched, and
 /// the preferences file appears only when a preference is first saved. The library is
 /// prepared by the core, as the Tauri application did, in a temporary directory.
 #[test]
@@ -344,6 +345,12 @@ fn a_library_of_the_tauri_release_opens_unchanged() {
         db::set_asset_tags(&conn, 2, &["cat".to_owned()]).unwrap();
         db::set_asset_media_group(&conn, 1, Some("trip"), Some(1.0)).unwrap();
         db::set_asset_media_group(&conn, 3, Some("trip"), Some(2.0)).unwrap();
+        // The Tauri release wrote schema version 3, before the tag definitions.
+        conn.execute_batch(
+            "DROP TABLE tag_links; DROP TABLE tag_icons; DROP TABLE tag_meta;
+             DROP TABLE tag_categories; PRAGMA user_version = 3;",
+        )
+        .expect("a library of schema version 3");
     }
     let rows = library_rows(&data_dir.join("media.db"));
     assert_eq!(rows.lines().count(), 3, "{rows}");
@@ -380,6 +387,21 @@ fn a_library_of_the_tauri_release_opens_unchanged() {
     drop(running);
 
     assert_eq!(library_rows(&data_dir.join("media.db")), rows);
+    {
+        let conn = db::open_connection(&data_dir.join("media.db")).expect("open");
+        assert_eq!(
+            conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            db::SCHEMA_VERSION
+        );
+        let defined: i64 = conn
+            .query_row("SELECT COUNT(*) FROM tag_meta", [], |row| row.get(0))
+            .expect("the tag definitions exist");
+        assert_eq!(
+            defined, 0,
+            "every existing tag stays a tag without a definition"
+        );
+    }
     assert_eq!(files_below(&data_dir.join("thumbs")), thumbs);
     assert_eq!(files_below(&data_dir.join("localstorage")), web_view);
     assert_eq!(

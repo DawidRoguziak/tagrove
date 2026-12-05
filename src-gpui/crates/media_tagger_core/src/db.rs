@@ -15,6 +15,8 @@ pub use thumbnails::*;
 mod animation_flags;
 pub use animation_flags::*;
 mod query_sections;
+mod tag_definitions;
+pub use tag_definitions::*;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -85,13 +87,16 @@ mod csv_optional_update {
 }
 
 pub const APPLICATION_ID: i64 = 0x4d54_4147;
-pub const SCHEMA_VERSION: i64 = 3;
+/// `PRAGMA user_version` of the current schema. 4 adds the tag definitions (ADR 0076);
+/// an older build refuses a library or backup at 4, and there is no way back.
+pub const SCHEMA_VERSION: i64 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackupSchemaCompatibility {
     Current,
     Version1,
     Version2,
+    Version3,
     Legacy,
 }
 

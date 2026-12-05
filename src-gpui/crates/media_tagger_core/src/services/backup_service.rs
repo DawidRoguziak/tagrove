@@ -1881,6 +1881,8 @@ mod tests {
             let conn = db::open_connection(&source_db).unwrap();
             db::init_schema(&conn).unwrap();
             db::add_scan_root(&conn, &root.to_string_lossy()).unwrap();
+            conn.execute_batch(db::DROP_TAG_DEFINITION_TABLES_SQL)
+                .unwrap();
             conn.execute_batch("ALTER TABLE scan_roots DROP COLUMN auto_scan_on_startup; PRAGMA user_version = 1; PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
         }
         let archive = tmp.path().join("old.zip");
@@ -1951,7 +1953,10 @@ mod tests {
             }
             db::set_asset_media_group(&conn, 1, Some("trip"), Some(1.0)).unwrap();
             db::set_asset_media_group(&conn, 2, Some("trip"), None).unwrap();
-            // A package written before performance_schema_version 4.
+            // A package written before performance_schema_version 4, by a build of schema
+            // version 3 (no tag definitions).
+            conn.execute_batch(db::DROP_TAG_DEFINITION_TABLES_SQL)
+                .unwrap();
             for name in db::SORT_KEY_TRIGGERS {
                 conn.execute_batch(&format!("DROP TRIGGER {name};"))
                     .unwrap();
@@ -1963,6 +1968,7 @@ mod tests {
                  ALTER TABLE assets DROP COLUMN sort_bucket_id;
                  ALTER TABLE assets DROP COLUMN sort_group_null_order;
                  UPDATE library_metadata SET value = 3 WHERE key = 'performance_schema_version';
+                 PRAGMA user_version = 3;
                  PRAGMA wal_checkpoint(TRUNCATE);",
             )
             .unwrap();
@@ -2001,6 +2007,17 @@ mod tests {
         )
         .unwrap();
         let conn = db::open_connection(&target_db).unwrap();
+        assert_eq!(
+            conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            db::SCHEMA_VERSION
+        );
+        for table in ["tag_categories", "tag_meta", "tag_icons", "tag_links"] {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap_or_else(|error| panic!("{table} created in staging: {error}"));
+        }
         assert_eq!(db::count_inconsistent_sort_keys(&conn).unwrap(), 0);
         assert_eq!(
             db::list_ordered_asset_ids_with_meta(&conn, &[], &[], None, false, None).unwrap(),
@@ -2342,6 +2359,104 @@ mod tests {
         assert_eq!(
             fs::read(thumbs_dir.join("photo.jpg")).expect("restored thumb"),
             b"thumb"
+        );
+    }
+
+    #[test]
+    fn a_backup_with_tag_definitions_round_trips() {
+        let tmp = tempdir().expect("tempdir");
+        let root = tmp.path().join("media");
+        fs::create_dir_all(&root).expect("create root");
+        let root_path = root.to_string_lossy().into_owned();
+        let profile = tmp.path().join("profile");
+        let db_path = profile.join("media.db");
+        let thumbs_dir = profile.join("thumbs");
+        fs::create_dir_all(&thumbs_dir).expect("create thumbs dir");
+        let definitions = |conn: &rusqlite::Connection| -> Vec<String> {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT 'c:' || name || ':' || position || ':' || ifnull(text_color, '-')
+                       FROM tag_categories
+                     UNION ALL SELECT 'm:' || t.name || ':' || ifnull(c.name, '-') || ':'
+                       || ifnull(m.bg_color, '-')
+                       FROM tag_meta m JOIN tags t ON t.id = m.tag_id
+                       LEFT JOIN tag_categories c ON c.id = m.category_id
+                     UNION ALL SELECT 'i:' || t.name || ':' || hex(i.png) || ':' || i.version
+                       FROM tag_icons i JOIN tags t ON t.id = i.tag_id
+                     UNION ALL SELECT 'l:' || a.name || '>' || b.name
+                       FROM tag_links l JOIN tags a ON a.id = l.tag_id
+                       JOIN tags b ON b.id = l.meta_tag_id
+                     ORDER BY 1",
+                )
+                .expect("prepare");
+            let rows = stmt.query_map([], |row| row.get(0)).expect("query");
+            rows.collect::<Result<_, _>>().expect("rows")
+        };
+        let before = {
+            let conn = db::open_connection(&db_path).expect("open live db");
+            db::init_schema(&conn).expect("init schema");
+            db::add_scan_root(&conn, &root_path).expect("root");
+            let asset = crate::models::NewAsset {
+                path: root.join("a.jpg").to_string_lossy().into_owned(),
+                kind: "image".into(),
+                size_bytes: 1,
+                modified_at: 1,
+                width: None,
+                height: None,
+                duration_ms: None,
+                thumb_path: None,
+            };
+            db::upsert_scanned_asset(&conn, &asset, 1, &root_path, 1).expect("asset");
+            db::set_asset_tags(&conn, 1, &["dawid".to_string()]).expect("tags");
+            // `blond` has no asset: its definition keeps it.
+            conn.execute_batch(
+                "INSERT INTO tags(name) VALUES ('blond');
+                 INSERT INTO tag_categories(name, position, text_color)
+                   VALUES ('People', 0, 4278190335);
+                 INSERT INTO tag_meta(tag_id, category_id, bg_color)
+                   SELECT id, 1, 255 FROM tags WHERE name = 'dawid';
+                 INSERT INTO tag_meta(tag_id) SELECT id FROM tags WHERE name = 'blond';
+                 INSERT INTO tag_icons(tag_id, png, version)
+                   SELECT id, x'89504E470D0A1A0A00', 2 FROM tags WHERE name = 'dawid';
+                 INSERT INTO tag_links(tag_id, meta_tag_id) SELECT a.id, b.id FROM tags a, tags b
+                   WHERE a.name = 'dawid' AND b.name = 'blond';",
+            )
+            .expect("definitions");
+            definitions(&conn)
+        };
+        assert_eq!(before.len(), 5, "{before:?}");
+
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
+        let archive = tmp.path().join("backup.zip");
+        export_db_bundle(
+            archive.to_string_lossy().into_owned(),
+            &state,
+            &state.database.maintenance().expect("maintenance"),
+        )
+        .expect("export");
+        {
+            // The restore must bring the definitions back.
+            let conn = db::open_connection(&db_path).expect("open live db");
+            conn.execute_batch(
+                "DELETE FROM tag_links; DELETE FROM tag_icons; DELETE FROM tag_meta;
+                 DELETE FROM tag_categories;",
+            )
+            .expect("drop definitions");
+        }
+        import_db_bundle(
+            archive.to_string_lossy().into_owned(),
+            Vec::new(),
+            &state,
+            &state.database.maintenance().expect("maintenance"),
+        )
+        .expect("import");
+
+        let conn = db::open_connection(&db_path).expect("open restored db");
+        assert_eq!(definitions(&conn), before);
+        assert_eq!(
+            conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            db::SCHEMA_VERSION
         );
     }
 

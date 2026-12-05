@@ -278,9 +278,12 @@ pub fn clear_library_data(conn: &Connection) -> anyhow::Result<(usize, usize, Ve
         }
     }
 
+    // Explicit rather than by cascade, so the orphan sweep below sees no assignment.
+    tx.execute("DELETE FROM asset_tags", [])?;
     let removed_assets = tx.execute("DELETE FROM assets", [])?;
     tx.execute("DELETE FROM thumbnail_failures", [])?;
-    tx.execute("DELETE FROM tags", [])?;
+    // Tag definitions are not library data: a defined or linked tag stays (ADR 0076).
+    cleanup_orphan_tags(&tx)?;
     let removed_roots = tx.execute("DELETE FROM scan_roots", [])?;
     bump_library_revision_in_tx(&tx)?;
     tx.commit()?;
@@ -288,11 +291,9 @@ pub fn clear_library_data(conn: &Connection) -> anyhow::Result<(usize, usize, Ve
     Ok((removed_assets, removed_roots, thumbs))
 }
 
+/// Deletes every tag the orphan rule allows (`DELETE_ORPHAN_TAGS_SQL`, ADR 0076).
 pub(crate) fn cleanup_orphan_tags(conn: &Connection) -> anyhow::Result<()> {
-    conn.execute(
-        "DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM asset_tags)",
-        [],
-    )?;
+    conn.execute(DELETE_ORPHAN_TAGS_SQL, [])?;
     Ok(())
 }
 
@@ -742,6 +743,7 @@ pub(super) fn canonicalize_tag_rows_in_tx(
                     "DELETE FROM asset_tags WHERE tag_id = ?1",
                     params![redundant_id],
                 )?;
+                merge_tag_definition_in_tx(tx, keeper_id, *redundant_id)?;
                 tx.execute("DELETE FROM tags WHERE id = ?1", params![redundant_id])?;
             }
             changed = true;
@@ -848,11 +850,10 @@ pub(crate) fn set_asset_tags_in_tx(
         params![asset_id],
     )?;
     for tag_id in removed_candidates {
-        vocabulary_changed |= tx.execute(
-            "DELETE FROM tags WHERE id = ?1
-             AND NOT EXISTS (SELECT 1 FROM asset_tags WHERE tag_id = ?1)",
-            params![tag_id],
-        )? > 0;
+        vocabulary_changed |= tx
+            .prepare_cached(DELETE_ORPHAN_TAG_BY_ID_SQL)?
+            .execute(params![tag_id])?
+            > 0;
     }
     let canonical = list_asset_tags_in_tx(tx, asset_id)?.unwrap_or_default();
     let before: std::collections::BTreeSet<_> = normalize_tags(existing).into_iter().collect();

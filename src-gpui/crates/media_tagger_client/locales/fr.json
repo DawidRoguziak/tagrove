@@ -40,6 +40,7 @@
     "loadingMore": "Chargement de tags supplémentaires...",
     "empty": "Aucun tag disponible.",
     "noMatches": "Aucun tag ne correspond à ce filtre.",
+    "uncategorized": "Sans catégorie",
     "applying": "Application en cours...",
     "tagButtonAria": "{{tag}}, état : {{state}}",
     "tagButtonTitle": "{{tag}} ({{state}})",

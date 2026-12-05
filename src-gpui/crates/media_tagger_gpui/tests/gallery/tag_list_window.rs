@@ -19,7 +19,7 @@ use media_tagger_client::{
     shortcuts::types_a_character,
     theme::ThemeName,
 };
-use media_tagger_core::models::{StartAssetQueryResult, TagListPage};
+use media_tagger_core::models::{StartAssetQueryResult, TagCategory, TagInfo, TagListPage};
 use media_tagger_gpui::{
     profile,
     runtime::RuntimeParts,
@@ -1349,6 +1349,349 @@ fn a_tag_button_shows_its_tag_and_state_as_its_tooltip(cx: &mut TestAppContext) 
         &fixture,
         &mut cx
     ));
+}
+
+// ---------------------------------------------------------------------------
+// Tags v2, stage 10: the list by category.
+// ---------------------------------------------------------------------------
+
+impl Fixture {
+    /// A library whose tags have the given categories (`(name, category id)`, in name
+    /// order); the categories are `(id, name)` in position order, so an id does not say
+    /// where its section is. `list_tags` filters, pages and answers every tag with its
+    /// definition, as the core does.
+    fn categorized(tags: &[(&str, Option<i64>)], categories: &[(i64, &str)], page: usize) -> Self {
+        let fixture = Self::new(&[]);
+        let tags: Vec<(String, Option<i64>)> = tags
+            .iter()
+            .map(|(name, category)| ((*name).to_owned(), *category))
+            .collect();
+        let categories: Vec<TagCategory> = categories
+            .iter()
+            .zip(0..)
+            .map(|((id, name), position)| TagCategory {
+                id: *id,
+                name: (*name).to_owned(),
+                position,
+                text_color: None,
+                bg_color: None,
+            })
+            .collect();
+        fixture
+            .backend
+            .on_list_tags(move |query, offset, limit| {
+                let needle = query.trim().to_lowercase();
+                let matching: Vec<TagInfo> = tags
+                    .iter()
+                    .zip(1..)
+                    .filter(|((name, _), _)| name.to_lowercase().contains(&needle))
+                    .map(|((name, category), id)| TagInfo {
+                        category_id: *category,
+                        ..TagInfo::plain(id, name.clone())
+                    })
+                    .collect();
+                let start = usize::try_from(offset).unwrap_or(0).min(matching.len());
+                let count = page.min(usize::try_from(limit).unwrap_or(0));
+                Ok(TagListPage {
+                    total: matching.len() as i64,
+                    items: matching.iter().skip(start).take(count).cloned().collect(),
+                })
+            })
+            .on_list_tag_categories(move || Ok(categories.clone()));
+        fixture
+    }
+}
+
+/// The titles of the section headers and the tags in reading order, as the view holds
+/// them.
+fn sections(
+    window: &WindowHandle<ShellView>,
+    cx: &mut VisualTestContext,
+) -> (Vec<String>, Vec<String>) {
+    window
+        .update(cx, |shell, _, cx| {
+            let gallery = shell.gallery().expect("the gallery").read(cx);
+            let list = gallery.search().read(cx).tag_list().read(cx);
+            (
+                list.section_titles(cx)
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
+                list.reading_order()
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
+            )
+        })
+        .unwrap()
+}
+
+fn sample_library() -> Fixture {
+    // Places come before people although their id is higher.
+    Fixture::categorized(
+        &[
+            ("cat", None),
+            ("dana", Some(1)),
+            ("dune", Some(2)),
+            ("erin", Some(1)),
+            ("fog", None),
+        ],
+        &[(2, "places"), (1, "people")],
+        100,
+    )
+}
+
+fn open_list(fixture: &Fixture, cx: &mut VisualTestContext) {
+    click(fixture, tag_list::LAUNCHER_ID, cx);
+    for _ in 0..3 {
+        settle(fixture, cx);
+    }
+}
+
+/// The list is sectioned: "Without category" first, then the categories in their
+/// position order, each header above its tags, in reading order.
+#[gpui::test]
+fn the_list_is_sectioned_by_category_with_uncategorized_first(cx: &mut TestAppContext) {
+    let fixture = sample_library();
+    let (window, mut cx) = open(&fixture, cx);
+    open_list(&fixture, &mut cx);
+    let (titles, tags) = sections(&window, &mut cx);
+    assert_eq!(titles, ["Without category", "places", "people"]);
+    assert_eq!(tags, ["cat", "fog", "dune", "dana", "erin"]);
+
+    let mut header = |index: usize| {
+        cx.debug_bounds(Box::leak(
+            tag_list::section_selector(index).into_boxed_str(),
+        ))
+        .unwrap_or_else(|| panic!("header {index} is drawn"))
+    };
+    let (h0, h1, h2) = (header(0), header(1), header(2));
+    assert!(
+        cx.debug_bounds(Box::leak(tag_list::section_selector(3).into_boxed_str()))
+            .is_none(),
+        "no header without a section"
+    );
+    let chips: Vec<_> = (0..5)
+        .map(|index| cx.debug_bounds(chip(index)).expect("the tag is drawn"))
+        .collect();
+    // Top to bottom: header, its tags, the next header.
+    assert!(h0.bottom() <= chips[0].top());
+    assert!(chips[1].bottom() <= h1.top() && h1.bottom() <= chips[2].top());
+    assert!(chips[2].bottom() <= h2.top() && h2.bottom() <= chips[3].top());
+    // The tags of a section start on a new row, below the header.
+    assert_eq!(chips[2].left(), chips[0].left());
+    assert_eq!(chips[3].left(), chips[0].left());
+    assert_eq!(
+        chips[3].top(),
+        chips[4].top(),
+        "the tags of a section share a row"
+    );
+    assert_eq!(chips[0].top(), chips[1].top());
+}
+
+/// A library without categories keeps the list as it was: no header.
+#[gpui::test]
+fn a_list_without_categories_has_no_headers(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&["camera", "car", "cat"]);
+    let (window, mut cx) = open(&fixture, cx);
+    open_list(&fixture, &mut cx);
+    let (titles, tags) = sections(&window, &mut cx);
+    assert!(titles.is_empty());
+    assert_eq!(tags, ["camera", "car", "cat"]);
+    assert!(cx
+        .debug_bounds(Box::leak(tag_list::section_selector(0).into_boxed_str()))
+        .is_none());
+}
+
+/// Choosing works in every section as before: a click includes, a double click
+/// excludes, and Apply builds the same search from the choices of all sections.
+#[gpui::test]
+fn choosing_and_apply_work_across_sections(cx: &mut TestAppContext) {
+    let fixture = sample_library();
+    let (window, mut cx) = open(&fixture, cx);
+    open_list(&fixture, &mut cx);
+    // Reading order: cat, fog, dune, dana, erin.
+    click(&fixture, chip(2), &mut cx);
+    fixture.executor.advance_and_run(SINGLE_CLICK_DELAY);
+    settle(&fixture, &mut cx);
+    double_click(&fixture, chip(4), &mut cx);
+    fixture.executor.advance_and_run(SINGLE_CLICK_DELAY);
+    settle(&fixture, &mut cx);
+    click(&fixture, chip(0), &mut cx);
+    fixture.executor.advance_and_run(SINGLE_CLICK_DELAY);
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        mode(&window, "dune", &mut cx),
+        Some(TagSelectionMode::Include)
+    );
+    assert_eq!(
+        mode(&window, "erin", &mut cx),
+        Some(TagSelectionMode::Exclude)
+    );
+    assert_eq!(
+        mode(&window, "cat", &mut cx),
+        Some(TagSelectionMode::Include)
+    );
+    assert_eq!(mode(&window, "dana", &mut cx), None);
+
+    click(&fixture, tag_list::APPLY_ID, &mut cx);
+    let query = fixture.last_query();
+    let mut included = query.tags_and;
+    included.sort();
+    assert_eq!(included, ["cat", "dune"]);
+    assert_eq!(query.tags_not, ["erin"]);
+    assert!(!is_open(&window, &mut cx));
+}
+
+/// Tab walks the tags in reading order, over the headers and from one section to the
+/// next.
+#[gpui::test]
+fn tab_walks_the_tags_section_by_section(cx: &mut TestAppContext) {
+    let fixture = sample_library();
+    let (window, mut cx) = open(&fixture, cx);
+    open_list(&fixture, &mut cx);
+    let (_, tags) = sections(&window, &mut cx);
+    for expected in 0..tags.len() {
+        cx.simulate_keystrokes("tab");
+        settle(&fixture, &mut cx);
+        assert_eq!(
+            focused_chip_index(&window, &tags, &mut cx),
+            Some(expected),
+            "Tab {expected}"
+        );
+    }
+    // And back with Shift+Tab, across the headers.
+    for expected in (0..tags.len() - 1).rev() {
+        cx.simulate_keystrokes("shift-tab");
+        settle(&fixture, &mut cx);
+        assert_eq!(
+            focused_chip_index(&window, &tags, &mut cx),
+            Some(expected),
+            "Shift+Tab to {expected}"
+        );
+    }
+}
+
+/// A filter keeps the sections of the tags that match and hides the ones left empty.
+#[gpui::test]
+fn a_filter_keeps_the_sections_and_hides_the_empty_ones(cx: &mut TestAppContext) {
+    let fixture = sample_library();
+    let (window, mut cx) = open(&fixture, cx);
+    open_list(&fixture, &mut cx);
+    cx.simulate_input("d");
+    for _ in 0..3 {
+        settle(&fixture, &mut cx);
+    }
+    let (titles, tags) = sections(&window, &mut cx);
+    assert_eq!(titles, ["places", "people"], "no uncategorized tag has a d");
+    assert_eq!(tags, ["dune", "dana"]);
+    let first = cx.debug_bounds(chip(0)).expect("a tag is drawn");
+    let header = cx
+        .debug_bounds(Box::leak(tag_list::section_selector(0).into_boxed_str()))
+        .expect("a header is drawn");
+    assert!(header.bottom() <= first.top());
+
+    cx.simulate_input("x");
+    for _ in 0..3 {
+        settle(&fixture, &mut cx);
+    }
+    assert!(
+        cx.debug_bounds(tag_list::MESSAGE_SELECTOR).is_some(),
+        "no tag matches: the list says so"
+    );
+}
+
+/// A library whose tags are all categorized has headers too, and no section for tags
+/// without a category.
+#[gpui::test]
+fn a_fully_categorized_library_shows_only_its_categories(cx: &mut TestAppContext) {
+    let fixture = Fixture::categorized(
+        &[("dana", Some(1)), ("dune", Some(2))],
+        &[(1, "people"), (2, "places")],
+        100,
+    );
+    let (window, mut cx) = open(&fixture, cx);
+    open_list(&fixture, &mut cx);
+    let (titles, tags) = sections(&window, &mut cx);
+    assert_eq!(titles, ["people", "places"]);
+    assert_eq!(tags, ["dana", "dune"]);
+}
+
+/// Tags that load above the ones in view (the pages come by name, the sections by
+/// category) do not move what the user looks at.
+#[gpui::test]
+fn tags_that_load_above_the_view_do_not_move_it(cx: &mut TestAppContext) {
+    // By name the people (`a-*`) come first; the next page brings uncategorized tags,
+    // whose section is above them.
+    let names: Vec<(String, Option<i64>)> = (0..120)
+        .map(|index| {
+            (
+                format!("a-synthetic-tag-number-{index:03}-with-a-longer-name"),
+                Some(1),
+            )
+        })
+        .chain((0..120).map(|index| {
+            (
+                format!("b-synthetic-tag-number-{index:03}-with-a-longer-name"),
+                None,
+            )
+        }))
+        .collect();
+    let tags: Vec<(&str, Option<i64>)> = names
+        .iter()
+        .map(|(name, category)| (name.as_str(), *category))
+        .collect();
+    let fixture = Fixture::categorized(&tags, &[(1, "people")], 100);
+    let (window, mut cx) = open(&fixture, cx);
+    open_list(&fixture, &mut cx);
+    assert_eq!(fixture.page_offsets(), [0]);
+    let list = cx
+        .debug_bounds(tag_list::LIST_SELECTOR)
+        .expect("the list is drawn");
+    cx.simulate_event(ScrollEvent {
+        position: list.center(),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-20_000.0))),
+        modifiers: Modifiers::none(),
+        ..Default::default()
+    });
+    // Only the UI thread runs: the page the scroll asked for stays queued.
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+    // The last tag of the first page is in view, at some place in the list.
+    let (_, before) = sections(&window, &mut cx);
+    assert_eq!(before.len(), 100);
+    let watched = before.last().cloned().expect("a tag");
+    let index = before.len() - 1;
+    let at = cx
+        .debug_bounds(chip(index))
+        .expect("the last tag is drawn")
+        .top()
+        - list.top();
+    for _ in 0..3 {
+        settle(&fixture, &mut cx);
+    }
+    assert_eq!(
+        fixture.page_offsets(),
+        [0, 100],
+        "the end loaded the next page"
+    );
+    let (titles, after) = sections(&window, &mut cx);
+    assert_eq!(titles, ["Without category", "people"]);
+    let moved = after
+        .iter()
+        .position(|tag| *tag == watched)
+        .expect("the tag is still listed");
+    assert!(moved > index, "uncategorized tags came in above it");
+    let now = cx
+        .debug_bounds(chip(moved))
+        .expect("the tag is still in view")
+        .top()
+        - list.top();
+    assert!(
+        (now - at).abs() < px(0.5),
+        "the tag stayed at {at:?}, now {now:?}"
+    );
 }
 
 /// Measurements, built only with the feature `measure` (ignored; they print numbers).

@@ -40,6 +40,7 @@
     "loadingMore": "Cargando más etiquetas...",
     "empty": "No hay etiquetas disponibles.",
     "noMatches": "Ninguna etiqueta coincide con este filtro.",
+    "uncategorized": "Sin categoría",
     "applying": "Aplicando...",
     "tagButtonAria": "{{tag}}, estado: {{state}}",
     "tagButtonTitle": "{{tag}} ({{state}})",

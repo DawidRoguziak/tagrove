@@ -40,6 +40,7 @@
     "loadingMore": "Caricamento di altri tag...",
     "empty": "Nessun tag disponibile.",
     "noMatches": "Nessun tag corrisponde a questo filtro.",
+    "uncategorized": "Senza categoria",
     "applying": "Applicazione in corso...",
     "tagButtonAria": "{{tag}}, stato: {{state}}",
     "tagButtonTitle": "{{tag}} ({{state}})",

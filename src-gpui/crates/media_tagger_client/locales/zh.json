@@ -40,6 +40,7 @@
     "loadingMore": "正在加载更多标签...",
     "empty": "没有可用的标签。",
     "noMatches": "没有与此筛选条件匹配的标签。",
+    "uncategorized": "无分类",
     "applying": "正在应用...",
     "tagButtonAria": "{{tag}}，状态：{{state}}",
     "tagButtonTitle": "{{tag}} ({{state}})",

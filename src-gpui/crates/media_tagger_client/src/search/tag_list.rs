@@ -38,9 +38,16 @@
 //! Apply runs, the choices and closing are refused.
 //!
 //! Closing forgets the filter, the choices and the pages.
+//!
+//! # Sections
+//!
+//! The pages are the backend's, in name order. The window groups the loaded tags by
+//! category with [`sections::group_by_category`]; the model itself knows nothing of
+//! categories.
 
 pub mod layout;
 pub mod rows;
+pub mod sections;
 pub mod selection;
 
 use std::{sync::Arc, time::Duration};

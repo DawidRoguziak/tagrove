@@ -40,6 +40,7 @@
     "loadingMore": "Загрузка дополнительных тегов...",
     "empty": "Нет доступных тегов.",
     "noMatches": "Нет тегов, соответствующих этому фильтру.",
+    "uncategorized": "Без категории",
     "applying": "Применение...",
     "tagButtonAria": "{{tag}}, состояние: {{state}}",
     "tagButtonTitle": "{{tag}} ({{state}})",

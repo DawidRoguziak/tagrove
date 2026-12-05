@@ -40,6 +40,7 @@
     "loadingMore": "추가 태그 불러오는 중...",
     "empty": "사용 가능한 태그가 없습니다.",
     "noMatches": "이 필터와 일치하는 태그가 없습니다.",
+    "uncategorized": "분류 없음",
     "applying": "적용 중...",
     "tagButtonAria": "{{tag}}, 상태: {{state}}",
     "tagButtonTitle": "{{tag}} ({{state}})",

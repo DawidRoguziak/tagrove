@@ -40,6 +40,7 @@
     "loadingMore": "追加のタグを読み込み中...",
     "empty": "利用できるタグはありません。",
     "noMatches": "このフィルターに一致するタグはありません。",
+    "uncategorized": "カテゴリなし",
     "applying": "適用中...",
     "tagButtonAria": "{{tag}}、状態: {{state}}",
     "tagButtonTitle": "{{tag}} ({{state}})",

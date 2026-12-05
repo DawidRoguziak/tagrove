@@ -40,6 +40,7 @@
     "loadingMore": "Ładowanie kolejnych tagów...",
     "empty": "Brak dostępnych tagów.",
     "noMatches": "Brak tagów pasujących do filtra.",
+    "uncategorized": "Bez kategorii",
     "applying": "Zatwierdzanie...",
     "tagButtonAria": "{{tag}}, stan: {{state}}",
     "tagButtonTitle": "{{tag}} ({{state}})",

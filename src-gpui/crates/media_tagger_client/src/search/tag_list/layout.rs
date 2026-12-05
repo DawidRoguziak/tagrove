@@ -59,6 +59,23 @@ pub mod chip {
     pub const FOCUS_RING_PERCENT: u8 = 35;
 }
 
+/// The headers of the sections (tags v2, stage 10): a fixed-height row of the packed
+/// list, drawn above the tags of a category.
+pub mod section {
+    use crate::theme::TYPOGRAPHY;
+
+    /// Space between the header's line and the tags below it, inside the header's row
+    /// (the row gap comes on top).
+    pub const HEADER_PADDING_BOTTOM: f32 = 2.0;
+    /// Space above a header that follows tags, in place of the row gap.
+    pub const SPACE_BEFORE: f32 = 14.0;
+
+    /// The height of a header's row: one `label-md` line and its padding.
+    pub fn header_height() -> f32 {
+        TYPOGRAPHY.label_md.line_height_px() + HEADER_PADDING_BOTTOM
+    }
+}
+
 /// The colours of a tag button in one mode, at rest and under the pointer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChipVisuals {

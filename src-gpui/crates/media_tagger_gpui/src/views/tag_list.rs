@@ -37,9 +37,10 @@ use media_tagger_client::{
     search::tag_list::{
         layout::{
             chip, chip_visuals, content_max_height, dialog, key_scroll_top, reveal_scroll_top,
-            state_key, ListScrollKey,
+            section, state_key, ListScrollKey,
         },
-        rows::{ChipRows, ChipSize},
+        rows::{ChipRows, ChipSize, PackItem},
+        sections::{group_by_category, headers_shown},
         ListMetrics, TagListInput, TagSelectionMode, TagSelections,
     },
     text::FieldChrome,
@@ -88,6 +89,12 @@ pub const APPLY_ID: &str = "tag-list-apply";
 /// The debug selector of the tag button at `index`.
 pub fn chip_selector(index: usize) -> String {
     format!("tag-list-chip-{index}")
+}
+
+/// The debug selector of the header of the section at `index` (headers are drawn only
+/// when the list has a category to show).
+pub fn section_selector(index: usize) -> String {
+    format!("tag-list-section-{index}")
 }
 
 /// The debug selector of the icon of the tag button at `index`.
@@ -192,6 +199,14 @@ impl ChipRow {
     }
 }
 
+/// A section of the list: its category (`None`: uncategorized) and the index of its
+/// first button in `rows`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SectionSpan {
+    category: Option<i64>,
+    start: usize,
+}
+
 /// What a tag button draws besides its label: the tag's colours and icon.
 #[derive(Clone, Default)]
 struct ChipDecor {
@@ -214,9 +229,18 @@ pub struct TagListModal {
     /// The tag whose button had the focus at the last render: a button that gets the
     /// keyboard focus is scrolled into view once, not on every frame.
     focused_chip: Option<SharedString>,
-    /// The buttons of the shown page, and what they were worked out for.
+    /// The buttons of the shown page in reading order (section by section, by name in
+    /// each), and what they were worked out for.
     rows: Vec<ChipRow>,
     rows_page: Option<u64>,
+    /// The vocabulary version the order of `rows` follows (the categories of tags).
+    rows_known: u64,
+    /// The sections of `rows`, and whether they get headers.
+    sections: Vec<SectionSpan>,
+    show_headers: bool,
+    /// The first button in view before the buttons were arranged again, and how far
+    /// below the list's top it was: the list keeps it there when tags load above it.
+    anchor: Option<(SharedString, f32)>,
     rows_language: Language,
     rows_selections: TagSelections,
     /// Counts the times `rows` was built again: the packing below is kept until then.
@@ -308,6 +332,10 @@ impl TagListModal {
             focused_chip: None,
             rows: Vec::new(),
             rows_page: None,
+            rows_known: 0,
+            sections: Vec::new(),
+            show_headers: false,
+            anchor: None,
             rows_language: language,
             rows_selections: TagSelections::new(),
             rows_version: 0,
@@ -357,6 +385,31 @@ impl TagListModal {
     /// language. Scrolling works out none.
     pub fn label_builds(&self) -> u64 {
         self.label_builds
+    }
+
+    /// The titles of the section headers of the shown tags, in reading order; none
+    /// while the list has no category to show (the only section is "uncategorized").
+    pub fn section_titles(&self, cx: &App) -> Vec<SharedString> {
+        if !self.show_headers {
+            return Vec::new();
+        }
+        let runtime = self.runtime.read(cx);
+        let i18n = runtime.i18n();
+        let known = runtime.model().library().vocabulary();
+        self.sections
+            .iter()
+            .map(
+                |span| match span.category.and_then(|id| known.category(id)) {
+                    Some(category) => SharedString::from(category.name.clone()),
+                    None => SharedString::from(i18n.t("tagList.uncategorized")),
+                },
+            )
+            .collect()
+    }
+
+    /// The tags of the last arrangement in reading order (the order of the buttons).
+    pub fn reading_order(&self) -> Vec<SharedString> {
+        self.rows.iter().map(|row| row.tag.clone()).collect()
     }
 
     /// How many tag buttons the last render built: the rows near the visible part of
@@ -444,36 +497,49 @@ impl TagListModal {
         cx.notify();
     }
 
-    /// Brings the buttons in line with the page, the choices and the language: a new
-    /// page builds them again (and forgets the focus of tags that left), a new choice
-    /// relabels only the tags whose mode changed.
+    /// Brings the buttons in line with the page, the vocabulary, the choices and the
+    /// language: a new page, or a vocabulary whose categories may have moved tags,
+    /// arranges them again in sections (and forgets the focus of tags that left), a new
+    /// choice relabels only the tags whose mode changed.
     fn refresh_rows(&mut self, window: &Window, cx: &App) {
         let runtime = self.runtime.read(cx);
         let i18n = runtime.i18n();
         let model = runtime.model();
         let list = model.tag_list();
+        let known = model.library().vocabulary();
         let language = model.language();
         let selections = list.selections();
-        if self.rows_page != Some(list.page_version()) {
+        if self.rows_page != Some(list.page_version()) || self.rows_known != known.version() {
             self.rows_page = Some(list.page_version());
+            self.rows_known = known.version();
             self.rows_version += 1;
-            // A next page appends to the shown tags, and the server's first page often
-            // repeats the fallback's: the rows that stay where they were are kept.
+            self.anchor = self.scroll_anchor();
+            // The tags go into sections: uncategorized first, then the categories in
+            // their order. A next page appends to the shown tags, and the server's first
+            // page often repeats the fallback's: the rows already worked out are kept.
+            let tags = &list.page().items;
+            let sections = group_by_category(
+                tags,
+                |name| known.info_by_name(name).and_then(|tag| tag.category_id),
+                known.categories(),
+            );
             let same_language = language == self.rows_language;
             let same_choices = *selections == self.rows_selections;
-            let mut old = std::mem::take(&mut self.rows).into_iter();
-            let old_len = old.len();
-            let mut kept = 0;
+            let mut old: HashMap<SharedString, ChipRow> = std::mem::take(&mut self.rows)
+                .into_iter()
+                .map(|row| (row.tag.clone(), row))
+                .collect();
             let mut builds = 0;
-            self.rows = list
-                .page()
-                .items
-                .iter()
-                .map(|tag| {
-                    if let Some(mut row) =
-                        old.next().filter(|row| same_language && *row.tag == **tag)
-                    {
-                        kept += 1;
+            let mut rows = Vec::with_capacity(tags.len());
+            let mut spans = Vec::with_capacity(sections.len());
+            for section in &sections {
+                spans.push(SectionSpan {
+                    category: section.category,
+                    start: rows.len(),
+                });
+                for &at in &section.tags {
+                    let tag = &tags[at];
+                    if let Some(mut row) = old.remove(tag.as_str()).filter(|_| same_language) {
                         if !same_choices {
                             let mode = selections.mode(tag);
                             if mode != row.mode {
@@ -482,24 +548,29 @@ impl TagListModal {
                                 builds += 1;
                             }
                         }
-                        return row;
+                        rows.push(row);
+                        continue;
                     }
                     let mode = selections.mode(tag);
                     builds += 1;
                     let tag = SharedString::from(tag.clone());
                     let (label, title) = ChipRow::texts(&i18n, &tag, mode);
-                    ChipRow {
+                    rows.push(ChipRow {
                         text_width: chip_text_width(&tag, window),
                         label,
                         title,
                         tag,
                         mode,
-                    }
-                })
-                .collect();
+                    });
+                }
+            }
+            self.show_headers = headers_shown(&sections);
+            self.sections = spans;
+            self.rows = rows;
             self.label_builds += builds;
-            if kept < old_len {
-                let live: HashSet<&str> = list.page().items.iter().map(String::as_str).collect();
+            if !old.is_empty() {
+                // Some tag left the page: its focus handle goes too.
+                let live: HashSet<&str> = tags.iter().map(String::as_str).collect();
                 self.chip_focus.retain(|tag, _| live.contains(tag.as_str()));
             }
         } else {
@@ -520,6 +591,27 @@ impl TagListModal {
         if *selections != self.rows_selections {
             self.rows_selections = selections.clone();
         }
+    }
+
+    /// The first button in view and how far below the list's top it is, so that
+    /// the list can keep it there when the buttons are arranged again; `None` at the top
+    /// of the list, which stays there.
+    fn scroll_anchor(&self) -> Option<(SharedString, f32)> {
+        let scroll_top = -f32::from(self.scroll.offset().y);
+        if scroll_top <= 0.0 || self.packed.chip_count() != self.rows.len() {
+            return None;
+        }
+        let content_top = scroll_top - dialog::LIST_PADDING;
+        let first = self
+            .packed
+            .rows_between(content_top, content_top + 1.0)
+            .start;
+        let row = (first..self.packed.len()).find(|row| !self.packed.chips(*row).is_empty())?;
+        let chip = self.packed.chips(row).start;
+        Some((
+            self.rows[chip].tag.clone(),
+            dialog::LIST_PADDING + self.packed.top(row) - scroll_top,
+        ))
     }
 
     fn chip(
@@ -696,10 +788,21 @@ impl TagListModal {
         self.packed_for = Some(key);
         let metrics = TagChipSize::List.metrics();
         let line_height = window.pixel_snap(px(TYPOGRAPHY.label_md.line_height_px()));
-        let sizes: Vec<ChipSize> = self
-            .rows
+        let mut spans = self
+            .sections
             .iter()
-            .map(|row| {
+            .filter(|_| self.show_headers)
+            .peekable();
+        let mut items: Vec<PackItem> = Vec::with_capacity(self.rows.len() + self.sections.len());
+        for (index, row) in self.rows.iter().enumerate() {
+            // A section's header comes before its first button.
+            if spans.next_if(|span| span.start == index).is_some() {
+                items.push(PackItem::Header {
+                    height: section::header_height(),
+                    before: section::SPACE_BEFORE,
+                });
+            }
+            items.push(PackItem::Chip({
                 let has_icon = look_of(known, &row.tag).icon.is_some();
                 let chip_width = metrics.chip_width(row.text_width, has_icon, false);
                 // A tag wider than the row wraps inside its button (`max-w-full`).
@@ -716,9 +819,9 @@ impl TagListModal {
                     width: chip_width,
                     height,
                 }
-            })
-            .collect();
-        self.packed = ChipRows::pack(sizes, width, chip::GAP);
+            }));
+        }
+        self.packed = ChipRows::pack_items(items, width, chip::GAP);
     }
 
     /// The button with the focus: one of those the last render drew (the focus moves
@@ -942,7 +1045,23 @@ impl Render for TagListModal {
                     focused_tag != self.focused_chip && focus_visible::is_visible(window, cx)
                 });
                 self.focused_chip = focused_tag;
+                let anchor = self.anchor.take();
                 let body = if packed {
+                    // Tags that loaded above the first button in view moved it: the
+                    // list follows, so that what the user looks at stays where it was.
+                    if let Some((tag, offset)) = anchor {
+                        let moved = rows
+                            .iter()
+                            .position(|row| row.tag == tag)
+                            .and_then(|index| self.packed.row_of(index));
+                        if let Some(row) = moved {
+                            let top =
+                                (dialog::LIST_PADDING + self.packed.top(row) - offset).max(0.0);
+                            if top != -f32::from(self.scroll.offset().y) {
+                                self.scroll.set_offset(point(px(0.), px(-top)));
+                            }
+                        }
+                    }
                     // A button that just got the keyboard focus is scrolled into view
                     // (the browser's focus scrolling); the list then reports its
                     // metrics as for any scroll, so a button near the end loads the
@@ -969,19 +1088,36 @@ impl Render for TagListModal {
                         window,
                         cx,
                     );
+                    let titles = self.section_titles(cx);
                     let mut drawn = Vec::with_capacity(segments.len());
                     let mut lines = Vec::new();
                     let mut bottom = 0.0;
                     for segment in segments {
                         drawn.push(packed.chips_of_rows(segment.clone()));
                         for row in segment {
-                            let chips: Vec<AnyElement> = packed
-                                .chips(row)
-                                .map(|index| {
-                                    let decor = decor.get(&index).cloned().unwrap_or_default();
-                                    self.chip(index, &rows[index], &decor, applying, window, cx)
-                                })
-                                .collect();
+                            let chips: Vec<AnyElement> = match packed.header_of(row) {
+                                Some(section) => vec![div()
+                                    .debug_selector(move || section_selector(section))
+                                    .w_full()
+                                    .min_w_0()
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .pb(px(section::HEADER_PADDING_BOTTOM))
+                                    .text_size(px(TYPOGRAPHY.label_md.size))
+                                    .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                                    .font_weight(weight(TYPOGRAPHY.weight_medium))
+                                    .text_color(muted)
+                                    .child(titles[section].clone())
+                                    .into_any_element()],
+                                None => packed
+                                    .chips(row)
+                                    .map(|index| {
+                                        let decor = decor.get(&index).cloned().unwrap_or_default();
+                                        self.chip(index, &rows[index], &decor, applying, window, cx)
+                                    })
+                                    .collect(),
+                            };
                             let top = packed.top(row);
                             let height = packed.height(row);
                             // The rows not drawn above this one take their place as

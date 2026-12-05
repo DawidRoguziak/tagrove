@@ -18,16 +18,31 @@ pub struct ChipSize {
     pub height: f32,
 }
 
+/// What the list packs: a tag button, or the header of a section, a fixed-height row of
+/// its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PackItem {
+    Chip(ChipSize),
+    /// `before` replaces the gap above the header unless it is the first row.
+    Header {
+        height: f32,
+        before: f32,
+    },
+}
+
 /// The buttons packed into rows the way flex-wrap packs them, with each row's place
 /// in the list's content (from the top of the first row; the list's padding is not
-/// counted).
+/// counted). A header is a row without buttons; the buttons after it start a new row.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChipRows {
     width: f32,
-    /// The first button of each row, then one past the last button.
+    /// The first button of each row, then one past the last button. A header row has
+    /// no buttons: its start is the next row's.
     starts: Vec<usize>,
     tops: Vec<f32>,
     bottoms: Vec<f32>,
+    /// For a header row its ordinal among the headers, else `None`.
+    headers: Vec<Option<usize>>,
 }
 
 impl ChipRows {
@@ -37,17 +52,38 @@ impl ChipRows {
     /// (`max-w-full`) and takes a row of its own. A row is as tall as its tallest
     /// button (`align-items: stretch`).
     pub fn pack(sizes: impl IntoIterator<Item = ChipSize>, width: f32, gap: f32) -> Self {
+        Self::pack_items(sizes.into_iter().map(PackItem::Chip), width, gap)
+    }
+
+    /// [`pack`](Self::pack) with section headers among the buttons. A header is a row of
+    /// its own: the buttons before it end their row, and the ones after it start a new
+    /// one.
+    pub fn pack_items(items: impl IntoIterator<Item = PackItem>, width: f32, gap: f32) -> Self {
         let mut rows = Self {
             width,
             starts: Vec::new(),
             tops: Vec::new(),
             bottoms: Vec::new(),
+            headers: Vec::new(),
         };
         let mut used = 0.0_f32;
         let mut index = 0;
-        for size in sizes {
+        let mut headers = 0;
+        for item in items {
+            let size = match item {
+                PackItem::Chip(size) => size,
+                PackItem::Header { height, before } => {
+                    let top = rows.bottoms.last().map_or(0.0, |bottom| bottom + before);
+                    rows.starts.push(index);
+                    rows.tops.push(top);
+                    rows.bottoms.push(top + height);
+                    rows.headers.push(Some(headers));
+                    headers += 1;
+                    continue;
+                }
+            };
             let chip_width = size.width.min(width);
-            let fits = !rows.starts.is_empty() && used + gap + chip_width <= width;
+            let fits = rows.headers.last() == Some(&None) && used + gap + chip_width <= width;
             if fits {
                 used += gap + chip_width;
                 let last = rows.bottoms.len() - 1;
@@ -57,6 +93,7 @@ impl ChipRows {
                 rows.starts.push(index);
                 rows.tops.push(top);
                 rows.bottoms.push(top + size.height);
+                rows.headers.push(None);
                 used = chip_width;
             }
             index += 1;
@@ -95,6 +132,11 @@ impl ChipRows {
             return 0..0;
         }
         self.starts[rows.start]..self.starts[rows.end]
+    }
+
+    /// The ordinal of the header that `row` is, if it is one.
+    pub fn header_of(&self, row: usize) -> Option<usize> {
+        self.headers.get(row).copied().flatten()
     }
 
     pub fn top(&self, row: usize) -> f32 {
@@ -140,7 +182,18 @@ impl ChipRows {
                 ..(visible.end + OVERSCAN_ROWS).min(self.len()),
         );
         if let Some(row) = focused.and_then(|chip| self.row_of(chip)) {
-            ranges.push(row.saturating_sub(1)..(row + 2).min(self.len()));
+            // The rows next to it that hold buttons: a header between is passed over.
+            let before = if row > 0 && self.header_of(row - 1).is_some() {
+                row.saturating_sub(2)
+            } else {
+                row.saturating_sub(1)
+            };
+            let after = if self.header_of(row + 1).is_some() {
+                row + 3
+            } else {
+                row + 2
+            };
+            ranges.push(before..after.min(self.len()));
         }
         ranges.retain(|range| !range.is_empty());
         ranges.sort_by_key(|range| range.start);
@@ -245,6 +298,85 @@ mod tests {
             rows.rows_to_draw(32.0 * 10_000.0, 320.0, None),
             ranges(&[(9_997, 10_000)])
         );
+    }
+
+    fn chip(width: f32) -> PackItem {
+        PackItem::Chip(ChipSize {
+            width,
+            height: 26.0,
+        })
+    }
+
+    fn header() -> PackItem {
+        PackItem::Header {
+            height: 20.0,
+            before: 14.0,
+        }
+    }
+
+    #[test]
+    fn a_header_is_a_row_of_its_own_and_the_buttons_after_it_start_a_new_row() {
+        // Section one: three buttons (two rows); section two: one button.
+        let items = [
+            header(),
+            chip(100.0),
+            chip(100.0),
+            chip(100.0),
+            header(),
+            chip(40.0),
+        ];
+        let rows = ChipRows::pack_items(items, 210.0, 6.0);
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows.chip_count(), 4);
+        assert_eq!(rows.header_of(0), Some(0));
+        assert_eq!(rows.header_of(1), None);
+        assert_eq!(rows.header_of(3), Some(1));
+        assert_eq!(rows.chips(0), 0..0, "a header holds no button");
+        assert_eq!(rows.chips(1), 0..2);
+        assert_eq!(rows.chips(2), 2..3);
+        assert_eq!(rows.chips(3), 3..3);
+        assert_eq!(
+            rows.chips(4),
+            3..4,
+            "the button after a header does not join the row before"
+        );
+        // The first header sits at the top; the gap follows a header, `before` precedes one.
+        assert_eq!((rows.top(0), rows.height(0)), (0.0, 20.0));
+        assert_eq!(rows.top(1), 26.0);
+        assert_eq!(rows.top(2), 58.0);
+        assert_eq!(rows.top(3), 84.0 + 14.0);
+        assert_eq!(rows.top(4), 98.0 + 20.0 + 6.0);
+        assert_eq!(rows.content_height(), 124.0 + 26.0);
+        // A button's row is the row of its buttons, never a header's.
+        assert_eq!(rows.row_of(0), Some(1));
+        assert_eq!(rows.row_of(2), Some(2));
+        assert_eq!(rows.row_of(3), Some(4));
+        assert_eq!(rows.chips_of_rows(1..5), 0..4);
+    }
+
+    #[test]
+    fn a_header_alone_still_gets_a_row_and_a_wide_button_a_row_of_its_own() {
+        let rows = ChipRows::pack_items([header(), chip(500.0), chip(40.0)], 210.0, 6.0);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.chips(1), 0..1);
+        assert_eq!(rows.chips(2), 1..2);
+        assert_eq!(ChipRows::pack_items([header()], 210.0, 6.0).chip_count(), 0);
+    }
+
+    #[test]
+    fn the_focused_neighbours_are_the_button_rows_beside_it_not_the_headers() {
+        // A header and one button a section: button k is in row 2k + 1.
+        let items: Vec<PackItem> = (0..30).flat_map(|_| [header(), chip(150.0)]).collect();
+        let rows = ChipRows::pack_items(items, 210.0, 6.0);
+        assert_eq!(rows.len(), 60);
+        assert_eq!(rows.row_of(15), Some(31));
+        // Row 31 has a header on each side: the button rows are 29 and 33.
+        let drawn = rows.rows_to_draw(0.0, 50.0, Some(15));
+        assert_eq!(drawn.len(), 2);
+        assert_eq!(drawn[1], 29..34);
+        // Without headers around it the neighbours are the next rows.
+        let plain = ChipRows::pack(sizes(&[150.0; 30]), 210.0, 6.0);
+        assert_eq!(plain.rows_to_draw(0.0, 50.0, Some(15))[1], 14..17);
     }
 
     #[test]

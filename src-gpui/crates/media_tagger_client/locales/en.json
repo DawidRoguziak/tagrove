@@ -40,6 +40,7 @@
     "loadingMore": "Loading more tags...",
     "empty": "No tags available.",
     "noMatches": "No tags match this filter.",
+    "uncategorized": "Without category",
     "applying": "Applying...",
     "tagButtonAria": "{{tag}}, state: {{state}}",
     "tagButtonTitle": "{{tag}} ({{state}})",

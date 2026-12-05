@@ -1213,6 +1213,7 @@ impl LightboxView {
                 }
             };
             TagEditorProps {
+                leading_icon: None,
                 variant: TagEditorVariant::Lightbox,
                 tags: stamp.tags.clone(),
                 empty_text: None,

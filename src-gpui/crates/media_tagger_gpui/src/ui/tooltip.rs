@@ -456,8 +456,9 @@ mod tests {
     /// sources do not have, so `TOOLTIP_SITES` does not list them.
     const NATIVE_TOOLTIP_VIEWS: &[&str] = &["views/lightbox/video.rs"];
 
-    /// The views of tags v2 (ADR 0080) whose icon buttons carry their name as a tooltip
-    /// (a category's up, down, delete and colours): the Solid interface has no such page.
+    /// The views of tags v2 (ADR 0080) whose tooltips are new: the icon buttons carry
+    /// their name and the "Belongs here" label of the tag modal its hint. The Solid
+    /// interface has no such page.
     const ADDED_TOOLTIP_VIEWS: &[&str] = &["views/settings/tags.rs"];
 
     /// The other half of the guard in `media_tagger_client::controls`, which keeps the

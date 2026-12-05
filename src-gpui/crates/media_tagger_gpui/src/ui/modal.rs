@@ -308,6 +308,8 @@ pub struct Modal {
     label: Option<SharedString>,
     size: ModalSize,
     height: Option<f32>,
+    max_height: Option<f32>,
+    flush: bool,
     theme: Option<Theme>,
     children: Vec<AnyElement>,
 }
@@ -320,6 +322,8 @@ impl Modal {
             label: None,
             size: ModalSize::default(),
             height: None,
+            max_height: None,
+            flush: false,
             theme: None,
             children: Vec::new(),
         }
@@ -341,10 +345,25 @@ impl Modal {
         self
     }
 
+    /// Takes the dialog's padding away: the content reaches its edges and pads itself
+    /// (a dialog of bands with hairlines between them).
+    pub fn flush(mut self, flush: bool) -> Self {
+        self.flush = flush;
+        self
+    }
+
     /// A fixed height of the dialog, padding included, in place of its content's
     /// (`h-[90vh]` in `contentClassName`).
     pub fn height(mut self, height: f32) -> Self {
         self.height = Some(height);
+        self
+    }
+
+    /// The dialog is as high as its content up to `max_height` (padding included); the
+    /// surface is a column, so a child that may shrink (`min_h_0`, a scroller) takes the
+    /// room that is left when the content is taller.
+    pub fn max_height(mut self, max_height: f32) -> Self {
+        self.max_height = Some(max_height);
         self
     }
 }
@@ -378,7 +397,11 @@ impl RenderOnce for Modal {
             .id((self.id.clone(), "dialog"))
             .relative()
             .w(px(self.size.width(width)))
+            .when(self.flush, |content| content.p_0())
             .when_some(self.height, |content, height| content.h(px(height)))
+            .when_some(self.max_height, |content, height| {
+                content.max_h(px(height)).flex().flex_col()
+            })
             .key_context(KEY_CONTEXT)
             .track_focus(&focus_handle)
             // A press inside the dialog never reaches the backdrop.

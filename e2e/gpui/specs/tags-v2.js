@@ -189,6 +189,8 @@ export const steps = Object.freeze([
       assert.deepEqual(chosen.notices, []);
       await typeInto(command, "control:tag-text-hex", rgba(TEXT_COLOR));
       await command("keys", "Enter");
+      // The modal draws the picker of one slot: the Background segment shows the second.
+      await clickIn(command, "control:tag-color-slot-background");
       await typeInto(command, "control:tag-background-hex", rgba(BACKGROUND_COLOR));
       const colored = (await command("keys", "Enter")).snapshot;
       assert.deepEqual(colored.notices, []);

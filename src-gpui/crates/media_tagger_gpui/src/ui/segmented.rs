@@ -20,6 +20,7 @@ use media_tagger_client::{
 
 use super::focus_visible;
 use super::theme::{self, box_shadows, color, focus_ring, weight, RingBorder};
+use crate::control::hooks::{self, Target};
 
 /// The key context of the group.
 pub const KEY_CONTEXT: &str = "UiSegmented";
@@ -60,6 +61,8 @@ pub struct SegmentedOption {
     /// A dot before the label: `Some(Some(colour))` is filled with the colour,
     /// `Some(None)` is an empty ring (the theme's look); `None` draws no dot.
     pub dot: Option<Option<Rgba>>,
+    /// The E2E control id of the segment (`@control:<id>`); none by default.
+    pub target: Option<SharedString>,
 }
 
 impl SegmentedOption {
@@ -68,7 +71,15 @@ impl SegmentedOption {
             value: value.into(),
             label: label.into(),
             dot: None,
+            target: None,
         }
+    }
+
+    /// Names the segment for the E2E control surface: `control:<id>`, with an id of
+    /// lowercase letters, digits and dashes.
+    pub fn target(mut self, id: impl Into<SharedString>) -> Self {
+        self.target = Some(id.into());
+        self
     }
 
     /// Draws a dot before the label: filled with `colour`, or an empty ring for `None`.
@@ -333,7 +344,7 @@ impl Render for SegmentedControl {
             let checked = selected == Some(index);
             let handle = &self.handles[index];
             let focus_visible = keyboard && handle.is_focused(window);
-            div()
+            let segment = div()
                 .id(("segment", index))
                 .role(Role::RadioButton)
                 .aria_label(option.label.clone())
@@ -380,7 +391,11 @@ impl Render for SegmentedControl {
                         RingBorder::NONE,
                     ))
                 })
-                .on_click(cx.listener(move |this, _, _, cx| this.request(index, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.request(index, cx)));
+            match &option.target {
+                Some(id) => hooks::target(Target::Control(id), segment).into_any_element(),
+                None => segment.into_any_element(),
+            }
         });
 
         let entity = cx.entity().downgrade();

@@ -76,6 +76,8 @@ pub struct TagEditorProps {
     /// category): its debug selectors end in `:<id>` and its E2E name in `-<id>`
     /// ([`suffixed`]). `None`: the plain names.
     pub category: Option<i64>,
+    /// An icon inside the field, before the text (the tag dialog's meta-tag field).
+    pub leading_icon: Option<IconName>,
 }
 
 /// What the editor asks of its owner.
@@ -279,13 +281,15 @@ impl TagEditor {
     ) {
         self.props = props;
         let disabled = self.editing_disabled();
-        let (label, placeholder) = (
+        let (label, placeholder, leading_icon) = (
             self.props.input_label.clone(),
             self.props.placeholder.clone(),
+            self.props.leading_icon,
         );
         self.input.update(cx, |input, cx| {
             input.set_label(label, cx);
             input.set_placeholder(placeholder, cx);
+            input.set_leading_icon(leading_icon, cx);
             input.set_disabled(disabled, window, cx);
         });
         let definitions = self

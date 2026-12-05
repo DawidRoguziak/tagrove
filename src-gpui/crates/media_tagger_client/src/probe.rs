@@ -270,8 +270,10 @@ pub enum Target<'a> {
     TimelineRail,
     /// A control without a label key or a text field of its own, by an id of lowercase
     /// letters, digits and dashes: a tag's row on the tags page (`tags-row-<name>`), the
-    /// category choices of its modal (`tag-category-none`, `tag-category-<id>`), the hex
-    /// fields of its two pickers (`tag-text-hex`, `tag-background-hex`) and the category
+    /// category choices of its modal (`tag-category-none`, `tag-category-<id>`), the two
+    /// segments of its colour switch (`tag-color-slot-text`, `tag-color-slot-background`),
+    /// its `tag-color-default` and `tag-editor-close` buttons, the hex fields of its two
+    /// pickers (`tag-text-hex`, `tag-background-hex`) and the category
     /// switch of the bulk dock (`bulk-category-switch`, `bulk-category-button`,
     /// `bulk-category-option-none`, `bulk-category-option-<id>`).
     Control(&'a str),

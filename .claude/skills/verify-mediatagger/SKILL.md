@@ -91,9 +91,12 @@ opens with a click and Escape closes it. The recipes, each on the page or window
 bun run gpui:control dialog <session> icons/dana.png
 bun run gpui:control click <session> @control:tags-row-dana
 bun run gpui:control click <session> @button:settings.tags.editor.chooseIcon
-# colours: the hex field of each picker takes #RRGGBBAA and Enter writes it
+# colours: the modal draws the picker of one slot (Text colour when it opens); its hex field takes #RRGGBBAA and Enter writes it
 bun run gpui:control click <session> @control:tag-text-hex      # then keys Control a, type "#ff0000ff", keys Enter
+bun run gpui:control click <session> @control:tag-color-slot-background   # the background picker is drawn only now
 bun run gpui:control click <session> @control:tag-background-hex
+bun run gpui:control click <session> @control:tag-color-default   # "Default (theme)" for the slot shown
+# the modal closes with the × of its header (@button:common.close), Escape or the footer's @control:tag-editor-close
 # a category of the modal (none or the category's ID) and a meta-tag (the modal's field is field:lightbox-tag)
 bun run gpui:control click <session> @control:tag-category-1
 bun run gpui:control click <session> @field:lightbox-tag        # type "eli", keys Enter

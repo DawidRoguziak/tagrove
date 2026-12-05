@@ -894,6 +894,7 @@ impl BulkDock {
         if stamp != self.editor_stamp {
             let remove_i18n = i18n;
             let props = TagEditorProps {
+                leading_icon: None,
                 variant: TagEditorVariant::Bulk,
                 tags: stamp.tags.clone(),
                 empty_text: stamp

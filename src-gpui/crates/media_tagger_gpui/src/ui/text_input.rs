@@ -123,6 +123,7 @@ use gpui::{
     Window,
 };
 use media_tagger_client::{
+    icons::IconName,
     text::{
         a11y::{FieldAccessibility, RunPosition},
         boundary::common_prefix_len,
@@ -133,10 +134,14 @@ use media_tagger_client::{
     theme::{Rgba, Shadow, Theme},
 };
 
-use crate::ui::layers::TabArrival;
+use crate::ui::{icon::Icon, layers::TabArrival};
 
 /// The key context of a focused text field.
 pub const KEY_CONTEXT: &str = "TextInput";
+
+/// The side of a leading icon and the space between it and the text, in pixels.
+const LEADING_ICON_SIZE: f32 = 16.0;
+const LEADING_ICON_GAP: f32 = 8.0;
 
 /// The actions the keys of a field dispatch.
 pub mod actions {
@@ -249,6 +254,8 @@ pub struct TextInput {
     theme: Theme,
     chrome: FieldChrome,
     height: Option<f32>,
+    /// An icon inside the frame, before the text.
+    leading_icon: Option<IconName>,
     /// How far the line is shifted to the left, in pixels.
     scroll: f32,
     painted: Option<PaintedLine>,
@@ -304,6 +311,7 @@ impl TextInput {
             theme,
             chrome: FieldChrome::default(),
             height: None,
+            leading_icon: None,
             scroll: 0.0,
             painted: None,
             drag: None,
@@ -497,6 +505,15 @@ impl TextInput {
     pub fn set_height(&mut self, height: Option<f32>, cx: &mut Context<Self>) {
         self.height = height;
         cx.notify();
+    }
+
+    /// An icon drawn inside the frame before the text (the chain in the meta-tag field of
+    /// the tag dialog), in the colour of the placeholder.
+    pub fn set_leading_icon(&mut self, icon: Option<IconName>, cx: &mut Context<Self>) {
+        if self.leading_icon != icon {
+            self.leading_icon = icon;
+            cx.notify();
+        }
     }
 
     /// Restricts what can be entered; see `LineEditor::set_accept`.
@@ -1265,6 +1282,25 @@ impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let visuals = self.visuals(self.focus_handle.is_focused(window));
         let line = TextLine { input: cx.entity() };
+        // With an icon the line shares the frame with it and takes what is left.
+        let line = match self.leading_icon {
+            Some(icon) => div()
+                .flex()
+                .items_center()
+                .gap(px(LEADING_ICON_GAP))
+                .size_full()
+                .min_w_0()
+                .child(
+                    div().flex_none().child(
+                        Icon::new(icon)
+                            .size(LEADING_ICON_SIZE)
+                            .color(color(visuals.placeholder)),
+                    ),
+                )
+                .child(div().flex_1().min_w_0().child(line))
+                .into_any_element(),
+            None => line.into_any_element(),
+        };
         let field = div()
             .id("text-input")
             .role(Role::TextInput)

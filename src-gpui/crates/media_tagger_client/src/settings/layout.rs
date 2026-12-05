@@ -503,20 +503,37 @@ pub mod tags {
     pub const SKELETON_HEIGHT: f32 = 14.0;
     pub const EMPTY_PADDING: f32 = 12.0;
 
-    /// The edit modal: `h-[min(90vh,860px)]`, its body scrolls between the title and
-    /// the actions.
+    /// The edit modal: as high as its content up to `min(90vh, 860px)` (`Modal::max_height`);
+    /// its header and footer stay and its body scrolls between them when the content is
+    /// taller.
     pub const EDITOR_HEIGHT_SHARE: f32 = 0.9;
     pub const EDITOR_MAX_HEIGHT: f32 = 860.0;
     pub const EDITOR_GAP: f32 = 16.0;
     pub const EDITOR_SECTION_GAP: f32 = 8.0;
-    /// The scrolling body keeps a gutter for the overlay bar.
-    pub const EDITOR_BODY_PADDING_RIGHT: f32 = 8.0;
+    /// The dialog is three bands (header, body, footer) separated by hairlines; the
+    /// bands and the two columns of the body pad themselves, as the dialog has no
+    /// padding of its own.
+    pub const EDITOR_BAND_PADDING_X: f32 = 24.0;
+    pub const EDITOR_BAND_PADDING_Y: f32 = 14.0;
+    pub const EDITOR_COLUMN_PADDING: f32 = 24.0;
+    /// The two columns of the body (the fields; the colours and the preview) stack, the
+    /// fields first, when the dialog is narrower than this. The dialog is as wide as
+    /// `ModalSize::Large` makes it, so this is the window width of about 910 px.
+    pub const EDITOR_STACK_BELOW: f32 = 820.0;
+    /// The side of the icons of the footer's buttons.
+    pub const EDITOR_BUTTON_ICON: f32 = 16.0;
     /// The live preview: two boxes side by side, each on the surface of one mode.
     pub const PREVIEW_PADDING: f32 = 12.0;
     pub const PREVIEW_RADIUS: f32 = 12.0;
     pub const PREVIEW_GAP: f32 = 8.0;
     /// The chips of the icon's preview (the sizes of the places a chip is drawn).
     pub const ICON_PREVIEW_GAP: f32 = 12.0;
+
+    /// Whether the body of the edit modal, in a dialog `dialog_width` wide, stacks its two
+    /// columns.
+    pub fn editor_stacked(dialog_width: f32) -> bool {
+        dialog_width < EDITOR_STACK_BELOW
+    }
 
     /// The height of the edit modal in a viewport `viewport_height` high.
     pub fn editor_height(viewport_height: f32) -> f32 {
@@ -526,7 +543,7 @@ pub mod tags {
 
 #[cfg(test)]
 mod tests {
-    use super::{appearance, columns, dialog, nav, resolver, Columns};
+    use super::{appearance, columns, dialog, nav, resolver, tags, Columns};
     use crate::theme::TYPOGRAPHY;
 
     /// A dialog's heading is the dialog title of design v2.
@@ -591,6 +608,18 @@ mod tests {
                 sections_right: 168.0,
             }
         );
+    }
+
+    /// The edit modal's columns stack below 820 px of dialog: the Large dialog is that
+    /// narrow in a window under about 910 px, and not in the one of the tests (1280).
+    #[test]
+    fn the_edit_modal_stacks_its_columns_in_a_narrow_dialog() {
+        use crate::overlay::ModalSize;
+        assert!(tags::editor_stacked(819.0));
+        assert!(!tags::editor_stacked(820.0));
+        assert!(tags::editor_stacked(ModalSize::Large.width(900.0)));
+        assert!(!tags::editor_stacked(ModalSize::Large.width(930.0)));
+        assert!(!tags::editor_stacked(ModalSize::Large.width(1280.0)));
     }
 
     /// A link is its label's line between the paddings, and the label is `label-lg`.

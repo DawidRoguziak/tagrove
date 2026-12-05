@@ -149,6 +149,9 @@ pub struct ColorPicker {
     /// Names the hex field for the E2E control surface (`control:<prefix>-hex`); none: the
     /// default `control:color-hex`.
     control_prefix: Option<&'static str>,
+    /// Draws the built-in "Default (theme)" button (the default); an owner that draws
+    /// its own turns it off and calls [`Self::choose_default`].
+    show_default: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -289,6 +292,7 @@ impl ColorPicker {
             dragging: false,
             hex_invalid: false,
             control_prefix: None,
+            show_default: true,
             texts,
             _subscriptions: subscriptions,
         }
@@ -339,6 +343,21 @@ impl ColorPicker {
 
     pub fn alpha_slider(&self) -> &Entity<Slider> {
         &self.alpha
+    }
+
+    /// Whether the picker draws its own "Default (theme)" button (the default). With
+    /// `false` the owner draws one and calls [`Self::choose_default`]; the Tab order is
+    /// the field, the sliders, the hex field and the swatches.
+    pub fn set_show_default(&mut self, show: bool, cx: &mut Context<Self>) {
+        if self.show_default != show {
+            self.show_default = show;
+            cx.notify();
+        }
+    }
+
+    /// Whether `Self::choose_default` is currently the choice, for the owner's button.
+    pub fn is_default(&self) -> bool {
+        self.state.is_default()
     }
 
     /// Names the hex field `control:<prefix>-hex` for the E2E control surface.
@@ -453,7 +472,9 @@ impl ColorPicker {
         cx.emit(ColorPickerCommit);
     }
 
-    fn choose_default(&mut self, cx: &mut Context<Self>) {
+    /// What the "Default (theme)" button does: the choice becomes the theme's look.
+    /// It emits `Change(None)` when that changed anything, then [`ColorPickerCommit`].
+    pub fn choose_default(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let changed = self.state.choose_default();
         self.edited(changed, cx);
         cx.emit(ColorPickerCommit);
@@ -826,8 +847,8 @@ impl Render for ColorPicker {
             .pressed(self.state.is_default())
             .debug_selector("color-default")
             .theme(theme)
-            .on_click(move |_, _, cx| {
-                entity.update(cx, |this, cx| this.choose_default(cx));
+            .on_click(move |_, window, cx| {
+                entity.update(cx, |this, cx| this.choose_default(window, cx));
             });
 
         div()
@@ -851,6 +872,8 @@ impl Render for ColorPicker {
             )
             .child(hex_row)
             .child(swatches)
-            .child(div().flex().child(default_button))
+            .when(self.show_default, |picker| {
+                picker.child(div().flex().child(default_button))
+            })
     }
 }

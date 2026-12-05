@@ -47,6 +47,11 @@ pub struct KitTexts {
     pub dialog_description: String,
     pub dialog_cancel: String,
     pub dialog_confirm: String,
+    /// The two segments with a colour dot, and the dialog header with its badge.
+    pub segment_text: String,
+    pub segment_background: String,
+    pub header_title: String,
+    pub header_badge: String,
     /// The colour picker of the board.
     pub color_picker: ColorPickerTexts,
 }
@@ -57,11 +62,15 @@ pub const PROGRESS_VALUE: i64 = 25;
 pub const SLIDER_VALUE: f64 = 40.0;
 /// The colour the board's picker starts on, `0xRRGGBBAA`: a translucent blue.
 pub const COLOR_PICKER_VALUE: u32 = 0x3b82_f6b3;
+/// The colour of the first dotted segment, `0xRRGGBBAA`; the second one has an empty dot.
+pub const SEGMENT_DOT_VALUE: u32 = 0xe11d_48ff;
+/// The count of the header's badge.
+pub const HEADER_BADGE_COUNT: i64 = 1;
 /// The values of the media-kind segments, as the search toolbar has them.
 pub const KINDS: [&str; 4] = ["all", "image", "gif", "video"];
 
 /// Every locale key of the board.
-pub const KEYS: [&str; 34] = [
+pub const KEYS: [&str; 38] = [
     "settings.appearance.theme.dark",
     "settings.appearance.theme.light",
     "common.apply",
@@ -96,6 +105,10 @@ pub const KEYS: [&str; 34] = [
     "lightbox.deleteConfirm.confirmWord",
     "settings.dialogs.removeScanRoot.heading",
     "settings.dialogs.removeScanRoot.description",
+    "settings.tags.editor.textColor",
+    "settings.tags.editor.backgroundColor",
+    "settings.tags.editor.title",
+    "settings.tags.editor.mediaCount",
 ];
 
 impl KitTexts {
@@ -142,6 +155,13 @@ impl KitTexts {
             dialog_description: t("settings.dialogs.removeScanRoot.description"),
             dialog_cancel: t("common.cancel"),
             dialog_confirm: t("common.remove"),
+            segment_text: t("settings.tags.editor.textColor"),
+            segment_background: t("settings.tags.editor.backgroundColor"),
+            header_title: t("settings.tags.editor.title"),
+            header_badge: i18n.t_with(
+                "settings.tags.editor.mediaCount",
+                &Params::new().with("count", HEADER_BADGE_COUNT),
+            ),
             color_picker: ColorPickerTexts::new(i18n),
         }
     }
@@ -172,6 +192,7 @@ mod tests {
         }
         let english = KitTexts::new(&I18n::new(Language::En));
         assert_eq!(english.progress, "Scanning 25/100");
+        assert_eq!(english.header_badge, "Media with this tag: 1");
         assert_eq!(
             english.kinds,
             ["All", "Images", "GIF", "Video"].map(String::from)

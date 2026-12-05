@@ -9,16 +9,19 @@
 
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, SharedString, Subscription, Window};
 use media_tagger_client::{
-    controls::{AlertTone, ButtonVariant, ChipTone, ProgressValue, SliderRange, SpinnerSize},
+    controls::{
+        rgba_of, AlertTone, ButtonVariant, ChipTone, ProgressValue, SliderRange, SpinnerSize,
+    },
     i18n::{I18n, Language},
     icons::IconName,
-    kit::{KitTexts, COLOR_PICKER_VALUE, KINDS, PROGRESS_VALUE, SLIDER_VALUE},
+    kit::{KitTexts, COLOR_PICKER_VALUE, KINDS, PROGRESS_VALUE, SEGMENT_DOT_VALUE, SLIDER_VALUE},
     overlay::ModalSize,
     theme::{Palette, Theme, ThemeName, TYPOGRAPHY},
 };
 
 use crate::ui::{
     alert::Alert,
+    badge::Badge,
     button::Button,
     chip::Chip,
     color_picker::ColorPicker,
@@ -40,6 +43,8 @@ struct Column {
     theme: Theme,
     slider: Entity<Slider>,
     segmented: Entity<SegmentedControl>,
+    /// Segments with a colour dot, a filled one and an empty one.
+    dotted: Entity<SegmentedControl>,
     color_picker: Entity<ColorPicker>,
     empty_input: Entity<TextInput>,
     disabled_input: Entity<TextInput>,
@@ -121,7 +126,28 @@ impl KitView {
                 let SegmentedEvent::Change(value) = event.clone();
                 control.update(cx, |control, cx| control.set_value(Some(value), cx));
             }));
+            let dotted = cx.new(|cx| {
+                let mut control = SegmentedControl::new(
+                    texts.segment_text.clone(),
+                    vec![
+                        SegmentedOption::new("text", texts.segment_text.clone())
+                            .dot(Some(rgba_of(SEGMENT_DOT_VALUE))),
+                        SegmentedOption::new("background", texts.segment_background.clone())
+                            .dot(None),
+                    ],
+                    Some("text".into()),
+                    cx,
+                );
+                control.set_theme(Some(theme), cx);
+                control
+            });
+            subscriptions.push(cx.subscribe(&dotted, |_, control, event, cx| {
+                let SegmentedEvent::Change(value) = event.clone();
+                control.update(cx, |control, cx| control.set_value(Some(value), cx));
+            }));
             // The picker starts on a translucent colour, so every part shows something.
+            // The light column's has no "Default (theme)" button of its own, as where
+            // the owner draws one.
             let color_picker = cx.new(|cx| {
                 let mut picker = ColorPicker::new(
                     texts.color_picker.clone(),
@@ -130,6 +156,7 @@ impl KitView {
                     cx,
                 );
                 picker.set_theme(Some(theme), cx);
+                picker.set_show_default(mode == ThemeName::Dark, cx);
                 picker
             });
             let empty_input = cx.new(|cx| {
@@ -156,6 +183,7 @@ impl KitView {
                 theme,
                 slider,
                 segmented,
+                dotted,
                 color_picker,
                 empty_input,
                 disabled_input,
@@ -203,6 +231,9 @@ impl KitView {
                 .update(cx, |slider, cx| slider.set_theme(Some(theme), cx));
             column
                 .segmented
+                .update(cx, |control, cx| control.set_theme(Some(theme), cx));
+            column
+                .dotted
                 .update(cx, |control, cx| control.set_theme(Some(theme), cx));
             column
                 .color_picker
@@ -369,7 +400,8 @@ impl KitView {
         let toggles = row()
             .gap(px(16.))
             .child(div().w(px(200.)).child(column.slider.clone()))
-            .child(column.segmented.clone());
+            .child(column.segmented.clone())
+            .child(column.dotted.clone());
         let switches = row()
             .gap(px(16.))
             .child(
@@ -421,7 +453,14 @@ impl KitView {
             .p(px(16.))
             .rounded(px(media_tagger_client::theme::RADII.lg))
             .bg(backdrop_color(theme))
-            .child(dialog_content(texts, theme, 400.0, true));
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(header_preview(texts, theme, id("header-close")))
+                    .child(dialog_content(texts, theme, 400.0, true)),
+            );
 
         let open_modal = Modal::new(id("modal"), &column.modal)
             .label(texts.dialog_heading.clone())
@@ -516,6 +555,26 @@ fn dialog_content(texts: &KitTexts, theme: Theme, width: f32, surface: bool) -> 
     } else {
         body.into_any_element()
     }
+}
+
+/// The header of a wide dialog on its surface: icon, title, the badge of the media count
+/// and the close button.
+fn header_preview(texts: &KitTexts, theme: Theme, close_id: SharedString) -> AnyElement {
+    modal_surface(theme, 1440.0)
+        .w(px(480.))
+        .child(modal::header(
+            theme,
+            Some(IconName::Pencil),
+            texts.header_title.clone(),
+            Some(
+                Badge::new(texts.header_badge.clone())
+                    .icon(IconName::Image)
+                    .theme(theme)
+                    .into_any_element(),
+            ),
+            Some(modal::close_button(close_id, theme, texts.close.clone())),
+        ))
+        .into_any_element()
 }
 
 impl Render for KitView {

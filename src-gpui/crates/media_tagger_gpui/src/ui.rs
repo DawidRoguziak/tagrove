@@ -11,6 +11,7 @@
 
 pub mod alert;
 pub mod assets;
+pub mod badge;
 pub mod button;
 pub mod checkerboard;
 pub mod chip;

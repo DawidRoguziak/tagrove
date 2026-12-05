@@ -919,6 +919,144 @@ mod segmented_highlight {
     }
 }
 
+/// The header of a wide dialog: icon, title, divider and badge, then the close button at
+/// the right edge, which closes through its own handler.
+mod modal_header {
+    use std::{cell::Cell, rc::Rc};
+
+    use gpui::{
+        div, prelude::*, px, Context, Modifiers, TestAppContext, VisualTestContext, Window,
+    };
+    use media_tagger_client::{
+        icons::IconName,
+        theme::{Theme, ThemeName},
+    };
+    use media_tagger_gpui::ui::{self, badge::Badge, layers, modal, theme::app_root};
+
+    struct Header {
+        closed: Rc<Cell<usize>>,
+    }
+
+    impl Render for Header {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let theme = Theme::from(ThemeName::Dark);
+            let closed = self.closed.clone();
+            app_root(layers::root(cx), theme).size_full().child(
+                div().w(px(480.)).p_2().child(modal::header(
+                    theme,
+                    Some(IconName::Pencil),
+                    "Edit tag",
+                    Some(
+                        Badge::new("Media with this tag: 1")
+                            .icon(IconName::Image)
+                            .theme(theme)
+                            .debug_selector("header-badge")
+                            .into_any_element(),
+                    ),
+                    Some(
+                        modal::close_button("header-close", theme, "Close")
+                            .on_click(move |_, _, _| closed.set(closed.get() + 1)),
+                    ),
+                )),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn the_header_has_its_badge_after_the_title_and_a_close_button_at_the_right(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(ui::init);
+        let closed = Rc::new(Cell::new(0));
+        let window = cx.add_window({
+            let closed = closed.clone();
+            move |window, cx| {
+                layers::focus_root(window, cx);
+                Header { closed }
+            }
+        });
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+        let badge = cx.debug_bounds("header-badge").expect("the badge");
+        let close = cx
+            .debug_bounds(modal::HEADER_CLOSE_SELECTOR)
+            .expect("the close button");
+        assert!(badge.size.width > px(100.), "the badge holds its label");
+        assert!(
+            close.left() > badge.right(),
+            "the close button is after the badge: {badge:?} {close:?}"
+        );
+        assert!(
+            f32::from(close.right()) > 480.0 - 16.0,
+            "and at the right edge of the header: {close:?}"
+        );
+        assert_eq!(f32::from(close.size.width), modal::HEADER_CLOSE_SIZE);
+
+        cx.simulate_click(close.center(), Modifiers::none());
+        assert_eq!(closed.get(), 1, "the button asks its owner to close");
+    }
+}
+
+/// A segment can lead with a dot: filled with a colour, an empty ring, or none.
+mod segmented_dots {
+    use gpui::{prelude::*, Context, TestAppContext, VisualTestContext, Window};
+    use media_tagger_client::theme::Rgba;
+    use media_tagger_gpui::ui::{
+        self, layers,
+        segmented::{SegmentedControl, SegmentedOption},
+    };
+
+    struct Dots;
+
+    impl Render for Dots {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let group = cx.new(|cx| {
+                SegmentedControl::new(
+                    "Colour",
+                    vec![
+                        SegmentedOption::new("text", "Text colour").dot(Some(Rgba {
+                            r: 0x33,
+                            g: 0x66,
+                            b: 0xcc,
+                            a: 0xff,
+                        })),
+                        SegmentedOption::new("background", "Background").dot(None),
+                        SegmentedOption::new("plain", "Plain"),
+                    ],
+                    Some("text".into()),
+                    cx,
+                )
+            });
+            layers::root(cx).size_full().child(group)
+        }
+    }
+
+    #[gpui::test]
+    fn a_dot_leads_its_segment_and_a_plain_segment_has_none(cx: &mut TestAppContext) {
+        cx.update(ui::init);
+        let window = cx.add_window(|window, cx| {
+            layers::focus_root(window, cx);
+            Dots
+        });
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+        let filled = cx.debug_bounds("segment-dot-0").expect("the filled dot");
+        let empty = cx.debug_bounds("segment-dot-1").expect("the empty dot");
+        assert!(
+            cx.debug_bounds("segment-dot-2").is_none(),
+            "no dot, no ring"
+        );
+        for dot in [filled, empty] {
+            assert_eq!(f32::from(dot.size.width), 8.0);
+            assert_eq!(f32::from(dot.size.height), 8.0);
+        }
+        assert!(
+            empty.left() > filled.right(),
+            "the segments follow one another: {filled:?} {empty:?}"
+        );
+    }
+}
+
 /// `UiAlert` lays its message out as a block that fills the alert, so a long message
 /// wraps inside it. The alert's body is a column that keeps its children at their own
 /// width (a Retry button under the message); the message must still wrap at the alert's

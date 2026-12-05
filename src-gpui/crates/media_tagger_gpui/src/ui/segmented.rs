@@ -15,7 +15,7 @@ use gpui::{
 };
 use media_tagger_client::{
     controls::{segmented_visuals, HighlightTrack, Measure, Rect, SegmentedKey},
-    theme::{Theme, MOTION},
+    theme::{Rgba, Theme, MOTION},
 };
 
 use super::focus_visible;
@@ -48,11 +48,18 @@ pub fn init(cx: &mut App) {
     cx.bind_keys(key_bindings());
 }
 
+/// The edge of a segment's colour dot, in pixels, and the gap between it and the label.
+const DOT_SIZE: f32 = 8.0;
+const DOT_GAP: f32 = 6.0;
+
 /// One segment: the value the owner gets and the label it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SegmentedOption {
     pub value: SharedString,
     pub label: SharedString,
+    /// A dot before the label: `Some(Some(colour))` is filled with the colour,
+    /// `Some(None)` is an empty ring (the theme's look); `None` draws no dot.
+    pub dot: Option<Option<Rgba>>,
 }
 
 impl SegmentedOption {
@@ -60,8 +67,45 @@ impl SegmentedOption {
         Self {
             value: value.into(),
             label: label.into(),
+            dot: None,
         }
     }
+
+    /// Draws a dot before the label: filled with `colour`, or an empty ring for `None`.
+    pub fn dot(mut self, colour: Option<Rgba>) -> Self {
+        self.dot = Some(colour);
+        self
+    }
+}
+
+/// A segment's content: its dot, when it has one, and its label.
+fn segment_content(
+    option: &SegmentedOption,
+    theme: Theme,
+    index: usize,
+    visible: bool,
+) -> gpui::Div {
+    let edge = theme.tokens().roles.outline_variant;
+    div()
+        .flex()
+        .items_center()
+        .gap(px(DOT_GAP))
+        .when_some(option.dot, |content, fill| {
+            let dot = div()
+                .flex_none()
+                .size(px(DOT_SIZE))
+                .rounded_full()
+                .border_1()
+                .border_color(color(edge))
+                .when_some(fill, |dot, fill| dot.bg(color(fill)));
+            // Only the visible copy is a selector target: the other one is a measure.
+            content.child(if visible {
+                dot.debug_selector(move || format!("segment-dot-{index}"))
+            } else {
+                dot
+            })
+        })
+        .child(option.label.clone())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -313,8 +357,8 @@ impl Render for SegmentedControl {
                 .when(!checked, |segment| {
                     segment.hover(|style| style.bg(color(visuals.hover_background)))
                 })
-                // The hidden copy gives the segment the width of its label.
-                .child(div().invisible().child(option.label.clone()))
+                // The hidden copy gives the segment the width of its dot and label.
+                .child(segment_content(option, theme, index, false).invisible())
                 .child(
                     div()
                         .absolute()
@@ -327,7 +371,7 @@ impl Render for SegmentedControl {
                         } else {
                             visuals.text
                         }))
-                        .child(option.label.clone()),
+                        .child(segment_content(option, theme, index, true)),
                 )
                 .when(focus_visible, |segment| {
                     segment.child(focus_ring(

@@ -25,17 +25,20 @@ use gpui::{
 };
 use media_tagger_client::{
     controls::dialog_visuals,
+    icons::IconName,
     overlay::{LayerId, ModalMotion, ModalPresence, ModalSize, Phase},
     probe::Busy,
     theme::Theme,
 };
 
 use super::{
+    button::Button,
     fonts,
+    icon::Icon,
     layers::{self, LayerOptions},
     theme::{self, box_shadows, color, weight},
 };
-use crate::control::hooks;
+use crate::control::hooks::{self, Target};
 
 /// The key context of an open dialog's content.
 pub const KEY_CONTEXT: &str = "UiModal";
@@ -230,6 +233,70 @@ pub fn title(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
         .font_weight(weight(visuals.title_weight))
         .text_color(color(visuals.title))
         .child(text.into())
+}
+
+/// The side of the icon that leads a dialog's header, in pixels.
+pub const HEADER_ICON_SIZE: f32 = 18.0;
+/// The side of the header's close button.
+pub const HEADER_CLOSE_SIZE: f32 = 32.0;
+/// The debug selector of the header's close button.
+pub const HEADER_CLOSE_SELECTOR: &str = "modal-close";
+
+/// The close button of a dialog's header: a round icon button with a cross, `label` its
+/// accessible name and its tooltip (`common.close`). The owner adds `on_click`; the
+/// button closes as Escape does.
+pub fn close_button(
+    id: impl Into<ElementId>,
+    theme: Theme,
+    label: impl Into<SharedString>,
+) -> Button {
+    let label = label.into();
+    Button::icon(id, IconName::Close, label.clone())
+        .size(HEADER_CLOSE_SIZE)
+        .tooltip(label)
+        .debug_selector(HEADER_CLOSE_SELECTOR)
+        .theme(theme)
+}
+
+/// The header of a wide dialog: an optional icon in the accent colour, the title, a thin
+/// divider and `badge` after it when there is one, then a spacer and `close`
+/// ([`close_button`] with its `on_click`) at the right. The E2E control surface finds the
+/// close button as `@button:common.close`.
+pub fn header(
+    theme: Theme,
+    icon: Option<IconName>,
+    text: impl Into<SharedString>,
+    badge: Option<AnyElement>,
+    close: Option<Button>,
+) -> gpui::Div {
+    let roles = &theme.tokens().roles;
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .when_some(icon, |header, icon| {
+            header.child(
+                Icon::new(icon)
+                    .size(HEADER_ICON_SIZE)
+                    .color(color(roles.primary)),
+            )
+        })
+        .child(title(theme, text))
+        .when_some(badge, |header, badge| {
+            header
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(1.))
+                        .h(px(20.))
+                        .bg(color(roles.outline_variant)),
+                )
+                .child(badge)
+        })
+        .child(div().flex_1())
+        .when_some(close, |header, close| {
+            header.child(hooks::target(Target::Button("common.close"), close))
+        })
 }
 
 /// The element of a dialog. Render it every frame; it draws nothing while the state is

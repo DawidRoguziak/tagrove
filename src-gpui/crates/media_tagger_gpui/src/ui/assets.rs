@@ -1,4 +1,4 @@
-//! The assets of the adapter: the icons (the 22 of `UiIcon.tsx` and the 9 drawn for
+//! The assets of the adapter: the icons (the 22 of `UiIcon.tsx` and the 14 drawn for
 //! design v2) as SVG files in `assets/icons/`, built into the binary. `media_tagger_client::icons` names them; the
 //! filled variant of an icon is derived from its file when it is loaded.
 
@@ -8,7 +8,7 @@ use gpui::{AssetSource, SharedString};
 use media_tagger_client::icons::{filled_variant, heavy_variant, IconName, IconVariant};
 
 /// Every icon file, by the name of the icon.
-const ICON_FILES: [(&str, &[u8]); 31] = [
+const ICON_FILES: [(&str, &[u8]); 36] = [
     ("search", include_bytes!("../../assets/icons/search.svg")),
     (
         "settings",
@@ -91,6 +91,14 @@ const ICON_FILES: [(&str, &[u8]); 31] = [
         "checklist",
         include_bytes!("../../assets/icons/checklist.svg"),
     ),
+    ("pencil", include_bytes!("../../assets/icons/pencil.svg")),
+    (
+        "external-link",
+        include_bytes!("../../assets/icons/external-link.svg"),
+    ),
+    ("link", include_bytes!("../../assets/icons/link.svg")),
+    ("image", include_bytes!("../../assets/icons/image.svg")),
+    ("plus", include_bytes!("../../assets/icons/plus.svg")),
 ];
 
 /// The glyphs of the video's control bar (epic E21), served under `video/`: the
@@ -231,7 +239,7 @@ mod tests {
 
     /// The icons drawn for design v2 in the stroke style of `UiIcon` (plan
     /// new-design-v2, D9), with the number of drawing elements of each.
-    const DESIGN_V2_ICONS: [(&str, usize); 9] = [
+    const DESIGN_V2_ICONS: [(&str, usize); 14] = [
         ("folder-open", 2),
         ("folder-plus", 2),
         ("swap", 4),
@@ -241,6 +249,11 @@ mod tests {
         ("chevron-down", 1),
         ("grid", 4),
         ("checklist", 4),
+        ("pencil", 2),
+        ("external-link", 3),
+        ("link", 2),
+        ("image", 3),
+        ("plus", 2),
     ];
 
     #[test]
@@ -252,7 +265,7 @@ mod tests {
             .collect();
         let ours: Vec<_> = IconName::ALL.iter().map(|icon| icon.name()).collect();
         assert_eq!(names, ours, "the same icons in the same order");
-        assert_eq!(ICON_FILES.len(), 31);
+        assert_eq!(ICON_FILES.len(), 36);
         for (index, (name, _)) in ICON_FILES.iter().enumerate() {
             assert_eq!(
                 *name, ours[index],
@@ -298,9 +311,9 @@ mod tests {
         assert!(Assets.load("icons/heavy/unknown.svg").unwrap().is_none());
         assert!(Assets.load("fonts/PlusJakartaSans.ttf").unwrap().is_none());
 
-        assert_eq!(Assets.list(ASSET_DIR).unwrap().len(), 93);
-        assert_eq!(Assets.list(FILLED_ASSET_DIR).unwrap().len(), 31);
-        assert_eq!(Assets.list(HEAVY_ASSET_DIR).unwrap().len(), 31);
+        assert_eq!(Assets.list(ASSET_DIR).unwrap().len(), 108);
+        assert_eq!(Assets.list(FILLED_ASSET_DIR).unwrap().len(), 36);
+        assert_eq!(Assets.list(HEAVY_ASSET_DIR).unwrap().len(), 36);
         assert!(Assets.list("nothing").unwrap().is_empty());
     }
 }

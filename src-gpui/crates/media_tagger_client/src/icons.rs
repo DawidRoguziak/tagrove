@@ -57,11 +57,16 @@ pub enum IconName {
     ChevronDown,
     Grid,
     Checklist,
+    Pencil,
+    ExternalLink,
+    Link,
+    Image,
+    Plus,
 }
 
 impl IconName {
     /// Every icon: those of `UiIcon.tsx` in its order, then those of design v2.
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 36] = [
         Self::Search,
         Self::Settings,
         Self::Palette,
@@ -93,6 +98,11 @@ impl IconName {
         Self::ChevronDown,
         Self::Grid,
         Self::Checklist,
+        Self::Pencil,
+        Self::ExternalLink,
+        Self::Link,
+        Self::Image,
+        Self::Plus,
     ];
 
     /// The name of `UiIconName` (or of a design-v2 icon), which is also the file name of
@@ -130,6 +140,11 @@ impl IconName {
             Self::ChevronDown => "chevron-down",
             Self::Grid => "grid",
             Self::Checklist => "checklist",
+            Self::Pencil => "pencil",
+            Self::ExternalLink => "external-link",
+            Self::Link => "link",
+            Self::Image => "image",
+            Self::Plus => "plus",
         }
     }
 
@@ -219,13 +234,13 @@ mod tests {
     use super::{filled_variant, heavy_variant, IconName, IconVariant};
 
     #[test]
-    fn there_are_the_22_icons_of_ui_icon_and_9_of_design_v2_with_unique_names() {
+    fn there_are_the_22_icons_of_ui_icon_and_14_of_design_v2_with_unique_names() {
         let mut names: Vec<_> = IconName::ALL.iter().map(|icon| icon.name()).collect();
-        assert_eq!(names.len(), 31);
+        assert_eq!(names.len(), 36);
         assert_eq!(names[21], "trash", "UiIcon's icons come first");
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 31);
+        assert_eq!(names.len(), 36);
         for icon in IconName::ALL {
             assert_eq!(IconName::from_name(icon.name()), Some(icon));
         }

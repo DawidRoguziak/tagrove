@@ -560,6 +560,72 @@ fn the_default_button_chooses_the_theme_and_the_next_edit_starts_from_the_colour
     assert_eq!(f.events().len(), 2);
 }
 
+/// The owner of a hidden "Default (theme)" button draws its own and calls
+/// `choose_default`, which does what the built-in button does: `Change(None)` and a
+/// commit, and nothing the second time.
+#[gpui::test]
+fn a_picker_without_its_default_button_chooses_the_default_for_its_owner(cx: &mut TestAppContext) {
+    let mut f = Fixture::open(Some(COLOR), cx);
+    f.picker
+        .update(&mut f.cx, |picker, cx| picker.set_show_default(false, cx));
+    f.cx.run_until_parked();
+    assert!(f.cx.debug_bounds("color-default").is_none());
+    for selector in [
+        "color-field",
+        "color-hue",
+        "color-alpha",
+        "color-hex",
+        "color-swatch-15",
+    ] {
+        f.bounds(selector);
+    }
+
+    let choose = |f: &mut Fixture| {
+        let picker = f.picker.clone();
+        f.cx.update(|window, cx| picker.update(cx, |picker, cx| picker.choose_default(window, cx)));
+        f.cx.run_until_parked();
+    };
+    choose(&mut f);
+    assert_eq!(f.value(), None);
+    assert_eq!(f.events(), [ColorPickerEvent::Change(None)]);
+    assert_eq!(f.commits(), 1);
+    assert_eq!(f.hex_text(), "");
+    assert!(f.picker.read_with(&f.cx, |picker, _| picker.is_default()));
+    assert_eq!(f.state(|state| state.color()), COLOR);
+
+    // Again: no change, but the owner may write.
+    choose(&mut f);
+    assert_eq!(f.events().len(), 1);
+    assert_eq!(f.commits(), 2);
+
+    // Showing the button again brings back its stop and its selector.
+    f.picker
+        .update(&mut f.cx, |picker, cx| picker.set_show_default(true, cx));
+    f.cx.run_until_parked();
+    f.bounds("color-default");
+}
+
+#[gpui::test]
+fn tab_without_the_default_button_ends_on_the_swatches_and_wraps_to_the_field(
+    cx: &mut TestAppContext,
+) {
+    let mut f = Fixture::open(Some(COLOR), cx);
+    f.picker
+        .update(&mut f.cx, |picker, cx| picker.set_show_default(false, cx));
+    f.cx.run_until_parked();
+    let field = f.field_handle();
+    let first_swatch = f
+        .picker
+        .read_with(&f.cx, |picker, _| picker.swatch_focus_handle(0).cloned())
+        .expect("a swatch");
+    f.cx.simulate_keystrokes("tab tab tab tab tab");
+    assert!(f.focused(&first_swatch), "the swatches are the last stop");
+    f.cx.simulate_keystrokes("tab");
+    assert!(f.focused(&field), "the next stop is the field again");
+    f.cx.simulate_keystrokes("shift-tab");
+    assert!(f.focused(&first_swatch), "and back to the swatches");
+}
+
 #[gpui::test]
 fn a_value_of_the_owner_shows_and_says_nothing(cx: &mut TestAppContext) {
     let mut f = Fixture::open(None, cx);

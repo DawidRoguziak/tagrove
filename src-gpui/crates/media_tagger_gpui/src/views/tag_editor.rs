@@ -19,7 +19,7 @@ use gpui::{
     FocusHandle, Focusable, MouseButton, Pixels, ScrollHandle, SharedString, Subscription, Window,
 };
 use media_tagger_client::{
-    controls::ButtonVariant,
+    controls::{tag_chip_colors, ButtonVariant, TagChipSize},
     icons::IconName,
     runtime::RuntimeInput,
     search::{Combobox, ComboboxEffect, ComboboxKey, EditorId},
@@ -33,14 +33,15 @@ use media_tagger_client::{
 
 use super::search::{suggestion_list_body, SuggestionListIds};
 use crate::control::hooks::{self, Target};
+use crate::tag_icons::TagIcons;
 use crate::{
     runtime::Runtime,
     ui::{
         button::Button,
-        fonts,
         scrollbar::{OverlayScrollbar, ScrollArea},
+        tag_chip::{icon_of, looks_of, option_decor, show_icons, OptionDecor, TagChip, TagLook},
         text_input::{actions as field_actions, TextInput, TextInputEvent},
-        theme::{self, box_shadows, color, weight},
+        theme::{self, box_shadows, color},
     },
 };
 
@@ -99,6 +100,11 @@ pub fn option_selector(index: usize) -> String {
 /// The debug selector of the chip of the tag at `index` and of its remove button.
 pub fn chip_selector(index: usize) -> String {
     format!("tag-editor-chip-{index}")
+}
+
+/// The debug selector of the icon of the chip at `index`.
+pub fn icon_selector(index: usize) -> String {
+    format!("tag-editor-chip-icon-{index}")
 }
 
 pub fn remove_selector(index: usize) -> String {
@@ -180,6 +186,10 @@ impl TagEditor {
                     let effects = this.combobox.focus_out();
                     this.run(effects, window, cx);
                 });
+            }),
+            // A decoded tag icon draws on the next frame.
+            cx.observe(&runtime.read(cx).tag_icon_images().clone(), |_, _, cx| {
+                cx.notify()
             }),
             cx.observe_in(&runtime, window, |this, _, window, cx| {
                 this.sync(window, cx)
@@ -358,58 +368,73 @@ impl TagEditor {
         handled
     }
 
-    fn chip(&self, index: usize, tag: &str, disabled: bool, cx: &Context<Self>) -> AnyElement {
+    fn chip(
+        &self,
+        index: usize,
+        tag: &str,
+        look: &TagLook,
+        icons: &TagIcons,
+        disabled: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let theme = theme::active(cx);
         let visuals = editor_visuals(theme.tokens(), self.props.variant);
+        let colors = tag_chip_colors(
+            look.style,
+            &theme.tokens().roles,
+            (visuals.chip_background, visuals.chip_text),
+            visuals.background,
+        );
+        let metrics = TagChipSize::Editor.metrics();
         let remove = self.props.remove_label.as_ref().map(|label| {
             let owned = tag.to_owned();
             let this = cx.entity().downgrade();
-            div().debug_selector(move || remove_selector(index)).child(
-                Button::icon(("tag-editor-remove", index), IconName::Close, label(tag))
-                    .size(layout::REMOVE_SIZE)
-                    .icon_size(layout::REMOVE_ICON_SIZE)
-                    // The heavier stroke keeps the small cross legible.
-                    .icon_heavy(true)
-                    .transparent(true)
-                    .disabled(disabled)
-                    .on_click(move |_, _, cx| {
-                        this.update(cx, |this, cx| {
-                            if !this.editing_disabled() {
-                                cx.emit(TagEditorEvent::RemoveTag(owned.clone()));
-                            }
-                        })
-                        .ok();
-                    }),
-            )
+            div()
+                .debug_selector(move || remove_selector(index))
+                .child(
+                    Button::icon(("tag-editor-remove", index), IconName::Close, label(tag))
+                        .size(metrics.remove_size)
+                        .icon_size(metrics.remove_icon_size)
+                        // The heavier stroke keeps the small cross legible.
+                        .icon_heavy(true)
+                        .transparent(true)
+                        // A tag with ink of its own colours its ×.
+                        .tint(colors.custom_text.then_some(colors.text))
+                        .disabled(disabled)
+                        .on_click(move |_, _, cx| {
+                            this.update(cx, |this, cx| {
+                                if !this.editing_disabled() {
+                                    cx.emit(TagEditorEvent::RemoveTag(owned.clone()));
+                                }
+                            })
+                            .ok();
+                        }),
+                )
+                .into_any_element()
         });
-        div()
-            .id(("tag-editor-chip", index))
-            .debug_selector(move || chip_selector(index))
-            .flex()
-            .flex_none()
-            .items_center()
-            .max_w_full()
-            .gap(px(layout::CHIP_GAP))
-            .pl(px(layout::CHIP_PADDING_LEFT))
-            .pr(px(layout::CHIP_PADDING_RIGHT))
-            .py(px(layout::CHIP_PADDING_Y))
-            .rounded(px(layout::CHIP_RADIUS))
-            .border_1()
-            .border_color(gpui::transparent_black())
-            .bg(color(visuals.chip_background))
-            .font_family(fonts::SANS)
-            .text_size(px(layout::CHIP_TEXT.size))
-            .line_height(px(layout::CHIP_LINE_HEIGHT))
-            .font_weight(weight(TYPOGRAPHY.weight_semibold))
-            .text_color(color(visuals.chip_text))
-            // A press on a chip is no press on the frame's blank space.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().min_w_0().child(tag.to_owned()))
-            .children(remove)
-            .into_any_element()
+        TagChip::new(
+            ("tag-editor-chip", index),
+            tag.to_owned(),
+            TagChipSize::Editor,
+            colors,
+            theme,
+        )
+        .icon(icon_of(look, icons))
+        .icon_selector(icon_selector(index))
+        .remove(remove)
+        .element()
+        .debug_selector(move || chip_selector(index))
+        // A press on a chip is no press on the frame's blank space.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .into_any_element()
     }
 
-    fn suggestion_list(&self, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
+    fn suggestion_list(
+        &self,
+        decor: Vec<OptionDecor>,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
         if !self.combobox.popup() {
             return None;
         }
@@ -435,6 +460,7 @@ impl TagEditor {
                 option_selector,
             },
             self.combobox.items(),
+            decor,
             self.combobox.active(),
             theme::active(cx),
             &self.suggestions_scroll,
@@ -497,13 +523,23 @@ impl Render for TagEditor {
                 .map(status)
                 .into_iter()
                 .collect(),
-            EditorContent::Tags => self
-                .props
-                .tags
-                .iter()
-                .enumerate()
-                .map(|(index, tag)| self.chip(index, tag, disabled, cx))
-                .collect(),
+            EditorContent::Tags => {
+                let looks = looks_of(
+                    &self.runtime,
+                    self.props.tags.iter().map(String::as_str),
+                    cx,
+                );
+                show_icons(&self.runtime, &looks, window, cx);
+                let icons = self.runtime.read(cx).tag_icon_images().clone();
+                let icons = icons.read(cx);
+                self.props
+                    .tags
+                    .iter()
+                    .zip(&looks)
+                    .enumerate()
+                    .map(|(index, (tag, look))| self.chip(index, tag, look, icons, disabled, cx))
+                    .collect()
+            }
             EditorContent::Empty => self
                 .props
                 .empty_text
@@ -512,6 +548,16 @@ impl Render for TagEditor {
                 .into_iter()
                 .collect(),
             EditorContent::Nothing => Vec::new(),
+        };
+        let decor = if self.combobox.popup() {
+            option_decor(
+                &self.runtime,
+                self.combobox.items().iter().map(|item| item.value.as_str()),
+                window,
+                cx,
+            )
+        } else {
+            Vec::new()
         };
         let anchor = self.anchor.clone();
         // `TagEditor.tsx` also revealed the field from a `ResizeObserver`: when the
@@ -577,7 +623,7 @@ impl Render for TagEditor {
             )
             .child(self.input.clone())
             .child(measure)
-            .children(self.suggestion_list(window, cx));
+            .children(self.suggestion_list(decor, window, cx));
         let field_target = match self.props.variant {
             TagEditorVariant::Lightbox => "lightbox-tag",
             TagEditorVariant::Bulk => "dock-tag",

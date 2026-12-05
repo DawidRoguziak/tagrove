@@ -296,6 +296,24 @@ pub(super) fn validate_backup_tag_definitions(conn: &Connection) -> anyhow::Resu
         oversized == 0,
         "backup contains a tag icon over the size limit"
     );
+    // A stored icon is exactly TAG_ICON_SIZE square: a hand-made backup could declare
+    // huge dimensions in a few bytes and make the interface decode a giant picture. The
+    // IHDR chunk follows the 8-byte signature: length (4), "IHDR" (4), width (4),
+    // height (4), the numbers big-endian.
+    let mut size = Vec::with_capacity(8);
+    size.extend_from_slice(&crate::models::TAG_ICON_SIZE.to_be_bytes());
+    size.extend_from_slice(&crate::models::TAG_ICON_SIZE.to_be_bytes());
+    let misshapen = conn.query_row(
+        "SELECT COUNT(*) FROM tag_icons
+         WHERE length(png) < 24 OR substr(png, 13, 4) <> x'49484452' OR substr(png, 17, 8) <> ?1",
+        [size],
+        |row| row.get::<_, i64>(0),
+    )?;
+    anyhow::ensure!(
+        misshapen == 0,
+        "backup contains a tag icon that is not {0}x{0} pixels",
+        crate::models::TAG_ICON_SIZE
+    );
     // `foreign_key_check` covers this too; kept explicit for a database whose
     // declaration it does not see.
     let lost_categories = conn.query_row(
@@ -357,7 +375,8 @@ pub const DROP_TAG_DEFINITION_TABLES_SQL: &str = "DROP TABLE tag_links; DROP TAB
 mod tests {
     use super::*;
 
-    const PNG: &str = "x'89504E470D0A1A0A'";
+    /// The signature and the IHDR chunk's header of a 64 by 64 PNG: all the validation reads.
+    const PNG: &str = "x'89504E470D0A1A0A0000000D494844520000004000000040'";
 
     fn open() -> Connection {
         let conn = Connection::open_in_memory().expect("db");
@@ -815,6 +834,9 @@ mod tests {
 
         let icon = |len: usize| {
             let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+            png.extend_from_slice(&[
+                0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 64, 0, 0, 0, 64,
+            ]);
             png.resize(len, 0);
             let conn = defined_library();
             conn.execute("UPDATE tag_icons SET png = ?1", [png])
@@ -826,6 +848,31 @@ mod tests {
             .expect_err("one byte more")
             .to_string();
         assert!(error.contains("size limit"), "{error}");
+
+        // The declared size of the picture is checked from the header alone.
+        let sized = |width: u32, height: u32| {
+            let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+            png.extend_from_slice(&[0, 0, 0, 13, b'I', b'H', b'D', b'R']);
+            png.extend_from_slice(&width.to_be_bytes());
+            png.extend_from_slice(&height.to_be_bytes());
+            let conn = defined_library();
+            conn.execute("UPDATE tag_icons SET png = ?1", [png])
+                .unwrap();
+            validate_backup_database(&conn, false)
+        };
+        sized(64, 64).expect("a 64 by 64 icon");
+        for (width, height) in [(65, 64), (64, 63), (u32::MAX, u32::MAX), (0, 0)] {
+            let error = sized(width, height).expect_err("another size").to_string();
+            assert!(error.contains("64x64"), "{width}x{height}: {error}");
+        }
+        // A signature with nothing after it has no header to read.
+        let conn = defined_library();
+        conn.execute("UPDATE tag_icons SET png = x'89504E470D0A1A0A'", [])
+            .unwrap();
+        let error = validate_backup_database(&conn, false)
+            .expect_err("a PNG without a header")
+            .to_string();
+        assert!(error.contains("64x64"), "{error}");
     }
 
     #[test]

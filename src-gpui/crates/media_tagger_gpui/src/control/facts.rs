@@ -51,6 +51,11 @@ pub fn look(window: &Window, activity: &Activity, cx: &App) -> Look {
         if thumbnails.pending() > 0 {
             busy.push(Busy::Thumbnails);
         }
+        if runtime.model().tag_icons().is_fetching()
+            || runtime.tag_icon_images().read(cx).pending() > 0
+        {
+            busy.push(Busy::TagIcons);
+        }
         let lightbox = shell.lightbox().read(cx);
         if lightbox.originals().read(cx).is_loading() {
             busy.push(Busy::Original);

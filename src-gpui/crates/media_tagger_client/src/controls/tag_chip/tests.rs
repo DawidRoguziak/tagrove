@@ -1,0 +1,182 @@
+use super::*;
+use crate::{
+    library::{contrast_ratio, relative_luminance},
+    theme::{Theme, ThemeName},
+};
+
+fn themes() -> [Theme; 2] {
+    [Theme::from(ThemeName::Light), Theme::from(ThemeName::Dark)]
+}
+
+#[test]
+fn the_size_classes_have_the_planned_heights_and_icons() {
+    let sizes: Vec<(f32, f32)> = TagChipSize::ALL
+        .iter()
+        .map(|size| {
+            let metrics = size.metrics();
+            (metrics.height, metrics.icon)
+        })
+        .collect();
+    assert_eq!(
+        sizes,
+        vec![(18.0, 14.0), (24.0, 16.0), (26.0, 18.0), (36.0, 24.0)]
+    );
+}
+
+/// The icon takes its room from the padding: a chip of one line is as tall with an
+/// icon as without one, and the icon is centred.
+#[test]
+fn an_icon_never_makes_a_chip_taller() {
+    for size in TagChipSize::ALL {
+        let metrics = size.metrics();
+        for has_icon in [false, true] {
+            let content = if has_icon {
+                metrics.line_height.max(metrics.icon)
+            } else {
+                metrics.line_height
+            };
+            let outer = content + 2.0 * metrics.padding_y(has_icon) + 2.0 * metrics.border;
+            assert_eq!(outer, metrics.height, "{size:?} icon {has_icon}");
+            assert_eq!(
+                metrics.chip_height(metrics.line_height, has_icon),
+                metrics.height
+            );
+        }
+        // The icon sits as far from the left edge as from the top.
+        let inset = metrics.padding_left(true) + metrics.border;
+        assert_eq!(inset, (metrics.height - metrics.icon) / 2.0);
+        // The × fits the height.
+        assert!(metrics.remove_size <= metrics.height - 2.0 * metrics.border);
+    }
+}
+
+#[test]
+fn a_wrapped_label_makes_a_taller_chip() {
+    let metrics = TagChipSize::List.metrics();
+    assert_eq!(metrics.chip_height(2.0 * metrics.line_height, false), 42.0);
+    assert_eq!(metrics.chip_height(2.0 * metrics.line_height, true), 40.0);
+}
+
+#[test]
+fn the_icon_and_the_remove_button_widen_a_chip() {
+    for size in TagChipSize::ALL {
+        let metrics = size.metrics();
+        let plain = metrics.chip_width(50.0, false, false);
+        let with_icon = metrics.chip_width(50.0, true, false);
+        let removable = metrics.chip_width(50.0, false, true);
+        assert!(with_icon > plain - metrics.padding_left, "{size:?}");
+        assert_eq!(
+            with_icon - plain,
+            metrics.icon + metrics.gap + metrics.padding_left(true) - metrics.padding_left
+        );
+        assert_eq!(
+            removable - plain,
+            metrics.remove_size + metrics.gap + metrics.padding_right_removable
+                - metrics.padding_right
+        );
+    }
+    // The list chip of the Solid interface: the text, `px-3` and the border.
+    let list = TagChipSize::List.metrics();
+    assert_eq!(list.chip_width(40.0, false, false), 40.0 + 24.0 + 2.0);
+}
+
+#[test]
+fn a_tag_without_colours_keeps_the_look_of_its_place() {
+    for theme in themes() {
+        let roles = &theme.tokens().roles;
+        let themed = (roles.surface_container_high, roles.on_surface);
+        let colors = tag_chip_colors(TagStyle::default(), roles, themed, roles.surface);
+        assert_eq!((colors.background, colors.text), themed);
+        assert!(!colors.custom_background && !colors.custom_text);
+    }
+}
+
+#[test]
+fn a_tags_own_colours_win_and_a_lone_background_gets_a_readable_ink() {
+    for theme in themes() {
+        let roles = &theme.tokens().roles;
+        let themed = (roles.surface_container_high, roles.on_surface);
+        let both = TagStyle {
+            text_color: Some(0x11_22_33_ff),
+            bg_color: Some(0xaa_bb_cc_ff),
+        };
+        let colors = tag_chip_colors(both, roles, themed, roles.surface);
+        assert_eq!(colors.background, rgba_of(0xaa_bb_cc_ff));
+        assert_eq!(colors.text, rgba_of(0x11_22_33_ff));
+
+        // A text colour alone keeps the theme's fill.
+        let text_only = TagStyle {
+            text_color: Some(0x11_22_33_ff),
+            bg_color: None,
+        };
+        let colors = tag_chip_colors(text_only, roles, themed, roles.surface);
+        assert_eq!(colors.background, themed.0);
+        assert!(!colors.custom_background && colors.custom_text);
+
+        // A background alone: dark ink on a light fill, light ink on a dark one.
+        for bg in [
+            0xff_ee_aa_ffu32,
+            0x10_20_40_ff,
+            0xff_00_00_ff,
+            0x00_80_00_ff,
+        ] {
+            let style = TagStyle {
+                text_color: None,
+                bg_color: Some(bg),
+            };
+            let colors = tag_chip_colors(style, roles, themed, roles.surface);
+            let ground = relative_luminance([(bg >> 24) as u8, (bg >> 16) as u8, (bg >> 8) as u8]);
+            let luminance = |color: Rgba| relative_luminance([color.r, color.g, color.b]);
+            let (light, dark) = text_candidates(roles);
+            let ratio = |ink: Rgba| contrast_ratio(ground, luminance(ink));
+            // The better of the theme's two inks, and readable as large text.
+            assert!(colors.text == light || colors.text == dark);
+            assert!(ratio(colors.text) >= ratio(light).min(ratio(dark)));
+            assert!(
+                ratio(colors.text) >= ratio(light).max(ratio(dark)) - 1e-9,
+                "{bg:#010x} on {:?}",
+                theme.tokens().name
+            );
+            assert!(ratio(colors.text) >= 3.0, "{bg:#010x}");
+            assert!(colors.custom_text);
+        }
+    }
+}
+
+#[test]
+fn a_translucent_background_is_read_over_the_surface_it_stands_on() {
+    // White at 20 % over the dark theme's surface is still dark, over the light
+    // theme's surface it is light: the ink follows.
+    let style = TagStyle {
+        text_color: None,
+        bg_color: Some(0xff_ff_ff_33),
+    };
+    let dark = Theme::from(ThemeName::Dark);
+    let light = Theme::from(ThemeName::Light);
+    let on_dark = tag_chip_colors(
+        style,
+        &dark.tokens().roles,
+        (Rgba::TRANSPARENT, Rgba::TRANSPARENT),
+        dark.tokens().roles.surface,
+    );
+    let on_light = tag_chip_colors(
+        style,
+        &light.tokens().roles,
+        (Rgba::TRANSPARENT, Rgba::TRANSPARENT),
+        light.tokens().roles.surface,
+    );
+    let luminance = |color: Rgba| relative_luminance([color.r, color.g, color.b]);
+    assert!(luminance(on_dark.text) > 0.5);
+    assert!(luminance(on_light.text) < 0.5);
+}
+
+#[test]
+fn the_candidates_are_light_then_dark_in_both_themes() {
+    for theme in themes() {
+        let (light, dark) = text_candidates(&theme.tokens().roles);
+        assert!(
+            relative_luminance([light.r, light.g, light.b])
+                >= relative_luminance([dark.r, dark.g, dark.b])
+        );
+    }
+}

@@ -1008,6 +1008,42 @@ fn a_press_on_a_chip_only_puts_the_focus_in_the_input(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_chip_wider_than_the_box_keeps_its_width_and_the_box_shows_its_end(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&[]);
+    let (_window, mut cx) = open(&fixture, cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    let long = "w".repeat(120);
+    type_text(&fixture, &format!("{long} "), &mut cx);
+    type_text(&fixture, "x", &mut cx);
+    assert_eq!(drawn_chips(&mut cx), 1);
+
+    let chips = cx.debug_bounds(search::CHIPS_SELECTOR).expect("the chips");
+    let chip = cx
+        .debug_bounds(selector(search::chip_selector(0)))
+        .expect("the chip");
+    let remove = cx
+        .debug_bounds(selector(search::chip_remove_selector(0)))
+        .expect("the ×");
+    // The chip is not squeezed to the box: it is wider, and its start is cut off.
+    assert!(
+        chip.size.width > chips.size.width,
+        "the chip keeps its natural width: {chip:?} {chips:?}"
+    );
+    assert!(chip.left() < chips.left(), "{chip:?} {chips:?}");
+    // The box shows its end: the chip ends at the box's end and the × lies inside it.
+    assert!(
+        (f32::from(chip.right()) - f32::from(chips.right())).abs() <= 0.5,
+        "{chip:?} {chips:?}"
+    );
+    assert!(
+        remove.left() >= chips.left() && remove.right() <= chips.right() + gpui::px(0.5),
+        "{remove:?} {chips:?}"
+    );
+    // The label does not run over the ×.
+    assert!(remove.left() >= chip.left());
+}
+
+#[gpui::test]
 fn chips_that_do_not_fit_show_their_end_and_arrows_stay_in_the_input(cx: &mut TestAppContext) {
     let fixture = Fixture::new(&[]);
     let (window, mut cx) = open(&fixture, cx);

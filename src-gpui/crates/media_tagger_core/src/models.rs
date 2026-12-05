@@ -188,6 +188,10 @@ pub struct TagLinks {
     pub members: Vec<TagInfo>,
 }
 
+/// Side of a stored tag icon in pixels. Backup validation and the interface's decoder
+/// both hold a stored icon to exactly this size.
+pub const TAG_ICON_SIZE: u32 = 64;
+
 /// The stored icon of a tag: a 64×64 PNG with alpha.
 #[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct TagIcon {

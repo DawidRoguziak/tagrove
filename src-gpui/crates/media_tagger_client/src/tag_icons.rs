@@ -4,7 +4,9 @@
 //! [`TagIcons`] is a model in the convention of [`crate::model`], owned by the
 //! application runtime for its whole lifetime. It has no pictures: the adapter decodes
 //! the PNG bytes this model holds into textures of its own and releases them when
-//! [`TagIcons::take_released`] says the bytes are gone.
+//! [`TagIcons::take_released`] says the icon is no longer wanted. That is a different
+//! thing from the bytes leaving the cache: an icon whose bytes were evicted stays wanted,
+//! and the adapter's picture of it stays too.
 //!
 //! # Wanted icons
 //!
@@ -25,7 +27,9 @@
 //! (the [`Sync`](TagIconsInput::Sync) that brought the new version already queued a
 //! request for it, and a batch is keyed by `(tag, version)`, so the old batch does not
 //! stand in for it). A failed batch is forgotten and its icons are asked for again at
-//! the next change of the vocabulary or [`Demand`](TagIconsInput::Demand).
+//! the next change of the vocabulary or [`Demand`](TagIconsInput::Demand); the keys of
+//! the failed batch are listed by [`TagIcons::take_failed`], so the adapter can demand
+//! them again after a delay.
 //!
 //! # The cache
 //!
@@ -33,7 +37,9 @@
 //! that was evicted is not fetched again by itself, or a vocabulary with more icons
 //! than the bound would fetch forever: a view that draws a tag asks with
 //! [`Demand`](TagIconsInput::Demand), which marks the icon used and fetches it when it
-//! is missing. [`TagIcons::bytes`] only looks.
+//! is missing. [`TagIcons::bytes`] only looks. An eviction is not reported as a release: the
+//! adapter keeps the picture it decoded (and drops it by its own byte bound), and asks
+//! for the bytes again only when it has dropped the picture and a view draws the tag.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -107,7 +113,17 @@ pub struct TagIcons {
     tokens: Tokens,
     /// Counts the changes of what [`TagIcons::bytes`] answers.
     revision: u64,
+    /// The version of each tag's icon whose bytes were handed out and that was not
+    /// reported released since, whether the bytes are still cached or were evicted:
+    /// what the adapter may hold a picture of.
+    delivered: HashMap<i64, i64>,
     released: Vec<(i64, i64)>,
+    /// The icons whose failure was reported and that arrived since by no batch: the
+    /// adapter holds a retry mark for each, so each is reported released when it stops
+    /// being wanted.
+    failing: HashSet<(i64, i64)>,
+    failed: Vec<(i64, i64)>,
+    evicted: Vec<(i64, i64)>,
 }
 
 impl TagIcons {
@@ -143,11 +159,29 @@ impl TagIcons {
         !self.in_flight.is_empty() || !self.queue.is_empty()
     }
 
-    /// The `(tag_id, version)` of the icons whose bytes left the cache since the last
-    /// call: evicted, replaced, or of a tag that no longer wants them. The adapter
-    /// drops the textures it made from them.
+    /// The `(tag_id, version)` of the icons that are no longer wanted since the last
+    /// call: another version, no icon, a tag that left the vocabulary, or a reset. The
+    /// adapter drops the pictures, textures and retry marks it made for them. A byte
+    /// eviction of the cache is not among them, nor is the arrival of an evicted icon
+    /// again at the same version. An icon whose failure was reported is released too
+    /// when it stops being wanted without ever having arrived.
     pub fn take_released(&mut self) -> Vec<(i64, i64)> {
         std::mem::take(&mut self.released)
+    }
+
+    /// The `(tag_id, version)` of the icons whose bytes the cache evicted since the last
+    /// call. Not a release: a picture decoded from them stays. The adapter uses it to
+    /// ask again for an icon it demanded and never got to see, because the bytes left
+    /// before a draw looked at them.
+    pub fn take_evicted(&mut self) -> Vec<(i64, i64)> {
+        std::mem::take(&mut self.evicted)
+    }
+
+    /// The `(tag_id, version)` of the icons whose fetch failed since the last call and
+    /// that are still wanted. They are asked for again by the next [`Demand`]
+    /// (`TagIconsInput::Demand`) or change of the vocabulary.
+    pub fn take_failed(&mut self) -> Vec<(i64, i64)> {
+        std::mem::take(&mut self.failed)
     }
 
     fn touch(&mut self, tag_id: i64) {
@@ -159,12 +193,40 @@ impl TagIcons {
         }
     }
 
+    /// Removes the bytes of `tag_id` from the cache; whether the icon is still wanted is
+    /// `forget_unwanted`'s business.
     fn drop_entry(&mut self, tag_id: i64) {
         if let Some(entry) = self.cache.remove(&tag_id) {
             self.order.remove(&entry.used);
             self.bytes -= entry.png.len();
-            self.released.push((tag_id, entry.version));
             self.revision += 1;
+        }
+    }
+
+    /// Reports released every delivered icon, and every icon whose failure was
+    /// reported, that `keep` does not want (once each).
+    fn forget_unwanted(&mut self, keep: impl Fn(i64, i64) -> bool) {
+        let gone: Vec<(i64, i64)> = self
+            .delivered
+            .iter()
+            .filter(|&(&id, &version)| !keep(id, version))
+            .map(|(&id, &version)| (id, version))
+            .collect();
+        for (id, version) in gone {
+            self.delivered.remove(&id);
+            self.released.push((id, version));
+        }
+        let gone: Vec<(i64, i64)> = self
+            .failing
+            .iter()
+            .filter(|&&(id, version)| !keep(id, version))
+            .copied()
+            .collect();
+        for key in gone {
+            self.failing.remove(&key);
+            if !self.released.contains(&key) {
+                self.released.push(key);
+            }
         }
     }
 
@@ -182,7 +244,17 @@ impl TagIcons {
             }
         } else {
             self.drop_entry(icon.tag_id);
+            // Another version of the tag's icon: the picture of the old one is not wanted.
+            // (An evicted icon that arrives again at the same version is still
+            // wanted: not a release.)
+            if let Some(old) = self.delivered.remove(&icon.tag_id) {
+                if old != icon.version {
+                    self.released.push((icon.tag_id, old));
+                }
+            }
         }
+        self.failing.remove(&(icon.tag_id, icon.version));
+        self.delivered.insert(icon.tag_id, icon.version);
         self.tick += 1;
         self.bytes += icon.png.len();
         self.order.insert(self.tick, icon.tag_id);
@@ -200,9 +272,11 @@ impl TagIcons {
             let Some((_, oldest)) = self.order.pop_first() else {
                 break;
             };
+            // An eviction frees bytes only; the icon stays wanted and delivered.
             if let Some(entry) = self.cache.remove(&oldest) {
                 self.bytes -= entry.png.len();
-                self.released.push((oldest, entry.version));
+                self.revision += 1;
+                self.evicted.push((oldest, entry.version));
             }
         }
     }
@@ -237,6 +311,14 @@ impl TagIcons {
         for id in stale {
             self.drop_entry(id);
         }
+        self.evicted
+            .retain(|(id, version)| self.wanted.get(id) == Some(version));
+        // A failure of an icon that is no longer wanted is not the adapter's to retry.
+        self.failed
+            .retain(|(id, version)| self.wanted.get(id) == Some(version));
+        let wanted = std::mem::take(&mut self.wanted);
+        self.forget_unwanted(|id, version| wanted.get(&id) == Some(&version));
+        self.wanted = wanted;
         let wanted = &self.wanted;
         self.queue.retain(|id| wanted.contains_key(id));
         self.requested.retain(|id, _| wanted.contains_key(id));
@@ -310,6 +392,12 @@ impl TagIcons {
                 for (id, version) in batch {
                     if self.requested.get(&id) == Some(&version) {
                         self.requested.remove(&id);
+                        if self.wanted.get(&id) == Some(&version) {
+                            if !self.failed.contains(&(id, version)) {
+                                self.failed.push((id, version));
+                            }
+                            self.failing.insert((id, version));
+                        }
                     }
                 }
             }
@@ -322,6 +410,9 @@ impl TagIcons {
         for id in ids {
             self.drop_entry(id);
         }
+        self.forget_unwanted(|_, _| false);
+        self.failed.clear();
+        self.evicted.clear();
         self.wanted.clear();
         self.queue.clear();
         self.requested.clear();

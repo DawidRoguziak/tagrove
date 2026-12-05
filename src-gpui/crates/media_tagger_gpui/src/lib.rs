@@ -18,6 +18,7 @@ pub mod opener;
 pub mod profile;
 pub mod runtime;
 pub mod scenario;
+pub mod tag_icons;
 pub mod thumbs;
 pub mod ui;
 pub mod video;

@@ -25,6 +25,7 @@ pub mod segmented;
 pub mod slider;
 pub mod spinner;
 pub mod switch;
+pub mod tag_chip;
 pub mod text_input;
 pub mod theme;
 pub mod tooltip;

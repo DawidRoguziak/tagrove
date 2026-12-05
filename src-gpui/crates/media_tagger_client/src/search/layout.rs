@@ -34,26 +34,18 @@ pub mod field {
     }
 }
 
-/// A chip of the field (plan new-design-v2, D16; ADR 0072): `inline-flex gap-1 pl-2 pr-1
-/// py-0.5 rounded-full label-sm`, its × a round 14 px button with a 12 px icon. The
-/// chips stand 4 px apart and 4 px before the input, on one line that never wraps.
+/// A chip of the field (plan new-design-v2, D16; ADR 0072): the [`TagChip`]
+/// (`crate::controls::TagChipSize::Search`: 18 px high, a 14 px icon, a 14 px × with a
+/// 12 px cross). The chips stand 4 px apart and 4 px before the input, on one line that
+/// never wraps.
 pub mod chip {
     use crate::{
+        controls::{tag_chip_colors, TagChipColors, TagChipSize},
+        library::TagStyle,
         search::ChipKind,
         theme::{ColorRoles, Rgba},
     };
 
-    pub const PADDING_LEFT: f32 = 8.0;
-    pub const PADDING_RIGHT: f32 = 4.0;
-    pub const PADDING_Y: f32 = 2.0;
-    /// Between the label and the ×.
-    pub const GAP: f32 = 4.0;
-    /// `label-sm`: 11/14 at semibold.
-    pub const FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.label_sm.size;
-    pub const LINE_HEIGHT: f32 = 14.0;
-    /// The × (`w-3.5 h-3.5`) and its icon.
-    pub const REMOVE_SIZE: f32 = 14.0;
-    pub const REMOVE_ICON_SIZE: f32 = 12.0;
     /// Between two chips, and between the last chip and the input (`gap-1`).
     pub const ROW_GAP: f32 = 4.0;
     /// The input keeps this much room (`min-w-[80px]`); the chips before it give way
@@ -70,9 +62,25 @@ pub mod chip {
         }
     }
 
+    /// The colours a chip is drawn in: an included tag in its own colours (its `style`),
+    /// everything else in the look of its kind. An excluded tag keeps the error look
+    /// whatever colours the tag has, so an exclusion is never mistaken for an inclusion.
+    pub fn tag_colors(roles: &ColorRoles, kind: ChipKind, style: TagStyle) -> TagChipColors {
+        let themed = colors(roles, kind);
+        match kind {
+            ChipKind::Tag => tag_chip_colors(style, roles, themed, roles.surface_container_low),
+            ChipKind::NegatedTag | ChipKind::Operator => TagChipColors {
+                background: themed.0,
+                text: themed.1,
+                custom_background: false,
+                custom_text: false,
+            },
+        }
+    }
+
     /// A chip is 18 px high: one `label-sm` line and `py-0.5`.
     pub fn height() -> f32 {
-        LINE_HEIGHT + 2.0 * PADDING_Y
+        TagChipSize::Search.metrics().height
     }
 }
 
@@ -108,7 +116,11 @@ pub mod list {
     /// `p-1.5`, `gap-0.5`.
     pub const PADDING: f32 = 6.0;
     pub const ITEM_GAP: f32 = 2.0;
-    /// An option: `px-2.5 py-[7px]`.
+    /// An option: `px-2.5 py-[7px]`, with the tag's icon before the text and a dot in
+    /// the tag's colour after it.
+    pub const OPTION_GAP: f32 = 8.0;
+    pub const OPTION_ICON_SIZE: f32 = 16.0;
+    pub const OPTION_DOT_SIZE: f32 = 8.0;
     pub const OPTION_PADDING_X: f32 = 10.0;
     pub const OPTION_PADDING_Y: f32 = 7.0;
     /// The active option's fill: `primary` at 12 %.
@@ -179,9 +191,11 @@ mod tests {
     fn a_chip_is_an_18_pixel_pill_with_a_14_pixel_remove_button() {
         use super::chip;
         use crate::{search::ChipKind, theme::Theme};
+        let metrics = crate::controls::TagChipSize::Search.metrics();
         assert_eq!(chip::height(), 18.0);
-        assert_eq!(chip::FONT_SIZE, 11.0);
-        assert!(chip::REMOVE_SIZE <= chip::height());
+        assert_eq!(metrics.font_size, 11.0);
+        assert_eq!(metrics.line_height + 2.0 * metrics.padding_y(false), 18.0);
+        assert!(metrics.remove_size <= chip::height());
         // The chip fits the input's line.
         assert!(chip::height() <= field::INPUT_HEIGHT);
         for theme in [
@@ -200,6 +214,38 @@ mod tests {
             assert_eq!(
                 chip::colors(roles, ChipKind::Operator).1,
                 roles.on_surface_variant
+            );
+        }
+    }
+
+    /// A tag's colours show on its chip; an exclusion keeps the error look whatever
+    /// colours the tag has, and an operator is no tag.
+    #[test]
+    fn an_excluded_tag_keeps_its_error_look_and_an_included_one_takes_its_colours() {
+        use super::chip;
+        use crate::{library::TagStyle, search::ChipKind, theme::Theme};
+        let style = TagStyle {
+            text_color: Some(0x11_22_33_ff),
+            bg_color: Some(0xaa_bb_cc_ff),
+        };
+        for theme in [
+            Theme::from(crate::theme::ThemeName::Light),
+            Theme::from(crate::theme::ThemeName::Dark),
+        ] {
+            let roles = &theme.tokens().roles;
+            let included = chip::tag_colors(roles, ChipKind::Tag, style);
+            assert_eq!(included.background, crate::controls::rgba_of(0xaa_bb_cc_ff));
+            assert_eq!(included.text, crate::controls::rgba_of(0x11_22_33_ff));
+            for kind in [ChipKind::NegatedTag, ChipKind::Operator] {
+                let colors = chip::tag_colors(roles, kind, style);
+                let (fill, ink) = chip::colors(roles, kind);
+                assert_eq!((colors.background, colors.text), (fill, ink));
+                assert!(!colors.custom_background && !colors.custom_text);
+            }
+            let plain = chip::tag_colors(roles, ChipKind::Tag, TagStyle::default());
+            assert_eq!(
+                (plain.background, plain.text),
+                chip::colors(roles, ChipKind::Tag)
             );
         }
     }

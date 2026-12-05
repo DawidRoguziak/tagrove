@@ -15,6 +15,7 @@ mod settings_window;
 mod shell_ported;
 mod shell_window;
 mod support;
+mod tag_chip_window;
 mod tag_editor_window;
 mod text_input;
 mod text_input_owner;

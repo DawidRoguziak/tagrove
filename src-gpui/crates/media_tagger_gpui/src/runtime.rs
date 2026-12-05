@@ -37,7 +37,7 @@ use media_tagger_client::{
     theme::Theme,
 };
 
-use crate::{animations::Animations, thumbs::Thumbnails, ui};
+use crate::{animations::Animations, tag_icons::TagIcons, thumbs::Thumbnails, ui};
 
 /// A wake-up for one waiting task, raised from any thread. Raising it while nobody
 /// waits is remembered until the next wait.
@@ -119,6 +119,8 @@ pub struct Runtime {
     thumbnails: Entity<Thumbnails>,
     /// The animations of the lightbox and the tiles (epic E20).
     animations: Entity<Animations>,
+    /// The decoded pictures of tag icons; they outlive the views that draw chips.
+    tag_icon_images: Entity<TagIcons>,
     /// The clicks of a comparison scenario that wait for their tiles' rows.
     scripted_selection: &'static [ScenarioClick],
     /// A comparison scenario asks for the focus in the search field.
@@ -154,6 +156,7 @@ impl Runtime {
             cx.new(|cx| Thumbnails::new(backend, executor, cx))
         };
         let animations = cx.new(Animations::new);
+        let tag_icon_images = cx.new(|_| TagIcons::new());
         let backend = parts.backend.clone();
         let executor = parts.executor.clone();
         let driver = Driver::with_wake(
@@ -175,6 +178,7 @@ impl Runtime {
             executor,
             thumbnails,
             animations,
+            tag_icon_images,
             scripted_selection: &[],
             scripted_search_focus: false,
             scripted_tag_list_focus: None,
@@ -512,6 +516,11 @@ impl Runtime {
         &self.animations
     }
 
+    /// The decoded pictures of tag icons (see [`crate::tag_icons`]).
+    pub fn tag_icon_images(&self) -> &Entity<TagIcons> {
+        &self.tag_icon_images
+    }
+
     /// The backend of the models.
     pub fn backend(&self) -> &Arc<dyn Backend> {
         &self.backend
@@ -565,6 +574,24 @@ impl Runtime {
         // tickets of its own, and no view is one: dropped here so that it does not
         // pile up with every write.
         self.driver.model_mut().take_library_events();
+        // The icons whose bytes the client dropped: their pictures go with them.
+        let released = self.driver.model_mut().take_released_tag_icons();
+        if !released.is_empty() {
+            self.tag_icon_images
+                .update(cx, |icons, _| icons.release(&released));
+        }
+        // The icons whose bytes were evicted: asked for again if nobody has a picture.
+        let evicted = self.driver.model_mut().take_evicted_tag_icons();
+        if !evicted.is_empty() {
+            self.tag_icon_images
+                .update(cx, |icons, _| icons.bytes_evicted(&evicted));
+        }
+        // The icons whose fetch failed: demanded again after a delay.
+        let failed = self.driver.model_mut().take_failed_tag_icons();
+        if !failed.is_empty() {
+            self.tag_icon_images
+                .update(cx, |icons, cx| icons.fetch_failed(&failed, cx));
+        }
         ui::theme::set_active(self.model().active_theme(), cx);
         cx.notify();
     }

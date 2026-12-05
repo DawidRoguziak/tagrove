@@ -23,6 +23,7 @@ mod segmented;
 mod slider;
 mod spinner;
 mod switch;
+mod tag_chip;
 mod tooltip;
 
 pub use alert::{alert_visuals, AlertTone, AlertVisuals};
@@ -44,6 +45,9 @@ pub use segmented::{
 pub use slider::{slider_visuals, SliderKey, SliderRange, SliderVisuals};
 pub use spinner::{spinner_visuals, DelayedReveal, SpinnerSize, SpinnerVisuals, THUMBNAIL_LOADER};
 pub use switch::{switch_visuals, SwitchState, SwitchVisuals};
+pub use tag_chip::{
+    rgba_of, tag_chip_colors, text_candidates, TagChipColors, TagChipMetrics, TagChipSize,
+};
 pub use tooltip::{
     tooltip_text, tooltip_visuals, TooltipMark, TooltipPresses, TooltipSite, TooltipText,
     TooltipVisuals, TITLE_PROPERTIES_THAT_ARE_NOT_TOOLTIPS, TOOLTIP_SHOW_DELAY, TOOLTIP_SITES,

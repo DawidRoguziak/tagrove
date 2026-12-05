@@ -28,9 +28,10 @@ use gpui::{
     Subscription, TextRun, TextStyle, Toggled, Window,
 };
 use media_tagger_client::{
-    controls::ButtonVariant,
+    controls::{dialog_visuals, tag_chip_colors, ButtonVariant, TagChipSize},
     i18n::{I18n, Language, Params},
     icons::IconName,
+    library::KnownTags,
     overlay::ModalSize,
     runtime::RuntimeInput,
     search::tag_list::{
@@ -53,6 +54,7 @@ use crate::{
         fonts,
         modal::{Modal, ModalEvent, ModalState},
         scrollbar::OverlayScrollbar,
+        tag_chip::{icon_of, look_of, looks_of, show_icons, TagChip, TagChipIcon, TagLook},
         text_input::{outside_text_input, TextInput, TextInputEvent},
         theme::{self, color, weight},
         tooltip::TooltipExt,
@@ -86,6 +88,11 @@ pub const APPLY_ID: &str = "tag-list-apply";
 /// The debug selector of the tag button at `index`.
 pub fn chip_selector(index: usize) -> String {
     format!("tag-list-chip-{index}")
+}
+
+/// The debug selector of the icon of the tag button at `index`.
+pub fn chip_icon_selector(index: usize) -> String {
+    format!("tag-list-chip-icon-{index}")
 }
 
 /// Shift+Enter and Shift+Space on a tag button. A plain Enter or Space activates the
@@ -185,6 +192,13 @@ impl ChipRow {
     }
 }
 
+/// What a tag button draws besides its label: the tag's colours and icon.
+#[derive(Clone, Default)]
+struct ChipDecor {
+    look: TagLook,
+    icon: Option<TagChipIcon>,
+}
+
 pub struct TagListModal {
     runtime: Entity<Runtime>,
     modal: Entity<ModalState>,
@@ -210,7 +224,7 @@ pub struct TagListModal {
     /// The buttons packed into rows, and the rows version and content width they were
     /// packed for.
     packed: ChipRows,
-    packed_for: Option<(u64, u32)>,
+    packed_for: Option<(u64, u32, u64)>,
     /// The buttons drawn by the last render, and how many.
     drawn: Vec<Range<usize>>,
     drawn_chips: usize,
@@ -263,6 +277,10 @@ impl TagListModal {
                 if *event == ModalEvent::Dismiss {
                     this.send(TagListInput::Close, cx);
                 }
+            }),
+            // A decoded tag icon draws on the next frame.
+            cx.observe(&runtime.read(cx).tag_icon_images().clone(), |_, _, cx| {
+                cx.notify()
             }),
             cx.observe_in(&runtime, window, |this, _, window, cx| {
                 this.sync(window, cx)
@@ -508,14 +526,38 @@ impl TagListModal {
         &mut self,
         index: usize,
         row: &ChipRow,
+        decor: &ChipDecor,
         disabled: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = theme::active(cx);
+        let tokens = theme.tokens();
+        let roles = &tokens.roles;
         let tag: &str = &row.tag;
         let mode = row.mode;
-        let visuals = chip_visuals(theme.tokens(), mode);
+        let visuals = chip_visuals(tokens, mode);
+        // The tag's own colours; a tag without any keeps the look of its mode.
+        let colors = tag_chip_colors(
+            decor.look.style,
+            roles,
+            (visuals.background, visuals.text),
+            dialog_visuals(tokens).background,
+        );
+        let coloured = colors.custom_background;
+        // A coloured tag shows its choice as an edge of the choice's colour on its
+        // own fill; the tint of the mode would be lost on it.
+        let border = match (coloured, mode) {
+            (false, _) => visuals.border,
+            (true, Some(TagSelectionMode::Include)) => roles.primary,
+            (true, Some(TagSelectionMode::Exclude)) => roles.error,
+            (true, None) => colors.background,
+        };
+        let hover_border = match (coloured, mode) {
+            (false, _) => visuals.hover_border,
+            (true, None) => roles.outline,
+            (true, Some(_)) => border,
+        };
         let focus = match self.chip_focus.get(tag) {
             Some(focus) => focus.clone(),
             None => {
@@ -556,79 +598,119 @@ impl TagListModal {
                 cx,
             );
         });
-        let chip = div()
-            .id(("tag-list-chip", index))
-            .debug_selector(move || chip_selector(index))
-            .key_context(CHIP_KEY_CONTEXT)
-            .role(Role::Button)
-            .aria_label(row.label.clone())
-            .aria_toggled(if mode.is_some() {
-                Toggled::True
-            } else {
-                Toggled::False
-            })
-            .flex()
-            .flex_none()
-            .items_center()
-            .max_w_full()
-            .px(px(chip::PADDING_X))
-            .py(px(chip::PADDING_Y))
-            .rounded(px(RADII.md))
-            .border_1()
-            .border_color(color(visuals.border))
-            .bg(color(visuals.background))
-            .text_color(color(visuals.text))
-            .text_size(px(TYPOGRAPHY.label_md.size))
-            .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
-            .font_weight(weight(TYPOGRAPHY.weight_medium))
-            .when(focus_visible, |chip| {
-                chip.shadow(vec![BoxShadow {
-                    color: color(visuals.focus_ring),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(0.),
-                    spread_radius: px(chip::FOCUS_RING_WIDTH),
-                    inset: false,
-                }])
-            })
-            // A disabled button shows its title as well.
-            .text_tooltip(row.title.clone(), cx)
-            .child(row.tag.clone());
+        let mut rings = Vec::new();
+        if coloured && mode.is_some() {
+            rings.push(BoxShadow {
+                color: color(border),
+                offset: point(px(0.), px(0.)),
+                blur_radius: px(0.),
+                spread_radius: px(1.),
+                inset: true,
+            });
+        }
+        if focus_visible {
+            rings.push(BoxShadow {
+                color: color(visuals.focus_ring),
+                offset: point(px(0.), px(0.)),
+                blur_radius: px(0.),
+                spread_radius: px(chip::FOCUS_RING_WIDTH),
+                inset: false,
+            });
+        }
+        let chip = TagChip::new(
+            ("tag-list-chip", index),
+            row.tag.clone(),
+            TagChipSize::List,
+            colors,
+            theme,
+        )
+        .icon(decor.icon.clone())
+        .icon_selector(chip_icon_selector(index))
+        .border_color(Some(border))
+        .element()
+        .debug_selector(move || chip_selector(index))
+        .key_context(CHIP_KEY_CONTEXT)
+        .role(Role::Button)
+        .aria_label(row.label.clone())
+        .aria_toggled(if mode.is_some() {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
+        .when(!rings.is_empty(), |chip| chip.shadow(rings))
+        // A disabled button shows its title as well.
+        .text_tooltip(row.title.clone(), cx);
         if disabled {
             return chip.opacity(0.5).cursor_not_allowed().into_any_element();
         }
         chip.track_focus(&focus)
             .cursor_pointer()
             .hover(move |style| {
-                style
-                    .border_color(color(visuals.hover_border))
-                    .bg(color(visuals.hover_background))
+                let style = style.border_color(color(hover_border));
+                if coloured {
+                    style
+                } else {
+                    style.bg(color(visuals.hover_background))
+                }
             })
             .on_click(on_click)
             .on_action(on_exclude)
             .into_any_element()
     }
 
-    /// Packs the buttons into rows `width` wide, once per rows version and width.
-    fn pack_rows(&mut self, width: f32, window: &Window) {
-        let key = (self.rows_version, width.to_bits());
+    /// What the buttons `indices` of `rows` draw besides their label: the tag's colours
+    /// and icon. Asks for the icons it is about to draw.
+    fn decor_of(
+        &self,
+        rows: &[ChipRow],
+        indices: impl Iterator<Item = usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> HashMap<usize, ChipDecor> {
+        let indices: Vec<usize> = indices.collect();
+        let looks = looks_of(
+            &self.runtime,
+            indices.iter().map(|&index| &*rows[index].tag),
+            cx,
+        );
+        show_icons(&self.runtime, &looks, window, cx);
+        let icons = self.runtime.read(cx).tag_icon_images().clone();
+        let icons = icons.read(cx);
+        indices
+            .into_iter()
+            .zip(looks)
+            .map(|(index, look)| {
+                let icon = icon_of(&look, icons);
+                (index, ChipDecor { look, icon })
+            })
+            .collect()
+    }
+
+    /// Packs the buttons into rows `width` wide, once per rows version, width and
+    /// vocabulary: a tag that has an icon is wider by the icon's place.
+    fn pack_rows(&mut self, width: f32, known: &KnownTags, window: &Window) {
+        let key = (self.rows_version, width.to_bits(), known.version());
         if self.packed_for == Some(key) {
             return;
         }
         self.packed_for = Some(key);
+        let metrics = TagChipSize::List.metrics();
         let line_height = window.pixel_snap(px(TYPOGRAPHY.label_md.line_height_px()));
-        let frame_x = 2.0 * (chip::PADDING_X + chip::BORDER);
-        let frame_y = 2.0 * (chip::PADDING_Y + chip::BORDER);
-        let one_line = f32::from(line_height) + frame_y;
         let sizes: Vec<ChipSize> = self
             .rows
             .iter()
             .map(|row| {
-                let chip_width = row.text_width + frame_x;
+                let has_icon = look_of(known, &row.tag).icon.is_some();
+                let chip_width = metrics.chip_width(row.text_width, has_icon, false);
                 // A tag wider than the row wraps inside its button (`max-w-full`).
                 let height = if chip_width <= width {
-                    one_line
+                    metrics.chip_height(f32::from(line_height), has_icon)
                 } else {
-                    chip_text_height(&row.tag, width - frame_x, line_height, window) + frame_y
+                    let wrap = width - metrics.chrome_width(has_icon, false);
+                    metrics.chip_height(
+                        chip_text_height(&row.tag, wrap, line_height, window),
+                        has_icon,
+                    )
                 };
                 ChipSize {
                     width: chip_width,
@@ -848,7 +930,9 @@ impl Render for TagListModal {
                 let width = content_width(&self.scroll);
                 let packed = width > 0.0;
                 if packed {
-                    self.pack_rows(width, window);
+                    let runtime = self.runtime.clone();
+                    let known = runtime.read(cx).model().library().vocabulary();
+                    self.pack_rows(width, known, window);
                 }
                 packed_width = Some(packed.then_some(width));
                 let rows = std::mem::take(&mut self.rows);
@@ -877,6 +961,14 @@ impl Render for TagListModal {
                     let viewport = f32::from(self.scroll.bounds().size.height);
                     let segments = self.packed.rows_to_draw(scroll_top, viewport, focused);
                     let packed = std::mem::take(&mut self.packed);
+                    let decor = self.decor_of(
+                        &rows,
+                        segments
+                            .iter()
+                            .flat_map(|segment| packed.chips_of_rows(segment.clone())),
+                        window,
+                        cx,
+                    );
                     let mut drawn = Vec::with_capacity(segments.len());
                     let mut lines = Vec::new();
                     let mut bottom = 0.0;
@@ -885,7 +977,10 @@ impl Render for TagListModal {
                         for row in segment {
                             let chips: Vec<AnyElement> = packed
                                 .chips(row)
-                                .map(|index| self.chip(index, &rows[index], applying, window, cx))
+                                .map(|index| {
+                                    let decor = decor.get(&index).cloned().unwrap_or_default();
+                                    self.chip(index, &rows[index], &decor, applying, window, cx)
+                                })
                                 .collect();
                             let top = packed.top(row);
                             let height = packed.height(row);
@@ -917,10 +1012,14 @@ impl Render for TagListModal {
                 } else {
                     // Before the list's first layout its width is unknown: the buttons
                     // are drawn in one flex-wrap, and the frame after packs them.
+                    let decor = self.decor_of(&rows, 0..rows.len(), window, cx);
                     let chips: Vec<AnyElement> = rows
                         .iter()
                         .enumerate()
-                        .map(|(index, row)| self.chip(index, row, applying, window, cx))
+                        .map(|(index, row)| {
+                            let decor = decor.get(&index).cloned().unwrap_or_default();
+                            self.chip(index, row, &decor, applying, window, cx)
+                        })
                         .collect();
                     self.drawn.clear();
                     self.drawn.push(0..rows.len());

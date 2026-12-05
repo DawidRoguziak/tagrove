@@ -96,7 +96,7 @@ pub fn editing_disabled(disabled: bool, loading: bool) -> bool {
 
 /// Measures of the editor, in CSS pixels.
 pub mod layout {
-    use crate::theme::{TextStep, RADII, TYPOGRAPHY};
+    use crate::theme::RADII;
 
     /// The frame: `flex flex-wrap items-start gap-1.5 p-2`, a field's radius (12).
     pub const GAP: f32 = 6.0;
@@ -109,18 +109,8 @@ pub mod layout {
     pub const LIGHTBOX_FIELD_GAP: f32 = 12.0;
     /// Bulk dock: `max-h-36`.
     pub const BULK_MAX_HEIGHT: f32 = 144.0;
-    /// A chip (design v2, D19; `chip-input` of the mockups): a pill, `gap-1 pl-2.5
-    /// pr-1.5 py-1`, the tag in Plus Jakarta Sans `label-md` (12/16, 600).
-    pub const CHIP_GAP: f32 = 4.0;
-    pub const CHIP_PADDING_LEFT: f32 = 10.0;
-    pub const CHIP_PADDING_RIGHT: f32 = 6.0;
-    pub const CHIP_PADDING_Y: f32 = 4.0;
-    pub const CHIP_RADIUS: f32 = RADII.full;
-    pub const CHIP_TEXT: TextStep = TYPOGRAPHY.label_md;
-    pub const CHIP_LINE_HEIGHT: f32 = 16.0;
-    /// The remove button: a 16 px circle (`w-4 h-4 rounded-full`) with a 12 px cross.
-    pub const REMOVE_SIZE: f32 = 16.0;
-    pub const REMOVE_ICON_SIZE: f32 = 12.0;
+    /// The chips are [`crate::controls::TagChipSize::Editor`] (design v2, D19; 24 px
+    /// high, 16 px icon and ×).
     /// The field's box: `flex-[1_1_9rem] max-w-full`; the input `h-8`.
     pub const INPUT_BASIS: f32 = 144.0;
     pub const INPUT_HEIGHT: f32 = 32.0;
@@ -324,12 +314,10 @@ mod tests {
             };
             assert_eq!(lightbox.background, fill);
         }
-        assert_eq!(layout::CHIP_RADIUS, crate::theme::RADII.full);
-        assert_eq!(
-            (layout::CHIP_TEXT.size, layout::CHIP_LINE_HEIGHT),
-            (12.0, 16.0)
-        );
-        assert_eq!(layout::REMOVE_SIZE, 16.0);
+        let chip = crate::controls::TagChipSize::Editor.metrics();
+        assert_eq!(chip.radius, crate::theme::RADII.full);
+        assert_eq!((chip.font_size, chip.line_height), (12.0, 16.0));
+        assert_eq!(chip.remove_size, 16.0);
         assert_eq!(layout::RADIUS, 12.0);
     }
 

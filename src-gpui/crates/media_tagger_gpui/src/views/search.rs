@@ -27,15 +27,15 @@ use gpui::{
     SharedString, Stateful, StyledText, Subscription, WeakEntity, Window,
 };
 use media_tagger_client::{
-    controls::{AlertTone, ButtonVariant},
+    controls::{AlertTone, ButtonVariant, TagChipSize},
     i18n::{I18n, Language, Params},
     icons::IconName,
     runtime::RuntimeInput,
     search::{
         layout::{self, chip as chip_layout, field, highlight_runs, list, shortcut_hint},
-        media_kind_label_key, media_kind_value, parse_media_kind_value, split_draft, unchip_last,
-        Chip, ChipKind, Combobox, ComboboxConfig, ComboboxEffect, ComboboxKey, EditorId,
-        SearchCommand, TagSuggestion, MEDIA_KIND_OPTIONS,
+        media_kind_label_key, media_kind_value, parse_media_kind_value, read_tag_token,
+        split_draft, unchip_last, Chip, ChipKind, Combobox, ComboboxConfig, ComboboxEffect,
+        ComboboxKey, EditorId, SearchCommand, TagSuggestion, MEDIA_KIND_OPTIONS,
     },
     shell::{search_row, tools_row},
     shortcuts::{ShortcutCommand, SHORTCUTS},
@@ -45,6 +45,7 @@ use media_tagger_client::{
 
 use super::tag_list::TagListModal;
 use crate::control::hooks::{self, Target};
+use crate::tag_icons::TagIcons;
 use crate::{
     runtime::Runtime,
     ui::{
@@ -54,8 +55,12 @@ use crate::{
         icon::Icon,
         scrollbar::ScrollArea,
         segmented::{SegmentedControl, SegmentedEvent, SegmentedOption},
+        tag_chip::{
+            icon_element, icon_of, looks_of, option_decor, show_icons, OptionDecor, TagChip,
+            TagLook,
+        },
         text_input::{actions as field_actions, TextInput, TextInputEvent},
-        theme::{self, color, weight},
+        theme::{self, color},
         tooltip::TooltipExt,
     },
 };
@@ -96,6 +101,11 @@ pub fn chip_selector(index: usize) -> String {
 /// The debug selector of the × of the chip at `index`.
 pub fn chip_remove_selector(index: usize) -> String {
     format!("search-chip-remove-{index}")
+}
+
+/// The debug selector of the icon of the chip at `index`.
+pub fn chip_icon_selector(index: usize) -> String {
+    format!("search-chip-icon-{index}")
 }
 
 /// The window driver's name for the × of the chip at `index`
@@ -248,6 +258,10 @@ impl SearchBar {
                 if let Some(kind) = parse_media_kind_value(value) {
                     this.send(RuntimeInput::Search(SearchCommand::ApplyKind(kind)), cx);
                 }
+            }),
+            // A decoded tag icon draws on the next frame.
+            cx.observe(&runtime.read(cx).tag_icon_images().clone(), |_, _, cx| {
+                cx.notify()
             }),
             cx.observe_in(&runtime, window, |this, _, window, cx| {
                 this.sync(window, cx)
@@ -571,7 +585,13 @@ impl SearchBar {
         )
     }
 
-    fn suggestion_list(&self, theme: Theme, window: &Window, cx: &Context<Self>) -> AnyElement {
+    fn suggestion_list(
+        &self,
+        decor: Vec<OptionDecor>,
+        theme: Theme,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let this = cx.entity().downgrade();
         let max_height = list::max_height(f32::from(window.viewport_size().height));
         let body = suggestion_list_body(
@@ -582,6 +602,7 @@ impl SearchBar {
                 option_selector,
             },
             self.combobox.items(),
+            decor,
             self.combobox.active(),
             theme,
             &self.suggestions_scroll,
@@ -607,27 +628,39 @@ impl SearchBar {
     }
 }
 
-/// One chip (D16): the token as written on a pill coloured by its kind, an operator in
-/// mono, and a × that removes the token and submits. The × has an accessible name and
-/// no tooltip of its own.
+/// The tag a chip stands for: its token without the exclusion sign and the quotes.
+/// An operator names no tag.
+fn tag_name(chip: &Chip) -> Option<String> {
+    (chip.kind != ChipKind::Operator).then(|| read_tag_token(&chip.label).value)
+}
+
+/// One chip (D16): the token as written on a [`TagChip`] coloured by its kind (a tag in
+/// its own colours, an excluded tag always in the error colours, an operator in mono),
+/// with the tag's icon, and a × that removes the token and submits. The × has an
+/// accessible name and no tooltip of its own.
+#[allow(clippy::too_many_arguments)]
 fn chip_element(
     index: usize,
     chip: &Chip,
+    look: &TagLook,
+    icons: &TagIcons,
     i18n: &I18n<'_>,
     theme: Theme,
     bar: WeakEntity<SearchBar>,
     runtime: WeakEntity<Runtime>,
 ) -> AnyElement {
-    let (fill, ink) = chip_layout::colors(&theme.tokens().roles, chip.kind);
+    let roles = &theme.tokens().roles;
+    let colors = chip_layout::tag_colors(roles, chip.kind, look.style);
+    let metrics = TagChipSize::Search.metrics();
     let name = i18n.t_with(
         "search.removeToken",
         &Params::new().with("tag", chip.label.as_str()),
     );
     let remove = Button::icon(("search-chip-remove", index), IconName::Close, name)
-        .size(chip_layout::REMOVE_SIZE)
-        .icon_size(chip_layout::REMOVE_ICON_SIZE)
+        .size(metrics.remove_size)
+        .icon_size(metrics.remove_icon_size)
         .transparent(true)
-        .tint(Some(ink))
+        .tint(Some(colors.text))
         .debug_selector(chip_remove_selector(index))
         .on_click(move |_, window, cx| {
             crate::runtime::send(
@@ -642,31 +675,23 @@ fn chip_element(
             }
         });
     let target = chip_remove_target(index);
-    div()
-        .id(("search-chip", index))
-        .debug_selector(move || chip_selector(index))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(chip_layout::GAP))
-        .pl(px(chip_layout::PADDING_LEFT))
-        .pr(px(chip_layout::PADDING_RIGHT))
-        .py(px(chip_layout::PADDING_Y))
-        .rounded(px(RADII.full))
-        .bg(color(fill))
-        .text_color(color(ink))
-        .font_family(if chip.kind == ChipKind::Operator {
-            fonts::MONO
-        } else {
-            fonts::SANS
-        })
-        .text_size(px(chip_layout::FONT_SIZE))
-        .line_height(px(chip_layout::LINE_HEIGHT))
-        .font_weight(weight(TYPOGRAPHY.weight_semibold))
-        .whitespace_nowrap()
-        .child(SharedString::from(chip.label.clone()))
-        .child(hooks::target(Target::Button(&target), remove))
-        .into_any_element()
+    TagChip::new(
+        ("search-chip", index),
+        chip.label.clone(),
+        TagChipSize::Search,
+        colors,
+        theme,
+    )
+    .mono(chip.kind == ChipKind::Operator)
+    .icon(icon_of(look, icons))
+    .icon_selector(chip_icon_selector(index))
+    .remove(Some(
+        hooks::target(Target::Button(&target), remove).into_any_element(),
+    ))
+    .element()
+    .debug_selector(move || chip_selector(index))
+    .whitespace_nowrap()
+    .into_any_element()
 }
 
 /// A thin vertical line between the groups of the tools row (`h-3.5 w-px
@@ -701,6 +726,7 @@ pub(crate) struct SuggestionListIds {
 pub(crate) fn suggestion_list_body(
     ids: SuggestionListIds,
     items: &Arc<[TagSuggestion]>,
+    decor: Vec<OptionDecor>,
     active: Option<usize>,
     theme: Theme,
     scroll: &ScrollArea,
@@ -715,6 +741,8 @@ pub(crate) fn suggestion_list_body(
     };
     let option_selector = ids.option_selector;
     let options = items.iter().enumerate().map(|(index, item)| {
+        let decor = decor.get(index).cloned().unwrap_or_default();
+        let icon_id = move || format!("{}-icon", option_selector(index));
         let mut highlights = Vec::new();
         let mut at = 0;
         for (text, bold) in highlight_runs(&item.value, &item.ranges) {
@@ -731,6 +759,9 @@ pub(crate) fn suggestion_list_body(
             .role(Role::ListBoxOption)
             .aria_selected(is_active)
             .w_full()
+            .flex()
+            .items_center()
+            .gap(px(list::OPTION_GAP))
             .px(px(list::OPTION_PADDING_X))
             .py(px(list::OPTION_PADDING_Y))
             .rounded(px(RADII.sm))
@@ -756,7 +787,25 @@ pub(crate) fn suggestion_list_body(
                 cx.stop_propagation();
                 on_pick(index, window, cx);
             })
-            .child(StyledText::new(item.value.clone()).with_highlights(highlights))
+            // The icon of a tag that has one, the text, and a dot in the tag's colour.
+            .children(
+                decor
+                    .icon
+                    .map(|icon| icon_element(icon, list::OPTION_ICON_SIZE, theme, Some(icon_id()))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(StyledText::new(item.value.clone()).with_highlights(highlights)),
+            )
+            .children(decor.dot.map(|dot| {
+                div()
+                    .flex_none()
+                    .size(px(list::OPTION_DOT_SIZE))
+                    .rounded(px(list::OPTION_DOT_SIZE / 2.0))
+                    .bg(color(dot))
+            }))
     });
     let list_selector = ids.list;
     div()
@@ -797,10 +846,20 @@ impl Render for SearchBar {
 
         // The list hangs below the input's own box (`SearchTagator`'s `relative`
         // wrapper), not below the whole field.
+        let decor = if self.combobox.popup() {
+            option_decor(
+                &self.runtime,
+                self.combobox.items().iter().map(|item| item.value.as_str()),
+                window,
+                cx,
+            )
+        } else {
+            Vec::new()
+        };
         let list = self
             .combobox
             .popup()
-            .then(|| self.suggestion_list(theme, window, cx));
+            .then(|| self.suggestion_list(decor, theme, window, cx));
         let input = div()
             .debug_selector(|| INPUT_SELECTOR.to_owned())
             .relative()
@@ -851,6 +910,15 @@ impl Render for SearchBar {
         // caret stay in view; arrows never enter them.
         let draft = self.draft(cx);
         let split = split_draft(&draft);
+        let names: Vec<String> = split
+            .chips
+            .iter()
+            .map(|chip| tag_name(chip).unwrap_or_default())
+            .collect();
+        let looks = looks_of(&self.runtime, names.iter().map(String::as_str), cx);
+        show_icons(&self.runtime, &looks, window, cx);
+        let icons = self.runtime.read(cx).tag_icon_images().clone();
+        let icons = icons.read(cx);
         let chips = (!split.chips.is_empty()).then(|| {
             div()
                 .debug_selector(|| CHIPS_SELECTOR.to_owned())
@@ -868,9 +936,20 @@ impl Render for SearchBar {
                         this.focus(window, cx);
                     }),
                 )
-                .children(split.chips.iter().enumerate().map(|(index, chip)| {
-                    chip_element(index, chip, &i18n, theme, this.clone(), runtime.clone())
-                }))
+                .children(split.chips.iter().zip(&looks).enumerate().map(
+                    |(index, (chip, look))| {
+                        chip_element(
+                            index,
+                            chip,
+                            look,
+                            icons,
+                            &i18n,
+                            theme,
+                            this.clone(),
+                            runtime.clone(),
+                        )
+                    },
+                ))
         });
         let tokens = div()
             .flex()

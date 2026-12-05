@@ -564,10 +564,22 @@ impl AppRuntime {
         &self.tag_icons
     }
 
-    /// The `(tag_id, version)` of the icon bytes that left the cache since the last
-    /// call, so the view can release what it decoded from them.
+    /// The `(tag_id, version)` of the icons that are no longer wanted since the last
+    /// call (another version, no icon, a reset), so the view can release what it
+    /// decoded from them. A byte eviction of the cache is not one.
     pub fn take_released_tag_icons(&mut self) -> Vec<(i64, i64)> {
         self.tag_icons.take_released()
+    }
+
+    /// The `(tag_id, version)` of the icons whose bytes the client's cache evicted since
+    /// the last call (their pictures stay).
+    pub fn take_evicted_tag_icons(&mut self) -> Vec<(i64, i64)> {
+        self.tag_icons.take_evicted()
+    }
+
+    /// The `(tag_id, version)` of the icons whose fetch failed since the last call.
+    pub fn take_failed_tag_icons(&mut self) -> Vec<(i64, i64)> {
+        self.tag_icons.take_failed()
     }
 
     /// The tag list: whether it is open, its pages, the choices and whether Apply

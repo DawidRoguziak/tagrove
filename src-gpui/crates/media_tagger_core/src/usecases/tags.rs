@@ -23,14 +23,12 @@ use crate::{
     models::{
         tag_errors, DeleteTagSummary, RenameTagSummary, SetTagMetaTagsSummary, TagCategory,
         TagCategoryFilter, TagCategoryMove, TagDefinitionPage, TagDefinitionRow, TagIcon, TagInfo,
-        TagLinks,
+        TagLinks, TAG_ICON_SIZE,
     },
     services::db_pool::DatabaseRuntime,
     utils::tags::normalize_and_validate_tags,
 };
 
-/// Side of a stored tag icon in pixels.
-pub const TAG_ICON_SIZE: u32 = 64;
 /// The largest picture file an icon is made from.
 pub const MAX_TAG_ICON_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
 /// The most pixels of a picture an icon is made from (checked from the header, before

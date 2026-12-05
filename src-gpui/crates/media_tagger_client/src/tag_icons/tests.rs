@@ -337,7 +337,120 @@ fn the_cache_is_bounded_by_bytes_and_evicts_the_least_recently_used() {
     assert!(fx.model().bytes(2, 1).is_none());
     assert!(fx.model().bytes(1, 1).is_some());
     assert!(fx.model().bytes(5, 1).is_some());
+    // Eviction frees bytes; the icon is still wanted, so nothing is released, but it is
+    // reported evicted for the adapter's bookkeeping.
+    assert!(fx.driver.model_mut().take_released().is_empty());
+    assert_eq!(fx.driver.model_mut().take_evicted(), [(2, 1)]);
+}
+
+#[test]
+fn an_evicted_icon_is_not_released_but_a_new_version_or_a_reset_is() {
+    let mut fx = Fixture::new();
+    let size = CACHE_BYTES / 2 + 1;
+    let versions = table(&[(1, 1), (2, 1)]);
+    fx.serve(versions.clone(), size);
+    fx.send(vocabulary(vec![tag(1, Some(1)), tag(2, Some(1))]));
+    fx.settle();
+    // Only one fits: the other was evicted, and no release is reported for it.
+    assert_eq!(fx.model().cached_len(), 1);
+    assert!(fx.driver.model_mut().take_released().is_empty());
+
+    // Another version of the evicted tag's icon: the old version is no longer wanted
+    // although its bytes were gone, because the adapter may still hold its picture.
+    *versions.lock().unwrap() = vec![(1, 2), (2, 1)];
+    fx.send(vocabulary(vec![tag(1, Some(2)), tag(2, Some(1))]));
+    fx.settle();
+    assert_eq!(fx.driver.model_mut().take_released(), [(1, 1)]);
+
+    // A reset reports every delivered icon, the evicted ones too.
+    fx.send(TagIconsInput::Reset);
+    let mut released = fx.driver.model_mut().take_released();
+    released.sort_unstable();
+    assert_eq!(released, [(1, 2), (2, 1)]);
+}
+
+#[test]
+fn a_failed_batch_reports_its_wanted_keys() {
+    let mut fx = Fixture::new();
+    fx.backend
+        .on_get_tag_icons(|_| Err::<Vec<TagIcon>, _>(BackendError::rejected("down")));
+    fx.send(vocabulary(vec![tag(1, Some(1)), tag(2, Some(3))]));
+    fx.settle();
+    let mut failed = fx.driver.model_mut().take_failed();
+    failed.sort_unstable();
+    assert_eq!(failed, [(1, 1), (2, 3)]);
+    assert!(fx.driver.model_mut().take_failed().is_empty());
+
+    // The next vocabulary asks again, and the failure is reported again.
+    fx.send(vocabulary(vec![tag(1, Some(2))]));
+    fx.settle();
+    assert_eq!(fx.driver.model_mut().take_failed(), [(1, 2)]);
+}
+
+#[test]
+fn an_evicted_icon_that_arrives_again_is_not_reported_released() {
+    let mut fx = Fixture::new();
+    let size = CACHE_BYTES / 2 + 1;
+    fx.serve(table(&[(1, 1), (2, 1)]), size);
+    fx.send(vocabulary(vec![tag(1, Some(1)), tag(2, Some(1))]));
+    fx.settle();
+    // Only the newer one fits: (1, 1) was evicted and is still wanted.
+    assert!(fx.model().bytes(1, 1).is_none());
+    assert!(fx.driver.model_mut().take_released().is_empty());
+
+    fx.send(TagIconsInput::Demand(vec![1]));
+    fx.settle();
+    assert!(fx.model().bytes(1, 1).is_some());
+    assert!(
+        fx.driver.model_mut().take_released().is_empty(),
+        "the same version again is still wanted"
+    );
+}
+
+#[test]
+fn a_failure_of_an_icon_that_stops_being_wanted_is_dropped_and_released() {
+    let mut fx = Fixture::new();
+    fx.backend
+        .on_get_tag_icons(|_| Err::<Vec<TagIcon>, _>(BackendError::rejected("down")));
+    fx.send(vocabulary(vec![tag(1, Some(1)), tag(2, Some(1))]));
+    fx.settle();
+    let mut failed = fx.driver.model_mut().take_failed();
+    failed.sort_unstable();
+    assert_eq!(failed, [(1, 1), (2, 1)]);
+    assert!(fx.driver.model_mut().take_released().is_empty());
+
+    // Tag 1 gets another version: the adapter's mark of (1, 1) is released, and the
+    // failure of (1, 1) is not reported again.
+    fx.send(vocabulary(vec![tag(1, Some(2)), tag(2, Some(1))]));
+    fx.settle();
+    assert_eq!(fx.driver.model_mut().take_released(), [(1, 1)]);
+    let mut failed = fx.driver.model_mut().take_failed();
+    failed.sort_unstable();
+    assert_eq!(failed, [(1, 2), (2, 1)]);
+
+    // A failure the adapter has not taken yet is not reported once unwanted.
+    fx.send(vocabulary(vec![
+        tag(1, Some(2)),
+        tag(2, Some(1)),
+        tag(3, Some(1)),
+    ]));
+    fx.settle();
+    fx.send(vocabulary(vec![tag(1, Some(2)), tag(2, Some(1))]));
+    fx.settle();
+    let mut failed = fx.driver.model_mut().take_failed();
+    failed.sort_unstable();
+    assert_eq!(failed, [(1, 2), (2, 1)]);
+    assert_eq!(fx.driver.model_mut().take_released(), [(3, 1)]);
+
+    // The adapter holds a retry mark for each; tag 2 leaves the vocabulary and the
+    // mark of its failure must go.
+    fx.send(vocabulary(vec![tag(1, Some(2))]));
+    fx.settle();
     assert_eq!(fx.driver.model_mut().take_released(), [(2, 1)]);
+
+    // A reset releases the failure that is left.
+    fx.send(TagIconsInput::Reset);
+    assert_eq!(fx.driver.model_mut().take_released(), [(1, 2)]);
 }
 
 #[test]

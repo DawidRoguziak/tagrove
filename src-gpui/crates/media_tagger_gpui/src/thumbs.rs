@@ -36,6 +36,7 @@ use media_tagger_client::{
     model::Driver,
     thumbs::{ThumbnailEvent, ThumbnailFetcher, ThumbnailKey, ThumbnailPipeline},
 };
+use media_tagger_core::models::TAG_ICON_SIZE;
 
 use crate::{media::guarded, runtime::WakeSignal};
 
@@ -332,7 +333,42 @@ impl Thumbnails {
 /// Decodes the JPEG bytes of a thumbnail into a picture and its size in bytes.
 /// `None`: the bytes are no picture. Runs on a background thread.
 pub fn decode_picture(bytes: Vec<u8>, renderer: SvgRenderer) -> Option<(Picture, usize)> {
-    let picture = Image::from_bytes(ImageFormat::Jpeg, bytes)
+    decode_picture_as(ImageFormat::Jpeg, bytes, renderer)
+}
+
+/// Decodes the PNG bytes of a tag's icon (the core stores a 64 px RGBA PNG) into a
+/// picture and its size in bytes. `None`: the bytes are no picture, or their header
+/// declares more than [`TAG_ICON_SIZE`] pixels a side (a restored backup is validated
+/// for that, but the decoder does not trust the bytes to be what the core wrote: the
+/// header is read before anything is decoded). Runs on a background thread.
+pub fn decode_png_picture(bytes: Vec<u8>, renderer: SvgRenderer) -> Option<(Picture, usize)> {
+    let (width, height) = png_dimensions(&bytes)?;
+    if width == 0 || height == 0 || width > TAG_ICON_SIZE || height > TAG_ICON_SIZE {
+        return None;
+    }
+    decode_picture_as(ImageFormat::Png, bytes, renderer)
+}
+
+/// The width and height the IHDR chunk of a PNG declares: the 8-byte signature, then
+/// the chunk's length (4), its name (4), the width (4) and the height (4), big-endian.
+fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    let header = bytes.get(..24)?;
+    if header[..8] != SIGNATURE || &header[12..16] != b"IHDR" {
+        return None;
+    }
+    let width = u32::from_be_bytes(header[16..20].try_into().ok()?);
+    let height = u32::from_be_bytes(header[20..24].try_into().ok()?);
+    Some((width, height))
+}
+
+/// Decodes `bytes` of `format` into a picture and its size in bytes.
+pub fn decode_picture_as(
+    format: ImageFormat,
+    bytes: Vec<u8>,
+    renderer: SvgRenderer,
+) -> Option<(Picture, usize)> {
+    let picture = Image::from_bytes(format, bytes)
         .to_image_data(renderer)
         .ok()?;
     let size = picture.size(0);

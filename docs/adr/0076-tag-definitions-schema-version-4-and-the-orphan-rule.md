@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-05
 - Areas: database, backup and restore, data safety
-- Related: [database](../subsystems/database.md#tag-definitions-and-the-orphan-rule), [data safety](../subsystems/data-safety-and-portability.md#database-bundle-format), plan [tags v2](../plans/tags-v2/README.md) (stage 1), [ADR 0059](0059-release-profile-opens-the-tauri-library-without-migration.md)
+- Related: [database](../subsystems/database.md#tag-definitions-and-the-orphan-rule), [data safety](../subsystems/data-safety-and-portability.md#database-bundle-format), plan [tags v2](../plans/tags-v2/README.md) (stage 1), [ADR 0059](0059-release-profile-opens-the-tauri-library-without-migration.md), narrowed by [ADR 0079](0079-tag-icons-are-exactly-64-px.md) (icon size)
 
 ## Context
 

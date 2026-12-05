@@ -396,6 +396,8 @@ pub enum Busy {
     Thumbnails,
     /// The lightbox reads or decodes its original.
     Original,
+    /// A tag icon is being fetched or decoded (a failed fetch's retry delay is rest).
+    TagIcons,
     /// A dialog fades in or out.
     ModalFade,
     /// The gallery waits for its scroll to end before it asks for thumbnails.
@@ -417,12 +419,13 @@ pub enum Busy {
 }
 
 impl Busy {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Backend,
         Self::Replies,
         Self::Timers,
         Self::Thumbnails,
         Self::Original,
+        Self::TagIcons,
         Self::ModalFade,
         Self::ScrollIdle,
         Self::TooltipDelay,
@@ -440,6 +443,7 @@ impl Busy {
             Self::Timers => "timers",
             Self::Thumbnails => "thumbnails",
             Self::Original => "original",
+            Self::TagIcons => "tag-icons",
             Self::ModalFade => "modal-fade",
             Self::ScrollIdle => "scroll-idle",
             Self::TooltipDelay => "tooltip-delay",

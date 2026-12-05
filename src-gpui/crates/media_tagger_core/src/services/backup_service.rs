@@ -2417,7 +2417,7 @@ mod tests {
                    SELECT id, 1, 255 FROM tags WHERE name = 'dana';
                  INSERT INTO tag_meta(tag_id) SELECT id FROM tags WHERE name = 'blond';
                  INSERT INTO tag_icons(tag_id, png, version)
-                   SELECT id, x'89504E470D0A1A0A00', 2 FROM tags WHERE name = 'dana';
+                   SELECT id, x'89504E470D0A1A0A0000000D49484452000000400000004000', 2 FROM tags WHERE name = 'dana';
                  INSERT INTO tag_links(tag_id, meta_tag_id) SELECT a.id, b.id FROM tags a, tags b
                    WHERE a.name = 'dana' AND b.name = 'blond';",
             )

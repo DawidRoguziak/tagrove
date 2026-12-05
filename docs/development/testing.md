@@ -20,7 +20,7 @@ Despite its filename, `backend_e2e.rs` is a Rust test of the core: one temporary
 | Command | Runs |
 | --- | --- |
 | `bun run test:rust` | `cargo nextest run --manifest-path src-gpui/Cargo.toml --locked --workspace` through `scripts/cargo-dev.mjs` ([build cost](#build-cost)): every Rust test of the three crates in one run ([test runner](#test-runner)). |
-| `bun run test:backend` | nextest over the core's unit tests and its integration binary `core` (modules `architecture_boundaries`, `backend_e2e`, `backend_integration`, `backend_runtime`, `tag_vocabulary`, `thumbnail_bulk`, `thumbnail_clear`). The measurements (`grid_baseline`, `metadata_scale`, `tag_save_benchmark`) are the binary `measure`, built only with `--features measure`. `test:backend:integration` and `test:backend:e2e` run one module with `cargo test` (`--test core backend_integration::`). |
+| `bun run test:backend` | nextest over the core's unit tests and its integration binary `core` (modules `architecture_boundaries`, `backend_e2e`, `backend_integration`, `backend_runtime`, `tag_vocabulary`, `thumbnail_bulk`, `thumbnail_clear`). The measurements (`grid_baseline`, `metadata_scale`, `meta_tag_search`, `tag_save_benchmark`) are the binary `measure`, built only with `--features measure`. `test:backend:integration` and `test:backend:e2e` run one module with `cargo test` (`--test core backend_integration::`). |
 | `bun run test:client` | `cargo nextest run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client`: unit tests and the integration binary `client`. |
 | `bun run test:gpui` | `cargo nextest run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui`: unit tests and the test binaries `gallery`, `lightbox`, `views`, `process` and `large_picture_memory`. |
 | `bun run test:e2e:gpui` | One `gpui:control` session and the specs of `e2e/gpui/specs/` (default: the `core` tier, plus `video` when libmpv is found); `-- --tier core\|video\|scale\|all`, `-- --spec <name>`, `-- --list`. Display-bound and serial. |
@@ -52,7 +52,7 @@ Every integration test of a crate is a module of a few test binaries, so a chang
 | Crate | Binary | Modules |
 | --- | --- | --- |
 | `media_tagger_core` | `core` | `architecture_boundaries`, `backend_e2e`, `backend_integration`, `backend_runtime`, `tag_vocabulary`, `thumbnail_bulk`, `thumbnail_clear`, `support` |
-| `media_tagger_core` | `measure` (feature `measure`) | `grid_baseline`, `metadata_scale`, `tag_save_benchmark`: ignored measurements |
+| `media_tagger_core` | `measure` (feature `measure`) | `grid_baseline`, `metadata_scale`, `meta_tag_search`, `tag_save_benchmark`: ignored measurements |
 | `media_tagger_client` | `client` | every client integration test file, `support` |
 | `media_tagger_gpui` | `gallery` | `gallery_grid`, `gallery_position`, `gallery_position_render`, `gallery_selection`, `bulk_dock_window`, `bulk_dock_ported`, `tag_list_window`, `support` |
 | `media_tagger_gpui` | `lightbox` | `lightbox_window`, `lightbox_ported`, `lightbox_render`, `large_pictures`, `video_window`, `video_ported`, `animation_window`, `support` |

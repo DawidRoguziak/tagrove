@@ -727,6 +727,55 @@ fn set_tag_meta_tags_replaces_the_links_and_refuses_a_cycle() {
 }
 
 #[test]
+fn a_search_for_a_meta_tag_finds_its_members_and_a_member_write_reports_the_meta_tag() {
+    let core = library(3);
+    let backend = core.backend();
+    let all = everything(backend, "gallery");
+    let [dana, blond, cat] = [0, 1, 2].map(|index| all.items[index].id);
+    backend
+        .set_asset_tags(dana, vec!["dana".into()], None)
+        .unwrap();
+    backend
+        .set_asset_tags(blond, vec!["blond".into()], None)
+        .unwrap();
+    backend
+        .set_asset_tags(cat, vec!["cat".into()], None)
+        .unwrap();
+    backend
+        .set_tag_meta_tags(tag_id(backend, "dana"), vec!["blond".into()])
+        .unwrap();
+
+    let mut included = AssetQueryRequest::new("included", 1);
+    included.tags_and = vec!["blond".into()];
+    let session = query(backend, included);
+    let mut found = ids(&session.items);
+    found.sort_unstable();
+    let mut expected = vec![dana, blond];
+    expected.sort_unstable();
+    assert_eq!(found, expected);
+    let mut excluded = AssetQueryRequest::new("excluded", 1);
+    excluded.tags_not = vec!["blond".into()];
+    assert_eq!(ids(&query(backend, excluded).items), [cat]);
+
+    // The impact names the meta-tag too, so the client's rule refreshes a
+    // filter on `blond`; the session of `blond` is stale in the core.
+    let written = backend
+        .set_asset_tags(cat, vec!["dana".into()], None)
+        .unwrap();
+    assert_eq!(
+        written.query_impact,
+        TagQueryImpact::Tags {
+            changed_tags: vec!["blond".into(), "cat".into(), "dana".into()],
+            tag_count_changed: false,
+        }
+    );
+    assert!(matches!(
+        backend.get_asset_query_page(session.id, 0, 10).unwrap(),
+        AssetQueryPageResult::Stale
+    ));
+}
+
+#[test]
 fn tag_categories_are_created_edited_ordered_and_deleted() {
     let core = library(0);
     let backend = core.backend();

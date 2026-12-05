@@ -2,7 +2,10 @@
 //! (`src/library/metadata/queryImpact.ts`).
 //!
 //! The backend reports what a tag write touched as a `TagQueryImpact`; the applied
-//! filters decide whether the current result can have changed.
+//! filters decide whether the current result can have changed. The client does not
+//! know the meta-tag closures of search (ADR 0078): the core widens the changed tags
+//! of a write to every meta-tag above them, so a filter on a meta-tag is named by the
+//! impact of a write on one of its members and the rule below stays a name match.
 
 use media_tagger_core::models::TagQueryImpact;
 
@@ -103,6 +106,33 @@ mod tests {
         assert!(!tag_mutation_requires_refresh(
             &tags(&["cat"], true),
             &LibraryFilters::default()
+        ));
+    }
+
+    /// ADR 0078: a write on `dana`, which has the meta-tag `blond`, comes back with
+    /// both names, so a filter on the meta-tag restarts and an unrelated one does not.
+    #[test]
+    fn a_widened_impact_restarts_a_filter_on_a_meta_tag_of_the_changed_tag() {
+        let member_write = tags(&["blond", "dana"], false);
+        let on_meta = LibraryFilters {
+            include: vec!["blond".into()],
+            ..LibraryFilters::default()
+        };
+        let without_meta = LibraryFilters {
+            exclude: vec!["blond".into()],
+            ..LibraryFilters::default()
+        };
+        let unrelated = LibraryFilters {
+            include: vec!["cat".into()],
+            ..LibraryFilters::default()
+        };
+
+        assert!(tag_mutation_requires_refresh(&member_write, &on_meta));
+        assert!(tag_mutation_requires_refresh(&member_write, &without_meta));
+        assert!(!tag_mutation_requires_refresh(&member_write, &unrelated));
+        assert!(!tag_mutation_requires_refresh(
+            &tags(&["cat"], false),
+            &on_meta
         ));
     }
 

@@ -7,5 +7,6 @@
 //! ```
 
 mod grid_baseline;
+mod meta_tag_search;
 mod metadata_scale;
 mod tag_save_benchmark;

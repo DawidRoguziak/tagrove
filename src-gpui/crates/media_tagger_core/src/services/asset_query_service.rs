@@ -1669,6 +1669,64 @@ mod tests {
         assert_eq!(revision, bulk.revision);
     }
 
+    /// ADR 0078: a session of a meta-tag goes stale when a link changes and when a
+    /// member is written, and stays current when an unrelated tag is written.
+    #[test]
+    fn a_meta_tag_session_follows_link_changes_and_member_writes() {
+        let target = test_db(4);
+        let mut conn = db::open_connection(&target.path).unwrap();
+        db::set_asset_tags_with_revision(&mut conn, 1, &["dana".into()]).unwrap();
+        db::set_asset_tags_with_revision(&mut conn, 2, &["blond".into()]).unwrap();
+        let manager = AssetQueryManager::new();
+        let filter = filters(&["blond"]);
+        let mut generation = 0;
+        let mut session = |manager: &AssetQueryManager| {
+            generation += 1;
+            let request = manager.begin_request("test", generation);
+            ready_id(start(manager, &target.path, &filter, request, generation))
+        };
+        let position = |manager: &AssetQueryManager, id: u64, asset: i64| {
+            manager
+                .position(&target.runtime.admit().unwrap(), id, asset)
+                .unwrap()
+        };
+
+        let (before_link, _, total) = session(&manager);
+        assert_eq!(total, 1);
+        let dana: i64 = conn
+            .query_row("SELECT id FROM tags WHERE name = 'dana'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        db::set_tag_meta_tags(&mut conn, dana, &["blond".into()]).unwrap();
+        assert_eq!(
+            position(&manager, before_link, 2),
+            AssetQueryPositionResult::Stale
+        );
+
+        let (linked, _, total) = session(&manager);
+        assert_eq!(total, 2);
+        db::set_asset_tags_with_revision(&mut conn, 3, &["cat".into()]).unwrap();
+        assert!(matches!(
+            position(&manager, linked, 1),
+            AssetQueryPositionResult::Resolved { .. }
+        ));
+        db::set_asset_tags_with_revision(&mut conn, 4, &["dana".into()]).unwrap();
+        assert_eq!(
+            position(&manager, linked, 1),
+            AssetQueryPositionResult::Stale
+        );
+
+        let (member_written, _, total) = session(&manager);
+        assert_eq!(total, 3);
+        db::set_tag_meta_tags(&mut conn, dana, &[]).unwrap();
+        assert_eq!(
+            position(&manager, member_written, 1),
+            AssetQueryPositionResult::Stale
+        );
+        assert_eq!(session(&manager).2, 1);
+    }
+
     #[test]
     fn removed_tag_markers_survive_orphan_cleanup_and_recreation() {
         let target = test_db(20);

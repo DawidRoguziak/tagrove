@@ -93,12 +93,12 @@ CREATE INDEX IF NOT EXISTS idx_tag_meta_category ON tag_meta(category_id);
 ### Semantyka wyszukiwania z meta-tagami
 
 - Dla każdego tagu `T` z zapytania rdzeń wylicza w tej samej transakcji odczytu domknięcie `G(T) = {T} ∪ {A : A ma meta-tag z G(T)}`. Domknięcie jest przechodnie: `dawid → blond-włosy → jasne` sprawia, że `jasne` znajduje `dawid`.
-- **Włączanie.** Każde `T` daje osobną klauzulę `EXISTS(asset_tags … tag_id IN G(T))`, połączoną z resztą przez AND. Dotychczasowe `HAVING COUNT(*) = n` przestaje być poprawne, gdy grupy się nakładają. Używany jest indeks `idx_asset_tags_tag_asset`.
+- **Włączanie.** Każde `T` daje osobną klauzulę półzłączenia `a.id IN (SELECT asset_id FROM asset_tags WHERE tag_id IN G(T))` (to samo co `EXISTS`, ale nieskorelowane; skorelowane `EXISTS` w pomiarze nie skończyło się w minutach), połączoną z resztą przez AND. Dotychczasowe `HAVING COUNT(*) = n` przestaje być poprawne, gdy grupy się nakładają. Używany jest indeks `idx_asset_tags_tag_asset`.
 - **Wykluczanie.** `-T` wyklucza media z dowolnym tagiem z `G(T)`, czyli `-blond-włosy` ukrywa też `dawid`.
-- **Zależności sesji.** Znaczniki `tag:<nazwa>` wszystkich członków domknięcia. Każda zmiana linku, usunięcie taga i zmiana nazwy podbijają rewizję `general` w tej samej transakcji.
+- **Zależności sesji.** Sesja zależy jak dotąd od znaczników `tag:<nazwa>` tagów z filtra. Zapis tagów na medium poszerza swój wpływ o wszystkie meta-tagi nad zmienionymi tagami i podbija także ich znaczniki (ADR 0078), więc zapis na `dawid` unieważnia sesję `blond-włosy`. Każda zmiana linku, usunięcie taga i zmiana nazwy podbijają rewizję `general` w tej samej transakcji.
 - **Bez zmian:** `tags:N`, które liczy tylko bezpośrednie tagi, `gN:` i zapytanie bez filtra.
 - **Cykle.** Zapis linku odmawia, gdy powstałby cykl. Walidacja kopii pilnuje tego samego.
-- Klient (`query_impact.rs`) nie zna domknięcia. Po zapisie tagów na medium odświeża zapytanie, gdy aktywny filtr ma jakiekolwiek tagi, a jakiś zmieniony tag ma meta-tagi albo jest meta-tagiem. Do tego potrzebna jest flaga w `TagInfo`, dzięki której tańsza reguła zostaje dla zwykłych tagów.
+- Klient (`query_impact.rs`) nie zna domknięcia. Rdzeń zwraca w `TagQueryImpact` zmienione tagi poszerzone o meta-tagi nad nimi, więc dotychczasowa reguła (odświeżaj, gdy filtr nazywa zmieniony tag) działa bez flagi `has_links` po stronie klienta, a zwykłe tagi zostają przy tańszej regule.
 
 ### Kategorie
 

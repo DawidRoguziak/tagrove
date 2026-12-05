@@ -511,17 +511,149 @@ pub(super) const SORT_KEY_ORDER_SQL: &str = "sort_bucket_time DESC, sort_bucket_
 
 const CANCEL_CHECK_INTERVAL: usize = 256;
 
-/// Resolves tag names to IDs. `tags.name` is `COLLATE NOCASE`, so the match is
-/// the same as the former name join.
-fn resolve_tag_ids(conn: &Connection, names: &[String]) -> anyhow::Result<Vec<i64>> {
-    let placeholders = vec!["?"; names.len()].join(",");
-    let mut stmt = conn.prepare(&format!(
-        "SELECT id FROM tags WHERE name IN ({placeholders})"
-    ))?;
-    let ids = stmt
-        .query_map(rusqlite::params_from_iter(names.iter()), |row| row.get(0))?
-        .collect::<Result<Vec<i64>, _>>()?;
-    Ok(ids)
+/// Resolves one tag name to its ID. `tags.name` is `COLLATE NOCASE`, so the match
+/// is the same as the former name join.
+fn resolve_tag_id(conn: &Connection, name: &str) -> anyhow::Result<Option<i64>> {
+    conn.prepare_cached("SELECT id FROM tags WHERE name = ?1")?
+        .query_row([name], |row| row.get(0))
+        .optional()
+        .map_err(Into::into)
+}
+
+/// A recursive CTE `{name}(id)` holding the meta-tag closure of the seed tags
+/// (ADR 0078): the seeds and every tag that has a meta-tag already in the closure,
+/// transitively. Each step is a search of `idx_tag_links_meta`; `UNION` keeps
+/// every tag once, so the recursion ends even on a cyclic link set (which the
+/// writers and the backup check refuse).
+fn meta_tag_closure_cte(name: &str, seeds: usize) -> String {
+    let placeholders = vec!["?"; seeds].join(",");
+    format!(
+        "{name}(id) AS (
+           SELECT id FROM tags WHERE id IN ({placeholders})
+           UNION
+           SELECT l.tag_id FROM tag_links l JOIN {name} g ON l.meta_tag_id = g.id
+         )"
+    )
+}
+
+/// The statement a filtered query runs, or why none is needed.
+pub(super) enum FilteredOrderQuery {
+    /// An included tag does not exist, so its closure is empty and nothing matches.
+    NoMatch,
+    /// Nothing filters (excluding only unknown tags included): the sort-key index
+    /// gives the order directly.
+    Unfiltered,
+    /// The rows to order, with their positional values in statement order.
+    Filtered {
+        sql: String,
+        values: Vec<rusqlite::types::Value>,
+    },
+}
+
+/// Builds the statement of a filtered query. Tag filters follow ADR 0078: each
+/// included tag `T` is one semi-join on its meta-tag closure `G(T)` (ANDed), and
+/// the excluded tags are one anti-join on the closure of all of them. Tag names
+/// resolve here and the closures are recursive CTEs of the statement, so both are
+/// read in the caller's read transaction.
+pub(super) fn filtered_order_query(
+    conn: &Connection,
+    tags_and: &[String],
+    tags_not: &[String],
+    kind: Option<&str>,
+    favorites_only: bool,
+    meta_filter: Option<&AssetMetaFilter>,
+) -> anyhow::Result<FilteredOrderQuery> {
+    use rusqlite::types::Value;
+
+    let mut where_clauses = Vec::<String>::new();
+    let mut values = Vec::<Value>::new();
+    // The closures come first in the statement text, so their values do too.
+    let mut closures = Vec::<String>::new();
+    let mut closure_values = Vec::<Value>::new();
+
+    if let Some(kind) = kind {
+        where_clauses.push("a.kind = ?".to_string());
+        values.push(Value::Text(kind.to_string()));
+    }
+    if favorites_only {
+        where_clauses.push("a.is_favorite = 1".to_string());
+    }
+    let mut included = Vec::<i64>::with_capacity(tags_and.len());
+    for name in tags_and {
+        let Some(id) = resolve_tag_id(conn, name)? else {
+            return Ok(FilteredOrderQuery::NoMatch);
+        };
+        if !included.contains(&id) {
+            included.push(id);
+        }
+    }
+    for (index, id) in included.iter().enumerate() {
+        // One clause per included tag: the closures of two tags may overlap, so a
+        // count of matching assignments (the former `HAVING COUNT(*) = n`) is
+        // wrong. Uncorrelated, so SQLite builds the asset set once from
+        // `idx_asset_tags_tag_asset`; asset_id is NOT NULL, so IN is exactly EXISTS.
+        let name = format!("included_{index}");
+        closures.push(meta_tag_closure_cte(&name, 1));
+        closure_values.push(Value::Integer(*id));
+        where_clauses.push(format!(
+            "a.id IN (
+              SELECT asset_id FROM asset_tags WHERE tag_id IN (SELECT id FROM {name})
+            )"
+        ));
+    }
+    let mut excluded = Vec::<i64>::with_capacity(tags_not.len());
+    for name in tags_not {
+        if let Some(id) = resolve_tag_id(conn, name)? {
+            if !excluded.contains(&id) {
+                excluded.push(id);
+            }
+        }
+    }
+    if !excluded.is_empty() {
+        // One closure of every excluded tag. Uncorrelated: SQLite builds the
+        // excluded-ID set once instead of probing asset_tags per row. asset_id is
+        // NOT NULL, so NOT IN is exactly NOT EXISTS here.
+        closures.push(meta_tag_closure_cte("excluded", excluded.len()));
+        closure_values.extend(excluded.iter().copied().map(Value::Integer));
+        where_clauses.push(
+            "a.id NOT IN (
+              SELECT asset_id FROM asset_tags WHERE tag_id IN (SELECT id FROM excluded)
+            )"
+            .to_string(),
+        );
+    }
+    match meta_filter {
+        Some(AssetMetaFilter::HasNoTags { tag_count }) => {
+            where_clauses.push("a.tag_count = ?".to_string());
+            values.push(Value::Integer(*tag_count));
+        }
+        Some(AssetMetaFilter::GroupName { group_name }) => {
+            where_clauses.push("a.media_group_key_normalized = ?".to_string());
+            values.push(Value::Text(group_name.trim().to_lowercase()));
+        }
+        None => {}
+    }
+
+    if where_clauses.is_empty() {
+        return Ok(FilteredOrderQuery::Unfiltered);
+    }
+    let with = if closures.is_empty() {
+        String::new()
+    } else {
+        format!("WITH RECURSIVE {} ", closures.join(", "))
+    };
+    let sql = format!(
+        "{with}SELECT a.id, a.modified_at, a.sort_bucket_id, a.sort_group_null_order,
+                a.media_group_order
+         FROM assets a
+         WHERE {}",
+        where_clauses.join(" AND ")
+    );
+    closure_values.extend(values);
+    Ok(FilteredOrderQuery::Filtered {
+        sql,
+        values: closure_values,
+    })
 }
 
 /// One filtered row with the stored keys needed to rebuild its bucket order.
@@ -546,6 +678,11 @@ struct FilteredOrderRow {
 /// trigger-maintained whole-bucket keys in `idx_assets_sort_key` give the order
 /// directly. With filters, `sort_bucket_id` identifies the bucket and the
 /// matching-member statistics are recomputed here.
+///
+/// Tag filters follow the meta-tag semantics of ADR 0078: an included tag `T`
+/// matches an asset that carries any tag of its closure `G(T)`, and an excluded
+/// tag drops every asset that carries any tag of its closure
+/// ([`filtered_order_query`]).
 pub fn try_list_ordered_asset_ids_with_meta(
     conn: &Connection,
     tags_and: &[String],
@@ -555,95 +692,35 @@ pub fn try_list_ordered_asset_ids_with_meta(
     meta_filter: Option<&AssetMetaFilter>,
     cancel_check: impl Fn() -> bool,
 ) -> anyhow::Result<Option<OrderedAssetIds>> {
-    use rusqlite::types::Value;
-
     use super::query_sections::SectionBuilder;
 
-    let mut where_clauses = Vec::<String>::new();
-    let mut values = Vec::<Value>::new();
-
-    if let Some(kind) = kind {
-        where_clauses.push("a.kind = ?".to_string());
-        values.push(Value::Text(kind.to_string()));
-    }
-    if favorites_only {
-        where_clauses.push("a.is_favorite = 1".to_string());
-    }
-    if !tags_and.is_empty() {
-        let tag_ids = resolve_tag_ids(conn, tags_and)?;
-        // The former `HAVING COUNT(DISTINCT t.id) = <names>` matched nothing
-        // when a name was missing or two names denoted the same tag.
-        if tag_ids.len() != tags_and.len() {
-            return Ok(Some(OrderedAssetIds {
-                ids: Vec::new(),
-                sections: Some(Vec::new()),
-            }));
-        }
-        let placeholders = vec!["?"; tag_ids.len()].join(",");
-        where_clauses.push(format!(
-            "a.id IN (
-              SELECT asset_id FROM asset_tags
-              WHERE tag_id IN ({placeholders})
-              GROUP BY asset_id
-              HAVING COUNT(*) = ?
-            )"
-        ));
-        values.extend(tag_ids.iter().copied().map(Value::Integer));
-        values.push(Value::Integer(tag_ids.len() as i64));
-    }
-    if !tags_not.is_empty() {
-        let tag_ids = resolve_tag_ids(conn, tags_not)?;
-        if !tag_ids.is_empty() {
-            let placeholders = vec!["?"; tag_ids.len()].join(",");
-            // Uncorrelated: SQLite builds the excluded-ID set once instead of
-            // probing asset_tags per row. asset_id is NOT NULL, so NOT IN is
-            // exactly NOT EXISTS here.
-            where_clauses.push(format!(
-                "a.id NOT IN (
-                  SELECT asset_id FROM asset_tags WHERE tag_id IN ({placeholders})
-                )"
-            ));
-            values.extend(tag_ids.iter().copied().map(Value::Integer));
-        }
-    }
-    match meta_filter {
-        Some(AssetMetaFilter::HasNoTags { tag_count }) => {
-            where_clauses.push("a.tag_count = ?".to_string());
-            values.push(Value::Integer(*tag_count));
-        }
-        Some(AssetMetaFilter::GroupName { group_name }) => {
-            where_clauses.push("a.media_group_key_normalized = ?".to_string());
-            values.push(Value::Text(group_name.trim().to_lowercase()));
-        }
-        None => {}
-    }
-
-    // Excluding only unknown tags filters nothing, so it takes the index path.
-    if where_clauses.is_empty() {
-        let mut stmt = conn.prepare_cached(&format!(
-            "SELECT id FROM assets ORDER BY {SORT_KEY_ORDER_SQL}"
-        ))?;
-        let rows = stmt.query_map([], |row| row.get(0))?;
-        let mut ids = Vec::new();
-        for (index, row) in rows.enumerate() {
-            if index % CANCEL_CHECK_INTERVAL == 0 && cancel_check() {
-                return Ok(None);
+    let (sql, values) =
+        match filtered_order_query(conn, tags_and, tags_not, kind, favorites_only, meta_filter)? {
+            FilteredOrderQuery::NoMatch => {
+                return Ok(Some(OrderedAssetIds {
+                    ids: Vec::new(),
+                    sections: Some(Vec::new()),
+                }));
             }
-            ids.push(row?);
-        }
-        return Ok(Some(OrderedAssetIds {
-            ids,
-            sections: None,
-        }));
-    }
-
-    let sql = format!(
-        "SELECT a.id, a.modified_at, a.sort_bucket_id, a.sort_group_null_order,
-                a.media_group_order
-         FROM assets a
-         WHERE {}",
-        where_clauses.join(" AND ")
-    );
+            FilteredOrderQuery::Unfiltered => {
+                let mut stmt = conn.prepare_cached(&format!(
+                    "SELECT id FROM assets ORDER BY {SORT_KEY_ORDER_SQL}"
+                ))?;
+                let rows = stmt.query_map([], |row| row.get(0))?;
+                let mut ids = Vec::new();
+                for (index, row) in rows.enumerate() {
+                    if index % CANCEL_CHECK_INTERVAL == 0 && cancel_check() {
+                        return Ok(None);
+                    }
+                    ids.push(row?);
+                }
+                return Ok(Some(OrderedAssetIds {
+                    ids,
+                    sections: None,
+                }));
+            }
+            FilteredOrderQuery::Filtered { sql, values } => (sql, values),
+        };
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
         Ok(FilteredOrderRow {

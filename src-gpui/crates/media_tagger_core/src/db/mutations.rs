@@ -1070,9 +1070,9 @@ pub fn set_asset_tags_in_category_with_revision(
                 .query_row(params![category_id], |row| row.get::<_, bool>(0))?;
             anyhow::ensure!(exists, "{}", crate::models::tag_errors::CATEGORY_NOT_FOUND);
         }
-        let outcome =
+        let mut outcome =
             set_asset_tags_in_category_in_tx(tx, asset_id, &normalized, new_tags_category)?;
-        let revision = bump_tag_revision(tx, &outcome.query_impact)?;
+        let revision = bump_tag_revision(tx, &mut outcome.query_impact)?;
         Ok(SetAssetTagsSummary {
             asset_id,
             changed: outcome.changed,
@@ -1177,7 +1177,7 @@ pub(crate) fn merge_asset_tags_bulk_in_tx(
             });
         }
     }
-    let revision = bump_tag_revision(tx, &query_impact)?;
+    let revision = bump_tag_revision(tx, &mut query_impact)?;
     Ok(TagMergeOutcome {
         results,
         processed,
@@ -1256,7 +1256,7 @@ pub(crate) fn merge_tags_into_selection_in_tx(
         [],
     )?;
     tx.execute("DELETE FROM temp.selection_merge_ids", [])?;
-    let query_impact = if changed_tags.is_empty() {
+    let mut query_impact = if changed_tags.is_empty() {
         TagQueryImpact::None
     } else {
         changed_tags.sort();
@@ -1266,7 +1266,7 @@ pub(crate) fn merge_tags_into_selection_in_tx(
             tag_count_changed: true,
         }
     };
-    let revision = bump_tag_revision(tx, &query_impact)?;
+    let revision = bump_tag_revision(tx, &mut query_impact)?;
     Ok(TagMergeOutcome {
         results: Vec::new(),
         processed: processed as usize,

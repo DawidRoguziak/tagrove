@@ -116,5 +116,6 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0076](0076-tag-definitions-schema-version-4-and-the-orphan-rule.md) | Tag definitions, schema version 4 and the orphan rule | Accepted; its icon size rule narrowed by [0079](0079-tag-icons-are-exactly-64-px.md) | 2026-12-05 |
 | [0077](0077-tag-definitions-on-the-backend-port.md) | Tag definitions on the Backend port | Accepted | 2026-12-05 |
 | [0078](0078-meta-tag-search-semantics.md) | Meta-tag search: closures in the query and the widened tag impact | Accepted | 2026-12-05 |
-| [0079](0079-tag-icons-are-exactly-64-px.md) | Tag icons are exactly 64 px | Accepted | 2026-12-05 |
+| [0079](0079-tag-icons-are-exactly-64-px.md) | Tag icons are exactly 64 px | Accepted; its size superseded by [0081](0081-tag-icons-are-32-px.md) | 2026-12-05 |
 | [0080](0080-the-tags-page-in-the-settings.md) | The tags page in the settings | Accepted | 2026-12-05 |
+| [0081](0081-tag-icons-are-32-px.md) | Tag icons are 32 px | Accepted | 2026-12-05 |

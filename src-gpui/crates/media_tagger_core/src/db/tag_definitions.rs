@@ -45,7 +45,7 @@ pub(super) const TAG_DEFINITION_SCHEMA_SQL: &str = "
 pub(super) const TAG_DEFINITION_TABLES: [&str; 4] =
     ["tag_categories", "tag_meta", "tag_icons", "tag_links"];
 
-/// The largest stored tag icon in bytes. The icon writer stores a 64×64 PNG, far below
+/// The largest stored tag icon in bytes. The icon writer stores a 32×32 PNG, far below
 /// it; backup validation rejects a larger one.
 pub const MAX_TAG_ICON_BYTES: usize = 256 * 1024;
 
@@ -376,8 +376,8 @@ pub const DROP_TAG_DEFINITION_TABLES_SQL: &str = "DROP TABLE tag_links; DROP TAB
 mod tests {
     use super::*;
 
-    /// The signature and the IHDR chunk's header of a 64 by 64 PNG: all the validation reads.
-    const PNG: &str = "x'89504E470D0A1A0A0000000D494844520000004000000040'";
+    /// The signature and the IHDR chunk's header of a 32 by 32 PNG: all the validation reads.
+    const PNG: &str = "x'89504E470D0A1A0A0000000D494844520000002000000020'";
 
     fn open() -> Connection {
         let conn = Connection::open_in_memory().expect("db");
@@ -836,7 +836,7 @@ mod tests {
         let icon = |len: usize| {
             let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
             png.extend_from_slice(&[
-                0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 64, 0, 0, 0, 64,
+                0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 32, 0, 0, 0, 32,
             ]);
             png.resize(len, 0);
             let conn = defined_library();
@@ -861,10 +861,10 @@ mod tests {
                 .unwrap();
             validate_backup_database(&conn, false)
         };
-        sized(64, 64).expect("a 64 by 64 icon");
-        for (width, height) in [(65, 64), (64, 63), (u32::MAX, u32::MAX), (0, 0)] {
+        sized(32, 32).expect("a 32 by 32 icon");
+        for (width, height) in [(33, 32), (32, 31), (64, 64), (u32::MAX, u32::MAX), (0, 0)] {
             let error = sized(width, height).expect_err("another size").to_string();
-            assert!(error.contains("64x64"), "{width}x{height}: {error}");
+            assert!(error.contains("32x32"), "{width}x{height}: {error}");
         }
         // A signature with nothing after it has no header to read.
         let conn = defined_library();
@@ -873,7 +873,7 @@ mod tests {
         let error = validate_backup_database(&conn, false)
             .expect_err("a PNG without a header")
             .to_string();
-        assert!(error.contains("64x64"), "{error}");
+        assert!(error.contains("32x32"), "{error}");
     }
 
     #[test]

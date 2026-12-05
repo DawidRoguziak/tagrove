@@ -86,7 +86,8 @@ fn sized_png(side: u32, color: [u8; 4], pad: usize) -> Vec<u8> {
     bytes
 }
 
-const DECODED_ICON_BYTES: usize = 8 * 8 * 4;
+/// An 8 by 8 icon's texture: the picture with its border of one pixel on every side.
+const DECODED_ICON_BYTES: usize = 10 * 10 * 4;
 
 fn backend(tags: Vec<TagInfo>, served: &'static [i64]) -> Arc<FakeBackend> {
     backend_with(tags, served, 0, Arc::new(AtomicBool::new(false)))
@@ -97,6 +98,17 @@ fn backend(tags: Vec<TagInfo>, served: &'static [i64]) -> Arc<FakeBackend> {
 fn backend_with(
     tags: Vec<TagInfo>,
     served: &'static [i64],
+    pad: usize,
+    failing: Arc<AtomicBool>,
+) -> Arc<FakeBackend> {
+    backend_sized(tags, served, 8, pad, failing)
+}
+
+/// [`backend_with`] whose icons are `side` pixels square.
+fn backend_sized(
+    tags: Vec<TagInfo>,
+    served: &'static [i64],
+    side: u32,
     pad: usize,
     failing: Arc<AtomicBool>,
 ) -> Arc<FakeBackend> {
@@ -134,7 +146,7 @@ fn backend_with(
                     Some(TagIcon {
                         tag_id,
                         version: *version,
-                        png: sized_png(8, [200, 40, 160, 255], pad),
+                        png: sized_png(side, [200, 40, 160, 255], pad),
                     })
                 })
                 .collect())
@@ -570,9 +582,18 @@ fn an_icon_declaring_more_than_the_icon_size_is_refused(cx: &mut TestAppContext)
     use media_tagger_gpui::thumbs::decode_png_picture;
     let renderer = cx.update(|cx| cx.svg_renderer());
     let color = [10, 20, 30, 255];
-    assert!(decode_png_picture(sized_png(64, color, 0), renderer.clone()).is_some());
-    assert!(decode_png_picture(sized_png(65, color, 0), renderer.clone()).is_none());
+    assert!(decode_png_picture(sized_png(32, color, 0), renderer.clone()).is_some());
+    assert!(decode_png_picture(sized_png(33, color, 0), renderer.clone()).is_none());
+    // A 64 px icon of an earlier build, still stored in a development profile.
+    assert!(decode_png_picture(sized_png(64, color, 0), renderer.clone()).is_none());
     assert!(decode_png_picture(sized_png(512, color, 0), renderer.clone()).is_none());
+    // The texture is the icon and a border of its edge pixels on every side.
+    let (picture, bytes) = decode_png_picture(sized_png(32, color, 0), renderer.clone()).unwrap();
+    assert_eq!(
+        (picture.size(0).width.0, picture.size(0).height.0),
+        (34, 34)
+    );
+    assert_eq!(bytes, 34 * 34 * 4);
     // A header that declares 4 billion pixels a side is refused before any decode.
     let mut huge = sized_png(8, color, 0);
     huge[16..24].copy_from_slice(&[0xff; 8]);
@@ -580,6 +601,40 @@ fn an_icon_declaring_more_than_the_icon_size_is_refused(cx: &mut TestAppContext)
     // Too short to have a header, and no PNG at all.
     assert!(decode_png_picture(vec![0x89, b'P', b'N', b'G'], renderer.clone()).is_none());
     assert!(decode_png_picture(vec![0; 64], renderer).is_none());
+}
+
+#[gpui::test]
+fn an_icon_of_an_earlier_size_is_refused_once_and_keeps_the_disc(cx: &mut TestAppContext) {
+    // A 64 px icon that a build before the 32 px size left in a development profile.
+    let backend = backend_sized(
+        vocabulary(),
+        &[1, 3],
+        64,
+        0,
+        Arc::new(AtomicBool::new(false)),
+    );
+    let mut fx = EditorFixture::with_backend(&["dana", "blond"], backend, cx);
+    let icons = fx.icons();
+    let fetched = fetches(&fx.backend);
+    assert!(fetched >= 1);
+    assert_eq!(fx.cx.update(|_, cx| icons.read(cx).cached_images()), 0);
+    assert_eq!(fx.cx.update(|_, cx| icons.read(cx).decoding()), 0);
+    // The chip keeps its icon's place, drawn as the disc.
+    let icon = fx
+        .cx
+        .debug_bounds(leak(tag_editor::icon_selector(0)))
+        .expect("the place of the icon");
+    assert_eq!(
+        f32::from(icon.size.width),
+        TagChipSize::Editor.metrics().icon
+    );
+    // Frames neither decode it again nor fetch it again.
+    for _ in 0..5 {
+        fx.redraw();
+    }
+    assert_eq!(fx.cx.update(|_, cx| icons.read(cx).cached_images()), 0);
+    assert_eq!(fx.cx.update(|_, cx| icons.read(cx).decoding()), 0);
+    assert_eq!(fetches(&fx.backend), fetched);
 }
 
 // ---- the shell: the search field and the tag list ----

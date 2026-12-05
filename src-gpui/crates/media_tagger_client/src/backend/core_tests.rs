@@ -655,7 +655,7 @@ fn update_tag_style_and_set_tag_category_store_the_definition() {
 }
 
 #[test]
-fn set_tag_icon_stores_a_64_pixel_png_that_get_tag_icons_reads() {
+fn set_tag_icon_stores_a_32_pixel_png_that_get_tag_icons_reads() {
     let core = library(0);
     let backend = core.backend();
     let first = backend.create_tag("first".into(), None).unwrap().id;
@@ -669,7 +669,7 @@ fn set_tag_icon_stores_a_64_pixel_png_that_get_tag_icons_reads() {
     assert_eq!((icons[0].tag_id, icons[0].version), (first, version));
     assert!(is_png(&icons[0].png));
     // The IHDR chunk: width and height.
-    assert_eq!(icons[0].png[16..24], [0, 0, 0, 64, 0, 0, 0, 64]);
+    assert_eq!(icons[0].png[16..24], [0, 0, 0, 32, 0, 0, 0, 32]);
 
     let replaced = backend.set_tag_icon(first, picture).unwrap();
     assert!(replaced.icon_version > Some(version));

@@ -225,7 +225,7 @@ export const steps = Object.freeze([
       assert.equal(db.icons.length, 1);
       assert.equal(db.icons[0].tag, "dana");
       assert.equal(db.icons[0].magic, "89504E470D0A1A0A");
-      assert.equal(db.icons[0].size, "0000004000000040", "the icon is 64 x 64");
+      assert.equal(db.icons[0].size, "0000002000000020", "the icon is 32 x 32");
       assert.ok(db.icons[0].version >= 1);
       assert.deepEqual(db.links, [
         { tag: "cat", meta: "eli" },

@@ -356,7 +356,7 @@ pub trait Backend: Send + Sync + 'static {
     ) -> BackendResult<TagInfo>;
     fn set_tag_category(&self, tag_id: i64, category_id: Option<i64>) -> BackendResult<TagInfo>;
     /// Makes the tag's icon from the picture at `path` (PNG, JPEG, WebP or the first
-    /// frame of a GIF, within the core's size and pixel limits): a 64×64 PNG with a new
+    /// frame of a GIF, within the core's size and pixel limits): a 32×32 PNG with a new
     /// `icon_version`.
     fn set_tag_icon(&self, tag_id: i64, path: String) -> BackendResult<TagInfo>;
     fn clear_tag_icon(&self, tag_id: i64) -> BackendResult<TagInfo>;

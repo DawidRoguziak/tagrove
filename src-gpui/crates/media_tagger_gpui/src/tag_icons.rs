@@ -21,7 +21,7 @@
 //!   the delay);
 //! - only the first [`MAX_VISIBLE_ICONS`] icons of one call are looked at: a screen of
 //!   chips that all carry icons must fit the client's byte-bounded cache of PNG bytes
-//!   (4 MiB, so at least a few hundred icons of the 64 px the core stores), or every
+//!   (4 MiB, so at least a few hundred icons of the 32 px the core stores), or every
 //!   frame would evict what the previous one fetched. The chips beyond it keep their
 //!   placeholder.
 //!
@@ -39,7 +39,9 @@
 //! taken out of the atlas with the next [`show`] ([`TagIcons::release_textures`]); GPUI
 //! itself never frees an image texture. An icon bigger than the budget is refused (the
 //! chip keeps its disc), as is one whose PNG declares more than
-//! [`TAG_ICON_SIZE`] pixels a side ([`crate::thumbs::decode_png_picture`]).
+//! [`TAG_ICON_SIZE`] pixels a side ([`crate::thumbs::decode_png_picture`]; a 64 px icon
+//! that an earlier build left in a profile is such a picture). A refused or undecodable
+//! icon is remembered as failed until it is released, so no frame decodes it again.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -59,11 +61,13 @@ use crate::{
 /// An icon: the tag's ID and the version of its icon.
 pub type IconKey = (i64, i64);
 
-/// The bytes of decoded icon pictures the cache keeps. A 64 px icon is 16 KiB, so this
-/// holds a thousand, more than the [`MAX_VISIBLE_ICONS`] of several views at once: a
-/// picture that is shown is never the oldest, and the cache does not decode what it
-/// evicted on every frame.
-pub const DECODED_BUDGET: usize = 16 * 1024 * 1024;
+/// The bytes of decoded icon pictures the cache keeps. The texture of a 32 px icon is
+/// 34 px a side with its border of edge pixels (ADR 0050), 4,624 bytes, so this holds
+/// about nine hundred: several times the [`MAX_VISIBLE_ICONS`] of a view and more than
+/// the views that draw chips show at once, so a picture that is shown is never the
+/// oldest and the cache does not decode what it evicted on every frame. (It was
+/// 16 MiB for icons of 64 px, 16 KiB each.)
+pub const DECODED_BUDGET: usize = 4 * 1024 * 1024;
 
 /// The icons of one [`show`] that are looked at; see the module's text.
 pub const MAX_VISIBLE_ICONS: usize = 192;

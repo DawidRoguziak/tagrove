@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS tag_meta (          -- wiersz = tag „zdefiniowany�
 );
 CREATE TABLE IF NOT EXISTS tag_icons (         -- osobno, żeby listowanie tagów nie czytało BLOB-ów
   tag_id INTEGER PRIMARY KEY REFERENCES tag_meta(tag_id) ON DELETE CASCADE,
-  png BLOB NOT NULL,                          -- 64×64 PNG z alfą, limit rozmiaru
+  png BLOB NOT NULL,                          -- 32×32 PNG z alfą, limit rozmiaru
   version INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tag_links (         -- tag_id ma meta-tag meta_tag_id
@@ -86,7 +86,7 @@ CREATE INDEX IF NOT EXISTS idx_tag_meta_category ON tag_meta(category_id);
 - **Scalanie wierszy przy kanonikalizacji** (`canonicalize_tag_rows_in_tx`). Metadane i linki usuwanego duplikatu przechodzą na zachowany tag. Konflikty rozstrzyga reguła: wygrywa zachowany tag.
 - **Kolory** to `INTEGER` w postaci `0xRRGGBBAA`; `NULL` oznacza wygląd motywu. Gdy tag ma tło, a nie ma koloru tekstu, kolor tekstu jest wyliczany z kontrastu po nałożeniu tła na powierzchnię motywu. Dzięki temu chip jest czytelny w trybie jasnym i ciemnym. Kolejność rozstrzygania: kolor taga, potem kolor kategorii, potem motyw.
 - **Miniatura.**
-  - Rdzeń dekoduje plik crate'em `image` (już jest zależnością), z limitem pikseli i rozmiaru pliku. Wycina środkowy kwadrat, skaluje do 64×64 i zapisuje jako PNG, żeby zachować przezroczystość.
+  - Rdzeń dekoduje plik crate'em `image` (już jest zależnością), z limitem pikseli i rozmiaru pliku. Wycina środkowy kwadrat, skaluje do 32×32 i zapisuje jako PNG, żeby zachować przezroczystość.
   - Ikona trafia do bazy, nie do `thumbs/`, więc przechodzi przez kopię zapasową i nie znika przy „Wyczyść miniatury”.
   - Klient dostaje w danych taga tylko `icon_version`, a bajty pobiera paczkami przez `get_tag_icons(ids)`.
 
@@ -188,7 +188,7 @@ Modele: **Opus** planuje etap, bierze etapy trudne i szerokie oraz robi przeglą
 | 2 | Przypadki użycia i port | `TagInfo` w `list_tags`; `list_tag_definitions` (z liczbami mediów, filtrami i stronami); `create_tag`, `update_tag_style`, `set_tag_category`, `set_tag_icon(path)`/`clear_tag_icon`, `get_tag_icons`, `set_tag_meta_tags` (z kontrolą cykli); CRUD i kolejność kategorii; `rename_tag` (ze scaleniem), `delete_tag`; `set_asset_tags(…, new_tags_category)`. Każda metoda ma `fake_backend!` i test w `core_tests.rs`. | Opus | [0077](../../adr/0077-tag-definitions-on-the-backend-port.md) definicje tagów na porcie |
 | 3 | Semantyka meta-tagów | Domknięcie w zapytaniu, klauzule `EXISTS` na każdy tag, wykluczanie, zależności sesji, reguła `query_impact` dla tagów z linkami, pomiar na 1M mediów i 10k linków | Opus | 0078 semantyka wyszukiwania |
 | 4 | Słownik po stronie klienta | `KnownTags` z `TagInfo`, indeksy podpowiedzi według kategorii, `TagIcons` (pobieranie po wersji), testy na `FakeBackend`/`ManualExecutor` | Sonnet | – |
-| 5 | Wspólny `TagChip` | Jeden widok chipa w pięciu miejscach, dekodowanie PNG, cache ikon, pakowanie wierszy z ikoną, testy okien i renderu | Sonnet | [0079](../../adr/0079-tag-icons-are-exactly-64-px.md) ikony dokładnie 64 px |
+| 5 | Wspólny `TagChip` | Jeden widok chipa w pięciu miejscach, dekodowanie PNG, cache ikon, pakowanie wierszy z ikoną, testy okien i renderu | Sonnet | [0079](../../adr/0079-tag-icons-are-exactly-64-px.md) ikony dokładnie 64 px (rozmiar zmieniony na 32 px: [0081](../../adr/0081-tag-icons-are-32-px.md)) |
 | 6 | Próbnik kolorów | Kontrolka (model, widok, `kit`), czytelność kontrastu, testy klawiatury i focusu | Sonnet | – |
 | 7 | Strona „Tagi”: lista i edycja metadanych | `SettingsSection::Tags`, karta kategorii, lista tagów, modal edycji (kolory, ikona, kategoria, meta-tagi, podglądy), klucze w 11 językach | Opus (model) + Sonnet (widoki) | 0080 strona tagów (opcjonalnie dopisek do 0075) |
 | 8 | Strona „Tagi”: zmiana nazwy, scalenie, usunięcie | Operacje runnera w barierze konserwacji, potwierdzenia, reset tożsamości, czyszczenie wyszukiwania ze starą nazwą | Opus | – |

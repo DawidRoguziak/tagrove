@@ -17,8 +17,8 @@
 //! is about to draw and then takes the pictures with [`icon_of`].
 
 use gpui::{
-    div, img, prelude::*, px, AnyElement, App, Div, ElementId, Entity, ObjectFit, SharedString,
-    Stateful, Window,
+    canvas, div, point, prelude::*, px, AnyElement, App, Bounds, Corners, Div, ElementId, Entity,
+    SharedString, Stateful, Window,
 };
 use media_tagger_client::{
     controls::{rgba_of, TagChipColors, TagChipSize},
@@ -33,7 +33,7 @@ use super::{
 use crate::{
     runtime::Runtime,
     tag_icons::{self, IconKey, TagIcons},
-    thumbs::Picture,
+    thumbs::{Picture, TAG_ICON_BORDER},
 };
 
 /// What a chip draws for its icon.
@@ -78,6 +78,11 @@ pub fn icon_of(look: &TagLook, icons: &TagIcons) -> Option<TagChipIcon> {
 
 /// The round icon of a chip, `size` wide, covering its disc. `selector` is its debug
 /// selector, for the window tests.
+///
+/// A picture is painted from its texture, which carries [`TAG_ICON_BORDER`] pixels of
+/// repeated edge around the icon: the icon covers the chip's disc, and the border lies
+/// outside it, so an enlarged icon's edge is sampled against itself and not against a
+/// neighbour on the atlas page (ADR 0050, ADR 0081).
 pub fn icon_element(
     icon: TagChipIcon,
     size: f32,
@@ -86,12 +91,49 @@ pub fn icon_element(
 ) -> AnyElement {
     let selector = selector.unwrap_or_default();
     match icon {
-        TagChipIcon::Picture(picture) => img(picture)
+        TagChipIcon::Picture(picture) => div()
             .debug_selector(move || selector)
             .flex_none()
             .size(px(size))
-            .rounded(px(size / 2.0))
-            .object_fit(ObjectFit::Cover)
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        let texture = picture.size(0);
+                        let border = TAG_ICON_BORDER as f32;
+                        let (across, down) = (
+                            texture.width.0 as f32 - 2.0 * border,
+                            texture.height.0 as f32 - 2.0 * border,
+                        );
+                        if across <= 0.0 || down <= 0.0 {
+                            return;
+                        }
+                        // The border is as wide as a picture pixel is drawn.
+                        let x = bounds.size.width / across * border;
+                        let y = bounds.size.height / down * border;
+                        let laid = Bounds {
+                            origin: point(bounds.origin.x - x, bounds.origin.y - y),
+                            size: gpui::size(
+                                bounds.size.width + x * 2.0,
+                                bounds.size.height + y * 2.0,
+                            ),
+                        };
+                        // A texture the GPU does not take leaves the chip without
+                        // its icon, as the placeholder does.
+                        window
+                            .paint_image(
+                                bounds,
+                                laid,
+                                Corners::all(px(size / 2.0)),
+                                picture.clone(),
+                                0,
+                                false,
+                            )
+                            .ok();
+                    },
+                )
+                .size_full(),
+            )
             .into_any_element(),
         TagChipIcon::Placeholder => div()
             .debug_selector(move || selector)

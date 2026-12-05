@@ -358,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn an_icon_is_the_centred_square_scaled_to_64_with_alpha() {
+    fn an_icon_is_the_centred_square_scaled_to_32_with_alpha() {
         for format in [ImageFormat::Png, ImageFormat::WebP, ImageFormat::Gif] {
             let icon = icon(&encoded(&thirds(300, 100), format));
             assert_eq!(
@@ -368,19 +368,19 @@ mod tests {
             );
             assert!(icon.color().has_alpha(), "{format:?}");
             // The square of a wide picture is its middle third: green everywhere.
-            for (x, y) in [(0, 0), (32, 32), (63, 63)] {
+            for (x, y) in [(0, 0), (16, 16), (31, 31)] {
                 let Rgba([red, green, blue, _]) = icon.get_pixel(x, y);
                 assert!(green > 200 && red < 40 && blue < 40, "{format:?} {x},{y}");
             }
         }
         // PNG keeps the transparency of the middle third.
         let Rgba([_, _, _, alpha]) =
-            icon(&encoded(&thirds(300, 100), ImageFormat::Png)).get_pixel(32, 32);
+            icon(&encoded(&thirds(300, 100), ImageFormat::Png)).get_pixel(16, 16);
         assert!((120..=136).contains(&alpha), "{alpha}");
 
         let tall = icon(&encoded(&thirds(90, 400), ImageFormat::Jpeg));
         assert_eq!(tall.dimensions(), (TAG_ICON_SIZE, TAG_ICON_SIZE));
-        let Rgba([red, _, blue, _]) = tall.get_pixel(2, 32);
+        let Rgba([red, _, blue, _]) = tall.get_pixel(1, 16);
         assert!(red > 200 && blue < 60, "the left edge stays red");
     }
 
@@ -401,7 +401,7 @@ mod tests {
                     .expect("frame");
             }
         }
-        let Rgba([red, _, blue, _]) = icon(&bytes).get_pixel(32, 32);
+        let Rgba([red, _, blue, _]) = icon(&bytes).get_pixel(16, 16);
         assert!(red > 200 && blue < 40);
     }
 

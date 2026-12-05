@@ -33,6 +33,7 @@ use media_tagger_client::{
     backend::{Backend, ThumbnailImage},
     exec::Executor,
     gallery::{PictureCache, ThumbnailDemand, TileRequest, TileThumbnail, PICTURE_CACHE_BUDGET},
+    lightbox::with_edge_border,
     model::Driver,
     thumbs::{ThumbnailEvent, ThumbnailFetcher, ThumbnailKey, ThumbnailPipeline},
 };
@@ -336,17 +337,45 @@ pub fn decode_picture(bytes: Vec<u8>, renderer: SvgRenderer) -> Option<(Picture,
     decode_picture_as(ImageFormat::Jpeg, bytes, renderer)
 }
 
-/// Decodes the PNG bytes of a tag's icon (the core stores a 64 px RGBA PNG) into a
+/// The pixels of repeated edge that the texture of a tag icon carries on every side
+/// ([`decode_png_picture`]); a chip paints the picture inside them
+/// ([`crate::ui::tag_chip::icon_element`]).
+pub const TAG_ICON_BORDER: u32 = 1;
+
+/// Decodes the PNG bytes of a tag's icon (the core stores a 32 px RGBA PNG) into a
 /// picture and its size in bytes. `None`: the bytes are no picture, or their header
 /// declares more than [`TAG_ICON_SIZE`] pixels a side (a restored backup is validated
 /// for that, but the decoder does not trust the bytes to be what the core wrote: the
-/// header is read before anything is decoded). Runs on a background thread.
+/// header is read before anything is decoded, so a 64 px icon of an earlier build is
+/// refused too). Runs on a background thread.
+///
+/// The texture is the icon with [`TAG_ICON_BORDER`] pixel of its own edge pixels on
+/// every side (ADR 0050): a chip draws an icon of at most 32 px at 14 to 24 px, which a
+/// display at twice the scale or more shows enlarged, and an enlarged texture is mixed
+/// with its neighbour on the shared atlas page. The size returned is that of the
+/// texture.
 pub fn decode_png_picture(bytes: Vec<u8>, renderer: SvgRenderer) -> Option<(Picture, usize)> {
     let (width, height) = png_dimensions(&bytes)?;
     if width == 0 || height == 0 || width > TAG_ICON_SIZE || height > TAG_ICON_SIZE {
         return None;
     }
-    decode_picture_as(ImageFormat::Png, bytes, renderer)
+    let (picture, _) = decode_picture_as(ImageFormat::Png, bytes, renderer)?;
+    let size = picture.size(0);
+    let (width, height) = (
+        u32::try_from(size.width.0).ok()?,
+        u32::try_from(size.height.0).ok()?,
+    );
+    let bordered = with_edge_border(picture.as_bytes(0)?, width, height)?;
+    let bytes = bordered.len();
+    let buffer = image::RgbaImage::from_raw(
+        width + 2 * TAG_ICON_BORDER,
+        height + 2 * TAG_ICON_BORDER,
+        bordered,
+    )?;
+    Some((
+        Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])),
+        bytes,
+    ))
 }
 
 /// The width and height the IHDR chunk of a PNG declares: the 8-byte signature, then

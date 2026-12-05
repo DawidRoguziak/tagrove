@@ -56,6 +56,7 @@ function standIn(faults = {}) {
     mode: false,
     count: 0,
     lightbox: false,
+    section: "scan",
     scrollTop: 0,
     bar: false
   };
@@ -97,7 +98,9 @@ function standIn(faults = {}) {
       gallery: settings
         ? null
         : { tileSize: 188, scrollTop: 0, maxScroll: 0, tiles: results, thumbnailsPending: 0 },
-      settings: settings ? { section: "scan", scrollTop: state.scrollTop, locked: false } : null,
+      settings: settings
+        ? { section: state.section, scrollTop: state.scrollTop, locked: false }
+        : null,
       lightbox: state.lightbox
         ? { assetId: 4, index: 1, fileName: SECOND_TILE_FILE, kind: "image", media: "ready" }
         : null
@@ -125,7 +128,13 @@ function standIn(faults = {}) {
     else if (target === TARGETS.bulkActionsButton) {
       state.mode = !state.mode;
       state.count = 0;
-    } else if (target === TARGETS.settingsButton) state.view = "settings";
+    } else if (target === TARGETS.settingsButton) {
+      state.view = "settings";
+      state.section = "scan";
+    } else if (target?.startsWith("@settings-nav:")) {
+      state.section = target.slice("@settings-nav:".length);
+      state.scrollTop = 0;
+    }
   };
   const command = async (name, ...args) => {
     validateRequest({ command: name, args });

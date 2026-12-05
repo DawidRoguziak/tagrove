@@ -328,6 +328,7 @@ const index = {
     await context.seed(`large:${run.files}`);
     const seedMs = Date.now() - started;
     await command("click", "@settings-button");
+    await command("click", "@settings-nav:scan");
     await command("dialog", "media");
     const added = await startLongWork(command, "click", "@button:settings.scan.chooseFolder");
     const folder = await until(

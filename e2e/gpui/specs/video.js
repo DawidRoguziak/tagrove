@@ -122,6 +122,7 @@ export const VIDEO_STEPS = Object.freeze([
       // A scenario holds its animations on their first frame; a restart starts in none.
       await context.restart();
       await command("click", "@settings-button");
+      await command("click", "@settings-nav:scan");
       const rescanned = (await command("click", "@button:settings.scan.rescanAll")).snapshot;
       assert.equal(rescanned.operation?.name, "rescan");
       assert.equal(rescanned.operation.running, false);

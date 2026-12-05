@@ -2075,7 +2075,8 @@ impl SettingsView {
                 .min_w_0()
                 .rounded(px(layout::about::DETAILS_RADIUS))
                 .p(px(layout::about::DETAILS_PADDING))
-                .child(
+                .child(hooks::target(
+                    Target::Button(text.summary_key()),
                     div()
                         .id(legal_summary_id(text))
                         .debug_selector(move || legal_summary_id(text).to_string())
@@ -2107,7 +2108,7 @@ impl SettingsView {
                                 RingBorder::NONE,
                             ))
                         }),
-                )
+                ))
                 .when(open, |details| {
                     details.child(
                         div()

@@ -21,10 +21,13 @@ const row = (snapshot, name) => snapshot.settings.roots.findIndex((root) => root
 const ROOT_A = "media/root-a";
 const ROOT_B = "media/root-b";
 
+// The settings on the scan page, whatever page they were left on.
 async function openSettings(command) {
   const page = (await command("click", "@settings-button")).snapshot;
   assert.equal(page.view, "settings");
-  return page;
+  const scan = (await command("click", "@settings-nav:scan")).snapshot;
+  assert.equal(scan.settings.section, "scan");
+  return scan;
 }
 
 async function backToGallery(command) {

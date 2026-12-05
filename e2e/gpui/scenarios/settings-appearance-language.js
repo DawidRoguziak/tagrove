@@ -1,5 +1,5 @@
-// The settings page in the light theme, scrolled by its navigation to the appearance section:
-// the theme cards with Light chosen and the language select below them.
+// The settings in the light theme on the appearance page: the theme cards with Light chosen and
+// the palette cards (the language select has a page of its own).
 export default {
   id: "settings-appearance-language",
   theme: "light",

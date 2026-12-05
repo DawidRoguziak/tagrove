@@ -58,8 +58,13 @@ draft), `click <session> @button:search.removeToken.<n>` removes chip `n` and se
 and `keys <session> BackSpace` in the empty input pulls the last chip back as text. Ctrl+A selects
 only the input, so emptying the field takes Ctrl+A and BackSpace until `search.text` is `""`.
 
+The settings show one page at a time and reopen on the page shown last (ADR 0075): click the
+page's link (`@settings-nav:<id>`) before a control of that page; `settings.section` of the
+snapshot names the page shown.
+
 ```sh
 bun run gpui:control click <session> @settings-button
+bun run gpui:control click <session> @settings-nav:scan
 bun run gpui:control click <session> @button:settings.scan.chooseFolder
 bun run gpui:control dialog <session> media/extra     # answer the next folder/file dialog (paths inside the scratch root); "cancel" cancels
 ```

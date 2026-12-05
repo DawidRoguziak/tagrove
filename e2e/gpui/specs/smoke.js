@@ -26,8 +26,8 @@ export const TARGETS = Object.freeze({
 export const PLACES = Object.freeze({
   // Below the tiles: nothing to press and no tooltip.
   blankGallery: Object.freeze({ x: 720, y: 680 }),
-  // Anywhere on the settings page, for the wheel.
-  settingsPage: Object.freeze({ x: 720, y: 500 })
+  // On the settings page right of its column, beside the unfolded legal texts, for the wheel.
+  settingsPage: Object.freeze({ x: 1400, y: 500 })
 });
 export const SECOND_TILE_FILE = "control-1.png";
 export const SETTINGS_TOOLTIP = "Open settings";
@@ -130,13 +130,26 @@ export const SMOKE_STEPS = Object.freeze([
   {
     name: "settings open, the page's overlay scrollbar reacts to the wheel, and Escape returns",
     async run(command) {
-      const page = (await command("click", TARGETS.settingsButton)).snapshot;
-      assert.equal(page.view, "settings");
-      assert.equal(page.gallery, null);
+      const opened = (await command("click", TARGETS.settingsButton)).snapshot;
+      assert.equal(opened.view, "settings");
+      assert.equal(opened.gallery, null);
+      assert.equal(opened.settings.section, "scan");
+      assert.equal(
+        scrollbar(opened, "settings-page")?.visible,
+        false,
+        "no bar before the page is scrolled"
+      );
+      // The About page with both legal texts unfolded is longer than the window. The pointer
+      // moved over the page by the clicks shows its bar, so only the length is checked here.
+      const about = (await command("click", "@settings-nav:about")).snapshot;
+      assert.equal(about.settings.section, "about");
+      await command("click", "@button:settings.about.fullLicense");
+      const page = (await command("click", "@button:settings.about.privacy")).snapshot;
       assert.equal(page.settings.scrollTop, 0);
-      const rest = scrollbar(page, "settings-page");
-      assert.equal(rest?.visible, false, "no bar before the page is scrolled");
-      assert.ok(rest.maxOffset > 0, "the page is longer than the window");
+      assert.ok(
+        scrollbar(page, "settings-page").maxOffset > 0,
+        "the page is longer than the window"
+      );
       const scrolled = (await command("wheel", ...at(PLACES.settingsPage), "3")).snapshot;
       assert.ok(scrolled.settings.scrollTop > 0, `scrolled: ${scrolled.settings.scrollTop}`);
       const bar = scrollbar(scrolled, "settings-page");

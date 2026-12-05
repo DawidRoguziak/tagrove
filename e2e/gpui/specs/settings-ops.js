@@ -23,11 +23,11 @@ const mediaFiles = async (context) => {
     .sort();
 };
 
-// The settings page at a section (the page is scrolled by the navigation link).
-async function openSettings(command, section) {
+// The settings on a page (the scan page unless named), whatever page they were left on.
+async function openSettings(command, section = "scan") {
   const page = (await command("click", "@settings-button")).snapshot;
   assert.equal(page.view, "settings");
-  return section ? await goTo(command, section) : page;
+  return await goTo(command, section);
 }
 const goTo = async (command, section) =>
   (await command("click", `@settings-nav:${section}`)).snapshot;

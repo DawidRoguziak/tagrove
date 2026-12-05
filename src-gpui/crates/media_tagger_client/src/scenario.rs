@@ -314,34 +314,33 @@ pub enum ScenarioDuplicates {
     Resolver,
 }
 
-/// `settings-scan`: the scan section with the one root's startup scan turned on (a new
+/// `settings-scan`: the scan page with the one root's startup scan turned on (a new
 /// root starts with it off).
 pub const SETTINGS_SCAN: ScenarioSettings = ScenarioSettings {
     section: None,
     first_root_auto_scan: Some(true),
     duplicates: None,
 };
-/// `settings-appearance-language`: the page scrolled to the appearance section.
+/// `settings-appearance-language`: the appearance page.
 pub const SETTINGS_APPEARANCE_LANGUAGE: ScenarioSettings = ScenarioSettings {
     section: Some(SettingsSection::Appearance),
     first_root_auto_scan: None,
     duplicates: None,
 };
-/// `settings-danger-about`: the page scrolled by the About link to its end, where the
-/// danger zone and the About section are.
+/// `settings-danger-about`: the About page.
 pub const SETTINGS_DANGER_ABOUT: ScenarioSettings = ScenarioSettings {
     section: Some(SettingsSection::About),
     first_root_auto_scan: None,
     duplicates: None,
 };
-/// `settings-import-export`: the page scrolled to the import/export section.
+/// `settings-import-export`: the import/export page.
 pub const SETTINGS_IMPORT_EXPORT: ScenarioSettings = ScenarioSettings {
     section: Some(SettingsSection::ImportExport),
     first_root_auto_scan: None,
     duplicates: None,
 };
-/// `settings-duplicates`: the page scrolled to the duplicate section after a scan that
-/// found the seed's one group, the resolver closed again.
+/// `settings-duplicates`: the duplicates page after a scan that found the seed's one
+/// group, the resolver closed again.
 pub const SETTINGS_DUPLICATES: ScenarioSettings = ScenarioSettings {
     section: Some(SettingsSection::Duplicates),
     first_root_auto_scan: None,

@@ -22,6 +22,7 @@ export const steps = Object.freeze([
       const start = (await command("probe")).snapshot;
       assert.deepEqual([start.theme, start.language], ["dark", "en"]);
       await openSettings(command);
+      await command("click", "@settings-nav:appearance");
       const light = (await command("click", "@theme-card:light")).snapshot;
       assert.equal(light.theme, "light");
       await command("click", "@settings-nav:language");

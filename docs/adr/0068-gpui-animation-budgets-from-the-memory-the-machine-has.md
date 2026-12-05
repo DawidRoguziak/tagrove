@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Areas: GPUI interface, animated pictures, memory
-- Related: [GPUI architecture](../frontend/gpui-architecture.md#animated-pictures), [plan animation-detection](../plans/animation-detection/README.md), [ADR 0058](0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md), [ADR 0066](0066-gpui-tiles-compose-large-gifs-on-a-compact-canvas.md)
+- Related: [GPUI architecture](../frontend/gpui-architecture.md#animated-pictures), plan animation-detection (removed, in git history), [ADR 0058](0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md), [ADR 0066](0066-gpui-tiles-compose-large-gifs-on-a-compact-canvas.md)
 
 ## Context
 

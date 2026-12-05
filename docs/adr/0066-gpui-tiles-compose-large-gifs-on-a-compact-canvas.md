@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Areas: GPUI interface, animated pictures, memory
-- Related: [GPUI architecture](../frontend/gpui-architecture.md#animated-pictures), [plan animation-decoder-memory](../plans/animation-decoder-memory/README.md), [ADR 0058](0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md), [ADR 0068](0068-gpui-animation-budgets-from-the-memory-the-machine-has.md)
+- Related: [GPUI architecture](../frontend/gpui-architecture.md#animated-pictures), plan animation-decoder-memory (removed, in git history), [ADR 0058](0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md), [ADR 0068](0068-gpui-animation-budgets-from-the-memory-the-machine-has.md)
 
 ## Context
 

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-05
 - Areas: settings, interface, E2E control surface
-- Related: [settings operations](../subsystems/settings-operations.md#the-settings-page), [plan settings-pages](../plans/settings-pages/README.md), [ADR 0056](0056-gpui-focus-ring-follows-a-focus-visible-rule-of-its-own.md), [ADR 0063](0063-gpui-e2e-control-surface-facts-locate-and-dialog-answers.md)
+- Related: [settings operations](../subsystems/settings-operations.md#the-settings-page), plan settings-pages (removed, in git history), [ADR 0056](0056-gpui-focus-ring-follows-a-focus-visible-rule-of-its-own.md), [ADR 0063](0063-gpui-e2e-control-surface-facts-locate-and-dialog-answers.md)
 
 ## Context
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// Appearance and language through the real window and a real restart (docs/plans/e2e-coverage:
+// Appearance and language through the real window and a real restart (plan e2e-coverage, removed, in git history:
 // LANG-4, ABOUT-4). The scenario gallery-default starts dark and in English on the control seed.
 
 export const name = "appearance";

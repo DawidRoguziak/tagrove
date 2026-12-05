@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Areas: GPUI interface, theme, preferences, fonts, licences, packaging
-- Related: [gpui-architecture.md](../frontend/gpui-architecture.md), [setup and build](../development/setup-and-build.md#the-gpui-adapter), [linux packaging](../development/linux-packaging.md), [design files](../design/README.md), [plan new-design-v2](../plans/new-design-v2/README.md) (D1–D22), [ADR 0047](0047-gpui-static-font-instances-for-font-weights.md), [ADR 0070](0070-gpui-floating-header-and-rounded-window.md), [ADR 0072](0072-search-field-chips-are-a-view-of-the-draft.md)
+- Related: [gpui-architecture.md](../frontend/gpui-architecture.md), [setup and build](../development/setup-and-build.md#the-gpui-adapter), [linux packaging](../development/linux-packaging.md), [design files](../design/README.md), plan new-design-v2 (removed, in git history) (D1–D22), [ADR 0047](0047-gpui-static-font-instances-for-font-weights.md), [ADR 0070](0070-gpui-floating-header-and-rounded-window.md), [ADR 0072](0072-search-field-chips-are-a-view-of-the-draft.md)
 
 ## Context
 

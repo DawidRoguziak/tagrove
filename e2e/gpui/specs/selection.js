@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-// GAL-6 of the E2E coverage plan (docs/plans/e2e-coverage): the selection rectangle, Ctrl-click,
+// GAL-6 of the E2E coverage plan (removed, in git history): the selection rectangle, Ctrl-click,
 // Ctrl-drag and Escape in the middle of a drag, with the real pointer. The counts of the smaller
 // gestures (quick clicks, long press, edge scrolling) are the window and client tests' business.
 //

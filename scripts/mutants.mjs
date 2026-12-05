@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // Mutation testing of the core and the client with cargo-mutants, only inside a bubblewrap
 // sandbox under a systemd scope with resource limits (ADR 0073, docs/development/testing.md
-// "Mutation testing", docs/plans/mutation-testing/README.md).
+// "Mutation testing", plan mutation-testing, removed, in git history).
 //
 // A mutant is deliberately broken code: a path guard that answers "yes", a cleanup that walks
 // the wrong directory. The sandbox is what keeps that code away from real data: the process sees

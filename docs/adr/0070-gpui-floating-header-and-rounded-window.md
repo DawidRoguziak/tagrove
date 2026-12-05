@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Areas: GPUI interface, window decorations, gallery
-- Related: [gpui-architecture.md](../frontend/gpui-architecture.md), [library-query-and-gallery.md](../subsystems/library-query-and-gallery.md), [plan](../plans/floating-header/README.md), [ADR 0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md)
+- Related: [gpui-architecture.md](../frontend/gpui-architecture.md), [library-query-and-gallery.md](../subsystems/library-query-and-gallery.md), plan floating-header (removed, in git history), [ADR 0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md)
 
 ## Context
 

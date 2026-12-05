@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import { createPlayableFixtures } from "../../fixtures.js";
 import { copyMedia, mediaPath, queryDb } from "../session-files.js";
 
-// Start-up scans through the real window (docs/plans/e2e-coverage: SHELL-3, SCAN-3). The
+// Start-up scans through the real window (plan e2e-coverage, removed, in git history: SHELL-3, SCAN-3). The
 // scenario startup-roots holds two roots below the media directory, root-a (three PNGs, marked
 // for the scan at start-up) and root-b (two PNGs, not marked); both are indexed before the window
 // opens. Files added on disk show only after a scan: a restart scans the marked root, and

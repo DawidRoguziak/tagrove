@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-01
 - Areas: database, scanning, GPUI interface, animated pictures
-- Related: [database](../subsystems/database.md), [scanning and indexing](../subsystems/scanning-and-indexing.md), [library query and gallery](../subsystems/library-query-and-gallery.md), [plan animation-detection](../plans/animation-detection/README.md), [ADR 0058](0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md)
+- Related: [database](../subsystems/database.md), [scanning and indexing](../subsystems/scanning-and-indexing.md), [library query and gallery](../subsystems/library-query-and-gallery.md), plan animation-detection (removed, in git history), [ADR 0058](0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md)
 
 ## Context
 

@@ -1,6 +1,6 @@
 # Design v2
 
-The visual design of Tagrove since the design v2 plan (`docs/plans/new-design-v2/README.md`).
+The visual design of Tagrove since the design v2 plan (new-design-v2, removed, in git history).
 
 | File | Role |
 | --- | --- |

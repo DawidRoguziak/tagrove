@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { mediaPath, queryDb } from "../session-files.js";
 
-// Edits of the real library through the real window (docs/plans/e2e-coverage: GAL-13, SRCH-1,
+// Edits of the real library through the real window (plan e2e-coverage, removed, in git history: GAL-13, SRCH-1,
 // TAG-12, BULK-1, LB-3). The scenario gallery-default holds the control seed in a fresh
 // temporary media root, in this order: control-playable.gif, control-1.png ... control-4.png,
 // control-playable-1.mp4, control-playable-2.mp4. The deletion of the last step removes a file

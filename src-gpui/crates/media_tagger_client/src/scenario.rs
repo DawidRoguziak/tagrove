@@ -818,7 +818,7 @@ pub const SCENARIOS: [Scenario; 31] = [
         lightbox: None,
         settings: None,
     },
-    // Start states of the E2E coverage plan (docs/plans/e2e-coverage): no comparison
+    // Start states of the E2E coverage plan (removed, in git history): no comparison
     // counterpart, only the seed matters.
     Scenario {
         id: "startup-roots",

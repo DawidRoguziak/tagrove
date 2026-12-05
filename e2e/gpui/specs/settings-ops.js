@@ -4,7 +4,7 @@ import path from "node:path";
 import { mediaPath } from "../session-files.js";
 
 // SCAN-1, MAINT-2, DUP-1, IMPEX-1 and RESTORE-1 of the E2E coverage plan
-// (docs/plans/e2e-coverage): the settings page's destructive and data operations through the real
+// (plan e2e-coverage, removed, in git history): the settings page's destructive and data operations through the real
 // window, each on a fresh library of its own (`scenario`). The file and folder pickers are
 // answered with `dialog` (ADR 0063), with paths in the session's scratch; the files are checked
 // on disk. The control seed is seven files; the `duplicates` seed one more.

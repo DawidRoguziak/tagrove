@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { timelineSeedFiles } from "../seed.js";
 
-// GAL-10 of the E2E coverage plan (docs/plans/e2e-coverage): the month timeline's keys land on
+// GAL-10 of the E2E coverage plan (removed, in git history): the month timeline's keys land on
 // the months of the files' real modification times. The `timeline` seed has 115 files in 30 UTC
 // months of 2021 to 2023 and five without a date; the labels are computed here from the seed, and
 // the application read the same times from the files it indexed.

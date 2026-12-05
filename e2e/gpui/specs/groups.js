@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { queryDb } from "../session-files.js";
 
-// BULK-2 of the E2E coverage plan (docs/plans/e2e-coverage): a group key, a keyboard reorder on
+// BULK-2 of the E2E coverage plan (removed, in git history): a group key, a keyboard reorder on
 // the dock's inline board, Apply, the order in media.db, and the removal of the group by clearing
 // the key. Scenario bulk-dock-group: the control seed's first three tiles selected, the dock on
 // Group & order with the key "trip" typed and nothing saved.

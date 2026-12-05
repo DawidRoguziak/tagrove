@@ -7,7 +7,7 @@ import { frameStats, parseFrameLog, percentile } from "../measure-support.js";
 import { LARGE_SEED_MAX } from "../seed.js";
 import { thumbnailFileCount } from "../session-files.js";
 
-// The scale tier of `bun run test:e2e:gpui` (docs/plans/e2e-coverage, WP-9): a soak of the real
+// The scale tier of `bun run test:e2e:gpui` (plan e2e-coverage, removed, in git history, WP-9): a soak of the real
 // video player and measurements on a large generated library, through the real window. It runs
 // only with MEDIATAGGER_E2E_SCALE=1; a run of this tier alone is a measurement session (the
 // release build and a frame log, sessionStartArguments of gpui-e2e-support.js).

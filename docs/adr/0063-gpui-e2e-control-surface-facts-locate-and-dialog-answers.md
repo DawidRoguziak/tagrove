@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Areas: E2E control surface, window driver, settings, security surface
-- Related: [testing](../development/testing.md#gpui-window-driver-and-session-test) ("State probe", "File and folder dialogs"), [ADR 0053](0053-gpui-e2e-control-surface-on-standard-streams-and-input-through-the-private-display.md), [ADR 0054](0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md), [E2E coverage plan](../plans/e2e-coverage/README.md) ("Driver, probe and control surface")
+- Related: [testing](../development/testing.md#gpui-window-driver-and-session-test) ("State probe", "File and folder dialogs"), [ADR 0053](0053-gpui-e2e-control-surface-on-standard-streams-and-input-through-the-private-display.md), [ADR 0054](0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md), E2E coverage plan (removed, in git history) ("Driver, probe and control surface")
 
 ## Context
 

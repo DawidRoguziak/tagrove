@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Areas: search, GPUI interface
-- Related: [search-tags-and-media-groups.md](../subsystems/search-tags-and-media-groups.md), [plan new-design-v2](../plans/new-design-v2/README.md) (D14–D16), [ADR 0070](0070-gpui-floating-header-and-rounded-window.md)
+- Related: [search-tags-and-media-groups.md](../subsystems/search-tags-and-media-groups.md), plan new-design-v2 (removed, in git history) (D14–D16), [ADR 0070](0070-gpui-floating-header-and-rounded-window.md)
 
 ## Context
 

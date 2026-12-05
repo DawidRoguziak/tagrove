@@ -6,7 +6,7 @@ import { EXPECTED_IDENTIFIER, profileDirectory, SCRATCH_PREFIX } from "./gpui-co
 import { largeSeedCount, seedMedia } from "./seed.js";
 
 // The disk and the database of a gpui:control session, from Node, for the specs of
-// `bun run test:e2e:gpui` (docs/plans/e2e-coverage, ADR 0063 "Disk and DB from Node"). Every
+// `bun run test:e2e:gpui` (plan e2e-coverage, removed, in git history, ADR 0063 "Disk and DB from Node"). Every
 // path is checked against the session manifest: it must lie in the session's own scratch root
 // (a marked directory of the temporary directory), never through a symbolic link out of it, so a
 // copy, corruption or time change can only reach disposable media. The database is opened

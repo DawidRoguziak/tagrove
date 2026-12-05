@@ -6,7 +6,7 @@ import { copyMedia, corruptMedia, mediaPath, touchMedia } from "../session-files
 
 // The video tier of `bun run test:e2e:gpui`: the real libmpv (ADR 0057) and the real animated
 // picture decoder (ADR 0058) in the real window, checked against the application's snapshot
-// (docs/plans/e2e-coverage: VID-2, VID-3, VID-4, VID-17, ANIM-1; ported from the Tauri specs
+// (plan e2e-coverage, removed, in git history: VID-2, VID-3, VID-4, VID-17, ANIM-1; ported from the Tauri specs
 // app.workflows, video-speed and gallery.performance of commit 9129d85). Runs only when libmpv
 // is found. Every file it writes or corrupts lies in the session's scratch root.
 

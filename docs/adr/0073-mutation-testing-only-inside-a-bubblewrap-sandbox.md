@@ -3,7 +3,7 @@
 - Status: Accepted; its "`/review-changes` stays read-only" superseded by [ADR 0074](0074-mutation-pass-in-the-review-opt-in.md)
 - Date: 2026-12-04
 - Areas: tests, developer tooling, data safety
-- Related: [testing](../development/testing.md#mutation-testing) ("Mutation testing"), [plan](../plans/mutation-testing/README.md), [ADR 0065](0065-test-build-profile-consolidated-test-binaries-and-nextest.md), `scripts/mutants.mjs`
+- Related: [testing](../development/testing.md#mutation-testing) ("Mutation testing"), plan mutation-testing (removed, in git history), [ADR 0065](0065-test-build-profile-consolidated-test-binaries-and-nextest.md), `scripts/mutants.mjs`
 
 ## Context
 

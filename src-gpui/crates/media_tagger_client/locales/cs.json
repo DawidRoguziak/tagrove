@@ -186,7 +186,7 @@
   "lightbox": {
     "navigation": {
       "resolving": "Hledání fotografie ve výsledcích…",
-      "missing": "Tato fotografie již není ve výsledcích. Zavřete náhled a pokračujte v procházení.",
+      "missing": "Tato fotografie již není ve výsledcích. Šipky pokračují od jejího místa.",
       "failed": "Navigaci se nepodařilo obnovit. Zkuste to znovu."
     },
     "favorite": {

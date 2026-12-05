@@ -186,7 +186,7 @@
   "lightbox": {
     "navigation": {
       "resolving": "Finding this photo in the results…",
-      "missing": "This photo is no longer in the results. Close the preview to browse.",
+      "missing": "This photo is no longer in the results. The arrow keys go on from where it was.",
       "failed": "Could not restore navigation. Retry to continue browsing."
     },
     "favorite": {

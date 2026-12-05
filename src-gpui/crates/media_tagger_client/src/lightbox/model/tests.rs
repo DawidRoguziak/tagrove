@@ -578,6 +578,60 @@ fn a_missing_asset_stays_open_and_a_failed_lookup_is_retried() {
     assert_eq!(fx.view().selected_index(), Some(0));
 }
 
+/// The asset left the result (its tag was removed under a search): Next shows the one
+/// that followed it, Previous the one before, and the ends wrap like they do for a
+/// shown asset.
+#[test]
+fn a_missing_asset_steps_from_the_index_it_left() {
+    // (asset removed, key, the asset shown after it)
+    let cases = [
+        (3, LightboxCommand::Next, 4, 2),
+        (3, LightboxCommand::Previous, 2, 1),
+        (5, LightboxCommand::Next, 1, 0),
+        (5, LightboxCommand::Previous, 4, 3),
+        (1, LightboxCommand::Next, 2, 0),
+        (1, LightboxCommand::Previous, 5, 3),
+    ];
+    for (removed, key, expected, expected_index) in cases {
+        let mut fx = Fx::new(5);
+        fx.open(removed);
+        assert_eq!(fx.view().selected_index(), Some(removed as usize - 1));
+        let ids: Vec<i64> = (1..=5).filter(|id| *id != removed).collect();
+        let shown = ids.clone();
+        fx.backend
+            .on_start_asset_query(move |_| Ok(started(&shown, 4)))
+            .on_get_asset_query_page({
+                let ids = ids.clone();
+                move |session_id, offset, limit| {
+                    Ok(AssetQueryPageResult::Ready {
+                        session_id,
+                        revision: 1,
+                        total: 4,
+                        offset,
+                        items: ids
+                            .iter()
+                            .copied()
+                            .skip(offset)
+                            .take(limit)
+                            .map(summary)
+                            .collect(),
+                    })
+                }
+            })
+            .on_get_asset_query_position(|_, _| Ok(AssetQueryPositionResult::Missing));
+        fx.send(RuntimeInput::RefreshLibrary);
+        fx.settle();
+        assert_eq!(fx.view().navigation_status(), NavigationStatus::Missing);
+        assert_eq!(fx.selected_id(), Some(removed), "the asset stays open");
+
+        fx.lightbox(key);
+        fx.settle();
+        assert_eq!(fx.selected_id(), Some(expected), "removed {removed}");
+        assert_eq!(fx.view().selected_index(), Some(expected_index));
+        assert_eq!(fx.view().navigation_status(), NavigationStatus::Ready);
+    }
+}
+
 #[test]
 fn a_refresh_that_fails_leaves_navigation_failed_with_retry() {
     let mut fx = Fx::new(3);

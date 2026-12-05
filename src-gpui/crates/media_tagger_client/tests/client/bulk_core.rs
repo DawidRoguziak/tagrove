@@ -19,6 +19,7 @@ use media_tagger_client::{
     model::Driver,
     prefs::MemoryPrefsStore,
     runtime::{AppRuntime, RuntimeConfig, RuntimeInput, RuntimeRunner},
+    search::SearchCommand,
     theme::ThemeName,
 };
 use media_tagger_core::models::{
@@ -659,4 +660,73 @@ fn the_dock_writes_tags_favorites_and_groups_on_the_real_core() {
     }));
     settle(&mut driver);
     assert!((0..3).all(|index| details(ids[index]).summary.media_group_key.is_none()));
+}
+
+/// Removing, in the dock, the tag the applied search filters by takes the medium out
+/// of the result and out of the selection, on the real core.
+#[test]
+fn removing_the_searched_tag_in_the_dock_rebuilds_the_result() {
+    let core = TempCore::start();
+    for index in 0..3 {
+        core.write_image(&format!("image-{index}.png"));
+    }
+    core.backend()
+        .scan_folder(TempCore::text(&core.media_dir()))
+        .expect("scan the media directory");
+    let executor = Arc::new(ManualExecutor::new());
+    let mut driver = Driver::new(
+        AppRuntime::new(RuntimeConfig {
+            theme: ThemeName::Dark,
+            palette: Default::default(),
+            language: Language::En,
+        }),
+        RuntimeRunner::new(core.shared(), Arc::new(MemoryPrefsStore::default())),
+        executor.clone() as Arc<dyn Executor>,
+    );
+    let settle = |driver: &mut Driver<AppRuntime, RuntimeRunner>| {
+        while executor.run_all() > 0 || driver.pump() > 0 {}
+    };
+    driver.handle(RuntimeInput::RefreshLibrary);
+    settle(&mut driver);
+    let ids: Vec<i64> = (0..3)
+        .map(|index| driver.model().query().asset_at(index).expect("a row").id)
+        .collect();
+    core.backend()
+        .set_asset_tags(ids[0], list(&["cat"]))
+        .expect("tag the medium");
+    driver.handle(RuntimeInput::Search(SearchCommand::ApplyInput(
+        "cat".into(),
+    )));
+    settle(&mut driver);
+    assert_eq!(driver.model().query().total(), 1);
+
+    driver.handle(RuntimeInput::Selection(SelectionInput::ToggleMode));
+    driver.handle(RuntimeInput::Selection(SelectionInput::Interact(
+        Interaction::Click {
+            asset_id: ids[0],
+            asset_index: 0,
+            ctrl_like: true,
+            shift: false,
+        },
+    )));
+    settle(&mut driver);
+    assert_eq!(driver.model().bulk().tag_mode(), TagMode::Single);
+    driver.handle(RuntimeInput::bulk(BulkCommand::RemoveTag {
+        request: 1,
+        tag: "cat".into(),
+    }));
+    settle(&mut driver);
+
+    assert!(core
+        .backend()
+        .get_asset_details(ids[0])
+        .expect("read the details")
+        .expect("the asset exists")
+        .tags
+        .is_empty());
+    assert_eq!(
+        driver.model().query().total(),
+        0,
+        "the medium left the result"
+    );
 }

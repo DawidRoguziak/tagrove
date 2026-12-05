@@ -15,6 +15,7 @@ use media_tagger_client::{
     model::Driver,
     prefs::MemoryPrefsStore,
     runtime::{AppRuntime, RuntimeConfig, RuntimeInput, RuntimeRunner},
+    search::SearchCommand,
     theme::ThemeName,
 };
 
@@ -293,4 +294,99 @@ fn a_deletion_during_a_scan_is_refused_as_busy_and_changes_nothing() {
     assert!(!path.exists());
     assert!(fx.runtime().lightbox().selected().is_none());
     assert_eq!(fx.runtime().query().total(), 1);
+}
+
+/// Removing, in the lightbox, the tag the applied search filters by takes the
+/// medium out of the result (the query impact of the write reaches the applied
+/// filters and the refresh lands), with the real core and the runtime.
+#[test]
+fn removing_the_searched_tag_in_the_lightbox_rebuilds_the_result() {
+    let mut fx = Fixture::library(3);
+    let ids: Vec<i64> = (0..3)
+        .map(|index| fx.runtime().query().asset_at(index).expect("a row").id)
+        .collect();
+    for id in &ids[..1] {
+        fx.core
+            .backend()
+            .set_asset_tags(*id, vec!["cat".into()])
+            .expect("tag the medium");
+    }
+    fx.driver.handle(RuntimeInput::RefreshLibrary);
+    fx.settle();
+    fx.driver
+        .handle(RuntimeInput::Search(SearchCommand::ApplyInput(
+            "cat".into(),
+        )));
+    fx.settle();
+    assert_eq!(fx.runtime().query().total(), 1);
+
+    let id = fx.open(0);
+    fx.lightbox(LightboxCommand::SaveTags(Vec::new()));
+    fx.settle();
+
+    let stored = fx
+        .core
+        .backend()
+        .get_asset_details(id)
+        .expect("read the details")
+        .expect("the asset exists");
+    assert!(stored.tags.is_empty(), "the write was stored");
+    assert_eq!(
+        fx.runtime().query().total(),
+        0,
+        "the medium left the result"
+    );
+    assert!((0..fx.runtime().query().total()).all(|index| fx
+        .runtime()
+        .query()
+        .asset_at(index)
+        .is_some_and(|row| row.id != id)));
+}
+
+/// The medium the lightbox shows loses the searched tag and leaves the result:
+/// Next shows the one that followed it, Previous the one before it, with the real
+/// core.
+#[test]
+fn navigation_continues_from_where_a_medium_left_the_filtered_result() {
+    // (key, position in the old order of the medium shown after it, its index now)
+    for (key, expected, now) in [
+        (LightboxCommand::Next, 3, 2),
+        (LightboxCommand::Previous, 1, 1),
+    ] {
+        let mut fx = Fixture::library(5);
+        let ids: Vec<i64> = (0..5)
+            .map(|index| fx.runtime().query().asset_at(index).expect("a row").id)
+            .collect();
+        for id in &ids {
+            fx.core
+                .backend()
+                .set_asset_tags(*id, vec!["cat".into()])
+                .expect("tag the medium");
+        }
+        fx.driver.handle(RuntimeInput::RefreshLibrary);
+        fx.settle();
+        fx.driver
+            .handle(RuntimeInput::Search(SearchCommand::ApplyInput(
+                "cat".into(),
+            )));
+        fx.settle();
+        assert_eq!(fx.runtime().query().total(), 5);
+        let order: Vec<i64> = (0..5)
+            .map(|index| fx.runtime().query().asset_at(index).expect("a row").id)
+            .collect();
+
+        let id = fx.open(2);
+        assert_eq!(id, order[2]);
+        fx.lightbox(LightboxCommand::SaveTags(Vec::new()));
+        fx.settle();
+        assert_eq!(fx.runtime().query().total(), 4);
+        assert_eq!(fx.runtime().lightbox().selected().map(|s| s.id()), Some(id));
+
+        fx.lightbox(key);
+        fx.settle();
+        let view = fx.runtime().lightbox();
+        assert_eq!(view.selected().map(|s| s.id()), Some(order[expected]));
+        assert_eq!(view.selected_index(), Some(now));
+        assert_eq!(view.navigation_status(), NavigationStatus::Ready);
+    }
 }

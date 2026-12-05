@@ -1320,6 +1320,241 @@ fn the_library_writes_through_the_real_core() {
     }
 }
 
+/// A tag removed from a medium under an include filter for that tag takes the medium
+/// out of the result: the real core's impact reaches the applied filters and the
+/// refresh it asks for lands (stage 0 of the tags v2 plan).
+#[test]
+fn removing_the_filtered_tag_takes_the_medium_out_of_the_result_through_the_real_core() {
+    let core = TempCore::start();
+    for index in 0..3 {
+        core.write_image(&format!("image-{index:02}.png"));
+    }
+    core.backend()
+        .scan_folder(TempCore::text(&core.media_dir()))
+        .unwrap();
+    let executor = Arc::new(ThreadExecutor::new());
+    let mut driver = Driver::new(
+        Library::new(QueryConfig::default()),
+        LibraryRunner::new(core.shared()),
+        executor as Arc<dyn Executor>,
+    );
+    let mut events: Vec<LibraryEvent> = Vec::new();
+    let wait = |driver: &mut Driver<Library, LibraryRunner>,
+                events: &mut Vec<LibraryEvent>,
+                done: &dyn Fn(&Library, &[LibraryEvent]) -> bool| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            events.extend(driver.model_mut().take_events());
+            if done(driver.model(), events) {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the library did not settle: {events:?}"
+            );
+            driver.pump_one(Duration::from_millis(50));
+        }
+    };
+    let answered = |events: &[LibraryEvent], wanted: Ticket| {
+        events.iter().any(|event| match event {
+            LibraryEvent::Refreshed { ticket, .. }
+            | LibraryEvent::DetailsLoaded { ticket, .. }
+            | LibraryEvent::MutationSettled { ticket, .. } => *ticket == wanted,
+            _ => false,
+        })
+    };
+
+    driver.handle(LibraryInput::Refresh {
+        ticket: Some(Ticket(1)),
+    });
+    wait(&mut driver, &mut events, &|_, events| {
+        answered(events, Ticket(1))
+    });
+    let ids: Vec<i64> = driver.model().query().assets().map(|row| row.id).collect();
+    assert_eq!(ids.len(), 3);
+    core.backend()
+        .set_asset_tags(ids[0], list(&["cat"]))
+        .expect("tag the medium");
+
+    driver.handle(LibraryInput::Query(QueryInput::SetViewport(Some(
+        crate::library::Viewport {
+            start_index: 0,
+            end_index: 30,
+            visible_start_index: 0,
+            visible_end_index: 10,
+            paused: false,
+        },
+    ))));
+    driver.handle(LibraryInput::Query(QueryInput::ApplyFilters(
+        LibraryFilters {
+            include: list(&["cat"]),
+            ..LibraryFilters::default()
+        },
+    )));
+    wait(&mut driver, &mut events, &|library, _| {
+        !library.query().query_pending() && library.query().total() == 1
+    });
+    let shown: Vec<i64> = driver.model().query().assets().map(|row| row.id).collect();
+    assert_eq!(shown.len(), 1);
+
+    let removed = shown[0];
+    driver.handle(LibraryInput::LoadDetails {
+        ticket: Ticket(2),
+        asset_id: removed,
+    });
+    wait(&mut driver, &mut events, &|_, events| {
+        answered(events, Ticket(2))
+    });
+    driver.handle(LibraryInput::Mutate {
+        ticket: Ticket(3),
+        mutation: save(
+            removed,
+            TagEdit::Change {
+                add: Vec::new(),
+                remove: list(&["cat"]),
+            },
+        ),
+    });
+    wait(&mut driver, &mut events, &|library, events| {
+        answered(events, Ticket(3)) && !library.refreshing()
+    });
+
+    assert_eq!(
+        driver.model().query().total(),
+        0,
+        "the medium left the result"
+    );
+    assert!(driver.model().query().assets().all(|row| row.id != removed));
+}
+
+/// The same removal in a result of several pages with the viewport over all of them:
+/// the old pages that stay drawn until they reload never keep the removed medium.
+#[test]
+fn removing_the_filtered_tag_leaves_no_old_page_behind_in_a_long_result() {
+    let core = TempCore::start();
+    for index in 0..300 {
+        core.write_image(&format!("image-{index:03}.png"));
+    }
+    core.backend()
+        .scan_folder(TempCore::text(&core.media_dir()))
+        .unwrap();
+    let executor = Arc::new(ThreadExecutor::new());
+    let mut driver = Driver::new(
+        Library::new(QueryConfig::default()),
+        LibraryRunner::new(core.shared()),
+        executor as Arc<dyn Executor>,
+    );
+    let mut events: Vec<LibraryEvent> = Vec::new();
+    let wait = |driver: &mut Driver<Library, LibraryRunner>,
+                events: &mut Vec<LibraryEvent>,
+                done: &dyn Fn(&Library, &[LibraryEvent]) -> bool| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            events.extend(driver.model_mut().take_events());
+            if done(driver.model(), events) {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the library did not settle: {events:?}"
+            );
+            driver.pump_one(Duration::from_millis(50));
+        }
+    };
+    let answered = |events: &[LibraryEvent], wanted: Ticket| {
+        events.iter().any(|event| match event {
+            LibraryEvent::Refreshed { ticket, .. }
+            | LibraryEvent::DetailsLoaded { ticket, .. }
+            | LibraryEvent::MutationSettled { ticket, .. } => *ticket == wanted,
+            _ => false,
+        })
+    };
+
+    driver.handle(LibraryInput::Refresh {
+        ticket: Some(Ticket(1)),
+    });
+    wait(&mut driver, &mut events, &|_, events| {
+        answered(events, Ticket(1))
+    });
+    let session = driver.model().query().session_id().expect("a session");
+    let crate::backend::AssetIdRange::Ready(ids) = core
+        .backend()
+        .get_asset_query_id_range(session, 0, 299)
+        .expect("the ids")
+    else {
+        panic!("the session is stale");
+    };
+    assert_eq!(ids.len(), 300);
+    core.backend()
+        .merge_asset_tags_bulk(ids, list(&["cat"]))
+        .expect("tag every medium");
+
+    driver.handle(LibraryInput::Query(QueryInput::SetViewport(Some(
+        crate::library::Viewport {
+            start_index: 0,
+            end_index: 299,
+            visible_start_index: 130,
+            visible_end_index: 150,
+            paused: false,
+        },
+    ))));
+    driver.handle(LibraryInput::Query(QueryInput::ApplyFilters(
+        LibraryFilters {
+            include: list(&["cat"]),
+            ..LibraryFilters::default()
+        },
+    )));
+    wait(&mut driver, &mut events, &|library, _| {
+        let query = library.query();
+        !query.query_pending()
+            && query.total() == 300
+            && [0, 130, 299]
+                .iter()
+                .all(|index| query.asset_at(*index).is_some())
+    });
+    let removed = driver.model().query().asset_at(200).map(|row| row.id);
+    let removed = match removed {
+        Some(id) => id,
+        None => {
+            wait(&mut driver, &mut events, &|library, _| {
+                library.query().asset_at(200).is_some()
+            });
+            driver.model().query().asset_at(200).expect("a row").id
+        }
+    };
+    driver.handle(LibraryInput::LoadDetails {
+        ticket: Ticket(2),
+        asset_id: removed,
+    });
+    wait(&mut driver, &mut events, &|_, events| {
+        answered(events, Ticket(2))
+    });
+    driver.handle(LibraryInput::Mutate {
+        ticket: Ticket(3),
+        mutation: save(
+            removed,
+            TagEdit::Change {
+                add: Vec::new(),
+                remove: list(&["cat"]),
+            },
+        ),
+    });
+    wait(&mut driver, &mut events, &|library, events| {
+        answered(events, Ticket(3)) && !library.refreshing()
+    });
+    wait(&mut driver, &mut events, &|library, _| {
+        let query = library.query();
+        !query.query_pending() && !query.loading()
+    });
+
+    let query = driver.model().query();
+    assert_eq!(query.total(), 299, "the medium left the result");
+    assert!(
+        (0..query.total()).all(|index| query.asset_at(index).is_none_or(|row| row.id != removed)),
+        "no cached page keeps the removed medium"
+    );
+}
+
 // ---- Ported behaviour cases (E08 test step) ----
 
 /// mutations.test.ts "settles a saved favorite independently of its failed query

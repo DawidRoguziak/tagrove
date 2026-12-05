@@ -58,12 +58,17 @@ video in [the video](#the-video); animated pictures follow
   selects. A row that cannot be read rolls the target back to the shown asset, keeps the
   failed index and shows `lightbox.navigation.failed`; `RetryNavigation` reads that index again
   with `QueryInput::RetryAsset`, or refreshes the query when the position was lost. Keys do
-  nothing while a refresh is pending or the index is unknown. After the details arrived, or
+  nothing while a refresh is pending or the index is unknown, except when the shown asset has
+  left the result (status `missing`, see Position): the model then keeps the index the asset
+  had in the result it left, `Next` reads the row that now sits at that index (the one that
+  followed it) and `Previous` the row before it, both modulo the new `total`, and the answer
+  selects that row like any navigation. After the details arrived, or
   for a cached selection, the rows before and after the shown index are read and their
   details loaded into the shared cache; a result of one row prefetches nothing.
 - **Position.** When the query epoch or its pending flag changes, the selected ID is looked up
   in the cached rows of the new result and then with `QueryInput::ResolvePosition`:
-  `resolving`, then `ready`, `missing` (the lightbox stays open) or `failed`. A refresh that
+  `resolving`, then `ready`, `missing` (the lightbox stays open; the former index stays the anchor of the
+  keys until the asset is found again or another one is selected) or `failed`. A refresh that
   fails ends in `failed` through the same lookup, which the query answers at once without a
   session.
 - **Tags.** The model is the only owner of the lightbox's tag saves: one write per asset at a

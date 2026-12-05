@@ -186,7 +186,7 @@
   "lightbox": {
     "navigation": {
       "resolving": "Wyszukiwanie zdjęcia w wynikach…",
-      "missing": "Tego zdjęcia nie ma już w wynikach. Zamknij podgląd, aby przeglądać dalej.",
+      "missing": "Tego zdjęcia nie ma już w wynikach. Strzałki przechodzą dalej od jego miejsca.",
       "failed": "Nie udało się przywrócić nawigacji. Spróbuj ponownie."
     },
     "favorite": {

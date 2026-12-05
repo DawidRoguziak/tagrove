@@ -362,6 +362,10 @@ pub struct Lightbox {
     target_index: Option<usize>,
     /// The index whose row could not be read; Retry reads it again.
     failed_target: Option<usize>,
+    /// Where the shown asset was in the result it left: the index of the shown asset
+    /// when a refresh took it away. While it is missing, Next shows the row that now
+    /// sits at this index (the one that followed it) and Previous the row before.
+    lost_index: Option<usize>,
     /// What the last sync saw of the library.
     query_epoch: u64,
     query_pending: bool,
@@ -410,6 +414,7 @@ impl Lightbox {
             selected_index: None,
             target_index: None,
             failed_target: None,
+            lost_index: None,
             query_epoch: snapshot.epoch,
             query_pending: snapshot.pending,
             identity: env.library.tags().epoch(),
@@ -797,6 +802,13 @@ impl Lightbox {
         } else {
             self.selected_index.or_else(|| query.asset_index(asset_id))
         };
+        // An index that is lost stays known as the anchor of the keys until the
+        // asset is found again or another one is selected.
+        if index.is_some() {
+            self.lost_index = None;
+        } else if self.selected_index.is_some() {
+            self.lost_index = self.selected_index;
+        }
         self.selected_index = index;
         self.target_index = index;
         if index.is_some() {
@@ -844,6 +856,7 @@ impl Lightbox {
         }
         match result {
             AssetQueryPositionResult::Resolved { index } => {
+                self.lost_index = None;
                 self.selected_index = Some(index);
                 self.target_index = Some(index);
                 self.navigation = NavigationStatus::Ready;
@@ -862,6 +875,7 @@ impl Lightbox {
         effects: &mut Vec<LightboxEffect>,
     ) {
         self.failed_target = None;
+        self.lost_index = None;
         self.selection_request += 1;
         self.navigation_request += 1;
         self.position_request += 1;
@@ -914,12 +928,25 @@ impl Lightbox {
         if snapshot.epoch != self.query_epoch || snapshot.pending {
             return;
         }
-        let Some(previous) = self.target_index.or(self.selected_index) else {
-            return;
-        };
         if snapshot.total == 0 || self.current.is_none() {
             return;
         }
+        if let Some(lost) = self.lost_index.filter(|_| {
+            self.navigation == NavigationStatus::Missing
+                && self.target_index.or(self.selected_index).is_none()
+        }) {
+            // The shown asset left the result: what followed it sits at its former
+            // index now, what preceded it just before.
+            let next = match step {
+                Step::Next => lost % snapshot.total,
+                Step::Previous => (lost.min(snapshot.total) + snapshot.total - 1) % snapshot.total,
+            };
+            self.load_target(next, false, env, effects);
+            return;
+        }
+        let Some(previous) = self.target_index.or(self.selected_index) else {
+            return;
+        };
         let previous = previous % snapshot.total;
         let next = match step {
             Step::Next => (previous + 1) % snapshot.total,
@@ -1002,7 +1029,9 @@ impl Lightbox {
             return;
         }
         if let Some(target) = self.failed_target {
-            if snapshot.epoch == self.query_epoch && self.selected_index.is_some() {
+            if snapshot.epoch == self.query_epoch
+                && (self.selected_index.is_some() || self.lost_index.is_some())
+            {
                 self.load_target(target, true, env, effects);
             }
             return;

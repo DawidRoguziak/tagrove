@@ -186,7 +186,7 @@
   "lightbox": {
     "navigation": {
       "resolving": "Recherche de cette photo dans les résultats…",
-      "missing": "Cette photo ne figure plus dans les résultats. Fermez l’aperçu pour continuer.",
+      "missing": "Cette photo ne figure plus dans les résultats. Les flèches reprennent à partir de sa position.",
       "failed": "Impossible de rétablir la navigation. Réessayez."
     },
     "favorite": {

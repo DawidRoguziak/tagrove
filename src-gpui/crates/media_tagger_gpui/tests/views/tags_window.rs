@@ -818,6 +818,93 @@ fn a_hex_colour_in_the_modal_writes_once_and_a_drag_writes_when_it_ends(cx: &mut
     );
 }
 
+/// A drag that began in the modal ends with it: the release that comes after the fade-out
+/// reaches no picker, and the reopened modal must not take any later move of the left
+/// button for the rest of that drag.
+#[gpui::test]
+fn a_drag_in_the_modal_does_not_outlive_the_modal(cx: &mut TestAppContext) {
+    for slider in [false, true] {
+        let mut tags = Tags::open(ThemeName::Dark, cx);
+        tags.open_editor(3);
+        let page = tags.page();
+        let pickers = page.read_with(&tags.cx, |page, _| {
+            let [text, background] = page.tag_editor_pickers().expect("the pickers");
+            [text.clone(), background.clone()]
+        });
+        let values = |tags: &Tags| {
+            pickers
+                .clone()
+                .map(|picker| picker.read_with(&tags.cx, |picker, _| *picker.state()))
+        };
+        let before = values(&tags);
+        tags.take_calls();
+
+        // The press in the field, or on the hue track, starts the drag.
+        let selector = if slider {
+            "color-hue"
+        } else {
+            settings::EDITOR_BACKGROUND_COLOR_SELECTOR
+        };
+        tags.reveal(selector);
+        let area = tags.bounds(selector);
+        let from = if slider {
+            point(area.left() + px(30.), area.center().y)
+        } else {
+            point(area.left() + px(30.), area.top() + px(30.))
+        };
+        tags.cx
+            .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        tags.settle();
+
+        assert_ne!(
+            values(&tags),
+            before,
+            "the press starts a drag (slider: {slider})"
+        );
+        // Escape closes the modal; the button is released after the fade-out, when no
+        // picker is drawn.
+        tags.key("escape");
+        assert!(!tags.editor_open());
+        tags.fade_out();
+        tags.cx
+            .simulate_mouse_up(from, MouseButton::Left, Modifiers::none());
+        tags.settle();
+        tags.take_calls();
+
+        // The modal opens again and the left button moves over the page.
+        tags.open_editor(3);
+        let after_open = values(&tags);
+        for step in 1..=3 {
+            tags.cx.simulate_mouse_move(
+                point(
+                    from.x + px(25. * step as f32),
+                    from.y + px(8. * step as f32),
+                ),
+                Some(MouseButton::Left),
+                Modifiers::none(),
+            );
+            tags.settle();
+        }
+        tags.cx.simulate_mouse_up(
+            point(from.x + px(80.), from.y + px(30.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        tags.settle();
+        tags.wait(Duration::from_millis(450));
+        assert_eq!(values(&tags), after_open, "slider: {slider}");
+        assert_eq!(after_open[0].value(), before[0].value());
+        assert!(
+            !tags
+                .calls()
+                .iter()
+                .any(|call| matches!(call, Call::UpdateTagStyle { .. })),
+            "no colour is written (slider: {slider}): {:?}",
+            tags.calls()
+        );
+    }
+}
+
 #[gpui::test]
 fn the_preview_draws_the_chip_on_a_light_and_on_a_dark_surface_in_both_themes(
     cx: &mut TestAppContext,

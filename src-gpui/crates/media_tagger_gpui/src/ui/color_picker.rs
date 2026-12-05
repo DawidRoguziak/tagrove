@@ -396,6 +396,28 @@ impl ColorPicker {
         self.edited(changed, cx);
     }
 
+    /// The end of a drag of the field: the owner may write the colour.
+    fn end_drag(&mut self, cx: &mut Context<Self>) {
+        if self.dragging {
+            self.dragging = false;
+            cx.emit(ColorPickerCommit);
+            cx.notify();
+        }
+    }
+
+    /// Drops a drag in progress, of the field or of a slider, without a change and
+    /// without a commit. The owner calls it when it hides the picker or reuses it for
+    /// something else: the release of a drag that began before may come while the picker
+    /// is not drawn, and only a drawn picker listens for it.
+    pub fn cancel_drag(&mut self, cx: &mut Context<Self>) {
+        if self.dragging {
+            self.dragging = false;
+            cx.notify();
+        }
+        self.hue.update(cx, |slider, cx| slider.cancel_drag(cx));
+        self.alpha.update(cx, |slider, cx| slider.cancel_drag(cx));
+    }
+
     /// The saturation and brightness under the pointer.
     fn field_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(span) = self.field_span.get() else {
@@ -606,8 +628,15 @@ impl ColorPicker {
                         move |_, _, window, _| {
                             let moved = entity.clone();
                             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Bubble && event.dragging() {
+                                if phase != DispatchPhase::Bubble {
+                                    return;
+                                }
+                                if event.dragging() {
                                     moved.update(cx, |this, cx| this.field_at(event.position, cx));
+                                } else {
+                                    // The release was missed (the control was not drawn
+                                    // when it came): the drag is over, and nothing changes.
+                                    moved.update(cx, |this, cx| this.end_drag(cx));
                                 }
                             });
                             let released = entity.clone();
@@ -615,11 +644,7 @@ impl ColorPicker {
                                 if phase == DispatchPhase::Bubble
                                     && event.button == MouseButton::Left
                                 {
-                                    released.update(cx, |this, cx| {
-                                        this.dragging = false;
-                                        cx.emit(ColorPickerCommit);
-                                        cx.notify();
-                                    });
+                                    released.update(cx, |this, cx| this.end_drag(cx));
                                 }
                             });
                         },

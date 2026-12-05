@@ -90,7 +90,7 @@ In addition to primary-key and unique indexes created by SQLite, initialization 
 | `idx_asset_scan_roots_generation` | `asset_scan_roots(root_path, last_seen_generation, asset_id)` |
 | `idx_tag_links_meta` | `tag_links(meta_tag_id, tag_id)`; the links that name a tag as meta-tag (the orphan rule, and the meta-tag closure of stage 3 of the tags-v2 plan). |
 | `idx_tag_meta_category` | `tag_meta(category_id)`; the tags of a category. |
-| `idx_tag_icons_version` | `tag_icons(tag_id, version)`; covers the icon version, so a list of tags (`list_tags`, `list_tag_definitions`) reads it without the icon's bytes (`INDEXED BY` in `db/tag_catalog.rs`; a unit test pins the plan). |
+| `idx_tag_icons_version` | `tag_icons(tag_id, version)`; covers the icon version, so a list of tags (`list_tags`, `list_tag_definitions`) reads it without the icon's bytes (`INDEXED BY` in `db/tag_catalog.rs`; a unit test pins the plan). `init_schema` drops and recreates it on every start, so a restored backup that holds another index of that name cannot make the `INDEXED BY` statements fail to prepare. |
 | `idx_assets_sort_key` | `assets(sort_bucket_time DESC, sort_bucket_id DESC, sort_group_null_order, media_group_order, modified_at DESC, id DESC)`; the unfiltered gallery order is a covering scan of it. |
 | `idx_assets_group_bucket` | Partial `assets(CAST(media_group_key AS TEXT), modified_at)` over grouped rows; bucket lookups for the sort-key triggers. |
 | `idx_assets_animation_unprobed` | Partial `assets(id) WHERE kind = 'image' AND is_animated IS NULL`; the backfill of animation flags finds its rows by a bounded search, and costs nothing once every row has a flag. |

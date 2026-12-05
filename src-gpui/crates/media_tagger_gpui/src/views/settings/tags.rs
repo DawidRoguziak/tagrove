@@ -803,6 +803,13 @@ impl SettingsView {
         {
             self.tags.colors_open = None;
         }
+        if self.tags.colors_open.is_none() {
+            if let Some(parts) = &self.tags.category_parts {
+                for picker in [&parts.text, &parts.background] {
+                    picker.update(cx, |picker, cx| picker.cancel_drag(cx));
+                }
+            }
+        }
         if let Some(id) = self.tags.colors_open {
             self.ensure_category_parts(&i18n, window, cx);
             let (text, background) = self
@@ -829,6 +836,12 @@ impl SettingsView {
         }
         if editor_open {
             self.ensure_editor_parts(&i18n, window, cx);
+        } else if let Some(parts) = &self.tags.parts {
+            // A drag that began in the modal ends with it: its release may come after
+            // the fade-out, when no picker listens.
+            for picker in [&parts.text, &parts.background] {
+                picker.update(cx, |picker, cx| picker.cancel_drag(cx));
+            }
         }
         let locked = false;
         for (modal, open) in [
@@ -873,6 +886,10 @@ impl SettingsView {
                 }
             });
             if parts.meta_tag_id != Some(editor.tag_id()) {
+                // The pickers are reused for another tag.
+                for picker in [&parts.text, &parts.background] {
+                    picker.update(cx, |picker, cx| picker.cancel_drag(cx));
+                }
                 parts.meta_tag_id = Some(editor.tag_id());
                 parts
                     .meta

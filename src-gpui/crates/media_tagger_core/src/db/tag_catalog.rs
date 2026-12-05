@@ -866,6 +866,45 @@ mod tests {
     }
 
     #[test]
+    fn init_schema_replaces_a_foreign_object_named_like_the_icon_version_index() {
+        // A restored backup may already have an index of that name on another table.
+        let conn = Connection::open_in_memory().expect("db");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("foreign keys");
+        init_schema(&conn).expect("schema");
+        conn.execute_batch(
+            "DROP INDEX idx_tag_icons_version;
+             CREATE INDEX idx_tag_icons_version ON tags(name);",
+        )
+        .unwrap();
+        init_schema(&conn).expect("schema again");
+
+        assert!(list_tags_page(&conn, "", 0, 10).is_ok());
+        let (table, columns): (String, Vec<String>) = {
+            let table = conn
+                .query_row(
+                    "SELECT tbl_name FROM sqlite_master WHERE name = 'idx_tag_icons_version'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT name FROM pragma_index_info('idx_tag_icons_version') ORDER BY seqno",
+                )
+                .unwrap();
+            let columns = stmt
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            (table, columns)
+        };
+        assert_eq!(table, "tag_icons");
+        assert_eq!(columns, ["tag_id", "version"]);
+    }
+
+    #[test]
     fn a_page_of_tags_joins_the_definition_only_for_its_own_rows() {
         let conn = open();
         let plan = |inner_from: &str, filter: &str, args: &[i64]| {

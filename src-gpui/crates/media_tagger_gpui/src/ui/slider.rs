@@ -151,6 +151,16 @@ impl Slider {
         cx.notify();
     }
 
+    /// Drops a drag in progress. The owner calls it when it hides the slider or reuses
+    /// it: the release of a drag that began before may come while the slider is not
+    /// drawn, and only a drawn slider listens for it.
+    pub fn cancel_drag(&mut self, cx: &mut Context<Self>) {
+        if self.dragging {
+            self.dragging = false;
+            cx.notify();
+        }
+    }
+
     pub fn set_theme(&mut self, theme: Option<Theme>, cx: &mut Context<Self>) {
         self.theme = theme;
         cx.notify();
@@ -319,8 +329,14 @@ impl Render for Slider {
                         move |_, _, window, _| {
                             let moved = entity.clone();
                             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Bubble && event.dragging() {
+                                if phase != DispatchPhase::Bubble {
+                                    return;
+                                }
+                                if event.dragging() {
                                     moved.update(cx, |this, cx| this.input_at(event.position, cx));
+                                } else {
+                                    // The release was missed: the drag is over.
+                                    moved.update(cx, |this, cx| this.cancel_drag(cx));
                                 }
                             });
                             let released = entity.clone();
@@ -328,10 +344,7 @@ impl Render for Slider {
                                 if phase == DispatchPhase::Bubble
                                     && event.button == MouseButton::Left
                                 {
-                                    released.update(cx, |this, cx| {
-                                        this.dragging = false;
-                                        cx.notify();
-                                    });
+                                    released.update(cx, |this, cx| this.cancel_drag(cx));
                                 }
                             });
                         },

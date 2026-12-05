@@ -36,7 +36,8 @@ pub(super) const TAG_DEFINITION_SCHEMA_SQL: &str = "
     );
     CREATE INDEX IF NOT EXISTS idx_tag_links_meta ON tag_links(meta_tag_id, tag_id);
     CREATE INDEX IF NOT EXISTS idx_tag_meta_category ON tag_meta(category_id);
-    CREATE INDEX IF NOT EXISTS idx_tag_icons_version ON tag_icons(tag_id, version);
+    DROP INDEX IF EXISTS idx_tag_icons_version;
+    CREATE INDEX idx_tag_icons_version ON tag_icons(tag_id, version);
 ";
 
 /// The tables of tag definitions. A database has all of them or none (a backup of a

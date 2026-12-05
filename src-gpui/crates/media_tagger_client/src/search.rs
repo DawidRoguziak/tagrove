@@ -13,6 +13,8 @@
 //! - [`suggestions`]: the application's one suggestion client (`SuggestionClient`):
 //!   one search at a time on the executor, the latest request per editor, obsolete
 //!   answers dropped;
+//! - [`category_index`]: the suggestion index per category filter (uncategorized, one
+//!   category, all), cached by the vocabulary's `Arc`;
 //! - [`chips`]: the completed tokens of the draft the search field draws as chips;
 //! - [`combobox`]: one suggesting text field (`SearchTagator` with
 //!   `createSuggestions`): when it asks for suggestions, which it shows, the keys of
@@ -24,6 +26,7 @@
 //! See `docs/subsystems/search-tags-and-media-groups.md`, "GPUI port: search".
 
 pub mod active_token;
+pub mod category_index;
 pub mod chips;
 pub mod combobox;
 pub mod filters;
@@ -40,6 +43,7 @@ pub use active_token::{
     apply_suggestion_to_value, collect_used_tags, normalize_tag_token, read_active_token,
     ActiveToken,
 };
+pub use category_index::{category_filter_matches, CategoryIndexCache};
 pub use chips::{remove_chip, split_draft, unchip_last, Chip, ChipKind, DraftChips};
 pub use combobox::{Combobox, ComboboxConfig, ComboboxEffect, ComboboxKey};
 pub use filters::{

@@ -51,6 +51,8 @@
 //! - [`probe`]: what the E2E control surface of the adapter says and understands
 //!   (ADR 0053): the request and reply lines, the rule for "idle" and the facts of a
 //!   snapshot. The surface itself exists in the adapter's E2E build only.
+//! - [`tag_icons`]: the icons of tags: which ones the vocabulary wants, the fetching in
+//!   batches and the byte-bounded cache of their PNG bytes.
 //! - [`runtime`], [`shell`], [`window_chrome`], [`shortcuts`]: the application runtime
 //!   (models for the application's lifetime, the view, the start sequence), what the
 //!   shell draws around the views, the window's own decorations and the registry of
@@ -80,6 +82,7 @@ pub mod settings;
 pub mod shell;
 pub mod shortcuts;
 pub mod startup_scan;
+pub mod tag_icons;
 pub mod tagging;
 pub mod text;
 pub mod theme;

@@ -105,7 +105,8 @@ use crate::{
     i18n::Language,
     library::{
         run_library_effect, run_query_effect, AssetQuery, Library, LibraryEffect, LibraryEvent,
-        LibraryInput, QueryConfig, QueryEffect, QueryEvent, QueryInput,
+        LibraryInput, LibraryReset, QueryConfig, QueryEffect, QueryEvent, QueryInput,
+        VocabularyInput,
     },
     lightbox::{
         Lightbox, LightboxCommand, LightboxEffect, LightboxEnv, LightboxEvent, LightboxInput,
@@ -129,6 +130,7 @@ use crate::{
         FolderPickerRequest, OperationId, PathDialogRequest, Settings, SettingsCall,
         SettingsCommand, SettingsEffect, SettingsInput, SettingsReply, SettingsSection,
     },
+    tag_icons::{run_tag_icons_effect, TagIcons, TagIconsEffect, TagIconsInput},
     theme::{Palette, Theme, ThemeName},
 };
 
@@ -266,6 +268,9 @@ pub enum RuntimeInput {
     Search(SearchCommand),
     /// A request or answer of the suggestion client.
     Suggestions(SuggestionInput),
+    /// A demand of a view for tag icons, or the answer to a fetch of them. The
+    /// vocabulary's icons are synced by the runtime itself.
+    TagIcons(TagIconsInput),
     /// A command, page or timer of the tag list. Its Apply replaces the search
     /// field's text and submits it; the tag list hears back once the query that
     /// started has answered.
@@ -300,6 +305,15 @@ impl RuntimeInput {
         Self::Library(Box::new(input))
     }
 
+    /// Reads the known tags again after a tag definition was written (create, style,
+    /// category, icon, meta-tags, categories): those writes bump no revision, so the
+    /// vocabulary only learns of them from this input (ADR 0077).
+    pub fn definitions_changed() -> Self {
+        Self::library(LibraryInput::Vocabulary(
+            VocabularyInput::RefreshAfterDefinitionWrite { ticket: None },
+        ))
+    }
+
     /// A command of the bulk dock.
     pub fn bulk(command: BulkCommand) -> Self {
         Self::Bulk(BulkInput::Command(command))
@@ -325,6 +339,8 @@ pub enum RuntimeEffect {
     Library(LibraryEffect),
     /// A search of the suggestion client.
     Suggest(SuggestionEffect),
+    /// A fetch of tag icons.
+    TagIcons(TagIconsEffect),
     /// A page or the click timer of the tag list; never its
     /// [`TagListEffect::ApplySearch`], which the runtime runs itself.
     TagList(TagListEffect),
@@ -376,6 +392,10 @@ pub struct AppRuntime {
     search: Search,
     suggestions: SuggestionClient,
     tag_list: TagList,
+    /// The icons of the tags in the vocabulary and the bytes of the ones fetched.
+    tag_icons: TagIcons,
+    /// The vocabulary version `tag_icons` was last synced with.
+    tag_icons_synced: u64,
     /// The tag list's Apply waits for the query it started.
     tag_list_apply: bool,
     /// The answers to ticketed query reads of other callers than the selection.
@@ -424,6 +444,8 @@ impl AppRuntime {
             search: Search::new(),
             suggestions: SuggestionClient::new(),
             tag_list: TagList::new(),
+            tag_icons: TagIcons::new(),
+            tag_icons_synced: 0,
             tag_list_apply: false,
             query_events: Vec::new(),
             settings: Settings::new(),
@@ -537,6 +559,17 @@ impl AppRuntime {
         &self.suggestions
     }
 
+    /// The icons of tags: the cached PNG bytes by tag and version.
+    pub fn tag_icons(&self) -> &TagIcons {
+        &self.tag_icons
+    }
+
+    /// The `(tag_id, version)` of the icon bytes that left the cache since the last
+    /// call, so the view can release what it decoded from them.
+    pub fn take_released_tag_icons(&mut self) -> Vec<(i64, i64)> {
+        self.tag_icons.take_released()
+    }
+
     /// The tag list: whether it is open, its pages, the choices and whether Apply
     /// runs.
     pub fn tag_list(&self) -> &TagList {
@@ -645,6 +678,19 @@ impl AppRuntime {
 
     /// Hands `input` to the library model and wraps what it asks for.
     fn feed_library(&mut self, input: LibraryInput, effects: &mut Vec<RuntimeEffect>) {
+        // A restored or cleared library may repeat a `(tag_id, version)` of the old one
+        // with other bytes (both count from 1 per library), so the icons go with it.
+        let replaces_icons = matches!(
+            input,
+            LibraryInput::Reset(LibraryReset::Restored | LibraryReset::Cleared)
+                | LibraryInput::EndMaintenance {
+                    reset: Some(LibraryReset::Restored | LibraryReset::Cleared),
+                    ..
+                }
+        );
+        if replaces_icons {
+            self.reset_tag_icons();
+        }
         effects.extend(
             self.library
                 .handle(input)
@@ -873,6 +919,29 @@ impl AppRuntime {
         }
     }
 
+    /// Forgets every icon and makes the next turn sync the model again, also when the
+    /// vocabulary is the same one: a refresh that reads equal tags bumps no version.
+    fn reset_tag_icons(&mut self) {
+        self.tag_icons.handle(TagIconsInput::Reset);
+        self.tag_icons_synced = u64::MAX;
+    }
+
+    /// Tells the icons model the vocabulary once it was replaced.
+    fn sync_tag_icons(&mut self, effects: &mut Vec<RuntimeEffect>) {
+        let version = self.library.vocabulary().version();
+        if version == self.tag_icons_synced {
+            return;
+        }
+        self.tag_icons_synced = version;
+        let tags = Arc::clone(self.library.vocabulary().tags());
+        effects.extend(
+            self.tag_icons
+                .handle(TagIconsInput::Sync(tags))
+                .into_iter()
+                .map(RuntimeEffect::TagIcons),
+        );
+    }
+
     fn refresh_library(&mut self) -> Vec<RuntimeEffect> {
         self.library_input(LibraryInput::Refresh { ticket: None })
     }
@@ -995,6 +1064,7 @@ impl Model for AppRuntime {
         // Whatever the input changed, the bulk model and the lightbox model look at
         // it in the same turn.
         self.drive_models(bulk, lightbox, &mut effects);
+        self.sync_tag_icons(&mut effects);
         effects
     }
 }
@@ -1101,6 +1171,12 @@ impl AppRuntime {
                 self.feed_tag_list(input, &mut effects);
                 effects
             }
+            RuntimeInput::TagIcons(input) => self
+                .tag_icons
+                .handle(input)
+                .into_iter()
+                .map(RuntimeEffect::TagIcons)
+                .collect(),
             RuntimeInput::Settings(input) => self.settings_input(input),
             RuntimeInput::RefreshScanRoots => vec![self.refresh_scan_roots()],
             RuntimeInput::ScanRootsLoaded { token, result } => {
@@ -1400,6 +1476,9 @@ impl Runner<AppRuntime> for RuntimeRunner {
                     dispatch,
                     RuntimeInput::Suggestions,
                 );
+            }
+            RuntimeEffect::TagIcons(effect) => {
+                run_tag_icons_effect(&self.backend, effect, dispatch, RuntimeInput::TagIcons);
             }
             RuntimeEffect::TagList(effect) => match effect {
                 TagListEffect::LoadPage {

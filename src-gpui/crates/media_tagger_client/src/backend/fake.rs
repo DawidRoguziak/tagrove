@@ -2,7 +2,8 @@
 //!
 //! Every call is recorded ([`FakeBackend::calls`]) and answered by the handler
 //! scripted for its method (`on_<method>`); a method without a handler answers
-//! with an error that names it. A handler sees the arguments, so a test can answer
+//! with an error that names it (the one exception: `list_tag_categories` answers an
+//! empty list until scripted). A handler sees the arguments, so a test can answer
 //! by request (by generation, by asset ID) instead of by call order.
 //!
 //! The order in which answers reach a model is scripted with the executor: on a
@@ -149,7 +150,6 @@ fn unscripted(method: &str) -> BackendError {
     BackendError::rejected(format!("FakeBackend: no answer is scripted for {method}"))
 }
 
-#[derive(Default)]
 pub struct FakeBackend {
     calls: Mutex<Vec<Call>>,
     handlers: Mutex<Handlers>,
@@ -215,6 +215,24 @@ fake_backend! {
     export_db_bundle / on_export_db_bundle / ExportDbBundle(path: String) -> DbBundleExportSummary;
     import_db_bundle / on_import_db_bundle / ImportDbBundle(path: String, root_mappings: Vec<DbRootMapping>) -> DbBundleImportSummary;
     inspect_db_bundle / on_inspect_db_bundle / InspectDbBundle(path: String) -> DbBundleInspection;
+}
+
+impl Default for FakeBackend {
+    /// A fake with no handlers, except that the categories are an empty list: every
+    /// refresh of the known tags reads them after the tag pages, and most tests have
+    /// none to script. A test that cares scripts `on_list_tag_categories`.
+    fn default() -> Self {
+        let fake = Self {
+            calls: Mutex::default(),
+            handlers: Mutex::default(),
+            thumbnail_handler: Mutex::default(),
+            held_thumbnails: Mutex::default(),
+            progress: ProgressHub::default(),
+            strict: AtomicBool::new(false),
+        };
+        fake.on_list_tag_categories(|| Ok(Vec::new()));
+        fake
+    }
 }
 
 impl FakeBackend {

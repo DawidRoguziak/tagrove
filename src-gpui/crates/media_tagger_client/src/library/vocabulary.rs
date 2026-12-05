@@ -1,10 +1,23 @@
 //! The known tags of the library (`createKnownTags` of the Solid frontend).
 //!
 //! [`KnownTags`] is the shared in-memory vocabulary for search suggestions, the tag
-//! editors and the tag list's fallback. It is a model in the convention of
-//! [`crate::model`]: a refresh reads `list_tags` in pages of
-//! [`VOCABULARY_PAGE_SIZE`] until the reported total is loaded, and only a complete
-//! read is published, so a failed later page keeps the previous vocabulary.
+//! editors, the tag chips and the tag list's fallback. It is a model in the convention
+//! of [`crate::model`]: a refresh reads `list_tags` in pages of
+//! [`VOCABULARY_PAGE_SIZE`] until the reported total is loaded, then
+//! `list_tag_categories`, and only a complete read is published, so a failed later
+//! page keeps the previous vocabulary.
+//!
+//! # What it holds
+//!
+//! - [`KnownTags::tags`]: the [`TagInfo`] of every tag in the backend's order, with a
+//!   name to index map ([`KnownTags::info_by_name`], ASCII case-insensitive as the
+//!   `tags.name` collation is).
+//! - [`KnownTags::known_tags`]: the names, derived from those, for the consumers that
+//!   only need names (`TagIndex`, `Combobox`, the tag list). Its `Arc` changes only
+//!   when the names do, so a colour change does not rebuild a suggestion index.
+//! - [`KnownTags::categories`]: the categories in `position` order, and
+//!   [`KnownTags::style_of`], the colours a tag resolves to (its own, else its
+//!   category's).
 //!
 //! # Passes and generations
 //!
@@ -22,19 +35,28 @@
 //! snapshot is current, and refreshes when the last refresh failed (the snapshot is
 //! *dirty* until a pass completed).
 //!
+//! A write of a tag definition (`create_tag`, style, category, icon, meta-tags and the
+//! category writes) bumps no library revision and may change no name (ADR 0077), so
+//! the vocabulary cannot tell from the answer that it is outdated. Its caller sends
+//! [`VocabularyInput::RefreshAfterDefinitionWrite`], which always reads again.
+//!
 //! # Readers
 //!
 //! A refresh may carry a [`Ticket`]; it is answered exactly once with a
 //! [`VocabularyEvent`] when its pass ends: the published vocabulary, the error of
 //! the page that failed, or an empty list when a reset or the disposal overtook it
 //! (answered at that moment). The published list is replaced only when its length
-//! or one of its values in order differs, so a reader can compare the `Arc`.
+//! or one of its values in order differs, so a reader can compare the `Arc`. A ticket
+//! is answered with the names; the infos and categories are read from the model.
 
-use std::{collections::VecDeque, sync::Arc};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+};
 
-use media_tagger_core::models::TagListPage;
+use media_tagger_core::models::{TagCategory, TagInfo, TagListPage};
 
-use super::query::Ticket;
+use super::{query::Ticket, tag_style::TagStyle};
 use crate::{
     backend::{Backend, BackendError, BackendResult},
     model::{Dispatch, Model, RequestToken, Runner, Tokens},
@@ -57,6 +79,10 @@ pub enum VocabularyInput {
         vocabulary_changed: bool,
         ticket: Option<Ticket>,
     },
+    /// A tag definition was written (create, style, category, icon, meta-tags,
+    /// categories): read the vocabulary again whatever the snapshot says, because
+    /// those writes bump no revision and may change no name (ADR 0077).
+    RefreshAfterDefinitionWrite { ticket: Option<Ticket> },
     /// The library was cleared: no tags, and a pass on its way publishes nothing.
     Reset,
     /// The owner is going away: [`Reset`](Self::Reset), and nothing is read again.
@@ -64,6 +90,10 @@ pub enum VocabularyInput {
     PageLoaded {
         token: RequestToken,
         result: BackendResult<TagListPage>,
+    },
+    CategoriesLoaded {
+        token: RequestToken,
+        result: BackendResult<Vec<TagCategory>>,
     },
 }
 
@@ -77,6 +107,9 @@ pub enum VocabularyEffect {
         offset: i64,
         limit: i64,
     },
+    /// `list_tag_categories`, after the last page; answered with
+    /// [`VocabularyInput::CategoriesLoaded`].
+    LoadCategories { token: RequestToken },
 }
 
 /// The answer to a refresh that carried a [`Ticket`].
@@ -93,14 +126,19 @@ pub enum VocabularyEvent {
 struct Pass {
     /// The generation this read serves; a newer one makes it start over.
     requested: u64,
-    items: Vec<String>,
+    items: Vec<TagInfo>,
     request: RequestToken,
     waiters: Vec<Ticket>,
 }
 
 #[derive(Debug)]
 pub struct KnownTags {
-    snapshot: Arc<Vec<String>>,
+    tags: Arc<Vec<TagInfo>>,
+    /// The names of `tags`; replaced only when the names differ.
+    names: Arc<Vec<String>>,
+    /// ASCII-lowercased name to the tag's index in `tags`.
+    by_name: HashMap<String, usize>,
+    categories: Arc<Vec<TagCategory>>,
     version: u64,
     /// No pass completed since the last refresh request, failure or reset.
     dirty: bool,
@@ -121,7 +159,10 @@ impl KnownTags {
     /// An empty vocabulary that has not been read yet.
     pub fn new() -> Self {
         Self {
-            snapshot: Arc::new(Vec::new()),
+            tags: Arc::new(Vec::new()),
+            names: Arc::new(Vec::new()),
+            by_name: HashMap::new(),
+            categories: Arc::new(Vec::new()),
             version: 0,
             dirty: true,
             generation: 0,
@@ -132,13 +173,57 @@ impl KnownTags {
         }
     }
 
-    /// The vocabulary as the backend last listed it completely, in the backend's
-    /// order. The same `Arc` as before when a refresh found it unchanged.
+    /// The names of the vocabulary as the backend last listed it completely, in the
+    /// backend's order. The same `Arc` as before when a refresh found the names
+    /// unchanged, also when a colour or a category of a tag changed.
     pub fn known_tags(&self) -> &Arc<Vec<String>> {
-        &self.snapshot
+        &self.names
     }
 
-    /// Counts the replacements of [`known_tags`](Self::known_tags).
+    /// The tags with their definitions, in the backend's order. The same `Arc` as
+    /// before when a refresh found them unchanged.
+    pub fn tags(&self) -> &Arc<Vec<TagInfo>> {
+        &self.tags
+    }
+
+    /// The categories in `position` order. The same `Arc` as before when a refresh
+    /// found them unchanged.
+    pub fn categories(&self) -> &Arc<Vec<TagCategory>> {
+        &self.categories
+    }
+
+    /// The tag named `name`, without regard to ASCII case as the `tags.name`
+    /// collation.
+    pub fn info_by_name(&self, name: &str) -> Option<&TagInfo> {
+        let at = if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            self.by_name.get(&name.to_ascii_lowercase())
+        } else {
+            self.by_name.get(name)
+        };
+        at.and_then(|&at| self.tags.get(at))
+    }
+
+    /// The category with this ID.
+    pub fn category(&self, id: i64) -> Option<&TagCategory> {
+        self.categories.iter().find(|category| category.id == id)
+    }
+
+    /// The colours `tag` resolves to: its own, else its category's; a tag with its own
+    /// background does not take the category's text colour (see [`TagStyle::resolve`]).
+    /// `None` is the theme's look.
+    pub fn style_of(&self, tag: &TagInfo) -> TagStyle {
+        TagStyle::resolve(tag, tag.category_id.and_then(|id| self.category(id)))
+    }
+
+    /// [`style_of`](Self::style_of) the tag named `name`; the theme's look for a name
+    /// that is not (yet) a known tag.
+    pub fn style_by_name(&self, name: &str) -> TagStyle {
+        self.info_by_name(name)
+            .map_or_else(TagStyle::default, |tag| self.style_of(tag))
+    }
+
+    /// Counts the replacements of [`tags`](Self::tags) or
+    /// [`categories`](Self::categories); the names change only with the tags.
     pub fn version(&self) -> u64 {
         self.version
     }
@@ -214,8 +299,8 @@ impl KnownTags {
         } else if self.dirty {
             self.refresh(ticket, effects);
         } else {
-            let snapshot = Ok(Arc::clone(&self.snapshot));
-            self.answer(ticket, &snapshot);
+            let names = Ok(Arc::clone(&self.names));
+            self.answer(ticket, &names);
         }
     }
 
@@ -226,7 +311,10 @@ impl KnownTags {
             self.answer(pass.waiters, &Ok(Arc::new(Vec::new())));
         }
         self.dirty = true;
-        self.snapshot = Arc::new(Vec::new());
+        self.tags = Arc::new(Vec::new());
+        self.names = Arc::new(Vec::new());
+        self.by_name.clear();
+        self.categories = Arc::new(Vec::new());
         self.version += 1;
     }
 
@@ -240,21 +328,31 @@ impl KnownTags {
         effects.push(effect);
     }
 
+    /// The running pass if `token` is its current request. A pass that a newer
+    /// refresh superseded starts over instead (also when its reply failed) and
+    /// yields nothing.
+    fn take_current(
+        &mut self,
+        token: RequestToken,
+        effects: &mut Vec<VocabularyEffect>,
+    ) -> Option<Pass> {
+        let pass = self.pass.take_if(|pass| pass.request == token)?;
+        if pass.requested != self.generation {
+            self.restart(pass, effects);
+            return None;
+        }
+        Some(pass)
+    }
+
     fn on_page_loaded(
         &mut self,
         token: RequestToken,
         result: BackendResult<TagListPage>,
         effects: &mut Vec<VocabularyEffect>,
     ) {
-        let Some(mut pass) = self.pass.take_if(|pass| pass.request == token) else {
+        let Some(mut pass) = self.take_current(token, effects) else {
             return;
         };
-        if pass.requested != self.generation {
-            // A newer refresh still needs its read, also when the superseded one
-            // failed.
-            self.restart(pass, effects);
-            return;
-        }
         let page = match result {
             Ok(page) => page,
             Err(error) => {
@@ -263,8 +361,7 @@ impl KnownTags {
             }
         };
         let empty = page.items.is_empty();
-        pass.items
-            .extend(page.items.into_iter().map(|tag| tag.name));
+        pass.items.extend(page.items);
         let total = usize::try_from(page.total).unwrap_or(0);
         if !empty && pass.items.len() < total {
             let (request, effect) = self.load_page(pass.items.len());
@@ -273,13 +370,54 @@ impl KnownTags {
             effects.push(effect);
             return;
         }
-        if *self.snapshot != pass.items {
-            self.snapshot = Arc::new(pass.items);
+        let token = self.tokens.issue();
+        pass.request = token;
+        self.pass = Some(pass);
+        effects.push(VocabularyEffect::LoadCategories { token });
+    }
+
+    fn on_categories_loaded(
+        &mut self,
+        token: RequestToken,
+        result: BackendResult<Vec<TagCategory>>,
+        effects: &mut Vec<VocabularyEffect>,
+    ) {
+        let Some(pass) = self.take_current(token, effects) else {
+            return;
+        };
+        match result {
+            Ok(categories) => self.publish(pass, categories),
+            Err(error) => self.answer(pass.waiters, &Err(error)),
+        }
+    }
+
+    /// Replaces what differs from the complete read and answers its readers.
+    fn publish(&mut self, pass: Pass, categories: Vec<TagCategory>) {
+        let mut changed = false;
+        if *self.tags != pass.items {
+            let names: Vec<String> = pass.items.iter().map(|tag| tag.name.clone()).collect();
+            if *self.names != names {
+                self.names = Arc::new(names);
+            }
+            self.by_name = pass
+                .items
+                .iter()
+                .enumerate()
+                .map(|(at, tag)| (tag.name.to_ascii_lowercase(), at))
+                .collect();
+            self.tags = Arc::new(pass.items);
+            changed = true;
+        }
+        if *self.categories != categories {
+            self.categories = Arc::new(categories);
+            changed = true;
+        }
+        if changed {
             self.version += 1;
         }
         self.dirty = false;
-        let snapshot = Ok(Arc::clone(&self.snapshot));
-        self.answer(pass.waiters, &snapshot);
+        let names = Ok(Arc::clone(&self.names));
+        self.answer(pass.waiters, &names);
     }
 }
 
@@ -295,6 +433,9 @@ impl Model for KnownTags {
                 vocabulary_changed,
                 ticket,
             } => self.refresh_after_mutation(vocabulary_changed, ticket, &mut effects),
+            VocabularyInput::RefreshAfterDefinitionWrite { ticket } => {
+                self.refresh(ticket, &mut effects);
+            }
             VocabularyInput::Reset => self.reset(),
             VocabularyInput::Dispose => {
                 self.mounted = false;
@@ -302,6 +443,9 @@ impl Model for KnownTags {
             }
             VocabularyInput::PageLoaded { token, result } => {
                 self.on_page_loaded(token, result, &mut effects);
+            }
+            VocabularyInput::CategoriesLoaded { token, result } => {
+                self.on_categories_loaded(token, result, &mut effects);
             }
         }
         effects
@@ -329,6 +473,11 @@ pub fn run_vocabulary_effect<I, W>(
             "list_tags",
             move || backend.list_tags(String::new(), offset, limit),
             move |result| wrap(VocabularyInput::PageLoaded { token, result }),
+        ),
+        VocabularyEffect::LoadCategories { token } => dispatch.call(
+            "list_tag_categories",
+            move || backend.list_tag_categories(),
+            move |result| wrap(VocabularyInput::CategoriesLoaded { token, result }),
         ),
     }
 }

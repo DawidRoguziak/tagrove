@@ -49,7 +49,7 @@ A call that panics, and a task the executor dropped, still answer with a `Worker
 
 | Owner | Lifetime | Holds |
 | --- | --- | --- |
-| `AppRuntime` in the `Runtime` entity | The window | View (gallery or settings), theme, palette, language, tile size, the library with its query and page cache, selection, bulk model, lightbox model, search, tag list, settings model, scan roots, the startup scan |
+| `AppRuntime` in the `Runtime` entity | The window | View (gallery or settings), theme, palette, language, tile size, the library with its query and page cache, selection, bulk model, lightbox model, search, tag list, the tag icons (PNG bytes by tag and version), settings model, scan roots, the startup scan |
 | `Thumbnails` entity (owned by `Runtime`) | The window | Thumbnail demand, the byte-bounded cache of decoded pictures, textures to release |
 | `ShellView` | The window | The current view entity, the lightbox view, the drag surface state |
 | `LightboxView` | The window | The original's loader (`Originals`), the modal state, the three fields; a `Session` (pan, zoom, activity, sidebar, delete confirmation) made anew for every opening |

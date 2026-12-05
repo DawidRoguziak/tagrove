@@ -19,6 +19,8 @@
 //!   backend answer acknowledges.
 //! - [`vocabulary`]: [`KnownTags`], the port of `createKnownTags`: the known tags of
 //!   the library, read in pages of 200.
+//! - [`tag_style`]: the colours a tag resolves to (its own, else its category's) and
+//!   the readable text colour over a background that is not opaque.
 //! - [`tags`]: tag normalization on top of the core's rule.
 //!
 //! `total` is the number of results of the session and the count a virtual grid lays
@@ -38,6 +40,7 @@ pub mod page_cache;
 pub mod query;
 pub mod query_impact;
 pub mod tag_state;
+pub mod tag_style;
 pub mod tags;
 pub mod vocabulary;
 
@@ -61,6 +64,10 @@ pub use query_impact::{favorite_mutation_requires_refresh, tag_mutation_requires
 pub use tag_state::{
     Admission, AssetTagState, AssetTags, BarrierId, TagStateError, TagToken, TurnId,
     MAX_INACTIVE_RECORDS,
+};
+pub use tag_style::{
+    black_or_white_over, composite_over, contrast_ratio, readable_text_color, relative_luminance,
+    TagStyle,
 };
 pub use tags::{is_valid_tag, normalize_tags};
 pub use vocabulary::{

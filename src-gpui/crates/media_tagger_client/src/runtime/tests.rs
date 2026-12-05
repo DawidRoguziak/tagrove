@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use media_tagger_core::models::{
-    ScanCompletion, ScanRoot, ScanSummary, StartAssetQueryResult, TagListPage,
+    ScanCompletion, ScanRoot, ScanSummary, StartAssetQueryResult, TagIcon, TagInfo, TagListPage,
 };
 
 use super::{
@@ -209,20 +209,16 @@ fn the_scan_stays_running_until_both_refreshes_answered() {
     fx.driver.pump();
     assert!(fx.runtime().maintenance_loading());
 
-    // The query answers first; the known tags and the roots are still out.
-    assert!(fx.executor.run_next());
-    fx.driver.pump();
-    assert!(fx.runtime().maintenance_loading());
-    assert!(!fx.runtime().library_loading());
-
-    // The known tags answer; the roots are still out.
-    assert!(fx.executor.run_next());
-    fx.driver.pump();
-    assert!(fx.runtime().maintenance_loading());
-    assert!(!fx.runtime().library().refreshing());
-
-    assert!(fx.executor.run_next());
-    fx.driver.pump();
+    // The rest answers one task at a time (the query, the roots, the backfill, and the
+    // known tags: a page and the categories, the first pass of which the refresh after
+    // the scan superseded): the scan is not finished while the library or the roots
+    // are still out.
+    while fx.executor.run_next() {
+        fx.driver.pump();
+        if fx.runtime().library().refreshing() || fx.runtime().scan_roots_loading() {
+            assert!(fx.runtime().maintenance_loading());
+        }
+    }
     assert!(!fx.runtime().maintenance_loading());
     assert!(fx.runtime().startup_scan().outcome().is_some());
     assert_eq!(**fx.runtime().library().known_tags(), ["cat"]);
@@ -1464,4 +1460,109 @@ fn a_run_without_a_new_animation_refreshes_nothing() {
     fx.settle();
     assert_eq!(fx.calls("backfill_animation_flags"), 1);
     assert_eq!(fx.calls("start_asset_query"), 1);
+}
+
+/// The icons of the vocabulary are fetched by the runtime itself, and a definition
+/// write reads the vocabulary again (ADR 0077).
+#[test]
+fn the_vocabulary_feeds_the_icon_model_and_a_definition_write_refreshes_it() {
+    let mut fx = Fixture::new();
+    let version = Arc::new(std::sync::atomic::AtomicI64::new(1));
+    let current = Arc::clone(&version);
+    fx.backend.on_list_tags(move |_, _, _| {
+        let icon_version = current.load(std::sync::atomic::Ordering::Relaxed);
+        Ok(TagListPage {
+            items: vec![
+                TagInfo {
+                    icon_version: Some(icon_version),
+                    ..TagInfo::plain(1, "dana")
+                },
+                TagInfo::plain(2, "cat"),
+            ],
+            total: 2,
+        })
+    });
+    let current = Arc::clone(&version);
+    fx.backend.on_get_tag_icons(move |ids| {
+        assert_eq!(ids, [1]);
+        Ok(vec![TagIcon {
+            tag_id: 1,
+            version: current.load(std::sync::atomic::Ordering::Relaxed),
+            png: vec![7; 5],
+        }])
+    });
+
+    fx.send(RuntimeInput::RefreshLibrary);
+    fx.backend.on_start_asset_query(|_| Ok(ready(0)));
+    fx.settle();
+    assert_eq!(fx.calls("get_tag_icons"), 1);
+    assert_eq!(
+        fx.runtime().tag_icons().bytes(1, 1).map(|png| png.len()),
+        Some(5)
+    );
+    assert_eq!(fx.runtime().library().vocabulary().tags().len(), 2);
+
+    // The icon was replaced: no revision moved, the write asks for the vocabulary.
+    version.store(2, std::sync::atomic::Ordering::Relaxed);
+    fx.send(RuntimeInput::definitions_changed());
+    fx.settle();
+    assert_eq!(fx.calls("list_tags"), 2);
+    assert_eq!(fx.calls("get_tag_icons"), 2);
+    assert!(fx.runtime().tag_icons().bytes(1, 1).is_none());
+    assert!(fx.runtime().tag_icons().bytes(1, 2).is_some());
+    assert_eq!(fx.driver.model_mut().take_released_tag_icons(), [(1, 1)]);
+
+    // A cleared library forgets the icons with the vocabulary.
+    fx.send(RuntimeInput::library(
+        crate::library::LibraryInput::Vocabulary(crate::library::VocabularyInput::Reset),
+    ));
+    assert_eq!(fx.runtime().tag_icons().cached_len(), 0);
+}
+
+/// Tag ids and icon versions count from 1 per library: a restored library can repeat
+/// a cached `(tag_id, version)` with other bytes, so the icons are fetched again even
+/// when the vocabulary reads the same.
+#[test]
+fn a_restored_library_fetches_its_icons_again() {
+    use crate::library::{LibraryInput, LibraryReset};
+    let mut fx = Fixture::new();
+    let fill = Arc::new(std::sync::atomic::AtomicU8::new(7));
+    fx.backend.on_list_tags(|_, _, _| {
+        Ok(TagListPage {
+            items: vec![TagInfo {
+                icon_version: Some(1),
+                ..TagInfo::plain(1, "dana")
+            }],
+            total: 1,
+        })
+    });
+    let current = Arc::clone(&fill);
+    fx.backend.on_get_tag_icons(move |_| {
+        Ok(vec![TagIcon {
+            tag_id: 1,
+            version: 1,
+            png: vec![current.load(std::sync::atomic::Ordering::Relaxed); 5],
+        }])
+    });
+    fx.backend.on_start_asset_query(|_| Ok(ready(0)));
+    fx.send(RuntimeInput::RefreshLibrary);
+    fx.settle();
+    assert_eq!(fx.calls("get_tag_icons"), 1);
+    assert_eq!(
+        fx.runtime().tag_icons().bytes(1, 1).map(|png| png[0]),
+        Some(7)
+    );
+
+    // The library is replaced by a backup whose tag 1 has another icon at version 1.
+    fill.store(9, std::sync::atomic::Ordering::Relaxed);
+    fx.send(RuntimeInput::library(LibraryInput::Reset(
+        LibraryReset::Restored,
+    )));
+    assert_eq!(fx.driver.model_mut().take_released_tag_icons(), [(1, 1)]);
+    fx.settle();
+    assert_eq!(fx.calls("get_tag_icons"), 2);
+    assert_eq!(
+        fx.runtime().tag_icons().bytes(1, 1).map(|png| png[0]),
+        Some(9)
+    );
 }

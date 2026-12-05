@@ -491,6 +491,12 @@ impl Library {
                 vocabulary_changed,
                 ticket: ticket.map(|ticket| self.internal_ticket(VocabularyWaiter::Reader(ticket))),
             },
+            VocabularyInput::RefreshAfterDefinitionWrite { ticket } => {
+                VocabularyInput::RefreshAfterDefinitionWrite {
+                    ticket: ticket
+                        .map(|ticket| self.internal_ticket(VocabularyWaiter::Reader(ticket))),
+                }
+            }
             other => other,
         };
         self.vocabulary_input(input, effects);

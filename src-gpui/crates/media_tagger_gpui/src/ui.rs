@@ -3,7 +3,7 @@
 //! - [`theme`], [`fonts`], [`assets`]: the active theme as a global, the bundled fonts
 //!   and the icon files.
 //! - Controls of `src/ui/controls`: [`button`] (with icon buttons), [`chip`],
-//!   [`alert`], [`progress`], [`slider`], [`segmented`], [`switch`], [`spinner`],
+//!   [`alert`], [`progress`], [`slider`], [`color_picker`] (with its [`checkerboard`]), [`segmented`], [`switch`], [`spinner`],
 //!   [`icon`], [`tooltip`], and the text field of epic E04, [`text_input`]; the
 //!   Tagrove [`logo`]; the overlay [`scrollbar`] of the scrollers besides the gallery.
 //! - The overlay layer of `src/ui/overlays`: [`layers`] (Escape, Tab, focus restore)
@@ -12,7 +12,9 @@
 pub mod alert;
 pub mod assets;
 pub mod button;
+pub mod checkerboard;
 pub mod chip;
+pub mod color_picker;
 pub mod focus_visible;
 pub mod fonts;
 pub mod icon;
@@ -43,5 +45,6 @@ pub fn init(cx: &mut App) {
     focus_visible::init(cx);
     text_input::init(cx);
     slider::init(cx);
+    color_picker::init(cx);
     segmented::init(cx);
 }

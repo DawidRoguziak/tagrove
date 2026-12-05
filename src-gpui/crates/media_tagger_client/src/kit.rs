@@ -4,7 +4,10 @@
 //! its palette switcher names the palettes as the settings page's palette cards do
 //! ([`crate::theme::Palette::label_key`]).
 
-use crate::i18n::{I18n, Params};
+use crate::{
+    controls::color_picker::ColorPickerTexts,
+    i18n::{I18n, Params},
+};
 
 /// Every text of the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,12 +47,16 @@ pub struct KitTexts {
     pub dialog_description: String,
     pub dialog_cancel: String,
     pub dialog_confirm: String,
+    /// The colour picker of the board.
+    pub color_picker: ColorPickerTexts,
 }
 
 /// The value of the determinate progress bar on the board, of 100.
 pub const PROGRESS_VALUE: i64 = 25;
 /// The slider's value, of 0..=100.
 pub const SLIDER_VALUE: f64 = 40.0;
+/// The colour the board's picker starts on, `0xRRGGBBAA`: a translucent blue.
+pub const COLOR_PICKER_VALUE: u32 = 0x3b82_f6b3;
 /// The values of the media-kind segments, as the search toolbar has them.
 pub const KINDS: [&str; 4] = ["all", "image", "gif", "video"];
 
@@ -135,6 +142,7 @@ impl KitTexts {
             dialog_description: t("settings.dialogs.removeScanRoot.description"),
             dialog_cancel: t("common.cancel"),
             dialog_confirm: t("common.remove"),
+            color_picker: ColorPickerTexts::new(i18n),
         }
     }
 }

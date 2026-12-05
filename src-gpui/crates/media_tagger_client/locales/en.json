@@ -56,7 +56,20 @@
     "tileSize": "Tile size",
     "enableSelectionMode": "Enable selection mode",
     "disableSelectionMode": "Disable selection mode",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "colorPicker": {
+      "label": "Color picker",
+      "field": "Saturation and brightness",
+      "fieldValue": "Saturation {{saturation}}%, brightness {{brightness}}%",
+      "hue": "Hue",
+      "alpha": "Opacity",
+      "hex": "Hex color",
+      "hexInvalid": "Enter a color as #RRGGBB or #RRGGBBAA.",
+      "swatches": "Preset colors",
+      "swatch": "Color {{hex}}",
+      "preview": "Preview",
+      "default": "Default (theme)"
+    }
   },
   "search": {
     "placeholder": "Tags: cat vacation -dog",

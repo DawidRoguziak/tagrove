@@ -56,7 +56,20 @@
     "tileSize": "Kachelgröße",
     "enableSelectionMode": "Auswahlmodus aktivieren",
     "disableSelectionMode": "Auswahlmodus deaktivieren",
-    "loadMore": "Mehr laden"
+    "loadMore": "Mehr laden",
+    "colorPicker": {
+      "label": "Farbauswahl",
+      "field": "Sättigung und Helligkeit",
+      "fieldValue": "Sättigung {{saturation}} %, Helligkeit {{brightness}} %",
+      "hue": "Farbton",
+      "alpha": "Deckkraft",
+      "hex": "Hex-Farbe",
+      "hexInvalid": "Geben Sie eine Farbe als #RRGGBB oder #RRGGBBAA ein.",
+      "swatches": "Vorgegebene Farben",
+      "swatch": "Farbe {{hex}}",
+      "preview": "Vorschau",
+      "default": "Standard (Design)"
+    }
   },
   "search": {
     "placeholder": "Tags: katze urlaub -hund",

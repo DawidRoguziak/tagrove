@@ -56,7 +56,20 @@
     "tileSize": "Размер плиток",
     "enableSelectionMode": "Включить режим выбора",
     "disableSelectionMode": "Отключить режим выбора",
-    "loadMore": "Загрузить еще"
+    "loadMore": "Загрузить еще",
+    "colorPicker": {
+      "label": "Выбор цвета",
+      "field": "Насыщенность и яркость",
+      "fieldValue": "Насыщенность {{saturation}}%, яркость {{brightness}}%",
+      "hue": "Оттенок",
+      "alpha": "Непрозрачность",
+      "hex": "Цвет в формате HEX",
+      "hexInvalid": "Введите цвет в виде #RRGGBB или #RRGGBBAA.",
+      "swatches": "Готовые цвета",
+      "swatch": "Цвет {{hex}}",
+      "preview": "Предпросмотр",
+      "default": "По умолчанию (тема)"
+    }
   },
   "search": {
     "placeholder": "Теги: кот отпуск -собака",

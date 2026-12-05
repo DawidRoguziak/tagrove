@@ -379,7 +379,8 @@ fn every_key_of_the_model_becomes_a_binding_in_the_field_context(cx: &mut TestAp
         // ui::init also binds the layer stack and the controls of epic E05.
         let others = ui::layers::key_bindings().len()
             + ui::slider::key_bindings().len()
-            + ui::segmented::key_bindings().len();
+            + ui::segmented::key_bindings().len()
+            + ui::color_picker::key_bindings().len();
         assert_eq!(
             cx.key_bindings().borrow().bindings().count(),
             KEYMAP.len() + others

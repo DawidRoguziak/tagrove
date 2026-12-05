@@ -56,7 +56,20 @@
     "tileSize": "Velikost dlaždic",
     "enableSelectionMode": "Zapnout režim výběru",
     "disableSelectionMode": "Vypnout režim výběru",
-    "loadMore": "Načíst více"
+    "loadMore": "Načíst více",
+    "colorPicker": {
+      "label": "Výběr barvy",
+      "field": "Sytost a jas",
+      "fieldValue": "Sytost {{saturation}} %, jas {{brightness}} %",
+      "hue": "Odstín",
+      "alpha": "Krytí",
+      "hex": "Barva v hex",
+      "hexInvalid": "Zadejte barvu ve tvaru #RRGGBB nebo #RRGGBBAA.",
+      "swatches": "Přednastavené barvy",
+      "swatch": "Barva {{hex}}",
+      "preview": "Náhled",
+      "default": "Výchozí (motiv)"
+    }
   },
   "search": {
     "placeholder": "Tagy: kočka dovolená -pes",

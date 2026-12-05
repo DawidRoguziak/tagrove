@@ -56,7 +56,20 @@
     "tileSize": "타일 크기",
     "enableSelectionMode": "선택 모드 활성화",
     "disableSelectionMode": "선택 모드 비활성화",
-    "loadMore": "더 불러오기"
+    "loadMore": "더 불러오기",
+    "colorPicker": {
+      "label": "색상 선택기",
+      "field": "채도 및 명도",
+      "fieldValue": "채도 {{saturation}}%, 명도 {{brightness}}%",
+      "hue": "색조",
+      "alpha": "불투명도",
+      "hex": "16진수 색상",
+      "hexInvalid": "#RRGGBB 또는 #RRGGBBAA 형식으로 색상을 입력하세요.",
+      "swatches": "미리 정의된 색상",
+      "swatch": "색상 {{hex}}",
+      "preview": "미리보기",
+      "default": "기본값(테마)"
+    }
   },
   "search": {
     "placeholder": "태그: cat vacation -dog",

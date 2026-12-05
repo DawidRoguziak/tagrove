@@ -56,7 +56,20 @@
     "tileSize": "Tamaño de las miniaturas",
     "enableSelectionMode": "Activar modo de selección",
     "disableSelectionMode": "Desactivar modo de selección",
-    "loadMore": "Cargar más"
+    "loadMore": "Cargar más",
+    "colorPicker": {
+      "label": "Selector de color",
+      "field": "Saturación y brillo",
+      "fieldValue": "Saturación {{saturation}} %, brillo {{brightness}} %",
+      "hue": "Tono",
+      "alpha": "Opacidad",
+      "hex": "Color hexadecimal",
+      "hexInvalid": "Introduce un color como #RRGGBB o #RRGGBBAA.",
+      "swatches": "Colores predefinidos",
+      "swatch": "Color {{hex}}",
+      "preview": "Vista previa",
+      "default": "Predeterminado (tema)"
+    }
   },
   "search": {
     "placeholder": "Etiquetas: gato vacaciones -perro",

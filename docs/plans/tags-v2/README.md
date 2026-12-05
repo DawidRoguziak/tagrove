@@ -142,6 +142,8 @@ CREATE INDEX IF NOT EXISTS idx_tag_meta_category ON tag_meta(category_id);
 
   Ryzyko: jeśli przypięty GPUI nie ma gradientów tła, pole HSV staje się siatką próbek, a odcień, nasycenie i jasność ustawia się suwakami. Sprawdzić na początku etapu.
 
+  Rozstrzygnięte w etapie 6: przypięty GPUI ma `linear_gradient` (dwa punkty kolorów; używa go już pasek wideo w lightboxie), więc pole HSV jest czystym odcieniem pod dwoma gradientami (biały do przezroczystego, przezroczysty do czarnego), a suwak odcienia składa się z sześciu gradientów dwupunktowych. Rozwiązanie awaryjne nie było potrzebne.
+
 ### Chip taga: jeden widok wszędzie
 
 - `TagInfo { id, name, category_id, text_color, bg_color, icon_version, has_links }` w `media_tagger_core::models` (klient może importować tylko `models`).
@@ -199,7 +201,7 @@ Kolejność ma znaczenie: od 1 do 3 to rdzeń, od 4 do 6 fundamenty interfejsu, 
 ## Ryzyka
 
 - **Wydajność domknięcia** przy dużych rodzinach i milionie mediów. Pomiar jest w etapie 3; jeśli wyjdzie źle, rozważam materializację domknięcia w tabeli przebudowywanej przy zmianie linków. To byłoby osobne ADR.
-- **Gradienty w przypiętym GPUI** do pola HSV. Rozwiązanie awaryjne opisane wyżej.
+- **Gradienty w przypiętym GPUI** do pola HSV. Rozstrzygnięte w etapie 6: są, rozwiązanie awaryjne niepotrzebne.
 - **Wiele edytorów w lightboxie.** Focus, Tab, warstwa listy podpowiedzi i stałe selektory E2E (`lightbox-tag`) muszą dostać identyfikator kategorii.
 - **Zmiana nazwy i usunięcie przy dużych bibliotekach.** Zapis trzyma blokadę zapisu SQLite podobnie jak zapis zbiorczy (2–3 s na milion przypisań). Dlatego idzie przez runner z postępem, a nie jako zapis z edytora.
 - **Wersja 4 jest bez powrotu.** Po pierwszym starcie nowej wersji starsza binarka nie otworzy biblioteki. Przed pierwszym uruchomieniem na prawdziwej bibliotece trzeba zrobić kopię zapasową z ustawień.

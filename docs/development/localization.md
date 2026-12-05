@@ -51,7 +51,7 @@ Changing these words changes what a user must type. Verify the displayed prompt 
 
 ### Keys of the GPUI interface
 
-Epic E20 removed `lightbox.placeholder` (the GIF still described by `gifStill` plays now). `the_locale_keys_of_the_lightbox_exist_in_every_language` in `src-gpui/crates/media_tagger_client/src/lightbox.rs` checks every key the GPUI lightbox names.
+Epic E20 removed `lightbox.placeholder` (the GIF still described by `gifStill` plays now). `the_locale_keys_of_the_lightbox_exist_in_every_language` in `src-gpui/crates/media_tagger_client/src/lightbox.rs` checks every key the GPUI lightbox names. The colour picker's texts are the eleven keys of `controls.colorPicker` (`media_tagger_client::controls::color_picker::KEYS`; `ColorPickerTexts` fills the swatch names from `swatch` with the hex as `{{hex}}` and the field's position from `fieldValue` with `{{saturation}}` and `{{brightness}}`); a test resolves each in every language.
 
 ## Adding translations
 

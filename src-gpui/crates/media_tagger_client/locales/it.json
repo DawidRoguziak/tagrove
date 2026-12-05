@@ -56,7 +56,20 @@
     "tileSize": "Dimensione riquadri",
     "enableSelectionMode": "Abilita modalità selezione",
     "disableSelectionMode": "Disabilita modalità selezione",
-    "loadMore": "Carica altro"
+    "loadMore": "Carica altro",
+    "colorPicker": {
+      "label": "Selettore colore",
+      "field": "Saturazione e luminosità",
+      "fieldValue": "Saturazione {{saturation}}%, luminosità {{brightness}}%",
+      "hue": "Tonalità",
+      "alpha": "Opacità",
+      "hex": "Colore esadecimale",
+      "hexInvalid": "Inserisci un colore come #RRGGBB o #RRGGBBAA.",
+      "swatches": "Colori predefiniti",
+      "swatch": "Colore {{hex}}",
+      "preview": "Anteprima",
+      "default": "Predefinito (tema)"
+    }
   },
   "search": {
     "placeholder": "Tag: gatto vacanza -cane",

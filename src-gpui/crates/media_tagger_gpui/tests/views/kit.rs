@@ -40,6 +40,55 @@ fn the_board_opens_in_the_window_size(cx: &mut TestAppContext) {
     );
 }
 
+/// The board shows a picker in each column, on the board's colour, and each one works
+/// on its own.
+#[gpui::test]
+fn each_column_of_the_board_has_a_working_colour_picker(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
+    use media_tagger_client::kit::COLOR_PICKER_VALUE;
+
+    let window = cx
+        .update(|cx| {
+            init_application(ThemeName::Dark, cx)?;
+            open_kit_window(profile::E2E, cx)
+        })
+        .expect("open the kit");
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.run_until_parked();
+    let pickers: Vec<_> = (0..2)
+        .map(|column| {
+            window
+                .read_with(&cx, |kit, _| kit.color_picker(column).cloned())
+                .expect("the window is open")
+                .expect("a picker in the column")
+        })
+        .collect();
+    for picker in &pickers {
+        assert_eq!(
+            picker.read_with(&cx, |picker, _| picker.value()),
+            Some(COLOR_PICKER_VALUE)
+        );
+    }
+
+    // A key on the first picker's field changes that picker only.
+    let field = pickers[0].read_with(&cx, |picker, cx| picker.focus_handle(cx));
+    cx.update(|window, cx| window.focus(&field, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("left");
+    let value = |index: usize, cx: &mut VisualTestContext| {
+        pickers[index].read_with(cx, |picker, _| picker.value())
+    };
+    assert_ne!(value(0, &mut cx), Some(COLOR_PICKER_VALUE));
+    assert_eq!(value(1, &mut cx), Some(COLOR_PICKER_VALUE));
+
+    // The palette switcher restyles the pickers without changing them.
+    window
+        .update(&mut cx, |kit, _, cx| kit.set_palette(Palette::Primer, cx))
+        .expect("the window is open");
+    cx.run_until_parked();
+    assert_eq!(value(1, &mut cx), Some(COLOR_PICKER_VALUE));
+}
+
 #[test]
 fn a_dialog_of_the_board_draws_over_the_whole_window() {
     if !renderer_available() {

@@ -12,7 +12,7 @@ use media_tagger_client::{
     controls::{AlertTone, ButtonVariant, ChipTone, ProgressValue, SliderRange, SpinnerSize},
     i18n::{I18n, Language},
     icons::IconName,
-    kit::{KitTexts, KINDS, PROGRESS_VALUE, SLIDER_VALUE},
+    kit::{KitTexts, COLOR_PICKER_VALUE, KINDS, PROGRESS_VALUE, SLIDER_VALUE},
     overlay::ModalSize,
     theme::{Palette, Theme, ThemeName, TYPOGRAPHY},
 };
@@ -21,6 +21,7 @@ use crate::ui::{
     alert::Alert,
     button::Button,
     chip::Chip,
+    color_picker::ColorPicker,
     fonts,
     icon::Icon,
     layers,
@@ -39,6 +40,7 @@ struct Column {
     theme: Theme,
     slider: Entity<Slider>,
     segmented: Entity<SegmentedControl>,
+    color_picker: Entity<ColorPicker>,
     empty_input: Entity<TextInput>,
     disabled_input: Entity<TextInput>,
     modal: Entity<ModalState>,
@@ -119,6 +121,17 @@ impl KitView {
                 let SegmentedEvent::Change(value) = event.clone();
                 control.update(cx, |control, cx| control.set_value(Some(value), cx));
             }));
+            // The picker starts on a translucent colour, so every part shows something.
+            let color_picker = cx.new(|cx| {
+                let mut picker = ColorPicker::new(
+                    texts.color_picker.clone(),
+                    Some(COLOR_PICKER_VALUE),
+                    window,
+                    cx,
+                );
+                picker.set_theme(Some(theme), cx);
+                picker
+            });
             let empty_input = cx.new(|cx| {
                 let mut input = TextInput::new(theme, window, cx);
                 input.set_placeholder(texts.placeholder.clone(), cx);
@@ -143,6 +156,7 @@ impl KitView {
                 theme,
                 slider,
                 segmented,
+                color_picker,
                 empty_input,
                 disabled_input,
                 modal,
@@ -166,6 +180,11 @@ impl KitView {
         self.palette
     }
 
+    /// The colour picker of a column (0 dark, 1 light).
+    pub fn color_picker(&self, column: usize) -> Option<&Entity<ColorPicker>> {
+        self.columns.get(column).map(|column| &column.color_picker)
+    }
+
     /// Draws both columns in `palette`, as the palette switcher does.
     pub fn set_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
         if self.palette == palette {
@@ -185,6 +204,9 @@ impl KitView {
             column
                 .segmented
                 .update(cx, |control, cx| control.set_theme(Some(theme), cx));
+            column
+                .color_picker
+                .update(cx, |picker, cx| picker.set_theme(Some(theme), cx));
             for input in [&column.empty_input, &column.disabled_input] {
                 input.update(cx, |input, cx| input.set_theme(theme, cx));
             }
@@ -421,8 +443,30 @@ impl KitView {
             .child(toggles)
             .child(switches)
             .child(inputs)
-            .child(progress)
-            .child(alerts)
+            // The picker beside the progress bars and alerts keeps the column in the
+            // window.
+            .child(
+                row()
+                    .flex_nowrap()
+                    .items_start()
+                    .gap(px(16.))
+                    .child(
+                        div()
+                            .w(px(300.))
+                            .flex_none()
+                            .child(column.color_picker.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(14.))
+                            .child(progress)
+                            .child(alerts),
+                    ),
+            )
             .child(dialog_preview)
             .child(open_modal)
             .into_any_element()

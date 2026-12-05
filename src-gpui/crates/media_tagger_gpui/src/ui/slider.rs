@@ -6,9 +6,9 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    actions, canvas, div, prelude::*, px, relative, App, Bounds, Context, DispatchPhase,
-    EventEmitter, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, Role, SharedString, Window,
+    actions, canvas, div, prelude::*, px, relative, AnyElement, App, Bounds, Context,
+    DispatchPhase, EventEmitter, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Role, SharedString, Window,
 };
 use media_tagger_client::{
     controls::{slider_visuals, SliderKey, SliderRange},
@@ -60,12 +60,23 @@ pub enum SliderEvent {
     Input(f64),
 }
 
+/// A track of the owner's drawing in place of the plain one (a hue ramp, a transparency
+/// ramp): its `height` in pixels, and what fills it. The element `paint` returns is
+/// laid over the whole track, which it must round itself (a pill: half the `height`),
+/// and the primary fill is not drawn.
+#[derive(Clone)]
+pub struct SliderTrack {
+    pub height: f32,
+    pub paint: Rc<dyn Fn() -> AnyElement>,
+}
+
 pub struct Slider {
     range: SliderRange,
     value: f64,
     label: SharedString,
     disabled: bool,
     theme: Option<Theme>,
+    track: Option<SliderTrack>,
     focus_handle: FocusHandle,
     /// Where the thumb's centre can go, as the last frame drew the track.
     thumb_span: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -94,6 +105,7 @@ impl Slider {
             label: label.into(),
             disabled: false,
             theme: None,
+            track: None,
             focus_handle: cx.focus_handle().tab_stop(true),
             thumb_span: Rc::default(),
             dragging: false,
@@ -141,6 +153,12 @@ impl Slider {
 
     pub fn set_theme(&mut self, theme: Option<Theme>, cx: &mut Context<Self>) {
         self.theme = theme;
+        cx.notify();
+    }
+
+    /// The owner's track, or the plain one for `None`.
+    pub fn set_track(&mut self, track: Option<SliderTrack>, cx: &mut Context<Self>) {
+        self.track = track;
         cx.notify();
     }
 
@@ -195,7 +213,11 @@ impl Render for Slider {
             !self.disabled && focus_visible::ring_shows(&self.focus_handle, window, cx);
         let thumb = px(visuals.thumb_size);
         let ring = visuals.thumb_ring_width;
-        let track_height = px(visuals.track_height);
+        let track_px = self
+            .track
+            .as_ref()
+            .map_or(visuals.track_height, |track| track.height);
+        let track_height = px(track_px);
 
         // The thumb's centre runs from half a thumb in from each end.
         let span = self.thumb_span.clone();
@@ -240,23 +262,28 @@ impl Render for Slider {
             .w_full()
             .h(track_height)
             .rounded_full()
-            .bg(color(visuals.track))
+            .when(self.track.is_none(), |slider| {
+                slider.bg(color(visuals.track))
+            })
             .opacity(if self.disabled { 0.5 } else { 1.0 })
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left_0()
-                    .w(relative(fraction))
-                    .rounded_l_full()
-                    .bg(color(visuals.fill)),
-            )
+            .map(|slider| match &self.track {
+                Some(track) => slider.child(div().absolute().inset_0().child((track.paint)())),
+                None => slider.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left_0()
+                        .w(relative(fraction))
+                        .rounded_l_full()
+                        .bg(color(visuals.fill)),
+                ),
+            })
             .child(thumb_lane)
             .when(focus_visible, |slider| {
                 slider.child(focus_ring(
                     visuals.focus_ring,
-                    visuals.track_height / 2.0,
+                    track_px / 2.0,
                     RingBorder::NONE,
                 ))
             })

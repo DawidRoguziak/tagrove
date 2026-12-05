@@ -1,6 +1,7 @@
 //! Window tests of the shell, search, settings, tag editor and the shared controls
 //! (kit, overlays, scrollbars, tooltips, text input) in one test binary.
 
+mod color_picker;
 mod controls;
 mod kit;
 mod overlays;

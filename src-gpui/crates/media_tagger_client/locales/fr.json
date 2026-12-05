@@ -56,7 +56,20 @@
     "tileSize": "Taille des vignettes",
     "enableSelectionMode": "Activer le mode de sélection",
     "disableSelectionMode": "Désactiver le mode de sélection",
-    "loadMore": "Charger plus"
+    "loadMore": "Charger plus",
+    "colorPicker": {
+      "label": "Sélecteur de couleur",
+      "field": "Saturation et luminosité",
+      "fieldValue": "Saturation {{saturation}} %, luminosité {{brightness}} %",
+      "hue": "Teinte",
+      "alpha": "Opacité",
+      "hex": "Couleur hexadécimale",
+      "hexInvalid": "Saisissez une couleur au format #RRGGBB ou #RRGGBBAA.",
+      "swatches": "Couleurs prédéfinies",
+      "swatch": "Couleur {{hex}}",
+      "preview": "Aperçu",
+      "default": "Par défaut (thème)"
+    }
   },
   "search": {
     "placeholder": "Tags : chat vacances -chien",

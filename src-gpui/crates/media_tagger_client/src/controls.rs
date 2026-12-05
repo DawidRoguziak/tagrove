@@ -15,6 +15,7 @@
 mod alert;
 mod button;
 mod chip;
+pub mod color_picker;
 mod dialog;
 mod focus_visible;
 mod progress;

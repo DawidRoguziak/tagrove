@@ -56,7 +56,20 @@
     "tileSize": "タイルサイズ",
     "enableSelectionMode": "選択モードを有効化",
     "disableSelectionMode": "選択モードを無効化",
-    "loadMore": "さらに読み込む"
+    "loadMore": "さらに読み込む",
+    "colorPicker": {
+      "label": "カラーピッカー",
+      "field": "彩度と明度",
+      "fieldValue": "彩度 {{saturation}}%、明度 {{brightness}}%",
+      "hue": "色相",
+      "alpha": "不透明度",
+      "hex": "16進数カラー",
+      "hexInvalid": "#RRGGBB または #RRGGBBAA の形式で色を入力してください。",
+      "swatches": "プリセットカラー",
+      "swatch": "色 {{hex}}",
+      "preview": "プレビュー",
+      "default": "デフォルト（テーマ）"
+    }
   },
   "search": {
     "placeholder": "タグ: cat vacation -dog",

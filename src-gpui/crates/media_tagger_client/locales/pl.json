@@ -56,7 +56,20 @@
     "tileSize": "Rozmiar kafelków",
     "enableSelectionMode": "Włącz tryb zaznaczania",
     "disableSelectionMode": "Wyłącz tryb zaznaczania",
-    "loadMore": "Wczytaj więcej"
+    "loadMore": "Wczytaj więcej",
+    "colorPicker": {
+      "label": "Próbnik kolorów",
+      "field": "Nasycenie i jasność",
+      "fieldValue": "Nasycenie {{saturation}}%, jasność {{brightness}}%",
+      "hue": "Odcień",
+      "alpha": "Krycie",
+      "hex": "Kolor szesnastkowy",
+      "hexInvalid": "Wpisz kolor jako #RRGGBB lub #RRGGBBAA.",
+      "swatches": "Gotowe kolory",
+      "swatch": "Kolor {{hex}}",
+      "preview": "Podgląd",
+      "default": "Domyślny (motyw)"
+    }
   },
   "search": {
     "placeholder": "Tagi: kot wakacje -pies",

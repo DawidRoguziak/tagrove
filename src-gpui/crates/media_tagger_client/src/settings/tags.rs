@@ -323,8 +323,11 @@ pub enum TagsCommand {
     CommitTagColors,
     AddMetaTag(String),
     RemoveMetaTag(String),
-    /// "Show in gallery": the search becomes the tag and the settings close.
+    /// "Show in gallery" of the modal: the search becomes its tag and the settings close.
     ShowInGallery,
+    /// "Show in gallery" of a row of the list, by the tag's name: the same search and the
+    /// same close, with no editor open (an open one closes with the page).
+    ShowTagInGallery(String),
     /// Rename the tag of the modal to the name typed (Enter in the name field, Rename).
     RenameTag(String),
     /// The merge confirmation's Merge and Cancel.
@@ -1534,6 +1537,14 @@ impl TagsPage {
                 };
                 self.close_editor();
                 effects.push(TagsEffect::ShowInGallery(name));
+            }
+            TagsCommand::ShowTagInGallery(name) => {
+                let name = js_trim(&name);
+                if name.is_empty() {
+                    return;
+                }
+                self.close_editor();
+                effects.push(TagsEffect::ShowInGallery(name.to_owned()));
             }
             TagsCommand::RenameTag(name) => self.request_rename(&name, effects),
             TagsCommand::ConfirmTagMerge => {

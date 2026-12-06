@@ -35,8 +35,9 @@ use crate::{
     model::RequestToken,
 };
 
-/// The height of a row, in pixels: as the scan page's folder rows.
-pub const TAG_ROW_HEIGHT: f32 = 36.0;
+/// The height of a row, in pixels, with the 1 px line under it that tells it from the next
+/// (the 26 px chip of a row has 10 px above and below).
+pub const TAG_ROW_HEIGHT: f32 = 46.0;
 /// Rows per `list_tag_definitions` call (the backend serves at most 200).
 pub const TAG_PAGE_SIZE: usize = 100;
 /// The most pages kept, over every filter.

@@ -471,17 +471,47 @@ pub mod tags {
     pub const FIELD_MIN_WIDTH: f32 = 200.0;
     pub const FIELD_MAX_WIDTH: f32 = 360.0;
 
-    /// A category's row: `gap-2 p-2` in a row of the page; its name field grows, the
-    /// action buttons are 28 px high pills and the icon buttons 28 px squares.
-    pub const CATEGORY_ROW_PADDING: f32 = 8.0;
+    /// The width of the new-category and new-tag fields of a card's header.
+    pub const HEADER_FIELD_WIDTH: f32 = 220.0;
+    /// The title and description of a card's header keep at least this width; the fields
+    /// beside them wrap under the title when the card is narrower than both together.
+    pub const HEADER_TEXT_MIN_WIDTH: f32 = 260.0;
+
+    /// A category's tile: a bordered box with the colour dot, the name and the five
+    /// icon buttons (28 px squares, 16 px glyphs).
+    pub const CATEGORY_TILE_PADDING: f32 = 10.0;
+    pub const CATEGORY_TILE_GAP: f32 = 12.0;
+    pub const CATEGORY_TILE_HEIGHT: f32 = 48.0;
     pub const CATEGORY_ACTION_HEIGHT: f32 = 28.0;
     pub const CATEGORY_ICON_SIZE: f32 = 28.0;
     pub const CATEGORY_ICON_GLYPH: f32 = 16.0;
-    /// The two default colours of a category are shown as two round swatches on the
-    /// row's colour button.
+    /// Between the icon buttons of a tile and of a row's actions.
+    pub const TILE_BUTTONS_GAP: f32 = 4.0;
+    /// The field that renames a category in its tile.
+    pub const CATEGORY_RENAME_FIELD_HEIGHT: f32 = 32.0;
+    /// The dot of a tile: the category's text colour, else its background colour, else
+    /// an empty ring.
     pub const CATEGORY_SWATCH: f32 = 14.0;
-    /// The pickers of a category's colours, under its row: two columns of this width.
+    /// The tiles lie in two columns while each of them is at least this wide, else in
+    /// one ([`category_columns`]).
+    pub const CATEGORY_TILE_MIN_WIDTH: f32 = 340.0;
+    /// The pickers of a category's colours, under the grid: two columns of this width.
     pub const CATEGORY_PICKER_WIDTH: f32 = 280.0;
+
+    /// The filter bar: a bordered box around the name filter and the category chips.
+    pub const FILTER_BAR_PADDING: f32 = 8.0;
+    pub const FILTER_BAR_RADIUS: f32 = 12.0;
+    /// The name filter keeps this much width before the chips wrap under it.
+    pub const FILTER_FIELD_MIN_WIDTH: f32 = 220.0;
+
+    /// The table: a header band of this height over the list of rows.
+    pub const TABLE_HEADER_HEIGHT: f32 = 40.0;
+    pub const TABLE_RADIUS: f32 = 12.0;
+    /// The side of the icon buttons of a row's actions (and their glyphs).
+    pub const ROW_ACTION_SIZE: f32 = 28.0;
+    pub const ROW_ACTION_GLYPH: f32 = 16.0;
+    /// The Actions column: the two buttons and room for the header's word.
+    pub const COLUMN_ACTIONS: f32 = 72.0;
 
     /// The list: ten rows of [`media_tagger_client::settings::TAG_ROW_HEIGHT`] in a box
     /// of its own with a scrollbar; the header names the columns.
@@ -489,13 +519,17 @@ pub mod tags {
     pub const LIST_HEIGHT: f32 = LIST_ROWS * super::super::tags::TAG_ROW_HEIGHT;
     /// Rows kept drawn beyond the visible part.
     pub const LIST_OVERDRAW: f32 = 3.0 * super::super::tags::TAG_ROW_HEIGHT;
-    pub const ROW_PADDING_X: f32 = 8.0;
+    pub const ROW_PADDING_X: f32 = 16.0;
     pub const ROW_GAP: f32 = 12.0;
-    pub const ROW_RADIUS: f32 = 8.0;
+    /// The badge of a row's category: a small pill (its colours are
+    /// `controls::category_badge_colors`).
+    pub const CATEGORY_BADGE_PADDING_X: f32 = 8.0;
+    pub const CATEGORY_BADGE_PADDING_Y: f32 = 2.0;
     /// The chip of a row takes at most this share of the row's width.
     pub const CHIP_MAX_SHARE: f32 = 0.45;
     pub const COLUMN_CATEGORY: f32 = 150.0;
-    pub const COLUMN_COUNT: f32 = 72.0;
+    /// Media and Meta-tags: mono numbers, right-aligned.
+    pub const COLUMN_COUNT: f32 = 88.0;
     pub const COLUMN_TEXT: TextStep = TYPOGRAPHY.body_sm;
     pub const HEADER_TEXT: TextStep = TYPOGRAPHY.label_md;
     /// A row that is on its way: a bar of this width and height.
@@ -528,6 +562,26 @@ pub mod tags {
     pub const PREVIEW_GAP: f32 = 8.0;
     /// The chips of the icon's preview (the sizes of the places a chip is drawn).
     pub const ICON_PREVIEW_GAP: f32 = 12.0;
+
+    /// The columns of a card's inner width the category tiles lie in: two while each is at
+    /// least [`CATEGORY_TILE_MIN_WIDTH`] wide, else one.
+    pub fn category_columns(card_inner_width: f32) -> usize {
+        if card_inner_width >= 2.0 * CATEGORY_TILE_MIN_WIDTH + CATEGORY_TILE_GAP {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// The inner width of a card of the settings page in a window `viewport_width` wide:
+    /// the sections' column less the card's padding and edges.
+    pub fn card_inner_width(viewport_width: f32) -> f32 {
+        let columns = super::columns(viewport_width);
+        viewport_width
+            - columns.sections_left
+            - columns.sections_right
+            - 2.0 * (super::card::PADDING + super::card::BORDER)
+    }
 
     /// Whether the body of the edit modal, in a dialog `dialog_width` wide, stacks its two
     /// columns.
@@ -608,6 +662,20 @@ mod tests {
                 sections_right: 168.0,
             }
         );
+    }
+
+    /// The category tiles lie in two columns while the card is wide enough for two of
+    /// [`tags::CATEGORY_TILE_MIN_WIDTH`], and in one below; the card's width follows the
+    /// window's through the page's columns.
+    #[test]
+    fn the_category_tiles_take_two_columns_in_a_wide_card_and_one_in_a_narrow_one() {
+        let two = 2.0 * tags::CATEGORY_TILE_MIN_WIDTH + tags::CATEGORY_TILE_GAP;
+        assert_eq!(tags::category_columns(two), 2);
+        assert_eq!(tags::category_columns(two - 1.0), 1);
+        // 1280: the page is 1152 wide; the sections 840 less the card's 50.
+        assert_eq!(tags::card_inner_width(1280.0), 790.0);
+        assert_eq!(tags::category_columns(tags::card_inner_width(1280.0)), 2);
+        assert_eq!(tags::category_columns(tags::card_inner_width(900.0)), 1);
     }
 
     /// The edit modal's columns stack below 820 px of dialog: the Large dialog is that

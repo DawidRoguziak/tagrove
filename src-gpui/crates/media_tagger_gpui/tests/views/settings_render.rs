@@ -714,7 +714,11 @@ fn the_tags_page_and_its_modal_draw_in_both_themes() {
     const ORANGE: u32 = 0xff66_00ff;
     let row = |id: i64, name: &str| TagDefinitionRow {
         tag: TagInfo {
-            category_id: (id % 2 == 1).then_some(1),
+            category_id: match id {
+                2 => Some(2),
+                id if id % 2 == 1 => Some(1),
+                _ => None,
+            },
             bg_color: (id == 1).then_some(ORANGE),
             ..TagInfo::plain(id, name)
         },
@@ -726,13 +730,23 @@ fn the_tags_page_and_its_modal_draw_in_both_themes() {
         let mut headless = Headless::open_with(theme, |backend| {
             backend
                 .on_list_tag_categories(|| {
-                    Ok(vec![TagCategory {
-                        id: 1,
-                        name: "people".to_owned(),
-                        position: 0,
-                        text_color: None,
-                        bg_color: Some(0x3366_ccff),
-                    }])
+                    Ok(vec![
+                        TagCategory {
+                            id: 1,
+                            name: "people".to_owned(),
+                            position: 0,
+                            text_color: None,
+                            bg_color: Some(0x3366_ccff),
+                        },
+                        // Only a text colour: its dot and its badge take it.
+                        TagCategory {
+                            id: 2,
+                            name: "places".to_owned(),
+                            position: 1,
+                            text_color: Some(0xcc88_00ff),
+                            bg_color: None,
+                        },
+                    ])
                 })
                 .on_list_tag_definitions(move |_, _, offset, limit| {
                     let all: Vec<TagDefinitionRow> = ["dana", "cat", "blond", "kit"]
@@ -762,6 +776,22 @@ fn the_tags_page_and_its_modal_draw_in_both_themes() {
         headless.show_page(SettingsSection::Tags);
         assert_eq!(headless.active(), SettingsSection::Tags);
         let before = headless.frame(&format!("settings-tags-{name}.png"));
+        // The category colours are drawn: the people badge and dot on their background,
+        // the places dot in the text colour.
+        for (colour, what) in [
+            ([0x33, 0x66, 0xcc], "people"),
+            ([0xcc, 0x88, 0x00], "places"),
+        ] {
+            assert!(
+                before
+                    .pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|pixel| near([pixel[0], pixel[1], pixel[2]], colour)),
+                "{name}: the colour of {what} is drawn"
+            );
+        }
 
         // The modal dims the page and draws its content over it.
         headless.send(RuntimeInput::TagsPage(

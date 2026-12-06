@@ -10,8 +10,8 @@
 //! | --- | --- | --- | --- |
 //! | [`TagChipSize::Search`] | 18 | 14 | the chips of the search field |
 //! | [`TagChipSize::Editor`] | 24 | 16 | the tag editor (lightbox, bulk dock) |
-//! | [`TagChipSize::List`] | 26 | 18 | the buttons of the tag list window |
-//! | [`TagChipSize::Row`] | 36 | 24 | the rows of the settings page |
+//! | [`TagChipSize::List`] | 26 | 18 | the buttons of the tag list window and the rows of the settings tags page |
+//! | [`TagChipSize::Row`] | 36 | 24 | no page draws it since the tags page took the List class (kept, pinned by the tests) |
 //!
 //! The height is the border box of a chip of one line. An icon never makes a chip
 //! taller: [`TagChipMetrics::padding_y`] takes the room the icon needs from the
@@ -265,6 +265,47 @@ pub fn tag_chip_colors(
         custom_background: style.bg_color.is_some(),
         custom_text: text.is_some(),
     }
+}
+
+/// How much of its text colour a category's badge takes as its fill, when the category
+/// has a text colour and no background (and the accent's share when it has neither).
+pub const CATEGORY_BADGE_TINT_PERCENT: u8 = 18;
+
+/// The fill and the ink of the badge that names a tag's category in the tags page's list
+/// (`colors` is the category's text colour and background):
+///
+/// - a background: the fill is that background and the ink is the category's text colour,
+///   or, with none, the more readable of the theme's two inks over it
+///   ([`tag_chip_colors`]);
+/// - only a text colour: the ink is that colour and the fill the same colour at
+///   [`CATEGORY_BADGE_TINT_PERCENT`];
+/// - no colours: the accent tone, the `primary` ink on `primary` at the same share.
+///
+/// `surface` is what the badge stands on.
+pub fn category_badge_colors(
+    colors: (Option<u32>, Option<u32>),
+    roles: &ColorRoles,
+    surface: Rgba,
+) -> (Rgba, Rgba) {
+    let (text, background) = colors;
+    let accent = roles.primary;
+    let chip = tag_chip_colors(
+        TagStyle {
+            text_color: text,
+            bg_color: background,
+        },
+        roles,
+        (
+            accent.with_alpha_percent(CATEGORY_BADGE_TINT_PERCENT),
+            accent,
+        ),
+        surface,
+    );
+    let fill = match (text, background) {
+        (Some(text), None) => rgba_of(text).with_alpha_percent(CATEGORY_BADGE_TINT_PERCENT),
+        _ => chip.background,
+    };
+    (fill, chip.text)
 }
 
 #[cfg(test)]

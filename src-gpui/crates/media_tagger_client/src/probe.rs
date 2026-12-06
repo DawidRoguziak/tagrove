@@ -269,7 +269,9 @@ pub enum Target<'a> {
     /// The gallery's timeline rail.
     TimelineRail,
     /// A control without a label key or a text field of its own, by an id of lowercase
-    /// letters, digits and dashes: a tag's row on the tags page (`tags-row-<name>`), the
+    /// letters, digits and dashes: a tag's row on the tags page (`tags-row-<name>`, its
+    /// buttons `tags-row-<name>-edit` and `-gallery`), a category's pencil and its rename
+    /// field (`tags-category-<id>-rename`, `tags-category-<id>-rename-field`), the
     /// category choices of its modal (`tag-category-none`, `tag-category-<id>`), the two
     /// segments of its colour switch (`tag-color-slot-text`, `tag-color-slot-background`),
     /// its `tag-color-default` and `tag-editor-close` buttons, the hex fields of its two
@@ -1526,6 +1528,14 @@ mod tests {
             ("timeline-rail", Target::TimelineRail),
             ("field:lightbox-tag", Target::Field("lightbox-tag")),
             ("control:tags-row-dana", Target::Control("tags-row-dana")),
+            (
+                "control:tags-row-dana-gallery",
+                Target::Control("tags-row-dana-gallery"),
+            ),
+            (
+                "control:tags-category-2-rename-field",
+                Target::Control("tags-category-2-rename-field"),
+            ),
             (
                 "control:tag-category-none",
                 Target::Control("tag-category-none"),

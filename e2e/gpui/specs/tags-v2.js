@@ -426,6 +426,23 @@ export const steps = Object.freeze([
     }
   },
   {
+    name: "a row's edit button opens its modal and its gallery button searches the tag",
+    async run(command) {
+      await leaveSettingsIfOpen(command);
+      await command("click", "@settings-button");
+      await command("click", "@settings-nav:tags");
+      // The pencil of a row opens the modal like the row itself.
+      const opened = await clickIn(command, "control:tags-row-dana-edit");
+      assert.equal(opened.layers.modal, true, "the modal of dana is open");
+      await closeModal(command);
+      // Show in gallery needs no modal: the search becomes the tag and the settings close.
+      const shown = await clickIn(command, "control:tags-row-dana-gallery");
+      assert.equal(shown.view, "gallery");
+      assert.equal(shown.layers.modal, false);
+      assert.equal(shown.search.text.trim(), "dana");
+    }
+  },
+  {
     name: "media.db holds the renamed, merged and deleted tags and what the lightbox and dock wrote",
     async run(command, context) {
       const db = await readDefinitions(context);

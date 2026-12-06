@@ -180,3 +180,43 @@ fn the_candidates_are_light_then_dark_in_both_themes() {
         );
     }
 }
+
+/// The badge of a tag's category in the tags page's list: its background with its text
+/// colour, a tint of its text colour, or the accent tone, in both themes.
+#[test]
+fn a_category_badge_takes_its_background_its_text_tint_or_the_accent() {
+    for theme in themes() {
+        let roles = &theme.tokens().roles;
+        let surface = roles.surface_container;
+        let accent = roles.primary;
+        const BACKGROUND: u32 = 0x3366_ccff;
+        const TEXT: u32 = 0xcc88_00ff;
+
+        // A background: the fill is it, the ink the category's text colour.
+        let (fill, ink) = category_badge_colors((Some(TEXT), Some(BACKGROUND)), roles, surface);
+        assert_eq!((fill, ink), (rgba_of(BACKGROUND), rgba_of(TEXT)));
+        // A background alone: the ink is computed to read on it.
+        let (fill, ink) = category_badge_colors((None, Some(BACKGROUND)), roles, surface);
+        assert_eq!(fill, rgba_of(BACKGROUND));
+        let (light, dark) = text_candidates(roles);
+        assert!([light, dark].contains(&ink));
+
+        // Only a text colour: that colour at the badge's share is the fill.
+        let (fill, ink) = category_badge_colors((Some(TEXT), None), roles, surface);
+        assert_eq!(
+            fill,
+            rgba_of(TEXT).with_alpha_percent(CATEGORY_BADGE_TINT_PERCENT)
+        );
+        assert_eq!(ink, rgba_of(TEXT));
+
+        // No colours: the accent tone.
+        let (fill, ink) = category_badge_colors((None, None), roles, surface);
+        assert_eq!(
+            (fill, ink),
+            (
+                accent.with_alpha_percent(CATEGORY_BADGE_TINT_PERCENT),
+                accent
+            )
+        );
+    }
+}

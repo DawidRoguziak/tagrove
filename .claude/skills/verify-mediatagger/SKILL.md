@@ -84,7 +84,11 @@ bun run gpui:control wait <session> palette teal-coral
 Tags (plan "tags v2"). `--scenario settings-tags` opens the Tags page on the control seed with the
 categories People (id 1) and Traits (id 2), the tags `dana` and `eli` (People), `blond` (Traits) and
 `cat` (no definition), and the link dana -> blond. A tag's row is `@control:tags-row-<name>`; its modal
-opens with a click and Escape closes it. The recipes, each on the page or window it names:
+opens with a click and Escape closes it. A row also has two icon buttons: `@control:tags-row-<name>-edit`
+(the same modal) and `@control:tags-row-<name>-gallery` (searches the tag and closes the settings, with no
+modal). A category is a tile: its pencil `@control:tags-category-<id>-rename` turns the name into a field
+(`@control:tags-category-<id>-rename-field`, focused with the text selected); type the new name and press
+Enter to write it, Escape or a click elsewhere cancels. The recipes, each on the page or window it names:
 
 ```sh
 # an icon through the file dialog (a PNG, JPEG, WebP or GIF inside the scratch root, e.g. icons/dana.png)
@@ -100,6 +104,11 @@ bun run gpui:control click <session> @control:tag-color-default   # "Default (th
 # a category of the modal (none or the category's ID) and a meta-tag (the modal's field is field:lightbox-tag)
 bun run gpui:control click <session> @control:tag-category-1
 bun run gpui:control click <session> @field:lightbox-tag        # type "eli", keys Enter
+# a row's actions: the pencil opens the modal, the arrow-out icon shows the tag in the gallery
+bun run gpui:control click <session> @control:tags-row-dana-gallery
+# a category's name is edited in place: pencil first, then type (the text is selected) and Enter
+bun run gpui:control click <session> @control:tags-category-1-rename
+bun run gpui:control type <session> "Folks"        # then keys Enter
 # rename, merge and delete: the name field, then the button; a name that is taken and a delete ask first
 bun run gpui:control click <session> @field:tag-name            # keys Control a, type "kit"
 bun run gpui:control click <session> @button:settings.tags.editor.rename

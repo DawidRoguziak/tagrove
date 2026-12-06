@@ -47,7 +47,8 @@ pub use slider::{slider_visuals, SliderKey, SliderRange, SliderVisuals};
 pub use spinner::{spinner_visuals, DelayedReveal, SpinnerSize, SpinnerVisuals, THUMBNAIL_LOADER};
 pub use switch::{switch_visuals, SwitchState, SwitchVisuals};
 pub use tag_chip::{
-    rgba_of, tag_chip_colors, text_candidates, TagChipColors, TagChipMetrics, TagChipSize,
+    category_badge_colors, rgba_of, tag_chip_colors, text_candidates, TagChipColors,
+    TagChipMetrics, TagChipSize, CATEGORY_BADGE_TINT_PERCENT,
 };
 pub use tooltip::{
     tooltip_text, tooltip_visuals, TooltipMark, TooltipPresses, TooltipSite, TooltipText,

@@ -1462,14 +1462,17 @@ fn the_categories_card_adds_renames_moves_and_deletes_with_a_confirmation(cx: &m
     assert_eq!(tags.text(field), "");
     assert!(tags.drawn(&settings::category_control_id(CategoryControl::Row, 12)));
 
-    // Rename.
+    // Rename: the pencil makes the field, Enter writes.
+    tags.click(&settings::category_control_id(CategoryControl::Rename, 2));
     let input = tags
         .page()
-        .read_with(&tags.cx, |page, _| page.tags_category_input(2).cloned())
+        .read_with(&tags.cx, |page, _| {
+            page.tags_category_rename_input().cloned()
+        })
         .expect("the rename field");
     tags.set_text(&input, "locations");
     tags.take_calls();
-    tags.click(&settings::category_control_id(CategoryControl::Rename, 2));
+    tags.key("enter");
     assert!(tags.calls().contains(&Call::UpdateTagCategory {
         category_id: 2,
         name: "locations".to_owned(),
@@ -1549,6 +1552,348 @@ fn a_category_s_default_colours_open_its_pickers_and_write_on_commit(cx: &mut Te
     // A second click on the button closes them.
     tags.click(&settings::category_control_id(CategoryControl::Colors, 2));
     assert!(!tags.drawn(&pickers));
+}
+
+/// The id of the rename field's wrapper of category `id` and the label it replaces.
+fn rename_ids(id: i64) -> (String, String, String) {
+    (
+        settings::category_control_id(CategoryControl::Rename, id).to_string(),
+        settings::category_control_id(CategoryControl::Name, id).to_string(),
+        settings::category_control_id(CategoryControl::Label, id).to_string(),
+    )
+}
+
+impl Tags {
+    fn renaming(&mut self) -> Option<i64> {
+        self.page()
+            .read_with(&self.cx, |page, _| page.tags_category_renaming())
+    }
+
+    fn rename_input(&mut self) -> gpui::Entity<media_tagger_gpui::ui::text_input::TextInput> {
+        self.page()
+            .read_with(&self.cx, |page, _| {
+                page.tags_category_rename_input().cloned()
+            })
+            .expect("the rename field")
+    }
+
+    fn category_writes(&self) -> usize {
+        self.calls()
+            .iter()
+            .filter(|call| matches!(call, Call::UpdateTagCategory { .. }))
+            .count()
+    }
+}
+
+#[gpui::test]
+fn the_pencil_turns_the_name_into_a_focused_field_and_enter_writes_it(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let (pencil, name, label) = rename_ids(2);
+    // At rest the name is text and no category is edited.
+    assert!(tags.drawn(&label));
+    assert!(!tags.drawn(&name));
+    assert_eq!(tags.renaming(), None);
+
+    // The pencil makes the field: focused, accessible by name, the whole text selected.
+    tags.click(&pencil);
+    assert!(tags.drawn(&name));
+    assert!(!tags.drawn(&label));
+    assert_eq!(tags.renaming(), Some(2));
+    let input = tags.rename_input();
+    let focus = tags.cx.update(|_, cx| input.read(cx).focus_handle(cx));
+    assert!(tags.cx.update(|window, _| focus.is_focused(window)));
+    let (start, cursor, length, aria) = input.read_with(&tags.cx, |input, _| {
+        (
+            input.selection_start(),
+            input.cursor(),
+            input.text().len(),
+            input.label().map(ToString::to_string),
+        )
+    });
+    assert_eq!((start, cursor, length), (0, 6, 6), "\"places\" is selected");
+    assert_eq!(aria.as_deref(), Some("Category name"));
+
+    // Typing replaces the selection; Enter writes the name, the tile shows text again
+    // and the focus is on the pencil.
+    tags.take_calls();
+    tags.type_text("sites");
+    assert_eq!(tags.text(input.clone()), "sites");
+    tags.key("enter");
+    assert!(tags.calls().contains(&Call::UpdateTagCategory {
+        category_id: 2,
+        name: "sites".to_owned(),
+        text_color: None,
+        bg_color: None
+    }));
+    assert_eq!(tags.renaming(), None);
+    assert!(tags.drawn(&label));
+    assert!(!tags.drawn(&name));
+    assert!(tags.drawn(settings::TAGS_SECTION_SELECTOR));
+    assert!(
+        tags.focused().is_some(),
+        "the focus did not fall out of the window"
+    );
+}
+
+#[gpui::test]
+fn escape_and_a_click_elsewhere_cancel_the_rename_and_one_category_is_edited_at_a_time(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let (pencil, name, label) = rename_ids(2);
+    tags.take_calls();
+
+    // Escape restores the name and asks for nothing; the page stays.
+    tags.click(&pencil);
+    tags.type_text("sites");
+    tags.key("escape");
+    assert_eq!(tags.renaming(), None);
+    assert!(tags.drawn(&label));
+    assert!(!tags.drawn(&name));
+    assert!(tags.drawn(settings::TAGS_SECTION_SELECTOR));
+    assert_eq!(tags.category_writes(), 0);
+
+    // The name typed before is gone: a new edit starts from the stored name.
+    tags.click(&pencil);
+    let input = tags.rename_input();
+    assert_eq!(tags.text(input), "places");
+    // Enter with the name unchanged writes nothing.
+    tags.key("enter");
+    assert_eq!(tags.category_writes(), 0);
+    assert_eq!(tags.renaming(), None);
+
+    // A click on another control (the filter field) is a blur: cancelled, nothing written.
+    tags.click(&pencil);
+    tags.type_text("sites");
+    tags.click(settings::FILTER_FIELD_ID);
+    assert_eq!(tags.renaming(), None);
+    assert!(tags.drawn(&label));
+    assert_eq!(tags.category_writes(), 0);
+
+    // The pencil of another category ends the first edit and starts its own.
+    tags.click(&pencil);
+    assert_eq!(tags.renaming(), Some(2));
+    tags.click(&rename_ids(1).0);
+    assert_eq!(tags.renaming(), Some(1));
+    assert!(tags.drawn(&rename_ids(1).1));
+    assert!(!tags.drawn(&name));
+    assert!(tags.drawn(&label));
+    assert_eq!(tags.category_writes(), 0);
+}
+
+#[gpui::test]
+fn the_category_tiles_lie_in_two_columns_and_in_one_in_a_narrow_window(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let first = tags.bounds(&settings::category_control_id(CategoryControl::Row, 1));
+    let second = tags.bounds(&settings::category_control_id(CategoryControl::Row, 2));
+    // The test window is wide: side by side, equal, in one row.
+    assert_eq!(first.top(), second.top());
+    assert!(first.right() < second.left());
+    assert!((first.size.width - second.size.width).abs() < px(1.0));
+    let card = tags.bounds(settings::CATEGORIES_CARD_SELECTOR);
+    let field = tags.bounds(settings::NEW_CATEGORY_FIELD_ID);
+    assert!(
+        field.left() > card.left() + card.size.width / 2.0,
+        "the new-category field is at the right of the header"
+    );
+
+    // In a window of 700 px the card is narrower than two tiles: one column, and the
+    // header's field wraps under the title.
+    tags.cx.simulate_resize(gpui::size(px(700.0), px(900.0)));
+    tags.settle();
+    let first = tags.bounds(&settings::category_control_id(CategoryControl::Row, 1));
+    let second = tags.bounds(&settings::category_control_id(CategoryControl::Row, 2));
+    assert_eq!(first.left(), second.left());
+    assert_eq!(first.size.width, second.size.width);
+    assert!(second.top() >= first.bottom());
+    let card = tags.bounds(settings::CATEGORIES_CARD_SELECTOR);
+    let field = tags.bounds(settings::NEW_CATEGORY_FIELD_ID);
+    assert!(
+        field.left() < card.left() + px(60.0),
+        "the field wraps under the title"
+    );
+}
+
+#[gpui::test]
+fn the_pickers_of_a_category_lie_under_the_grid_as_wide_as_the_card(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.click(&settings::category_control_id(CategoryControl::Colors, 1));
+    let first = tags.bounds(&settings::category_control_id(CategoryControl::Row, 1));
+    let second = tags.bounds(&settings::category_control_id(CategoryControl::Row, 2));
+    let pickers = tags.bounds(&settings::category_control_id(CategoryControl::Pickers, 1));
+    assert!(pickers.top() >= first.bottom().max(second.bottom()));
+    assert!(pickers.left() <= first.left() + px(1.0));
+    assert!(pickers.right() >= second.right() - px(1.0));
+}
+
+#[gpui::test]
+fn the_row_actions_edit_and_show_in_the_gallery_without_a_click_on_the_row(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.reveal_list();
+    tags.take_calls();
+
+    // Edit opens the modal of its own row, once.
+    tags.click(&settings::row_edit_id("tag-1"));
+    assert!(tags.editor_open());
+    assert_eq!(tags.editor_tag(), Some(2));
+    assert!(tags.drawn(settings::EDITOR_DIALOG_ID));
+    assert_eq!(
+        tags.calls()
+            .iter()
+            .filter(|call| matches!(call, Call::GetTagDefinition { tag_id: 2 }))
+            .count(),
+        1
+    );
+    tags.close_editor();
+    assert!(!tags.editor_open());
+
+    // Show in gallery searches the tag and closes the settings; the row did not take
+    // the click, so no modal opened.
+    tags.take_calls();
+    tags.reveal_list();
+    tags.click(&settings::row_gallery_id("tag-2"));
+    assert!(!tags.editor_open());
+    assert!(!tags
+        .calls()
+        .iter()
+        .any(|call| matches!(call, Call::GetTagDefinition { .. })));
+    let settings_shown = tags
+        .window
+        .read_with(&tags.cx, |shell, _| shell.settings().is_some())
+        .unwrap();
+    assert!(!settings_shown);
+    assert_eq!(
+        crate::support::search_helpers::text(&tags.window, &mut tags.cx).trim(),
+        "tag-2"
+    );
+}
+
+#[gpui::test]
+fn tab_walks_a_row_then_its_edit_button_then_its_gallery_button(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.reveal_list();
+    let page = tags.page();
+    let row = page
+        .read_with(&tags.cx, |page, _| page.tags_row_focus(1).cloned())
+        .expect("the row of tag-0 is drawn");
+    // Enter on the row opens the modal, as a click does.
+    tags.focus(&row);
+    tags.activate("enter");
+    assert!(tags.editor_open());
+    tags.key("escape");
+    tags.fade_out();
+    assert!(!tags.editor_open());
+
+    // The row, then the edit button, then the gallery button.
+    tags.reveal_list();
+    tags.focus(&row);
+    tags.key("tab");
+    let edit = tags.focused().expect("the edit button");
+    assert_ne!(edit, row);
+    tags.key("tab");
+    let gallery = tags.focused().expect("the gallery button");
+    assert_ne!(gallery, edit);
+    tags.activate("enter");
+    assert!(!tags.editor_open());
+    let settings_shown = tags
+        .window
+        .read_with(&tags.cx, |shell, _| shell.settings().is_some())
+        .unwrap();
+    assert!(!settings_shown, "the gallery button closed the settings");
+    assert_eq!(
+        crate::support::search_helpers::text(&tags.window, &mut tags.cx).trim(),
+        "tag-0"
+    );
+}
+
+#[gpui::test]
+fn the_card_header_shows_the_total_while_the_list_has_rows_and_the_filter_chips_choose(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    // "N total" stands in the header of the card, above the filter bar and the table.
+    let badge = tags.bounds(settings::TOTAL_BADGE_SELECTOR);
+    let bar = tags.bounds(settings::FILTER_BAR_SELECTOR);
+    let table = tags.bounds(settings::TABLE_SELECTOR);
+    let new_tag = tags.bounds(settings::NEW_TAG_FIELD_ID);
+    assert!(badge.bottom() <= bar.top());
+    assert!(bar.bottom() <= table.top());
+    assert!(badge.right() < new_tag.left());
+    // The filter bar holds the name field and the chips in one box.
+    let filter = tags.bounds(settings::FILTER_FIELD_ID);
+    let chips = tags.bounds(settings::CATEGORY_FILTER_SELECTOR);
+    assert!(filter.left() >= bar.left() && chips.right() <= bar.right());
+    assert!(filter.right() <= chips.left());
+    // The band names the columns over the rows.
+    let header = tags.bounds(settings::TABLE_HEADER_SELECTOR);
+    assert_eq!(header.top(), table.top() + px(1.0));
+    assert!(tags.tags_page(|page| matches!(
+        page.rows().state(),
+        media_tagger_client::settings::tags::ListState::Rows(total) if total == TOTAL
+    )));
+
+    // The chosen chip is the model's filter: one click chooses, another moves it.
+    assert_eq!(
+        tags.tags_page(|page| page.category_filter()),
+        TagCategoryFilter::All
+    );
+    tags.click(&settings::category_filter_id(
+        TagCategoryFilter::Uncategorized,
+    ));
+    assert_eq!(
+        tags.tags_page(|page| page.category_filter()),
+        TagCategoryFilter::Uncategorized
+    );
+    tags.click(&settings::category_filter_id(TagCategoryFilter::Category(
+        2,
+    )));
+    assert_eq!(
+        tags.tags_page(|page| page.category_filter()),
+        TagCategoryFilter::Category(2)
+    );
+
+    // No match: the badge and the table go, the filter bar stays.
+    tags.click(&settings::category_filter_id(TagCategoryFilter::All));
+    let filter = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tags_filter_input().clone());
+    tags.set_text(&filter, "zzz");
+    tags.wait(Duration::from_millis(260));
+    assert!(!tags.drawn(settings::TOTAL_BADGE_SELECTOR));
+    assert!(!tags.drawn(settings::TABLE_SELECTOR));
+    assert!(tags.drawn(settings::FILTER_BAR_SELECTOR));
+}
+
+#[gpui::test]
+fn a_row_is_46_px_with_a_line_between_rows_and_the_list_is_ten_rows_high(cx: &mut TestAppContext) {
+    assert_eq!(TAG_ROW_HEIGHT, 46.0);
+    assert_eq!(measures::LIST_HEIGHT, 10.0 * TAG_ROW_HEIGHT);
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let list = tags.reveal_list();
+    assert_eq!(f32::from(list.size.height), 460.0);
+    let first = tags.bounds(&settings::row_id("tag-0"));
+    let second = tags.bounds(&settings::row_id("tag-1"));
+    assert_eq!(f32::from(first.size.height), TAG_ROW_HEIGHT);
+    assert_eq!(f32::from(second.top() - first.top()), TAG_ROW_HEIGHT);
+    // Ten rows are in view: the tenth is drawn inside the list, the thirty-first is not.
+    let tenth = tags.bounds(&settings::row_id("tag-9"));
+    assert!(tenth.bottom() <= list.bottom() + px(0.5));
+    assert!(!tags.drawn(&settings::row_id("tag-30")));
+
+    // A list of fewer rows is as high as they are; one of eleven is capped at ten.
+    let filter = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tags_filter_input().clone());
+    tags.set_text(&filter, "tag-49");
+    tags.wait(Duration::from_millis(260));
+    let list = tags.reveal_list();
+    assert_eq!(f32::from(list.size.height), measures::LIST_HEIGHT);
+    tags.set_text(&filter, "tag-499");
+    tags.wait(Duration::from_millis(260));
+    let list = tags.reveal_list();
+    assert_eq!(f32::from(list.size.height), TAG_ROW_HEIGHT);
 }
 
 #[gpui::test]

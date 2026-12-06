@@ -4,13 +4,14 @@
 //! application runtime; the view reads it and sends [`TagsCommand`]s.
 //!
 //! What the view keeps is what a view keeps: the text fields (the name filter, the two
-//! "new" fields and a rename field per category), the list's scroll state, the focus
+//! "new" fields, and the rename field of the one category being renamed in its tile), the
+//! list's scroll state, the focus
 //! handles of the rows it drew, the pickers of the colours and the editor of the meta-tags
 //! (made when the modal or a category's colours first open) and the two modals' state.
 //!
 //! # The list
 //!
-//! A GPUI `list` of 36 px rows with the total of the filtered list as its length. Only the
+//! A GPUI `list` of 46 px rows with the total of the filtered list as its length. Only the
 //! rows near the visible part are built. The visible rows are worked out from the list's
 //! scroll offset every time the page is drawn ([`rows_in_view`]), sent to the model when
 //! they change, and their icons are asked for in the same pass. A scroll of the list draws
@@ -50,8 +51,8 @@ use gpui::{
 };
 use media_tagger_client::{
     controls::{
-        color_picker::ColorPickerTexts, rgba_of, tag_chip_colors, ButtonVariant, FocusRing,
-        SpinnerSize, TagChipSize,
+        category_badge_colors, color_picker::ColorPickerTexts, rgba_of, tag_chip_colors,
+        ButtonVariant, FocusRing, SpinnerSize, TagChipSize,
     },
     i18n::{I18n, Language, Params},
     icons::IconName,
@@ -81,7 +82,7 @@ use crate::{
         badge::Badge,
         button::Button,
         color_picker::{ColorPicker, ColorPickerCommit, ColorPickerEvent},
-        focus_visible,
+        focus_visible, fonts,
         modal::{self, Modal, ModalEvent, ModalState},
         scrollbar::{OverlayScrollbar, ScrollArea},
         segmented::{SegmentedControl, SegmentedEvent, SegmentedOption},
@@ -100,6 +101,12 @@ pub const TAGS_SECTION_SELECTOR: &str = "tags-settings-section";
 pub const CATEGORIES_CARD_SELECTOR: &str = "tags-page:categories";
 pub const TAGS_CARD_SELECTOR: &str = "tags-page:tags";
 pub const LIST_SELECTOR: &str = "tags-page:list";
+/// The bordered box of the table (its header band and the list), the band, the filter bar
+/// and the "N total" badge of the card's header.
+pub const TABLE_SELECTOR: &str = "tags-page:table";
+pub const TABLE_HEADER_SELECTOR: &str = "tags-page:table-header";
+pub const FILTER_BAR_SELECTOR: &str = "tags-page:filter-bar";
+pub const TOTAL_BADGE_SELECTOR: &str = "tags-page:total";
 pub const LIST_EMPTY_SELECTOR: &str = "tags-page:list-empty";
 pub const LIST_LOADER_SELECTOR: &str = "tags-page:list-loader";
 pub const CATEGORIES_LOADER_SELECTOR: &str = "tags-page:categories-loader";
@@ -173,6 +180,17 @@ pub fn row_id(name: &str) -> SharedString {
     format!("tags-page:row:{name}").into()
 }
 
+/// The element id and debug selector of the edit button of the row of the tag named `name`.
+pub fn row_edit_id(name: &str) -> SharedString {
+    format!("tags-page:row-edit:{name}").into()
+}
+
+/// The element id and debug selector of the "Show in gallery" button of the row of the tag
+/// named `name`.
+pub fn row_gallery_id(name: &str) -> SharedString {
+    format!("tags-page:row-gallery:{name}").into()
+}
+
 /// The element id and debug selector of the filter button of `filter`.
 pub fn category_filter_id(filter: TagCategoryFilter) -> SharedString {
     match filter {
@@ -185,9 +203,13 @@ pub fn category_filter_id(filter: TagCategoryFilter) -> SharedString {
 /// A control of a category's row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CategoryControl {
-    /// The row.
+    /// The tile.
     Row,
+    /// The name, shown as text; the field that renames it in place carries `Name`.
+    Label,
+    /// The in-place rename field, while the pencil has turned the label into one.
     Name,
+    /// The pencil.
     Rename,
     Colors,
     Up,
@@ -201,6 +223,7 @@ pub enum CategoryControl {
 pub fn category_control_id(control: CategoryControl, id: i64) -> SharedString {
     let name = match control {
         CategoryControl::Row => return format!("tags-page:category:{id}").into(),
+        CategoryControl::Label => "label",
         CategoryControl::Name => "name",
         CategoryControl::Rename => "rename",
         CategoryControl::Colors => "colors",
@@ -241,6 +264,8 @@ const FOCUS_HANDLES_KEPT: usize = 200;
 enum FocusKey {
     Row(i64),
     Member(i64),
+    /// The pencil of a category's tile.
+    CategoryPencil(i64),
 }
 
 /// The pickers, the name field and the meta-tag editor of the modal, made when it first
@@ -282,13 +307,23 @@ struct CategoryParts {
     _subscriptions: Vec<Subscription>,
 }
 
+/// The category whose name is being edited in its tile, and the field that edits it.
+///
+/// The edit ends when the field no longer has the focus (`SettingsView::tags_section` looks
+/// at every frame): a click elsewhere or a Tab out cancels it.
+struct CategoryRename {
+    id: i64,
+    input: Entity<TextInput>,
+}
+
 /// What the page keeps of the tags page.
 pub(super) struct TagsState {
     new_category: Entity<TextInput>,
     filter: Entity<TextInput>,
     new_tag: Entity<TextInput>,
-    /// The rename field of each category, with the name it was last given.
-    category_inputs: HashMap<i64, (Entity<TextInput>, String)>,
+    /// The one category being renamed in its tile (the pencil makes the field, Enter or
+    /// Escape or a loss of focus ends it).
+    rename: Option<CategoryRename>,
     /// The category whose default colours are open.
     colors_open: Option<i64>,
     category_parts: Option<CategoryParts>,
@@ -406,6 +441,9 @@ impl TagsState {
         if !kept_filter.is_empty() {
             filter.update(cx, |input, cx| input.set_text(&kept_filter, cx));
         }
+        filter.update(cx, |input, cx| {
+            input.set_leading_icon(Some(IconName::Search), cx)
+        });
         let new_tag = field(
             &i18n.t("settings.tags.list.newTag"),
             &i18n.t("settings.tags.list.newTagPlaceholder"),
@@ -462,7 +500,7 @@ impl TagsState {
             new_category,
             filter,
             new_tag,
-            category_inputs: HashMap::new(),
+            rename: None,
             colors_open: None,
             category_parts: None,
             list,
@@ -590,9 +628,14 @@ impl SettingsView {
         &self.tags.new_category
     }
 
-    /// The rename field of a category.
-    pub fn tags_category_input(&self, id: i64) -> Option<&Entity<TextInput>> {
-        self.tags.category_inputs.get(&id).map(|(input, _)| input)
+    /// The category being renamed in its tile, if one is.
+    pub fn tags_category_renaming(&self) -> Option<i64> {
+        self.tags.rename.as_ref().map(|rename| rename.id)
+    }
+
+    /// The field that renames a category in its tile, while one is being renamed.
+    pub fn tags_category_rename_input(&self) -> Option<&Entity<TextInput>> {
+        self.tags.rename.as_ref().map(|rename| &rename.input)
     }
 
     /// The list of tags.
@@ -824,34 +867,26 @@ impl SettingsView {
                 .update(cx, |input, cx| input.set_text("", cx));
         }
 
-        // A rename field per category; its text follows the stored name.
-        self.tags
-            .category_inputs
-            .retain(|id, _| categories.iter().any(|category| category.id == *id));
-        for category in categories.iter() {
+        // The category being renamed goes with its category; its field follows the language.
+        if self
+            .tags
+            .rename
+            .as_ref()
+            .is_some_and(|rename| !categories.iter().any(|category| category.id == rename.id))
+        {
+            self.tags.rename = None;
+        }
+        if let Some(rename) = &self.tags.rename {
             let label = i18n.t("settings.tags.categories.nameLabel");
-            match self.tags.category_inputs.get_mut(&category.id) {
-                Some((input, stored)) => {
-                    if *stored != category.name {
-                        stored.clone_from(&category.name);
-                        input.update(cx, |input, cx| input.set_text(&category.name, cx));
-                    }
-                    input.update(cx, |input, cx| input.set_label(label, cx));
-                }
-                None => {
-                    let name = category.name.clone();
-                    let input = cx.new(|cx| {
-                        let mut input = TextInput::themed(window, cx);
-                        input.set_chrome(FieldChrome::Boxed, cx);
-                        input.set_height(Some(measures::CATEGORY_ACTION_HEIGHT + 8.0), cx);
-                        input.set_label(label, cx);
-                        input.set_text(&name, cx);
-                        input
-                    });
-                    self.tags
-                        .category_inputs
-                        .insert(category.id, (input, category.name.clone()));
-                }
+            let current = rename
+                .input
+                .read(cx)
+                .label()
+                .is_some_and(|current| current.as_ref() == label.as_str());
+            if !current {
+                rename
+                    .input
+                    .update(cx, |input, cx| input.set_label(label, cx));
             }
         }
 
@@ -1267,12 +1302,73 @@ impl SettingsView {
             .clone()
     }
 
-    fn rename_category(&mut self, id: i64, cx: &mut Context<Self>) {
-        let Some((input, _)) = self.tags.category_inputs.get(&id) else {
+    /// The pencil of a category's tile: its name becomes a field with the focus and the
+    /// text selected. Another category's edit ends (one is edited at a time); the pencil
+    /// of the tile being edited starts it over.
+    fn start_category_rename(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self
+            .runtime
+            .read(cx)
+            .model()
+            .tags_page()
+            .categories()
+            .iter()
+            .find(|category| category.id == id)
+            .map(|category| category.name.clone())
+        else {
             return;
         };
-        let name = input.read(cx).text().to_owned();
+        let label = self
+            .runtime
+            .read(cx)
+            .i18n()
+            .t("settings.tags.categories.nameLabel");
+        let input = cx.new(|cx| {
+            let mut input = TextInput::themed(window, cx);
+            input.set_chrome(FieldChrome::Boxed, cx);
+            input.set_height(Some(measures::CATEGORY_RENAME_FIELD_HEIGHT), cx);
+            input.set_label(label, cx);
+            input.set_text(&name, cx);
+            input.select_all(cx);
+            input
+        });
+        let handle = input.read(cx).focus_handle(cx);
+        self.tags.rename = Some(CategoryRename { id, input });
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+
+    /// Enter in the rename field: the name typed is asked for, the tile shows a name again
+    /// (the stored one until the write answers) and the focus returns to its pencil.
+    fn apply_category_rename(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(rename) = self.tags.rename.take().filter(|rename| rename.id == id) else {
+            return;
+        };
+        let name = rename.input.read(cx).text().to_owned();
+        drop(rename);
         self.tags_command(TagsCommand::RenameCategory { id, name }, cx);
+        self.focus_category_pencil(id, window, cx);
+        cx.notify();
+    }
+
+    /// Escape in the rename field: nothing is asked for and the focus returns to the
+    /// pencil.
+    fn cancel_category_rename(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .tags
+            .rename
+            .as_ref()
+            .is_some_and(|rename| rename.id == id)
+        {
+            self.tags.rename = None;
+            self.focus_category_pencil(id, window, cx);
+            cx.notify();
+        }
+    }
+
+    fn focus_category_pencil(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let pencil = self.focus_of(FocusKey::CategoryPencil(id), window, cx);
+        window.focus(&pencil, cx);
     }
 
     fn add_category(&mut self, cx: &mut Context<Self>) {
@@ -1350,6 +1446,16 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // A rename whose field lost the focus (a click elsewhere, a Tab out) is cancelled
+        // before the page is drawn; the pencil gave the field the focus when it made it.
+        if self
+            .tags
+            .rename
+            .as_ref()
+            .is_some_and(|rename| !rename.input.read(cx).focus_handle(cx).is_focused(window))
+        {
+            self.tags.rename = None;
+        }
         self.publish_tags_viewport(cx);
         self.keep_tag_rows_sized(window, cx);
         let maintenance = self.runtime.read(cx).model().tags_page().maintenance();
@@ -1381,11 +1487,14 @@ impl SettingsView {
             .into_any_element()
     }
 
+    /// The categories card: the title and the "new category" field in the header, the
+    /// categories as tiles in a grid of one or two columns ([`measures::category_columns`]),
+    /// and the colour pickers of the open category under the grid.
     fn categories_card(
         &mut self,
         i18n: &I18n<'_>,
         theme: Theme,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = theme.tokens();
@@ -1406,18 +1515,31 @@ impl SettingsView {
             )
         };
         let open = self.tags.colors_open;
+        let renaming = self
+            .tags
+            .rename
+            .as_ref()
+            .map(|rename| (rename.id, rename.input.clone()));
         let count = categories.len();
-        let action = |button: Button| {
-            button
-                .height(measures::CATEGORY_ACTION_HEIGHT)
-                .padding_x(layout::roots::ACTION_PADDING_X)
-        };
-        let rows: Vec<AnyElement> = categories
+        let columns = measures::category_columns(measures::card_inner_width(f32::from(
+            window.viewport_size().width,
+        )));
+        // The pencil of a tile keeps its focus handle, so the focus can go back to it when
+        // the rename ends.
+        let pencils: Vec<FocusHandle> = categories
+            .iter()
+            .map(|(category, _)| self.focus_of(FocusKey::CategoryPencil(category.id), window, cx))
+            .collect();
+        let tiles: Vec<AnyElement> = categories
             .iter()
             .enumerate()
             .map(|(index, (category, (text, background)))| {
                 let id = category.id;
                 let is_open = open == Some(id);
+                let editing = renaming
+                    .as_ref()
+                    .filter(|(renamed, _)| *renamed == id)
+                    .map(|(_, input)| input.clone());
                 let control = |control: CategoryControl| category_control_id(control, id);
                 let icon_button = |control_kind: CategoryControl, icon: IconName, key: &str| {
                     let label = i18n.t(key);
@@ -1427,44 +1549,63 @@ impl SettingsView {
                         .debug_selector(control(control_kind))
                         .tooltip(label)
                 };
-                let input = self
-                    .tags
-                    .category_inputs
-                    .get(&id)
-                    .map(|(input, _)| input.clone());
-                let controls = div()
+                // The name, or the field that renames it in place.
+                let name: AnyElement = match editing.clone() {
+                    Some(input) => div()
+                        .id(("tags-category-name", id as usize))
+                        .debug_selector({
+                            let selector = control(CategoryControl::Name);
+                            move || selector.to_string()
+                        })
+                        .flex_1()
+                        .min_w_0()
+                        .on_action(cx.listener(
+                            move |view, _: &field_actions::Confirm, window, cx| {
+                                view.apply_category_rename(id, window, cx)
+                            },
+                        ))
+                        .on_action(cx.listener(
+                            move |view, _: &field_actions::Cancel, window, cx| {
+                                view.cancel_category_rename(id, window, cx)
+                            },
+                        ))
+                        .child(hooks::target(
+                            Target::Control(&format!("tags-category-{id}-rename-field")),
+                            input,
+                        ))
+                        .into_any_element(),
+                    None => text_step(TYPOGRAPHY.label_lg)
+                        .id(("tags-category-label", id as usize))
+                        .debug_selector({
+                            let selector = control(CategoryControl::Label);
+                            move || selector.to_string()
+                        })
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                        .text_color(color(roles.on_surface))
+                        .child(category.name.clone())
+                        .into_any_element(),
+                };
+                let buttons = div()
                     .flex()
-                    .flex_wrap()
+                    .flex_none()
                     .items_center()
-                    .gap(px(measures::CONTROLS_GAP))
-                    .child(dot(*text, theme))
-                    .child(dot(*background, theme))
-                    .child(
-                        div()
-                            .id(("tags-category-name", id as usize))
-                            .debug_selector({
-                                let selector = control(CategoryControl::Name);
-                                move || selector.to_string()
-                            })
-                            .flex_1()
-                            .min_w(px(measures::FIELD_MIN_WIDTH))
-                            .on_action(cx.listener(
-                                move |view, _: &field_actions::Confirm, _, cx| {
-                                    view.rename_category(id, cx)
-                                },
-                            ))
-                            .children(input),
-                    )
-                    .child(
-                        action(
-                            Button::new(
-                                control(CategoryControl::Rename),
-                                i18n.t("settings.tags.categories.rename"),
-                            )
-                            .debug_selector(control(CategoryControl::Rename)),
+                    .gap(px(measures::TILE_BUTTONS_GAP))
+                    .child(hooks::target(
+                        Target::Control(&format!("tags-category-{id}-rename")),
+                        icon_button(
+                            CategoryControl::Rename,
+                            IconName::Pencil,
+                            "settings.tags.categories.rename",
                         )
-                        .on_click(cx.listener(move |view, _, _, cx| view.rename_category(id, cx))),
-                    )
+                        .track_focus(&pencils[index])
+                        .pressed(editing.is_some())
+                        .on_click(cx.listener(
+                            move |view, _, window, cx| view.start_category_rename(id, window, cx),
+                        )),
+                    ))
                     .child(
                         icon_button(
                             CategoryControl::Colors,
@@ -1515,17 +1656,55 @@ impl SettingsView {
                             "settings.tags.categories.delete",
                         )
                         .variant(ButtonVariant::Danger)
+                        .tint(Some(roles.error))
                         .on_click(self.tags_click(move || TagsCommand::RequestDeleteCategory(id))),
                     );
-                let pickers = (is_open)
-                    .then_some(self.tags.category_parts.as_ref())
-                    .flatten()
-                    .map(|parts| {
+                div()
+                    .debug_selector({
+                        let selector = control(CategoryControl::Row);
+                        move || selector.to_string()
+                    })
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(measures::CATEGORY_TILE_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .gap(px(measures::CATEGORY_TILE_GAP))
+                    .px(px(measures::CATEGORY_TILE_PADDING))
+                    .rounded(px(layout::operation::RADIUS))
+                    .border_1()
+                    .border_color(color(roles.outline_variant))
+                    .bg(color(layout::row_fill(tokens)))
+                    .child(dot(text.or(*background), theme))
+                    .child(name)
+                    .child(buttons)
+                    .into_any_element()
+            })
+            .collect();
+
+        // The pickers of the open category's colours, under the grid and as wide as the
+        // card, named by the category.
+        let pickers = open
+            .and_then(|id| categories.iter().find(|(category, _)| category.id == id))
+            .zip(self.tags.category_parts.as_ref())
+            .map(|((category, _), parts)| {
+                row(theme)
+                    .debug_selector({
+                        let selector = category_control_id(CategoryControl::Pickers, category.id);
+                        move || selector.to_string()
+                    })
+                    .flex()
+                    .flex_col()
+                    .gap(px(measures::CONTROLS_GAP))
+                    .p(px(measures::CATEGORY_TILE_PADDING))
+                    .child(
+                        text_step(TYPOGRAPHY.label_lg)
+                            .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                            .text_color(color(roles.on_surface))
+                            .child(category.name.clone()),
+                    )
+                    .child(
                         div()
-                            .debug_selector({
-                                let selector = control(CategoryControl::Pickers);
-                                move || selector.to_string()
-                            })
                             .flex()
                             .flex_wrap()
                             .gap(px(layout::card::GAP))
@@ -1543,22 +1722,9 @@ impl SettingsView {
                                         .child(group_label(theme, i18n.t(slot_key(slot))))
                                         .child(picker)
                                 }),
-                            )
-                    });
-                row(theme)
-                    .debug_selector({
-                        let selector = control(CategoryControl::Row);
-                        move || selector.to_string()
-                    })
-                    .flex()
-                    .flex_col()
-                    .gap(px(measures::CONTROLS_GAP))
-                    .p(px(measures::CATEGORY_ROW_PADDING))
-                    .child(controls)
-                    .children(pickers)
-                    .into_any_element()
-            })
-            .collect();
+                            ),
+                    )
+            });
 
         let list = if !loaded && error.is_none() {
             loading_line(
@@ -1580,7 +1746,7 @@ impl SettingsView {
                         .on_click(self.tags_click(|| TagsCommand::RetryCategories)),
                 )
                 .into_any_element()
-        } else if rows.is_empty() {
+        } else if tiles.is_empty() {
             row(theme)
                 .p(px(measures::EMPTY_PADDING))
                 .child(
@@ -1590,26 +1756,47 @@ impl SettingsView {
                 )
                 .into_any_element()
         } else {
+            // Rows of `columns` tiles; the last row is padded with room, so a lone tile
+            // keeps the width of the others.
+            let mut grid_rows: Vec<Vec<AnyElement>> = Vec::new();
+            let mut current: Vec<AnyElement> = Vec::new();
+            for tile in tiles {
+                current.push(tile);
+                if current.len() == columns {
+                    grid_rows.push(std::mem::take(&mut current));
+                }
+            }
+            if !current.is_empty() {
+                while current.len() < columns {
+                    current.push(div().flex_1().min_w_0().into_any_element());
+                }
+                grid_rows.push(current);
+            }
             div()
                 .flex()
                 .flex_col()
-                .gap(px(layout::roots::LIST_GAP))
-                .children(rows)
+                .gap(px(measures::CATEGORY_TILE_GAP))
+                .children(grid_rows.into_iter().map(|cells| {
+                    div()
+                        .flex()
+                        .gap(px(measures::CATEGORY_TILE_GAP))
+                        .children(cells)
+                }))
                 .into_any_element()
         };
 
         let add =
             div()
                 .flex()
-                .flex_wrap()
+                .flex_none()
+                .max_w_full()
                 .items_center()
                 .gap(px(measures::CONTROLS_GAP))
                 .child(
                     div()
                         .id("tags-page-category-new")
-                        .flex_1()
-                        .min_w(px(measures::FIELD_MIN_WIDTH))
-                        .max_w(px(measures::FIELD_MAX_WIDTH))
+                        .w(px(measures::HEADER_FIELD_WIDTH))
+                        .min_w_0()
                         .debug_selector(|| NEW_CATEGORY_FIELD_ID.to_owned())
                         .on_action(cx.listener(|view, _: &field_actions::Confirm, _, cx| {
                             view.add_category(cx)
@@ -1624,6 +1811,7 @@ impl SettingsView {
                     Button::new(ADD_CATEGORY_ID, i18n.t("settings.tags.categories.add"))
                         .debug_selector(ADD_CATEGORY_ID)
                         .variant(ButtonVariant::Primary)
+                        .leading_icon(IconName::Plus, measures::EDITOR_BUTTON_ICON)
                         .height(measures::FIELD_HEIGHT)
                         .on_click(cx.listener(|view, _, _, cx| view.add_category(cx))),
                 ));
@@ -1633,15 +1821,26 @@ impl SettingsView {
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .child(heading(theme, i18n.t("settings.tags.categories.heading")))
-                    .child(description(
-                        theme,
-                        i18n.t("settings.tags.categories.description"),
-                    )),
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(layout::card::HEADER_GAP))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(measures::HEADER_TEXT_MIN_WIDTH))
+                            .flex()
+                            .flex_col()
+                            .child(heading(theme, i18n.t("settings.tags.categories.heading")))
+                            .child(description(
+                                theme,
+                                i18n.t("settings.tags.categories.description"),
+                            )),
+                    )
+                    .child(add),
             )
             .child(list)
-            .child(add)
+            .children(pickers)
             .children(
                 notice
                     .as_ref()
@@ -1686,12 +1885,19 @@ impl SettingsView {
             )
         };
 
+        // The chosen chip is filled with the accent, as the category choice of the modal.
         let filter_button = |filter_value: TagCategoryFilter, label: String| {
+            let chosen = filter == filter_value;
             Button::new(category_filter_id(filter_value), label)
                 .debug_selector(category_filter_id(filter_value))
                 .height(measures::CATEGORY_ACTION_HEIGHT)
                 .padding_x(layout::roots::ACTION_PADDING_X)
-                .pressed(filter == filter_value)
+                .variant(if chosen {
+                    ButtonVariant::Primary
+                } else {
+                    ButtonVariant::Secondary
+                })
+                .pressed(chosen)
                 .on_click(self.tags_click(move || TagsCommand::SetCategoryFilter(filter_value)))
         };
         let filters = div()
@@ -1704,6 +1910,7 @@ impl SettingsView {
             .flex()
             .flex_wrap()
             .items_center()
+            .min_w_0()
             .gap(px(measures::CONTROLS_GAP))
             .child(filter_button(
                 TagCategoryFilter::All,
@@ -1719,18 +1926,42 @@ impl SettingsView {
                     category.name.clone(),
                 )
             }));
+        // One bordered box: the name filter grows, the chips follow it and wrap under it
+        // when the card is narrow.
+        let filter_bar = div()
+            .debug_selector(|| FILTER_BAR_SELECTOR.to_owned())
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(measures::GAP))
+            .p(px(measures::FILTER_BAR_PADDING))
+            .rounded(px(measures::FILTER_BAR_RADIUS))
+            .border_1()
+            .border_color(color(roles.outline_variant))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(measures::FILTER_FIELD_MIN_WIDTH))
+                    .child(hooks::target(
+                        Target::Field("tags-filter"),
+                        div()
+                            .debug_selector(|| FILTER_FIELD_ID.to_owned())
+                            .child(self.tags.filter.clone()),
+                    )),
+            )
+            .child(filters);
 
         let new_tag = div()
             .flex()
-            .flex_wrap()
+            .flex_none()
+            .max_w_full()
             .items_center()
             .gap(px(measures::CONTROLS_GAP))
             .child(
                 div()
                     .id("tags-page-new")
-                    .flex_1()
-                    .min_w(px(measures::FIELD_MIN_WIDTH))
-                    .max_w(px(measures::FIELD_MAX_WIDTH))
+                    .w(px(measures::HEADER_FIELD_WIDTH))
+                    .min_w_0()
                     .debug_selector(|| NEW_TAG_FIELD_ID.to_owned())
                     .on_action(
                         cx.listener(|view, _: &field_actions::Confirm, _, cx| view.create_tag(cx)),
@@ -1745,9 +1976,23 @@ impl SettingsView {
                 Button::new(NEW_TAG_ID, i18n.t("settings.tags.list.newTag"))
                     .debug_selector(NEW_TAG_ID)
                     .variant(ButtonVariant::Primary)
+                    .leading_icon(IconName::Plus, measures::EDITOR_BUTTON_ICON)
                     .height(measures::FIELD_HEIGHT)
                     .on_click(cx.listener(|view, _, _, cx| view.create_tag(cx))),
             ));
+
+        // "N total": the length of the list the filters leave, once it is known.
+        let total_badge = match shown {
+            Shown::Rows(total) => Some(
+                Badge::new(i18n.t_with(
+                    "settings.tags.list.total",
+                    &Params::new().with("count", i18n.format_count(total as i64)),
+                ))
+                .debug_selector(TOTAL_BADGE_SELECTOR)
+                .theme(theme),
+            ),
+            _ => None,
+        };
 
         let retry = || {
             hooks::target(
@@ -1790,11 +2035,18 @@ impl SettingsView {
                 .truncate()
                 .child(text)
         };
+        // The band over the rows, on `surface_container`, with a line under it.
         let header = div()
+            .debug_selector(|| TABLE_HEADER_SELECTOR.to_owned())
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(measures::ROW_GAP))
+            .h(px(measures::TABLE_HEADER_HEIGHT))
             .px(px(measures::ROW_PADDING_X))
+            .bg(color(roles.surface_container))
+            .border_b_1()
+            .border_color(color(roles.outline_variant))
             .child(
                 div()
                     .flex_1()
@@ -1820,6 +2072,13 @@ impl SettingsView {
                     .w(px(measures::COLUMN_COUNT))
                     .text_right()
                     .child(column_header(i18n.t("settings.tags.list.columnMetaTags"))),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(measures::COLUMN_ACTIONS))
+                    .text_right()
+                    .child(column_header(i18n.t("settings.tags.list.columnActions"))),
             );
 
         let body: AnyElement = match shown {
@@ -1844,12 +2103,19 @@ impl SettingsView {
                     }),
                 )
                 .size_full();
+                // One bordered box: the header band, then the rows.
                 div()
+                    .debug_selector(|| TABLE_SELECTOR.to_owned())
                     .flex()
                     .flex_col()
-                    .gap(px(layout::card::LABEL_GAP))
+                    .overflow_hidden()
+                    .rounded(px(measures::TABLE_RADIUS))
+                    .border_1()
+                    .border_color(color(roles.outline_variant))
                     .child(header)
-                    .children(page_error.map(error_line))
+                    .children(
+                        page_error.map(|text| error_line(text).p(px(measures::EMPTY_PADDING))),
+                    )
                     .child(
                         div()
                             .id(LIST_SELECTOR)
@@ -1857,14 +2123,11 @@ impl SettingsView {
                             .role(Role::List)
                             .aria_label(SharedString::from(i18n.t("settings.tags.list.heading")))
                             .relative()
-                            // As high as its rows, up to ten of them (and the edges).
-                            .h(px((total_rows as f32 * TAG_ROW_HEIGHT + 2.0)
-                                .min(measures::LIST_HEIGHT)))
+                            // As high as its rows, up to ten of them.
+                            .h(px(
+                                (total_rows as f32 * TAG_ROW_HEIGHT).min(measures::LIST_HEIGHT)
+                            ))
                             .overflow_hidden()
-                            .rounded(px(layout::operation::RADIUS))
-                            .border_1()
-                            .border_color(color(roles.outline_variant))
-                            .bg(color(layout::row_fill(tokens)))
                             .child(rows)
                             // A `list` takes no children: the bar follows it.
                             .child(self.tags.list_bar.element(&self.tags.list)),
@@ -1887,50 +2150,56 @@ impl SettingsView {
 
         card(theme)
             .debug_selector(|| TAGS_CARD_SELECTOR.to_owned())
-            .child(heading(theme, i18n.t("settings.tags.list.heading")))
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap(px(measures::GAP))
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(layout::card::HEADER_GAP))
                     .child(
                         div()
-                            .max_w(px(measures::FIELD_MAX_WIDTH))
-                            .child(hooks::target(
-                                Target::Field("tags-filter"),
-                                div()
-                                    .debug_selector(|| FILTER_FIELD_ID.to_owned())
-                                    .child(self.tags.filter.clone()),
-                            )),
+                            .flex_1()
+                            .min_w(px(measures::HEADER_TEXT_MIN_WIDTH))
+                            .flex()
+                            .items_center()
+                            .gap(px(measures::GAP))
+                            .child(heading(theme, i18n.t("settings.tags.list.heading")))
+                            .children(total_badge),
                     )
-                    .child(filters)
-                    .child(new_tag)
-                    .children(
-                        notice
-                            .as_ref()
-                            .map(|notice| notice_line(LIST_NOTICE_SELECTOR, notice, i18n, theme)),
-                    )
-                    .children(operation_status.map(|status| {
-                        div()
-                            .debug_selector(|| TAGS_STATUS_SELECTOR.to_owned())
-                            .child(super::status_block(
-                                "tags-page-status",
-                                "tags-page:status-loader",
-                                &status,
-                                i18n,
-                                theme,
-                            ))
-                    })),
+                    .child(new_tag),
             )
+            .children(
+                notice
+                    .as_ref()
+                    .map(|notice| notice_line(LIST_NOTICE_SELECTOR, notice, i18n, theme)),
+            )
+            .children(operation_status.map(|status| {
+                div()
+                    .debug_selector(|| TAGS_STATUS_SELECTOR.to_owned())
+                    .child(super::status_block(
+                        "tags-page-status",
+                        "tags-page:status-loader",
+                        &status,
+                        i18n,
+                        theme,
+                    ))
+            }))
+            .child(filter_bar)
             .child(body)
             .into_any_element()
     }
 
-    /// One row of the list: the tag's chip, its category and its counts; a skeleton while
-    /// its page is on its way.
+    /// One row of the list: the tag's chip, its category badge, its counts and the two
+    /// actions; a skeleton while its page is on its way. A line under it tells it from the
+    /// next one.
     fn tag_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         enum Cell {
-            Ready(Box<media_tagger_core::models::TagDefinitionRow>, TagStyle),
+            Ready(
+                Box<media_tagger_core::models::TagDefinitionRow>,
+                TagStyle,
+                Option<(String, ColorPair)>,
+            ),
             Loading,
             Failed,
         }
@@ -1938,23 +2207,33 @@ impl SettingsView {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
         let i18n = self.runtime.read(cx).i18n();
-        let (cell, categories) = {
+        let cell = {
             let page = self.runtime.read(cx).model().tags_page();
-            let cell = match page.rows().row(index) {
-                RowState::Ready(row) => Cell::Ready(Box::new(row.clone()), page.style_of(&row.tag)),
+            match page.rows().row(index) {
+                RowState::Ready(row) => {
+                    let category = row
+                        .tag
+                        .category_id
+                        .and_then(|id| page.categories().iter().find(|category| category.id == id))
+                        .map(|category| (category.name.clone(), page.category_colors(category.id)));
+                    Cell::Ready(Box::new(row.clone()), page.style_of(&row.tag), category)
+                }
                 RowState::Loading => Cell::Loading,
                 RowState::Failed => Cell::Failed,
-            };
-            (cell, page.categories().clone())
+            }
         };
         let muted = color(roles.on_surface_variant);
+        let last = index + 1 >= self.tags.list_total;
         let base = div()
             .w_full()
             .h(px(TAG_ROW_HEIGHT))
             .flex()
             .items_center()
             .gap(px(measures::ROW_GAP))
-            .px(px(measures::ROW_PADDING_X));
+            .px(px(measures::ROW_PADDING_X))
+            .when(!last, |row| {
+                row.border_b_1().border_color(color(roles.outline_variant))
+            });
         match cell {
             Cell::Loading => base
                 .child(
@@ -1972,7 +2251,7 @@ impl SettingsView {
                         .child(i18n.t("settings.tags.list.loadError")),
                 )
                 .into_any_element(),
-            Cell::Ready(row, style) => {
+            Cell::Ready(row, style, category) => {
                 let tag: &TagInfo = &row.tag;
                 let tag_id = tag.id;
                 let focus = self.focus_of(FocusKey::Row(tag_id), window, cx);
@@ -1991,28 +2270,21 @@ impl SettingsView {
                     (roles.surface_container_high, roles.on_surface),
                     layout::row_fill(tokens),
                 );
+                // The chip has no frame of its own: the row's line is the only one.
                 let chip = TagChip::new(
                     ("tags-page-chip", tag_id as usize),
                     tag.name.clone(),
-                    TagChipSize::Row,
+                    TagChipSize::List,
                     colors,
                     theme,
                 )
                 .icon(icon)
                 .icon_selector(format!("tags-page:row-icon:{}", tag.name))
-                .border_color(Some(if colors.custom_background {
-                    colors.background
-                } else {
-                    roles.outline_variant
-                }))
                 .element();
-                let category = tag
-                    .category_id
-                    .and_then(|id| categories.iter().find(|category| category.id == id))
-                    .map(|category| category.name.clone());
+                let uncategorized = i18n.t("settings.tags.list.uncategorized");
                 let category_text = category
-                    .clone()
-                    .unwrap_or_else(|| i18n.t("settings.tags.list.uncategorized"));
+                    .as_ref()
+                    .map_or_else(|| uncategorized.clone(), |(name, _)| name.clone());
                 let label = i18n.t_with(
                     "settings.tags.list.rowLabel",
                     &Params::new()
@@ -2021,11 +2293,84 @@ impl SettingsView {
                         .with("media", i18n.format_count(row.media_count))
                         .with("metaTags", i18n.format_count(row.meta_tag_count)),
                 );
+                let category_cell: AnyElement = match category {
+                    Some((name, colors)) => {
+                        let (background, ink) =
+                            category_badge_colors(colors, roles, layout::row_fill(tokens));
+                        div()
+                            .flex()
+                            .min_w_0()
+                            .child(
+                                text_step(TYPOGRAPHY.label_sm)
+                                    .debug_selector({
+                                        let selector =
+                                            format!("tags-page:row-category:{}", tag.name);
+                                        move || selector.clone()
+                                    })
+                                    .px(px(measures::CATEGORY_BADGE_PADDING_X))
+                                    .py(px(measures::CATEGORY_BADGE_PADDING_Y))
+                                    .rounded(px(RADII.full))
+                                    .truncate()
+                                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                                    .bg(color(background))
+                                    .text_color(color(ink))
+                                    .child(name),
+                            )
+                            .into_any_element()
+                    }
+                    None => text_step(measures::COLUMN_TEXT)
+                        .truncate()
+                        .text_color(muted)
+                        .child(uncategorized)
+                        .into_any_element(),
+                };
                 let id = row_id(&tag.name);
                 let selector = id.clone();
                 let hover = color(roles.surface_container);
                 let ring = FocusRing::base(tokens);
                 let focused = focus_visible::ring_shows(&focus, window, cx);
+                // The actions take the pointer, so a click on one is not a click on the row.
+                let action = |id: SharedString, icon: IconName, key: &str| {
+                    let text = i18n.t(key);
+                    Button::icon(id.clone(), icon, format!("{text}: {}", tag.name))
+                        .size(measures::ROW_ACTION_SIZE)
+                        .icon_size(measures::ROW_ACTION_GLYPH)
+                        .debug_selector(id)
+                        .tooltip(text)
+                        .owns_pointer(true)
+                };
+                let actions = div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(measures::TILE_BUTTONS_GAP))
+                    .w(px(measures::COLUMN_ACTIONS))
+                    .child(hooks::target(
+                        Target::Control(&format!("tags-row-{}-edit", tag.name)),
+                        action(
+                            row_edit_id(&tag.name),
+                            IconName::Pencil,
+                            "settings.tags.list.edit",
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.tags_command(TagsCommand::OpenEditor(tag_id), cx)
+                        })),
+                    ))
+                    .child(hooks::target(
+                        Target::Control(&format!("tags-row-{}-gallery", tag.name)),
+                        action(
+                            row_gallery_id(&tag.name),
+                            IconName::ExternalLink,
+                            "settings.tags.list.showInGallery",
+                        )
+                        .on_click({
+                            let name = tag.name.clone();
+                            cx.listener(move |view, _, _, cx| {
+                                view.tags_command(TagsCommand::ShowTagInGallery(name.clone()), cx)
+                            })
+                        }),
+                    ));
                 let row = base
                     .id(id)
                     .debug_selector(move || selector.to_string())
@@ -2033,7 +2378,6 @@ impl SettingsView {
                     .aria_label(SharedString::from(label))
                     .track_focus(&focus)
                     .relative()
-                    .rounded(px(measures::ROW_RADIUS))
                     .cursor_pointer()
                     .hover(move |style| style.bg(hover))
                     .on_click(cx.listener(move |view, _, _, cx| {
@@ -2041,27 +2385,30 @@ impl SettingsView {
                     }))
                     .child(div().flex_1().min_w_0().flex().child(chip))
                     .child(
-                        text_step(measures::COLUMN_TEXT)
+                        div()
                             .flex_none()
                             .w(px(measures::COLUMN_CATEGORY))
-                            .truncate()
-                            .text_color(if category.is_some() {
-                                color(roles.on_surface)
-                            } else {
-                                muted
-                            })
-                            .child(category_text),
+                            .child(category_cell),
                     )
                     .children([row.media_count, row.meta_tag_count].map(|count| {
-                        text_step(measures::COLUMN_TEXT)
+                        text_step(TYPOGRAPHY.mono_sm)
+                            .font_family(fonts::MONO)
                             .flex_none()
                             .w(px(measures::COLUMN_COUNT))
                             .text_right()
                             .text_color(muted)
                             .child(i18n.format_count(count))
                     }))
+                    .child(actions)
                     .when(focused, |row| {
-                        row.child(focus_ring(ring, measures::ROW_RADIUS, RingBorder::NONE))
+                        row.child(focus_ring(
+                            ring,
+                            0.0,
+                            RingBorder {
+                                bottom: if last { 0.0 } else { 1.0 },
+                                ..RingBorder::NONE
+                            },
+                        ))
                     });
                 hooks::target(Target::Control(&format!("tags-row-{}", tag.name)), row)
                     .into_any_element()

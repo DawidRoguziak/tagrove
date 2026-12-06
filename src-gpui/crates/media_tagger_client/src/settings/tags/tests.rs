@@ -18,7 +18,7 @@ use super::{
     TagOperationOutcome, TagsCommand, TagsEffect, TagsInput, TagsPage, COLOR_WRITE_DELAY,
     CREATE_TAG_ERROR, DELETE_TAG_ERROR, EDITOR_LOAD_ERROR, EDITOR_SAVE_ERROR, EMPTY_NAME,
     FILTER_DEBOUNCE, INVALID_NAME, MAX_CACHED_PAGES, OPERATION_BUSY, RENAME_TAG_ERROR,
-    TAG_PAGE_SIZE,
+    TAG_PAGE_SIZE, TAG_ROW_HEIGHT,
 };
 use crate::{
     backend::{fake::Call, Backend, BackendError, FakeBackend},
@@ -834,6 +834,23 @@ fn show_in_gallery_closes_the_modal_and_names_the_tag() {
 }
 
 #[test]
+fn show_tag_in_gallery_of_a_row_names_the_tag_without_an_open_editor() {
+    let mut fx = Fixture::new();
+    assert!(fx.page().editor().is_none());
+    fx.send(TagsCommand::ShowTagInGallery("  dana ".into()));
+    assert_eq!(fx.asked(), [TagsEffect::ShowInGallery("dana".into())]);
+    assert!(fx.page().editor().is_none());
+
+    // A blank name asks for nothing; an open editor closes with the page.
+    fx.send(TagsCommand::ShowTagInGallery("   ".into()));
+    assert_eq!(fx.asked(), []);
+    fx.open_dana();
+    fx.send(TagsCommand::ShowTagInGallery("dana".into()));
+    assert!(fx.page().editor().is_none());
+    assert_eq!(fx.asked(), [TagsEffect::ShowInGallery("dana".into())]);
+}
+
+#[test]
 fn categories_are_created_renamed_moved_and_deleted_after_a_confirmation() {
     let mut fx = Fixture::library(5);
     fx.backend
@@ -1080,9 +1097,10 @@ fn a_tag_with_many_members_shows_the_first_of_them_and_counts_the_rest() {
 
 #[test]
 fn the_rows_in_view_count_a_row_cut_at_either_edge() {
-    assert_eq!(rows_in_view(0.0, 360.0), (0, 10));
-    assert_eq!(rows_in_view(18.0, 360.0), (0, 11));
-    assert_eq!(rows_in_view(36.0 * 1_000.0, 72.0), (1_000, 2));
+    let row = TAG_ROW_HEIGHT;
+    assert_eq!(rows_in_view(0.0, 10.0 * row), (0, 10));
+    assert_eq!(rows_in_view(row / 2.0, 10.0 * row), (0, 11));
+    assert_eq!(rows_in_view(row * 1_000.0, 2.0 * row), (1_000, 2));
     assert_eq!(rows_in_view(-5.0, 0.0), (0, 1));
     assert_eq!(rows_in_view(f32::NAN, f32::INFINITY), (0, 1));
 }

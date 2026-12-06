@@ -126,7 +126,7 @@ group `@control:bulk-category-switch` (click its first option, then the arrow ke
 `@control:bulk-category-button` that opens a list whose options are
 `@control:bulk-category-option-none` and `-<id>`; the focus goes into the list, and Tab and Shift+Tab walk
 its options. After `halt`, `tag_categories`, `tag_meta`, `tag_icons` and `tag_links` hold the writes
-(`e2e/gpui/specs/tags-v2.js` has the queries).
+(`src-gpui/xtask/src/e2e/specs/tags_v2.rs` has the queries).
 
 Every input command returns once the application is idle again, with a snapshot; a script of
 commands needs no sleeps. The first input activates the window (focus rings and the caret need an
@@ -147,8 +147,8 @@ rows as a JSON array of objects. It is refused while the application runs and af
 the scratch root), so it works after `halt` and before `restart` or `scenario`. It has the guards of
 `src-gpui/xtask/src/session_files.rs` (`read_db`): the scratch root must be the session's own marked
 root. While halted only `restart`, `scenario`, `halt`, `logs`, `db` and `stop` work. A spec
-changes files only through `mediaPath`, `copyMedia`, `corruptMedia` and `touchMedia` of
-`e2e/gpui/session-files.js`; a session you drive by hand needs none of them.
+changes files only through `media_path`, `copy_media`, `corrupt_media` and `touch_media` of
+`src-gpui/xtask/src/session_files.rs`; a session you drive by hand needs none of them.
 
 ## The session test
 

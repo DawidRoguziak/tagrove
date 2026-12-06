@@ -116,10 +116,9 @@
       "title": "Window driver and E2E harness",
       "critical": false,
       "globs": [
-        "e2e/*.js",
-        "e2e/gpui/*.js",
-        "e2e/gpui/scenarios.json",
-        "e2e/gpui/scenarios/*.js"
+        "src-gpui/xtask/src/gpui_control/*.rs",
+        "src-gpui/xtask/src/e2e/*.rs",
+        "src-gpui/xtask/data/scenarios.json"
       ],
       "lenses": ["stability", "tooling", "conventions"]
     },
@@ -149,7 +148,7 @@
       "critical": false,
       "tests": true,
       "globs": [
-        "e2e/gpui/specs/*.js"
+        "src-gpui/xtask/src/e2e/specs/*.rs"
       ],
       "lenses": ["tooling"]
     },

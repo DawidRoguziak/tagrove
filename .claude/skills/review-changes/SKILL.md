@@ -50,7 +50,7 @@ Use `suggested_lenses` from the scope JSON as the default:
 | `review-conventions` | always (unless solo) |
 | `review-rust` | the core `media_tagger_core`, the port's adapter `backend/` of the client, the adapter's `boot.rs`, `video/`, `build.rs`, `identity.rs`, `profile.rs`, or a `Cargo.toml` changed |
 | `review-gpui` | `media_tagger_client` or `media_tagger_gpui` changed (models, views, executor glue, decodes) |
-| `review-tooling` | `e2e/` (the window driver and its specs), `scripts/`, `packaging/`, `package.json` or the nextest config changed |
+| `review-tooling` | `src-gpui/xtask/` (the developer commands, the window driver, the session runner and its specs), `.cargo/`, `scripts/`, `packaging/`, `package.json` or the nextest config changed |
 | `review-performance` | a hot path changed (query, page cache, grid, thumbnails, decodes, animations, SQL), or more than 300 Rust source lines |
 
 You may add a lens when the diff warrants it. Write down why. Typical additions:
@@ -189,7 +189,7 @@ Print in the terminal, in the user's language and in this order:
 ### Coverage
 Lenses: … · Rejected: n (one line each: id, reason) · Not checked: native rendering, tests not run, …
 Mutation: <caught> caught, <missed> missed (<confirmed> confirmed, <rejected> equivalent or noise), <unviable> unviable · or "not run" / "not applicable (<reason>)"
-Suggested checks: `cargo xtask rust:clippy`, `<targeted nextest command>`, `cargo xtask locale:check` (locales), `cargo xtask test:tools` (xtask), `bun run test:e2e-tools` (driver)
+Suggested checks: `cargo xtask rust:clippy`, `<targeted nextest command>`, `cargo xtask locale:check` (locales), `cargo xtask test:tools` (xtask: the driver, the runner and the specs)
 ```
 
 - Sort by priority. Keep each finding to 4 lines or fewer, and put the long evidence behind

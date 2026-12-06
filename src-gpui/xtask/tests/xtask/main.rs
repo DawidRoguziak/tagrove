@@ -365,11 +365,6 @@ fn wait_for(path: &Path) {
     }
 }
 
-/// The commands of xtask whose `package.json` script still runs JavaScript: the Rust runner of the
-/// session test holds the smoke alone until stage 6b of the plan tooling-in-rust ports the other
-/// specs and switches the script.
-const NOT_YET_FORWARDED: [(&str, &str); 1] = [("test:e2e:gpui", "node ./e2e/gpui/gpui-e2e.js")];
-
 /// Until Bun goes (ADR 0082, D9) a ported script of `package.json` is `cargo xtask <its name> --`:
 /// the trailing `--` takes the place of the one `bun run <name> -- …` drops, so the arguments
 /// reach the command as they reached the script before.
@@ -394,14 +389,6 @@ fn the_package_scripts_that_xtask_runs_forward_to_the_command_of_their_name() {
             .expect("parse package.json");
     let scripts = package["scripts"].as_object().expect("scripts");
     for command in &commands {
-        if let Some((_, script)) = NOT_YET_FORWARDED.iter().find(|(name, _)| name == command) {
-            assert_eq!(
-                scripts.get(*command).and_then(|script| script.as_str()),
-                Some(*script),
-                "{command}"
-            );
-            continue;
-        }
         assert_eq!(
             scripts.get(*command).and_then(|script| script.as_str()),
             Some(format!("cargo xtask {command} --").as_str()),
@@ -1585,6 +1572,7 @@ fn db_reads_the_database_of_a_halted_session_and_refuses_while_the_application_r
 // with the daemon's own error. No case needs a display.
 
 const E2E_LIST: &str = include_str!("golden/e2e-list.txt");
+const E2E_LIST_SCALE: &str = include_str!("golden/e2e-list-scale.txt");
 
 impl BuildCheckout {
     fn session_test(&self, args: &[&str]) -> Output {
@@ -1628,6 +1616,12 @@ fn the_gpui_session_test_lists_its_steps_and_refuses_other_arguments_without_a_s
 
     let listed = checkout.session_test(&["--list"]);
     assert_eq!(listed.status.code(), Some(0), "{}", stderr(&listed));
+    // The gate of stage 6b: the list is byte for byte the one the JavaScript runner printed,
+    // for the default tiers and, with the scale variable unset, for the scale tier too.
+    assert_eq!(stdout(&listed), E2E_LIST);
+    let scale = checkout.session_test(&["--list", "--tier", "scale"]);
+    assert_eq!(scale.status.code(), Some(0), "{}", stderr(&scale));
+    assert_eq!(stdout(&scale), E2E_LIST_SCALE);
     assert!(stdout(&listed)
         .lines()
         .any(|line| line == "smoke core gallery-default"));

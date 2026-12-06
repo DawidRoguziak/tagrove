@@ -1,0 +1,7 @@
+scale scale shell-empty
+  1 a generated library is indexed from the settings page
+  2 PERF-7: the viewport's previews after a start and after deep jumps into an empty cache
+  3 PERF-4: previews on the first visit of a route and on the revisit of the same route
+  4 PERF-6: flings over warm previews settle, with the frame gaps of the frame log
+  5 PERF-1: a Shift-click of 10,000 positions deep in the library
+  6 VID-18: thirty rate changes and reopenings keep the video's frames advancing

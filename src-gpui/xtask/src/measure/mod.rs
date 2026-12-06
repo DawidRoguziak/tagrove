@@ -3,7 +3,7 @@
 //! listing, a frame log or `/proc` and print JSON; they start nothing and write nothing.
 
 mod fingerprint;
-mod frames;
+pub(crate) mod frames;
 mod memory;
 
 use std::{ffi::OsString, path::Path};
@@ -106,7 +106,7 @@ fn run(args: &[String], proc_root: &Path) -> Result<Value, Failure> {
 }
 
 /// A JSON number the way `JSON.stringify` prints it: an integral value without a fraction.
-fn number(value: f64) -> Value {
+pub(crate) fn number(value: f64) -> Value {
     if value.is_finite() && value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
         return Value::from(value as i64);
     }

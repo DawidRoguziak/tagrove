@@ -44,10 +44,10 @@ rule it breaks and shows that the rule applies to this file. You only read: use 
   sets as `en.json`; `languages.json` is the one list of languages. Extra keys count as errors.
   Compare the changed keys across all files; don't sample.
 - **Copy, names and recipes.** When user-visible copy or an accessible name changes, the window
-  tests, the driver's steps in `e2e/gpui/` (specs, scenarios, `@name` targets) and the
+  tests, the driver's steps in `src-gpui/xtask/src/e2e/specs/` (specs, `@name` targets) and its scenarios and the
   `.claude/skills/verify-mediatagger/` recipes must change in the same diff.
-- **Scenarios and probe facts.** A scenario lives in `e2e/gpui/scenarios/<id>.js`, `SCENARIOS` in
-  `media_tagger_client/src/scenario.rs` and `e2e/gpui/scenarios.json` together. A new snapshot
+- **Scenarios and probe facts.** A scenario lives in `SCENARIOS` in
+  `media_tagger_client/src/scenario.rs` and in `src-gpui/xtask/data/scenarios.json` together. A new snapshot
   fact changes `probe.rs`, the "State probe" table in testing.md and the test
   `a_snapshot_has_the_documented_members` together. A new tooltip starts with its entry in
   `controls::TOOLTIP_SITES`.

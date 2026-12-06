@@ -373,12 +373,6 @@ pub const TASKS: &[Task] = &[
             Part::Task("lock:sources"),
             Part::Task("audit:rust"),
             Part::Task("test:tools"),
-            Part::Run(&[
-                "node",
-                "--test",
-                "e2e/gpui",
-                "e2e/fixtures.test.js",
-            ]),
             Part::Task("test:packaging"),
             Part::Task("test:privacy"),
         ]),
@@ -389,7 +383,7 @@ pub const TASKS: &[Task] = &[
         plan: Plan::Sequence(&[
             Part::Task("quality"),
             Part::Task("test:rust"),
-            Part::Run(&["node", "e2e/gpui/gpui-e2e.js"]),
+            Part::Task("test:e2e:gpui"),
         ]),
     },
 ];
@@ -493,7 +487,6 @@ mod tests {
             "test_gpui_*.py",
             "test_lock_sources.py",
             "-p xtask",
-            "e2e/fixtures.test.js",
             "packaging/tests",
             "test_privacy.py",
         ];
@@ -514,10 +507,7 @@ mod tests {
             all[quality.len()],
             steps(find("test:rust").expect("test:rust"))[0]
         );
-        assert_eq!(
-            all[quality.len() + 1],
-            Step::Run(&["node", "e2e/gpui/gpui-e2e.js"])
-        );
+        assert_eq!(all[quality.len() + 1], Step::Own("test:e2e:gpui"));
         assert_eq!(all.len(), quality.len() + 2);
     }
 }

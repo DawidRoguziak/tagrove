@@ -11,15 +11,12 @@
 //! `gpui:control start` refuses again once it holds the lock. `--list` needs neither.
 
 pub mod cli;
-// The context and the checks hold what the specs of stage 6b use besides the smoke's.
-#[allow(dead_code)]
 pub mod context;
 pub mod evidence;
 pub mod launcher;
 pub mod libmpv;
 pub mod runner;
 pub mod select;
-#[allow(dead_code)]
 pub mod snap;
 pub mod specs;
 

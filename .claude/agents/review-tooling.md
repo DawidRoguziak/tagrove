@@ -1,6 +1,6 @@
 ---
 name: review-tooling
-description: Read-only reviewer for Tagrove's test harness and tooling (the GPUI window driver e2e/gpui and its guards, session specs and flakiness, package scripts, release and E2E build scripts, packaging, nextest config, Rust integration tests). Spawned by /review-changes, /audit and /deep-review; returns evidence-backed findings, never edits.
+description: Read-only reviewer for Tagrove's test harness and tooling (the GPUI window driver and the session runner in src-gpui/xtask and their guards, session specs and flakiness, package scripts, release and E2E build scripts, packaging, nextest config, Rust integration tests). Spawned by /review-changes, /audit and /deep-review; returns evidence-backed findings, never edits.
 model: sonnet
 effort: high
 disallowedTools: Edit, Write, NotebookEdit, Agent
@@ -35,7 +35,7 @@ only read: Read, grep/rg, read-only git. Never edit, build, run tests, start the
   path by which a test or the driver could touch a real profile (above all the release
   `com.example.mediatagger`), the user's display, a personal folder, delete a lock it did not
   create, run two display-bound sessions at once, or kill a process by name or outside its own
-  group is P0/P1. The tests of xtask pin these (`gpui_control/<module>/tests.rs`); `e2e/gpui/guards.test.js` pins only the session test's own refusals; a weakened test is a finding too.
+  group is P0/P1. The tests of xtask pin these (`gpui_control/<module>/tests.rs`); `src-gpui/xtask/tests/xtask/main.rs` pins the binary's refusals as a process; a weakened test is a finding too.
 - **Mutation sandbox.** `src-gpui/xtask/src/mutants/` (`bwrap_args`, `scope_args`, `PROBE`, the
   lock and the stop of the scope, ADR 0073): a new read-write bind, a bound HOME, repository root,
   `/run` or `/home`, a lost `--unshare-all`/`--clearenv`/`--new-session`/`--die-with-parent`/
@@ -45,9 +45,8 @@ only read: Read, grep/rg, read-only git. Never edit, build, run tests, start the
   (`wait`); steps that depend on copy, order or timing instead of `@name` targets from
   `locate`; state leaking between specs (theme, language, roots, selection, profile); assertions
   racing a frame; retries that hide a real failure.
-- **Scenarios and tiers.** A scenario changed in one of `e2e/gpui/scenarios/<id>.js`,
-  `e2e/gpui/scenarios.json` and `SCENARIOS` in `media_tagger_client/src/scenario.rs` but not the
-  others; a spec or tier (`core`, `video`, `scale`) whose gate (`MEDIATAGGER_E2E_*`, libmpv)
+- **Scenarios and tiers.** A scenario changed in one of `src-gpui/xtask/data/scenarios.json` and
+  `SCENARIOS` in `media_tagger_client/src/scenario.rs` but not the other; a spec or tier (`core`, `video`, `scale`) whose gate (`MEDIATAGGER_E2E_*`, libmpv)
   differs from the testing.md tables; a probe fact a spec reads that `probe.rs` does not report.
 - **Scripts and config.** `package.json` scripts that skip `--locked`/`--frozen-lockfile`,
   rewrite a lockfile, start a display-bound run beside another, or point at removed files (the

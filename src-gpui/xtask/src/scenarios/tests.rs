@@ -1,6 +1,5 @@
 use std::{
     collections::BTreeSet,
-    fs,
     path::{Path, PathBuf},
 };
 
@@ -249,70 +248,4 @@ fn the_pointer_rests_in_the_middle_of_the_screen() {
             (SCREEN_HEIGHT / 2).to_string()
         ]
     );
-}
-
-/// The value of `field: "value"` in a scenario file of `e2e/gpui/scenarios`.
-fn js_string_field(source: &str, field: &str) -> Option<String> {
-    source.lines().find_map(|line| {
-        let rest = line
-            .trim()
-            .strip_prefix(field)?
-            .trim_start()
-            .strip_prefix(':')?;
-        let value = rest.trim().trim_end_matches(',').trim();
-        Some(value.strip_prefix('"')?.strip_suffix('"')?.to_owned())
-    })
-}
-
-/// Until the JavaScript driver goes (stage 6b of the plan), its scenario files and its catalogue
-/// still exist: they say the same as `data/scenarios.json`. Removed with them.
-#[test]
-fn the_json_catalogue_says_what_the_javascript_files_say() {
-    let directory = repository().join("e2e/gpui");
-    let descriptions: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
-        &fs::read_to_string(directory.join("scenarios.json")).expect("read scenarios.json"),
-    )
-    .expect("scenarios.json is a JSON object");
-    let catalogue = catalogue();
-    let mut files: Vec<String> = fs::read_dir(directory.join("scenarios"))
-        .expect("read the scenario files")
-        .map(|entry| {
-            entry
-                .expect("entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .filter_map(|name| name.strip_suffix(".js").map(str::to_owned))
-        .collect();
-    files.sort();
-    assert_eq!(catalogue.keys().cloned().collect::<Vec<_>>(), files);
-    assert_eq!(
-        descriptions.keys().collect::<BTreeSet<_>>(),
-        catalogue.keys().collect::<BTreeSet<_>>()
-    );
-    for (id, scenario) in &catalogue {
-        let source = fs::read_to_string(directory.join("scenarios").join(format!("{id}.js")))
-            .expect("read the scenario file");
-        assert_eq!(
-            js_string_field(&source, "id").as_deref(),
-            Some(id.as_str()),
-            "{id}"
-        );
-        assert_eq!(
-            js_string_field(&source, "theme").as_deref(),
-            Some(scenario.theme.as_str()),
-            "{id}"
-        );
-        assert_eq!(
-            js_string_field(&source, "seed").as_deref(),
-            Some(scenario.seed.as_str()),
-            "{id}"
-        );
-        assert_eq!(
-            descriptions[id].as_str(),
-            Some(scenario.description.as_str()),
-            "{id}: description"
-        );
-    }
 }

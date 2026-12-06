@@ -633,12 +633,14 @@ fn every_spec_is_valid_starts_from_a_scenario_of_both_catalogues_and_smoke_comes
 }
 
 /// The lines of `--list` of every registered spec are the JavaScript runner's lines of that
-/// spec, recorded before the port (`tests/xtask/golden/e2e-list.txt`).
+/// spec, recorded before the port (`tests/xtask/golden/e2e-list.txt` for the default tiers,
+/// `e2e-list-scale.txt` for the scale tier).
 #[test]
 fn the_list_of_each_spec_is_the_one_the_javascript_runner_printed() {
     let golden = include_str!("../../tests/xtask/golden/e2e-list.txt");
+    let scale = include_str!("../../tests/xtask/golden/e2e-list-scale.txt");
     let mut blocks: Vec<Vec<&str>> = Vec::new();
-    for line in golden.lines() {
+    for line in golden.lines().chain(scale.lines()) {
         if line.starts_with("  ") {
             blocks.last_mut().expect("a spec line first").push(line);
         } else {
@@ -682,6 +684,24 @@ fn the_list_of_each_spec_is_the_one_the_javascript_runner_printed() {
         ordered.iter().map(|each| each.name).collect::<Vec<_>>(),
         order
     );
+}
+
+/// The plan's table (spec-e2e-runner §6.2): eleven specs, 67 steps, 55 of them in the nine specs
+/// of the core tier, six in video and six in scale (testing.md counts the first two: 61).
+#[test]
+fn the_registry_holds_eleven_specs_and_sixty_seven_steps_in_three_tiers() {
+    let specs = specs::specs().expect("specs");
+    assert_eq!(specs.len(), 11);
+    let steps = |tier: Tier| -> (usize, usize) {
+        let of_tier: Vec<_> = specs.iter().filter(|spec| spec.tier == tier).collect();
+        (
+            of_tier.len(),
+            of_tier.iter().map(|spec| spec.steps.len()).sum(),
+        )
+    };
+    assert_eq!(steps(Tier::Core), (9, 55));
+    assert_eq!(steps(Tier::Video), (1, 6));
+    assert_eq!(steps(Tier::Scale), (1, 6));
 }
 
 fn twice(_: &mut Cx<'_>) -> Check {

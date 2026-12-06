@@ -30,7 +30,6 @@
     "mutants:sandbox-check": "cargo xtask mutants:sandbox-check --",
     "test:gpui-tools": "python3 -m unittest discover -s scripts -p \"test_gpui_*.py\" -v && python3 -m unittest discover -s scripts -p \"test_lock_sources.py\" -v",
     "test:tools": "cargo xtask test:tools --",
-    "test:e2e-tools": "node --test e2e/gpui e2e/fixtures.test.js",
     "test:packaging": "cargo xtask test:packaging --",
     "privacy:check": "cargo xtask privacy:check --",
     "test:privacy": "cargo xtask test:privacy --",
@@ -41,7 +40,7 @@
     "test:backend:e2e": "cargo xtask test:backend:e2e --",
     "test:client": "cargo xtask test:client --",
     "test:gpui": "cargo xtask test:gpui --",
-    "test:e2e:gpui": "node ./e2e/gpui/gpui-e2e.js",
+    "test:e2e:gpui": "cargo xtask test:e2e:gpui --",
     "test:all": "cargo xtask test:all --"
   },
   "devDependencies": {

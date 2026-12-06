@@ -22,7 +22,8 @@ pub trait Control {
 /// The context of a step.
 pub struct Cx<'a> {
     control: &'a mut dyn Control,
-    /// The name of the running spec.
+    /// The name of the running spec (the tests of the runner read it).
+    #[allow(dead_code)]
     pub spec: String,
     /// The session's evidence folder (`artifacts/gpui-control/<session>/`).
     pub evidence: PathBuf,

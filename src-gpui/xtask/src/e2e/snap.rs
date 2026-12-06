@@ -44,6 +44,7 @@ impl Snap {
         self.at(path).as_f64()
     }
 
+    #[cfg(test)]
     pub fn i64(&self, path: &str) -> Option<i64> {
         let value = self.at(path);
         value.as_i64().or_else(|| {

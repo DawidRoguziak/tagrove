@@ -256,9 +256,9 @@ mod tests {
         assert!(files[TIMELINE_GROUP_TILES[1] + 1].seconds < older.seconds);
     }
 
-    /// The hover point of the (JavaScript) timeline scenarios, 40% down the rail, names August
-    /// 2022 and no rounding can change it (`timeline-steps.js`, kept in step by `seed.test.js`
-    /// until the scenarios are ported).
+    /// The hover point of the timeline scenarios, 40% down the rail, names August 2022 and no
+    /// rounding can change it (the JavaScript driver's `timeline-steps.js` used it; the steps
+    /// were not ported, plan tooling-in-rust D7).
     #[test]
     fn the_hover_point_of_the_timeline_scenarios_names_a_month_no_rounding_can_change() {
         let files = timeline_seed_files();

@@ -20,12 +20,13 @@ serde.workspace = true
 # and the tools print their JSON in the order they build it (the whole workspace build has it
 # on; `cargo run -p xtask` builds only xtask's own graph).
 serde_json = { workspace = true, features = ["preserve_order"] }
+# The pixels of a capture (the video spec compares the tile of an animated picture).
+image.workspace = true
 # The fingerprint of a media directory (`measure fingerprint`).
 sha2 = "0.10"
 
 [dev-dependencies]
 crc32fast = "1"
-image.workspace = true
 # The catalogue of scenarios the application builds (`scenario.rs`): tests keep it in step
 # with the driver's catalogue. A dev-dependency only, so `cargo xtask` never builds the client.
 media_tagger_client.workspace = true

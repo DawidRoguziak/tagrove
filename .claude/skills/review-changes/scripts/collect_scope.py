@@ -87,7 +87,8 @@ GPUI_LENS_PATHS = (
 # What builds, packages and tests the application: the window driver, package
 # scripts, packaging, the test runner. Changes here get the tooling lens.
 TOOLING_LENS_PATHS = (
-    "e2e/**",
+    "src-gpui/xtask/**",
+    ".cargo/**",
     "scripts/**",
     "packaging/**",
     "package.json",

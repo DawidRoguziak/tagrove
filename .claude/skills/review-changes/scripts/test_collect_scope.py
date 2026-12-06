@@ -172,7 +172,7 @@ class ScopeTests(unittest.TestCase):
 
     def test_a_driver_change_gets_the_tooling_lens_and_no_frontend_lens(self):
         self.git("checkout", "-qb", "feature")
-        self.write("e2e/gpui/specs/smoke.js", "x\n" * 60)
+        self.write("src-gpui/xtask/src/e2e/specs/smoke.rs", "x\n" * 60)
         lenses = collect(self.root)["suggested_lenses"]
         self.assertEqual(lenses, ["review-conventions", "review-tooling"])
 

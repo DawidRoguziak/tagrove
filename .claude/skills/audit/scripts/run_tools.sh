@@ -64,8 +64,7 @@ if command -v cargo-audit > /dev/null 2>&1; then
 else
   unavailable audit-rust "cargo-audit is not installed"
 fi
-check locale-check 600 bun run locale:check
-check locale-tools 600 bun run test:locale-tools
+check locale-check 600 cargo xtask locale:check
 check vitest 3600 bun run test
 check backend 5400 bun run test:backend
 check app-control 600 bun run test:app-control

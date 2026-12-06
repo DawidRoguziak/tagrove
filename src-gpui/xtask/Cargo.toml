@@ -12,7 +12,9 @@ publish.workspace = true
 # every command.
 [dependencies]
 libc.workspace = true
+# `preserve_order`: the locale generator writes the files back in the order of the English one
+# (the whole workspace build has it on; `cargo run -p xtask` builds only xtask's own graph).
+serde_json = { workspace = true, features = ["preserve_order"] }
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile.workspace = true

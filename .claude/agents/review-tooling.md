@@ -48,7 +48,7 @@ only read: Read, grep/rg, read-only git. Never edit, build, run tests, start the
   Tauri commands `tauri:dev`, `test:e2e:tauri`, `app:control`, `compare:ui`, Vitest are gone);
   `src-gpui/xtask/src/cargo_dev.rs` linker selection (mold, `TAGROVE_LINKER=default`);
   `src-gpui/.config/nextest.toml` groups that let serial tests run in parallel; privacy, locale
-  and lock-source tooling gaps (`scripts/privacy-check.py`, `validate-locales.mjs`,
+  and lock-source tooling gaps (`scripts/privacy-check.py`, `src-gpui/xtask/src/locale/`,
   `lock-sources.py`).
 - **Packaging.** Flatpak/AppImage/native configs that ship a dev or E2E identifier, wrong
   permissions, missing licences or notices, unvendored git sources, or private paths.

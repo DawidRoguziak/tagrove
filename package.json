@@ -10,9 +10,8 @@
   "scripts": {
     "lint": "biome lint .",
     "format:check": "biome format scripts",
-    "locale:check": "node scripts/validate-locales.mjs",
-    "locale:generate": "node scripts/generate-locales.mjs",
-    "test:locale-tools": "node --test scripts/locale-tools.test.mjs",
+    "locale:check": "cargo xtask locale:check --",
+    "locale:generate": "cargo xtask locale:generate --",
     "rust:fmt": "cargo xtask rust:fmt --",
     "rust:clippy": "cargo xtask rust:clippy --",
     "rust:check": "cargo xtask rust:check --",

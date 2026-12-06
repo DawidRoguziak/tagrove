@@ -355,4 +355,8 @@ impl<'a> I18n<'a> {
 }
 
 #[cfg(test)]
+mod contract;
+#[cfg(test)]
+mod contract_tests;
+#[cfg(test)]
 mod tests;

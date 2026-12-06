@@ -1,5 +1,5 @@
 {
-  "$comment": "The interface languages in the order the language setting lists them; en is canonical. Read by media_tagger_client (Language::ALL is checked against it) and by scripts/locale-contract.mjs.",
+  "$comment": "The interface languages in the order the language setting lists them; en is canonical. Read by media_tagger_client (Language::ALL is checked against it) and by the locale contract (src/i18n/contract.rs).",
   "languages": [
     {
       "code": "en",

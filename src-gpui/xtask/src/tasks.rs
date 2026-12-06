@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-use crate::{build_e2e, cargo_dev, process, release, USAGE};
+use crate::{build_e2e, cargo_dev, locale, process, release, USAGE};
 
 /// One command of `cargo xtask`.
 pub struct Task {
@@ -224,6 +224,16 @@ pub const TASKS: &[Task] = &[
         ]),
     },
     Task {
+        name: "locale:check",
+        about: "every locale file keeps the keys, types and placeholders of en.json (offline)",
+        plan: Plan::Own(locale::check_main),
+    },
+    Task {
+        name: "locale:generate",
+        about: "fill the locale files with machine translations (network via curl); --overwrite",
+        plan: Plan::Own(locale::generate_main),
+    },
+    Task {
         name: "lock:sources",
         about: "every package of src-gpui/Cargo.lock comes from a reviewed source",
         plan: Plan::Run(&["python3", "scripts/lock-sources.py"]),
@@ -322,8 +332,7 @@ pub const TASKS: &[Task] = &[
         name: "quality",
         about: "the static checks and the tests of the tools (no Rust tests besides xtask's)",
         plan: Plan::Sequence(&[
-            Part::Run(&["node", "scripts/validate-locales.mjs"]),
-            Part::Run(&["node", "--test", "scripts/locale-tools.test.mjs"]),
+            Part::Task("locale:check"),
             Part::Run(&["bun", "run", "lint"]),
             Part::Run(&["bun", "run", "format:check"]),
             Part::Task("rust:fmt"),
@@ -443,8 +452,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("{needle} in {programs:#?}"))
         };
         let order = [
-            "validate-locales.mjs",
-            "locale-tools.test.mjs",
+            "cargo xtask locale:check",
             "bun run lint",
             "bun run format:check",
             "cargo fmt",

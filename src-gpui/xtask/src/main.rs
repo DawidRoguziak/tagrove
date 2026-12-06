@@ -4,6 +4,7 @@
 
 mod build_e2e;
 mod cargo_dev;
+mod locale;
 mod process;
 mod release;
 mod root;

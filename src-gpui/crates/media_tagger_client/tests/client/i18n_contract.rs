@@ -34,7 +34,7 @@ fn plural_bases() -> Vec<String> {
 }
 
 /// The names of the `{{name}}` placeholders of a text, as the locale contract reads
-/// them (`scripts/locale-contract.mjs`: `{{\s*[\w.]+\s*}}`).
+/// them (`i18n/contract.rs`: `{{\s*[A-Za-z0-9_.]+\s*}}`).
 fn placeholder_names(text: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut rest = text;

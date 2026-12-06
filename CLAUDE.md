@@ -32,7 +32,7 @@ The product name everywhere a user sees it is **Tagrove**. The internal names st
 - GPUI from the `zed-industries/zed` repository at one pinned `rev` (no `gpui-pre`, no `gpui-component`); it draws through Vulkan with an EGL fallback.
 - SQLite through `rusqlite` (WAL, connection pool) in the core.
 - Video playback uses libmpv's software renderer, drawn as pictures of the window (ADR 0057). ffmpeg and ffprobe handle thumbnails and probing.
-- Bun 1.4 runs the package scripts; Node 22 runs the locale tools and the JavaScript of the window driver; Biome for lint/format. Neither is part of the application or its package build.
+- Bun 1.4 runs the package scripts; Node 22 runs the JavaScript of the window driver; Biome for lint/format. Neither is part of the application or its package build.
 
 ## Layout
 
@@ -55,13 +55,13 @@ src-gpui/                 the Cargo workspace (Cargo.toml: members, [workspace.d
                          headless-renderer skip they share), large_picture_memory.rs (its own allocator), measure/ (--features measure)
   xtask/                 developer commands, `cargo xtask <command>` from the repository root (alias in /.cargo/config.toml, its only content; ADR 0082):
                          main.rs (dispatch, one leading `--` dropped), root.rs (root = cwd checked by markers), process.rs (children, exit codes, SIGINT),
-                         tasks.rs (the command table: names of package.json), cargo_dev.rs (mold), release.rs (build:release), build_e2e.rs (gpui:build:e2e);
+                         tasks.rs (the command table: names of package.json), cargo_dev.rs (mold), release.rs (build:release), build_e2e.rs (gpui:build:e2e), locale/ (locale:check and locale:generate over client/src/i18n/contract.rs, shared through `#[path]`);
                          tests/xtask/ (the binary as a process, fake cargo); ships in no package
 .cargo/config.toml       only [alias] xtask (pinned by tests)
 e2e/                     shared display.js and fixtures.js (with tests)
   gpui/                  window driver: gpui-control.js (+ input commands), controller.js, gpui-e2e.js (test:e2e:gpui), measure.js, scenarios/, seed.js (testing.md "GPUI window driver and session test")
 packaging/               Flatpak (generate.py, vendor_git.py, install.sh), AppImage and native (linux/: desktop entry, icons/, notices.py), tests/
-scripts/                 gpui-build-e2e.mjs (the driver's E2E constants), lock-sources.py, font instance generator, locale and privacy tooling
+scripts/                 gpui-build-e2e.mjs (the driver's E2E constants), lock-sources.py, font instance generator, privacy tooling
 docs/                    owning documentation per subsystem (see index below)
   adr/                   Architecture Decision Records (NNNN-title.md, template.md)
 ```

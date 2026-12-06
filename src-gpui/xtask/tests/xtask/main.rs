@@ -204,6 +204,13 @@ fn an_unknown_command_or_none_lists_the_commands_and_gives_64() {
 #[test]
 fn a_sequence_stops_at_the_first_failure_and_takes_no_arguments() {
     let checkout = Checkout::new();
+    // The first step, `locale:check`, is Rust and reads the locale files of the checkout.
+    copy_directory(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/media_tagger_client/locales"),
+        &checkout
+            .root()
+            .join("src-gpui/crates/media_tagger_client/locales"),
+    );
     for name in ["node", "bun", "cargo"] {
         checkout.program(name, "");
     }
@@ -222,7 +229,7 @@ fn a_sequence_stops_at_the_first_failure_and_takes_no_arguments() {
         .collect();
     assert_eq!(
         programs,
-        ["node", "node", "bun", "bun", "cargo", "cargo", "python3"],
+        ["bun", "bun", "cargo", "cargo", "python3"],
         "{calls:#?}"
     );
     assert_eq!(
@@ -255,6 +262,47 @@ fn a_child_does_not_see_the_variables_of_xtasks_own_package() {
         assert!(!env.lines().any(|line| line.starts_with(name)), "{name}");
     }
     assert!(env.lines().any(|line| line == "CARGO_TARGET_DIR=/kept"));
+}
+
+/// `locale:check` reads the locale files of the checkout it runs in and reports a broken one
+/// the way the JavaScript tool did (one error per line on stderr, exit 1).
+#[test]
+fn locale_check_validates_the_locale_files_of_the_root() {
+    let checkout = Checkout::new();
+    let locales = checkout
+        .root()
+        .join("src-gpui/crates/media_tagger_client/locales");
+    copy_directory(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/media_tagger_client/locales"),
+        &locales,
+    );
+
+    let output = checkout.run(&["locale:check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(stdout(&output), "Locale contract valid for 11 languages.\n");
+
+    let path = locales.join("pl.json");
+    let mut pl: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).expect("read pl.json")).expect("parse");
+    pl.as_object_mut().expect("an object").remove("lightbox");
+    pl["extraKey"] = serde_json::json!("x");
+    fs::write(&path, serde_json::to_string_pretty(&pl).expect("serialize")).expect("write");
+
+    let output = checkout.run(&["locale:check"]);
+    assert_eq!(output.status.code(), Some(1));
+    let errors = stderr(&output);
+    assert!(
+        errors.contains("pl: missing lightbox.deleteConfirm.confirmWord\n"),
+        "{errors}"
+    );
+    assert!(errors.ends_with("pl: extra extraKey\n"), "{errors}");
+    assert!(stdout(&output).is_empty());
+
+    let output = checkout.run(&["locale:check", "x"]);
+    assert_eq!(output.status.code(), Some(64));
+    let output = checkout.run(&["locale:generate", "--force", "x"]);
+    assert_eq!(output.status.code(), Some(64));
+    assert!(stderr(&output).contains("error: Unknown option(s): --force, x"));
 }
 
 /// The child gets SIGINT from the terminal's process group; xtask itself waits for the child
@@ -295,6 +343,14 @@ fn an_interrupt_of_xtask_waits_for_the_child_which_keeps_the_default_disposition
     let mask = u64::from_str_radix(ignored.trim().trim_start_matches("SigIgn:").trim(), 16)
         .expect("a hex mask");
     assert_eq!(mask & (1 << (libc::SIGINT - 1)), 0, "{ignored}");
+}
+
+fn copy_directory(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("create the directory");
+    for entry in fs::read_dir(from).expect("read the directory") {
+        let entry = entry.expect("directory entry");
+        fs::copy(entry.path(), to.join(entry.file_name())).expect("copy the file");
+    }
 }
 
 fn wait_for(path: &Path) {

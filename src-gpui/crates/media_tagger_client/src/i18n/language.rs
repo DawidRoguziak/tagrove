@@ -153,7 +153,7 @@ mod tests {
     use super::{initial_language, Language, LocaleEnvironment, FALLBACK_LANGUAGE};
 
     /// The one list of languages, shared with the locale tools
-    /// (`scripts/locale-contract.mjs`).
+    /// (`i18n/contract.rs`).
     const LANGUAGES_JSON: &str = include_str!("../../locales/languages.json");
 
     /// `(code, native label)` of every language, in the order of `languages.json`.

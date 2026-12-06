@@ -1,6 +1,6 @@
 # Localization
 
-Implementation entry points: [language list](../../src-gpui/crates/media_tagger_client/locales/languages.json), [English resource](../../src-gpui/crates/media_tagger_client/locales/en.json), [runtime engine](../../src-gpui/crates/media_tagger_client/src/i18n.rs), [locale validator](../../scripts/validate-locales.mjs), [generator](../../scripts/generate-locales.mjs).
+Implementation entry points: [language list](../../src-gpui/crates/media_tagger_client/locales/languages.json), [English resource](../../src-gpui/crates/media_tagger_client/locales/en.json), [runtime engine](../../src-gpui/crates/media_tagger_client/src/i18n.rs), [locale contract](../../src-gpui/crates/media_tagger_client/src/i18n/contract.rs), [`locale:check` and `locale:generate`](../../src-gpui/xtask/src/locale/mod.rs), [generator](../../src-gpui/xtask/src/locale/generate.rs).
 
 Tagrove resolves its texts in `media_tagger_client::i18n` from JSON resources built into the binary. English is the fallback language and the canonical translation tree. Changing language does not require a network request.
 
@@ -24,7 +24,7 @@ The resources belong to the crate that builds them in: `media_tagger_client` emb
 
 The one list of languages is [`src-gpui/crates/media_tagger_client/locales/languages.json`](../../src-gpui/crates/media_tagger_client/locales/languages.json): the codes in the order the language setting lists them, English first, each with its native label. Two readers keep the rest in step with it:
 
-- the locale tools (`scripts/locale-contract.mjs`, used by `locale:check` and `locale:generate`) take the codes from it and require exactly one `<code>.json` per code next to it;
+- the locale contract (`i18n/contract.rs` of the client, which `cargo xtask locale:check` and `locale:generate` include through `#[path]`, ADR 0082) takes the codes from it and require exactly one `<code>.json` per code next to it;
 - `media_tagger_client` checks `Language::ALL` (order, codes and `native_label`) against it, and the set of embedded files against the directory (`i18n/language.rs`, `i18n/tests.rs`).
 
 `en.json` defines the canonical keys, value shapes, and interpolation placeholders.
@@ -68,18 +68,18 @@ Epic E20 removed `lightbox.placeholder` (the GIF still described by `gifStill` p
 2. Create `src-gpui/crates/media_tagger_client/locales/<code>.json` by copying the complete English tree, then translate every leaf while preserving placeholders and types.
 3. Choose and test `lightbox.deleteConfirm.confirmWord`, `typeYesLabel`, and `typeYesPlaceholder` explicitly.
 4. Register it in the client: a `Language` variant in `i18n/language.rs` (code and label), its file in `locale_source` (`i18n.rs`), its plural rule in `i18n/plural.rs`, its digit grouping in `i18n/number.rs` and its month names and pattern in `i18n/date.rs`, each pinned with vectors taken from `Intl.PluralRules`, `Intl.NumberFormat` and `Intl.DateTimeFormat`. `cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client i18n` fails until the list, the labels and the locale files agree.
-5. Run `bun run locale:check`, the client tests and the language setting of the window (`bun run gpui:control`). Updating `scripts/generate-locales.mjs` is a separate decision and does not replace any of the preceding registration steps.
+5. Run `cargo xtask locale:check`, the client tests and the language setting of the window (`bun run gpui:control`). Updating the tables of `src-gpui/xtask/src/locale/generate.rs` (API language and reviewed confirmation word per code) is a separate decision and does not replace any of the preceding registration steps.
 
 ## Automated locale contract
 
-`bun run locale:check` counts the current English leaves and treats `en.json` as canonical. It fails when any locale has:
+`cargo xtask locale:check` counts the current English leaves and treats `en.json` as canonical. It fails when any locale has:
 
 - a missing, extra, or relocated leaf path;
 - a different primitive value type; or
 - a different multiset of complete i18next placeholder tokens; or
 - a non-English value that contains `??` or a `?` between two letters when the English value has no `?` (a lost non-ASCII character, as in `hinzugef?gt`). Legitimate question marks at the end of a word, and any value whose English text also has a `?`, are not flagged.
 
-The gate also rejects missing or unexpected locale JSON files, duplicate language codes, and a language list that does not start with English. It is read-only and needs no network access. `scripts/locale-tools.test.mjs` covers these failure modes and the generator's preservation policy.
+The gate also rejects missing or unexpected locale JSON files, duplicate language codes, and a language list that does not start with English. It is read-only and needs no network access. The rules are one Rust file, `src-gpui/crates/media_tagger_client/src/i18n/contract.rs` (only `std` and `serde_json`), which the client compiles under `cfg(test)` and checks against the real locale files (`i18n/contract_tests.rs`, so `test:client` fails on a broken locale too) and xtask includes for the command and for the check after generation. Its errors come per English leaf in path order (missing, type, placeholders), then the lost-character errors, then the extra leaves in path order, whatever the `preserve_order` feature of `serde_json` is. The tests of the generator's preservation policy are in `src-gpui/xtask/src/locale/generate.rs`, the failure modes of the command in `src-gpui/xtask/tests/xtask/main.rs`.
 
 Runtime tests for initial language resolution and persistence remain separate from resource parity: `i18n/language.rs` and `prefs/` of the client, and the settings window tests of the adapter.
 
@@ -95,15 +95,15 @@ The client checks that every key the tag list and the search name resolves in ev
 
 ## Locale generator
 
-`bun run locale:generate` reads `en.json` directly and processes every non-English code of `languages.json` (`loadAppLanguageCodes` of `scripts/locale-contract.mjs`), including Polish and Czech. By default it translates only canonical leaves that are absent from a locale and preserves every existing value. A complete locale therefore causes no network calls and no file write.
+`cargo xtask locale:generate` reads `en.json` directly and processes every non-English code of `languages.json` (`load_language_codes` of `i18n/contract.rs`), including Polish and Czech. By default it translates only canonical leaves that are absent from a locale and preserves every existing value. A complete locale therefore causes no network calls and no file write.
 
 Pass `--overwrite` only for an intentional full machine-translation draft:
 
 ```bash
-bun run locale:generate -- --overwrite
+cargo xtask locale:generate -- --overwrite
 ```
 
-Both modes preserve the reviewed destructive confirmation words, including `Sì` and `Sí`, and run the offline locale contract after generation. Missing strings still use the unofficial Google Translate endpoint with retries and an in-memory cache. Network output is only a draft. Review wording, accessibility labels, interpolation, layout, and destructive prompts before committing it.
+Both modes preserve the reviewed destructive confirmation words, including `Sì` and `Sí`, and run the offline locale contract after generation. Missing strings still use the unofficial Google Translate endpoint (through `curl -fsS --max-time 30`; xtask has no HTTP client) with up to five attempts and an in-memory cache. A language of `languages.json` without an entry in the API-language and confirmation-word tables is refused before anything is written. Network output is only a draft. Review wording, accessibility labels, interpolation, layout, and destructive prompts before committing it.
 
 The generator protects placeholders and newlines with sentinel values. The placeholder contract detects changed or missing interpolation tokens, but does not separately compare newline counts or judge translation quality. Review both in the generated diff. Do not use `--overwrite` as a routine update command.
 
@@ -112,8 +112,7 @@ The generator protects placeholders and newlines with sentinel values. The place
 ### Read-only parity check
 
 ```bash
-bun run locale:check
-bun run test:locale-tools
+cargo xtask locale:check
 ```
 
 Run the client tests after localization changes:

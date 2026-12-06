@@ -97,16 +97,15 @@ pub const SANDBOX: Sandbox = Sandbox {
 };
 
 /// Files outside src-gpui that the crates' code and tests read through relative paths
-/// (`include_str!("../../../../../LICENSE")`, `CARGO_MANIFEST_DIR/../../../e2e/gpui`).
+/// (`include_str!("../../../../../LICENSE")`, `CARGO_MANIFEST_DIR/../../../docs/design`).
 /// cargo-mutants copies only the workspace into TMPDIR, so TMPDIR stands for the repository
 /// root: these entries are bound there read-only (run mode only). A test below fails when a crate
 /// reaches a repository path this list does not cover.
-pub const REPO_INPUTS: [&str; 5] = [
+pub const REPO_INPUTS: [&str; 4] = [
     "LICENSE",
     "PRIVACY.md",
     "packaging/flatpak/publisher.json",
     "docs/design",
-    "e2e/gpui",
 ];
 
 const USAGE_LINE: &str =
@@ -623,7 +622,7 @@ mod tests {
             }
         }
         assert!(
-            reached.contains("LICENSE") && reached.contains("e2e/gpui/seed.js"),
+            reached.contains("LICENSE") && reached.contains("PRIVACY.md"),
             "the scan finds them: {reached:?}"
         );
         for file in &reached {

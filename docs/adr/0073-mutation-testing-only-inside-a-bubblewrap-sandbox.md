@@ -1,6 +1,6 @@
 # 0073: Mutation testing with cargo-mutants, only inside a bubblewrap sandbox
 
-- Status: Accepted; its "`/review-changes` stays read-only" superseded by [ADR 0074](0074-mutation-pass-in-the-review-opt-in.md); its `scripts/mutants.mjs` (`bun run mutants`) is `cargo xtask mutants` (`src-gpui/xtask/src/mutants/`) since [0082](0082-developer-tooling-in-rust-cargo-xtask.md), with the same sandbox arguments (except `package.json`, which left `REPO_INPUTS` because no test of the core or the client reads it any more), probe and limits, pinned by the tests of xtask
+- Status: Accepted; its "`/review-changes` stays read-only" superseded by [ADR 0074](0074-mutation-pass-in-the-review-opt-in.md); its `scripts/mutants.mjs` (`bun run mutants`) is `cargo xtask mutants` (`src-gpui/xtask/src/mutants/`) since [0082](0082-developer-tooling-in-rust-cargo-xtask.md), with the same sandbox arguments (except `package.json` and `e2e/gpui`, which left `REPO_INPUTS` because no test of the core or the client reads them any more), probe and limits, pinned by the tests of xtask
 - Date: 2026-12-04
 - Areas: tests, developer tooling, data safety
 - Related: [testing](../development/testing.md#mutation-testing) ("Mutation testing"), plan mutation-testing (removed, in git history), [ADR 0065](0065-test-build-profile-consolidated-test-binaries-and-nextest.md), `scripts/mutants.mjs`

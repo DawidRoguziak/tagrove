@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-use crate::{build_e2e, cargo_dev, locale, mutants, process, release, USAGE};
+use crate::{build_e2e, cargo_dev, locale, measure, mutants, process, release, USAGE};
 
 /// One command of `cargo xtask`.
 pub struct Task {
@@ -248,6 +248,11 @@ pub const TASKS: &[Task] = &[
         name: "mutants:sandbox-check",
         about: "the sandbox probe of the mutation runs alone (every run starts with it)",
         plan: Plan::Own(mutants::sandbox_check_main),
+    },
+    Task {
+        name: "measure",
+        about: "read-only tools of a measurement session: fingerprint <dir> | frames <log> | memory <pid>",
+        plan: Plan::Own(measure::main),
     },
     Task {
         name: "lock:sources",

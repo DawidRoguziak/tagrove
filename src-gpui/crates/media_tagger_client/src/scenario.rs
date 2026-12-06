@@ -2,11 +2,12 @@
 //! can be captured in the same state on the same synthetic data (`bun run gpui:control
 //! start --scenario`).
 //!
-//! The catalogue of all scenarios, with a description of each, is `e2e/gpui/scenarios.json`.
-//! Each scenario this crate knows has a counterpart `e2e/gpui/scenarios/<id>.js`,
-//! which holds the window steps of the scenario; the tests below and
-//! `e2e/gpui/scenarios.test.js` keep the three in step. A new scenario is added here
-//! together with the state it needs.
+//! The catalogue of all scenarios, with a description of each, is
+//! `src-gpui/xtask/data/scenarios.json`: the driver reads it to seed the media of a scenario
+//! (`src-gpui/xtask/src/scenarios.rs`), and the tests of xtask keep it in step with
+//! [`SCENARIOS`] (ids, themes, seeds), with the names of the seeds and with the constants
+//! below that name tiles and files of the seeds. A new scenario is added here together with
+//! the state it needs.
 //!
 //! This module only describes the states. Whether a process may start in one is decided
 //! by the adapter: only the isolated E2E profile accepts a scenario.
@@ -22,8 +23,8 @@ use crate::{
     theme::ThemeName,
 };
 
-/// The synthetic media a scenario starts with (`seed` of its file in
-/// `e2e/gpui/scenarios`, `e2e/gpui/seed.js`).
+/// The synthetic media a scenario starts with (`seed` of its entry in the catalogue,
+/// written by `src-gpui/xtask/src/seed/`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Seed {
     /// No scan root and no asset.
@@ -34,19 +35,19 @@ pub enum Seed {
     Control,
     /// [`Control`](Self::Control) and one more file in a subfolder of the root, with
     /// the name of the first PNG: one duplicate group of two files
-    /// (`addControlDuplicate` of `e2e/gpui/seed.js`).
+    /// (`add_control_duplicate` of the driver's seeds).
     Duplicates,
     /// 120 plain-colour PNGs with modification times in 30 months of three years and
-    /// five times before the Unix epoch (`timelineSeedFiles` of
-    /// `e2e/gpui/seed.js`), and one media group ([`TIMELINE_GROUP`]): the gallery
+    /// five times before the Unix epoch (`timeline_seed_files` of the driver's seeds), and
+    /// one media group ([`TIMELINE_GROUP`]): the gallery
     /// scrolls and shows its position bar and its month timeline.
     Timeline,
     /// Two scan roots, `root-a` (three PNGs) and `root-b` (two PNGs), below the
     /// seeded directory; only `root-a` is marked for the scan at startup
-    /// (`startupRootsSeedDirectories` of `e2e/gpui/seed.js`).
+    /// (`startup_roots_seed_directories` of the driver's seeds).
     StartupRoots,
     /// [`Control`](Self::Control) and two files older than all of it: a PNG that is not a
-    /// picture and a valid MP4 a test can corrupt later (`addBrokenFiles`).
+    /// picture and a valid MP4 a test can corrupt later (`add_broken_files`).
     Broken,
     /// [`Control`](Self::Control) and the tag definitions of [`TAG_DEFINITIONS`]: two
     /// categories, three defined tags and one link. The harness writes the same files as
@@ -55,8 +56,8 @@ pub enum Seed {
 }
 
 /// The two roots of [`Seed::StartupRoots`] below the seeded directory, and the one
-/// marked for the scan at startup (`STARTUP_ROOT_MARKED` and `STARTUP_ROOT_UNMARKED` of
-/// `e2e/gpui/seed.js`).
+/// marked for the scan at startup (the same constants in `src-gpui/xtask/src/seed/`, which a
+/// test of xtask compares).
 pub const STARTUP_ROOT_MARKED: &str = "root-a";
 pub const STARTUP_ROOT_UNMARKED: &str = "root-b";
 
@@ -183,7 +184,7 @@ pub struct ScenarioGroup {
 }
 
 /// The group of [`Seed::Timeline`] (`TIMELINE_GROUP_TILES` and `TIMELINE_GROUP_KEY` of
-/// `e2e/gpui/seed.js`): the second and the third tile, the older file of the newest
+/// `src-gpui/xtask/src/seed/timeline.rs`, which a test of xtask compares): the second and the third tile, the older file of the newest
 /// month and the newest file of the month before it. A group stands at the time of its
 /// newest member, so the tiles keep their places and the older file counts into the
 /// newer month's section of the timeline (ADR 0007).
@@ -193,7 +194,7 @@ pub const TIMELINE_GROUP: ScenarioGroup = ScenarioGroup {
 };
 
 /// The environment variable that names the seeded media directory of the running
-/// scenario (`SCENARIO_MEDIA_VARIABLE` of `e2e/gpui/gpui-control-support.js`).
+/// scenario (set by the window driver, `gpui:control start`).
 pub const SCENARIO_MEDIA_VARIABLE: &str = "MEDIATAGGER_GPUI_SCENARIO_MEDIA";
 
 /// One click on a tile in selection mode, with the modifiers held.
@@ -356,8 +357,8 @@ impl ScenarioLightbox {
 }
 
 /// The tiles of the control seed the lightbox scenarios open
-/// (`CONTROL_SEED_ORDER` of `e2e/gpui/seed.js`): the GIF comes first, then the four
-/// PNGs, then the two MP4s.
+/// (`CONTROL_SEED_ORDER` of `src-gpui/xtask/src/seed/mod.rs`, which a test of xtask
+/// compares): the GIF comes first, then the four PNGs, then the two MP4s.
 pub const CONTROL_GIF_TILE: usize = 0;
 pub const CONTROL_IMAGE_TILE: usize = 1;
 pub const CONTROL_VIDEO_TILE: usize = 5;
@@ -849,9 +850,9 @@ pub const SCENARIOS: [Scenario; 32] = [
         lightbox: None,
         settings: Some(DUPLICATES_RESOLVER),
     },
-    // The six timeline scenarios start in the same state, one for each theme: the
-    // hover and the keyboard focus of the rail are real input the harness sends to the
-    // window after the start (`gpui` steps of their files in `e2e/gpui/scenarios`).
+    // The six timeline scenarios start in the same state, one for each theme. The hover
+    // and the keyboard focus of the rail are input to the window, not a start state: no
+    // harness sends it since the comparison with the Tauri application ended (ADR 0082).
     Scenario {
         id: "gallery-timeline",
         theme: ThemeName::Dark,
@@ -968,23 +969,19 @@ pub fn find(id: &str) -> Option<Scenario> {
 /// The board of every shared control in both modes of each palette (epic E05,
 /// [`crate::kit`]). It
 /// is no catalogue scenario: it is not in
-/// [`SCENARIOS`], the catalogue `e2e/gpui/scenarios.json` or `e2e/gpui/scenarios`. The E2E
+/// [`SCENARIOS`] or the catalogue `src-gpui/xtask/data/scenarios.json`. The E2E
 /// build starts on it with `--scenario kit` for review.
 pub const KIT: &str = "kit";
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeSet, path::PathBuf};
+    use std::collections::BTreeSet;
 
     use super::{find, Seed, SCENARIOS};
     use crate::{
         runtime::{DEFAULT_TILE_SIZE, TILE_SIZE_MAX, TILE_SIZE_MIN},
         theme::ThemeName,
     };
-
-    fn repository_root() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
-    }
 
     #[test]
     fn finds_a_scenario_by_its_whole_id() {
@@ -1016,57 +1013,6 @@ mod tests {
                             .bytes()
                             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())),
                 "{id:?} is not lower-case words joined by single hyphens"
-            );
-        }
-    }
-
-    /// `e2e/gpui/scenarios.json`: id -> description of every catalogue scenario.
-    fn catalogue() -> serde_json::Map<String, serde_json::Value> {
-        let path = repository_root().join("e2e/gpui/scenarios.json");
-        let text = std::fs::read_to_string(&path).expect("read e2e/gpui/scenarios.json");
-        match serde_json::from_str(&text).expect("e2e/gpui/scenarios.json is JSON") {
-            serde_json::Value::Object(map) => map,
-            _ => panic!("e2e/gpui/scenarios.json is an object"),
-        }
-    }
-
-    /// The value of `field: "value"` in a scenario file of `e2e/gpui/scenarios`.
-    fn js_string_field(source: &str, field: &str) -> Option<String> {
-        source.lines().find_map(|line| {
-            let rest = line
-                .trim()
-                .strip_prefix(field)?
-                .trim_start()
-                .strip_prefix(':')?;
-            let value = rest.trim().trim_end_matches(',').trim();
-            Some(value.strip_prefix('"')?.strip_suffix('"')?.to_owned())
-        })
-    }
-
-    #[test]
-    fn every_scenario_file_has_the_id_theme_and_seed_of_its_start_state() {
-        let steps = repository_root().join("e2e/gpui/scenarios");
-
-        for scenario in SCENARIOS {
-            let file = steps.join(format!("{}.js", scenario.id));
-            let source = std::fs::read_to_string(&file).expect("read the scenario file");
-            assert_eq!(
-                js_string_field(&source, "id").as_deref(),
-                Some(scenario.id),
-                "{}",
-                file.display()
-            );
-            assert_eq!(
-                js_string_field(&source, "theme").as_deref(),
-                Some(scenario.theme.css_name()),
-                "{}: theme of the scenario file",
-                scenario.id
-            );
-            assert_eq!(
-                js_string_field(&source, "seed").as_deref(),
-                Some(scenario.seed.name()),
-                "{}: seed of the scenario file",
-                scenario.id
             );
         }
     }
@@ -1331,16 +1277,7 @@ mod tests {
         // The word typed is the English confirmation word: scenarios start in English.
         let i18n = crate::i18n::I18n::new(crate::i18n::Language::En);
         assert_eq!(i18n.t("lightbox.deleteConfirm.confirmWord"), "Yes");
-        // The tiles are the control seed's first GIF, PNG and MP4.
-        let seed = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
-            .expect("read the seed");
-        let order = seed
-            .find("CONTROL_SEED_ORDER = Object.freeze([")
-            .expect("the seed order");
-        let gif = seed[order..].find(".gif").expect("the GIF");
-        let png = seed[order..].find(".png").expect("the PNGs");
-        let mp4 = seed[order..].find(".mp4").expect("the MP4s");
-        assert!(gif < png && png < mp4, "the seed order changed");
+        // The tiles are the control seed's first GIF, PNG and MP4 (xtask checks the names).
         assert_eq!(
             (CONTROL_GIF_TILE, CONTROL_IMAGE_TILE, CONTROL_VIDEO_TILE),
             (0, 1, 5)
@@ -1402,9 +1339,6 @@ mod tests {
             assert_eq!(scenario.settings, Some(expected), "{id}");
         }
         // Only the two duplicate scenarios need the seed with a duplicate group.
-        let seed = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
-            .expect("read the seed");
-        assert!(seed.contains(r#"CONTROL_DUPLICATE_NAME = `${CONTROL_PNG_PREFIX}-1.png`"#));
         for scenario in SCENARIOS {
             let settings_scenario =
                 scenario.id.starts_with("settings-") || scenario.id == "duplicates-resolver";
@@ -1467,7 +1401,7 @@ mod tests {
     }
 
     #[test]
-    fn the_timeline_scenarios_start_on_the_timeline_seed_and_get_their_input_from_the_harness() {
+    fn the_timeline_scenarios_start_on_the_timeline_seed_and_nothing_else() {
         use super::TIMELINE_GROUP;
         for (id, theme) in [
             ("gallery-timeline", ThemeName::Dark),
@@ -1481,7 +1415,7 @@ mod tests {
             assert_eq!(scenario.seed, Seed::Timeline, "{id}");
             assert_eq!(scenario.theme, theme, "{id}");
             assert_eq!(scenario.tile_size, DEFAULT_TILE_SIZE, "{id}");
-            // The hover and the focus are input sent to the window, not a start state.
+            // The hover and the focus of the rail are input to the window, not a start state.
             assert!(
                 scenario.selection.is_empty()
                     && scenario.tags.is_empty()
@@ -1502,22 +1436,11 @@ mod tests {
             );
         }
 
-        // The seed's media group is the one `e2e/gpui/seed.js` names.
+        // The seed's media group is the one of the timeline seed (xtask compares it with its own).
         assert_eq!(Seed::Timeline.group(), Some(TIMELINE_GROUP));
         for seed in [Seed::Empty, Seed::Control, Seed::Duplicates, Seed::Tags] {
             assert_eq!(seed.group(), None, "{seed:?}");
         }
-        let seed = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
-            .expect("read the seed");
-        assert!(seed.contains(&format!(
-            r#"export const TIMELINE_GROUP_KEY = "{}";"#,
-            TIMELINE_GROUP.key
-        )));
-        let tiles: Vec<_> = TIMELINE_GROUP.tiles.iter().map(usize::to_string).collect();
-        assert!(seed.contains(&format!(
-            "export const TIMELINE_GROUP_TILES = Object.freeze([{}]);",
-            tiles.join(", ")
-        )));
         // The tiles are neighbours, in the order of the group.
         assert!(TIMELINE_GROUP
             .tiles
@@ -1526,38 +1449,7 @@ mod tests {
     }
 
     #[test]
-    fn every_seed_has_the_name_the_harness_knows() {
-        // The list may be formatted over several lines: compare without whitespace.
-        let seed: String = std::fs::read_to_string(repository_root().join("e2e/gpui/seed.js"))
-            .expect("read the seed")
-            .split_whitespace()
-            .collect();
-        let names: Vec<_> = [
-            Seed::Empty,
-            Seed::Control,
-            Seed::Duplicates,
-            Seed::Timeline,
-            Seed::StartupRoots,
-            Seed::Broken,
-            Seed::Tags,
-        ]
-        .iter()
-        .map(|seed| format!("{:?}", seed.name()))
-        .collect();
-        assert!(
-            seed.contains(&format!(
-                "exportconstSEEDS=Object.freeze([{}]);",
-                names.join(",")
-            )),
-            "SEEDS of seed.js is not {names:?}"
-        );
-    }
-
-    #[test]
-    fn the_kit_board_is_no_comparison_scenario() {
+    fn the_kit_board_is_no_catalogue_scenario() {
         assert_eq!(find(super::KIT), None);
-        let steps = repository_root().join("e2e/gpui/scenarios");
-        assert!(!steps.join(format!("{}.js", super::KIT)).exists());
-        assert!(!catalogue().contains_key(super::KIT));
     }
 }

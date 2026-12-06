@@ -5,11 +5,28 @@
 mod build_e2e;
 mod cargo_dev;
 mod locale;
+mod measure;
 mod mutants;
 mod process;
 mod release;
 mod root;
 mod tasks;
+
+// The libraries of the window driver and of the runner of the session test (stages 4 to 6 of
+// docs/plans/tooling-in-rust/README.md). Nothing in the binary calls them yet, their tests do;
+// the driver (5a, 5b) and the runner (6a, 6b) will.
+#[allow(dead_code)]
+mod display;
+#[allow(dead_code)]
+mod fixtures;
+#[allow(dead_code)]
+mod fsx;
+#[allow(dead_code)]
+mod scenarios;
+#[allow(dead_code)]
+mod seed;
+#[allow(dead_code)]
+mod session_files;
 
 use std::{ffi::OsString, process::ExitCode};
 

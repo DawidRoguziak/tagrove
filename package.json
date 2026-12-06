@@ -24,7 +24,7 @@
     "gpui:fonts": "cargo xtask gpui:fonts --",
     "gpui:fonts:check": "cargo xtask gpui:fonts:check --",
     "gpui:control": "node ./e2e/gpui/gpui-control.js",
-    "measure": "node ./e2e/gpui/measure.js",
+    "measure": "cargo xtask measure --",
     "mutants": "cargo xtask mutants --",
     "mutants:install": "cargo xtask mutants:install --",
     "mutants:sandbox-check": "cargo xtask mutants:sandbox-check --",

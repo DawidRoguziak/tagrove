@@ -1,0 +1,71 @@
+smoke core gallery-default
+  1 the gallery shows the seeded tiles
+  2 a tooltip appears on hover and goes when the pointer leaves
+  3 a search changes the result count
+  4 a tile opens in the lightbox and Escape leaves it
+  5 Ctrl+A selects every result in selection mode
+  6 settings open, the page's overlay scrollbar reacts to the wheel, and Escape returns
+appearance core gallery-default
+  1 the light theme and Polish are chosen in the settings
+  2 the theme and the language survive a restart
+  3 each settings confirmation opens and Escape closes it
+groups core bulk-dock-group
+  1 the dock shows the typed key and the board of the selected tiles
+  2 a grip moved with the arrow keys reorders the board
+  3 Apply saves the key and the order in media.db
+  4 after a restart the dock shows the saved group and order
+  5 clearing the key and applying removes the group
+library-edits core gallery-default
+  1 the lightbox favorites and tags a picture
+  2 the dock tags two Ctrl-clicked tiles and a search finds exactly them
+  3 tags, media kind and favorites filter the real library
+  4 the lightbox and dock writes survive a restart and are in media.db
+  5 favorites only drops a picture the lightbox un-favorites
+  6 a favorited, tagged and grouped picture is deleted with the typed word
+selection core gallery-default
+  1 selection mode starts empty
+  2 clicks add and remove tiles, Ctrl-click adds one more
+  3 a rectangle selects the tiles it touches and the next one replaces it
+  4 Ctrl-drag keeps what was selected
+  5 Escape in the middle of a drag cancels the rectangle and the selection
+  6 the first click after leaving selection mode opens a tile
+settings-ops core gallery-default
+  1 removing the scan folder asks first, empties the library and keeps the files
+  2 clearing the library asks first and empties it with the typed Yes, files stay
+  3 a CSV export imports back into a library that was cleared and indexed again
+  4 a backup restores the library it was made of after a confirmation
+  5 the duplicates resolver renames and deletes only after the confirmation
+startup core startup-roots
+  1 both roots are indexed and only root-a scans at start-up
+  2 a restart scans the marked root only and indexes a new video with ffprobe
+  3 Rescan all indexes the root that is not scanned at start-up
+  4 the start-up switch is kept and a root switched off is not scanned on restart
+  5 media.db holds what the scans indexed
+tags-v2 core settings-tags
+  1 the Tags page lists the seeded tags and the modal of dana opens
+  2 an icon chosen through the file dialog and two colours are written for dana
+  3 cat gets the category People and the meta-tag eli
+  4 media.db holds the categories, tag_meta, the icon, the colours and the links
+  5 searching a meta-tag finds the media of its members
+  6 the lightbox has a field for each category and sorts what it saves into its bucket
+  7 Next and Previous keep working after the open medium leaves the results
+  8 the bulk dock tags two tiles in a category
+  9 with more than four categories the dock lists them and Tab reaches the options
+  10 a rename, a merge and a delete of a tag each ask first
+  11 a row's edit button opens its modal and its gallery button searches the tag
+  12 media.db holds the renamed, merged and deleted tags and what the lightbox and dock wrote
+timeline core gallery-timeline
+  1 the rail spans every month and the undated section
+  2 a click focuses the rail and moves the gallery
+  3 End lands on the undated section at the end of the gallery
+  4 ArrowUp from there lands on the oldest dated month
+  5 Home lands on the newest month at the top
+  6 PageDown lands on the first month of the next older year
+  7 ArrowDown moves one month on and PageUp returns to the year's start
+video video broken
+  1 a sixty-second video with an audio track joins the library and animations play after a restart
+  2 ANIM-1: the GIF tile and the lightbox's GIF advance their frames
+  3 VID-4: rapid previous and next between the MP4s settle on the last target
+  4 VID-2: pause, seek, mute, volume, speed and fullscreen keep the session; the next video keeps the settings
+  5 VID-3: probes and inputs stay answered while a sixty-second video with audio plays
+  6 VID-17: a corrupt MP4 shows the error, and once restored Retry plays it

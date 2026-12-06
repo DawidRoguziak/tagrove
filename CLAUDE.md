@@ -8,7 +8,7 @@ Tagrove is a Linux desktop app for browsing and tagging very large local collect
 ## Hard rules
 
 - **The repository is public.** Never commit secrets, tokens, keys, personal data, private paths, private media, local databases, or logs and screenshots that contain private information. Use synthetic fixtures and anonymized examples. Review the staged diff for private content before every commit. `bun run privacy:check` (Gitleaks plus a custom scanner over the full history) is a backstop, not a replacement for that review.
-- **App-data profiles are isolated by identifier.** `build.rs` bakes the identifier; the release identifier `com.example.mediatagger` (the user's library) is accepted only in a release build (`bun run build:release`), by `build.rs` and `profile.rs` alike (`src-gpui/crates/media_tagger_gpui/src/identity.rs`, ADR 0059). Develop on `bun run gpui:dev`. Never weaken the identifier, target-dir, title, lock, or app-data guards in `build.rs`, `src/identity.rs`, `src/profile.rs`, `src-gpui/xtask/src/release.rs`, `src-gpui/xtask/src/build_e2e.rs`, `scripts/gpui-build-e2e.mjs`, `e2e/gpui/gpui-control.js`, or `e2e/gpui/gpui-control-support.js`.
+- **App-data profiles are isolated by identifier.** `build.rs` bakes the identifier; the release identifier `com.example.mediatagger` (the user's library) is accepted only in a release build (`bun run build:release`), by `build.rs` and `profile.rs` alike (`src-gpui/crates/media_tagger_gpui/src/identity.rs`, ADR 0059). Develop on `bun run gpui:dev`. Never weaken the identifier, target-dir, title, lock, app-data, scratch-path or private-display guards in `build.rs`, `src/identity.rs`, `src/profile.rs`, `src-gpui/xtask/src/release.rs`, `src-gpui/xtask/src/build_e2e.rs`, `src-gpui/xtask/src/display.rs`, `src-gpui/xtask/src/session_files.rs`, `scripts/gpui-build-e2e.mjs`, `e2e/gpui/gpui-control.js`, or `e2e/gpui/gpui-control-support.js`.
 - **Destructive tests** (delete, clear, restore, duplicate resolution) index only fresh temporary media roots. Never use personal folders, the repo root, or real app data. Rust tests use `tempfile` or in-memory SQLite.
 - **Display-bound runs go one at a time.** `bun run gpui:control` and `bun run test:e2e:gpui` each start a private Xvfb and share `src-gpui/target-e2e` and the lock `artifacts/gpui-control/active.lock`; never start one while that lock exists. Never kill processes by name, and never delete a lock just because a client cannot connect.
 - **Tauri is gone.** The Tauri application, its Solid frontend, its desktop E2E and the comparison harness were removed in epic E22 (ADR 0059–0061). Don't restore them, and don't run their old commands (`tauri:dev`, `test:e2e:tauri`, `tauri:build:e2e`, `app:control`, `compare:ui`, Vitest).
@@ -56,11 +56,12 @@ src-gpui/                 the Cargo workspace (Cargo.toml: members, [workspace.d
   xtask/                 developer commands, `cargo xtask <command>` from the repository root (alias in /.cargo/config.toml, its only content; ADR 0082):
                          main.rs (dispatch, one leading `--` dropped), root.rs (root = cwd checked by markers), process.rs (children, exit codes, SIGINT),
                          tasks.rs (the command table: names of package.json), cargo_dev.rs (mold), release.rs (build:release), build_e2e.rs (gpui:build:e2e), locale/ (locale:check and locale:generate over client/src/i18n/contract.rs, shared through `#[path]`),
-                         mutants/ (mutants, mutants:install, mutants:sandbox-check: cargo-mutants only inside bwrap under a systemd scope; ADR 0073);
+                         mutants/ (mutants, mutants:install, mutants:sandbox-check: cargo-mutants only inside bwrap under a systemd scope; ADR 0073), measure/ (measure fingerprint|frames|memory),
+                         libraries of the window driver and the session runner that no command calls yet (fsx.rs also serves measure): seed/ (every seed, plain_png byte for byte), fixtures.rs (icons, ffmpeg media), scenarios.rs (data/scenarios.json), display.rs (the private-display guard), session_files.rs (the session's disk and read-only database, with their guards), fsx.rs;
                          tests/xtask/ (the binary as a process, fake cargo); ships in no package
 .cargo/config.toml       only [alias] xtask (pinned by tests)
 e2e/                     shared display.js and fixtures.js (with tests)
-  gpui/                  window driver: gpui-control.js (+ input commands), controller.js, gpui-e2e.js (test:e2e:gpui), measure.js, scenarios/, seed.js (testing.md "GPUI window driver and session test")
+  gpui/                  window driver: gpui-control.js (+ input commands), controller.js, gpui-e2e.js (test:e2e:gpui), scenarios/, seed.js (testing.md "GPUI window driver and session test")
 packaging/               Flatpak (generate.py, vendor_git.py, install.sh), AppImage and native (linux/: desktop entry, icons/, notices.py), tests/
 scripts/                 gpui-build-e2e.mjs (the driver's E2E constants), lock-sources.py, font instance generator, privacy tooling
 docs/                    owning documentation per subsystem (see index below)
@@ -126,7 +127,7 @@ bun run gpui:control move|click|dblclick|modclick|press|release|drag|wheel|keys|
 bun run gpui:control halt|locate|dialog <session> ...   # halt: stop the app, keep the profile (readDb); locate <name>; dialog cancel|<path>
 bun run gpui:control probe|wait <session> ...   # state probe; wait idle or for a fact
 bun run test:e2e:gpui             # specs through the real window (one gpui:control session); -- --tier core|video|scale|all, -- --spec <name>, -- --list
-bun run measure fingerprint|frames|memory ...   # read-only tools of a measurement session (gpui:control start --release --frame-log)
+cargo xtask measure fingerprint|frames|memory ...   # read-only tools of a measurement session (gpui:control start --release --frame-log)
 
 # Packages (Docker; testing.md "Manual checks on a real desktop")
 ./scripts/build-linux-docker.sh --format flatpak|appimage|native

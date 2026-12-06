@@ -1,0 +1,162 @@
+{
+  "shell-empty": {
+    "description": "Pusta biblioteka, widok galerii (pusty stan), motyw ciemny.",
+    "theme": "dark",
+    "seed": "empty"
+  },
+  "shell-empty-light": {
+    "description": "Jak wyżej, motyw jasny.",
+    "theme": "light",
+    "seed": "empty"
+  },
+  "gallery-default": {
+    "description": "Seed: obrazy PNG + 1 GIF + 2 wideo; domyślny rozmiar kafli; widoczny pasek przewijania i scrubber.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "gallery-tiles-small": {
+    "description": "Ten sam seed, najmniejszy rozmiar kafli.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "gallery-tiles-large": {
+    "description": "Ten sam seed, największy rozmiar kafli.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "gallery-selection": {
+    "description": "Trzy zaznaczone kafle (klik, Ctrl-klik, Shift-klik), widoczny dok.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "search-suggestions": {
+    "description": "Wpisany prefiks tagu, otwarta lista podpowiedzi z podświetleniem.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "search-applied": {
+    "description": "Zastosowany filtr tagu i rodzaju; licznik wyników.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "tag-list-modal": {
+    "description": "Otwarty modal listy tagów, dwa chipy wybrane.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "bulk-dock-tags": {
+    "description": "Dok, zakładka tagów, wiele zaznaczonych zasobów.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "bulk-dock-group": {
+    "description": "Dok, zakładka grupy i kolejności z planszą inline.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "group-order-modal": {
+    "description": "Plansza kolejności w modalu.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "lightbox-image": {
+    "description": "Lightbox z obrazem, panel boczny otwarty.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "lightbox-image-zoomed": {
+    "description": "Ten sam obraz po zoomie i przesunięciu.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "lightbox-gif": {
+    "description": "Lightbox z GIF-em (oba interfejsy go animują; GPUI trzyma pierwszą klatkę, scena poza porównaniem pikseli, E20).",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "lightbox-video": {
+    "description": "Lightbox z wideo (oba interfejsy odtwarzają je; GPUI czeka na pierwszą klatkę, E21).",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "lightbox-delete-confirm": {
+    "description": "Dialog potwierdzenia usunięcia z wpisanym słowem.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "settings-scan": {
+    "description": "Ustawienia, podstrona skanu z jednym rootem i statusem operacji.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "settings-appearance-language": {
+    "description": "Podstrona wyglądu (motyw i paleta).",
+    "theme": "light",
+    "seed": "control"
+  },
+  "settings-danger-about": {
+    "description": "Podstrona „O programie”.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "settings-import-export": {
+    "description": "Podstrona importu/eksportu.",
+    "theme": "dark",
+    "seed": "control"
+  },
+  "settings-duplicates": {
+    "description": "Podstrona duplikatów po skanie z wynikami.",
+    "theme": "dark",
+    "seed": "duplicates"
+  },
+  "settings-tags": {
+    "description": "Podstrona Tagi: dwie kategorie (People, Traits), tagi dana, eli, blond (z linkiem dana → blond) i cat bez definicji na czterech obrazach seeda control.",
+    "theme": "dark",
+    "seed": "tags"
+  },
+  "duplicates-resolver": {
+    "description": "Dialog rozstrzygania duplikatów z jedną grupą.",
+    "theme": "dark",
+    "seed": "duplicates"
+  },
+  "gallery-timeline": {
+    "description": "Seed osi czasu: 120 jednolitych PNG w 30 miesiącach trzech lat, 5 bez daty, jedna grupa mediów na granicy miesięcy; galeria w spoczynku z szyną osi czasu i paskiem pozycji, kursor poza kaflami; oba okna aktywne.",
+    "theme": "dark",
+    "seed": "timeline"
+  },
+  "gallery-timeline-hover": {
+    "description": "Ten sam seed, kursor nad szyną w 40% jej wysokości: etykieta miesiąca i lata przy znacznikach.",
+    "theme": "dark",
+    "seed": "timeline"
+  },
+  "gallery-timeline-focus": {
+    "description": "Ten sam seed, szyna z fokusem z klawiatury (Tab): pierścień i etykieta miesiąca przy znaczniku.",
+    "theme": "dark",
+    "seed": "timeline"
+  },
+  "gallery-timeline-light": {
+    "description": "Jak gallery-timeline, motyw jasny.",
+    "theme": "light",
+    "seed": "timeline"
+  },
+  "gallery-timeline-light-hover": {
+    "description": "Jak gallery-timeline-hover, motyw jasny.",
+    "theme": "light",
+    "seed": "timeline"
+  },
+  "gallery-timeline-light-focus": {
+    "description": "Jak gallery-timeline-focus, motyw jasny.",
+    "theme": "light",
+    "seed": "timeline"
+  },
+  "startup-roots": {
+    "description": "Dwa rooty skanu (root-a, root-b), tylko root-a oznaczony do skanu przy starcie; galeria (plan e2e-coverage).",
+    "theme": "dark",
+    "seed": "startup-roots"
+  },
+  "broken": {
+    "description": "Seed control plus uszkodzony PNG i poprawny MP4, który test może później uszkodzić (plan e2e-coverage).",
+    "theme": "dark",
+    "seed": "broken"
+  }
+}

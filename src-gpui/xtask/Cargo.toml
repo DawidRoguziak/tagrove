@@ -12,9 +12,21 @@ publish.workspace = true
 # every command.
 [dependencies]
 libc.workspace = true
+# The read-only database of a window session (`session_files::read_db`), opened as the
+# application's own SQLite does.
+rusqlite.workspace = true
+serde.workspace = true
 # `preserve_order`: the locale generator writes the files back in the order of the English one
-# (the whole workspace build has it on; `cargo run -p xtask` builds only xtask's own graph).
+# and the tools print their JSON in the order they build it (the whole workspace build has it
+# on; `cargo run -p xtask` builds only xtask's own graph).
 serde_json = { workspace = true, features = ["preserve_order"] }
+# The fingerprint of a media directory (`measure fingerprint`).
+sha2 = "0.10"
 
 [dev-dependencies]
+crc32fast = "1"
+image.workspace = true
+# The catalogue of scenarios the application builds (`scenario.rs`): tests keep it in step
+# with the driver's catalogue. A dev-dependency only, so `cargo xtask` never builds the client.
+media_tagger_client.workspace = true
 tempfile.workspace = true

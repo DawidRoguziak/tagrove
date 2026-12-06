@@ -954,3 +954,52 @@ fn the_mutation_commands_refuse_before_any_tool_runs() {
     assert!(!checkout.root().join("src-gpui/target-mutants").exists());
     assert!(checkout.calls().is_empty(), "{:?}", checkout.calls());
 }
+
+/// `measure` is a command written in Rust: its answer is the JSON the JavaScript tool printed
+/// (two-space indent, whole numbers without a fraction), a wrong use is a usage error (64) with
+/// the help on stderr and a failure to read is 1. No program of the checkout's `PATH` is run.
+#[test]
+fn measure_prints_json_for_a_directory_and_a_frame_log_and_refuses_a_wrong_use() {
+    let checkout = Checkout::new();
+    fs::create_dir(checkout.root().join("media")).expect("create media");
+    fs::write(checkout.root().join("media/a.png"), "1234").expect("write");
+    fs::write(
+        checkout.root().join("frames.log"),
+        "1 1000 250\n2 17600 300\n3 17900 9000\n",
+    )
+    .expect("write the log");
+
+    let output = checkout.run(&["measure", "fingerprint", "media"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let fingerprint: serde_json::Value = serde_json::from_str(&stdout(&output)).expect("JSON");
+    assert_eq!(fingerprint["files"], 1);
+    assert_eq!(fingerprint["bytes"], "4");
+    assert_eq!(fingerprint["sha256"].as_str().map(str::len), Some(64));
+    assert!(stdout(&output).starts_with("{\n  \"files\": 1,\n  \"bytes\": \"4\",\n"));
+
+    let output = checkout.run(&["measure", "frames", "frames.log", "0", "3"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stdout(&output).contains("  \"spanMs\": 25.9,\n  \"tookMs\": {\n    \"mean\": 3.18,\n    \"p50\": 0.3,\n    \"p95\": 9,\n"),
+        "{}",
+        stdout(&output)
+    );
+
+    for args in [
+        &["measure"][..],
+        &["measure", "fingerprint"],
+        &["measure", "frames", "frames.log", "x"],
+        &["measure", "memory", "self"],
+    ] {
+        let output = checkout.run(args);
+        assert_eq!(output.status.code(), Some(64), "{args:?}");
+        assert!(
+            stderr(&output).contains("Usage: cargo xtask measure <command>"),
+            "{args:?}"
+        );
+        assert!(stdout(&output).is_empty(), "{args:?}");
+    }
+    let output = checkout.run(&["measure", "fingerprint", "missing"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).starts_with("ENOENT: no such file or directory, realpath"));
+}

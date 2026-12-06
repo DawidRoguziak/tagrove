@@ -323,4 +323,191 @@ mod tests {
             None
         );
     }
+
+    fn extension(label: u8, blocks: &[&[u8]]) -> Vec<u8> {
+        let mut bytes = vec![0x21, label];
+        for block in blocks {
+            bytes.push(block.len() as u8);
+            bytes.extend_from_slice(block);
+        }
+        bytes.push(0);
+        bytes
+    }
+
+    /// An application extension: the `identifier` and a data sub-block with the loop
+    /// `count`.
+    fn loop_extension(identifier: &[u8], count: u16) -> Vec<u8> {
+        let [low, high] = count.to_le_bytes();
+        extension(0xff, &[identifier, &[1, low, high]])
+    }
+
+    /// A GIF: its screen descriptor with the `packed` byte, a colour table of
+    /// `table` bytes, the `extensions` and the first picture's separator.
+    fn gif(packed: u8, table: usize, extensions: &[Vec<u8>]) -> Vec<u8> {
+        let mut bytes = b"GIF89a\x01\x00\x01\x00".to_vec();
+        bytes.extend_from_slice(&[packed, 0, 0]);
+        bytes.extend(vec![0; table]);
+        extensions
+            .iter()
+            .for_each(|extension| bytes.extend(extension));
+        bytes.push(0x2c);
+        bytes
+    }
+
+    #[test]
+    fn a_gif_loop_count_is_found_behind_the_global_colour_table_of_any_size() {
+        for (packed, table) in [(0x80, 6), (0x81, 12), (0x87, 768)] {
+            let bytes = gif(packed, table, &[loop_extension(b"NETSCAPE2.0", 7)]);
+            assert_eq!(gif_loop_count(&bytes), Some(7), "packed {packed:#x}");
+        }
+        let without_table = gif(0x07, 0, &[loop_extension(b"NETSCAPE2.0", 7)]);
+        assert_eq!(gif_loop_count(&without_table), Some(7), "no table flag");
+    }
+
+    #[test]
+    fn a_gif_loop_count_skips_the_sub_blocks_of_extensions_before_it() {
+        let comment = extension(0xfe, &[&[1, 2, 3]]);
+        let control = extension(0xf9, &[&[4, 0, 0, 0]]);
+        let bytes = gif(
+            0x81,
+            12,
+            &[comment, control, loop_extension(b"NETSCAPE2.0", 9)],
+        );
+        assert_eq!(gif_loop_count(&bytes), Some(9));
+    }
+
+    #[test]
+    fn a_gif_loop_count_is_read_from_animexts_like_from_netscape() {
+        let bytes = gif(0, 0, &[loop_extension(b"ANIMEXTS1.0", 4)]);
+        assert_eq!(gif_loop_count(&bytes), Some(4));
+    }
+
+    #[test]
+    fn another_application_extension_is_no_loop_count() {
+        let other = extension(0xff, &[b"OTHERAPP1.0", &[1, 9, 0]]);
+        let bytes = gif(0, 0, &[other, loop_extension(b"NETSCAPE2.0", 5)]);
+        assert_eq!(
+            gif_loop_count(&bytes),
+            Some(5),
+            "the count of NETSCAPE, not 9"
+        );
+    }
+
+    #[test]
+    fn a_netscape_extension_with_a_malformed_data_block_has_no_loop_count() {
+        let malformed = extension(0xff, &[b"NETSCAPE2.0", &[1, 5, 0, 0]]);
+        assert_eq!(gif_loop_count(&gif(0, 0, &[malformed])), None);
+    }
+
+    #[test]
+    fn an_actl_chunk_after_the_picture_is_no_apng_control() {
+        assert_eq!(apng_control(&png(&[], &[actl(2, 0)])), None);
+        assert_eq!(apng_control(&png(&[actl(2, 5)], &[])), Some((2, 5)));
+    }
+
+    /// A WebP: `chunk` of `size` bytes (and its padding byte when odd), then an `ANIM`
+    /// chunk with the loop `count`.
+    fn webp_after_chunk(chunk: &[u8; 4], size: usize, count: u16) -> Vec<u8> {
+        let mut body = b"WEBP".to_vec();
+        body.extend_from_slice(chunk);
+        body.extend_from_slice(&(size as u32).to_le_bytes());
+        body.extend(vec![0; size + (size & 1)]);
+        body.extend_from_slice(b"ANIM");
+        body.extend_from_slice(&6u32.to_le_bytes());
+        body.extend_from_slice(&[0, 0, 0, 0]);
+        body.extend_from_slice(&count.to_le_bytes());
+        let mut bytes = b"RIFF".to_vec();
+        bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        bytes.extend(body);
+        bytes
+    }
+
+    #[test]
+    fn a_webp_loop_count_survives_a_truncated_riff_header() {
+        assert_eq!(webp_loop_count(b""), None);
+        assert_eq!(webp_loop_count(b"RIFF"), None);
+        assert_eq!(webp_loop_count(b"RIFF\0\0\0\0"), None);
+        assert_eq!(webp_loop_count(b"RIFF\0\0\0\0WEBP"), None);
+    }
+
+    #[test]
+    fn a_riff_file_of_another_form_is_no_webp() {
+        let mut bytes = webp(b"VP8X", 0x00, true);
+        assert_eq!(webp_loop_count(&bytes), Some(3));
+        bytes[8..12].copy_from_slice(b"WAVE");
+        assert_eq!(webp_loop_count(&bytes), None);
+        assert!(!is_animated(&bytes));
+    }
+
+    #[test]
+    fn a_webp_loop_count_is_found_behind_a_chunk_of_odd_size() {
+        assert_eq!(webp_loop_count(&webp_after_chunk(b"EXIF", 3, 6)), Some(6));
+        assert_eq!(webp_loop_count(&webp_after_chunk(b"EXIF", 4, 6)), Some(6));
+    }
+
+    #[test]
+    fn a_head_is_animated_by_the_frames_of_its_actl_chunk() {
+        assert!(is_animated(&png(&[actl(2, 0)], &[])));
+        assert!(is_animated(&png(&[actl(30, 0)], &[])));
+        assert!(!is_animated(&png(&[actl(1, 0)], &[])));
+        assert!(!is_animated(&png(&[actl(0, 0)], &[])));
+    }
+
+    #[test]
+    fn a_head_that_is_not_a_complete_webp_header_is_no_animation() {
+        let animated_webp = webp(b"VP8X", 0x02, false);
+        assert!(is_animated(&animated_webp));
+        assert!(!is_animated(&animated_webp[..16]), "ends in the VP8X tag");
+        assert!(!is_animated(&animated_webp[..20]), "ends before the flags");
+        let mut not_riff = animated_webp.clone();
+        not_riff[0..4].copy_from_slice(b"JUNK");
+        assert!(!is_animated(&not_riff), "WEBP and the flag without RIFF");
+    }
+
+    #[test]
+    fn a_short_riff_file_of_another_form_is_no_error() {
+        assert!(!animated(b"RIFF\x04\0\0\0WAVEfmt ").unwrap());
+        assert!(!animated(b"RIFF\x04\0\0\0WAVE").unwrap());
+    }
+
+    /// A reader that fails once with `error` before it reads from `inner`.
+    struct FailsOnce {
+        inner: Cursor<Vec<u8>>,
+        error: Option<io::ErrorKind>,
+    }
+
+    impl Read for FailsOnce {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            match self.error.take() {
+                Some(kind) => Err(kind.into()),
+                None => self.inner.read(buffer),
+            }
+        }
+    }
+
+    impl Seek for FailsOnce {
+        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+            self.inner.seek(position)
+        }
+    }
+
+    fn failing_once(error: io::ErrorKind, bytes: Vec<u8>) -> FailsOnce {
+        FailsOnce {
+            inner: Cursor::new(bytes),
+            error: Some(error),
+        }
+    }
+
+    #[test]
+    fn an_interrupted_read_is_retried_and_any_other_read_error_is_an_error() {
+        let apng = png(&[actl(2, 0)], &[]);
+        let mut interrupted = failing_once(io::ErrorKind::Interrupted, apng.clone());
+        assert!(read_is_animated(&mut interrupted).unwrap());
+        let mut interrupted = failing_once(io::ErrorKind::Interrupted, webp(b"VP8X", 0x02, false));
+        assert!(read_is_animated(&mut interrupted).unwrap());
+
+        let mut broken = failing_once(io::ErrorKind::Other, apng);
+        let error = read_is_animated(&mut broken).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+    }
 }

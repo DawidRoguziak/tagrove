@@ -279,8 +279,8 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{
-        collect_supported_files, detect_kind, scan_one, scan_one_with_fingerprint,
-        visit_supported_files, DiscoveryCompleteness, FileFingerprint, ScanWarningLog,
+        animation_flag, collect_supported_files, detect_kind, scan_one, scan_one_with_fingerprint,
+        visit_supported_files, DiscoveryCompleteness, FileFingerprint, IndexedItem, ScanWarningLog,
         MAX_LOGGED_SCAN_WARNINGS,
     };
 
@@ -431,5 +431,137 @@ mod tests {
         assert_eq!(warnings.counts(), (0, 0));
         warnings.warn(|| "next root".to_string());
         assert_eq!(warnings.counts(), (1, 0));
+    }
+
+    fn write_png(path: &Path, width: u32, height: u32) {
+        image::RgbImage::new(width, height)
+            .save(path)
+            .expect("write png");
+    }
+
+    fn png_chunk(name: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut checked = name.to_vec();
+        checked.extend_from_slice(data);
+        let mut crc = !0u32;
+        for byte in &checked {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        let mut chunk = (data.len() as u32).to_be_bytes().to_vec();
+        chunk.extend(checked);
+        chunk.extend_from_slice(&(!crc).to_be_bytes());
+        chunk
+    }
+
+    /// Writes an APNG: a PNG of `width` x `height` with an `acTL` chunk of two frames
+    /// right after its header chunk.
+    fn write_apng(path: &Path, width: u32, height: u32) {
+        write_png(path, width, height);
+        let mut bytes = fs::read(path).expect("read png");
+        // The signature and the 25 bytes of the IHDR chunk come first.
+        let mut control = 2u32.to_be_bytes().to_vec();
+        control.extend_from_slice(&0u32.to_be_bytes());
+        let tail = bytes.split_off(8 + 25);
+        bytes.extend(png_chunk(b"acTL", &control));
+        bytes.extend(tail);
+        fs::write(path, bytes).expect("write apng");
+    }
+
+    fn indexed(path: &Path, kind: &str, ffmpeg: &Path) -> IndexedItem {
+        let result = scan_one(path.to_path_buf(), kind.to_string(), ffmpeg);
+        assert_eq!(result.failed, 0, "{:?}", result.warning);
+        result.item.expect("indexed item")
+    }
+
+    #[test]
+    fn a_png_is_indexed_with_its_dimensions_and_marked_still() {
+        let tmp = tempdir().expect("tempdir");
+        let path = tmp.path().join("still.png");
+        write_png(&path, 3, 2);
+
+        let item = indexed(&path, "image", Path::new("ffmpeg"));
+
+        assert_eq!((item.asset.width, item.asset.height), (Some(3), Some(2)));
+        assert_eq!(item.asset.duration_ms, None);
+        assert_eq!(item.is_animated, Some(false));
+    }
+
+    #[test]
+    fn an_apng_is_indexed_with_its_dimensions_and_marked_animated() {
+        let tmp = tempdir().expect("tempdir");
+        let path = tmp.path().join("moving.png");
+        write_apng(&path, 3, 2);
+
+        let item = indexed(&path, "image", Path::new("ffmpeg"));
+
+        assert_eq!((item.asset.width, item.asset.height), (Some(3), Some(2)));
+        assert_eq!(item.is_animated, Some(true));
+    }
+
+    #[test]
+    fn a_gif_is_indexed_with_its_dimensions_and_no_animation_flag() {
+        let tmp = tempdir().expect("tempdir");
+        let path = tmp.path().join("loop.gif");
+        image::RgbaImage::new(3, 2).save(&path).expect("write gif");
+
+        let item = indexed(&path, "gif", Path::new("ffmpeg"));
+
+        assert_eq!((item.asset.width, item.asset.height), (Some(3), Some(2)));
+        assert_eq!(item.asset.duration_ms, None);
+        assert_eq!(item.is_animated, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_video_is_indexed_with_its_duration_and_no_dimensions() {
+        let ffmpeg = Path::new("/usr/bin/ffmpeg");
+        if !ffmpeg.is_file() {
+            return;
+        }
+        let tmp = tempdir().expect("tempdir");
+        let video = tmp.path().join("sample.mp4");
+        let status = std::process::Command::new(ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=blue:s=64x64:d=0.5",
+                "-pix_fmt",
+                "yuv420p",
+                "-y",
+            ])
+            .arg(&video)
+            .status()
+            .expect("generate video fixture");
+        assert!(status.success());
+
+        let item = indexed(&video, "video", ffmpeg);
+
+        assert!(item.asset.duration_ms.is_some_and(|duration| duration > 0));
+        assert_eq!((item.asset.width, item.asset.height), (None, None));
+        assert_eq!(item.is_animated, None);
+    }
+
+    #[test]
+    fn only_a_png_or_a_webp_is_read_for_animation() {
+        let tmp = tempdir().expect("tempdir");
+        // Not read at all: a format that cannot be animated is still, even unreadable.
+        assert_eq!(animation_flag(&tmp.path().join("missing.jpg")), Some(false));
+        // A PNG or a WebP is told by its header, and unreadable without one.
+        assert_eq!(animation_flag(&tmp.path().join("missing.png")), None);
+        assert_eq!(animation_flag(&tmp.path().join("missing.WEBP")), None);
+
+        let apng_named_jpg = tmp.path().join("moving.jpg");
+        write_apng(&apng_named_jpg, 2, 2);
+        assert_eq!(animation_flag(&apng_named_jpg), Some(false));
     }
 }

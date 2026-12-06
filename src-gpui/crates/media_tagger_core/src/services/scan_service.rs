@@ -847,4 +847,304 @@ mod tests {
         assert_eq!(page.total, 1);
         assert_eq!(page.items[0].path, current.to_string_lossy().to_string());
     }
+
+    struct ScanFixture {
+        dir: tempfile::TempDir,
+        runtime: std::sync::Arc<crate::services::db_pool::DatabaseRuntime>,
+        state: crate::app::state::AppState,
+        root: std::path::PathBuf,
+    }
+
+    /// A temporary library folder, its database and an `AppState` over it.
+    fn scan_fixture() -> ScanFixture {
+        let (dir, runtime) = writer_fixture();
+        let root = dir.path().join("library");
+        fs::create_dir_all(&root).unwrap();
+        db::add_scan_root(
+            &runtime.admit().unwrap().connection().unwrap(),
+            &root.to_string_lossy(),
+        )
+        .unwrap();
+        let state = crate::test_support::app_state_over(
+            runtime.clone(),
+            &dir.path().join("media.db"),
+            &dir.path().join("thumbs"),
+            1,
+        );
+        ScanFixture {
+            dir,
+            runtime,
+            state,
+            root,
+        }
+    }
+
+    impl ScanFixture {
+        /// Scans `roots` in batches of `batch_size`: the summary and every progress event.
+        fn scan(
+            &self,
+            roots: &[&std::path::Path],
+            batch_size: usize,
+        ) -> (crate::models::ScanSummary, Vec<crate::models::ScanProgress>) {
+            let events = std::sync::Mutex::new(Vec::new());
+            let sink = |progress: crate::models::ScanProgress| -> crate::error::AppResult<()> {
+                events.lock().unwrap().push(progress);
+                Ok(())
+            };
+            let roots = roots
+                .iter()
+                .map(|root| root.to_string_lossy().into_owned())
+                .collect::<Vec<_>>();
+            let permit = self.runtime.admit().unwrap();
+            let summary =
+                super::scan_roots_in_batches(&roots, &self.state, &permit, &sink, batch_size)
+                    .unwrap();
+            (summary, events.into_inner().unwrap())
+        }
+
+        fn scan_root(&self) -> (crate::models::ScanSummary, Vec<crate::models::ScanProgress>) {
+            self.scan(&[self.root.as_path()], super::SCAN_DB_BATCH_SIZE)
+        }
+
+        /// The indexed (size, modified_at, width) of the file `path`, if it has a row.
+        fn asset(&self, path: &std::path::Path) -> Option<(i64, i64, Option<i64>)> {
+            use rusqlite::OptionalExtension;
+            self.runtime
+                .admit()
+                .unwrap()
+                .connection()
+                .unwrap()
+                .query_row(
+                    "SELECT size_bytes, modified_at, width FROM assets WHERE path = ?1",
+                    [path.to_string_lossy().to_string()],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()
+                .unwrap()
+        }
+
+        fn asset_count(&self) -> i64 {
+            self.runtime
+                .admit()
+                .unwrap()
+                .connection()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM assets", [], |row| row.get(0))
+                .unwrap()
+        }
+    }
+
+    fn is_complete(summary: &crate::models::ScanSummary) -> bool {
+        matches!(summary.completion, crate::models::ScanCompletion::Complete)
+    }
+
+    fn set_modified(path: &std::path::Path, modified: std::time::SystemTime) {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_scan_root_that_is_a_file_fails_the_root_and_the_other_roots_still_scan() {
+        let fixture = scan_fixture();
+        let file_root = fixture.dir.path().join("photo.jpg");
+        fs::write(&file_root, b"not a folder").unwrap();
+        let photo = fixture.root.join("one.jpg");
+        fs::write(&photo, b"junk").unwrap();
+
+        let (summary, events) = fixture.scan(&[&file_root, &fixture.root], 8);
+
+        assert_eq!(summary.failed, 1);
+        assert!(!is_complete(&summary));
+        assert_eq!(summary.indexed, 1);
+        let skip = events
+            .iter()
+            .find(|event| event.phase == "scan-skip")
+            .expect("the skipped root is reported");
+        assert_eq!((skip.processed, skip.total), (1, 2));
+        assert_eq!(fixture.asset_count(), 1, "the file root is not indexed");
+        assert!(fixture.asset(&photo).is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_scan_reports_discovery_every_hundred_files_and_ends_with_all_files_scanned() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut fixture = scan_fixture();
+        for index in 0..100 {
+            fs::write(fixture.root.join(format!("file-{index:03}.jpg")), b"junk").unwrap();
+        }
+        // One video whose probe is slow, so a result is still outstanding when the
+        // results ready after discovery are drained and the scan waits for the rest.
+        fs::write(fixture.root.join("slow.mp4"), b"junk").unwrap();
+        let tools = fixture.dir.path().join("tools");
+        fs::create_dir_all(&tools).unwrap();
+        let probe = tools.join("ffprobe");
+        fs::write(&probe, b"#!/bin/sh\nsleep 0.3\n").unwrap();
+        fs::set_permissions(&probe, fs::Permissions::from_mode(0o755)).unwrap();
+        fixture.state.ffmpeg_path = tools.join("ffmpeg");
+
+        let (summary, events) = fixture.scan_root();
+
+        assert_eq!(summary.indexed, 101);
+        assert!(is_complete(&summary));
+        let counting = events
+            .iter()
+            .filter(|event| event.phase == "counting")
+            .map(|event| (event.processed, event.total))
+            .collect::<Vec<_>>();
+        assert_eq!(counting, vec![(100, 100)]);
+        let last_scanning = events
+            .iter()
+            .rfind(|event| event.phase == "scanning")
+            .expect("a scanning event");
+        assert_eq!((last_scanning.processed, last_scanning.total), (101, 101));
+    }
+
+    /// Makes the directory unreadable for its files' metadata until dropped.
+    #[cfg(unix)]
+    struct Unsearchable(std::path::PathBuf);
+
+    #[cfg(unix)]
+    impl Unsearchable {
+        fn new(directory: &std::path::Path) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(directory, fs::Permissions::from_mode(0o444)).unwrap();
+            Self(directory.to_path_buf())
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for Unsearchable {
+        fn drop(&mut self) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_whose_metadata_cannot_be_read_makes_the_root_partial_and_keeps_its_old_rows() {
+        let fixture = scan_fixture();
+        let kept = fixture.root.join("kept.jpg");
+        let vanished = fixture.root.join("vanished.jpg");
+        fs::write(&kept, b"junk").unwrap();
+        fs::write(&vanished, b"junk").unwrap();
+        let (first, _) = fixture.scan_root();
+        assert_eq!(first.indexed, 2);
+
+        fs::remove_file(&vanished).unwrap();
+        let locked_folder = fixture.root.join("locked");
+        fs::create_dir_all(&locked_folder).unwrap();
+        let locked = locked_folder.join("a.jpg");
+        fs::write(&locked, b"junk").unwrap();
+        let _unsearchable = Unsearchable::new(&locked_folder);
+        if fs::metadata(&locked).is_ok() {
+            return; // A privileged user is not kept out.
+        }
+
+        let (summary, _) = fixture.scan_root();
+
+        assert_eq!(summary.failed, 1);
+        assert!(!is_complete(&summary));
+        assert_eq!(summary.removed, 0);
+        assert!(
+            fixture.asset(&vanished).is_some(),
+            "a partial root keeps its old rows"
+        );
+        assert!(fixture.asset(&kept).is_some());
+    }
+
+    #[test]
+    fn a_second_scan_reads_again_only_the_files_whose_size_or_modified_time_changed() {
+        let fixture = scan_fixture();
+        let [same, resized, touched] =
+            ["same.png", "resized.png", "touched.png"].map(|name| fixture.root.join(name));
+        for path in [&same, &resized, &touched] {
+            image::RgbImage::new(2, 2).save(path).unwrap();
+        }
+        let original = |path: &std::path::Path| fs::metadata(path).unwrap().modified().unwrap();
+        let (same_modified, resized_modified, touched_modified) =
+            (original(&same), original(&resized), original(&touched));
+        let (first, _) = fixture.scan_root();
+        assert_eq!(first.indexed, 3);
+        let (same_size, _, same_width) = fixture.asset(&same).unwrap();
+        assert_eq!(same_width, Some(2));
+        let (_, touched_seconds, _) = fixture.asset(&touched).unwrap();
+
+        // Unchanged fingerprint behind other bytes: not read again.
+        fs::write(&same, vec![0u8; same_size as usize]).unwrap();
+        set_modified(&same, same_modified);
+        // Another size, the same modified time.
+        image::RgbImage::new(9, 9).save(&resized).unwrap();
+        set_modified(&resized, resized_modified);
+        // Another modified time, the same size.
+        let touched_size = fs::metadata(&touched).unwrap().len() as usize;
+        fs::write(&touched, vec![0u8; touched_size]).unwrap();
+        let later = touched_modified + std::time::Duration::from_secs(5);
+        set_modified(&touched, later);
+        assert_ne!(fs::metadata(&resized).unwrap().len() as i64, same_size);
+
+        let (second, _) = fixture.scan_root();
+
+        assert_eq!(second.indexed, 3);
+        assert_eq!(fixture.asset(&same).unwrap().2, Some(2), "not read again");
+        let (size, _, width) = fixture.asset(&resized).unwrap();
+        assert_eq!(size, fs::metadata(&resized).unwrap().len() as i64);
+        assert_eq!(width, Some(9), "a new size is read again");
+        let (_, seconds, width) = fixture.asset(&touched).unwrap();
+        assert_eq!(seconds, touched_seconds + 5);
+        assert_eq!(width, None, "a new modified time is read again");
+    }
+
+    #[test]
+    fn a_scan_counts_unchanged_files_across_batches_as_indexed() {
+        let fixture = scan_fixture();
+        for index in 0..3 {
+            fs::write(fixture.root.join(format!("file-{index}.jpg")), b"junk").unwrap();
+        }
+        let (first, _) = fixture.scan(&[&fixture.root], 2);
+        assert_eq!(first.indexed, 3);
+
+        let (second, _) = fixture.scan(&[&fixture.root], 2);
+
+        assert_eq!(second.indexed, 3);
+        assert_eq!(second.removed, 0);
+        assert!(is_complete(&second));
+    }
+
+    #[test]
+    fn a_scan_yields_to_a_waiting_user_write_before_it_writes_a_batch() {
+        let (dir, runtime) = writer_fixture();
+        let permit = runtime.admit().unwrap();
+        db::add_scan_root(&permit.connection().unwrap(), "root").unwrap();
+        let mut writer = super::ScanWriter::new(&permit, 1).unwrap();
+        let user = permit.user_write_connection().unwrap();
+        let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let user_write = {
+            let finished = finished.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                finished.store(true, std::sync::atomic::Ordering::SeqCst);
+                drop(user);
+            })
+        };
+        let mut pending = vec![crate::indexer::IndexedItem {
+            asset: new_asset(&dir.path().join("one.jpg"), "image", 1, None),
+            fingerprint_mtime_ns: 1,
+            is_animated: None,
+        }];
+
+        let written = super::flush_scan_batch(&mut writer, &mut pending, "root", 1).unwrap();
+
+        assert_eq!(written, 1);
+        assert!(
+            finished.load(std::sync::atomic::Ordering::SeqCst),
+            "the batch waited for the user write"
+        );
+        user_write.join().unwrap();
+    }
 }

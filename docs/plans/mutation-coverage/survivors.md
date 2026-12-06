@@ -85,6 +85,28 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| R5 | `media_header.rs:105` | `replace < with <= in webp_loop_count` | równoważny | Dla dokładnie 12 bajtów oryginał też zwraca `None`, bo `get(12..16)` nie ma pierwszego chunka. |
+| R5 | `media_header.rs:183` | `replace < with <= in read_up_to` | równoważny | Przy pełnym buforze `read` dostaje pusty wycinek i zwraca `Ok(0)`, więc pętla kończy się z tym samym wynikiem. |
+| R5 | `indexer.rs:63` | `replace > with == in ScanWarningLog::finish_root` | szum | Decyduje tylko o linii podsumowania na stderr; liczniki zeruje się zawsze. |
+| R5 | `indexer.rs:63` | `replace > with < in ScanWarningLog::finish_root` | szum | Jak wyżej. |
+| R5 | `indexer.rs:63` | `replace > with >= in ScanWarningLog::finish_root` | szum | Jak wyżej. |
+| R5 | `services/scan_service.rs:29` | `replace + with -` (dwa miejsca) | szum | Pojemność kolejki wyników zmienia tylko backpressure wątków; żaden test nie ma tysięcy wyników w locie. |
+| R5 | `services/scan_service.rs:29` | `replace + with *` (dwa miejsca) | szum | Jak wyżej. |
+| R5 | `services/scan_service.rs:102` | `delete ! in ScanWriter<'a>::yield_to_user_writes` | szum | Licznik ustąpień czyta tylko linia `[perf]`; samo ustąpienie sprawdza test. |
+| R5 | `services/scan_service.rs:103` | `replace += with *= in ScanWriter<'a>::yield_to_user_writes` | szum | Jak wyżej: `yields` służy tylko linii `[perf]`. |
+| R5 | `services/scan_service.rs:290` | `replace >= with < in scan_roots_in_batches` | równoważny | Zmienia tylko wielkość partii wysyłanych do wątków skanu; zbiór zadań i wyniki są te same. |
+| R5 | `services/scan_service.rs:391` | `replace + with - in scan_roots_in_batches` (`- changed_failed`) | równoważny | `changed_failed` jest zawsze 0 (patrz `accept_scan_result`). |
+| R5 | `services/scan_service.rs:406` | `replace > with == in scan_roots_in_batches` | szum | Zmienia tylko stan dławienia rewizji po przycięciu; `finish` i tak podbija rewizję, a różnica wyszłaby tylko przy błędzie po ukończonym korzeniu, którego bez szwu nie da się wywołać. |
+| R5 | `services/scan_service.rs:406` | `replace > with < in scan_roots_in_batches` | szum | Jak wyżej. |
+| R5 | `services/scan_service.rs:406` | `replace > with >= in scan_roots_in_batches` | szum | Jak wyżej. |
+| R5 | `services/scan_service.rs:424` | `replace + with - in scan_roots_in_batches` (`- changed_failed`) | równoważny | `changed_failed` jest zawsze 0, a liczba trafia tylko do komunikatu. |
+| R5 | `services/scan_service.rs:424` | `replace + with * in scan_roots_in_batches` (`* changed_failed`) | szum | Liczba ostrzeżeń jest tylko w tekście komunikatu postępu. |
+| R5 | `services/scan_service.rs:424` | `replace + with * in scan_roots_in_batches` (`traversal_errors * discovery_failures`) | szum | Jak wyżej. |
+| R5 | `services/scan_service.rs:503` | `replace >= with < in dispatch_discovery_batch` | równoważny | Zmienia tylko to, czy niezmienione wiersze są dotykane w partii, czy na końcu korzenia; wiersze i liczniki są te same. |
+| R5 | `services/scan_service.rs:580` | `replace += with -= in accept_scan_result` | równoważny | `IndexResult::failed` z wątku jest zawsze 0: `build_asset` zawodzi tylko dla ścieżki spoza UTF-8, a odkrywanie takie ścieżki pomija. |
+| R5 | `services/scan_service.rs:580` | `replace += with *= in accept_scan_result` | równoważny | Jak wyżej. |
+| R5 | `services/scan_service.rs:587` | `replace >= with < in accept_scan_result` | równoważny | Zmienia tylko wielkość transakcji zapisu (każda pozycja osobno); wiersze i dławienie rewizji są te same. |
+| R5 | `services/scan_service.rs:594` | `replace resolve_scan_worker_count -> usize with 1` | szum | Jeden wątek skanu zamiast kilku: ten sam wynik, tylko dłużej. |
 
 ## R6. core: miniatury
 

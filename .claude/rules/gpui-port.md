@@ -16,7 +16,7 @@ paths:
 For work on the interface (composition, state ownership, rules for a view, traps of the pinned GPUI, keyboard and focus, known differences from Tauri) start from `docs/frontend/gpui-architecture.md`.
 
 - The port ended with the cutover (epic E22): the GPUI binary is the application, and the Tauri application, its Solid frontend and the comparison harness are gone (ADR 0059–0061). `bun run test:all` stays green.
-- `src-gpui/` is the one Cargo workspace (members `media_tagger_core`, `media_tagger_client`, `media_tagger_gpui`; one `Cargo.lock`; ADR 0060).
+- `src-gpui/` is the one Cargo workspace (members `media_tagger_core`, `media_tagger_client`, `media_tagger_gpui` and the developer tool `xtask`, which ships in no package; one `Cargo.lock`; ADR 0060, ADR 0082).
 - GPUI comes only from the `zed-industries/zed` repository at one pinned `rev` (ADR 0036). No `gpui-pre`, no `gpui-component`.
 - Dependency direction: `media_tagger_gpui` → `media_tagger_client` → `media_tagger_core`. The client crate has no GUI dependency and reaches the core only through its `Backend` port.
 - The `Backend` port (`media_tagger_client/src/backend.rs`, ADR 0037) is synchronous: no async and no tokio. A model never calls it on its own thread; its runner calls it on the `Executor` (`Dispatch::call`) and the reply comes back through the model's inbox (a test that builds `FakeBackend::strict()` fails on a call outside an executor task). A new command for the GPUI interface needs a port method, a `CoreBackend` implementation, a line in the `fake_backend!` macro and a test in `backend/core_tests.rs`. `FakeBackend`, `ManualExecutor` and `TempCore` sit behind the feature `test-support`, which no normal build enables.

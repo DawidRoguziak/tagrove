@@ -8,8 +8,8 @@ import { fileURLToPath } from "node:url";
 // binaries with about half the CPU and less memory than the default rust-lld, at the same wall
 // time (ADR 0065, docs/development/testing.md "Build cost"). TAGROVE_LINKER=default turns it off.
 //
-// It changes no Cargo configuration and no fingerprint: there is no .cargo/config.toml, so a
-// build with and without mold shares one target directory. build:release, gpui:build:e2e and
+// It changes no Cargo configuration and no fingerprint: the one .cargo/config.toml holds only
+// the cargo xtask alias (ADR 0082), so a build with and without mold shares one target directory. build:release, gpui:build:e2e and
 // the packages never go through this script and always link with the toolchain's default.
 
 const currentFile = fileURLToPath(import.meta.url);

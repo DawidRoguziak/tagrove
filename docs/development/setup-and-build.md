@@ -1,6 +1,6 @@
 # Local setup and builds
 
-Implementation entry points: [package scripts](../../package.json), [Cargo workspace manifest](../../src-gpui/Cargo.toml), [core crate manifest](../../src-gpui/crates/media_tagger_core/Cargo.toml), [release build](../../scripts/build-release.mjs), [Linux build](../../Dockerfile.linux), [artifact export](../../scripts/build-linux-docker.sh).
+Implementation entry points: [package scripts](../../package.json), [developer commands](../../src-gpui/xtask/src/tasks.rs) (`cargo xtask`), [Cargo workspace manifest](../../src-gpui/Cargo.toml), [core crate manifest](../../src-gpui/crates/media_tagger_core/Cargo.toml), [release build](../../scripts/build-release.mjs), [Linux build](../../Dockerfile.linux), [artifact export](../../scripts/build-linux-docker.sh).
 
 This page describes the setup and build behavior implemented by the current repository. Run the commands from the repository root. Configuration and lockfiles are authoritative; this page does not imply support for platforms or tool versions that the repository does not declare. Tagrove is one native binary, the GPUI interface over the backend core, built from the Cargo workspace `src-gpui/` ([ADR 0060](../adr/0060-one-cargo-workspace-with-the-core-in-src-gpui.md)); the Tauri application and its Solid frontend were removed in epic E22.
 
@@ -12,8 +12,8 @@ For local work: the Rust toolchain of `rust-toolchain.toml` (Rust `1.98.0`), the
 
 Two developer tools make the Rust tests cheaper; neither is part of the application, its release build or its packages ([testing](testing.md#test-runner), [build cost](testing.md#build-cost), [ADR 0065](../adr/0065-test-build-profile-consolidated-test-binaries-and-nextest.md)):
 
-- **cargo-nextest** runs the tests of `test:rust`, `test:backend`, `test:client` and `test:gpui`, and is needed for them (`cargo test` still works by hand). Arch/CachyOS: `sudo pacman -S cargo-nextest`; elsewhere: `cargo install cargo-nextest --locked`.
-- **mold** (optional) links the development builds: `scripts/cargo-dev.mjs` runs `mold -run cargo …` for `test:*`, `rust:check` and `gpui:dev` when `mold` is on `PATH`, and plain cargo otherwise; `TAGROVE_LINKER=default` turns it off. Arch/CachyOS: `sudo pacman -S mold`; elsewhere the distribution's `mold` package. `build:release`, `gpui:build:e2e`, the Docker builds and the Flatpak never use it, and there is no `.cargo/config.toml` that would make them.
+- **cargo-nextest** runs the tests of `test:rust`, `test:backend`, `test:client`, `test:gpui` and `test:tools` (so also of `quality`), and is needed for them (`cargo test` still works by hand). Arch/CachyOS: `sudo pacman -S cargo-nextest`; elsewhere: `cargo install cargo-nextest --locked`.
+- **mold** (optional) links the development builds: `scripts/cargo-dev.mjs` runs `mold -run cargo …` for `test:*`, `rust:check` and `gpui:dev` when `mold` is on `PATH`, and plain cargo otherwise; `TAGROVE_LINKER=default` turns it off. Arch/CachyOS: `sudo pacman -S mold`; elsewhere the distribution's `mold` package. `build:release`, `gpui:build:e2e`, the Docker builds and the Flatpak never use it, and no Cargo configuration makes them: the repository's one `.cargo/config.toml` holds only the [`cargo xtask`](#cargo-xtask) alias ([ADR 0082](../adr/0082-developer-tooling-in-rust-cargo-xtask.md)).
 
 ### Docker packages
 
@@ -82,9 +82,20 @@ Plus Jakarta Sans (the interface), Sora (headings) and JetBrains Mono (paths, co
 bun install --frozen-lockfile    # Biome, the only package of package.json
 ```
 
-`bun.lock` holds Biome alone. Cargo resolves the application from `src-gpui/Cargo.toml`, the three crate manifests and the one `src-gpui/Cargo.lock`; every Cargo command takes `--locked`. An optional explicit fetch is `cargo fetch --manifest-path src-gpui/Cargo.toml --locked`. Do not replace a lockfile as an incidental setup step; update it only as part of an intentional dependency change.
+`bun.lock` holds Biome alone. Cargo resolves the application from `src-gpui/Cargo.toml`, the manifests of its four members (the three crates of the application and the developer tool `xtask`) and the one `src-gpui/Cargo.lock`; every Cargo command takes `--locked`. An optional explicit fetch is `cargo fetch --manifest-path src-gpui/Cargo.toml --locked`. Do not replace a lockfile as an incidental setup step; update it only as part of an intentional dependency change.
+
+## cargo xtask
+
+The developer commands are moving from `package.json` and its JavaScript to the Rust crate `src-gpui/xtask/`, a member of the workspace that ships in no package ([ADR 0082](../adr/0082-developer-tooling-in-rust-cargo-xtask.md), [plan](../plans/tooling-in-rust/README.md)). Run it from the repository root as `cargo xtask <command> [arguments…]`: `/.cargo/config.toml` holds the one alias `xtask = "run --manifest-path src-gpui/Cargo.toml --locked --quiet -p xtask --"` and nothing else, and xtask refuses a working directory that is not the root ("run cargo xtask from the repository root"). `cargo xtask help` lists the commands.
+
+- The command names are the script names of `package.json`, and the script of a command that xtask runs is `cargo xtask <name> --`, so `bun run <name>` and `cargo xtask <name>` do the same: the trailing `--` replaces the one that `bun run <name> -- …` drops, and arguments reach the command as they reached the script before (a test of xtask pins the scripts). The commands of xtask today: `rust:fmt`, `rust:clippy`, `rust:check`, `test:rust`, `test:backend`, `test:backend:integration`, `test:backend:e2e`, `test:client`, `test:gpui`, `gpui:dev`, `lock:sources`, `audit:rust`, `privacy:check`, `test:privacy`, `test:packaging`, `gpui:fonts`, `gpui:fonts:check`, `build:linux:docker`, `test:tools`, `quality` and `test:all`. The others are still `package.json` scripts only.
+- A command that runs one program appends its arguments to it, after dropping one leading `--` (`cargo xtask audit:rust -- --no-fetch` and `cargo xtask audit:rust --no-fetch` are the same). `quality`, `test:all` and `test:tools` run several programs in order, stop at the first that fails and take no arguments. An unknown command lists the commands and exits 64.
+- The exit code is the child's, 128 + the signal number when a signal ended it, or 127 when it could not start. While a child runs, Ctrl-C reaches it through the terminal and xtask waits for it. Children do not see the variables `cargo run` sets for xtask's own package (`CARGO_PKG_*`, `CARGO_MANIFEST_DIR` and the like).
+- Until a command is ported, its JavaScript part still runs through `node` or `bun run` (the locale tools, Biome, the script and driver tests in `quality`, the window session in `test:all`), and the test commands, `rust:check` and `gpui:dev` still go through `scripts/cargo-dev.mjs` (mold).
 
 ## Package scripts
+
+`bun run <name>` of a command that xtask runs calls `cargo xtask <name> --` ([cargo xtask](#cargo-xtask)); the table says what each command runs.
 
 | Command | Behavior |
 | --- | --- |
@@ -104,7 +115,8 @@ bun install --frozen-lockfile    # Biome, the only package of package.json
 | `bun run locale:check` / `test:locale-tools` / `locale:generate` | The locale contract ([localization](localization.md)). |
 | `bun run lint` / `format:check` | Biome: lint over `e2e/` and `scripts/`, the format check over `scripts/` (the older files of `e2e/` are not formatted yet). |
 | `bun run test:gpui-tools` / `test:e2e-tools` / `test:packaging` / `test:privacy` | The tests of the font, lock, build, release, `cargo-dev` and `mutants` scripts; of the E2E driver (`node --test e2e/gpui` and the shared fixtures); of the packaging; of the privacy gate. |
-| `bun run quality` | `locale:check`, `test:locale-tools`, `lint`, `format:check`, `rust:fmt`, `rust:clippy`, `lock:sources`, `audit:rust`, `test:gpui-tools`, `test:e2e-tools`, `test:packaging`, `test:privacy`. |
+| `bun run test:tools` | The Python tests of the font and lock scripts and `cargo nextest run --locked -p xtask` (through `scripts/cargo-dev.mjs`): the tests of the developer tools that are Rust or Python. |
+| `bun run quality` | `locale:check`, `test:locale-tools`, `lint`, `format:check`, `rust:fmt`, `rust:clippy`, `lock:sources`, `audit:rust`, `test:tools`, the `node --test` tests of the scripts and of the E2E driver, `test:packaging`, `test:privacy`. |
 | `bun run test:all` | `quality`, then `test:rust` and `test:e2e:gpui` (display-bound and serial). |
 | `bun run privacy:check` | The repository privacy gate (Gitleaks and the history scanner). |
 | `bun run build:linux:docker` | `bash ./scripts/build-linux-docker.sh`: the Docker packages above. |

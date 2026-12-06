@@ -69,31 +69,29 @@ fn the_desktop_entry_matches_the_release_window(cx: &mut TestAppContext) {
     );
 }
 
-/// The version the About section shows (`CARGO_PKG_VERSION`, the workspace's) is the
-/// version of `package.json`.
+/// The binary's version (`CARGO_PKG_VERSION`) is `[workspace.package].version` of
+/// `src-gpui/Cargo.toml`, the one version of the repository, which the packages carry
+/// (ADR 0082).
 #[test]
-fn the_binary_version_is_the_package_version() {
-    let package = read("package.json");
-    let after_key = &package[package
-        .find("\"version\"")
-        .expect("a version in package.json")
-        + "\"version\"".len()..];
-    let value = after_key
-        .trim_start()
-        .strip_prefix(':')
-        .expect("a version value")
-        .trim_start()
-        .strip_prefix('"')
-        .expect("a version string");
-    let version = &value[..value.find('"').expect("a closed version string")];
+fn the_binary_version_is_the_workspace_version() {
+    let manifest = read("src-gpui/Cargo.toml");
+    let section = manifest
+        .split("[workspace.package]")
+        .nth(1)
+        .expect("a [workspace.package] table");
+    let version = section
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("version = \""))
+        .and_then(|value| value.strip_suffix('"'))
+        .expect("a version in [workspace.package]");
 
     assert_eq!(version, env!("CARGO_PKG_VERSION"));
 }
 
-/// `src-gpui/` is the one Cargo workspace: its members are the core, the client and the
-/// adapter, and the Tauri workspace is gone.
+/// `src-gpui/` is the one Cargo workspace: its members are the core, the client, the
+/// adapter and the developer tool `xtask` (ADR 0082), and the Tauri workspace is gone.
 #[test]
-fn the_one_workspace_holds_the_core_the_client_and_the_adapter() {
+fn the_one_workspace_holds_the_core_the_client_the_adapter_and_xtask() {
     let manifest = read("src-gpui/Cargo.toml");
     let members_line = manifest
         .lines()
@@ -107,7 +105,8 @@ fn the_one_workspace_holds_the_core_the_client_and_the_adapter() {
         [
             "crates/media_tagger_client",
             "crates/media_tagger_core",
-            "crates/media_tagger_gpui"
+            "crates/media_tagger_gpui",
+            "xtask"
         ]
     );
     for member in members {

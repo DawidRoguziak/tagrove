@@ -53,6 +53,10 @@ src-gpui/                 the Cargo workspace (Cargo.toml: members, [workspace.d
   crates/media_tagger_gpui/     GPUI adapter and binary `media_tagger_gpui`: lib.rs (run), cli.rs (strict arguments), identity.rs (identifier rule shared with build.rs), profile.rs (profiles per build kind), scenario.rs (`--scenario` start states, E2E profile only), boot.rs (startup composition; the only file that names the core), runtime.rs (`Runtime` entity holding the client's `AppRuntime`), window.rs, thumbs.rs and media.rs (thumbnails and originals decoded off the UI thread; media/reduce.rs: reduced decodes over the budget), animations.rs, video/ (libmpv player, software render), opener.rs (links through the injectable opener, https only), control.rs + control/ (E2E control surface, compiled in only for the E2E identifier; frames.rs: frame log), ui/ (text field, controls, tooltip, overlay scrollbar, modal, layer stack, icons, fonts, logo), views/ (shell, chrome, gallery, search, tag list, tag editor, bulk dock, lightbox, settings, kit), assets/ (icons, fonts with static instances, logo/ with one logo per palette), build.rs (bakes the identifier)
     tests/               test binaries gallery/, lightbox/, views/, process/ (main.rs + modules + support.rs; common/render.rs is the
                          headless-renderer skip they share), large_picture_memory.rs (its own allocator), measure/ (--features measure)
+  xtask/                 developer commands, `cargo xtask <command>` from the repository root (alias in /.cargo/config.toml, its only content; ADR 0082):
+                         main.rs (dispatch, one leading `--` dropped), root.rs (root = cwd checked by markers), process.rs (children, exit codes, SIGINT),
+                         tasks.rs (the command table: names of package.json); tests/xtask/ (the binary as a process); ships in no package
+.cargo/config.toml       only [alias] xtask (pinned by tests)
 e2e/                     shared display.js and fixtures.js (with tests)
   gpui/                  window driver: gpui-control.js (+ input commands), controller.js, gpui-e2e.js (test:e2e:gpui), measure.js, scenarios/, seed.js (testing.md "GPUI window driver and session test")
 packaging/               Flatpak (generate.py, vendor_git.py, install.sh), AppImage and native (linux/: desktop entry, icons/, notices.py), tests/
@@ -78,6 +82,7 @@ From now on, significant decisions are recorded as ADRs in `docs/adr/`, in the s
 
 ```bash
 bun install --frozen-lockfile     # Biome only
+cargo xtask help                  # the commands ported to Rust so far (same names; bun run <name> forwards to them; ADR 0082)
 bun run gpui:dev                  # the application on its dev profile ("Tagrove GPUI Dev")
 bun run build:release             # release binary for com.example.mediatagger (the user's library) in src-gpui/target/release
 bun run gpui:build:e2e            # E2E-profile binary in src-gpui/target-e2e (guards identifier and target dir); --release for a measurement build
@@ -87,7 +92,7 @@ bun run lint                      # biome lint .
 bun run format:check              # check only; there is no format-write script
 bun run rust:fmt && bun run rust:clippy   # the whole workspace; clippy runs with -D warnings
 bun run lock:sources              # every package of src-gpui/Cargo.lock comes from a reviewed source
-bun run quality                   # locales, lint, format, rustfmt, clippy, lock sources, audit, script/driver/packaging/privacy tests (no Rust tests)
+bun run quality                   # locales, lint, format, rustfmt, clippy, lock sources, audit, script/driver/packaging/privacy tests (no Rust tests besides xtask's, through test:tools)
 bun run test:all                  # quality, then test:rust and test:e2e:gpui (display-bound)
 
 # Rust tests (nextest; test:*, rust:check and gpui:dev link with mold when it is on PATH, TAGROVE_LINKER=default opts out)

@@ -1,0 +1,84 @@
+//! The developer commands of the repository, run from its root as `cargo xtask <command>`
+//! (ADR 0082). The command names are the script names of `package.json`; until a command is
+//! ported, its `package.json` script stays, and the ones ported run here.
+
+mod process;
+mod root;
+mod tasks;
+
+use std::{ffi::OsString, process::ExitCode};
+
+/// The exit code of a command used the wrong way (sysexits `EX_USAGE`).
+const USAGE: u8 = 64;
+
+fn main() -> ExitCode {
+    ExitCode::from(run(std::env::args_os().skip(1).collect()))
+}
+
+fn run(args: Vec<OsString>) -> u8 {
+    let Some(first) = args.first() else {
+        eprint!("{}", tasks::usage());
+        return USAGE;
+    };
+    let name = first.to_string_lossy();
+    if matches!(name.as_ref(), "help" | "--help" | "-h") {
+        print!("{}", tasks::usage());
+        return 0;
+    }
+    let Some(task) = tasks::find(&name) else {
+        eprintln!("error: unknown command {name:?}");
+        eprint!("{}", tasks::usage());
+        return USAGE;
+    };
+    let rest = strip_leading_separator(&args[1..]);
+    let root = match root::current() {
+        Ok(root) => root,
+        Err(message) => {
+            eprintln!("error: {message}");
+            return 1;
+        }
+    };
+    tasks::run(task, &root, rest)
+}
+
+/// The arguments of a command without one leading `--`, so that the old
+/// `bun run test:e2e:gpui -- --spec x` keeps working as `cargo xtask test:e2e:gpui -- --spec x`.
+fn strip_leading_separator(args: &[OsString]) -> &[OsString] {
+    match args.split_first() {
+        Some((first, rest)) if first == "--" => rest,
+        _ => args,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn os(args: &[&str]) -> Vec<OsString> {
+        args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn one_leading_separator_is_dropped_and_no_other() {
+        assert_eq!(
+            strip_leading_separator(&os(&["--", "--spec", "x"])),
+            os(&["--spec", "x"])
+        );
+        assert_eq!(
+            strip_leading_separator(&os(&["--", "--", "x"])),
+            os(&["--", "x"])
+        );
+        assert_eq!(
+            strip_leading_separator(&os(&["x", "--", "y"])),
+            os(&["x", "--", "y"])
+        );
+        assert!(strip_leading_separator(&[]).is_empty());
+    }
+
+    #[test]
+    fn no_command_and_an_unknown_command_are_usage_errors() {
+        assert_eq!(run(Vec::new()), USAGE);
+        assert_eq!(run(os(&["no:such-command"])), USAGE);
+        assert_eq!(run(os(&["help"])), 0);
+    }
+}

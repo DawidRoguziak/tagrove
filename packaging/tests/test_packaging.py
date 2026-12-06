@@ -21,6 +21,10 @@ verify_release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verify_release)
 
 
+def workspace_members():
+    return generate.tomllib.loads((ROOT / 'src-gpui/Cargo.toml').read_text())['workspace']['members']
+
+
 class ReleaseArchiveTests(unittest.TestCase):
     def test_public_archive_matches_checkout_and_rejects_ambiguous_inputs(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -403,8 +407,8 @@ class PackageInputTests(unittest.TestCase):
                                       'runtime-x86_64'})
 
     def test_the_release_inputs_are_the_gpui_workspace(self):
-        for name in ('src-gpui/Cargo.toml', 'src-gpui/Cargo.lock', 'src-gpui/crates/media_tagger_core/Cargo.toml',
-                     'src-gpui/crates/media_tagger_client/Cargo.toml', 'src-gpui/crates/media_tagger_gpui/Cargo.toml'):
+        for name in ('src-gpui/Cargo.toml', 'src-gpui/Cargo.lock', *(f'src-gpui/{member}/Cargo.toml' for member in
+                                                                     workspace_members())):
             self.assertIn(name, verify_release.REQUIRED_INPUTS)
         self.assertFalse([name for name in verify_release.REQUIRED_INPUTS
                           if name.startswith('src-tauri') or name in ('bun.lock', 'package.json', 'bunfig.toml')])
@@ -452,8 +456,33 @@ class PackageInputTests(unittest.TestCase):
                    if re.match(r'\s*!\s', line)]
         self.assertEqual(negated, [])
 
-    def test_the_package_version_is_the_workspace_version(self):
-        self.assertEqual(json.loads((ROOT / 'package.json').read_text())['version'], generate.app_version(ROOT))
+    def test_the_binary_has_the_version_the_packages_carry(self):
+        # The packages take `[workspace.package].version` (generate.app_version, export-native.sh,
+        # build-appimage.sh); the client and the adapter, whose CARGO_PKG_VERSION the About
+        # section shows, inherit it. It is the one version of the repository (ADR 0082).
+        self.assertRegex(generate.app_version(ROOT), r'^\d+\.\d+\.\d+$')
+        for crate in ('media_tagger_client', 'media_tagger_gpui'):
+            manifest = generate.tomllib.loads((ROOT / f'src-gpui/crates/{crate}/Cargo.toml').read_text())
+            self.assertEqual(manifest['package']['version'], {'workspace': True}, crate)
+
+    def test_the_docker_builds_fetch_with_every_workspace_member(self):
+        # `cargo fetch --locked` runs before the sources are copied, on the manifests alone:
+        # every member needs its manifest and a stub target there, or the fetch fails.
+        for dockerfile in ('Dockerfile.linux', 'Dockerfile.native'):
+            text = (ROOT / dockerfile).read_text()
+            fetch = text.index('cargo fetch --manifest-path src-gpui/Cargo.toml --locked')
+            for member in workspace_members():
+                copy = f'COPY src-gpui/{member}/Cargo.toml ./src-gpui/{member}/'
+                self.assertIn(copy, text, dockerfile)
+                self.assertLess(text.index(copy), fetch, dockerfile)
+            self.assertLess(text.index('touch src-gpui/xtask/src/main.rs'), fetch, dockerfile)
+
+    def test_the_repository_cargo_config_is_only_the_xtask_alias(self):
+        # Every cargo below the root reads it, the Flatpak and Docker builds too: no [build],
+        # [target], [env] or rustflags (ADR 0065, ADR 0082).
+        config = generate.tomllib.loads((ROOT / '.cargo/config.toml').read_text())
+        self.assertEqual(config, {'alias': {
+            'xtask': 'run --manifest-path src-gpui/Cargo.toml --locked --quiet -p xtask --'}})
 
 
 class FlatpakSmokeImageTests(unittest.TestCase):

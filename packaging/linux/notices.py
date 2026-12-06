@@ -1,7 +1,8 @@
 """Retain dependency manifests and licence texts alongside each package (ADR 0061).
 
 The application is the GPUI binary of the workspace `src-gpui/`: the manifests of the
-workspace and its three crates, the one lock file, and the licence texts of every Rust
+workspace and its three application crates (the developer tool `xtask`, the fourth member,
+ships in no package), the one lock file, and the licence texts of every Rust
 dependency (crates.io and the reviewed Git sources, Zed included) found in the vendor
 directories or Cargo's caches. Also kept: the full Apache-2.0 text the GPUI-derived files
 of this repository point to (`LICENSES/Apache-2.0.txt`) and the OFL notices of the three

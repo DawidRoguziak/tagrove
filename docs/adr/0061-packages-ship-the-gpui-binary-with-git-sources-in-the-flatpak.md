@@ -1,6 +1,6 @@
 # 0061: The three Linux packages ship the GPUI binary; the Flatpak builds Git sources offline
 
-- Status: Accepted
+- Status: Accepted; its "`package.json` carries the same value" superseded by [0082](0082-developer-tooling-in-rust-cargo-xtask.md) (`[workspace.package].version` is the one version)
 - Date: 2026-11-29
 - Areas: packaging, licences, dependencies
 - Related: [Linux packaging](../development/linux-packaging.md), [ADR 0059](0059-release-profile-opens-the-tauri-library-without-migration.md), [ADR 0060](0060-one-cargo-workspace-with-the-core-in-src-gpui.md), [ADR 0047](0047-gpui-static-font-instances-for-font-weights.md)

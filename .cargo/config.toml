@@ -1,0 +1,2 @@
+[alias]
+xtask = "run --manifest-path src-gpui/Cargo.toml --locked --quiet -p xtask --"

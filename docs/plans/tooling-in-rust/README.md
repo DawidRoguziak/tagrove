@@ -1,6 +1,6 @@
 # Narzędzia w Ruście: bez Buna i bez JavaScriptu
 
-Plan wieloetapowy. Stan: **zaplanowany, nic nie zrealizowano** (zob. [Stan realizacji](#stan-realizacji)). Plan został przygotowany tak, żeby nowa sesja mogła go wykonać bez ponownego rozpoznania: szczegółowe kontrakty każdego pliku JS są w czterech załącznikach, a ten dokument mówi, co z nimi zrobić, w jakiej kolejności i po czym poznać, że etap jest skończony.
+Plan wieloetapowy. Stan: **w realizacji, etap 0 zrealizowany** (zob. [Stan realizacji](#stan-realizacji)). Plan został przygotowany tak, żeby nowa sesja mogła go wykonać bez ponownego rozpoznania: szczegółowe kontrakty każdego pliku JS są w czterech załącznikach, a ten dokument mówi, co z nimi zrobić, w jakiej kolejności i po czym poznać, że etap jest skończony.
 
 ## Cel
 
@@ -185,7 +185,7 @@ Bramki: `cargo xtask locale:check` → `Locale contract valid for 11 languages.`
 
 Zakres: [spec-scripts.md](spec-scripts.md) §4 w całości i 26 testów z §6. **Argumenty `bwrap` i `systemd-run`, ich kolejność i tekst sondy (`PROBE`, raw string bajt w bajt) są krytyczne dla bezpieczeństwa (ADR 0073); żadnego trybu bez sandboksa, żadnego `--in-place`.** Lock `target-mutants/active.lock`, preflight, strażnik zasobów co 30 s, handler SIGINT/SIGTERM zatrzymujący scope (`systemctl --user stop <unit>.scope`), kod 75, diff względem merge-base, `summary.json` z tą samą kolejnością kluczy, te same prefiksy linii wyjścia (czyta je skill `review-changes`, krok 4b).
 - Składnia: `cargo xtask mutants [opcje]` (= dzisiejsze `run`), `cargo xtask mutants:install`, `cargo xtask mutants:sandbox-check`; usage: `usage: cargo xtask mutants [options] | mutants:install | mutants:sandbox-check`, exit 64.
-- `REPO_INPUTS`: bez `package.json` (po etapie 0 nikt go nie czyta) i — po etapie 4/5 — bez `e2e/gpui`; test pokrycia zbioru przeportowany (skan `include_str!`/`include_bytes!` i `repository_root().join` w core i kliencie).
+- `REPO_INPUTS`: bez `package.json` (po etapie 0 nie czyta go żaden test core ani klienta) i — po etapie 4/5 — bez `e2e/gpui`; test pokrycia zbioru przeportowany (skan `include_str!`/`include_bytes!` i `repository_root().join` w core i kliencie).
 - Usunąć `scripts/mutants.mjs` i jego test; komentarze w `src-gpui/.config/mutants.toml` i `nextest.toml`; `CLAUDE.md` (Hard rules: „Mutation testing only through `cargo xtask mutants`”, `bwrap_args`, `scope_args`, `PROBE` w `src-gpui/xtask/src/mutants/`); `testing.md` (Mutation testing); skille `review-changes` (krok 4b, „Suggested checks”) i `deep-review`; dopiski statusu ADR 0073 i 0074.
 
 Bramki: testy xtask; `cargo xtask mutants:sandbox-check` (lekkie, bez buildu) → `mutants: the sandbox holds (19 checks)`; `cargo xtask mutants --list --crate client` (pojedynczo). Pełnego przebiegu mutantów nie trzeba.
@@ -285,4 +285,13 @@ Przykładowe polecenie startowe: „Zrealizuj etap N planu `docs/plans/tooling-i
 
 ## Stan realizacji
 
-Nic nie zrealizowano. Etapy: 0 –, 1 –, 2 –, 3 –, 4 –, 5a –, 5b –, 6a –, 6b –, 7 –.
+Etapy: 0 ✓, 1 –, 2 –, 3 –, 4 –, 5a –, 5b –, 6a –, 6b –, 7 –.
+
+**Etap 0** (commit `feat(xtask): skeleton of cargo xtask, the alias and the proxy commands`; hash dopisuje następny etap). Crate `src-gpui/xtask/` (`main.rs`, `root.rs`, `process.rs`, `tasks.rs`, testy procesowe w `tests/xtask/`), alias w `/.cargo/config.toml`, 21 komend z tabeli oznaczonych „0”, ADR 0082. Odstępstwa i ustalenia:
+- Skrypty `package.json` przeportowanych komend to `cargo xtask <nazwa> --`, nie `cargo xtask <nazwa>`: `bun run X -- …` zdejmuje jeden `--`, a xtask (D3) drugi, więc bez końcowego `--` `bun run test:backend:integration -- -- --nocapture` przestałby działać. Pilnuje tego test xtask (czyta `package.json`; usunąć w etapie 7 razem z dev-zależnością `serde_json`).
+- `package.json` nie ma już pola `version` (D10); testy wersji w `about.rs`, `release_profile.rs` i `test_packaging.py` czytają `[workspace.package].version`. ADR 0061 dostał dopisek statusu (jego „`package.json` carries the same value”), poza listą D13.
+- `test:tools` i komendy testowe idą jeszcze przez `node scripts/cargo-dev.mjs` (mold); `quality` uruchamia części JS bezpośrednio (`node …`, `bun run lint`/`format:check`), a `test:all` kończy się `node e2e/gpui/gpui-e2e.js`. `test:gpui-tools` w `package.json` zostaje bez zmian do etapu 1.
+- Sprawdzone ręcznie: `cargo run` robi `exec` (rodzicem xtask jest powłoka, PID ten sam); `cargo xtask test:rust` przechodzi także po zmianie źródeł xtask; `LD_LIBRARY_PATH` dopisany przez `cargo run` nie powoduje przebudowań na zmianę z bezpośrednim `cargo nextest`; `cargo tree` core i klienta identyczne z `64bfb15`; `cargo fetch --locked --offline` na samych manifestach z zaślepkami jak w Dockerfile'ach przechodzi (bez zaślepki `main.rs` pada).
+- Monity uprawnień: nie dało się sprawdzić w tej sesji (wywołania szły w trybie bez monitów); do obserwacji przy pierwszej sesji w trybie z monitami.
+- Nie uruchomione: `build:linux:docker` (Docker; prawdziwy build pakietów przed wydaniem), `gpui:fonts` (przebudowuje instancje), okno `gpui:dev` (tylko `--identifier`).
+- Bramki: `bun run test:all` (quality, 3157 testów Rusta, E2E 61/61), `cargo xtask test:packaging`, `lock:sources`, `rust:fmt`, `rust:clippy`. `/review-changes`: runda 1 — 5 znalezisk P3 (dokumentacja: `linux-packaging.md`, `CLAUDE.md`, ten wpis, ADR 0061), runda 2 — 1 znalezisko P3 (wiersz `xtask` w tabeli „Test binaries” w `testing.md`), runda 3 — 2 znaleziska P3 w `testing.md` (zdanie o `package.json` w „Mutation testing”, `test:tools` na liście komend przez mold), runda 4 — 0 znalezisk; wszystkie poprawione.

@@ -18,9 +18,11 @@ COPY src-gpui/Cargo.toml src-gpui/Cargo.lock ./src-gpui/
 COPY src-gpui/crates/media_tagger_core/Cargo.toml ./src-gpui/crates/media_tagger_core/
 COPY src-gpui/crates/media_tagger_client/Cargo.toml ./src-gpui/crates/media_tagger_client/
 COPY src-gpui/crates/media_tagger_gpui/Cargo.toml ./src-gpui/crates/media_tagger_gpui/
+COPY src-gpui/xtask/Cargo.toml ./src-gpui/xtask/
 RUN for crate in media_tagger_core media_tagger_client media_tagger_gpui; do \
       mkdir -p "src-gpui/crates/$crate/src" && touch "src-gpui/crates/$crate/src/lib.rs"; \
     done \
+    && mkdir -p src-gpui/xtask/src && touch src-gpui/xtask/src/main.rs \
     && cargo fetch --manifest-path src-gpui/Cargo.toml --locked
 COPY . .
 

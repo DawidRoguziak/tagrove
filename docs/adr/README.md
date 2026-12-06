@@ -98,11 +98,11 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0058](0058-gpui-animated-pictures-stream-reduced-frames-within-one-frame-budget.md) | The GPUI interface plays animated pictures as a stream of reduced frames within one frame budget | Accepted; its fixed room of 128 MiB for the tiles' decoders superseded by [0068](0068-gpui-animation-budgets-from-the-memory-the-machine-has.md), and its WebP and APNG tiles that wait for the lightbox by [0067](0067-animated-webp-and-png-told-by-their-header-at-indexing.md) | 2026-11-29 |
 | [0059](0059-release-profile-opens-the-tauri-library-without-migration.md) | The GPUI binary takes the release identifier and opens the Tauri library without a migration | Accepted | 2026-11-29 |
 | [0060](0060-one-cargo-workspace-with-the-core-in-src-gpui.md) | One Cargo workspace, `src-gpui/`, with the core as a member | Accepted | 2026-11-29 |
-| [0061](0061-packages-ship-the-gpui-binary-with-git-sources-in-the-flatpak.md) | The three Linux packages ship the GPUI binary; the Flatpak builds Git sources offline | Accepted | 2026-11-29 |
+| [0061](0061-packages-ship-the-gpui-binary-with-git-sources-in-the-flatpak.md) | The three Linux packages ship the GPUI binary; the Flatpak builds Git sources offline | Accepted; its "`package.json` carries the same value" superseded by [0082](0082-developer-tooling-in-rust-cargo-xtask.md) | 2026-11-29 |
 | [0062](0062-flatpak-uses-the-freedesktop-runtime.md) | The Flatpak uses the Freedesktop runtime, not GNOME | Accepted | 2026-11-29 |
 | [0063](0063-gpui-e2e-control-surface-facts-locate-and-dialog-answers.md) | The GPUI E2E control surface reports more facts, locates named targets, and answers file dialogs from a queue in the E2E build | Accepted | 2026-11-29 |
 | [0064](0064-remove-the-tauri-era-window-driver-guards.md) | The window driver drops the guards of the removed Tauri runner, its lock and its driver ports | Accepted | 2026-11-29 |
-| [0065](0065-test-build-profile-consolidated-test-binaries-and-nextest.md) | Test build profile, consolidated test binaries and nextest as the default runner; mold only through a wrapper of the development commands | Accepted | 2026-11-30 |
+| [0065](0065-test-build-profile-consolidated-test-binaries-and-nextest.md) | Test build profile, consolidated test binaries and nextest as the default runner; mold only through a wrapper of the development commands | Accepted; its "there is no `.cargo/config.toml`" superseded by [0082](0082-developer-tooling-in-rust-cargo-xtask.md) | 2026-11-30 |
 | [0066](0066-gpui-tiles-compose-large-gifs-on-a-compact-canvas.md) | A tile composes a large GIF or APNG on a compact canvas of its own | Accepted | 2026-12-01 |
 | [0067](0067-animated-webp-and-png-told-by-their-header-at-indexing.md) | Animated WebP and PNG files are told by their header when they are indexed | Accepted | 2026-12-01 |
 | [0068](0068-gpui-animation-budgets-from-the-memory-the-machine-has.md) | The animations' budgets come from the memory the machine has | Accepted | 2026-12-01 |
@@ -119,3 +119,4 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0079](0079-tag-icons-are-exactly-64-px.md) | Tag icons are exactly 64 px | Accepted; its size superseded by [0081](0081-tag-icons-are-32-px.md) | 2026-12-05 |
 | [0080](0080-the-tags-page-in-the-settings.md) | The tags page in the settings | Accepted | 2026-12-05 |
 | [0081](0081-tag-icons-are-32-px.md) | Tag icons are 32 px | Accepted | 2026-12-05 |
+| [0082](0082-developer-tooling-in-rust-cargo-xtask.md) | Developer tooling in Rust (`cargo xtask`), without Bun and Node | Accepted | 2026-12-06 |

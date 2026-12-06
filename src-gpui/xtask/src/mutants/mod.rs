@@ -372,6 +372,7 @@ fn run_in_sandbox(
     let mut last_watch = Instant::now();
     let code = supervise::supervise(
         process::command(Path::new(&layout.root), "systemd-run").args(&args),
+        || signals.interrupted(),
         || {
             if signals.interrupted() {
                 return Some("interrupted");

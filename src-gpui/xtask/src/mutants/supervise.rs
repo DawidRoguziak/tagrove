@@ -71,9 +71,12 @@ impl Drop for Signals {
 
 /// Spawns `command` and waits for it. Every tick, `check` may name a reason to stop; then the
 /// reason is printed as `mutants: stopping: <reason>`, `stop` runs once, and the run ends with
-/// [`STOPPED`] when the child is gone.
+/// [`STOPPED`] when the child is gone. A child that is gone before `check` saw a reason still
+/// counts as stopped when `interrupted` says so: a Ctrl-C in the terminal reaches the child's
+/// process group too, and the child can die of it before the next tick reads the flag.
 pub fn supervise(
     command: &mut Command,
+    interrupted: impl Fn() -> bool,
     mut check: impl FnMut() -> Option<&'static str>,
     stop: impl FnOnce(&Child),
 ) -> u8 {
@@ -85,6 +88,9 @@ pub fn supervise(
         match child.try_wait() {
             Ok(Some(status)) => {
                 return if stop.is_none() {
+                    STOPPED
+                } else if interrupted() {
+                    eprintln!("mutants: stopping: interrupted");
                     STOPPED
                 } else {
                     exit_code_of(status)
@@ -138,10 +144,19 @@ mod tests {
 
     #[test]
     fn the_childs_code_passes_through_a_signal_maps_to_128_plus_it_a_spawn_error_to_127() {
-        assert_eq!(supervise(&mut sh("exit 2"), || None, |_| {}), 2);
-        assert_eq!(supervise(&mut sh("kill -TERM $$"), || None, |_| {}), 143);
+        let calm = || false;
+        assert_eq!(supervise(&mut sh("exit 2"), calm, || None, |_| {}), 2);
         assert_eq!(
-            supervise(&mut Command::new("/nonexistent/program"), || None, |_| {}),
+            supervise(&mut sh("kill -TERM $$"), calm, || None, |_| {}),
+            143
+        );
+        assert_eq!(
+            supervise(
+                &mut Command::new("/nonexistent/program"),
+                calm,
+                || None,
+                |_| {}
+            ),
             127
         );
     }
@@ -153,6 +168,7 @@ mod tests {
         let started = Instant::now();
         let code = supervise(
             &mut sh("exec sleep 30"),
+            || false,
             || {
                 checks.set(checks.get() + 1);
                 (checks.get() >= 2).then_some("interrupted")
@@ -172,10 +188,26 @@ mod tests {
     fn a_child_that_ends_by_itself_after_a_stop_still_counts_as_stopped() {
         let code = supervise(
             &mut sh("sleep 0.5; exit 0"),
+            || false,
             || Some("target-mutants passed 80 GiB"),
             |_| {},
         );
         assert_eq!(code, STOPPED);
+    }
+
+    #[test]
+    fn a_child_killed_by_the_terminals_ctrl_c_before_the_check_counts_as_stopped() {
+        // The terminal's SIGINT reaches the child's group as well: the child dies of it while
+        // the flag is set, before `check` ran in that tick.
+        let stops = Cell::new(0);
+        let code = supervise(
+            &mut sh("kill -INT $$"),
+            || true,
+            || None,
+            |_| stops.set(stops.get() + 1),
+        );
+        assert_eq!(code, STOPPED);
+        assert_eq!(stops.get(), 0, "the child is gone; nothing to stop");
     }
 
     #[test]

@@ -22,6 +22,8 @@ mod fixtures;
 #[allow(dead_code)]
 mod fsx;
 #[allow(dead_code)]
+mod gpui_control;
+#[allow(dead_code)]
 mod scenarios;
 #[allow(dead_code)]
 mod seed;

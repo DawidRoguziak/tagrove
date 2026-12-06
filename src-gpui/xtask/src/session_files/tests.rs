@@ -145,34 +145,6 @@ fn a_manifest_that_is_not_this_sessions_own_scratch_is_refused() {
 }
 
 #[test]
-fn the_profile_is_the_one_of_the_e2e_identifier_in_the_scratch_root_only() {
-    let scratch = Path::new("/tmp/media-tagger-gpui-control-x");
-    assert_eq!(
-        profile_directory(scratch, EXPECTED_IDENTIFIER),
-        Ok(scratch.join("data").join(EXPECTED_IDENTIFIER))
-    );
-    for identifier in [
-        "com.example.mediatagger",
-        "../x",
-        "com.example.mediatagger.gpui.dev",
-    ] {
-        let error = profile_directory(scratch, identifier).expect_err(identifier);
-        assert!(
-            error.starts_with("Refusing unsafe GPUI app data cleanup: "),
-            "{error}"
-        );
-    }
-    assert_eq!(
-        profile_directory(Path::new("relative"), EXPECTED_IDENTIFIER),
-        Err("Refusing: the session scratch path is not absolute.".to_owned())
-    );
-    assert_eq!(
-        profile_directory(Path::new("/tmp/other"), EXPECTED_IDENTIFIER),
-        Err("Refusing: the session scratch path is not a GPUI controller root.".to_owned())
-    );
-}
-
-#[test]
 fn copy_corrupt_and_touch_change_files_of_the_session_only() {
     let session = session(json!({}));
     let tmp = Some(session.tmp.as_path());

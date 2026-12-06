@@ -16,13 +16,13 @@ use std::{
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
 use serde_json::{Map, Value};
 
-use crate::{fixtures, fsx, seed};
+use crate::{
+    fixtures, fsx,
+    gpui_control::scratch::{profile_directory, EXPECTED_IDENTIFIER, SCRATCH_PREFIX},
+    seed,
+};
 
 pub const DATABASE_FILE: &str = "media.db";
-/// The name every scratch root of a session begins with.
-pub const SCRATCH_PREFIX: &str = "media-tagger-gpui-control-";
-/// The one profile identifier of a session (`EXPECTED_IDENTIFIER` of the driver).
-pub const EXPECTED_IDENTIFIER: &str = "com.example.mediatagger.gpui.e2e";
 /// Files of the scratch root itself that hold the session together.
 const PROTECTED: [&str; 3] = ["owner", "control.sock", "Xauthority"];
 
@@ -44,34 +44,6 @@ pub fn read_manifest(evidence: &Path) -> Result<Value, String> {
     let text =
         fs::read_to_string(&file).map_err(|error| fsx::node_message(&error, "open", &file))?;
     serde_json::from_str(&text).map_err(|error| error.to_string())
-}
-
-/// The profile directory of the GPUI E2E identifier inside the session scratch, the only app
-/// data the controller ever removes.
-pub fn profile_directory(scratch: &Path, identifier: &str) -> Result<PathBuf, String> {
-    if !scratch.is_absolute() {
-        return Err("Refusing: the session scratch path is not absolute.".to_owned());
-    }
-    if !scratch
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().starts_with(SCRATCH_PREFIX))
-    {
-        return Err("Refusing: the session scratch path is not a GPUI controller root.".to_owned());
-    }
-    let data_home = fsx::normalize(scratch).join("data");
-    let directory = fsx::resolve(&data_home, Path::new(identifier));
-    if identifier != EXPECTED_IDENTIFIER
-        || directory.parent() != Some(data_home.as_path())
-        || directory
-            .file_name()
-            .is_none_or(|name| name != EXPECTED_IDENTIFIER)
-    {
-        return Err(format!(
-            "Refusing unsafe GPUI app data cleanup: {}",
-            directory.display()
-        ));
-    }
-    Ok(directory)
 }
 
 /// The scratch root, media directory and profile of a manifest, after the checks that make it

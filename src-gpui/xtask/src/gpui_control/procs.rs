@@ -1,0 +1,263 @@
+//! The process groups the driver owns (port of `liveGroupMembers›, `stopOwnedGroup› and the
+//! `children› of `gpui-control.js›). Every long-lived child (Xvfb, the application, a build)
+//! gets a process group of its own, so the driver can stop it together with its helpers and
+//! never touches a process that is not its own: signals go to `-pgid›, never to a name.
+
+use std::{
+    fs, io,
+    os::unix::process::CommandExt,
+    path::Path,
+    process::{Child, Command},
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
+
+use super::queue::SESSION_STOPPING;
+use crate::fsx;
+
+/// The processes of group `group› that live: not zombies (they cannot touch files, and their
+/// parent reaps them). `proc_root› is `/proc› (a parameter for the tests).
+pub fn live_group_members(proc_root: &Path, group: u32) -> io::Result<Vec<u32>> {
+    let mut members = Vec::new();
+    for entry in fs::read_dir(proc_root)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let stat = match fs::read(proc_root.join(&name).join("stat")) {
+            Ok(stat) => String::from_utf8_lossy(&stat).into_owned(),
+            Err(error) if is_gone(&error) => continue,
+            Err(error) => return Err(error),
+        };
+        // The fields after the command name, which is in parentheses and may hold anything.
+        let Some(close) = stat.rfind(')') else {
+            continue;
+        };
+        let fields: Vec<&str> = stat.get(close + 2..).unwrap_or("").split(' ').collect();
+        let alive = fields.first().is_some_and(|state| *state != "Z");
+        let pgrp = fields.get(2).and_then(|field| field.parse::<u32>().ok());
+        if alive && pgrp == Some(group) {
+            if let Ok(pid) = name.parse() {
+                members.push(pid);
+            }
+        }
+    }
+    members.sort_unstable();
+    Ok(members)
+}
+
+fn is_gone(error: &io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ESRCH))
+}
+
+/// Stops the process group `group›: SIGTERM, then SIGKILL, each followed by up to `attempts›
+/// looks every `interval› for a group with no live member. A group that is gone is no error,
+/// so stopping twice is fine.
+pub fn stop_group(
+    proc_root: &Path,
+    group: u32,
+    attempts: u32,
+    interval: Duration,
+) -> Result<(), String> {
+    stop_group_with(proc_root, group, attempts, interval, &kill_group)
+}
+
+/// Signals every process of group `group›. Only a group this driver created is ever named.
+fn kill_group(group: u32, signal: i32) -> io::Result<()> {
+    // SAFETY: kill takes two integers; the negative pid names the process group.
+    let result = unsafe { libc::kill(-(group as libc::pid_t), signal) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// [`stop_group›] with the signal as a parameter, so a test can stop a group that only a fake
+/// `/proc› knows without signalling anything.
+fn stop_group_with(
+    proc_root: &Path,
+    group: u32,
+    attempts: u32,
+    interval: Duration,
+    kill: &dyn Fn(u32, i32) -> io::Result<()>,
+) -> Result<(), String> {
+    if group == 0 {
+        return Ok(());
+    }
+    let live = || {
+        live_group_members(proc_root, group)
+            .map_err(|error| fsx::node_message(&error, "scandir", proc_root))
+    };
+    for signal in [libc::SIGTERM, libc::SIGKILL] {
+        if live()?.is_empty() {
+            return Ok(());
+        }
+        if let Err(error) = kill(group, signal) {
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                return Err(format!("kill {group}: {error}"));
+            }
+        }
+        for _ in 0..attempts {
+            if live()?.is_empty() {
+                return Ok(());
+            }
+            thread::sleep(interval);
+        }
+    }
+    Err(format!(
+        "Owned process group {group} did not stop; preserving temporary data."
+    ))
+}
+
+/// [`stop_group›] on the real `/proc› with the driver's own patience: 20 looks, 100 ms apart.
+pub fn stop_owned_group(group: u32) -> Result<(), String> {
+    stop_group(Path::new("/proc"), group, 20, Duration::from_millis(100))
+}
+
+/// Why a process could not be started.
+#[derive(Debug)]
+pub enum SpawnError {
+    /// The session is stopping or stopped; nothing was started.
+    Stopping,
+    Io(io::Error),
+}
+
+impl std::fmt::Display for SpawnError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Stopping => formatter.write_str(SESSION_STOPPING),
+            Self::Io(error) => error.fmt(formatter),
+        }
+    }
+}
+
+/// A child in a process group of its own.
+#[derive(Debug)]
+pub struct OwnedChild {
+    pub pid: u32,
+    child: Mutex<Child>,
+}
+
+impl OwnedChild {
+    /// Whether the child has exited (and collects it, so it is no zombie).
+    pub fn exited(&self) -> bool {
+        self.child
+            .lock()
+            .map_or(true, |mut child| !matches!(child.try_wait(), Ok(None)))
+    }
+
+    /// Takes the stdout pipe of the child, if it was piped.
+    pub fn take_stdout(&self) -> Option<std::process::ChildStdout> {
+        self.child
+            .lock()
+            .ok()
+            .and_then(|mut child| child.stdout.take())
+    }
+
+    /// Takes the stdin pipe of the child, if it was piped.
+    pub fn take_stdin(&self) -> Option<std::process::ChildStdin> {
+        self.child
+            .lock()
+            .ok()
+            .and_then(|mut child| child.stdin.take())
+    }
+
+    /// Takes the stderr pipe of the child, if it was piped.
+    pub fn take_stderr(&self) -> Option<std::process::ChildStderr> {
+        self.child
+            .lock()
+            .ok()
+            .and_then(|mut child| child.stderr.take())
+    }
+
+    /// Waits for the child to exit and collects it.
+    pub fn wait(&self) -> io::Result<std::process::ExitStatus> {
+        self.child
+            .lock()
+            .map_err(|_| io::Error::other("the child lock is poisoned"))?
+            .wait()
+    }
+}
+
+#[derive(Debug, Default)]
+struct Owned {
+    stopping: bool,
+    children: Vec<Arc<OwnedChild>>,
+}
+
+/// The children of a session. Checking that the session is not stopping, starting the
+/// process and adding it to the list happen under one lock, so a process can never start
+/// after the cleanup took the list: an interrupted start does not leave a second Xvfb behind.
+#[derive(Debug, Default)]
+pub struct OwnedChildren {
+    inner: Mutex<Owned>,
+}
+
+impl OwnedChildren {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Starts `command› in a process group of its own, unless the session is stopping.
+    pub fn spawn(&self, command: &mut Command) -> Result<Arc<OwnedChild>, SpawnError> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| SpawnError::Io(io::Error::other("the children lock is poisoned")))?;
+        if inner.stopping {
+            return Err(SpawnError::Stopping);
+        }
+        command.process_group(0);
+        let child = command.spawn().map_err(SpawnError::Io)?;
+        let owned = Arc::new(OwnedChild {
+            pid: child.id(),
+            child: Mutex::new(child),
+        });
+        inner.children.push(Arc::clone(&owned));
+        Ok(owned)
+    }
+
+    /// Whether the session has begun to stop.
+    pub fn is_stopping(&self) -> bool {
+        self.inner.lock().map_or(true, |inner| inner.stopping)
+    }
+
+    /// Marks the session as stopping, so nothing starts any more, and hands over the
+    /// children that still run, the last started first: the order they are stopped in.
+    pub fn begin_stopping(&self) -> Vec<Arc<OwnedChild>> {
+        let mut inner = match self.inner.lock() {
+            Ok(inner) => inner,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        inner.stopping = true;
+        let mut children = inner.children.clone();
+        children.reverse();
+        children
+    }
+
+    /// Stops the process group of `child›, collects the child and forgets it. A group that does
+    /// not stop stays listed, so the cleanup can say so and be tried again.
+    pub fn retire(&self, child: &Arc<OwnedChild>) -> Result<(), String> {
+        stop_owned_group(child.pid)?;
+        let _ = child.wait();
+        self.forget(child);
+        Ok(())
+    }
+
+    /// Forgets `child› without stopping it (a child that has already exited).
+    pub fn forget(&self, child: &Arc<OwnedChild>) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.children.retain(|owned| !Arc::ptr_eq(owned, child));
+        }
+    }
+
+    /// The number of children that are still listed.
+    pub fn count(&self) -> usize {
+        self.inner.lock().map_or(0, |inner| inner.children.len())
+    }
+}
+
+#[cfg(test)]
+mod tests;

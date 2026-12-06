@@ -39,7 +39,7 @@ Source archive collection and a full dependency license audit remain release tas
 
 ## Privacy gate and release inputs
 
-Run `bun run privacy:check` or `python3 scripts/privacy-check.py` with Gitleaks 8.30.1 on `PATH`. `scripts/install-gitleaks.sh` downloads the pinned Linux x86_64 release and checks its SHA-256. Python 3.12 or later is required for source preparation.
+Run `cargo xtask privacy:check` or `python3 scripts/privacy-check.py` with Gitleaks 8.30.1 on `PATH`. `scripts/install-gitleaks.sh` downloads the pinned Linux x86_64 release and checks its SHA-256. Python 3.12 or later is required for source preparation.
 
 The gate scans every complete reachable Git object across local branches, remote-tracking branches and tags, including commit/tag metadata. It also checks tracked working files and staged blobs. It rejects shallow history, grafts and replacement refs. Gitleaks uses its default rules with decoding/archive traversal enabled, an explicit configuration and an empty ignore file. Local ignore settings and inline allow comments cannot suppress findings. Untracked and ignored working materials are outside this command's scope; release inputs come solely from a clean committed tree. A package build from a checkout with uncommitted changes skips this gate and is no release (next paragraph).
 
@@ -87,12 +87,12 @@ A `Checksum mismatch` for one of these means upstream re-published the asset, no
 1. Download the asset into an empty temporary directory with `curl -fL`, and review what changed upstream (release notes, commit history).
 2. Compute `sha256sum` of the downloaded file yourself. Never copy a checksum from the build error or from upstream text without having the file.
 3. Update the `sha256` field (and the `url` if it changed) in `appimage-tools.json`. For the runtime, also update the commit in `packaging/linux/licenses/SOURCES.json` to the commit that built the new asset.
-4. Run `bun run test:packaging`, then `./scripts/build-linux-docker.sh --format appimage` and the runtime verification below. Before the pin edits are committed this builds the working tree (`<commit>-dirty`, no release); commit them and build again for a package you publish.
+4. Run `cargo xtask test:packaging`, then `./scripts/build-linux-docker.sh --format appimage` and the runtime verification below. Before the pin edits are committed this builds the working tree (`<commit>-dirty`, no release); commit them and build again for a package you publish.
 5. Delete the temporary download.
 
 ## Verification
 
-With the pinned Gitleaks on `PATH`, run `bun run test:privacy` for synthetic secrets, staged/history-only leaks, nested private files, shallow histories and exact source archives. Run `bun run test:packaging` or `python3 -m unittest discover -s packaging/tests -v` for source generation, publication validation, checksum inventory, duplicate-bundle rejection, failed-build preservation, and rollback after a later format fails to publish. Test fixtures use temporary directories.
+With the pinned Gitleaks on `PATH`, run `cargo xtask test:privacy` for synthetic secrets, staged/history-only leaks, nested private files, shallow histories and exact source archives. Run `cargo xtask test:packaging` or `python3 -m unittest discover -s packaging/tests -v` for source generation, publication validation, checksum inventory, duplicate-bundle rejection, failed-build preservation, and rollback after a later format fails to publish. Test fixtures use temporary directories.
 
 For each actual package, verify the SHA256SUMS file in its format directory. Flatpak export imports the generated bundle into a disposable OSTree repository and runs `ostree fsck`. Package builds check x86_64 ELF architecture, libmpv linkage, the absence of GTK and WebKitGTK, ffmpeg/ffprobe execution, a generated image frame and that ffmpeg lists the `libdav1d` decoder (FFmpeg's own `av1` decoder works only through a hardware decoder, so without dav1d AV1 videos get neither thumbnails nor playback; the Flatpak builds dav1d and enables it, AppImage and native take a distribution ffmpeg built with it). AppImage checks that no Vulkan loader is inside. These checks do not establish rendering, audio output or file-dialog behavior.
 

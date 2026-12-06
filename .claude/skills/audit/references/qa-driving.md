@@ -3,16 +3,26 @@
 You drive a running session; the clerk started it. Use the literal session ID from your brief
 wherever this page writes `<id>`, and `docs/review/<run>` for `<run>`. The full command
 reference is in [verify-mediatagger](../../verify-mediatagger/SKILL.md) (Drive, Native input,
-Session states) and `bun run app:control help`.
+Session states) and `cargo xtask gpui:control help`.
+
+> **Not runnable at present.** The loop, oracles and traps below were written for the removed
+> Tauri driver `app:control` (epic E22). Its commands `fill`, `select`, `scroll`, `resize`,
+> `native`, `alert` and `inspect`, its WebdriverIO selectors and its `console.jsonl` have no
+> counterpart in `cargo xtask gpui:control`, whose window has no DOM and is read through the
+> state probe (`probe`, `wait <fact>`, `locate`, `dialog`). The QA stages are unavailable until
+> this page, the [scenario catalog](../../../../docs/development/audit/qa-scenarios.md) and the
+> scripts are ported to `gpui:control`
+> ([status](../../../../docs/development/audit/README.md#status-after-the-cutover)).
 
 ## Loop
 
-1. `bun run app:control doctor <id>`: continue only with `state: ok`. It prints the scan root
+1. `cargo xtask gpui:control doctor <id>`: continue only with `state: ok`. It prints the scan root
    (`<scratch>/media`) and the app-data directory.
-2. Act with one command at a time: `click`, `dblclick`, `modclick`, `fill`, `select`, `keys`,
-   `drag`, `wheel`, `scroll`, `resize`, `native`, `alert`.
-3. Observe: `wait <selector|idle> [state] [ms]`, `inspect [selector]`, `screenshot` (then Read
-   the PNG), `logs`.
+2. Act with one command at a time (the command list of the removed `app:control`): `click`,
+   `dblclick`, `modclick`, `fill`, `select`, `keys`, `drag`, `wheel`, `scroll`, `resize`,
+   `native`, `alert`.
+3. Observe (`app:control`): `wait <selector|idle> [state] [ms]`, `inspect [selector]`,
+   `screenshot` (then Read the PNG), `logs`.
 4. Check the oracle the catalog names before you call a step passed.
 
 ## Oracles
@@ -24,7 +34,7 @@ Session states) and `bun run app:control help`.
   while a backup import runs.
 - **Files in the copy:** `ls -la`, `stat` below `<scratch>/media/`. Change them only with
   `qa_fs.py`.
-- **Logs:** `artifacts/app-control/<id>/console.jsonl` (frontend console, window errors,
+- **Logs** (as `app:control` wrote them): `artifacts/app-control/<id>/console.jsonl` (frontend console, window errors,
   unhandled rejections, alerts, capture gaps) and `process.log` (driver, WebKit and app
   stdout/stderr, Rust panics and perf lines). `actions.jsonl` has every command with its
   timestamp; cite those lines as evidence.

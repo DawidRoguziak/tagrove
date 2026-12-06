@@ -1,6 +1,6 @@
 # 0060: One Cargo workspace, `src-gpui/`, with the core as a member
 
-- Status: Accepted
+- Status: Accepted; its `bun run lock:sources` is `cargo xtask lock:sources` since [0082](0082-developer-tooling-in-rust-cargo-xtask.md)
 - Date: 2026-11-29
 - Areas: build, workspace, dependencies, architecture tests
 - Related: [setup and build](../development/setup-and-build.md), [testing](../development/testing.md), [system overview](../architecture/system-overview.md), supersedes the two-workspace part of [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md) and the Tauri adapter part of [ADR 0034](0034-tauri-independent-backend-core.md)

@@ -10,9 +10,9 @@ verdict.
 Run code only when a verdict depends on a runtime fact the code can't show, such as event
 order, WebKit behavior, actual SQL plans, or a payload Rust really accepts. Pick the lowest
 layer from the [test matrix](../../../../docs/development/testing.md#choosing-the-test-level)
-and inspect the current package scripts first.
+and inspect the current developer commands first (`cargo xtask help`).
 
-- Use focused Vitest, Rust unit and integration tests, and desktop E2E.
+- Use focused Rust unit and integration tests, window tests and the window session (`cargo xtask test:e2e:gpui`).
 - New probes stay inside the run directory and use synthetic fixtures. Never change app code
   to make a check pass.
 - Environment failures are gaps, not reproductions of a defect.
@@ -27,7 +27,7 @@ processes by name, and never delete a lock just because a client can't connect.
 ## Desktop checks
 
 1. Use [verify-mediatagger](../../verify-mediatagger/SKILL.md) and its feature recipes.
-2. Start with `bun run app:control start`, keep the foreground session alive, wait for
+2. Start with `cargo xtask gpui:control start`, keep the foreground session alive, wait for
    `READY`, then run `doctor`. The controller supplies synthetic media, temporary XDG
    directories and a private display.
 3. Before interacting, record the session identity, title, app-data root and display. Never
@@ -48,7 +48,7 @@ Controller limits that shape a proof:
   as listed in the verification skill;
 - Xvfb has no window manager: maximize, minimize and minimum window size cannot be proven.
 
-If you need to test dev-mode behavior itself, use `bun run tauri:dev` with fresh temporary
+If you need to test dev-mode behavior itself, use `cargo xtask gpui:dev` with fresh temporary
 `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_RUNTIME_DIR`, synthetic media and
 a private display. Read the profile isolation section of
 [system-overview.md](../../../../docs/architecture/system-overview.md) first.
@@ -63,4 +63,4 @@ a private display. Read the profile isolation section of
 - Known limits stay explicit gaps: native dialogs, MP4 pixels under Xvfb, and missing drivers.
 - When done, stop the owned session and confirm that the processes exited and the temporary
   data is gone. Copy sanitized evidence into `verification/` and link any originals left in
-  the ignored `artifacts/app-control/`.
+  the ignored `artifacts/gpui-control/`.

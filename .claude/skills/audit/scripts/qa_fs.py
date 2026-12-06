@@ -57,7 +57,7 @@ def session_context(repo: Path, run: dict) -> dict:
     active = run.get("active_session") or {}
     session_id = active.get("id", "")
     require(SESSION_ID.match(session_id) is not None, "no READY QA session is recorded in run.json")
-    manifest = lib.read_json(repo / "artifacts" / "app-control" / session_id / "session.json")
+    manifest = lib.read_json(repo / "artifacts" / "gpui-control" / session_id / "session.json")
     require(manifest.get("id") == session_id and manifest.get("status") in ("ready", "tainted"),
             "the session manifest is not a live session")
     tmpdir = os.path.realpath(run["qa_tmpdir"])

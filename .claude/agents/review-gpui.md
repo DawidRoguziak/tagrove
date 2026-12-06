@@ -110,7 +110,7 @@ Use `LSP` `findReferences` to find every sender of an input and every reader of 
   cases and their confirmations, and their tests use fresh temporary roots.
 - **Dependencies.** GPUI comes only from `zed-industries/zed` at one pinned `rev` (ADR 0036); no
   `gpui-pre` or `gpui-component`. `src-gpui/Cargo.lock` changes only with an intended
-  dependency change, and `bun run lock:sources` keeps it to reviewed sources.
+  dependency change, and `cargo xtask lock:sources` keeps it to reviewed sources.
 - **Tests.** Models are tested with `FakeBackend` on `ManualExecutor` (deterministic, virtual
   clock), views in window tests on GPUI's test platform. A test that sleeps, reads wall-clock
   time or needs a display is fragile. Report a missing test only when a race, a data-safety path

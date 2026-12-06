@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Run every desktop E2E spec once, serially, each on a fresh private display and XDG root.
 
+Unavailable: the Tauri desktop specs it lists (e2e/specs) left in E22; the command is the
+window session runner (cargo xtask test:e2e:gpui) only by a mechanical rename. The QA stages
+stay unavailable until they move to cargo xtask gpui:control (docs/development/audit/README.md).
+
   run_e2e_sweep.py --run <dir> [--list] [--only a,b] [--perf] [--timeout 3600]
 
 Items: every spec in e2e/specs with its opt-in flag from the testing.md table (plus
@@ -8,7 +12,7 @@ MEDIATAGGER_PERF=1 for grid-baseline), an extra reduced-motion pass for the spec
 MEDIATAGGER_REDUCED_MOTION, the gallery-scale harness (default, GALLERY_MILLION,
 GALLERY_PERFORMANCE), and with --perf the ignored grid_baseline and tag_save_benchmark Rust
 diagnostics. Results: <run>/qa/sweep/<item>.json and summary.json; logs next to them.
-Refuses to start while artifacts/app-control/active.lock exists (shared dist/, target-e2e and
+Refuses to start while artifacts/gpui-control/active.lock exists (shared dist/, target-e2e and
 ports). Spec items get a private motion preference (GTK settings.ini + GSettings keyfile in
 the temporary XDG_CONFIG_HOME; animations off for +reduced-motion, on otherwise). Temporary XDG roots live in /tmp/mediatagger-sweep-*; FUSE mounts are unmounted and the
 root removed after every item. Never touches the audit dataset.
@@ -78,7 +82,7 @@ def command_for(item: dict) -> list[str]:
     # DISPLAY and XAUTHORITY come from xvfb-run -a; the private-display guard (src-gpui/xtask/src/display.rs) requires them to match the
     # private Xvfb and MEDIATAGGER_NATIVE_DISPLAY for every native screenshot.
     inner = ('export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; '
-             f"exec bun run test:e2e:tauri --spec {item['spec']}")
+             f"exec cargo xtask test:e2e:gpui --spec {item['spec']}")
     return ["dbus-run-session", "--", "xvfb-run", "-a", "-s", XVFB, "sh", "-c", inner]
 
 
@@ -122,8 +126,8 @@ def unmount_fuse(root: Path) -> None:
 
 
 def run_item(repo: Path, out: Path, item: dict, timeout: int) -> dict:
-    if (repo / "artifacts" / "app-control" / "active.lock").exists():
-        return {**item, "status": "blocked", "summary": "app:control active.lock present"}
+    if (repo / "artifacts" / "gpui-control" / "active.lock").exists():
+        return {**item, "status": "blocked", "summary": "gpui:control active.lock present"}
     root = Path(tempfile.mkdtemp(prefix="mediatagger-sweep-", dir="/tmp"))
     log = out / f"{item['item']}.log"
     started = time.time()

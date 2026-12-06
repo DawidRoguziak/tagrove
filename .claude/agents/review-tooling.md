@@ -1,6 +1,6 @@
 ---
 name: review-tooling
-description: Read-only reviewer for Tagrove's test harness and tooling (the GPUI window driver and the session runner in src-gpui/xtask and their guards, session specs and flakiness, package scripts, release and E2E build scripts, packaging, nextest config, Rust integration tests). Spawned by /review-changes, /audit and /deep-review; returns evidence-backed findings, never edits.
+description: Read-only reviewer for Tagrove's test harness and tooling (the GPUI window driver and the session runner in src-gpui/xtask and their guards, session specs and flakiness, the cargo xtask commands, release and E2E build commands, packaging, nextest config, Rust integration tests). Spawned by /review-changes, /audit and /deep-review; returns evidence-backed findings, never edits.
 model: sonnet
 effort: high
 disallowedTools: Edit, Write, NotebookEdit, Agent
@@ -18,7 +18,7 @@ only read: Read, grep/rg, read-only git. Never edit, build, run tests, start the
 1. Read `.claude/skills/review-changes/references/signal-bar.md`; in an `/audit` run also
    `.claude/skills/audit/references/finding-format.md` (audit mode overrides the signal bar's
    "introduced by the change" limits).
-2. Read `docs/development/testing.md` ("Package scripts", "Test runner", "GPUI window driver and
+2. Read `docs/development/testing.md` ("Developer commands", "Test runner", "GPUI window driver and
    session test", "Scenarios", "Troubleshooting"), `docs/development/setup-and-build.md`, and
    `docs/development/linux-packaging.md` when the batch includes packaging. Read
    `.claude/rules/testing-e2e.md` and `.claude/rules/gpui-port.md`.
@@ -48,10 +48,11 @@ only read: Read, grep/rg, read-only git. Never edit, build, run tests, start the
 - **Scenarios and tiers.** A scenario changed in one of `src-gpui/xtask/data/scenarios.json` and
   `SCENARIOS` in `media_tagger_client/src/scenario.rs` but not the other; a spec or tier (`core`, `video`, `scale`) whose gate (`MEDIATAGGER_E2E_*`, libmpv)
   differs from the testing.md tables; a probe fact a spec reads that `probe.rs` does not report.
-- **Scripts and config.** `package.json` scripts that skip `--locked`/`--frozen-lockfile`,
-  rewrite a lockfile, start a display-bound run beside another, or point at removed files (the
+- **Commands and config.** `cargo xtask` commands (`src-gpui/xtask/src/tasks.rs`) or scripts that
+  skip `--locked`, rewrite a lockfile, start a display-bound run beside another, or point at removed files (the
   Tauri commands `tauri:dev`, `test:e2e:tauri`, `app:control`, `compare:ui`, Vitest are gone);
   `src-gpui/xtask/src/cargo_dev.rs` linker selection (mold, `TAGROVE_LINKER=default`);
+  `/.cargo/config.toml` holding anything but the `xtask` alias (ADR 0082);
   `src-gpui/.config/nextest.toml` groups that let serial tests run in parallel; privacy, locale
   and lock-source tooling gaps (`scripts/privacy-check.py`, `src-gpui/xtask/src/locale/`,
   `lock-sources.py`).

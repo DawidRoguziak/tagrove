@@ -30,9 +30,9 @@ import audit_state  # noqa: E402
 import dataset_guard  # noqa: E402
 import qa_session  # noqa: E402
 
-REQUIRED_TOOLS = ["git", "bun", "node", "python3", "cargo", "bwrap", "Xvfb", "xvfb-run", "xauth", "import",
+REQUIRED_TOOLS = ["git", "python3", "cargo", "bwrap", "Xvfb", "xvfb-run", "xauth", "import",
                   "ffmpeg", "ffprobe", "sqlite3", "setsid", "dbus-run-session", "cp"]
-OPTIONAL_TOOLS = ["gitleaks", "cargo-deny", "cargo-audit", "knip", "xdotool"]
+OPTIONAL_TOOLS = ["gitleaks", "cargo-deny", "cargo-audit", "xdotool"]
 GTK_SMOKE = r"""
 import gi, sys
 gi.require_version("Gtk", "3.0")
@@ -81,10 +81,7 @@ def tool_inventory() -> dict:
     found = {}
     for name in REQUIRED_TOOLS + OPTIONAL_TOOLS:
         found[name] = shutil.which(name) is not None
-    found["tauri-driver"] = bool(os.environ.get("TAURI_DRIVER_PATH") or shutil.which("tauri-driver")
-                                 or (Path.home() / ".cargo" / "bin" / "tauri-driver").exists())
-    found["WebKitWebDriver"] = Path(os.environ.get("WEBKIT_WEBDRIVER_PATH", "/usr/bin/WebKitWebDriver")).exists()
-    missing = [name for name in REQUIRED_TOOLS + ["tauri-driver", "WebKitWebDriver"] if not found[name]]
+    missing = [name for name in REQUIRED_TOOLS if not found[name]]
     return {"found": found, "missing_required": missing,
             "missing_optional": [name for name in OPTIONAL_TOOLS if not found[name]]}
 
@@ -136,7 +133,7 @@ def smoke_gtk(repo: Path, dataset: str, tmpdir: str) -> dict:
     os.chmod(runtime, 0o700)
     try:
         argv = qa_session.sandbox_argv(str(repo), dataset, str(Path.home()), runtime, tmpdir, False)
-        split = argv.index("bun")
+        split = argv.index("cargo")
         argv = argv[:split] + ["python3", "-c", GTK_SMOKE]
         full = ["xvfb-run", "-a", "-s", "-screen 0 1024x768x24 -nolisten tcp", *argv]
         env = {**qa_session.session_env(), "GDK_BACKEND": "x11"}

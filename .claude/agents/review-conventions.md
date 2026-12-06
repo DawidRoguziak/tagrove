@@ -54,9 +54,9 @@ rule it breaks and shows that the rule applies to this file. You only read: use 
 - **Privacy (public repo).** Look for secrets, tokens, absolute home paths, real usernames or
   emails, private media names, databases, logs or screenshots in the diff. Fixtures must be
   synthetic.
-- **Lockfiles and toolchain.** Watch for `bun.lock` or `src-gpui/Cargo.lock` churn without a
-  matching dependency change in `package.json` or a `Cargo.toml`, a new package from a source
-  `bun run lock:sources` would refuse, Cargo commands in scripts or docs without `--locked`, and
+- **Lockfiles and toolchain.** Watch for `src-gpui/Cargo.lock` churn without a matching
+  dependency change in a `Cargo.toml`, a new package from a source
+  `cargo xtask lock:sources` would refuse, Cargo commands in scripts or docs without `--locked`, and
   a GPUI dependency other than `zed-industries/zed` at the one pinned `rev`.
 - **Naming.** The user-visible name is Tagrove. Internal identifiers stay as they are: the crates
   `media_tagger_*`, the binary `media_tagger_gpui`, `com.example.mediatagger*`, `MEDIATAGGER_*`

@@ -1,4 +1,4 @@
-//! Deterministic start states for the window driver (`bun run gpui:control start --scenario`).
+//! Deterministic start states for the window driver (`cargo xtask gpui:control start --scenario`).
 //!
 //! `--scenario <id>` starts the application in a state of
 //! `media_tagger_client::scenario`. Only the isolated E2E profile accepts it: a scenario

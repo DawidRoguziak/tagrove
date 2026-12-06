@@ -13,8 +13,8 @@ case "$run_dir" in
 esac
 [ -f "$run_dir/run.json" ] || { echo "missing $run_dir/run.json" >&2; exit 2; }
 [ -f .git/HEAD ] && [ -d src-gpui ] || { echo "run from the repository root" >&2; exit 2; }
-if [ -e artifacts/app-control/active.lock ]; then
-  echo "an app:control session owns the checkout; run the tools later" >&2
+if [ -e artifacts/gpui-control/active.lock ]; then
+  echo "a gpui:control session owns the checkout; run the tools later" >&2
   exit 2
 fi
 
@@ -51,26 +51,21 @@ unavailable() {
   echo "$1: unavailable"
 }
 
-check typecheck 900 bun run typecheck
-check lint 600 bun run lint
-check format 600 bun run format:check
-check rust-fmt 600 bun run rust:fmt
-check clippy 3600 bun run rust:clippy
+check rust-fmt 600 cargo xtask rust:fmt
+check clippy 3600 cargo xtask rust:clippy
 check clippy-extra 3600 cargo clippy --manifest-path src-gpui/Cargo.toml --workspace --lib --bins --locked \
   --message-format=json -- -W clippy::unwrap_used -W clippy::expect_used \
   -W clippy::indexing_slicing -W clippy::await_holding_lock
 if command -v cargo-audit > /dev/null 2>&1; then
-  check audit-rust 900 bun run audit:rust -- --no-fetch
+  check audit-rust 900 cargo xtask audit:rust -- --no-fetch
 else
   unavailable audit-rust "cargo-audit is not installed"
 fi
 check locale-check 600 cargo xtask locale:check
-check vitest 3600 bun run test
-check backend 5400 bun run test:backend
-check app-control 600 bun run test:app-control
-check e2e-build 600 bun run test:e2e-build
+check backend 5400 cargo xtask test:backend
+check tools 1800 cargo xtask test:tools
 if command -v gitleaks > /dev/null 2>&1; then
-  check privacy 900 bun run privacy:check
+  check privacy 900 cargo xtask privacy:check
 else
   unavailable privacy "gitleaks is not installed; privacy:check cannot run"
 fi

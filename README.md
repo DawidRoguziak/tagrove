@@ -6,7 +6,7 @@ The public publisher is **Tagrove**. The application is written in Rust with GPU
 
 ## Build and development
 
-See [setup and build instructions](docs/development/setup-and-build.md), [system architecture](docs/architecture/system-overview.md) and [testing](docs/development/testing.md). Use `bun run gpui:dev` for desktop development and `bun run build:release` for a release binary. Development and tests use separate data profiles.
+See [setup and build instructions](docs/development/setup-and-build.md), [system architecture](docs/architecture/system-overview.md) and [testing](docs/development/testing.md). Use `cargo xtask gpui:dev` for desktop development and `cargo xtask build:release` for a release binary. Development and tests use separate data profiles.
 
 ## License and privacy
 

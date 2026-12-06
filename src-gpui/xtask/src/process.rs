@@ -6,7 +6,7 @@ use std::{
     ffi::{OsStr, OsString},
     io,
     os::unix::process::ExitStatusExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, ExitStatus},
 };
 
@@ -24,7 +24,7 @@ const CARGO_RUN_VARIABLES: [&str; 5] = [
 ];
 
 /// Runs `program args…` in `root` and waits for it. The command line is echoed on stderr
-/// first, as `bun run` does.
+/// first, as the former `bun run` did.
 pub fn run(root: &Path, program: &OsStr, args: &[OsString]) -> u8 {
     let mut child = command(root, program);
     child.args(args);
@@ -160,9 +160,41 @@ impl Drop for InterruptGuard {
     }
 }
 
+/// The program file of this very process, for running xtask's own commands as children (the
+/// daemon of `gpui:control`, its `gpui:build:e2e`). `current_exe` names the file the process was
+/// started from; when cargo has rebuilt xtask since (`test:all` runs `test:rust`, which relinks
+/// `src-gpui/target/debug/xtask`, before `test:e2e:gpui`), that name is `… (deleted)` and
+/// `/proc/self/exe` still opens the running binary.
+pub fn own_executable() -> PathBuf {
+    own_executable_from(std::env::current_exe())
+}
+
+fn own_executable_from(current: io::Result<PathBuf>) -> PathBuf {
+    match current {
+        Ok(path) if path.is_file() => path,
+        _ => PathBuf::from("/proc/self/exe"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_own_executable_is_the_running_file_also_after_it_was_replaced() {
+        let current = std::env::current_exe().expect("current_exe");
+        assert_eq!(own_executable_from(Ok(current.clone())), current);
+        let replaced = PathBuf::from(format!("{} (deleted)", current.display()));
+        assert_eq!(
+            own_executable_from(Ok(replaced)),
+            PathBuf::from("/proc/self/exe")
+        );
+        assert_eq!(
+            own_executable_from(Err(io::Error::from(io::ErrorKind::NotFound))),
+            PathBuf::from("/proc/self/exe")
+        );
+        assert!(own_executable().is_file());
+    }
 
     fn raw_status(raw: i32) -> ExitStatus {
         ExitStatus::from_raw(raw)

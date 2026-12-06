@@ -51,13 +51,13 @@ code under test.
 ## 3. Commands
 
 ```bash
-bun run test:rust                                      # the whole workspace (nextest)
+cargo xtask test:rust                                  # the whole workspace (nextest)
 cargo nextest run --manifest-path src-gpui/Cargo.toml --locked -p <crate> -E 'test(<name>)'
-bun run test:backend                                   # core: unit tests and the binary `core` (nextest)
+cargo xtask test:backend                               # core: unit tests and the binary `core` (nextest)
 # cargo test stays the fallback runner:
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core <name>
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core --test core backend_integration::<name>
-bun run test:client
+cargo xtask test:client
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --test <gallery|lightbox|views|process> <module>::<name>
 # ignored diagnostics: -- --ignored --nocapture --test-threads=1
 # measurements (core and gpui): --features measure --test measure <name> -- --ignored --nocapture
@@ -68,4 +68,4 @@ cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --t
 ## 4. Review checklist
 
 - The lowest layer that proves the behavior; fixtures in temp dirs; no sleeps where a deterministic
-  hook exists; error texts compared where they are a contract; `bun run rust:clippy` clean.
+  hook exists; error texts compared where they are a contract; `cargo xtask rust:clippy` clean.

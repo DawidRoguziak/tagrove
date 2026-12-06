@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""QA session lifecycle for /audit: one app:control session at a time, sandboxed, monitored.
+"""QA session lifecycle for /audit: one gpui:control session at a time, sandboxed, monitored.
 
   prebuild [--perf]          E2E build outside the sandbox with the same VITE_MEDIATAGGER_PERF.
-  start --block S1 [--perf]  Start `bun run app:control start` in a new session (setsid) inside
+  start --block S1 [--perf]  Start `cargo xtask gpui:control start` in a new session (setsid) inside
                              bubblewrap + dbus-run-session; return at once. Also starts `monitor`.
   wait [--timeout 540]       Wait for READY; record the session ID and media path.
-  stop                       chmod -R u+rwX the copy, `app:control stop <id>` with the run's
+  stop                       chmod -R u+rwX the copy, `gpui:control stop <id>` with the run's
                              TMPDIR, verify cleanup, run the dataset guard, clear active_session.
   reap                       Stop or clear whatever active_session run.json still records.
   guard [--label L]          Dataset guard against the init manifest (dirty => halted).
@@ -41,8 +41,8 @@ WATCHDOG_SECONDS = 45 * 60
 STARTUP_GRACE_SECONDS = 60 * 60
 SAMPLE_SECONDS = 2
 RUNTIME_PREFIX = "mediatagger-qa-rt-"
-# Home folders the in-sandbox build may write (cargo registry and locks, bun cache, tool caches).
-BUILD_CACHES = (".cargo", ".bun", ".cache")
+# Home folders the in-sandbox build may write (cargo registry and locks, tool caches).
+BUILD_CACHES = (".cargo", ".cache")
 SCRUBBED_ENV = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
                 "XDG_RUNTIME_DIR", "VITE_MEDIATAGGER_PERF", "TMPDIR")
 
@@ -74,7 +74,7 @@ def sandbox_argv(repo: str, dataset: str, home: str, runtime_dir: str, tmpdir: s
            "NO_AT_BRIDGE=1", "MEDIATAGGER_PERF=1", f"TMPDIR={tmpdir}"]
     if perf:
         env.append("VITE_MEDIATAGGER_PERF=1")
-    return [*argv, "--", "dbus-run-session", "--", *env, "bun", "run", "app:control", "start"]
+    return [*argv, "--", "dbus-run-session", "--", *env, "cargo", "xtask", "gpui:control", "start"]
 
 
 def require_inside(path: str, root: str, message: str) -> None:
@@ -189,14 +189,14 @@ def session_dir(run_dir: Path) -> Path:
 
 def cmd_prebuild(repo: Path, run_dir: Path, perf: bool) -> dict:
     lib.require_not_halted(lib.load_run(run_dir))
-    if (repo / "artifacts" / "app-control" / "active.lock").exists():
-        raise lib.AuditError("an app:control session owns the checkout (active.lock); do not build now")
+    if (repo / "artifacts" / "gpui-control" / "active.lock").exists():
+        raise lib.AuditError("an gpui:control session owns the checkout (active.lock); do not build now")
     env = session_env()
     if perf:
         env["VITE_MEDIATAGGER_PERF"] = "1"
     log = session_dir(run_dir) / f"prebuild-{'perf' if perf else 'plain'}-{int(time.time())}.log"
     with open(log, "w", encoding="utf-8") as handle:
-        code = subprocess.run(["bun", "run", "tauri:build:e2e"], cwd=repo, env=env, stdout=handle,
+        code = subprocess.run(["cargo", "xtask", "gpui:build:e2e"], cwd=repo, env=env, stdout=handle,
                               stderr=subprocess.STDOUT, timeout=3600).returncode
     lib.update_run(run_dir, lambda run: run.__setitem__("last_build", {"perf": perf, "code": code, "time": lib.now()}))
     if code != 0:
@@ -209,8 +209,8 @@ def cmd_start(repo: Path, run_dir: Path, block: str, perf: bool) -> dict:
     lib.require_not_halted(run)
     if run.get("active_session"):
         raise lib.AuditError("an active_session is already recorded; run `qa_session.py reap` first")
-    if (repo / "artifacts" / "app-control" / "active.lock").exists():
-        raise lib.AuditError("artifacts/app-control/active.lock exists; inspect it, never delete it blindly")
+    if (repo / "artifacts" / "gpui-control" / "active.lock").exists():
+        raise lib.AuditError("artifacts/gpui-control/active.lock exists; inspect it, never delete it blindly")
     last = run.get("last_build") or {}
     if last.get("perf") != perf or last.get("code") != 0:
         raise lib.AuditError(f"run `qa_session.py prebuild{' --perf' if perf else ''}` first (build flag must match)")
@@ -252,12 +252,12 @@ def cmd_wait(repo: Path, run_dir: Path, timeout: int) -> dict:
         text = (repo / active["log"]).read_text(encoding="utf-8", errors="replace")
         ready = parse_ready(text)
         if ready:
-            manifest = lib.read_json(repo / "artifacts" / "app-control" / ready["id"] / "session.json")
+            manifest = lib.read_json(repo / "artifacts" / "gpui-control" / ready["id"] / "session.json")
 
             def mutate(r: dict) -> None:
                 r["active_session"].update(status="ready", id=ready["id"], media=manifest["media"],
                                            scratch=manifest["scratch"], display=manifest.get("display"),
-                                           evidence=f"artifacts/app-control/{ready['id']}")
+                                           evidence=f"artifacts/gpui-control/{ready['id']}")
 
             lib.update_run(run_dir, mutate)
             return {"ok": True, "status": "ready", "id": ready["id"], "media": manifest["media"]}
@@ -301,11 +301,11 @@ def cmd_stop(repo: Path, run_dir: Path, reason: str = "requested") -> dict:
         if lib.within(media, run["qa_tmpdir"]) and os.path.isdir(media) and not os.path.islink(media):
             subprocess.run(["chmod", "-R", "u+rwX", "--", media], check=False)
         env = {**session_env(), "TMPDIR": run["qa_tmpdir"]}
-        stop = subprocess.run(["bun", "run", "app:control", "stop", session_id], cwd=repo, env=env,
+        stop = subprocess.run(["cargo", "xtask", "gpui:control", "stop", session_id], cwd=repo, env=env,
                               capture_output=True, text=True, timeout=300)
         outcome["stop_code"] = stop.returncode
         outcome["stop_output"] = (stop.stdout + stop.stderr)[-2000:]
-        manifest = lib.read_json(repo / "artifacts" / "app-control" / session_id / "session.json")
+        manifest = lib.read_json(repo / "artifacts" / "gpui-control" / session_id / "session.json")
         outcome["manifest_status"] = manifest.get("status")
         outcome["scratch_removed"] = not os.path.exists(manifest["scratch"])
     else:
@@ -320,7 +320,7 @@ def cmd_stop(repo: Path, run_dir: Path, reason: str = "requested") -> dict:
             break
         time.sleep(1)
     outcome["controller_exited"] = not alive(active.get("pid"))
-    lock_left = (repo / "artifacts" / "app-control" / "active.lock").exists()
+    lock_left = (repo / "artifacts" / "gpui-control" / "active.lock").exists()
     ok = outcome["controller_exited"] and not lock_left and (
         not session_id or (outcome.get("manifest_status") == "stopped" and outcome.get("scratch_removed")))
     guard = dataset_guard.check(Path(run["dataset"]), run_dir / "context" / "dataset-manifest.json", run_dir,
@@ -341,9 +341,9 @@ def cmd_reap(repo: Path, run_dir: Path) -> dict:
     if alive(active.get("pid")):
         return cmd_stop(repo, run_dir, "reap")
     session_id = active.get("id")
-    lock_left = (repo / "artifacts" / "app-control" / "active.lock").exists()
+    lock_left = (repo / "artifacts" / "gpui-control" / "active.lock").exists()
     if session_id:
-        manifest = lib.read_json(repo / "artifacts" / "app-control" / session_id / "session.json")
+        manifest = lib.read_json(repo / "artifacts" / "gpui-control" / session_id / "session.json")
         if manifest.get("status") == "stopped" and not lock_left:
             _finish(run_dir, active, {"reason": "reap", "already_stopped": True})
             return {"ok": True, "status": "cleared"}
@@ -442,7 +442,7 @@ def triage(repo: Path, run_dir: Path, block: str) -> dict:
     entries = []
     pattern = re.compile(r"panic|panicked|\bERROR\b|\berror\b|\bWARN\b|CRITICAL|Gtk-WARNING|segfault|Traceback", re.I)
     for session in sessions:
-        evidence = repo / "artifacts" / "app-control" / session["id"]
+        evidence = repo / "artifacts" / "gpui-control" / session["id"]
         console = evidence / "console.jsonl"
         if console.exists():
             for line in console.read_text(encoding="utf-8", errors="replace").splitlines():

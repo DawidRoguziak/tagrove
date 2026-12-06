@@ -20,6 +20,7 @@
         "src-gpui/crates/media_tagger_core/src/usecases/scan.rs",
         "src-gpui/crates/media_tagger_core/src/db/scan_membership.rs",
         "src-gpui/crates/media_tagger_core/src/services/progress.rs",
+        "src-gpui/crates/media_tagger_core/src/media_header.rs",
         "src-gpui/crates/media_tagger_core/src/utils/paths.rs",
         "src-gpui/crates/media_tagger_core/src/utils/text.rs"
       ],
@@ -47,6 +48,7 @@
         "src-gpui/crates/media_tagger_core/src/db/connections.rs",
         "src-gpui/crates/media_tagger_core/src/db/schema.rs",
         "src-gpui/crates/media_tagger_core/src/db/query_revisions.rs",
+        "src-gpui/crates/media_tagger_core/src/db/animation_flags.rs",
         "src-gpui/crates/media_tagger_core/src/services/db_pool.rs"
       ],
       "lenses": ["rust", "stability", "perf"]
@@ -71,7 +73,11 @@
         "src-gpui/crates/media_tagger_core/src/services/asset_mutation_service.rs",
         "src-gpui/crates/media_tagger_core/src/services/selection_service.rs",
         "src-gpui/crates/media_tagger_core/src/usecases/assets.rs",
-        "src-gpui/crates/media_tagger_core/src/utils/tags.rs"
+        "src-gpui/crates/media_tagger_core/src/utils/tags.rs",
+        "src-gpui/crates/media_tagger_core/src/db/tag_catalog.rs",
+        "src-gpui/crates/media_tagger_core/src/db/tag_definitions.rs",
+        "src-gpui/crates/media_tagger_core/src/db/meta_tag_search_tests.rs",
+        "src-gpui/crates/media_tagger_core/src/usecases/tags.rs"
       ],
       "lenses": ["rust", "stability"]
     },
@@ -138,7 +144,13 @@
       "critical": false,
       "globs": [
         "scripts/*",
-        "package.json"
+        ".cargo/config.toml",
+        "src-gpui/xtask/Cargo.toml",
+        "src-gpui/xtask/src/*.rs",
+        "src-gpui/xtask/src/locale/*.rs",
+        "src-gpui/xtask/src/mutants/*.rs",
+        "src-gpui/xtask/src/measure/*.rs",
+        "src-gpui/xtask/src/seed/*.rs"
       ],
       "lenses": ["tooling", "conventions"]
     },
@@ -205,7 +217,9 @@
         "src-gpui/crates/media_tagger_client/src/gallery.rs",
         "src-gpui/crates/media_tagger_client/src/gallery/**/*.rs",
         "src-gpui/crates/media_tagger_client/src/thumbs.rs",
-        "src-gpui/crates/media_tagger_client/src/animation.rs"
+        "src-gpui/crates/media_tagger_client/src/animation.rs",
+        "src-gpui/crates/media_tagger_client/src/animation/*.rs",
+        "src-gpui/crates/media_tagger_client/src/animation_backfill.rs"
       ],
       "lenses": ["rust", "perf", "stability"]
     },
@@ -218,7 +232,9 @@
         "src-gpui/crates/media_tagger_client/src/search/**/*.rs",
         "src-gpui/crates/media_tagger_client/src/tagging.rs",
         "src-gpui/crates/media_tagger_client/src/bulk.rs",
-        "src-gpui/crates/media_tagger_client/src/bulk/*.rs"
+        "src-gpui/crates/media_tagger_client/src/bulk/*.rs",
+        "src-gpui/crates/media_tagger_client/src/tag_icons.rs",
+        "src-gpui/crates/media_tagger_client/src/tag_icons/*.rs"
       ],
       "lenses": ["rust", "perf", "stability"]
     },
@@ -256,7 +272,7 @@
         "src-gpui/crates/media_tagger_client/src/text.rs",
         "src-gpui/crates/media_tagger_client/src/text/*.rs",
         "src-gpui/crates/media_tagger_client/src/controls.rs",
-        "src-gpui/crates/media_tagger_client/src/controls/*.rs",
+        "src-gpui/crates/media_tagger_client/src/controls/**/*.rs",
         "src-gpui/crates/media_tagger_client/src/overlay.rs",
         "src-gpui/crates/media_tagger_client/src/overlay/*.rs",
         "src-gpui/crates/media_tagger_client/src/icons.rs",
@@ -285,7 +301,9 @@
         "src-gpui/crates/media_tagger_gpui/src/identity.rs",
         "src-gpui/crates/media_tagger_gpui/src/opener.rs",
         "src-gpui/crates/media_tagger_gpui/src/animations.rs",
-        "src-gpui/crates/media_tagger_gpui/src/media/*.rs"
+        "src-gpui/crates/media_tagger_gpui/src/media/*.rs",
+        "src-gpui/crates/media_tagger_gpui/src/memory.rs",
+        "src-gpui/crates/media_tagger_gpui/src/tag_icons.rs"
       ],
       "lenses": ["gpui", "rust", "stability"]
     },

@@ -187,7 +187,8 @@ fn string_literals(source: &str) -> Vec<(usize, String)> {
 
 /// Whether a literal names a file the cutover removed: the Solid frontend at the
 /// repository root (`../../../src/...` from a crate, at least three levels up), the
-/// web assets, the Tauri workspace, the Tauri E2E specs or the comparison harness.
+/// web assets, the Tauri workspace, the Tauri E2E specs or the comparison harness, or a file
+/// of the JavaScript tooling removed with Bun (ADR 0082).
 fn names_a_removed_file(literal: &str) -> bool {
     let mut rest = literal;
     let mut levels = 0;
@@ -207,6 +208,10 @@ fn names_a_removed_file(literal: &str) -> bool {
             "src/i18n/locales",
             "e2e/compare",
             "e2e/specs",
+            "e2e/gpui",
+            "package.json",
+            "bun.lock",
+            ".mjs",
         ]
         .iter()
         .any(|fragment| literal.contains(fragment))
@@ -233,6 +238,10 @@ fn the_literal_scanner_finds_paths_and_skips_comments() {
         "src-tauri/Cargo.lock",
         "src/i18n/locales/en.json",
         "e2e/compare/scenarios/a.js",
+        "../../../package.json",
+        "../../../e2e/gpui/seed.js",
+        "scripts/mutants.mjs",
+        "bun.lock",
     ] {
         assert!(names_a_removed_file(removed), "{removed}");
     }

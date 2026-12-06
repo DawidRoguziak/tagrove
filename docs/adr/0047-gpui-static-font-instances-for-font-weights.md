@@ -1,6 +1,6 @@
 # 0047: The GPUI interface draws font weights with static instances of the bundled fonts
 
-- Status: Accepted; its choice of Inter superseded by [0071](0071-design-v2-visual-system.md) (Plus Jakarta Sans and Sora, cut into static instances the same way)
+- Status: Accepted; its choice of Inter superseded by [0071](0071-design-v2-visual-system.md) (Plus Jakarta Sans and Sora, cut into static instances the same way); its `bun run gpui:fonts:check` and `test:gpui-tools` are `cargo xtask gpui:fonts:check` and `cargo xtask test:tools` since [0082](0082-developer-tooling-in-rust-cargo-xtask.md)
 - Date: 2026-11-25
 - Areas: GPUI adapter, fonts, licences
 - Related: [GPUI interface](../frontend/gpui-architecture.md#traps-of-the-pinned-gpui), [setup and build](../development/setup-and-build.md#the-gpui-adapter), [linux packaging](../development/linux-packaging.md#licenses-and-corresponding-sources), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0071](0071-design-v2-visual-system.md) (the bundled families of design v2)

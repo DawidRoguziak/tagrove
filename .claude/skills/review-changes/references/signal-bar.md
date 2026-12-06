@@ -21,8 +21,8 @@ A design risk qualifies only with a concrete failure scenario and its consequenc
 
 - Issues the change did not introduce, in the main list. Put them under `pre-existing`, only
   if they are serious (P0/P1) and touched code makes them reachable or worse.
-- Anything the compiler, rustfmt, clippy `-D warnings`, Biome, `architecture_boundaries` of the
-  core or `bun run locale:check` would reject. The tools catch those.
+- Anything the compiler, rustfmt, clippy `-D warnings`, `architecture_boundaries` of the
+  core or `cargo xtask locale:check` would reject. The tools catch those.
 - Style, naming taste, formatting, comment wording, "could be cleaner", alternative designs.
 - "Missing tests" alone. A test gap is reportable only when the change's own risk (data
   safety, a `Backend` port method, a reply token, concurrency) is left with no layer that

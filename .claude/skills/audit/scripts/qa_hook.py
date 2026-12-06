@@ -9,7 +9,7 @@ Exit 0 allows, exit 2 blocks (stderr is shown to the agent).
 
 Policy for QA agents:
   - no Edit/Write/NotebookEdit;
-  - Bash is an allowlist: app:control (not start/stop), the audit scripts (qa_fs.py, qa_session.py
+  - Bash is an allowlist: gpui:control (not start/stop), the audit scripts (qa_fs.py, qa_session.py
     mark/maintenance/guard/wait, audit_state.py put/pending/models), sqlite3 -readonly, read-only
     text tools, read-only git; no command substitution, no variable assignments, no redirection
     except to /dev/null or between stdout/stderr, heredocs only for audit_state.py put;
@@ -161,10 +161,13 @@ def check_segment(words: list[str]) -> str | None:
         return "environment assignments are not allowed"
     program = os.path.basename(words[0])
     args = words[1:]
-    if program == "bun":
-        if args[:2] != ["run", "app:control"]:
-            return "only `bun run app:control ...` is allowed"
-        if len(args) > 2 and args[2] in CONTROL_BLOCKED:
+    if program == "cargo":
+        if args[:2] != ["xtask", "gpui:control"]:
+            return "only `cargo xtask gpui:control ...` is allowed"
+        rest = args[2:]
+        if rest[:1] == ["--"]:
+            rest = rest[1:]  # xtask drops one leading `--` (strip_leading_separator)
+        if rest and rest[0] in CONTROL_BLOCKED:
             return "sessions are started and stopped by qa_session.py through the clerk"
         return None
     if program in ("python3", "python"):
@@ -284,7 +287,7 @@ def main(argv: list[str]) -> int:
     if allowed:
         return 0
     log_block(run_dir, scope, payload, reason)
-    print(f"qa_hook blocked this call: {reason}. QA agents act only through app:control, qa_fs.py "
+    print(f"qa_hook blocked this call: {reason}. QA agents act only through gpui:control, qa_fs.py "
           "and the audit scripts (see .claude/skills/audit/references/safety.md).", file=sys.stderr)
     return 2
 

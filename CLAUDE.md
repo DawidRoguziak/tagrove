@@ -7,14 +7,14 @@ Tagrove is a Linux desktop app for browsing and tagging very large local collect
 
 ## Hard rules
 
-- **The repository is public.** Never commit secrets, tokens, keys, personal data, private paths, private media, local databases, or logs and screenshots that contain private information. Use synthetic fixtures and anonymized examples. Review the staged diff for private content before every commit. `bun run privacy:check` (Gitleaks plus a custom scanner over the full history) is a backstop, not a replacement for that review.
-- **App-data profiles are isolated by identifier.** `build.rs` bakes the identifier; the release identifier `com.example.mediatagger` (the user's library) is accepted only in a release build (`bun run build:release`), by `build.rs` and `profile.rs` alike (`src-gpui/crates/media_tagger_gpui/src/identity.rs`, ADR 0059). Develop on `bun run gpui:dev`. Never weaken the identifier, target-dir, title, lock, app-data, scratch-path or private-display guards in `build.rs`, `src/identity.rs`, `src/profile.rs`, `src-gpui/xtask/src/release.rs`, `src-gpui/xtask/src/build_e2e.rs`, `src-gpui/xtask/src/display.rs`, `src-gpui/xtask/src/session_files.rs`, or `src-gpui/xtask/src/gpui_control/{identity,env,scratch,lock,dialog,xtool,launch,procs,daemon,client}.rs` (the Rust window driver; `build_e2e.rs` is its build).
+- **The repository is public.** Never commit secrets, tokens, keys, personal data, private paths, private media, local databases, or logs and screenshots that contain private information. Use synthetic fixtures and anonymized examples. Review the staged diff for private content before every commit. `cargo xtask privacy:check` (Gitleaks plus a custom scanner over the full history) is a backstop, not a replacement for that review.
+- **App-data profiles are isolated by identifier.** `build.rs` bakes the identifier; the release identifier `com.example.mediatagger` (the user's library) is accepted only in a release build (`cargo xtask build:release`), by `build.rs` and `profile.rs` alike (`src-gpui/crates/media_tagger_gpui/src/identity.rs`, ADR 0059). Develop on `cargo xtask gpui:dev`. Never weaken the identifier, target-dir, title, lock, app-data, scratch-path or private-display guards in `build.rs`, `src/identity.rs`, `src/profile.rs`, `src-gpui/xtask/src/release.rs`, `src-gpui/xtask/src/build_e2e.rs`, `src-gpui/xtask/src/display.rs`, `src-gpui/xtask/src/session_files.rs`, or `src-gpui/xtask/src/gpui_control/{identity,env,scratch,lock,dialog,xtool,launch,procs,daemon,client}.rs` (the Rust window driver; `build_e2e.rs` is its build).
 - **Destructive tests** (delete, clear, restore, duplicate resolution) index only fresh temporary media roots. Never use personal folders, the repo root, or real app data. Rust tests use `tempfile` or in-memory SQLite.
-- **Display-bound runs go one at a time.** `bun run gpui:control` and `bun run test:e2e:gpui` each start a private Xvfb and share `src-gpui/target-e2e` and the lock `artifacts/gpui-control/active.lock`; never start one while that lock exists. Never kill processes by name, and never delete a lock just because a client cannot connect.
+- **Display-bound runs go one at a time.** `cargo xtask gpui:control` and `cargo xtask test:e2e:gpui` each start a private Xvfb and share `src-gpui/target-e2e` and the lock `artifacts/gpui-control/active.lock`; never start one while that lock exists. Never kill processes by name, and never delete a lock just because a client cannot connect.
 - **Tauri is gone.** The Tauri application, its Solid frontend, its desktop E2E and the comparison harness were removed in epic E22 (ADR 0059–0061). Don't restore them, and don't run their old commands (`tauri:dev`, `test:e2e:tauri`, `tauri:build:e2e`, `app:control`, `compare:ui`, Vitest).
-- **Lockfiles:** Cargo commands always use `--locked`. Don't rewrite `bun.lock` or `src-gpui/Cargo.lock` as a side effect, and use `bun install --frozen-lockfile` unless you are changing dependencies.
+- **Lockfiles:** Cargo commands always use `--locked`, and `src-gpui/Cargo.lock` (the one lockfile) changes only with an intended dependency change, never as a side effect; `cargo xtask lock:sources` keeps it to reviewed sources.
 - **Leave alone** the ignored output folders `artifacts/`, `raports/` and `output/`. They are not sources.
-- **Mutation testing only through `cargo xtask mutants`** (ADR 0073; `bun run mutants` calls it). Never run `cargo mutants` directly or with `--in-place`: a mutated path guard or cleanup can reach real files, and only the runner's bubblewrap sandbox keeps HOME, the profiles and the checkout out of reach. Never weaken `bwrap_args`, `scope_args` or `PROBE` in `src-gpui/xtask/src/mutants/`.
+- **Mutation testing only through `cargo xtask mutants`** (ADR 0073). Never run `cargo mutants` directly or with `--in-place`: a mutated path guard or cleanup can reach real files, and only the runner's bubblewrap sandbox keeps HOME, the profiles and the checkout out of reach. Never weaken `bwrap_args`, `scope_args` or `PROBE` in `src-gpui/xtask/src/mutants/`.
 - **Source wins over docs.** Source, executable config, and tests define current behavior; `docs/` explains it. When they disagree, fix the owning doc page in the same change. Keep intended conventions separate from what is enforced and what is tested.
 
 ## Naming
@@ -32,7 +32,7 @@ The product name everywhere a user sees it is **Tagrove**. The internal names st
 - GPUI from the `zed-industries/zed` repository at one pinned `rev` (no `gpui-pre`, no `gpui-component`); it draws through Vulkan with an EGL fallback.
 - SQLite through `rusqlite` (WAL, connection pool) in the core.
 - Video playback uses libmpv's software renderer, drawn as pictures of the window (ADR 0057). ffmpeg and ffprobe handle thumbnails and probing.
-- Bun 1.4 runs the package scripts and Biome (lint/format); the developer commands themselves are Rust (`cargo xtask`, ADR 0082). Neither is part of the application or its package build.
+- The developer commands are Rust: the crate `src-gpui/xtask/`, run as `cargo xtask <command>` from the repository root (ADR 0082). There is no Bun, Node or JavaScript in the project (only the Claude Code workflows `.claude/workflows/*.js`); Python runs the privacy, packaging, font and lock-source scripts. xtask is not part of the application or its package build.
 
 ## Layout
 
@@ -55,7 +55,7 @@ src-gpui/                 the Cargo workspace (Cargo.toml: members, [workspace.d
                          headless-renderer skip they share), large_picture_memory.rs (its own allocator), measure/ (--features measure)
   xtask/                 developer commands, `cargo xtask <command>` from the repository root (alias in /.cargo/config.toml, its only content; ADR 0082):
                          main.rs (dispatch, one leading `--` dropped), root.rs (root = cwd checked by markers), process.rs (children, exit codes, SIGINT),
-                         tasks.rs (the command table: names of package.json), cargo_dev.rs (mold), release.rs (build:release), build_e2e.rs (gpui:build:e2e), locale/ (locale:check and locale:generate over client/src/i18n/contract.rs, shared through `#[path]`),
+                         tasks.rs (the command table; the names of the former package.json scripts), cargo_dev.rs (mold), release.rs (build:release), build_e2e.rs (gpui:build:e2e), locale/ (locale:check and locale:generate over client/src/i18n/contract.rs, shared through `#[path]`),
                          mutants/ (mutants, mutants:install, mutants:sandbox-check: cargo-mutants only inside bwrap under a systemd scope; ADR 0073), measure/ (measure fingerprint|frames|memory),
                          gpui_control/ (the window driver `gpui:control`, stages 5a and 5b: daemon.rs (`start`: the session's process), client.rs (every other command, `db`, the help text), surface.rs (the application's control surface on its standard streams), tool.rs (programs with timeouts), procs.rs (owned process groups), and the modules of the argument grammar, xdotool input, identity, environments, scratch root, lock, probe channel as a state machine, wait, dialog, settle, launch, command queue), and the libraries it and the session runner share (fsx.rs also serves measure): seed/ (every seed, plain_png byte for byte), fixtures.rs (icons, ffmpeg media), scenarios.rs (data/scenarios.json), display.rs (the private-display guard), session_files.rs (the session's disk and read-only database, with their guards);
                          e2e/ (the runner `test:e2e:gpui`: cli.rs, select.rs (tiers, order, gates, --list), libmpv.rs, runner.rs (steps, specs, TAP, evidence names), evidence.rs, launcher.rs (the daemon of this binary with --exit-with-stdin, READY, stop, signals), context.rs (`Cx` and the `Control` trait; commands in process over the socket), snap.rs (`Snap`, check_eq!/check!/check_close!), specs/ (the eleven specs, one file each, and common.rs));
@@ -83,28 +83,25 @@ From now on, significant decisions are recorded as ADRs in `docs/adr/`, in the s
 ## Commands
 
 ```bash
-bun install --frozen-lockfile     # Biome only
-cargo xtask help                  # the commands ported to Rust so far (same names; bun run <name> forwards to them; ADR 0082)
-bun run gpui:dev                  # the application on its dev profile ("Tagrove GPUI Dev")
-bun run build:release             # release binary for com.example.mediatagger (the user's library) in src-gpui/target/release
-bun run gpui:build:e2e            # E2E-profile binary in src-gpui/target-e2e (guards identifier and target dir); --release for a measurement build
-bun run gpui:fonts                # rebuild the static font instances in assets/fonts/ (needs fontTools 4.67.0; setup-and-build.md)
-bun run gpui:fonts:check          # instances match instances.json and the sources; part of test:gpui-tools
-bun run lint                      # biome lint .
-bun run format:check              # check only; there is no format-write script
-bun run rust:fmt && bun run rust:clippy   # the whole workspace; clippy runs with -D warnings
-bun run lock:sources              # every package of src-gpui/Cargo.lock comes from a reviewed source
-bun run quality                   # locales, lint, format, rustfmt, clippy, lock sources, audit, script/driver/packaging/privacy tests (no Rust tests besides xtask's, through test:tools)
-bun run test:all                  # quality, then test:rust and test:e2e:gpui (display-bound)
+cargo xtask help                  # every developer command (ADR 0082); run from the repository root
+cargo xtask gpui:dev              # the application on its dev profile ("Tagrove GPUI Dev")
+cargo xtask build:release         # release binary for com.example.mediatagger (the user's library) in src-gpui/target/release
+cargo xtask gpui:build:e2e        # E2E-profile binary in src-gpui/target-e2e (guards identifier and target dir); --release for a measurement build
+cargo xtask gpui:fonts            # rebuild the static font instances in assets/fonts/ (needs fontTools 4.67.0; setup-and-build.md)
+cargo xtask gpui:fonts:check      # instances match instances.json and the sources
+cargo xtask rust:fmt && cargo xtask rust:clippy   # the whole workspace; clippy runs with -D warnings
+cargo xtask lock:sources          # every package of src-gpui/Cargo.lock comes from a reviewed source
+cargo xtask quality               # locales, rustfmt, clippy, lock sources, audit, tool/driver/packaging/privacy tests (no Rust tests besides xtask's, through test:tools)
+cargo xtask test:all              # quality, then test:rust and test:e2e:gpui (display-bound)
 
 # Rust tests (nextest; test:*, rust:check and gpui:dev link with mold when it is on PATH, TAGROVE_LINKER=default opts out)
-bun run test:rust                 # the whole workspace in one nextest run
+cargo xtask test:rust             # the whole workspace in one nextest run
 cargo nextest run --manifest-path src-gpui/Cargo.toml --locked -p <crate> -E 'test(<name>)'   # one test; cargo test below is the fallback
-bun run test:backend              # media_tagger_core: unit tests and the integration binary `core` (one module per former target)
+cargo xtask test:backend          # media_tagger_core: unit tests and the integration binary `core` (one module per former target)
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core --test core backend_integration::<name>
 cargo tree --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core -e normal    # must list no gpui/wgpu/tauri/gtk/webkit/libmpv
-bun run test:client               # media_tagger_client (no GUI stack)
-bun run test:gpui                 # media_tagger_gpui: unit tests + the test binaries gallery, lightbox, views, process and large_picture_memory: the window tests of every screen area (`*_window`, `*_ported`, controls, overlays, gallery, text input, tooltips, scrollbars, fonts, large_pictures, lightbox_render, control; TestAppContext, headless renderer) + scenario + startup (guards, profiles, the Tauri library opened unchanged, binary exit); targets listed in testing.md "Package scripts"
+cargo xtask test:client           # media_tagger_client (no GUI stack)
+cargo xtask test:gpui             # media_tagger_gpui: unit tests + the test binaries gallery, lightbox, views, process and large_picture_memory: the window tests of every screen area (`*_window`, `*_ported`, controls, overlays, gallery, text input, tooltips, scrollbars, fonts, large_pictures, lightbox_render, control; TestAppContext, headless renderer) + scenario + startup (guards, profiles, the Tauri library opened unchanged, binary exit); targets listed in testing.md "Developer commands"
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui <name>
 cargo tree --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client -e normal  # must list no gpui/wgpu/blade/tauri/gtk/webkit/libmpv
 # ignored diagnostics: add -- --ignored --nocapture --test-threads=1
@@ -113,36 +110,36 @@ TMPDIR=/var/tmp cargo test --manifest-path src-gpui/Cargo.toml --locked --releas
 cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test large_picture_memory -- --ignored --nocapture
 cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --features measure --test gallery frame_and_raster_time_on_the_headless_renderer -- --ignored --nocapture
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --features measure --test measure video_mpv -- --ignored --nocapture --test-threads=1   # the real libmpv (needs ffmpeg)
-bun run test:tools && bun run test:gpui-tools && bun run test:packaging && bun run audit:rust
+cargo xtask test:tools && cargo xtask test:packaging && cargo xtask audit:rust   # test:tools: the font and lock-source scripts' tests and xtask's own
 
 # Mutation testing (on demand; cargo-mutants inside a bubblewrap sandbox, core and client only; testing.md "Mutation testing")
 cargo xtask mutants:install       # once: cargo-mutants into src-gpui/target-mutants/tools, built in the sandbox
 cargo xtask mutants               # mutants in lines changed against merge-base(main); --all, --crate core|client, --file <glob>, --shard k/n, --list
 
 # Window driver (display-bound and serial; needs Xvfb, xauth, xprop, ImageMagick, ffmpeg, xdotool; testing.md "GPUI window driver and session test")
-bun run gpui:control start [--scenario <id>]   # E2E binary on a private Xvfb; prints READY with the session ID
-bun run gpui:control scenario|restart|screenshot|doctor|logs|stop <session>
-bun run gpui:control move|click|dblclick|modclick|press|release|drag|wheel|keys|type <session> ...   # xdotool input; answers once the app is idle; click/drag take @name targets
-bun run gpui:control halt|locate|dialog|db <session> ...   # halt: stop the app, keep the profile; db "<sql>" then reads media.db read-only; locate <name>; dialog cancel|<path>
-bun run gpui:control probe|wait <session> ...   # state probe; wait idle or for a fact
-bun run test:e2e:gpui             # = cargo xtask test:e2e:gpui: specs through the real window (one gpui:control session); -- --tier core|video|scale|all, -- --spec <name>, -- --list
+cargo xtask gpui:control start [--scenario <id>]   # E2E binary on a private Xvfb; prints READY with the session ID
+cargo xtask gpui:control scenario|restart|screenshot|doctor|logs|stop <session>
+cargo xtask gpui:control move|click|dblclick|modclick|press|release|drag|wheel|keys|type <session> ...   # xdotool input; answers once the app is idle; click/drag take @name targets
+cargo xtask gpui:control halt|locate|dialog|db <session> ...   # halt: stop the app, keep the profile; db "<sql>" then reads media.db read-only; locate <name>; dialog cancel|<path>
+cargo xtask gpui:control probe|wait <session> ...   # state probe; wait idle or for a fact
+cargo xtask test:e2e:gpui         # specs through the real window (one gpui:control session); --tier core|video|scale|all, --spec <name>, --list
 cargo xtask measure fingerprint|frames|memory ...   # read-only tools of a measurement session (gpui:control start --release --frame-log)
 
 # Packages (Docker; testing.md "Manual checks on a real desktop")
 ./scripts/build-linux-docker.sh --format flatpak|appimage|native
 
-bun run privacy:check && bun run test:privacy   # the only checks CI runs
-bun run locale:check              # offline locale validation
+cargo xtask privacy:check && cargo xtask test:privacy   # the only checks CI runs
+cargo xtask locale:check          # offline locale validation
 ```
 
 ## Profiles
 
 | Profile | Identifier | Window title | Build |
 | --- | --- | --- | --- |
-| Release | `com.example.mediatagger` | Tagrove | `bun run build:release` and the packages; Cargo release profile only |
+| Release | `com.example.mediatagger` | Tagrove | `cargo xtask build:release` and the packages; Cargo release profile only |
 | Published Flatpak | `appId` of `packaging/flatpak/publisher.json` | Tagrove | `packaging/flatpak/generate.py --publication`; Cargo release profile only |
-| GPUI dev | `com.example.mediatagger.gpui.dev` | Tagrove GPUI Dev | default of `build.rs` (`bun run gpui:dev`) |
-| GPUI E2E | `com.example.mediatagger.gpui.e2e` | Tagrove GPUI E2E | `bun run gpui:build:e2e` (target `src-gpui/target-e2e`) |
+| GPUI dev | `com.example.mediatagger.gpui.dev` | Tagrove GPUI Dev | default of `build.rs` (`cargo xtask gpui:dev`) |
+| GPUI E2E | `com.example.mediatagger.gpui.e2e` | Tagrove GPUI E2E | `cargo xtask gpui:build:e2e` (target `src-gpui/target-e2e`) |
 
 The release profile opens the library the Tauri release used, without a migration (ADR 0059). Each profile's data lives in `${XDG_DATA_HOME:-~/.local/share}/<identifier>/`: `media.db`, `thumbs/`, `ui-preferences.json` and `instance.lock`. The lock is per profile. The Tauri identifiers `.dev` and `.e2e` are refused.
 
@@ -159,7 +156,7 @@ Use the lowest test layer that proves the behavior (matrix in [testing.md](docs/
 - a use case the interface calls → a port test in `backend/core_tests.rs` of the client;
 - a model and the order of its replies → client test with `FakeBackend` and `ManualExecutor`;
 - a view, keys, focus, layout → window test of the adapter;
-- what only a real window shows → `bun run test:e2e:gpui` or a `gpui:control` session;
+- what only a real window shows → `cargo xtask test:e2e:gpui` or a `gpui:control` session;
 - destructive filesystem flows → core edge cases on fresh temporary roots, then a session on a disposable profile.
 
 If you change UI copy or accessible names, update the window tests, the driver's steps and the `verify-mediatagger` recipes in the same change. For docs-only changes, check links and commands and run `git diff --check`. Always report what ran and what remains unverified.
@@ -168,7 +165,7 @@ If you change UI copy or accessible names, update the window tests, the driver's
 
 - `/verify-mediatagger`: launch and drive the real GPUI E2E build on a private Xvfb display (`cargo xtask gpui:control`: input, screenshots, state probe, logs) using disposable media. Use it to see a UI change working.
 - `/review-changes [base|A..B|path] [--staged] [--save] [--mutants]`: the default review for ordinary review requests. It is read-only (no edits, builds or tests); `--mutants` adds the sandboxed mutation pass over the changed core and client lines and reports verified survivors as "Untested by mutation" (ADR 0074). By default it reviews the branch against `merge-base(main)` plus uncommitted work. It picks specialist lenses from `.claude/agents/` by path (`review-rust` for the core, the port adapter, `boot.rs` and `video/`; `review-gpui` for the client and the adapter; `review-tooling` for `src-gpui/xtask/`, `scripts/` and `packaging/`; `review-performance` for hot paths; `review-conventions` always; `review-stability` on demand), and each finding gets an independent `review-verifier`. Results go to the terminal; `--save` also writes them to `raports/`. The shared bar and finding format are in `.claude/skills/review-changes/references/signal-bar.md`, and the seeded-defect evals are in its `evals/`.
-- `/audit --dataset <path>`: the whole-project audit, run end to end without user input (single stages `init`, `static`, `static-verify`, `qa-prep`, `qa-run [S1-S4]`, `qa-verify`, `report`, `status` remain for debugging; it stops only when a dataset guard halts the run). Static finders with exactly one refuter and one judge per finding, then a real-app QA click-through on a sandboxed reflink copy of a large dataset. The QA stages still drive the removed Tauri build through `app:control` and are unavailable until they move to `gpui:control`. Each stage runs one saved workflow in `.claude/workflows/audit-*.js`, and a hook smoke gates the QA stages; results go to the ignored `docs/review/<run>/`. Run it only when the user invokes it, and never write the dataset path into tracked files. Process: `docs/development/audit/README.md`.
+- `/audit --dataset <path>`: the whole-project audit, run end to end without user input (single stages `init`, `static`, `static-verify`, `qa-prep`, `qa-run [S1-S4]`, `qa-verify`, `report`, `status` remain for debugging; it stops only when a dataset guard halts the run). Static finders with exactly one refuter and one judge per finding, then a real-app QA click-through on a sandboxed reflink copy of a large dataset. The QA stages were written for the removed Tauri build; their scripts now name `cargo xtask gpui:control`, but the stages stay unavailable until they are ported to it. Each stage runs one saved workflow in `.claude/workflows/audit-*.js`, and a hook smoke gates the QA stages; results go to the ignored `docs/review/<run>/`. Run it only when the user invokes it, and never write the dataset path into tracked files. Process: `docs/development/audit/README.md`.
 - `/deep-review [scope]`: an evidence-based, saved audit using the same specialists. It requires two lenses per area and an independent verifier per finding, runs the mutation pass on core and client Rust by default (`--no-mutants`), may run tests and E2E as proof, and writes validated records (schema 2) to the ignored `raports/`. Run it only when the user explicitly asks for it.
 
 ## Documentation index

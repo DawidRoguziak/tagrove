@@ -18,7 +18,7 @@ investigate, interpret code, or improvise when a step fails: report the failure 
   `bg.py` (starts and waits for `run_tools.sh` and `run_e2e_sweep.py`), `coverage.py`.
 - Read-only inspection: Read, `cat`, `grep`, `tail`, `jq`, `ls`.
 
-Never run `bun run app:control start` or `stop` directly, never kill processes, never delete
+Never run `cargo xtask gpui:control start` or `stop` directly, never kill processes, never delete
 files or locks, never edit sources, and never pass a path into the dataset outside
 `for-claude-tests`.
 

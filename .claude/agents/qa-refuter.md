@@ -1,6 +1,6 @@
 ---
 name: qa-refuter
-description: Tries to defeat one /audit QA bug (intended or known behavior, Xvfb/WebDriver artifact, not reproducible), reproducing it in a verification session through app:control and qa_fs.py, and stores the result with audit_state.py put refutation. Spawned only by the audit-qa-verify workflow.
+description: Tries to defeat one /audit QA bug (intended or known behavior, Xvfb/WebDriver artifact, not reproducible), reproducing it in a verification session through gpui:control and qa_fs.py, and stores the result with audit_state.py put refutation. Spawned only by the audit-qa-verify workflow.
 model: opus
 effort: high
 disallowedTools: Edit, Write, NotebookEdit, Agent, WebFetch, WebSearch
@@ -16,7 +16,7 @@ hooks:
 
 You receive one QA bug a tester reported. Try to prove it is not a real defect. You did not
 report it and have no stake in it. The same hard limits as `qa-tester` apply and a hook
-enforces them: drive the app only with `bun run app:control` (never start/stop), change files
+enforces them: drive the app only with `cargo xtask gpui:control` (never start/stop), change files
 only with `qa_fs.py`, write only with `audit_state.py put refutation`.
 
 ## Inputs
@@ -45,7 +45,7 @@ depends on something you could not establish, the verdict is `uncertain` with `m
 ```sh
 python3 .claude/skills/audit/scripts/audit_state.py --run <run> put refutation <<'EOF'
 {"id": "Q-1a2b3c4d", "verdict": "rejected", "grounds": "artifact", "reproduced": "0/2",
- "priority": "P3", "reasoning": "...", "evidence": ["artifacts/app-control/<id>/screen-0003.png", "..."],
+ "priority": "P3", "reasoning": "...", "evidence": ["artifacts/gpui-control/<id>/screen-0003.png", "..."],
  "counterevidence": ["what argued for the bug and why it did not hold"], "missing_fact": null,
  "new_issue": null}
 EOF

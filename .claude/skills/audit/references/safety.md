@@ -24,12 +24,12 @@ that; each one alone would be enough for the common mistakes.
 
 ```
 bwrap --dev-bind / / --ro-bind ~ ~ --ro-bind $AUDIT_DATASET $AUDIT_DATASET
-      --bind ~/.cargo ~/.cargo --bind ~/.bun ~/.bun --bind ~/.cache ~/.cache   (those that exist)
+      --bind ~/.cargo ~/.cargo --bind ~/.cache ~/.cache   (those that exist)
       --bind <repo> <repo> --bind $AUDIT_DATASET/for-claude-tests $AUDIT_DATASET/for-claude-tests
       --tmpfs ~/.{local/share,config,cache}/com.example.mediatagger{,.dev}   (those that exist)
   -- dbus-run-session -- env XDG_RUNTIME_DIR=<private 0700> GSETTINGS_BACKEND=memory
      GTK_USE_PORTAL=0 NO_AT_BRIDGE=1 MEDIATAGGER_PERF=1 TMPDIR=<qa tmpdir> [VITE_MEDIATAGGER_PERF=1]
-     bun run app:control start
+     cargo xtask gpui:control start
 ```
 
 `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `DBUS_SESSION_BUS_ADDRESS` and `XDG_RUNTIME_DIR`
@@ -49,7 +49,7 @@ any display or scratch that is not the session's.
 
 - `qa-tester` and `qa-refuter` have no Edit/Write tools.
 - Their PreToolUse hook (`scripts/qa_hook.py`) allows Bash only from an allowlist:
-  `app:control` without start/stop, `qa_fs.py`, `qa_session.py mark|maintenance|guard|wait`,
+  `gpui:control` without start/stop, `qa_fs.py`, `qa_session.py mark|maintenance|guard|wait`,
   `audit_state.py put|pending|models` (quoted heredoc only), `sqlite3 -readonly`, read-only text
   tools and git. It blocks command substitution, environment assignments, redirection to
   files, write-capable options, and any reference to the dataset outside `for-claude-tests` or
@@ -89,7 +89,7 @@ any display or scratch that is not the session's.
 
 `reap` → `prebuild` → `start` → `wait` (repeat until ready) → `copy` → guard → suites (guard
 after each destructive one) → `stop` (always, in `finally`) → guard. `stop` first restores
-`u+rwX` in the copy (suites may `chmod 000`), then calls `app:control stop <id>` with the run's
+`u+rwX` in the copy (suites may `chmod 000`), then calls `gpui:control stop <id>` with the run's
 `TMPDIR` and verifies that the manifest says stopped, the scratch root is gone, the controller
 exited and no lock remains. Every stage starts with `reap`. A controller that died without
 cleanup halts the run; recovery is manual (verify-mediatagger, Cleanup). Nothing ever kills

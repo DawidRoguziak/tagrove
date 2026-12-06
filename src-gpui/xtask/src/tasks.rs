@@ -1,7 +1,5 @@
-//! The commands of `cargo xtask` and what each runs. Their names are the script names of
-//! `package.json` (ADR 0082). A command is ported to Rust stage by stage
-//! (`docs/plans/tooling-in-rust/README.md`); until then a part that is still JavaScript runs
-//! through `node` or `bun run`.
+//! The commands of `cargo xtask` and what each runs (ADR 0082). Their names are those of the
+//! former `package.json` scripts, so `bun run <name>` became `cargo xtask <name>`.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -366,8 +364,6 @@ pub const TASKS: &[Task] = &[
         about: "the static checks and the tests of the tools (no Rust tests besides xtask's)",
         plan: Plan::Sequence(&[
             Part::Task("locale:check"),
-            Part::Run(&["bun", "run", "lint"]),
-            Part::Run(&["bun", "run", "format:check"]),
             Part::Task("rust:fmt"),
             Part::Task("rust:clippy"),
             Part::Task("lock:sources"),
@@ -465,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn quality_runs_the_checks_in_the_order_of_package_json() {
+    fn quality_runs_the_checks_in_order() {
         let programs: Vec<String> = steps(find("quality").expect("quality"))
             .into_iter()
             .map(Step::line)
@@ -478,8 +474,6 @@ mod tests {
         };
         let order = [
             "cargo xtask locale:check",
-            "bun run lint",
-            "bun run format:check",
             "cargo fmt",
             "cargo clippy",
             "lock-sources.py",

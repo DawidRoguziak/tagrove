@@ -17,8 +17,9 @@ describe the current application.
 
 Notation used throughout:
 
-- `ctl <cmd> <id> ...` stands for `bun run app:control <cmd> <id> ...`; type the full command
-  (the QA hook allows only that form). Blocks S2–S4 omit `<id>` after the command for brevity.
+- `ctl <cmd> <id> ...` stood for `bun run app:control <cmd> <id> ...` of the removed driver; its
+  commands (`inspect`, `fill`, `select`, `native`, …) are not those of `gpui:control`. The QA hook
+  now allows only the full form `cargo xtask gpui:control <cmd> <id> ...`. Blocks S2–S4 omit `<id>` after the command for brevity.
 - `<id>` is the literal session ID from the brief, `<run>` is `docs/review/<run>`, `<scratch>`
   is the session's scratch root (doctor prints `<scratch>/media` as the only scan root), and
   `<app-data>` is `<scratch>/data/com.example.mediatagger.e2e`.

@@ -544,7 +544,7 @@ class QaFsTests(unittest.TestCase):
             (scratch / "media").mkdir(parents=True)
             (scratch / "owner").write_text(session)
             manifest = {"id": session, "status": "ready", "media": str(scratch / "media"), "scratch": str(scratch)}
-            lib.write_json(repo_case.repo / "artifacts" / "app-control" / session / "session.json", manifest)
+            lib.write_json(repo_case.repo / "artifacts" / "gpui-control" / session / "session.json", manifest)
             run = lib.load_run(repo_case.run_dir)
             with self.assertRaises(qa_fs.Refused):
                 qa_fs.session_context(repo_case.repo, run)
@@ -555,7 +555,7 @@ class QaFsTests(unittest.TestCase):
             with self.assertRaises(qa_fs.Refused):
                 qa_fs.session_context(repo_case.repo, run)
             (scratch / "owner").write_text(session)
-            lib.write_json(repo_case.repo / "artifacts" / "app-control" / session / "session.json",
+            lib.write_json(repo_case.repo / "artifacts" / "gpui-control" / session / "session.json",
                            {**manifest, "media": str(self.media)})
             with self.assertRaises(qa_fs.Refused):
                 qa_fs.session_context(repo_case.repo, run)
@@ -580,7 +580,7 @@ class QaSessionTests(unittest.TestCase):
         self.assertIn("TMPDIR=/data/set/for-claude-tests/q", tail)
         self.assertIn("XDG_RUNTIME_DIR=/tmp/rt", tail)
         self.assertNotIn("VITE_MEDIATAGGER_PERF=1", tail)
-        self.assertEqual(tail[-4:], ["bun", "run", "app:control", "start"])
+        self.assertEqual(tail[-4:], ["cargo", "xtask", "gpui:control", "start"])
         perf = qa_session.sandbox_argv("/r", "/d", "/h", "/tmp/rt", "/d/for-claude-tests/q", True, existing=lambda p: False)
         self.assertIn("VITE_MEDIATAGGER_PERF=1", perf)
         with self.assertRaises(lib.AuditError):
@@ -640,15 +640,15 @@ class QaHookTests(unittest.TestCase):
     def test_allowed_commands(self):
         script = ".claude/skills/audit/scripts/"
         for command in (
-            "bun run app:control click 0123 'button[aria-label=\"Open settings\"]'",
-            "bun run app:control native 0123 key Control+l",
+            "cargo xtask gpui:control click 0123 'button[aria-label=\"Open settings\"]'",
+            "cargo xtask gpui:control native 0123 key Control+l",
             f"python3 {script}qa_fs.py touch dataset/a.jpg --days-ago 400",
             f"python3 {script}qa_fs.py --run docs/review/x rm dataset/a.jpg",
             f"python3 -I {script}qa_session.py mark --block S1 --suite QA-02 begin",
             f"python3 {script}audit_state.py put qa-suite <<'EOF'\n{{\"x\": \"`code` $(not run)\"}}\nEOF",
             "sqlite3 -readonly /data/set/for-claude-tests/q/media-tagger-control-1/data/x/media.db 'select count(*) from assets'",
-            "tail -n 50 artifacts/app-control/abc/console.jsonl | grep -i error",
-            "grep -c error artifacts/app-control/abc/process.log 2>/dev/null || true",
+            "tail -n 50 artifacts/gpui-control/abc/console.jsonl | grep -i error",
+            "grep -c error artifacts/gpui-control/abc/process.log 2>/dev/null || true",
             "git log --oneline -5",
             "sed -n 1,40p docs/development/audit/qa-scenarios.md",
             "ls -la /data/set/for-claude-tests/q",
@@ -662,7 +662,8 @@ class QaHookTests(unittest.TestCase):
             "rm -rf /data/set/for-claude-tests/q/x",
             "touch artifacts/x", "cp a b", "mv a b", "chmod 777 x", "ln -s a b", "dd if=/dev/zero of=x",
             "echo hi > notes.txt", "cat x >> y", "cat x | tee y",
-            "bun run app:control start", "bun run app:control stop 0123", "bun x something",
+            "cargo xtask gpui:control start", "cargo xtask gpui:control stop 0123", "cargo build", "cargo xtask gpui:dev",
+            "cargo xtask gpui:control -- start", "cargo xtask gpui:control -- stop 0123",
             f"python3 {script}qa_session.py stop", f"python3 {script}qa_session.py start --block S1",
             f"python3 {script}clear_halt.py --confirm-inspected",
             f"python3 {script}bg.py start tools",
@@ -749,7 +750,13 @@ class BackgroundJobTests(FakeRepo):
             self.assertEqual(bg.main(["--run", run_rel, "wait", "tools"]), 2, "never started")
 
 
+TAURI_QA_INPUTS = ("reads the Tauri-era inputs removed in E22 (e2e/specs/*.e2e.js and the spec flag table of "
+                   "testing.md, the Solid sources under src/); the QA stages stay unavailable until they move to "
+                   "cargo xtask gpui:control (docs/development/audit/README.md)")
+
+
 class SweepAndCoverageTests(unittest.TestCase):
+    @unittest.skip(TAURI_QA_INPUTS)
     def test_sweep_items_cover_every_spec(self):
         flags = run_e2e_sweep.spec_flags((REPO / "docs/development/testing.md").read_text())
         self.assertEqual(flags["native-video-escape"], "MEDIATAGGER_NATIVE_VIDEO")
@@ -792,6 +799,7 @@ class SweepAndCoverageTests(unittest.TestCase):
         inner = run_e2e_sweep.command_for({"kind": "spec", "spec": "e2e/specs/about.e2e.js"})[-1]
         self.assertIn('MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"', inner)
 
+    @unittest.skip(TAURI_QA_INPUTS)
     def test_coverage_inventory(self):
         import coverage
         controls = coverage.inventory(REPO)

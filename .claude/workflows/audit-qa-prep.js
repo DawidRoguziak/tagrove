@@ -34,7 +34,7 @@ function opts(role, extra) {
 function sweepPrompt() {
   return [
     `Tagrove /audit E2E sweep. Run directory: ${run}.`,
-    `1. Check that artifacts/app-control/active.lock does not exist; if it does, return ok=false with that reason.`,
+    `1. Check that artifacts/gpui-control/active.lock does not exist; if it does, return ok=false with that reason.`,
     `2. Run \`python3 ${S}/bg.py --run ${run} start sweep\`, then \`python3 ${S}/bg.py --run ${run} wait sweep\` again and`,
     "   again (each call returns within 9 minutes; the sweep runs every spec serially and can take hours) until it",
     "   reports status exited. Do not use sleep.",

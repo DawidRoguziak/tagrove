@@ -1,5 +1,5 @@
 //! Scenarios: named, deterministic start states of the application, so that the interface
-//! can be captured in the same state on the same synthetic data (`bun run gpui:control
+//! can be captured in the same state on the same synthetic data (`cargo xtask gpui:control
 //! start --scenario`).
 //!
 //! The catalogue of all scenarios, with a description of each, is

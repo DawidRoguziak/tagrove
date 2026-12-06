@@ -113,7 +113,7 @@ class ScopeTests(unittest.TestCase):
 
     def test_scripts_and_packaging_get_the_tooling_lens(self):
         self.git("checkout", "-qb", "feature")
-        self.write("scripts/build-release.mjs", "x\n" * 60)
+        self.write("scripts/lock-sources.py", "x\n" * 60)
         self.write("packaging/flatpak/generate.py", "x\n")
         self.assertEqual(collect(self.root)["suggested_lenses"], ["review-conventions", "review-tooling"])
 
@@ -162,12 +162,14 @@ class ScopeTests(unittest.TestCase):
     def test_categories_follow_the_gpui_layout(self):
         self.git("checkout", "-qb", "feature")
         for path in ("src-gpui/Cargo.lock", "src-gpui/crates/media_tagger_client/locales/pl.json",
-                     "e2e/gpui/specs/smoke.js", "src-gpui/crates/media_tagger_core/tests/core/backend_e2e.rs"):
+                     "src-gpui/xtask/src/e2e/specs/smoke.rs", "src-gpui/xtask/src/tasks.rs",
+                     "src-gpui/crates/media_tagger_core/tests/core/backend_e2e.rs"):
             self.write(path, "x\n")
         files = self.paths(collect(self.root))
         self.assertEqual(files["src-gpui/Cargo.lock"]["category"], "lockfile")
         self.assertEqual(files["src-gpui/crates/media_tagger_client/locales/pl.json"]["category"], "locales")
-        self.assertEqual(files["e2e/gpui/specs/smoke.js"]["category"], "e2e")
+        self.assertEqual(files["src-gpui/xtask/src/e2e/specs/smoke.rs"]["category"], "tooling")
+        self.assertEqual(files["src-gpui/xtask/src/tasks.rs"]["category"], "tooling")
         self.assertEqual(files["src-gpui/crates/media_tagger_core/tests/core/backend_e2e.rs"]["category"], "tests")
 
     def test_a_driver_change_gets_the_tooling_lens_and_no_frontend_lens(self):

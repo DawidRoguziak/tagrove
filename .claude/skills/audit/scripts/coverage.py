@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """QA coverage: which UI controls the testers never touched.
 
+Unavailable: the inventory reads the Solid sources under src/, which left in E22 (the QA stages
+are unavailable; docs/development/audit/README.md).
+
   coverage.py [--run R] [--json]
 
 Inventory from src/ (production .tsx/.ts, no tests): literal and translated aria-labels
@@ -78,7 +81,7 @@ def inventory(repo: Path) -> list[dict]:
 def touched_text(repo: Path, run: dict) -> str:
     chunks = []
     for session in run.get("sessions", []):
-        actions = repo / "artifacts" / "app-control" / str(session.get("id")) / "actions.jsonl"
+        actions = repo / "artifacts" / "gpui-control" / str(session.get("id")) / "actions.jsonl"
         if session.get("id") and actions.exists():
             for line in actions.read_text(encoding="utf-8", errors="replace").splitlines():
                 try:

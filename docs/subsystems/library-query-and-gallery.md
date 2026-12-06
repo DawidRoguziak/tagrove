@@ -230,7 +230,7 @@ An ID-range read captures one session and generation and checks them after every
 7. Preserve generation checks, per-offset request sharing, the exactly-once answer of every ticket, and stale recovery.
 8. Test holes, cache eviction and reload, resize/overscan ranges, placeholder-to-tile transitions, the thumbnail modes of overscan and paused tiles with the one-way promotion of a pending prefetch, zero-result loading, group backplates, and GIF tiles with missing, ready, and failed thumbnails.
 9. Add backend tests for equal-key reuse, supersession, revision mismatch, missing/expired/evicted sessions, LRU promotion, TTL, page clamps, and cross-session isolation. Use a controllable clock or cache constructor rather than sleeping for the TTL.
-10. Run Rust formatting and the relevant backend query/database tests, then the focused client tests (`library/`, `gallery/`, `search/`, `lightbox/`, `thumbs.rs`; `bun run test:client`) and the adapter's gallery window tests (`tests/gallery/gallery_grid.rs`, `tests/gallery/gallery_selection.rs`, `tests/gallery/gallery_position.rs`). For cache or virtualizer changes, also exercise a library larger than 24 pages and scroll backward into evicted ranges.
+10. Run Rust formatting and the relevant backend query/database tests, then the focused client tests (`library/`, `gallery/`, `search/`, `lightbox/`, `thumbs.rs`; `cargo xtask test:client`) and the adapter's gallery window tests (`tests/gallery/gallery_grid.rs`, `tests/gallery/gallery_selection.rs`, `tests/gallery/gallery_position.rs`). For cache or virtualizer changes, also exercise a library larger than 24 pages and scroll backward into evicted ranges.
 
 ### Relevant existing tests
 

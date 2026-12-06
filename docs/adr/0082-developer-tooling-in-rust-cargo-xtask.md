@@ -1,9 +1,9 @@
 # 0082: Developer tooling in Rust (`cargo xtask`), without Bun and Node
 
-- Status: Accepted
+- Status: Accepted; carried out to the end by plan tooling-in-rust (stage 7 removed `package.json`, `bun.lock`, `bunfig.toml`, `biome.json`, `.nvmrc` and the last JavaScript; `lint` and `format:check` went with Biome)
 - Date: 2026-12-06
 - Areas: developer tooling, build, tests, packaging
-- Related: [plan](../plans/tooling-in-rust/README.md), [setup and build](../development/setup-and-build.md#cargo-xtask), [testing](../development/testing.md#package-scripts), [ADR 0060](0060-one-cargo-workspace-with-the-core-in-src-gpui.md), [ADR 0061](0061-packages-ship-the-gpui-binary-with-git-sources-in-the-flatpak.md) (its "`package.json` carries the same value" superseded by D10), [ADR 0065](0065-test-build-profile-consolidated-test-binaries-and-nextest.md), [ADR 0073](0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md)
+- Related: [plan](../plans/tooling-in-rust/README.md), [setup and build](../development/setup-and-build.md#cargo-xtask), [testing](../development/testing.md#developer-commands), [ADR 0060](0060-one-cargo-workspace-with-the-core-in-src-gpui.md), [ADR 0061](0061-packages-ship-the-gpui-binary-with-git-sources-in-the-flatpak.md) (its "`package.json` carries the same value" superseded by D10), [ADR 0065](0065-test-build-profile-consolidated-test-binaries-and-nextest.md), [ADR 0073](0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md)
 
 ## Context
 

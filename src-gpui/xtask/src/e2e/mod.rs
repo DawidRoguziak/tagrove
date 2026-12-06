@@ -91,8 +91,7 @@ fn run(root: &Path, args: &[String]) -> Result<bool, String> {
         return Ok(true);
     }
 
-    let binary = std::env::current_exe()
-        .map_err(|error| format!("cannot find the xtask binary: {error}"))?;
+    let binary = crate::process::own_executable();
     let controller = Arc::new(Controller::new(
         root,
         &binary,

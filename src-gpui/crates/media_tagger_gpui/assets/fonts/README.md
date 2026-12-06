@@ -8,7 +8,7 @@ The interface loads these TrueType fonts from the binary, without network reques
 - `Sora.ttf`: Sora, normal, weights 100–800, downloaded from `https://raw.githubusercontent.com/google/fonts/4662aa00aa3cbe69de11428b65ead922c2ab9683/ofl/sora/Sora%5Bwght%5D.ttf`. Licence in `Sora-OFL.txt` (`ofl/sora/OFL.txt` of the same commit).
 - `JetBrainsMono.ttf`: JetBrains Mono, normal, weights 100–800, downloaded from `https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf` on 2026-09-12. Licence in `JetBrainsMono-OFL.txt`.
 
-Plus Jakarta Sans and Sora were retrieved on 2026-12-04 from commit `4662aa00aa3cbe69de11428b65ead922c2ab9683` of `google/fonts`. Each source has a single `wght` axis with its default instance at 400 and 1000 units per em. The full fonts retain their supplied character coverage; the interface keeps Noto and platform fallbacks for other scripts. To update one, replace the font and its licence together, run `bun run gpui:fonts` and check both modes of every palette.
+Plus Jakarta Sans and Sora were retrieved on 2026-12-04 from commit `4662aa00aa3cbe69de11428b65ead922c2ab9683` of `google/fonts`. Each source has a single `wght` axis with its default instance at 400 and 1000 units per em. The full fonts retain their supplied character coverage; the interface keeps Noto and platform fallbacks for other scripts. To update one, replace the font and its licence together, run `cargo xtask gpui:fonts` and check both modes of every palette.
 
 ## Static instances
 
@@ -28,8 +28,8 @@ Each file is the source with the `wght` axis pinned at its weight, with names, w
 ## Building them again
 
 ```bash
-bun run gpui:fonts          # python3 scripts/gpui-font-instances.py: writes the six files, the licences and instances.json
-bun run gpui:fonts:check    # compares, writes nothing; part of bun run test:gpui-tools
+cargo xtask gpui:fonts          # python3 scripts/gpui-font-instances.py: writes the six files, the licences and instances.json
+cargo xtask gpui:fonts:check    # compares, writes nothing; the generator's tests run in cargo xtask test:tools
 ```
 
 The generator needs fontTools (`fontTools.varLib.instancer`); the committed files were built with the version `instances.json` records. That file also holds the SHA-256 of every source and of every instance, so the check notices a replaced source or a stale instance without fontTools. Run the generator after replacing a variable font, and when the interface starts using another weight (add it to `INSTANCES` in the script and to `STATIC_FACES` in `src/ui/fonts.rs`). Do not edit the files by hand.

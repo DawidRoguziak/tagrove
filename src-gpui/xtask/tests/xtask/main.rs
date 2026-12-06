@@ -211,9 +211,7 @@ fn a_sequence_stops_at_the_first_failure_and_takes_no_arguments() {
             .root()
             .join("src-gpui/crates/media_tagger_client/locales"),
     );
-    for name in ["node", "bun", "cargo"] {
-        checkout.program(name, "");
-    }
+    checkout.program("cargo", "");
     checkout.program(
         "python3",
         r#"case "$1" in scripts/lock-sources.py) exit 3;; esac"#,
@@ -227,11 +225,7 @@ fn a_sequence_stops_at_the_first_failure_and_takes_no_arguments() {
         .iter()
         .map(|call| call.split(' ').next().unwrap_or(""))
         .collect();
-    assert_eq!(
-        programs,
-        ["bun", "bun", "cargo", "cargo", "python3"],
-        "{calls:#?}"
-    );
+    assert_eq!(programs, ["cargo", "cargo", "python3"], "{calls:#?}");
     assert_eq!(
         calls.last().map(String::as_str),
         Some("python3 scripts/lock-sources.py")
@@ -363,50 +357,6 @@ fn wait_for(path: &Path) {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-}
-
-/// Until Bun goes (ADR 0082, D9) a ported script of `package.json` is `cargo xtask <its name> --`:
-/// the trailing `--` takes the place of the one `bun run <name> -- …` drops, so the arguments
-/// reach the command as they reached the script before.
-#[test]
-fn the_package_scripts_that_xtask_runs_forward_to_the_command_of_their_name() {
-    let help = Command::new(env!("CARGO_BIN_EXE_xtask"))
-        .arg("help")
-        .output()
-        .expect("run xtask help");
-    let help = String::from_utf8(help.stdout).expect("utf-8");
-    let commands: Vec<&str> = help
-        .lines()
-        .skip_while(|line| *line != "Commands:")
-        .skip(1)
-        .filter_map(|line| line.split_whitespace().next())
-        .collect();
-    assert!(commands.contains(&"quality"), "{help}");
-
-    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../package.json");
-    let package: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(package).expect("read package.json"))
-            .expect("parse package.json");
-    let scripts = package["scripts"].as_object().expect("scripts");
-    for command in &commands {
-        assert_eq!(
-            scripts.get(*command).and_then(|script| script.as_str()),
-            Some(format!("cargo xtask {command} --").as_str()),
-            "{command}"
-        );
-    }
-    for (name, script) in scripts {
-        if script
-            .as_str()
-            .is_some_and(|script| script.contains("cargo xtask"))
-        {
-            assert!(commands.contains(&name.as_str()), "{name}: {script}");
-        }
-    }
-    assert!(
-        package.get("version").is_none(),
-        "the version is [workspace.package].version alone"
-    );
 }
 
 /// `/.cargo/config.toml` holds the alias and nothing else: no `[build]`, `[target]`, `[env]`
@@ -767,7 +717,7 @@ fn gpui_build_e2e_release_builds_the_same_profile_optimized_beside_the_debug_bin
     let fixture = BuildCheckout::new();
     assert_eq!(fixture.run(&["gpui:build:e2e"], &[]).status.code(), Some(0));
 
-    // `bun run gpui:build:e2e --release` reaches xtask as `gpui:build:e2e -- --release`.
+    // One leading `--` is dropped: `cargo xtask gpui:build:e2e -- --release`.
     let output = fixture.run(&["gpui:build:e2e", "--", "--release"], &[]);
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));

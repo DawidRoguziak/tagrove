@@ -579,8 +579,7 @@ impl Daemon {
             self.evidence.display()
         ));
         // The build of gpui:build:e2e, as this binary's own command in a group of its own.
-        let xtask =
-            std::env::current_exe().map_err(|error| format!("the xtask binary: {error}"))?;
+        let xtask = crate::process::own_executable();
         let mut build_args = vec!["gpui:build:e2e".to_owned()];
         if self.options.release {
             build_args.push("--release".to_owned());

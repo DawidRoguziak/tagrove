@@ -12,4 +12,4 @@ Useful facts of the state probe (`docs/development/testing.md`, "State probe"): 
 `language`, `focus`, `layers`, `dialogs`, `library.results`, `search.text`, `selection.count`,
 `gallery.timeline`, `lightbox` (with `asset`, `panel`, `zoom`, `confirm`, `video`), `dock` (with `tagCategory`), `lightbox.asset.buckets`, `notices`, `operation`, `settings.section`, `settings.roots`, `search.applied`, `tooltip`, `scrollbars`.
 
-Recipes: aim with `@name` targets (`locate`), answer file dialogs with `dialog`, read the database after `halt` (`cargo xtask gpui:control db <session> "<sql>"`), and run the same flows as specs with `bun run test:e2e:gpui -- --spec <name>`; the specs are the working examples (`src-gpui/xtask/src/e2e/specs/`).
+Recipes: aim with `@name` targets (`locate`), answer file dialogs with `dialog`, read the database after `halt` (`cargo xtask gpui:control db <session> "<sql>"`), and run the same flows as specs with `cargo xtask test:e2e:gpui -- --spec <name>`; the specs are the working examples (`src-gpui/xtask/src/e2e/specs/`).

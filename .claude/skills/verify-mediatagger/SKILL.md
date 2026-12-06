@@ -34,18 +34,18 @@ with the literal session ID.
 ## Drive
 
 ```sh
-cargo xtask gpui:control click <session> <x> <y>          # window pixels; the window fills 1440x900
-cargo xtask gpui:control keys <session> Control a          # one chord; X keysym names or aliases
-cargo xtask gpui:control type <session> "cat"              # printable ASCII
-cargo xtask gpui:control wheel <session> 700 400 3         # positive turns down
+cargo xtask gpui:control click <session> <x> <y>      # window pixels; the window fills 1440x900
+cargo xtask gpui:control keys <session> Control a      # one chord; X keysym names or aliases
+cargo xtask gpui:control type <session> "cat"          # printable ASCII
+cargo xtask gpui:control wheel <session> 700 400 3     # positive turns down
 cargo xtask gpui:control drag <session> x1 y1 x2 y2
-cargo xtask gpui:control probe <session>                   # {idle, busy, snapshot}
+cargo xtask gpui:control probe <session>               # {idle, busy, snapshot}
 cargo xtask gpui:control wait <session> library.results 7  # wait for a fact of the snapshot
-cargo xtask gpui:control screenshot <session>              # prints the PNG path; open it with Read
+cargo xtask gpui:control screenshot <session>          # prints the PNG path; open it with Read
 cargo xtask gpui:control logs <session>
 cargo xtask gpui:control db <session> "select count(*) n from assets"   # only after halt, see below
-cargo xtask gpui:control scenario <session> <id>           # restart the app in another scenario state
-cargo xtask gpui:control stop <session>                    # always stop what you started
+cargo xtask gpui:control scenario <session> <id>       # restart the app in another scenario state
+cargo xtask gpui:control stop <session>                # always stop what you started
 ```
 
 Aim at named targets instead of pixels with `@name` (`click <session> @search-field`, `drag <session> @tile:0 @tile:5`);
@@ -97,21 +97,21 @@ cargo xtask gpui:control dialog <session> icons/dana.png
 cargo xtask gpui:control click <session> @control:tags-row-dana
 cargo xtask gpui:control click <session> @button:settings.tags.editor.chooseIcon
 # colours: the modal draws the picker of one slot (Text colour when it opens); its hex field takes #RRGGBBAA and Enter writes it
-cargo xtask gpui:control click <session> @control:tag-text-hex      # then keys Control a, type "#ff0000ff", keys Enter
+cargo xtask gpui:control click <session> @control:tag-text-hex  # then keys Control a, type "#ff0000ff", keys Enter
 cargo xtask gpui:control click <session> @control:tag-color-slot-background   # the background picker is drawn only now
 cargo xtask gpui:control click <session> @control:tag-background-hex
 cargo xtask gpui:control click <session> @control:tag-color-default   # "Default (theme)" for the slot shown
 # the modal closes with the × of its header (@button:common.close), Escape or the footer's @control:tag-editor-close
 # a category of the modal (none or the category's ID) and a meta-tag (the modal's field is field:lightbox-tag)
 cargo xtask gpui:control click <session> @control:tag-category-1
-cargo xtask gpui:control click <session> @field:lightbox-tag        # type "eli", keys Enter
+cargo xtask gpui:control click <session> @field:lightbox-tag    # type "eli", keys Enter
 # a row's actions: the pencil opens the modal, the arrow-out icon shows the tag in the gallery
 cargo xtask gpui:control click <session> @control:tags-row-dana-gallery
 # a category's name is edited in place: pencil first, then type (the text is selected) and Enter
 cargo xtask gpui:control click <session> @control:tags-category-1-rename
-cargo xtask gpui:control type <session> "Folks"        # then keys Enter
+cargo xtask gpui:control type <session> "Folks"    # then keys Enter
 # rename, merge and delete: the name field, then the button; a name that is taken and a delete ask first
-cargo xtask gpui:control click <session> @field:tag-name            # keys Control a, type "kit"
+cargo xtask gpui:control click <session> @field:tag-name        # keys Control a, type "kit"
 cargo xtask gpui:control click <session> @button:settings.tags.editor.rename
 cargo xtask gpui:control click <session> @button:settings.tags.operations.merge   # or .delete after settings.tags.editor.deleteTag
 ```
@@ -139,7 +139,7 @@ active window). Find coordinates from a screenshot.
 ```sh
 cargo xtask gpui:control halt <session>
 cargo xtask gpui:control db <session> "select count(*) n from assets"   # the rows as pretty JSON
-cargo xtask gpui:control restart <session>               # the same profile and media again
+cargo xtask gpui:control restart <session>           # the same profile and media again
 ```
 
 `db <session> "<sql>"` runs one SQL query on `media.db` of the session, opened read-only, and prints the
@@ -153,9 +153,9 @@ changes files only through `media_path`, `copy_media`, `corrupt_media` and `touc
 ## The session test
 
 ```sh
-bun run test:e2e:gpui -- --list                  # specs, tiers, scenarios and steps; no session
-bun run test:e2e:gpui -- --spec library-edits    # one spec (repeatable)
-bun run test:e2e:gpui -- --tier core|video|scale|all
+cargo xtask test:e2e:gpui --list                      # specs, tiers, scenarios and steps; no session
+cargo xtask test:e2e:gpui --spec library-edits        # one spec (repeatable)
+cargo xtask test:e2e:gpui --tier core|video|scale|all
 ```
 
 Default is the `core` tier plus `video` when libmpv is found; `scale` needs `MEDIATAGGER_E2E_SCALE=1`.

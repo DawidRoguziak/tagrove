@@ -22,7 +22,7 @@ import sys
 MAIN_CANDIDATES = ("main", "origin/main", "master", "origin/master")
 
 # Files that are only scanned for churn, never reviewed line by line.
-LOCKFILES = {"bun.lock", "src-gpui/Cargo.lock", "package-lock.json", "yarn.lock"}
+LOCKFILES = {"src-gpui/Cargo.lock"}
 
 # Paths where cost scales with library size (up to 1M results), with the frame
 # rate or with the size of a picture. Changes here always get the performance lens.
@@ -84,14 +84,13 @@ GPUI_LENS_PATHS = (
     "src-gpui/crates/media_tagger_gpui/**",
 )
 
-# What builds, packages and tests the application: the window driver, package
-# scripts, packaging, the test runner. Changes here get the tooling lens.
+# What builds, packages and tests the application: the developer commands of
+# xtask (the window driver, the session runner), scripts, packaging, nextest. Changes here get the tooling lens.
 TOOLING_LENS_PATHS = (
     "src-gpui/xtask/**",
     ".cargo/**",
     "scripts/**",
     "packaging/**",
-    "package.json",
     "rust-toolchain.toml",
     "src-gpui/.config/**",
 )
@@ -151,10 +150,8 @@ def category(path):
         return "lockfile"
     if path.startswith("src-gpui/crates/media_tagger_client/locales/"):
         return "locales"
-    if path.startswith("e2e/"):
-        return "e2e"
-    if re.search(r"\.(test|spec)\.[cm]?js$", path):
-        return "tests"
+    if path.startswith(("src-gpui/xtask/", ".cargo/")):
+        return "tooling"
     if re.match(r"src-gpui/crates/[^/]+/tests/", path):
         return "tests"
     if path.startswith("src-gpui/") and path.endswith(".rs"):

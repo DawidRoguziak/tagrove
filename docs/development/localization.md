@@ -60,7 +60,7 @@ Epic E20 removed `lightbox.placeholder` (the GIF still described by `gifStill` p
 1. Add or change the leaf in `src-gpui/crates/media_tagger_client/locales/en.json` first. Choose the final object path and placeholder identifiers there.
 2. Make the same structural edit in all ten non-English resource files. Translate prose, but keep the key path, leaf type, and placeholder multiset identical to English.
 3. If the string is a destructive confirmation word or prompt, review the confirmation behavior described above rather than translating it mechanically.
-4. Run the read-only parity check below and the client tests (`bun run test:client`). Manually inspect the affected UI in at least English and the changed locale.
+4. Run the read-only parity check below and the client tests (`cargo xtask test:client`). Manually inspect the affected UI in at least English and the changed locale.
 
 ### Add a language
 
@@ -68,7 +68,7 @@ Epic E20 removed `lightbox.placeholder` (the GIF still described by `gifStill` p
 2. Create `src-gpui/crates/media_tagger_client/locales/<code>.json` by copying the complete English tree, then translate every leaf while preserving placeholders and types.
 3. Choose and test `lightbox.deleteConfirm.confirmWord`, `typeYesLabel`, and `typeYesPlaceholder` explicitly.
 4. Register it in the client: a `Language` variant in `i18n/language.rs` (code and label), its file in `locale_source` (`i18n.rs`), its plural rule in `i18n/plural.rs`, its digit grouping in `i18n/number.rs` and its month names and pattern in `i18n/date.rs`, each pinned with vectors taken from `Intl.PluralRules`, `Intl.NumberFormat` and `Intl.DateTimeFormat`. `cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client i18n` fails until the list, the labels and the locale files agree.
-5. Run `cargo xtask locale:check`, the client tests and the language setting of the window (`bun run gpui:control`). Updating the tables of `src-gpui/xtask/src/locale/generate.rs` (API language and reviewed confirmation word per code) is a separate decision and does not replace any of the preceding registration steps.
+5. Run `cargo xtask locale:check`, the client tests and the language setting of the window (`cargo xtask gpui:control`). Updating the tables of `src-gpui/xtask/src/locale/generate.rs` (API language and reviewed confirmation word per code) is a separate decision and does not replace any of the preceding registration steps.
 
 ## Automated locale contract
 
@@ -100,7 +100,7 @@ The client checks that every key the tag list and the search name resolves in ev
 Pass `--overwrite` only for an intentional full machine-translation draft:
 
 ```bash
-cargo xtask locale:generate -- --overwrite
+cargo xtask locale:generate --overwrite
 ```
 
 Both modes preserve the reviewed destructive confirmation words, including `Sì` and `Sí`, and run the offline locale contract after generation. Missing strings still use the unofficial Google Translate endpoint (through `curl -fsS --max-time 30`; xtask has no HTTP client) with up to five attempts and an in-memory cache. A language of `languages.json` without an entry in the API-language and confirmation-word tables is refused before anything is written. Network output is only a draft. Review wording, accessibility labels, interpolation, layout, and destructive prompts before committing it.
@@ -118,7 +118,7 @@ cargo xtask locale:check
 Run the client tests after localization changes:
 
 ```bash
-bun run test:client
+cargo xtask test:client
 ```
 
 ### Manual checklist

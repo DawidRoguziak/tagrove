@@ -50,7 +50,7 @@ Use `suggested_lenses` from the scope JSON as the default:
 | `review-conventions` | always (unless solo) |
 | `review-rust` | the core `media_tagger_core`, the port's adapter `backend/` of the client, the adapter's `boot.rs`, `video/`, `build.rs`, `identity.rs`, `profile.rs`, or a `Cargo.toml` changed |
 | `review-gpui` | `media_tagger_client` or `media_tagger_gpui` changed (models, views, executor glue, decodes) |
-| `review-tooling` | `src-gpui/xtask/` (the developer commands, the window driver, the session runner and its specs), `.cargo/`, `scripts/`, `packaging/`, `package.json` or the nextest config changed |
+| `review-tooling` | `src-gpui/xtask/` (the developer commands, the window driver, the session runner and its specs), `.cargo/`, `scripts/`, `packaging/` or the nextest config changed |
 | `review-performance` | a hot path changed (query, page cache, grid, thumbnails, decodes, animations, SQL), or more than 300 Rust source lines |
 
 You may add a lens when the diff warrants it. Write down why. Typical additions:
@@ -207,7 +207,7 @@ succeeds. This is the only file the review creates.
 ## Boundaries
 
 - Never edit source, stage, commit, or create worktrees. Never run builds, tests, E2E,
-  `gpui:control`, `bun install`, or `cargo`. The LSP tool is reading, not building. The one
+  `gpui:control`, or `cargo`. The LSP tool is reading, not building. The one
   exception is `cargo xtask mutants` under `--mutants` (step 4b), which builds and tests only
   inside its sandbox.
 - Never paste secrets, private paths or media names from the diff into the report. Refer to

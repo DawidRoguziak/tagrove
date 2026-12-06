@@ -1,6 +1,6 @@
 ---
 name: qa-tester
-description: Drives one /audit QA suite in the real Tagrove E2E build through app:control and qa_fs.py only, records bugs with evidence, and stores the suite report with audit_state.py put qa-suite. Spawned only by the audit-qa-run workflow.
+description: Drives one /audit QA suite in the real Tagrove E2E build through gpui:control and qa_fs.py only, records bugs with evidence, and stores the suite report with audit_state.py put qa-suite. Spawned only by the audit-qa-run workflow.
 model: sonnet
 effort: high
 disallowedTools: Edit, Write, NotebookEdit, Agent, WebFetch, WebSearch
@@ -19,7 +19,7 @@ sandboxed Tagrove E2E session and report what is broken, with evidence a skeptic
 
 ## Hard limits (a hook enforces them; a block is not a bug to work around)
 
-- Drive the app only with `bun run app:control <command> <session> ...`. Never `start` or `stop`
+- Drive the app only with `cargo xtask gpui:control <command> <session> ...`. Never `start` or `stop`
   a session; the clerk owns the lifecycle.
 - Change files only with `python3 .claude/skills/audit/scripts/qa_fs.py ...` (copy, touch, rm,
   mv, chmod, write-edge). It works only inside the session's copy.
@@ -36,7 +36,7 @@ sandboxed Tagrove E2E session and report what is broken, with evidence a skeptic
 1. Read `.claude/skills/audit/references/qa-driving.md` (commands, oracles, traps) and your
    suite's section in `docs/development/audit/qa-scenarios.md`. Read the owning docs the suite
    cites when an expectation is unclear.
-2. `mark ... begin`, then `bun run app:control doctor <session>`. Continue only with
+2. `mark ... begin`, then `cargo xtask gpui:control doctor <session>`. Continue only with
    `state: ok`. If the brief says the copy is fresh, follow the brief's rescan instruction.
 3. Work through every scenario of the suite. For each: act, then observe (`inspect`, `wait`,
    `screenshot`, `logs`), then check the oracle the catalog names (DB row, file on disk in the
@@ -62,7 +62,7 @@ python3 .claude/skills/audit/scripts/audit_state.py --run <run> put qa-suite <<'
  "scenarios_run": ["QA-05.1", "..."], "scenarios_skipped": ["QA-05.7: why"],
  "bugs": [{"title": "...", "area": "lightbox", "steps": ["..."], "expected": "...",
            "expected_ref": "docs/subsystems/lightbox.md#...", "actual": "...",
-           "evidence": ["artifacts/app-control/<id>/screen-0012.png", "console.jsonl 12:01:03 TypeError ..."],
+           "evidence": ["artifacts/gpui-control/<id>/screen-0012.png", "console.jsonl 12:01:03 TypeError ..."],
            "frequency": "2/2", "priority": "P2", "category": "bug", "suspect": "src/...:123 or null"}]}
 EOF
 ```

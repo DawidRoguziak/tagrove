@@ -1,6 +1,5 @@
 //! The developer commands of the repository, run from its root as `cargo xtask <command>`
-//! (ADR 0082). The command names are the script names of `package.json`; until a command is
-//! ported, its `package.json` script stays, and the ones ported run here.
+//! (ADR 0082). The command names are those of the former `package.json` scripts.
 
 mod build_e2e;
 mod cargo_dev;
@@ -14,9 +13,8 @@ mod release;
 mod root;
 mod tasks;
 
-// The libraries of the window driver and of the runner of the session test (stages 4 to 6 of
-// docs/plans/tooling-in-rust/README.md). Nothing in the binary calls them yet, their tests do;
-// the driver (5a, 5b) and the runner (6a, 6b) will.
+// The libraries of the window driver and of the session runner. A few of their items are used
+// only by their own tests (helpers of the seeds and of the display guard), hence the allowance.
 #[allow(dead_code)]
 mod display;
 #[allow(dead_code)]
@@ -65,8 +63,8 @@ fn run(args: Vec<OsString>) -> u8 {
     tasks::run(task, &root, rest)
 }
 
-/// The arguments of a command without one leading `--`, so that the old
-/// `bun run test:e2e:gpui -- --spec x` keeps working as `cargo xtask test:e2e:gpui -- --spec x`.
+/// The arguments of a command without one leading `--`, so that a command line written for the
+/// former `bun run <name> -- …` keeps working as `cargo xtask <name> -- …`.
 fn strip_leading_separator(args: &[OsString]) -> &[OsString] {
     match args.split_first() {
         Some((first, rest)) if first == "--" => rest,

@@ -1,6 +1,6 @@
 # Tagi v2: nowy wygląd modala edycji i strony „Tagi”
 
-Plan dla gałęzi `feature/tags-v2`, po planie [Tagi v2](../tags-v2/README.md) (etapy 0–11 zrealizowane). Stan: **zatwierdzony** (decyzje z 2026-12-05 w sekcji [Decyzje](#decyzje)). Wzorem są dwa projekty od użytkownika: modal „Edit tag” w dwóch kolumnach i strona „Tagi” z kafelkami kategorii i tabelą tagów. Plan zmienia wygląd; zachowanie i dane zostają, z wyjątkami wymienionymi w [Decyzjach](#decyzje).
+Plan dla gałęzi `feature/tags-v2`, po planie [Tagi v2](../tags-v2/README.md) (etapy 0–11 zrealizowane). Stan: **zrealizowany** (decyzje z 2026-12-05 w sekcji [Decyzje](#decyzje); etapy: 1 `55ea5a0`, 2 `6399beb`, 3 `e7f2050`, 4 w commicie, który zamyka plan). Wzorem są dwa projekty od użytkownika: modal „Edit tag” w dwóch kolumnach i strona „Tagi” z kafelkami kategorii i tabelą tagów. Plan zmienia wygląd; zachowanie i dane zostają, z wyjątkami wymienionymi w [Decyzjach](#decyzje).
 
 ## Stan obecny (zrzuty z sesji `gpui:control`, scenariusz `settings-tags`)
 
@@ -109,3 +109,9 @@ Potwierdzone 2026-12-05:
 4. **Usuwanie taga tylko w modalu.** Wiersz tabeli ma dwie akcje: edycję i „Show in gallery”.
 5. **Nagłówek strony „Tags” zostaje.**
 6. **Zmiana nazwy kategorii w miejscu** (ołówek → pole) zamiast stałego pola z „Rename”. *(Wynika z projektu.)*
+
+## Stan realizacji
+
+- Etapy 1–3 przeszły pętlę `/review-changes` do zera znalezisk (etap 2: 4 rundy, etap 3: 2 rundy). Zmiana nazwy kategorii w miejscu (Enter, kliknięcie obok) i akcja „Show in gallery” z wiersza sprawdzone w oknie `gpui:control`.
+- Odstępstwa od planu: chip w tabeli ma rozmiar `List` (26 px), bliżej projektu niż `Row`; reguła kolorów odznaki kategorii jest w kliencie (`controls::category_badge_colors`); pole zmiany nazwy kategorii ma etykietę `categories.nameLabel` (bez nowego klucza `renameField`); „LIVE PREVIEW” bez odstępów między literami (brak wsparcia w przypiętym GPUI).
+- Etap 4: spec `tags-v2` przechodzi 12/12 w prawdziwym oknie (`bun run test:e2e:gpui -- --spec tags-v2`); krok zmiany nazwy przewija stronę do wiersza, bo przy pięciu kategoriach strona jest dłuższa niż okno.

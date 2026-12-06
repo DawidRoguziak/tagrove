@@ -391,7 +391,8 @@ export const steps = Object.freeze([
       assert.equal(renamed.operation.name, "rename-tag");
       assert.equal(renamed.operation.errorKey, null);
       if (renamed.layers.modal) await closeModal(command);
-      await command("locate", "control:tags-row-kit");
+      // The page is longer than the window once the categories fill three rows of tiles.
+      await reveal(command, "control:tags-row-kit");
       await assert.rejects(command("locate", "control:tags-row-cat"));
 
       // A name that is taken asks to merge; Escape gives it up.

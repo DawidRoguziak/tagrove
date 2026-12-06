@@ -22,6 +22,16 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| R2 | `services/backup_service.rs:137` | `replace > with == in export_db_bundle` | szum | Próg `MAX_ARCHIVE_BYTES` (128 GiB) dla archiwum, które eksport właśnie zapisał; żaden test nie zapisze takiego archiwum. |
+| R2 | `services/backup_service.rs:137` | `replace > with >= in export_db_bundle` | szum | Jak wyżej: granica 128 GiB zapisanego archiwum jest nieosiągalna w teście. |
+| R2 | `services/backup_service.rs:519` | `delete ! in remove_abandoned_backup_temporaries` | szum | Decyduje tylko o tym, czy po usunięciu plików tymczasowych katalog profilu dostaje `fsync`; nic widocznego od tego nie zależy. |
+| R2 | `services/backup_service.rs:928` | `delete ! in rewrite_staged_paths` | równoważny | Zasób bez przypisanego korzenia albo bez mapowania kończy się błędem wcześniej, a z mapowaniami każdy dostaje swoje korzenie, więc licznik zasobów bez korzeni jest zawsze 0. |
+| R2 | `services/backup_service.rs:1046` | `replace match guard metadata.file_type().is_symlink() with true in validate_existing_path_within_root` | równoważny | Zwykły składnik ścieżki pod korzeniem po `canonicalize` nadal leży pod kanonicznym korzeniem; mutacja dodaje tylko koszt. |
+| R2 | `services/backup_service.rs:1271` | `replace - with + in check_declared_central_directory` | szum | Przy odstępie poniżej 56 bajtów archiwum nadal odrzucają kontrole sygnatury, rozmiaru i pól rekordu ZIP64 albo odczyt poza końcem pliku; zmienia się tylko komunikat. |
+| R2 | `services/backup_service.rs:1425` | `replace > with >= in validate_manifest` | równoważny | Różnica tylko dla wersji 2, którą łapie wcześniejsze ramię `BUNDLE_FORMAT_VERSION`. |
+| R2 | `services/backup_service.rs:1486` | `delete match arm "media.db-shm" in extract_database_entries` | równoważny | Bez pliku `-shm` SQLite odbudowuje indeks WAL z pliku `-wal` w zapisywalnym katalogu inspekcji, więc inspekcja czyta te same wiersze. |
+| R2 | `services/export_target.rs:140` | `replace match guard error.kind() == io::ErrorKind::NotFound with true in resolve_allowing_missing` | szum | Cel za innym błędem (pętla dowiązań, brak uprawnień) jest nadal odrzucany, jako wiszące dowiązanie albo przy tworzeniu folderu; zmienia się tylko komunikat. |
+| R2 | `services/export_target.rs:194` | `replace && with \|\| in is_real_path_of_indexed_asset` | równoważny | Urządzenie i i-węzeł to tylko filtr wstępny; o wyniku decyduje porównanie ścieżek po `canonicalize`. |
 
 ## R3. core: serwisy zapytań, mutacji, CSV i pula
 

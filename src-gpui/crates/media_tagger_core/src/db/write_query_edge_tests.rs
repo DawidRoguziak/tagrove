@@ -182,7 +182,10 @@ fn csv_records_apply_each_field_alone_and_skip_records_without_an_update() {
     );
     assert!(list_asset_tags(&conn, 1).expect("tags").is_empty());
     assert!(!get_asset_favorite(&conn, 1).expect("favorite"));
-    assert_eq!(get_asset_media_group(&conn, 1).expect("group"), (None, None));
+    assert_eq!(
+        get_asset_media_group(&conn, 1).expect("group"),
+        (None, None)
+    );
     assert_eq!(list_asset_tags(&conn, 2).expect("tags"), strings(&["cat"]));
     assert!(get_asset_favorite(&conn, 3).expect("favorite"));
     assert_eq!(
@@ -209,7 +212,10 @@ fn csv_batches_are_read_at_consecutive_offsets_until_an_empty_batch() {
     let mut offsets = Vec::new();
     let summary = import_csv_record_batches(&mut conn, |offset| {
         offsets.push(offset);
-        anyhow::ensure!(offsets.len() <= 3, "the reader was called again: {offsets:?}");
+        anyhow::ensure!(
+            offsets.len() <= 3,
+            "the reader was called again: {offsets:?}"
+        );
         Ok(records.iter().skip(offset).take(2).cloned().collect())
     })
     .expect("import");
@@ -238,7 +244,10 @@ fn duplicate_groups_list_the_largest_group_first_and_its_newest_asset_first() {
         })
         .collect();
     // Names compare case-insensitively; a group shows the smallest spelling.
-    assert_eq!(shape, vec![("dup.png", vec![5, 4, 3]), ("Same.jpg", vec![2, 1])]);
+    assert_eq!(
+        shape,
+        vec![("dup.png", vec![5, 4, 3]), ("Same.jpg", vec![2, 1])]
+    );
     assert_eq!(groups[0].assets[0].path, "/c/dup.png");
     assert!(list_duplicate_groups(&library(&["/a/x.jpg", "/a/y.jpg"]))
         .expect("no groups")
@@ -324,10 +333,7 @@ fn a_prune_that_only_drops_a_mapping_keeps_the_asset_and_the_revision() {
         .expect("roots");
     assert_eq!(roots, strings(&["/media/sub"]));
     assert!(asset_path_exists(&conn, "/media/sub/a.jpg").expect("asset"));
-    assert_eq!(
-        current_library_revision(&conn).expect("revision"),
-        baseline
-    );
+    assert_eq!(current_library_revision(&conn).expect("revision"), baseline);
 }
 
 #[test]
@@ -337,8 +343,8 @@ fn a_selection_merge_reports_new_names_and_ignores_tags_every_asset_already_has(
     let before = current_library_revision(&conn).expect("revision");
     let tx = conn.transaction().expect("transaction");
 
-    let fresh = merge_tags_into_selection_in_tx(&tx, &[1, 2, 99], &strings(&["dog"]))
-        .expect("new name");
+    let fresh =
+        merge_tags_into_selection_in_tx(&tx, &[1, 2, 99], &strings(&["dog"])).expect("new name");
     assert!(fresh.vocabulary_changed);
     assert_eq!((fresh.processed, fresh.updated), (2, 2));
     assert_eq!(
@@ -381,12 +387,13 @@ fn building_the_session_vector_polls_for_cancellation_every_few_hundred_rows() {
     // No kind is the unfiltered index path; `image` builds the filtered statement.
     for kind in [None, Some("image")] {
         let polls = Cell::new(0_usize);
-        let ordered = try_list_ordered_asset_ids_with_meta(&conn, &[], &[], kind, false, None, || {
-            polls.set(polls.get() + 1);
-            false
-        })
-        .expect("ordered")
-        .expect("not cancelled");
+        let ordered =
+            try_list_ordered_asset_ids_with_meta(&conn, &[], &[], kind, false, None, || {
+                polls.set(polls.get() + 1);
+                false
+            })
+            .expect("ordered")
+            .expect("not cancelled");
         assert_eq!(ordered.ids.len(), ROWS);
         // Once per 256 streamed rows, so a cancel waits at most that long, plus the checks
         // after the scan; never once per row.

@@ -208,7 +208,7 @@ mod tests {
 
     use tempfile::{tempdir, TempDir};
 
-    use super::{canonicalize_allowing_missing, prepare_export_target};
+    use super::{canonicalize_allowing_missing, prepare_export_target, resolve_root};
     use crate::{db, models::NewAsset};
 
     struct Fixture {
@@ -496,5 +496,31 @@ mod tests {
             canonicalize_allowing_missing(Path::new(".")).unwrap(),
             std::env::current_dir().unwrap().canonicalize().unwrap()
         );
+    }
+
+    #[test]
+    fn a_dangling_link_cycle_as_a_root_ends_at_the_hop_limit() {
+        let fixture = Fixture::new();
+        // The link names itself through a missing folder, so every hop is a dangling link.
+        let cycle = fixture.path("cycle");
+        symlink("missing/../cycle", &cycle).unwrap();
+        assert_eq!(
+            resolve_root(&cycle).unwrap_err().to_string(),
+            "too many levels of symbolic links"
+        );
+        // A root that cannot be resolved does not stop an export elsewhere.
+        db::add_scan_root(&fixture.conn, cycle.to_str().unwrap()).unwrap();
+        assert!(fixture.prepare(&fixture.path("exports/out.csv")).is_ok());
+    }
+
+    #[test]
+    fn a_target_name_the_file_system_cannot_hold_is_refused_before_anything_is_created() {
+        let fixture = Fixture::new();
+        fs::create_dir_all(fixture.path("exports")).unwrap();
+        let before = fixture.tree();
+        let target = fixture.path(&format!("exports/{}.csv", "n".repeat(300)));
+        let error = fixture.prepare(&target).unwrap_err();
+        assert!(error.contains("too long"), "{error}");
+        assert_eq!(fixture.tree(), before);
     }
 }

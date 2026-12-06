@@ -1716,6 +1716,9 @@ fn write_archive_entry_to_file(
 }
 
 #[cfg(test)]
+mod edge_tests;
+
+#[cfg(test)]
 mod tests {
     use std::{
         fs,

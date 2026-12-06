@@ -1,19 +1,21 @@
-//! The pure parts of the window driver `gpui:control` (port of `e2e/gpui/gpui-control-support.js`,
-//! plan tooling-in-rust, stage 5a): the grammar of the commands, the input sent through
-//! xdotool, the guards of identity, environment, scratch root and lock, the conversation with
-//! the application's control surface as a state machine, the settle rule, the serial command
-//! queue and the owned process groups.
+//! The window driver `cargo xtask gpui:control` (port of `e2e/gpui/gpui-control.js` and
+//! `gpui-control-support.js`, plan tooling-in-rust, stages 5a and 5b): the daemon of a session
+//! (`start`, [`daemon`]) and its client ([`client`]), and the parts they are made of: the
+//! grammar of the commands, the input sent through xdotool, the guards of identity,
+//! environment, scratch root and lock, the conversation with the application's control
+//! surface, the settle rule, the serial command queue and the owned process groups.
 //!
-//! Everything here is a function of its arguments or takes its dependencies as parameters (the
-//! clock, the program runner, the `/proc` directory, the image description), so the tests need
-//! neither a display nor a window. The daemon and the client that use them (stage 5b) are not
-//! here yet, and nothing in the binary calls these modules; their tests do.
+//! The parts take their dependencies as parameters where a test needs that (the clock, the
+//! program runner, the `/proc` directory, the image description), so their tests need neither a
+//! display nor a window; the daemon wires the real ones in.
 //!
 //! Every refusal keeps the text of the JavaScript driver, except that the commands are named
 //! `cargo xtask gpui:control …` (ADR 0082).
 
 pub mod args;
 pub mod capture;
+pub mod client;
+pub mod daemon;
 pub mod dialog;
 pub mod env;
 pub mod identity;
@@ -25,6 +27,8 @@ pub mod procs;
 pub mod queue;
 pub mod scratch;
 pub mod settle;
+pub mod surface;
+pub mod tool;
 pub mod wait;
 pub mod xtool;
 pub mod xvfb;
@@ -36,6 +40,8 @@ use std::{
 };
 
 use serde_json::Value;
+
+pub use client::main;
 
 /// The environment of a child process (`{...process.env}` in the JavaScript).
 pub type Env = BTreeMap<OsString, OsString>;

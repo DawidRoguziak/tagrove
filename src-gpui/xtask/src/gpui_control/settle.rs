@@ -1,12 +1,12 @@
 //! When a launched window has drawn and stopped changing, and how long a launch took (port of
-//! `createSettleTracker›, `parseImageInfo› and `launchTimes›).
+//! `createSettleTracker`, `parseImageInfo` and `launchTimes`).
 
 use super::{js_number, js_string};
 
 /// Two captures in a row with the same pixels, different from the display before the window
 /// opened, mean the window has drawn and stopped changing.
 ///
-/// A window whose animated pictures play (the probe's `animations›, epic E20) never stops
+/// A window whose animated pictures play (the probe's `animations`, epic E20) never stops
 /// changing, and the application already counts a frame that only advanced an animation as
 /// rest (the idle rule, ADR 0058). For a capture taken while animations play, two captures in
 /// a row that both differ from the display before the window opened are enough: the window
@@ -42,7 +42,7 @@ impl SettleTracker {
     }
 }
 
-/// `magick identify -format "%# %w %h"›: pixel signature, width, height.
+/// `magick identify -format "%# %w %h"`: pixel signature, width, height.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageInfo {
     pub signature: String,

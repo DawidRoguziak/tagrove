@@ -91,7 +91,7 @@ pub fn validate(
 
 /// `profile.rs` (the profiles) and `identity.rs` (their identifiers, shared with `build.rs`)
 /// of `root`, joined.
-fn profile_source(root: &Path) -> Result<String, String> {
+pub fn profile_source(root: &Path) -> Result<String, String> {
     let mut texts = Vec::new();
     for file in ["profile.rs", "identity.rs"] {
         let path = root.join(SOURCE_DIR).join(file);

@@ -1,14 +1,14 @@
-//! The application's own answers (ADR 0053, port of `createProbeChannel›, `parseProbeLine› and
-//! `createLineSplitter›).
+//! The application's own answers (ADR 0053, port of `createProbeChannel`, `parseProbeLine` and
+//! `createLineSplitter`).
 //!
-//! The E2E binary started with `--control› reads one JSON request a line on its standard input
-//! and answers on its standard output with lines that start with [`PROBE_PREFIX›]
-//! (`media_tagger_client::probe›). Every other line of that stream is process log.
+//! The E2E binary started with `--control` reads one JSON request a line on its standard input
+//! and answers on its standard output with lines that start with [`PROBE_PREFIX`]
+//! (`media_tagger_client::probe`). Every other line of that stream is process log.
 //!
-//! [`ProbeChannel›] is the conversation as a state machine and owns no thread and no timer:
-//! the caller gives it the time of each call (`now_ms›), writes the lines it hands out, feeds
+//! [`ProbeChannel`] is the conversation as a state machine and owns no thread and no timer:
+//! the caller gives it the time of each call (`now_ms`), writes the lines it hands out, feeds
 //! it the lines of the application and asks it for what has run out of time. Each call
-//! returns the [`Outcome›]s that settled, for the waiter of the request (the daemon of stage
+//! returns the [`Outcome`]s that settled, for the waiter of the request (the daemon of stage
 //! 5b keeps the waiters). That is what lets a test own the clock.
 
 use serde_json::{Map, Value};
@@ -27,7 +27,7 @@ pub const PROBE_PROTOCOL: i64 = 1;
 pub const PROBE_MARGIN_MS: u64 = 5_000;
 pub const PROBE_HELLO_TIMEOUT_MS: u64 = 30_000;
 
-/// The JSON object of a line of the surface, or `None› for a line of the process log.
+/// The JSON object of a line of the surface, or `None` for a line of the process log.
 pub fn parse_probe_line(line: &str) -> Option<Map<String, Value>> {
     let body = line.strip_prefix(PROBE_PREFIX)?;
     match serde_json::from_str::<Value>(body) {
@@ -36,7 +36,7 @@ pub fn parse_probe_line(line: &str) -> Option<Map<String, Value>> {
     }
 }
 
-/// Splits a stream into lines whatever its chunks are; [`LineSplitter::end›] hands over a last
+/// Splits a stream into lines whatever its chunks are; [`LineSplitter::end`] hands over a last
 /// line without a line break.
 #[derive(Debug, Default)]
 pub struct LineSplitter {
@@ -71,7 +71,7 @@ pub enum Request {
     },
     /// The answer the next file or folder dialog gives instead of opening.
     Dialog(Dialog),
-    /// Where a named target was drawn (the name has no `@›).
+    /// Where a named target was drawn (the name has no `@`).
     Locate {
         name: String,
     },
@@ -126,7 +126,7 @@ impl Request {
         Ok(())
     }
 
-    /// The line the application reads: `id›, `request›, then the rest, in this order.
+    /// The line the application reads: `id`, `request`, then the rest, in this order.
     fn line(&self, id: u64) -> String {
         let mut body = Map::new();
         body.insert("id".to_owned(), Value::from(id));
@@ -188,7 +188,7 @@ pub struct ProbeChannel {
 }
 
 impl ProbeChannel {
-    /// A channel created at `now_ms›: the application has `hello_timeout_ms› from now to say
+    /// A channel created at `now_ms`: the application has `hello_timeout_ms` from now to say
     /// hello (not from the moment somebody starts waiting for it).
     pub fn new(identifier: &str, now_ms: u64) -> Self {
         Self::with_limits(identifier, now_ms, PROBE_MARGIN_MS, PROBE_HELLO_TIMEOUT_MS)
@@ -217,11 +217,12 @@ impl ProbeChannel {
     }
 
     /// The requests that wait for an answer.
+    #[cfg(test)]
     pub fn pending(&self) -> usize {
         self.pending.len()
     }
 
-    /// The time at which the next timer runs out (the hello, or a request): `None› when no
+    /// The time at which the next timer runs out (the hello, or a request): `None` when no
     /// timer runs.
     pub fn next_deadline_ms(&self) -> Option<u64> {
         self.pending
@@ -243,7 +244,7 @@ impl ProbeChannel {
         Some(Outcome::Reply { id, result })
     }
 
-    /// One line of the application's standard output: `None› for a line of the process log,
+    /// One line of the application's standard output: `None` for a line of the process log,
     /// else the outcomes it settled (a line nobody waits for settles nothing).
     pub fn handle_line(&mut self, line: &str) -> Option<Vec<Outcome>> {
         let body = parse_probe_line(line)?;
@@ -290,9 +291,9 @@ impl ProbeChannel {
         Some(outcomes)
     }
 
-    /// Numbers `request›, hands its line to `send› and waits for the answer from `now_ms›
+    /// Numbers `request`, hands its line to `send` and waits for the answer from `now_ms`
     /// on. Fails at once when the channel is closed, the request is outside the documented
-    /// forms, or `send› fails; the number of the request otherwise.
+    /// forms, or `send` fails; the number of the request otherwise.
     pub fn request(
         &mut self,
         request: &Request,
@@ -319,7 +320,7 @@ impl ProbeChannel {
         Ok(id)
     }
 
-    /// The requests (and the hello) whose time has run out at `now_ms›, failed.
+    /// The requests (and the hello) whose time has run out at `now_ms`, failed.
     pub fn tick(&mut self, now_ms: u64) -> Vec<Outcome> {
         let mut outcomes = Vec::new();
         if self
@@ -348,7 +349,7 @@ impl ProbeChannel {
     }
 
     /// The application is gone: nothing more is answered, and every later request fails with
-    /// `reason›. Closing again changes nothing.
+    /// `reason`. Closing again changes nothing.
     pub fn close(&mut self, reason: &str) -> Vec<Outcome> {
         if self.closed.is_some() {
             return Vec::new();

@@ -75,7 +75,7 @@ def command_for(item: dict) -> list[str]:
         return item["argv"]
     if item["kind"] == "gallery-scale":
         return ["sh", "e2e/gallery-scale/run.sh"]
-    # DISPLAY and XAUTHORITY come from xvfb-run -a; e2e/display.js requires them to match the
+    # DISPLAY and XAUTHORITY come from xvfb-run -a; the private-display guard (src-gpui/xtask/src/display.rs) requires them to match the
     # private Xvfb and MEDIATAGGER_NATIVE_DISPLAY for every native screenshot.
     inner = ('export MEDIATAGGER_NATIVE_DISPLAY="$DISPLAY"; '
              f"exec bun run test:e2e:tauri --spec {item['spec']}")

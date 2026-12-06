@@ -1,7 +1,7 @@
-//! The scratch root of a session and the profile inside it (port of `assertScratchPath›,
-//! `assertOwnedScratch›, `removeOwnedScratch›, `profileDirectory› and `resetScenarioState›).
+//! The scratch root of a session and the profile inside it (port of `assertScratchPath`,
+//! `assertOwnedScratch`, `removeOwnedScratch`, `profileDirectory` and `resetScenarioState`).
 //! The controller removes only a directory that carries its own mark: in the temporary
-//! directory, with its prefix, no symbolic link, and an `owner› file that names the session.
+//! directory, with its prefix, no symbolic link, and an `owner` file that names the session.
 
 use std::{
     fs,
@@ -16,7 +16,7 @@ pub const SCRATCH_PREFIX: &str = "media-tagger-gpui-control-";
 /// The one profile identifier of a session.
 pub const EXPECTED_IDENTIFIER: &str = super::identity::EXPECTED_IDENTIFIER;
 
-/// `scratch› when it is the path of a controller's scratch root: absolute, named with the
+/// `scratch` when it is the path of a controller's scratch root: absolute, named with the
 /// prefix. Looks at the text only.
 pub fn assert_scratch_path(scratch: Option<&str>) -> Result<&str, String> {
     let Some(scratch) = scratch.filter(|scratch| scratch.starts_with('/')) else {
@@ -31,14 +31,14 @@ pub fn assert_scratch_path(scratch: Option<&str>) -> Result<&str, String> {
     Ok(scratch)
 }
 
-/// The real path of the temporary directory (`realpath(os.tmpdir())›): the parent of every
+/// The real path of the temporary directory (`realpath(os.tmpdir())`): the parent of every
 /// scratch root.
 pub fn real_tmpdir() -> Result<PathBuf, String> {
     let tmpdir = fsx::os_tmpdir();
     fs::canonicalize(&tmpdir).map_err(|error| fsx::node_message(&error, "realpath", &tmpdir))
 }
 
-/// The scratch root `root› when it is the owned scratch root of session `id› in `tmpdir› (the
+/// The scratch root `root` when it is the owned scratch root of session `id` in `tmpdir` (the
 /// real path of the temporary directory).
 pub fn assert_owned_scratch(tmpdir: &Path, root: &Path, id: &str) -> Result<PathBuf, String> {
     let refuse = || {
@@ -70,7 +70,7 @@ pub fn assert_owned_scratch(tmpdir: &Path, root: &Path, id: &str) -> Result<Path
     Ok(resolved)
 }
 
-/// Removes the owned scratch root of session `id›, and nothing else.
+/// Removes the owned scratch root of session `id`, and nothing else.
 pub fn remove_owned_scratch(tmpdir: &Path, root: &Path, id: &str) -> Result<(), String> {
     let resolved = assert_owned_scratch(tmpdir, root, id)?;
     fs::remove_dir_all(&resolved).map_err(|error| fsx::node_message(&error, "rm", &resolved))
@@ -113,7 +113,7 @@ pub fn reset_scenario_state(
     Ok((profile, media))
 }
 
-/// `rm -rf›: a missing path is not an error.
+/// `rm -rf`: a missing path is not an error.
 fn remove_all(path: &Path) -> Result<(), String> {
     match fs::remove_dir_all(path) {
         Ok(()) => Ok(()),

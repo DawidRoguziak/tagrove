@@ -3,12 +3,12 @@ paths:
   - "src-gpui/Cargo.toml"
   - "src-gpui/crates/media_tagger_client/**"
   - "src-gpui/crates/media_tagger_gpui/**"
-  - "scripts/gpui-build-e2e.mjs"
   - "scripts/gpui-font-instances.py"
   - "scripts/test_gpui_font_instances.py"
   - "scripts/lock-sources.py"
   - "src-gpui/xtask/src/release.rs"
   - "src-gpui/xtask/src/build_e2e.rs"
+  - "src-gpui/xtask/src/gpui_control/**"
   - "src-gpui/xtask/src/scenarios.rs"
   - "src-gpui/xtask/data/**"
   - "e2e/gpui/**"
@@ -23,7 +23,7 @@ For work on the interface (composition, state ownership, rules for a view, traps
 - GPUI comes only from the `zed-industries/zed` repository at one pinned `rev` (ADR 0036). No `gpui-pre`, no `gpui-component`.
 - Dependency direction: `media_tagger_gpui` → `media_tagger_client` → `media_tagger_core`. The client crate has no GUI dependency and reaches the core only through its `Backend` port.
 - The `Backend` port (`media_tagger_client/src/backend.rs`, ADR 0037) is synchronous: no async and no tokio. A model never calls it on its own thread; its runner calls it on the `Executor` (`Dispatch::call`) and the reply comes back through the model's inbox (a test that builds `FakeBackend::strict()` fails on a call outside an executor task). A new command for the GPUI interface needs a port method, a `CoreBackend` implementation, a line in the `fake_backend!` macro and a test in `backend/core_tests.rs`. `FakeBackend`, `ManualExecutor` and `TempCore` sit behind the feature `test-support`, which no normal build enables.
-- Window driver (`e2e/gpui/`): `bun run gpui:control` and `bun run test:e2e:gpui` are display-bound and serial; never start one while `artifacts/gpui-control/active.lock` exists, and never delete that lock. `bun run test:e2e-tools` needs no display.
+- Window driver (`src-gpui/xtask/src/gpui_control/`, started as `cargo xtask gpui:control`; the JavaScript session runner stays in `e2e/gpui/` until stage 6): `bun run gpui:control` and `bun run test:e2e:gpui` are display-bound and serial; never start one while `artifacts/gpui-control/active.lock` exists, and never delete that lock. `bun run test:e2e-tools` needs no display.
 - A scenario lives in four places that tests keep in step until the JavaScript driver goes (plan tooling-in-rust, stage 6b): `e2e/gpui/scenarios/<id>.js`, `e2e/gpui/scenarios.json` (id and description), `SCENARIOS` in `media_tagger_client/src/scenario.rs`, and `src-gpui/xtask/data/scenarios.json` (description, theme, seed; the Rust driver's catalogue). After 6b: the last two. `media_tagger_gpui --scenario <id>` is accepted by the E2E profile only. Details: `docs/development/testing.md` ("Scenarios").
 - Tracked notes and reports carry no private paths.
 - Cargo commands take `--manifest-path src-gpui/Cargo.toml --locked`. `src-gpui/Cargo.lock` changes only with an intended dependency change; `bun run lock:sources` keeps it to reviewed sources. A Zed rev bump follows `docs/development/setup-and-build.md` ("Updating the pinned Zed commit").

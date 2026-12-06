@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { projectRoot } from "../../../scripts/gpui-build-e2e.mjs";
+import { fileURLToPath } from "node:url";
 import { findLibmpv } from "../gpui-e2e-support.js";
 import { frameStats, parseFrameLog, percentile } from "../measure-support.js";
 import { LARGE_SEED_MAX } from "../seed.js";
 import { thumbnailFileCount } from "../session-files.js";
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 // The scale tier of `bun run test:e2e:gpui` (plan e2e-coverage, removed, in git history, WP-9): a soak of the real
 // video player and measurements on a large generated library, through the real window. It runs

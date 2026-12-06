@@ -1,6 +1,6 @@
 # 0063: The GPUI E2E control surface reports more facts, locates named targets, and answers file dialogs from a queue in the E2E build
 
-- Status: Accepted
+- Status: Accepted; its `e2e/gpui/gpui-control.js` is `cargo xtask gpui:control` (`src-gpui/xtask/src/gpui_control/`) since [0082](0082-developer-tooling-in-rust-cargo-xtask.md) (plan tooling-in-rust, stage 5b), with the same session environment and dialog guards
 - Date: 2026-11-29
 - Areas: E2E control surface, window driver, settings, security surface
 - Related: [testing](../development/testing.md#gpui-window-driver-and-session-test) ("State probe", "File and folder dialogs"), [ADR 0053](0053-gpui-e2e-control-surface-on-standard-streams-and-input-through-the-private-display.md), [ADR 0054](0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md), E2E coverage plan (removed, in git history) ("Driver, probe and control surface")

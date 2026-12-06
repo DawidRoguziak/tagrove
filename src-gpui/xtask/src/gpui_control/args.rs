@@ -1,6 +1,6 @@
-//! The grammar of the commands of `gpui:control› (port of `validateRequest›, `parseStartArguments›
-//! and the helpers around them in `gpui-control-support.js›): which commands exist, how many
-//! arguments each takes, the options of `start›, the timeouts of a launch, session IDs and the
+//! The grammar of the commands of `gpui:control` (port of `validateRequest`, `parseStartArguments`
+//! and the helpers around them in `gpui-control-support.js`): which commands exist, how many
+//! arguments each takes, the options of `start`, the timeouts of a launch, session IDs and the
 //! length of the control socket's path. Nothing here starts a process.
 
 use serde_json::Value;
@@ -59,7 +59,7 @@ pub const INPUT_COMMANDS: [&str; 10] = [
 /// The longest argument of a command, in UTF-16 units.
 const ARGUMENT_MAX: usize = 256;
 
-/// The fewest and most arguments of `command›; `None› for a word that is no command.
+/// The fewest and most arguments of `command`; `None` for a word that is no command.
 pub fn arity(command: &str) -> Option<(usize, usize)> {
     COMMAND_ARITIES
         .iter()
@@ -74,8 +74,8 @@ pub struct Request {
     pub args: Vec<String>,
 }
 
-/// The request in `value› (what a client wrote to the socket), or why it is refused. Anything
-/// that is not an object with a known `command› and a list of strings as `args› is refused.
+/// The request in `value` (what a client wrote to the socket), or why it is refused. Anything
+/// that is not an object with a known `command` and a list of strings as `args` is refused.
 pub fn validate_request(value: &Value) -> Result<Request, String> {
     let command = value.get("command").and_then(Value::as_str);
     let args = value.get("args").and_then(Value::as_array);
@@ -96,7 +96,7 @@ pub fn validate_request(value: &Value) -> Result<Request, String> {
     })
 }
 
-/// Whether `command› with `args› is a documented form.
+/// Whether `command` with `args` is a documented form.
 pub fn validate_command(command: &str, args: &[String]) -> Result<(), String> {
     let Some((least, most)) = arity(command) else {
         return Err(invalid(""));
@@ -139,8 +139,8 @@ pub fn validate_command(command: &str, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// A whole number written with `-› and one to six ASCII digits, within `min› and `max›.
-/// `None› (the argument is missing) is not a number.
+/// A whole number written with `-` and one to six ASCII digits, within `min` and `max`.
+/// `None` (the argument is missing) is not a number.
 pub fn integer(text: Option<&str>, name: &str, min: i64, max: i64) -> Result<i64, String> {
     let text = text.unwrap_or("");
     let digits = text.strip_prefix('-').unwrap_or(text);
@@ -171,8 +171,8 @@ pub fn parse_launch_timeout(text: Option<&str>) -> Result<u64, String> {
     }
 }
 
-/// The wait of a `restart›: the timeout it names, else the one the session was started with
-/// (`--launch-timeout›), as a `scenario› launch has.
+/// The wait of a `restart`: the timeout it names, else the one the session was started with
+/// (`--launch-timeout`), as a `scenario` launch has.
 pub fn restart_timeout(text: Option<&str>, session_timeout_ms: u64) -> Result<u64, String> {
     match text {
         None => Ok(session_timeout_ms),
@@ -180,7 +180,7 @@ pub fn restart_timeout(text: Option<&str>, session_timeout_ms: u64) -> Result<u6
     }
 }
 
-/// The options of `start›.
+/// The options of `start`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartOptions {
     pub scenario: Option<String>,
@@ -189,10 +189,10 @@ pub struct StartOptions {
     pub launch_timeout_ms: u64,
 }
 
-/// `start› takes nothing, or any of: `--scenario <id>› to launch the application in that state
-/// at once, and the three options of a measurement session, `--release› (the optimized build
-/// of the same profile), `--frame-log› (the application writes its frame log into the
-/// evidence folder) and `--launch-timeout <ms>› (a longer wait for the first idle than the
+/// `start` takes nothing, or any of: `--scenario <id>` to launch the application in that state
+/// at once, and the three options of a measurement session, `--release` (the optimized build
+/// of the same profile), `--frame-log` (the application writes its frame log into the
+/// evidence folder) and `--launch-timeout <ms>` (a longer wait for the first idle than the
 /// default). Each option at most once.
 pub fn parse_start_arguments(args: &[String]) -> Result<StartOptions, String> {
     let mut options = StartOptions {
@@ -230,7 +230,7 @@ pub fn parse_start_arguments(args: &[String]) -> Result<StartOptions, String> {
     Ok(options)
 }
 
-/// A session ID is what `start› printed: 32 lower-case hexadecimal digits, never a path.
+/// A session ID is what `start` printed: 32 lower-case hexadecimal digits, never a path.
 pub fn validate_session_id(id: Option<&str>) -> Result<&str, String> {
     match id {
         Some(id)
@@ -245,10 +245,10 @@ pub fn validate_session_id(id: Option<&str>) -> Result<&str, String> {
     }
 }
 
-/// A Linux `sockaddr_un› path holds 108 bytes including the terminating NUL.
+/// A Linux `sockaddr_un` path holds 108 bytes including the terminating NUL.
 pub const SOCKET_PATH_LIMIT: usize = 107;
 
-/// `socket_path› when it fits `sockaddr_un›; the limit counts bytes, not characters.
+/// `socket_path` when it fits `sockaddr_un`; the limit counts bytes, not characters.
 pub fn validate_socket_path(socket_path: &str) -> Result<&str, String> {
     let bytes = socket_path.len();
     if bytes > SOCKET_PATH_LIMIT {

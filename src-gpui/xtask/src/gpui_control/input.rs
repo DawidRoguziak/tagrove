@@ -1,8 +1,8 @@
-//! Input for the real window (ADR 0053), port of the second half of `gpui-control-support.js›.
+//! Input for the real window (ADR 0053), port of the second half of `gpui-control-support.js`.
 //!
 //! Input is sent with xdotool (XTEST) to the session's private display and to nothing else.
 //! Coordinates are pixels of the application window, which fills the 1440x900 screen.
-//! Everything here is pure: it parses a command into an [`Action›] and builds the one xdotool
+//! Everything here is pure: it parses a command into an [`Action`] and builds the one xdotool
 //! command line that performs it. The daemon runs that line and then waits for the
 //! application's idle answer.
 
@@ -152,8 +152,8 @@ fn key(name: &str) -> Result<String, String> {
 
 /// The longest name of a target.
 pub const TARGET_NAME_MAX: usize = 160;
-/// The pointer commands whose points may be named targets: `click @search-field›,
-/// `drag @a @b›.
+/// The pointer commands whose points may be named targets: `click @search-field`,
+/// `drag @a @b`.
 pub const TARGET_COMMANDS: [&str; 4] = ["move", "click", "dblclick", "drag"];
 
 const TARGET_MESSAGE: &str = "a target is tile:<index>, search-field, settings-button, bulk-toggle, theme-card:<id>, language-field, settings-nav:<section>, button:<i18n-key>, field:<id>, control:<id> or timeline-rail";
@@ -221,7 +221,7 @@ pub fn target_names(command: &str, args: &[String]) -> Result<Vec<String>, Strin
     Ok(names)
 }
 
-/// The arguments with each @name replaced by the x and y of `at(name)›.
+/// The arguments with each @name replaced by the x and y of `at(name)`.
 pub fn expand_targets(
     command: &str,
     args: &[String],
@@ -250,7 +250,7 @@ pub fn expand_targets(
     Ok(expanded)
 }
 
-/// The point a pointer command aims at in a located target (the reply of `locate›): the
+/// The point a pointer command aims at in a located target (the reply of `locate`): the
 /// middle of what the last frame showed of it, as a whole pixel of the window.
 pub fn target_center(located: &Value) -> Result<Point, String> {
     let bounds = located.get("bounds");
@@ -444,7 +444,7 @@ fn optional_button(name: Option<&str>) -> Result<u8, String> {
 
 // ---- xdotool --------------------------------------------------------------------------------
 
-/// The version `xdotool version› prints, for the doctor's report.
+/// The version `xdotool version` prints, for the doctor's report.
 pub fn parse_xdotool_version(output: &str) -> Result<String, String> {
     let version = output
         .split(['\n', '\r', '\u{2028}', '\u{2029}'])

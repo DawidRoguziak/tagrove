@@ -1,6 +1,6 @@
 //! The private Xvfb of a session: which display number it takes (port of
-//! `chooseDisplayNumber›). The controller never takes the lowest free display (which can be
-//! `:0› or `:1›, refused by every native check); it probes the numbers of a high range and
+//! `chooseDisplayNumber`). The controller never takes the lowest free display (which can be
+//! `:0` or `:1`, refused by every native check); it probes the numbers of a high range and
 //! starts Xvfb on an explicit one.
 
 use std::collections::HashSet;
@@ -8,7 +8,7 @@ use std::collections::HashSet;
 pub const DISPLAY_FIRST: u32 = 90;
 pub const DISPLAY_LAST: u32 = 189;
 
-/// The first number of the range that was not tried and that `is_taken› does not call taken.
+/// The first number of the range that was not tried and that `is_taken` does not call taken.
 pub fn choose_display_number(
     is_taken: &dyn Fn(u32) -> bool,
     skip: &HashSet<u32>,

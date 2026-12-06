@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { projectRoot } from "../../scripts/gpui-build-e2e.mjs";
 import { createController, signalExitCodes } from "./controller.js";
 import { GPUI_CONTROL_LOCK } from "./gpui-control-support.js";
 import {
@@ -30,7 +29,7 @@ import { readManifest, seedSessionMedia } from "./session-files.js";
 // Display-bound and serial: it refuses to start while the gpui:control lock exists, and
 // gpui:control start refuses again once it holds the lock.
 
-const gpuiControl = fileURLToPath(new URL("./gpui-control.js", import.meta.url));
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 async function main() {
   const options = parseE2eArguments(process.argv.slice(2));
@@ -53,8 +52,7 @@ async function main() {
     return;
   }
 
-  const controller = createController("gpui", gpuiControl, {
-    ipc: true,
+  const controller = createController("gpui", {
     startArguments: sessionStartArguments(plan.run)
   });
   let interrupted = false;

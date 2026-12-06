@@ -1,20 +1,18 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { removeOwnedScratch } from "./gpui-control-support.js";
 
-// The controllers in a disposable copy of the checkout, with a fake `bun` that records its
-// calls: every case here must be refused before anything is built, locked or started, so no
-// case needs a display.
+// The session test runner in a disposable copy of the checkout, with a fake `bun` that records
+// its calls: every case here must be refused before anything is built, locked or started, so no
+// case needs a display or the Rust binary of the window driver.
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const id = "a".repeat(32);
 const gpuiControlLock = "artifacts/gpui-control/active.lock";
+const id = "a".repeat(32);
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mediatagger-gpui-guard-test-"));
@@ -24,16 +22,7 @@ function fixture(t) {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(path.join(repositoryRoot, file), target);
   };
-  for (const file of [
-    "package.json",
-    "scripts/gpui-build-e2e.mjs",
-    "src-gpui/crates/media_tagger_gpui/src/profile.rs",
-    "src-gpui/crates/media_tagger_gpui/src/identity.rs",
-    "e2e/gpui/scenarios.json",
-    "e2e/display.js",
-    "e2e/fixtures.js"
-  ])
-    copy(file);
+  for (const file of ["package.json", "e2e/gpui/scenarios.json", "e2e/fixtures.js"]) copy(file);
   const driver = path.join(repositoryRoot, "e2e/gpui");
   for (const name of fs.readdirSync(driver))
     if (name.endsWith(".js") && !name.endsWith(".test.js")) copy(`e2e/gpui/${name}`);
@@ -69,52 +58,11 @@ function fixture(t) {
   return {
     root,
     writeLock,
-    control: (...args) => run("e2e/gpui/gpui-control.js", args),
-    // A client command started in an environment of its own.
-    controlIn: (extra, ...args) => run("e2e/gpui/gpui-control.js", args, extra),
     sessionTest: (...args) => run("e2e/gpui/gpui-e2e.js", args),
-    write: (file, content) => {
-      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      fs.writeFileSync(path.join(root, file), content);
-    },
-    spawnControl: (...args) =>
-      spawn(process.execPath, ["e2e/gpui/gpui-control.js", ...args], {
-        cwd: root,
-        stdio: ["ignore", "ignore", "pipe"],
-        env: environment
-      }),
     read: (file) =>
       fs.existsSync(path.join(root, file)) ? fs.readFileSync(path.join(root, file), "utf8") : null,
-    exists: (file) => fs.existsSync(path.join(root, file)),
-    edit: (file, from, to) => {
-      const target = path.join(root, file);
-      const source = fs.readFileSync(target, "utf8");
-      assert.ok(source.includes(from), `${file} does not contain ${from}`);
-      fs.writeFileSync(target, source.replace(from, to));
-    }
+    exists: (file) => fs.existsSync(path.join(root, file))
   };
-}
-
-// Stand-ins for the build and the X tools, so that `start` gets as far as its Xvfb without a
-// display: the build succeeds, the binary names the E2E identifier, and Xvfb records its
-// process ID in `xvfb-started` and then never reports ready.
-function fakeSessionTools(f) {
-  const script = (file, body) => {
-    fs.mkdirSync(path.dirname(path.join(f.root, file)), { recursive: true });
-    fs.writeFileSync(path.join(f.root, file), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-  };
-  for (const tool of ["bun", "xauth", "xprop", "xdotool", "import", "magick", "ffmpeg"])
-    script(`bin/${tool}`, "exit 0");
-  script("bin/Xvfb", '[ "$1" = "-help" ] && exit 0\necho "$$" >> xvfb-started\nexec sleep 30');
-  script("src-gpui/target-e2e/debug/media_tagger_gpui", "echo com.example.mediatagger.gpui.e2e");
-}
-
-async function until(condition, what, timeoutMs = 30_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (!condition()) {
-    assert.ok(Date.now() < deadline, `timed out waiting for ${what}`);
-    await delay(20);
-  }
 }
 
 // Nothing was built, locked or left behind by a refused start.
@@ -129,68 +77,6 @@ function assertNothingStarted(f) {
     []
   );
 }
-
-test("a second GPUI session is refused and the first one's lock stays", (t) => {
-  const f = fixture(t);
-  const lock = f.writeLock(gpuiControlLock, JSON.stringify({ id: "b".repeat(32), pid: 1 }));
-
-  const result = f.control("start");
-
-  assert.equal(result.status, 1, result.stderr);
-  assert.equal(f.read(gpuiControlLock), lock);
-  assertNothingStarted(f);
-  assert.match(result.stderr, /A GPUI controller may already own this checkout/);
-});
-
-test("a start interrupted while its Xvfb comes up starts no second display", async (t) => {
-  const f = fixture(t);
-  fakeSessionTools(f);
-  const controller = f.spawnControl("start");
-  let stderr = "";
-  controller.stderr.on("data", (chunk) => {
-    stderr += chunk;
-  });
-  const exited = () => controller.exitCode !== null || controller.signalCode !== null;
-  const started = () => (f.read("xvfb-started") ?? "").split("\n").filter(Boolean).map(Number);
-  const sessions = () =>
-    f.exists("artifacts/gpui-control")
-      ? fs
-          .readdirSync(path.join(f.root, "artifacts/gpui-control"))
-          .filter((name) => name !== "active.lock")
-      : [];
-  const manifest = () => JSON.parse(f.read(`artifacts/gpui-control/${sessions()[0]}/session.json`));
-  t.after(async () => {
-    if (!exited()) controller.kill("SIGKILL");
-    // Only what this copy of the checkout started and marked as its own.
-    for (const pid of started()) {
-      try {
-        // The copy may be gone by now; the kernel then marks the link as deleted.
-        const cwd = fs.readlinkSync(`/proc/${pid}/cwd`).replace(/ \(deleted\)$/, "");
-        if (cwd === f.root) process.kill(pid, "SIGKILL");
-      } catch {}
-    }
-    if (sessions().length)
-      await removeOwnedScratch(manifest().scratch, sessions()[0]).catch(() => {});
-  });
-
-  await until(() => started().length > 0 || exited(), "the session's Xvfb");
-  assert.equal(exited(), false, stderr);
-  const [xvfb] = started();
-  const { scratch } = manifest();
-  assert.equal(fs.existsSync(scratch), true);
-
-  controller.kill("SIGTERM");
-  await until(exited, "the interrupted controller");
-  // A display started after the cleanup began would write its line within a few milliseconds.
-  await delay(300);
-
-  assert.equal(controller.exitCode, 143, stderr);
-  assert.deepEqual(started(), [xvfb], "the cleanup was followed by another Xvfb");
-  assert.equal(fs.existsSync(`/proc/${xvfb}`), false, "the session's Xvfb is still running");
-  assert.equal(fs.existsSync(scratch), false, "the scratch root was left behind");
-  assert.equal(f.exists(gpuiControlLock), false, "the lock was left behind");
-  assert.equal(manifest().status, "stopped");
-});
 
 test("the GPUI session test does not start next to a GPUI control session", (t) => {
   const f = fixture(t);
@@ -224,128 +110,5 @@ test("the GPUI session test lists its steps and refuses other arguments without 
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /Unknown arguments \["--headed"\]/);
   assert.equal(f.exists(gpuiControlLock), false);
-  assertNothingStarted(f);
-});
-
-test("an input command is refused for a display that is not the session's own", (t) => {
-  const f = fixture(t);
-  const session = (manifest) =>
-    f.write(
-      `artifacts/gpui-control/${id}/session.json`,
-      JSON.stringify({ id, status: "ready", ...manifest })
-    );
-  const socket = path.join(f.root, "no-such-controller.sock");
-
-  // The display of the environment the command runs in is never a session's display.
-  session({ display: ":97", socket });
-  for (const [environment, message] of [
-    [{ DISPLAY: ":97" }, /Refusing input: :97 is the DISPLAY of the invoking environment/],
-    [{ DISPLAY: ":97.0" }, /Refusing input: :97 is the DISPLAY of the invoking environment/],
-    [
-      { DISPLAY: ":0", WAYLAND_DISPLAY: ":97" },
-      /Refusing input: :97 is the Wayland session of the invoking environment/
-    ]
-  ]) {
-    const result = f.controlIn(environment, "click", id, "10", "10");
-    assert.equal(result.status, 1, JSON.stringify(environment));
-    assert.match(result.stderr, message);
-  }
-  // A manifest without a display, or with one that may be a real desktop.
-  for (const [manifest, message] of [
-    [{ socket }, /Refusing input: the session manifest names no display/],
-    [{ display: ":0", socket }, /Refusing input: ":0" is not a private display/],
-    [{ display: ":1", socket }, /Refusing input: ":1" is not a private display/],
-    [{ display: "host:97", socket }, /Refusing input: "host:97" is not a private display/]
-  ]) {
-    session(manifest);
-    for (const args of [
-      ["move", id, "10", "10"],
-      ["keys", id, "Escape"],
-      ["type", id, "text"],
-      ["wheel", id, "10", "10", "1"]
-    ]) {
-      const result = f.controlIn({ DISPLAY: ":0" }, ...args);
-      assert.equal(result.status, 1, args.join(" "));
-      assert.match(result.stderr, message, args.join(" "));
-    }
-  }
-  // Observing needs no such proof at the client: it only reaches for the controller.
-  session({ display: ":97", socket });
-  const probe = f.controlIn({ DISPLAY: ":97" }, "probe", id);
-  assert.equal(probe.status, 1);
-  assert.match(probe.stderr, /is not reachable \(ENOENT\)/);
-  // With a display of its own the input command gets as far as the controller.
-  const reached = f.controlIn({ DISPLAY: ":0" }, "click", id, "10", "10");
-  assert.match(reached.stderr, /is not reachable \(ENOENT\)/);
-  assert.equal(f.read("calls"), null, "a build tool ran");
-});
-
-test("unknown scenarios are refused before a session exists", (t) => {
-  const f = fixture(t);
-
-  const started = f.control("start", "--scenario", "no-such-state");
-  assert.equal(started.status, 1);
-  assert.match(
-    started.stderr,
-    /Unknown scenario no-such-state; known: .*shell-empty, shell-empty-light/
-  );
-  assert.equal(f.exists(gpuiControlLock), false);
-
-  assertNothingStarted(f);
-});
-
-for (const [name, from, to, message] of [
-  [
-    "another identifier",
-    'gpuiE2eIdentifier = "com.example.mediatagger.gpui.e2e"',
-    'gpuiE2eIdentifier = "com.example.mediatagger.gpui.dev"',
-    /does not allow the isolated identifier|expected isolated identifier/
-  ],
-  [
-    "another window title",
-    'gpuiE2eWindowTitle = "Tagrove GPUI E2E"',
-    'gpuiE2eWindowTitle = "Tagrove GPUI Dev"',
-    /expected isolated window title Tagrove GPUI E2E, received Tagrove GPUI Dev/
-  ],
-  [
-    "the development target directory",
-    'path.resolve(projectRoot, "src-gpui", "target-e2e")',
-    'path.resolve(projectRoot, "src-gpui", "target")',
-    /unsafe target directory/
-  ],
-  [
-    "a binary outside the E2E target",
-    'path.resolve(gpuiE2eTargetDir, "debug", "media_tagger_gpui")',
-    'path.resolve(projectRoot, "src-gpui", "target", "debug", "media_tagger_gpui")',
-    /binary outside the E2E target/
-  ]
-]) {
-  test(`a build script that names ${name} is refused before the lock and the build`, (t) => {
-    const f = fixture(t);
-    f.edit("scripts/gpui-build-e2e.mjs", from, to);
-
-    const result = f.control("start");
-
-    assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, message);
-    assert.equal(f.exists(gpuiControlLock), false);
-    assertNothingStarted(f);
-  });
-}
-
-test("client commands need a session id and a known session", (t) => {
-  const f = fixture(t);
-  for (const args of [["doctor"], ["doctor", "../other"], ["screenshot", "session"]]) {
-    const result = f.control(...args);
-    assert.equal(result.status, 1, args.join(" "));
-    assert.match(result.stderr, /Expected a session ID from start/);
-  }
-  const unknown = f.control("click", id, "button");
-  assert.equal(unknown.status, 1);
-  assert.match(unknown.stderr, /Invalid control command/);
-  const missing = f.control("stop", id);
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /ENOENT/);
-  assert.equal(f.control("help").status, 0);
   assertNothingStarted(f);
 });

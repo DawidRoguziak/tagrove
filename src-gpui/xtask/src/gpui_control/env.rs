@@ -1,6 +1,6 @@
 //! The environments of the session's children and the display they may reach (port of
-//! `sessionEnvironment›, `displayEnvironment›, `assertPrivateDisplayName› and
-//! `assertInputDisplay›). The manifest (`session.json›) is a JSON value here as it is a
+//! `sessionEnvironment`, `displayEnvironment`, `assertPrivateDisplayName` and
+//! `assertInputDisplay`). The manifest (`session.json`) is a JSON value here as it is a
 //! parsed object in the JavaScript: a field it lacks is a field with no value.
 
 use std::{
@@ -15,20 +15,20 @@ use crate::{display::DisplayEnv, fsx};
 
 /// The seeded media directory of the running scenario, exported to the application.
 pub const SCENARIO_MEDIA_VARIABLE: &str = "MEDIATAGGER_GPUI_SCENARIO_MEDIA";
-/// Names the file of the application's frame log (`media_tagger_client::probe›); set only for
-/// a session started with `--frame-log›.
+/// Names the file of the application's frame log (`media_tagger_client::probe`); set only for
+/// a session started with `--frame-log`.
 pub const FRAME_LOG_VARIABLE: &str = "MEDIATAGGER_GPUI_FRAME_LOG";
 /// The directory every path of a dialog answer must lie in: the session's scratch root
-/// (`media_tagger_client::probe›, ADR 0063). The application refuses every answer without it.
+/// (`media_tagger_client::probe`, ADR 0063). The application refuses every answer without it.
 pub const DIALOG_ROOT_VARIABLE: &str = "MEDIATAGGER_E2E_DIALOG_ROOT";
-/// The `PATH› of the X tools unless the caller names one.
+/// The `PATH` of the X tools unless the caller names one.
 pub const DEFAULT_SEARCH_PATH: &str = "/usr/bin:/bin";
 
 fn manifest_str<'a>(manifest: &'a Value, key: &str) -> Option<&'a str> {
     manifest.get(key).and_then(Value::as_str)
 }
 
-/// `display› when it is a private display (`:N›, not `:0› or `:1›).
+/// `display` when it is a private display (`:N`, not `:0` or `:1`).
 pub fn assert_private_display_name(display: Option<&str>) -> Result<&str, String> {
     let digits = display.and_then(|display| display.strip_prefix(':'));
     match (display, digits) {
@@ -43,7 +43,7 @@ pub fn assert_private_display_name(display: Option<&str>) -> Result<&str, String
     }
 }
 
-/// `path.join(scratch, parts…)›.
+/// `path.join(scratch, parts…)`.
 fn join(scratch: &str, parts: &[&str]) -> String {
     let mut path = Path::new(scratch).to_path_buf();
     for part in parts {
@@ -61,7 +61,7 @@ fn os(text: impl AsRef<OsStr>) -> OsString {
 /// the user's session. The D-Bus address names a socket that does not exist: GPUI runs without
 /// the desktop portal instead of reaching the user's session bus.
 ///
-/// The frame log is off unless `frame_log› names its file: a variable of the caller's own
+/// The frame log is off unless `frame_log` names its file: a variable of the caller's own
 /// environment never turns it on.
 pub fn session_environment(
     base: &Env,
@@ -103,7 +103,7 @@ pub fn session_environment(
 }
 
 /// The environment of the X tools (xprop, import). Display and authority come only from the
-/// session manifest, so a stray `DISPLAY› or `XAUTHORITY› of the caller cannot redirect a
+/// session manifest, so a stray `DISPLAY` or `XAUTHORITY` of the caller cannot redirect a
 /// capture.
 pub fn display_environment(manifest: &Value, search_path: &str) -> Result<Env, String> {
     let scratch = assert_scratch_path(manifest_str(manifest, "scratch"))?;
@@ -116,7 +116,7 @@ pub fn display_environment(manifest: &Value, search_path: &str) -> Result<Env, S
     Ok(env)
 }
 
-/// The three variables `assert_private_display› reads, from an environment.
+/// The three variables `assert_private_display` reads, from an environment.
 pub fn display_env_of(env: &Env) -> DisplayEnv {
     let get = |name: &str| {
         env.get(OsStr::new(name))
@@ -175,7 +175,7 @@ pub fn assert_input_display(manifest: &Value, invoking: &Invoking) -> Result<Str
     Ok(display.to_owned())
 }
 
-/// `name› without a trailing `.<screen>›.
+/// `name` without a trailing `.<screen>`.
 fn screenless(name: &str) -> &str {
     match name.rsplit_once('.') {
         Some((display, screen))

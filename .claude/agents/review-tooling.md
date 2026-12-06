@@ -26,15 +26,16 @@ only read: Read, grep/rg, read-only git. Never edit, build, run tests, start the
 
 ## What to look for
 
-- **Driver guards.** `e2e/gpui/gpui-control.js` and `gpui-control-support.js` (the private Xvfb,
+- **Driver guards.** `src-gpui/xtask/src/gpui_control/` (`daemon.rs` and `client.rs`, `identity`, `env`,
+  `scratch`, `lock`, `dialog`, `xtool`, `launch` and `procs`: the private Xvfb,
   the lock `artifacts/gpui-control/active.lock`, the owned scratch root and disposable profile,
-  process groups, `doctor`, `halt`/`stop`), `e2e/display.js`, `scripts/gpui-build-e2e.mjs`
-  and `src-gpui/xtask/src/build_e2e.rs` (identifier `.gpui.e2e`, title, `src-gpui/target-e2e`) and
-  `src-gpui/xtask/src/release.rs`. Any
+  process groups, `doctor`, `halt`/`stop`, `db`), `src-gpui/xtask/src/display.rs`,
+  `src-gpui/xtask/src/session_files.rs`, `src-gpui/xtask/src/build_e2e.rs` (identifier `.gpui.e2e`, title,
+  `src-gpui/target-e2e`) and `src-gpui/xtask/src/release.rs`. Any
   path by which a test or the driver could touch a real profile (above all the release
   `com.example.mediatagger`), the user's display, a personal folder, delete a lock it did not
   create, run two display-bound sessions at once, or kill a process by name or outside its own
-  group is P0/P1. `e2e/gpui/guards.test.js` pins these; a weakened test is a finding too.
+  group is P0/P1. The tests of xtask pin these (`gpui_control/<module>/tests.rs`); `e2e/gpui/guards.test.js` pins only the session test's own refusals; a weakened test is a finding too.
 - **Mutation sandbox.** `src-gpui/xtask/src/mutants/` (`bwrap_args`, `scope_args`, `PROBE`, the
   lock and the stop of the scope, ADR 0073): a new read-write bind, a bound HOME, repository root,
   `/run` or `/home`, a lost `--unshare-all`/`--clearenv`/`--new-session`/`--die-with-parent`/

@@ -1,6 +1,6 @@
-//! The runner of the X tools of a session (xprop, import, xdotool; port of `createXTool›).
+//! The runner of the X tools of a session (xprop, import, xdotool; port of `createXTool`).
 //! Display and authority come from the session manifest only, and the display proof
-//! (`display::assert_private_display›, the proof the specs use before a native capture) sees
+//! (`display::assert_private_display`, the proof the specs use before a native capture) sees
 //! that environment before the program runs; when it refuses, nothing runs. The proof, the
 //! program runner and the manifest are parameters, so a test needs neither a display nor a
 //! process. A runner without its proof cannot be built: the proof is an argument.
@@ -30,8 +30,8 @@ pub struct ToolOutput {
     pub stderr: String,
 }
 
-/// A program that did not exit 0 or did not run. `exit_code› is the nonzero code of a
-/// program that ran and said no (an unknown window); `None› for a timeout or a program that
+/// A program that did not exit 0 or did not run. `exit_code` is the nonzero code of a
+/// program that ran and said no (an unknown window); `None` for a timeout or a program that
 /// could not be started.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolError {
@@ -88,8 +88,8 @@ impl XTool {
         (self.manifest)()
     }
 
-    /// Runs `command› with the environment of the manifest's private display, after the proof
-    /// that it is one. `timeout_ms› replaces the timeout of the runner for this call.
+    /// Runs `command` with the environment of the manifest's private display, after the proof
+    /// that it is one. `timeout_ms` replaces the timeout of the runner for this call.
     pub fn run(
         &self,
         command: &str,

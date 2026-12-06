@@ -1,6 +1,6 @@
-//! `dialog cancel› and `dialog <path>…›: what the next file or folder dialog of the application
+//! `dialog cancel` and `dialog <path>…`: what the next file or folder dialog of the application
 //! answers instead of opening (ADR 0063), and the answer made absolute inside the session's
-//! scratch root (port of `parseDialog› and `dialogAnswer›).
+//! scratch root (port of `parseDialog` and `dialogAnswer`).
 
 use std::path::Path;
 
@@ -17,8 +17,8 @@ pub enum Dialog {
     Paths(Vec<String>),
 }
 
-/// `dialog cancel› or `dialog <path> [path…]›. A path is relative to the session's scratch
-/// root, without `.› or `..› segments; the application checks the resolved path again.
+/// `dialog cancel` or `dialog <path> [path…]`. A path is relative to the session's scratch
+/// root, without `.` or `..` segments; the application checks the resolved path again.
 pub fn parse_dialog(args: &[String]) -> Result<Dialog, String> {
     if args.is_empty() || args.len() > DIALOG_PATHS_MAX {
         return Err(invalid(&format!(
@@ -47,7 +47,7 @@ pub fn parse_dialog(args: &[String]) -> Result<Dialog, String> {
     Ok(Dialog::Paths(args.to_vec()))
 }
 
-/// The answer of [`parse_dialog›] with its paths made absolute inside the session's scratch
+/// The answer of [`parse_dialog`] with its paths made absolute inside the session's scratch
 /// root.
 pub fn dialog_answer(scratch: &str, parsed: &Dialog) -> Result<Dialog, String> {
     let root = assert_scratch_path(Some(scratch))?;

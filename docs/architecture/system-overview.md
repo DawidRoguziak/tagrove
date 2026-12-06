@@ -211,7 +211,7 @@ Before merging an architectural change:
 - For `AppState` changes, update its construction in `app::bootstrap::start_workers` and all test fixtures.
 - For database writes, use transactions where a workflow must be atomic, bump the library revision when query-visible state changes, and invalidate process caches/pools when replacing the database. Follow [database](../subsystems/database.md) and [data safety](../subsystems/data-safety-and-portability.md) guidance.
 - For file mutations, define failure ordering and rollback/repair behavior across the database, source file, thumbnail, WAL/SHM sidecars, and restore staging.
-- Never let a debug build open the release profile, and never reuse it for dev/E2E. Preserve the identifier, title, target and lock checks of `build.rs`, `profile.rs`, `src-gpui/xtask/src/release.rs`, `src-gpui/xtask/src/build_e2e.rs`, `scripts/gpui-build-e2e.mjs` and `e2e/gpui/gpui-control-support.js`.
+- Never let a debug build open the release profile, and never reuse it for dev/E2E. Preserve the identifier, title, target and lock checks of `build.rs`, `profile.rs`, `src-gpui/xtask/src/release.rs`, `src-gpui/xtask/src/build_e2e.rs` and the guards of the window driver in `src-gpui/xtask/src/gpui_control/` (`identity`, `env`, `scratch`, `lock`, `dialog`, `xtool`, `launch`).
 - When changing product, crate, or binary names, update packaging, icons, E2E paths, user-visible text, and data migration intentionally.
 - When changing native media dependencies, verify libmpv linkage and both ffmpeg tools in the Linux artifact.
 

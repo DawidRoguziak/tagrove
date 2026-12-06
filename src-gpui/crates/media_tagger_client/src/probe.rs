@@ -46,8 +46,8 @@ pub const MAX_DIALOG_PATH_BYTES: usize = 1024;
 /// The most dialog answers that may wait for their dialogs at once.
 pub const MAX_DIALOG_ANSWERS: usize = 4;
 /// The environment variable that names the directory a `dialog` answer's paths must
-/// lie in: the scratch root of the driver's session (`e2e/gpui/gpui-control.js` sets
-/// it). Without it every `dialog` request is refused. Read by the adapter's E2E build
+/// lie in: the scratch root of the driver's session (`cargo xtask gpui:control` sets
+/// it, `src-gpui/xtask/src/gpui_control/env.rs`). Without it every `dialog` request is refused. Read by the adapter's E2E build
 /// only (`media_tagger_gpui::control`).
 pub const DIALOG_ROOT_VARIABLE: &str = "MEDIATAGGER_E2E_DIALOG_ROOT";
 /// The longest an `idle` request may ask to wait.

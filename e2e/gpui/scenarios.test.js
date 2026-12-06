@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { projectRoot } from "../../scripts/gpui-build-e2e.mjs";
+import { fileURLToPath } from "node:url";
 import { INPUT_COMMANDS } from "./gpui-control-support.js";
 import {
   GPUI_STEP_COMMANDS,
@@ -24,6 +24,8 @@ import {
   TIMELINE_PARK_POINT,
   TIMELINE_RAIL
 } from "./timeline-steps.js";
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 // A scenario as validateScenario returns it: `gpui` is there even when the file has none.
 const scenario = { id: "shell-empty", theme: "dark", seed: "empty", gpui: [] };

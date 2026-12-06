@@ -1,8 +1,8 @@
 //! The identity of the build and the window the driver launches (port of
-//! `validateGpuiIdentity›, `assertBakedIdentifier›, `parseWindowProperties› and
-//! `assertWindowIdentity›). The constants are literals on purpose; the tests compare them with
-//! `build_e2e.rs› and with the identifier rule of the adapter (`identity.rs› of
-//! `media_tagger_gpui›), so a change of the profile cannot go unnoticed.
+//! `validateGpuiIdentity`, `assertBakedIdentifier`, `parseWindowProperties` and
+//! `assertWindowIdentity`). The constants are literals on purpose; the tests compare them with
+//! `build_e2e.rs` and with the identifier rule of the adapter (`identity.rs` of
+//! `media_tagger_gpui`), so a change of the profile cannot go unnoticed.
 
 use std::path::{Path, PathBuf};
 
@@ -18,8 +18,8 @@ pub const TAURI_IDENTIFIERS: [&str; 3] = [
     "com.example.mediatagger.e2e",
 ];
 
-/// What a launch is about to start: the values come from `build_e2e.rs› and `boot›; each is
-/// `None› when the caller has nothing.
+/// What a launch is about to start: the values come from `build_e2e.rs` and `boot`; each is
+/// `None` when the caller has nothing.
 #[derive(Debug, Clone, Default)]
 pub struct Identity<'a> {
     pub identifier: Option<&'a str>,
@@ -36,7 +36,7 @@ fn shown_path(value: Option<&Path>) -> String {
     value.map_or_else(|| "undefined".to_owned(), |path| path.display().to_string())
 }
 
-/// `path.resolve(path)›: lexical, against the current directory when relative.
+/// `path.resolve(path)`: lexical, against the current directory when relative.
 fn resolve_here(path: &Path) -> PathBuf {
     if path.is_absolute() {
         fsx::normalize(path)
@@ -51,7 +51,7 @@ fn resolve_here(path: &Path) -> PathBuf {
 /// target directory is refused before anything is built, locked or started.
 ///
 /// A session runs exactly one binary of that target directory: the debug one, or with
-/// `release› (`start --release›, a measurement) the optimized one and not the debug one.
+/// `release` (`start --release`, a measurement) the optimized one and not the debug one.
 pub fn validate_gpui_identity(
     identity: &Identity,
     root: &Path,
@@ -94,7 +94,7 @@ pub fn validate_gpui_identity(
     Ok(())
 }
 
-/// What `media_tagger_gpui --identifier› printed must be the E2E identifier, whatever the
+/// What `media_tagger_gpui --identifier` printed must be the E2E identifier, whatever the
 /// build script believes it built.
 pub fn assert_baked_identifier(output: Option<&str>) -> Result<String, String> {
     let baked = output.unwrap_or("").trim();
@@ -107,7 +107,7 @@ pub fn assert_baked_identifier(output: Option<&str>) -> Result<String, String> {
     Ok(baked.to_owned())
 }
 
-/// The window of the application as `xprop› reports it.
+/// The window of the application as `xprop` reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowProperties {
     pub title: Option<String>,
@@ -115,12 +115,12 @@ pub struct WindowProperties {
     pub pid: Option<u64>,
 }
 
-/// The lines of a text as a JavaScript regular expression with the `m› flag sees them.
+/// The lines of a text as a JavaScript regular expression with the `m` flag sees them.
 fn lines(text: &str) -> impl Iterator<Item = &str> {
     text.split(['\n', '\r', '\u{2028}', '\u{2029}'])
 }
 
-/// The value of the first line `NAME(TYPE) = value› of `xprop› output.
+/// The value of the first line `NAME(TYPE) = value` of `xprop` output.
 fn property<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     lines(text).find_map(|line| {
         let rest = line.strip_prefix(name)?.strip_prefix('(')?;
@@ -167,7 +167,7 @@ fn quoted(value: &str) -> Vec<String> {
     found
 }
 
-/// `xprop WM_NAME _NET_WM_NAME WM_CLASS _NET_WM_PID› of the application window.
+/// `xprop WM_NAME _NET_WM_NAME WM_CLASS _NET_WM_PID` of the application window.
 pub fn parse_window_properties(text: &str) -> WindowProperties {
     let title = property(text, "_NET_WM_NAME").or_else(|| property(text, "WM_NAME"));
     let pid = property(text, "_NET_WM_PID")

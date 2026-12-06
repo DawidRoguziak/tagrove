@@ -80,6 +80,14 @@ pub fn remove_file_if_present(path: &Path) -> Result<(), String> {
     }
 }
 
+/// The environment of this process without the variables of xtask's own package: what a child
+/// of a command gets (Node's `process.env` of the former scripts).
+pub fn inherited_env() -> std::collections::BTreeMap<OsString, OsString> {
+    std::env::vars_os()
+        .filter(|(name, _)| !is_cargo_run_variable(name))
+        .collect()
+}
+
 fn is_cargo_run_variable(name: &OsStr) -> bool {
     let Some(name) = name.to_str() else {
         return false;

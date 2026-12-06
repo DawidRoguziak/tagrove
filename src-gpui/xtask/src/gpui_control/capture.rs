@@ -1,6 +1,6 @@
-//! A capture of the private display (port of `capture› of `gpui-control.js›): `import› writes
+//! A capture of the private display (port of `capture` of `gpui-control.js`): `import` writes
 //! the root window into a file through the guarded X tool runner, and a second program
-//! describes the file (`magick identify›; a parameter, so a test needs no ImageMagick).
+//! describes the file (`magick identify`; a parameter, so a test needs no ImageMagick).
 
 use std::path::Path;
 
@@ -9,7 +9,7 @@ use super::{
     xtool::{ToolError, XTool},
 };
 
-/// Captures the display of `xtool›'s session into `file› and returns what `describe› says of
+/// Captures the display of `xtool`'s session into `file` and returns what `describe` says of
 /// it: signature and size.
 pub fn capture(
     xtool: &XTool,

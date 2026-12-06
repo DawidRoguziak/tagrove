@@ -1,6 +1,6 @@
 # 0064: Remove the Tauri-era guards of the window driver
 
-- Status: Accepted
+- Status: Accepted; its `gpui-control.js`, `gpui-control-support.js` and `scripts/gpui-build-e2e.mjs` are `src-gpui/xtask/src/gpui_control/` and `src-gpui/xtask/src/build_e2e.rs` since [0082](0082-developer-tooling-in-rust-cargo-xtask.md) (plan tooling-in-rust, stage 5b), with the same guards, and the tests it names are tests of xtask
 - Date: 2026-11-29
 - Areas: window driver, E2E tooling, test safety
 - Related: [testing](../development/testing.md#gpui-window-driver-and-session-test), [ADR 0053](0053-gpui-e2e-control-surface-on-standard-streams-and-input-through-the-private-display.md), [ADR 0059](0059-release-profile-opens-the-tauri-library-without-migration.md), E2E coverage plan (removed, in git history)

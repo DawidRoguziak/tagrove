@@ -1,6 +1,6 @@
 # 0053: The GPUI E2E build says on its standard streams when it is idle and what its window shows, and tests drive the window through its private X display
 
-- Status: Accepted; its read-only surface and 512-byte line limit superseded by [ADR 0063](0063-gpui-e2e-control-surface-facts-locate-and-dialog-answers.md)
+- Status: Accepted; its read-only surface and 512-byte line limit superseded by [ADR 0063](0063-gpui-e2e-control-surface-facts-locate-and-dialog-answers.md); its JavaScript driver (`gpui-control.js`, `gpui-control-support.js`) and `e2e/display.js` are `cargo xtask gpui:control` (`src-gpui/xtask/src/gpui_control/`) and `src-gpui/xtask/src/display.rs` since [0082](0082-developer-tooling-in-rust-cargo-xtask.md) (plan tooling-in-rust, stage 5b), with the same guards
 - Date: 2026-11-28
 - Areas: GPUI port, testing, desktop E2E, security surface, profiles
 - Related: [testing](../development/testing.md#gpui-window-driver-and-session-test), [GPUI interface](../frontend/gpui-architecture.md#open-items), [system overview](../architecture/system-overview.md#security-surface-and-linux-packaging), [setup and build](../development/setup-and-build.md#the-gpui-adapter), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md) (profiles of the GPUI binary), [ADR 0037](0037-gpui-client-backend-port-and-model-convention.md) (executor port), supersedes [ADR 0023](0023-app-control-unresponsive-state-and-out-of-queue-stop.md) and the `app:control` part of [ADR 0011](0011-audit-qa-data-safety.md)

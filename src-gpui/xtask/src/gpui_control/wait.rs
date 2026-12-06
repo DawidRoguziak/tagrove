@@ -1,5 +1,5 @@
-//! `wait idle [ms]› and `wait <fact> <value> [ms]› (port of `parseWait›, `factAt›,
-//! `factEquals›, `requireIdle› and `waitForFact›). A fact is a path into the snapshot of the
+//! `wait idle [ms]` and `wait <fact> <value> [ms]` (port of `parseWait`, `factAt`,
+//! `factEquals`, `requireIdle` and `waitForFact`). A fact is a path into the snapshot of the
 //! state probe; the value is JSON when it parses as JSON (7, true, null, "text") and plain
 //! text otherwise.
 
@@ -33,8 +33,8 @@ fn timeout(text: Option<&String>, fallback: u64, max: u64) -> Result<u64, String
     }
 }
 
-/// A dotted path of letters and indexes (one to three digits), such as `library.results› or
-/// `scrollbars.0.visible›; never a segment that names something of a prototype.
+/// A dotted path of letters and indexes (one to three digits), such as `library.results` or
+/// `scrollbars.0.visible`; never a segment that names something of a prototype.
 fn is_fact_path(path: &str) -> bool {
     let mut parts = path.split('.');
     let letters =
@@ -52,7 +52,7 @@ fn is_fact_path(path: &str) -> bool {
             .any(|part| matches!(part, "__proto__" | "constructor" | "prototype"))
 }
 
-/// `wait idle [timeoutMs]› or `wait <fact> <value> [timeoutMs]›.
+/// `wait idle [timeoutMs]` or `wait <fact> <value> [timeoutMs]`.
 pub fn parse_wait(args: &[String]) -> Result<Wait, String> {
     if args.first().map(String::as_str) == Some("idle") {
         if args.len() > 2 {
@@ -77,9 +77,9 @@ pub fn parse_wait(args: &[String]) -> Result<Wait, String> {
     })
 }
 
-/// The value at a dotted path of a snapshot; `None› when the path leads nowhere. Only the
-/// own members of an object and the elements of an array are followed (and the `length› of an
-/// array, as JavaScript's `hasOwn› does), never anything of a prototype.
+/// The value at a dotted path of a snapshot; `None` when the path leads nowhere. Only the
+/// own members of an object and the elements of an array are followed (and the `length` of an
+/// array, as JavaScript's `hasOwn` does), never anything of a prototype.
 pub fn fact_at<'a>(snapshot: &'a Value, path: &str) -> Option<std::borrow::Cow<'a, Value>> {
     let mut value = std::borrow::Cow::Borrowed(snapshot);
     for part in path.split('.') {
@@ -102,8 +102,8 @@ pub fn fact_at<'a>(snapshot: &'a Value, path: &str) -> Option<std::borrow::Cow<'
     Some(value)
 }
 
-/// JSON equality as JavaScript's `JSON.stringify› comparison sees it, except that the order
-/// of an object's keys does not matter: a number is its value as a double (`1› is `1.0›).
+/// JSON equality as JavaScript's `JSON.stringify` comparison sees it, except that the order
+/// of an object's keys does not matter: a number is its value as a double (`1` is `1.0`).
 pub fn json_equal(actual: &Value, expected: &Value) -> bool {
     match (actual, expected) {
         (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
@@ -119,12 +119,12 @@ pub fn json_equal(actual: &Value, expected: &Value) -> bool {
     }
 }
 
-/// A fact that is missing equals nothing, not even `null›.
+/// A fact that is missing equals nothing, not even `null`.
 pub fn fact_equals(actual: Option<&Value>, expected: &Value) -> bool {
     actual.is_some_and(|actual| json_equal(actual, expected))
 }
 
-/// What an input command or `wait idle› returns, or the error of an application that stayed
+/// What an input command or `wait idle` returns, or the error of an application that stayed
 /// busy.
 pub fn require_idle(reply: &Value, what: &str) -> Result<Value, String> {
     if reply.get("idle") != Some(&Value::Bool(true)) {
@@ -158,7 +158,7 @@ pub fn require_idle(reply: &Value, what: &str) -> Result<Value, String> {
     Ok(Value::Object(result))
 }
 
-/// The fact `wait› found.
+/// The fact `wait` found.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
     pub path: String,
@@ -167,7 +167,7 @@ pub struct Found {
     pub snapshot: Value,
 }
 
-/// Asks `probe› for a snapshot until the fact has its value or the time is up. `clock› is
+/// Asks `probe` for a snapshot until the fact has its value or the time is up. `clock` is
 /// the clock, so a test needs no real time.
 pub fn wait_for_fact(
     probe: &mut dyn FnMut() -> Result<Value, String>,

@@ -4,6 +4,7 @@
 
 mod build_e2e;
 mod cargo_dev;
+mod gpui_control;
 mod locale;
 mod measure;
 mod mutants;
@@ -21,8 +22,6 @@ mod display;
 mod fixtures;
 #[allow(dead_code)]
 mod fsx;
-#[allow(dead_code)]
-mod gpui_control;
 #[allow(dead_code)]
 mod scenarios;
 #[allow(dead_code)]

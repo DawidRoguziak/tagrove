@@ -1,17 +1,16 @@
-//! The serial queue of the commands of a session (port of `createCommandQueue›). `stop› runs
+//! The serial queue of the commands of a session (port of `createCommandQueue`). `stop` runs
 //! at once, outside the queue, because queued work may wait on an application that no longer
 //! answers. A command that has not started when stopping begins, or whose client already left,
-//! is not run. (The `poll› of the Tauri console, which the JavaScript kept as a relic, is not
+//! is not run. (The `poll` of the Tauri console, which the JavaScript kept as a relic, is not
 //! ported.)
 
 use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
-        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+        mpsc::{self, Receiver, Sender},
         Arc,
     },
     thread,
-    time::Duration,
 };
 
 pub const SESSION_STOPPING: &str = "The session is stopping or stopped; the command was not run.";
@@ -38,13 +37,14 @@ impl<T> Dispatched<T> {
             .unwrap_or_else(|_| Err("The command was dropped without an answer.".to_owned()))
     }
 
-    /// The result within `timeout›; `None› when the command has not finished by then (it can
+    /// The result within `timeout`; `None` when the command has not finished by then (it can
     /// still be waited for).
-    pub fn wait_timeout(&self, timeout: Duration) -> Option<Result<T, String>> {
+    #[cfg(test)]
+    pub fn wait_timeout(&self, timeout: std::time::Duration) -> Option<Result<T, String>> {
         match self.answer.recv_timeout(timeout) {
             Ok(result) => Some(result),
-            Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => {
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
                 Some(Err("The command was dropped without an answer.".to_owned()))
             }
         }
@@ -65,8 +65,8 @@ impl CommandQueue {
         }
     }
 
-    /// Runs `job› for `command›: `stop› at once on a thread of its own, every other command
-    /// after the ones before it. `is_abandoned› says whether the client already left.
+    /// Runs `job` for `command`: `stop` at once on a thread of its own, every other command
+    /// after the ones before it. `is_abandoned` says whether the client already left.
     pub fn dispatch<T: Send + 'static>(
         &self,
         command: &str,

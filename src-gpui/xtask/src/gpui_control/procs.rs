@@ -1,7 +1,7 @@
-//! The process groups the driver owns (port of `liveGroupMembers›, `stopOwnedGroup› and the
-//! `children› of `gpui-control.js›). Every long-lived child (Xvfb, the application, a build)
+//! The process groups the driver owns (port of `liveGroupMembers`, `stopOwnedGroup` and the
+//! `children` of `gpui-control.js`). Every long-lived child (Xvfb, the application, a build)
 //! gets a process group of its own, so the driver can stop it together with its helpers and
-//! never touches a process that is not its own: signals go to `-pgid›, never to a name.
+//! never touches a process that is not its own: signals go to `-pgid`, never to a name.
 
 use std::{
     fs, io,
@@ -16,8 +16,8 @@ use std::{
 use super::queue::SESSION_STOPPING;
 use crate::fsx;
 
-/// The processes of group `group› that live: not zombies (they cannot touch files, and their
-/// parent reaps them). `proc_root› is `/proc› (a parameter for the tests).
+/// The processes of group `group` that live: not zombies (they cannot touch files, and their
+/// parent reaps them). `proc_root` is `/proc` (a parameter for the tests).
 pub fn live_group_members(proc_root: &Path, group: u32) -> io::Result<Vec<u32>> {
     let mut members = Vec::new();
     for entry in fs::read_dir(proc_root)? {
@@ -51,8 +51,8 @@ fn is_gone(error: &io::Error) -> bool {
     matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ESRCH))
 }
 
-/// Stops the process group `group›: SIGTERM, then SIGKILL, each followed by up to `attempts›
-/// looks every `interval› for a group with no live member. A group that is gone is no error,
+/// Stops the process group `group`: SIGTERM, then SIGKILL, each followed by up to `attempts`
+/// looks every `interval` for a group with no live member. A group that is gone is no error,
 /// so stopping twice is fine.
 pub fn stop_group(
     proc_root: &Path,
@@ -63,7 +63,7 @@ pub fn stop_group(
     stop_group_with(proc_root, group, attempts, interval, &kill_group)
 }
 
-/// Signals every process of group `group›. Only a group this driver created is ever named.
+/// Signals every process of group `group`. Only a group this driver created is ever named.
 fn kill_group(group: u32, signal: i32) -> io::Result<()> {
     // SAFETY: kill takes two integers; the negative pid names the process group.
     let result = unsafe { libc::kill(-(group as libc::pid_t), signal) };
@@ -74,8 +74,8 @@ fn kill_group(group: u32, signal: i32) -> io::Result<()> {
     }
 }
 
-/// [`stop_group›] with the signal as a parameter, so a test can stop a group that only a fake
-/// `/proc› knows without signalling anything.
+/// [`stop_group`] with the signal as a parameter, so a test can stop a group that only a fake
+/// `/proc` knows without signalling anything.
 fn stop_group_with(
     proc_root: &Path,
     group: u32,
@@ -83,7 +83,9 @@ fn stop_group_with(
     interval: Duration,
     kill: &dyn Fn(u32, i32) -> io::Result<()>,
 ) -> Result<(), String> {
-    if group == 0 {
+    // 0 and 1 are no group of a child: kill(-1) would signal every process of the user and
+    // kill(0) the driver's own group. Neither is ever the pid of a child.
+    if group <= 1 {
         return Ok(());
     }
     let live = || {
@@ -111,7 +113,7 @@ fn stop_group_with(
     ))
 }
 
-/// [`stop_group›] on the real `/proc› with the driver's own patience: 20 looks, 100 ms apart.
+/// [`stop_group`] on the real `/proc` with the driver's own patience: 20 looks, 100 ms apart.
 pub fn stop_owned_group(group: u32) -> Result<(), String> {
     stop_group(Path::new("/proc"), group, 20, Duration::from_millis(100))
 }
@@ -133,19 +135,114 @@ impl std::fmt::Display for SpawnError {
     }
 }
 
+/// How a child ended: its exit code, or the signal that ended it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChildExit {
+    Code(i32),
+    Signal(i32),
+}
+
+impl std::fmt::Display for ChildExit {
+    /// As Node's `code ?? signal` prints it: the code, or the name of the signal.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Code(code) => write!(formatter, "{code}"),
+            Self::Signal(signal) => formatter.write_str(&signal_name(*signal)),
+        }
+    }
+}
+
+/// The name Node gives a signal (`SIGTERM`), or its number for one it rarely meets.
+pub fn signal_name(signal: i32) -> String {
+    let name = match signal {
+        libc::SIGHUP => "SIGHUP",
+        libc::SIGINT => "SIGINT",
+        libc::SIGQUIT => "SIGQUIT",
+        libc::SIGILL => "SIGILL",
+        libc::SIGTRAP => "SIGTRAP",
+        libc::SIGABRT => "SIGABRT",
+        libc::SIGBUS => "SIGBUS",
+        libc::SIGFPE => "SIGFPE",
+        libc::SIGKILL => "SIGKILL",
+        libc::SIGUSR1 => "SIGUSR1",
+        libc::SIGSEGV => "SIGSEGV",
+        libc::SIGUSR2 => "SIGUSR2",
+        libc::SIGPIPE => "SIGPIPE",
+        libc::SIGALRM => "SIGALRM",
+        libc::SIGTERM => "SIGTERM",
+        _ => return signal.to_string(),
+    };
+    name.to_owned()
+}
+
 /// A child in a process group of its own.
+///
+/// Whether it has exited is read without collecting it ([`OwnedChild::exit`]): the pid of an
+/// exited child that was not collected stays a zombie and cannot be reused, so the group of a
+/// child that died by itself can still be stopped without signalling a stranger. The child is
+/// collected after its group was stopped ([`OwnedChildren::retire`]) or by [`OwnedChild::wait`].
 #[derive(Debug)]
 pub struct OwnedChild {
     pub pid: u32,
     child: Mutex<Child>,
+    /// Set once the child was collected: its pid may belong to another process from then on.
+    collected: std::sync::atomic::AtomicBool,
 }
 
 impl OwnedChild {
-    /// Whether the child has exited (and collects it, so it is no zombie).
+    /// How the child ended, or `None` while it runs. Does not collect it.
+    pub fn exit(&self) -> Option<ChildExit> {
+        // SAFETY: waitid fills the zeroed siginfo_t it is given; WNOWAIT leaves the child
+        // waitable and WNOHANG returns at once.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                self.pid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result != 0 {
+            // Collected already (ECHILD): std keeps the status it collected.
+            return self
+                .child
+                .lock()
+                .ok()
+                .and_then(|mut child| child.try_wait().ok().flatten())
+                .map(|status| {
+                    use std::os::unix::process::ExitStatusExt;
+                    status.code().map_or_else(
+                        || ChildExit::Signal(status.signal().unwrap_or(0)),
+                        ChildExit::Code,
+                    )
+                });
+        }
+        // SAFETY: the fields of a siginfo_t that waitid filled for an exited child.
+        let (pid, status) = unsafe { (info.si_pid(), info.si_status()) };
+        if pid == 0 {
+            return None;
+        }
+        Some(if info.si_code == libc::CLD_EXITED {
+            ChildExit::Code(status)
+        } else {
+            ChildExit::Signal(status)
+        })
+    }
+
+    /// Whether the child has exited. Does not collect it.
     pub fn exited(&self) -> bool {
-        self.child
-            .lock()
-            .map_or(true, |mut child| !matches!(child.try_wait(), Ok(None)))
+        self.exit().is_some()
+    }
+
+    /// Waits until the child has exited, without collecting it, and says how it ended.
+    pub fn wait_exit(&self) -> ChildExit {
+        loop {
+            if let Some(exit) = self.exit() {
+                return exit;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// Takes the stdout pipe of the child, if it was piped.
@@ -164,20 +261,19 @@ impl OwnedChild {
             .and_then(|mut child| child.stdin.take())
     }
 
-    /// Takes the stderr pipe of the child, if it was piped.
-    pub fn take_stderr(&self) -> Option<std::process::ChildStderr> {
-        self.child
-            .lock()
-            .ok()
-            .and_then(|mut child| child.stderr.take())
-    }
-
-    /// Waits for the child to exit and collects it.
+    /// Waits for the child to exit and collects it. The lock of the child is taken only for
+    /// the collection, so other threads can ask [`OwnedChild::exit`] or take its pipes while
+    /// this one waits.
     pub fn wait(&self) -> io::Result<std::process::ExitStatus> {
-        self.child
+        self.wait_exit();
+        let status = self
+            .child
             .lock()
             .map_err(|_| io::Error::other("the child lock is poisoned"))?
-            .wait()
+            .wait();
+        self.collected
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        status
     }
 }
 
@@ -200,7 +296,7 @@ impl OwnedChildren {
         Self::default()
     }
 
-    /// Starts `command› in a process group of its own, unless the session is stopping.
+    /// Starts `command` in a process group of its own, unless the session is stopping.
     pub fn spawn(&self, command: &mut Command) -> Result<Arc<OwnedChild>, SpawnError> {
         let mut inner = self
             .inner
@@ -214,6 +310,7 @@ impl OwnedChildren {
         let owned = Arc::new(OwnedChild {
             pid: child.id(),
             child: Mutex::new(child),
+            collected: std::sync::atomic::AtomicBool::new(false),
         });
         inner.children.push(Arc::clone(&owned));
         Ok(owned)
@@ -237,16 +334,22 @@ impl OwnedChildren {
         children
     }
 
-    /// Stops the process group of `child›, collects the child and forgets it. A group that does
-    /// not stop stays listed, so the cleanup can say so and be tried again.
+    /// Stops the process group of `child`, collects the child and forgets it. A group that does
+    /// not stop stays listed, so the cleanup can say so and be tried again. The child is
+    /// collected only after its group was stopped: until then its pid cannot be reused, so the
+    /// signal never reaches a process that took the number over.
     pub fn retire(&self, child: &Arc<OwnedChild>) -> Result<(), String> {
-        stop_owned_group(child.pid)?;
+        // A child collected before (OwnedChild::wait) may have handed its pid on: never signal
+        // that number again.
+        if !child.collected.load(std::sync::atomic::Ordering::SeqCst) {
+            stop_owned_group(child.pid)?;
+        }
         let _ = child.wait();
         self.forget(child);
         Ok(())
     }
 
-    /// Forgets `child› without stopping it (a child that has already exited).
+    /// Forgets `child` without stopping it (a child that has already exited).
     pub fn forget(&self, child: &Arc<OwnedChild>) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.children.retain(|owned| !Arc::ptr_eq(owned, child));
@@ -254,6 +357,7 @@ impl OwnedChildren {
     }
 
     /// The number of children that are still listed.
+    #[cfg(test)]
     pub fn count(&self) -> usize {
         self.inner.lock().map_or(0, |inner| inner.children.len())
     }

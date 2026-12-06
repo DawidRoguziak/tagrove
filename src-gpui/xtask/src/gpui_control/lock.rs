@@ -1,5 +1,5 @@
-//! The lock of the checkout, `artifacts/gpui-control/active.lock› (port of `acquireLock› and
-//! `releaseLock›). One controller owns a checkout at a time. The file is created exclusively
+//! The lock of the checkout, `artifacts/gpui-control/active.lock` (port of `acquireLock` and
+//! `releaseLock`). One controller owns a checkout at a time. The file is created exclusively
 //! and removed only by its owner; a lock nobody owns any more is never recognized or removed
 //! here, because a stale lock is for a person to inspect (CLAUDE.md: never delete a lock
 //! because a client cannot connect).
@@ -24,13 +24,13 @@ pub struct LockOwner {
     pub pid: u32,
 }
 
-/// The lock a controller holds; give it back with [`release_lock›].
+/// The lock a controller holds; give it back with [`release_lock`].
 #[derive(Debug)]
 pub struct Lock {
     handle: File,
 }
 
-/// Creates the lock file exclusively and writes `owner› into it (compact JSON, no line
+/// Creates the lock file exclusively and writes `owner` into it (compact JSON, no line
 /// break). Refuses when the file exists.
 pub fn acquire_lock(lock_path: &Path, owner: &LockOwner) -> Result<Lock, String> {
     let mut handle = match OpenOptions::new()

@@ -1003,3 +1003,541 @@ fn measure_prints_json_for_a_directory_and_a_frame_log_and_refuses_a_wrong_use()
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr(&output).starts_with("ENOENT: no such file or directory, realpath"));
 }
+
+// ---- gpui:control ------------------------------------------------------------------------------
+// The port of e2e/gpui/guards.test.js (the driver's part): every refusal comes before anything
+// is built, locked or started, so no case needs a display. The interrupted start gets as far
+// as its Xvfb with stand-ins for the tools.
+
+const CONTROL_LOCK: &str = "artifacts/gpui-control/active.lock";
+const SESSION: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+impl BuildCheckout {
+    /// `cargo xtask gpui:control …` with the fake cargo's switches off and no display of the
+    /// caller.
+    fn control(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let mut all = vec!["gpui:control"];
+        all.extend_from_slice(args);
+        let mut command = self.control_command(&all);
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        command.output().expect("run xtask")
+    }
+
+    fn control_command(&self, args: &[&str]) -> Command {
+        let mut command = self.checkout.command(args);
+        command
+            .env("FAIL_CARGO", "0")
+            .env("SKIP_BINARY", "0")
+            .env("FAKE_IDENTIFIER", "")
+            .env_remove("FFMPEG_PATH")
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("CARGO_TARGET_DIR")
+            .env_remove("MEDIATAGGER_GPUI_IDENTIFIER");
+        command
+    }
+
+    fn write(&self, name: &str, content: &str) {
+        let path = self.checkout.root().join(name);
+        fs::create_dir_all(path.parent().expect("a parent")).expect("create the parent");
+        fs::write(path, content).expect("write");
+    }
+
+    /// The session folders under artifacts/gpui-control (everything but the lock).
+    fn sessions(&self) -> Vec<String> {
+        fs::read_dir(self.checkout.root().join("artifacts/gpui-control"))
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .filter(|name| name != "active.lock")
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Nothing was built or left behind by a refused start.
+    fn assert_nothing_started(&self) {
+        assert_eq!(self.read("calls"), "", "the build ran");
+        assert_eq!(
+            self.sessions(),
+            Vec::<String>::new(),
+            "a session folder was made"
+        );
+    }
+
+    /// Stand-ins for the X tools, so that `start` gets as far as its Xvfb without a display:
+    /// the tools say yes, and Xvfb records its process ID in `xvfb-started` and then never
+    /// reports ready. The fake cargo builds a binary that names the E2E identifier.
+    fn fake_session_tools(&self) {
+        for tool in ["xauth", "xprop", "xdotool", "import", "magick", "ffmpeg"] {
+            self.checkout.program(tool, "exit 0");
+        }
+        self.checkout.program(
+            "Xvfb",
+            "[ \"$1\" = \"-help\" ] && exit 0\necho \"$$\" >> xvfb-started\nexec sleep 30",
+        );
+    }
+
+    fn xvfb_started(&self) -> Vec<i32> {
+        self.read("xvfb-started")
+            .lines()
+            .filter_map(|line| line.trim().parse().ok())
+            .collect()
+    }
+}
+
+/// Stops what a failed interrupted-start test may have left: only the Xvfb stand-ins this copy
+/// of the checkout started (their working directory is the copy).
+struct XvfbStandIns<'a> {
+    checkout: &'a BuildCheckout,
+}
+
+impl Drop for XvfbStandIns<'_> {
+    fn drop(&mut self) {
+        let root = self.checkout.root();
+        for pid in self.checkout.xvfb_started() {
+            let cwd = fs::read_link(format!("/proc/{pid}/cwd")).unwrap_or_default();
+            let cwd = cwd.to_string_lossy().replace(" (deleted)", "");
+            if pid > 1 && Path::new(&cwd) == root {
+                // SAFETY: SIGKILL to a process of this test's own copy of the checkout.
+                unsafe {
+                    libc::kill(pid, libc::SIGKILL);
+                }
+            }
+        }
+    }
+}
+
+fn wait_until(what: &str, timeout: Duration, mut condition: impl FnMut() -> bool) {
+    let deadline = Instant::now() + timeout;
+    while !condition() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn manifest_of(checkout: &BuildCheckout, session: &str) -> serde_json::Value {
+    serde_json::from_str(&checkout.read(&format!("artifacts/gpui-control/{session}/session.json")))
+        .expect("the manifest")
+}
+
+// guards.test.js: "a second GPUI session is refused and the first one's lock stays".
+#[test]
+fn a_second_gpui_session_is_refused_and_the_first_ones_lock_stays() {
+    let checkout = BuildCheckout::new();
+    let lock = format!("{{\"id\":\"{}\",\"pid\":1}}", "b".repeat(32));
+    checkout.write(CONTROL_LOCK, &lock);
+
+    let output = checkout.control(&["start"], &[]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(checkout.read(CONTROL_LOCK), lock);
+    checkout.assert_nothing_started();
+    assert!(
+        stderr(&output).contains("A GPUI controller may already own this checkout"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+/// Starts `gpui:control start` with the stand-ins and waits until its Xvfb runs. Returns the
+/// daemon, its Xvfb and its session.
+fn start_until_xvfb(
+    checkout: &BuildCheckout,
+    extra: &[&str],
+    stdin: std::process::Stdio,
+) -> (std::process::Child, i32, String) {
+    checkout.fake_session_tools();
+    let mut args = vec!["gpui:control", "start"];
+    args.extend_from_slice(extra);
+    let mut daemon = checkout
+        .control_command(&args)
+        .stdin(stdin)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("start the daemon");
+    wait_until("the session's Xvfb", Duration::from_secs(60), || {
+        !checkout.xvfb_started().is_empty() || matches!(daemon.try_wait(), Ok(Some(_)))
+    });
+    assert!(
+        matches!(daemon.try_wait(), Ok(None)),
+        "the daemon ended before its Xvfb: {}",
+        {
+            let mut text = String::new();
+            if let Some(mut pipe) = daemon.stderr.take() {
+                use std::io::Read;
+                let _ = pipe.read_to_string(&mut text);
+            }
+            text
+        }
+    );
+    let xvfb = checkout.xvfb_started()[0];
+    let sessions = checkout.sessions();
+    assert_eq!(sessions.len(), 1, "{sessions:?}");
+    (daemon, xvfb, sessions[0].clone())
+}
+
+/// After the daemon ended: one Xvfb only and it is gone, the scratch root and the lock are
+/// gone, and the manifest says the session stopped.
+fn assert_cleaned_up(checkout: &BuildCheckout, xvfb: i32, session: &str, scratch: &Path) {
+    // A display started after the cleanup began would write its line within a few milliseconds.
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        checkout.xvfb_started(),
+        vec![xvfb],
+        "the cleanup was followed by another Xvfb"
+    );
+    assert!(
+        !Path::new(&format!("/proc/{xvfb}")).exists(),
+        "the session's Xvfb is still running"
+    );
+    assert!(!scratch.exists(), "the scratch root was left behind");
+    assert!(!checkout.exists(CONTROL_LOCK), "the lock was left behind");
+    assert_eq!(manifest_of(checkout, session)["status"], "stopped");
+}
+
+// guards.test.js: "a start interrupted while its Xvfb comes up starts no second display".
+#[test]
+fn a_start_interrupted_while_its_xvfb_comes_up_starts_no_second_display() {
+    let checkout = BuildCheckout::new();
+    let _stand_ins = XvfbStandIns {
+        checkout: &checkout,
+    };
+    let (mut daemon, xvfb, session) = start_until_xvfb(&checkout, &[], std::process::Stdio::null());
+    let scratch = PathBuf::from(
+        manifest_of(&checkout, &session)["scratch"]
+            .as_str()
+            .expect("a scratch root"),
+    );
+    assert!(scratch.exists());
+
+    // SAFETY: SIGTERM to the daemon this test started.
+    unsafe {
+        libc::kill(daemon.id() as libc::pid_t, libc::SIGTERM);
+    }
+    let status = daemon.wait().expect("the interrupted daemon");
+
+    assert_eq!(status.code(), Some(143));
+    assert_cleaned_up(&checkout, xvfb, &session, &scratch);
+    assert!(
+        checkout.read("calls").contains("build"),
+        "the fake build ran"
+    );
+}
+
+// ADR 0082 D11: a launcher that goes away ends its session (the IPC "disconnect" of Node).
+#[test]
+fn a_start_whose_standard_input_ends_stops_its_session_with_1() {
+    let checkout = BuildCheckout::new();
+    let _stand_ins = XvfbStandIns {
+        checkout: &checkout,
+    };
+    let (mut daemon, xvfb, session) = start_until_xvfb(
+        &checkout,
+        &["--exit-with-stdin"],
+        std::process::Stdio::piped(),
+    );
+    let scratch = PathBuf::from(
+        manifest_of(&checkout, &session)["scratch"]
+            .as_str()
+            .expect("a scratch root"),
+    );
+
+    drop(daemon.stdin.take());
+    let status = daemon.wait().expect("the daemon");
+
+    assert_eq!(status.code(), Some(1));
+    assert_cleaned_up(&checkout, xvfb, &session, &scratch);
+}
+
+// A launcher that dies takes all three pipes with it: the daemon's messages after that go to
+// closed pipes, and a write that fails there must not end the process before its cleanup.
+#[test]
+fn a_start_whose_launcher_closes_every_pipe_still_cleans_up_and_exits_with_1() {
+    let checkout = BuildCheckout::new();
+    let _stand_ins = XvfbStandIns {
+        checkout: &checkout,
+    };
+    let (mut daemon, xvfb, session) = start_until_xvfb(
+        &checkout,
+        &["--exit-with-stdin"],
+        std::process::Stdio::piped(),
+    );
+    let scratch = PathBuf::from(
+        manifest_of(&checkout, &session)["scratch"]
+            .as_str()
+            .expect("a scratch root"),
+    );
+
+    drop(daemon.stdout.take());
+    drop(daemon.stderr.take());
+    drop(daemon.stdin.take());
+    let status = daemon.wait().expect("the daemon");
+
+    assert_eq!(status.code(), Some(1));
+    assert_cleaned_up(&checkout, xvfb, &session, &scratch);
+}
+
+// guards.test.js: "an input command is refused for a display that is not the session's own".
+#[test]
+fn an_input_command_is_refused_for_a_display_that_is_not_the_sessions_own() {
+    let checkout = BuildCheckout::new();
+    let socket = checkout.root().join("no-such-controller.sock");
+    let session = |manifest: serde_json::Value| {
+        let mut manifest = manifest;
+        manifest["id"] = SESSION.into();
+        manifest["status"] = "ready".into();
+        manifest["socket"] = socket.to_string_lossy().into_owned().into();
+        checkout.write(
+            &format!("artifacts/gpui-control/{SESSION}/session.json"),
+            &manifest.to_string(),
+        );
+    };
+
+    // The display of the environment the command runs in is never a session's display.
+    session(serde_json::json!({"display": ":97"}));
+    for (env, message) in [
+        (
+            vec![("DISPLAY", ":97")],
+            "Refusing input: :97 is the DISPLAY of the invoking environment",
+        ),
+        (
+            vec![("DISPLAY", ":97.0")],
+            "Refusing input: :97 is the DISPLAY of the invoking environment",
+        ),
+        (
+            vec![("DISPLAY", ":0"), ("WAYLAND_DISPLAY", ":97")],
+            "Refusing input: :97 is the Wayland session of the invoking environment",
+        ),
+    ] {
+        let output = checkout.control(&["click", SESSION, "10", "10"], &env);
+        assert_eq!(output.status.code(), Some(1), "{env:?}");
+        assert!(
+            stderr(&output).contains(message),
+            "{env:?}: {}",
+            stderr(&output)
+        );
+    }
+    // A manifest without a display, or with one that may be a real desktop.
+    for (manifest, message) in [
+        (
+            serde_json::json!({}),
+            "Refusing input: the session manifest names no display",
+        ),
+        (
+            serde_json::json!({"display": ":0"}),
+            "Refusing input: \":0\" is not a private display",
+        ),
+        (
+            serde_json::json!({"display": ":1"}),
+            "Refusing input: \":1\" is not a private display",
+        ),
+        (
+            serde_json::json!({"display": "host:97"}),
+            "Refusing input: \"host:97\" is not a private display",
+        ),
+    ] {
+        session(manifest);
+        for args in [
+            vec!["move", SESSION, "10", "10"],
+            vec!["keys", SESSION, "Escape"],
+            vec!["type", SESSION, "text"],
+            vec!["wheel", SESSION, "10", "10", "1"],
+        ] {
+            let output = checkout.control(&args, &[("DISPLAY", ":0")]);
+            assert_eq!(output.status.code(), Some(1), "{args:?}");
+            assert!(
+                stderr(&output).contains(message),
+                "{args:?}: {}",
+                stderr(&output)
+            );
+        }
+    }
+    // Observing needs no such proof at the client: it only reaches for the controller.
+    session(serde_json::json!({"display": ":97"}));
+    let probe = checkout.control(&["probe", SESSION], &[("DISPLAY", ":97")]);
+    assert_eq!(probe.status.code(), Some(1));
+    assert!(
+        stderr(&probe).contains("is not reachable (ENOENT)"),
+        "{}",
+        stderr(&probe)
+    );
+    assert!(
+        stderr(&probe).contains("Never delete a lock because a client cannot connect."),
+        "{}",
+        stderr(&probe)
+    );
+    // With a display of its own the input command gets as far as the controller.
+    let reached = checkout.control(&["click", SESSION, "10", "10"], &[("DISPLAY", ":0")]);
+    assert!(
+        stderr(&reached).contains("is not reachable (ENOENT)"),
+        "{}",
+        stderr(&reached)
+    );
+    assert_eq!(checkout.read("calls"), "", "the build ran");
+}
+
+// guards.test.js: "unknown scenarios are refused before a session exists".
+#[test]
+fn unknown_scenarios_are_refused_before_a_session_exists() {
+    let checkout = BuildCheckout::new();
+
+    let output = checkout.control(&["start", "--scenario", "no-such-state"], &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let text = stderr(&output);
+    assert!(
+        text.contains("Unknown scenario no-such-state; known: "),
+        "{text}"
+    );
+    assert!(text.contains("shell-empty, shell-empty-light"), "{text}");
+    assert!(!checkout.exists(CONTROL_LOCK));
+    checkout.assert_nothing_started();
+}
+
+// guards.test.js: "a build script that names another identifier / another window title is
+// refused before the lock and the build". The identity is compiled into xtask; what a copy of
+// the checkout can change are the sources of the adapter it reads (D6), so the edits are there.
+// (The target directory and the binary path are compiled constants; validate_gpui_identity's
+// unit tests refuse the development target and a binary outside the E2E target.)
+#[test]
+fn an_adapter_source_without_the_e2e_identity_is_refused_before_the_lock_and_the_build() {
+    for (from, to, message) in [
+        (
+            "\"com.example.mediatagger.gpui.e2e\"",
+            "\"com.example.mediatagger.gpui.dev\"",
+            "does not allow the isolated identifier",
+        ),
+        (
+            "\"Tagrove GPUI E2E\"",
+            "\"Tagrove GPUI Dev\"",
+            "without isolated window title: Tagrove GPUI E2E",
+        ),
+    ] {
+        let checkout = BuildCheckout::new();
+        let mut edited = false;
+        for file in ["identity.rs", "profile.rs"] {
+            let path = checkout.root().join(SOURCES).join(file);
+            let text = fs::read_to_string(&path).expect("read the source");
+            if text.contains(from) {
+                fs::write(&path, text.replace(from, to)).expect("write the source");
+                edited = true;
+            }
+        }
+        assert!(edited, "no adapter source names {from}");
+
+        let output = checkout.control(&["start"], &[]);
+
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        assert!(stderr(&output).contains(message), "{}", stderr(&output));
+        assert!(!checkout.exists(CONTROL_LOCK));
+        checkout.assert_nothing_started();
+    }
+}
+
+// guards.test.js: "client commands need a session id and a known session".
+#[test]
+fn client_commands_need_a_session_id_and_a_known_session() {
+    let checkout = BuildCheckout::new();
+    for args in [
+        vec!["doctor"],
+        vec!["doctor", "../other"],
+        vec!["screenshot", "session"],
+        vec!["db"],
+    ] {
+        let output = checkout.control(&args, &[]);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(
+            stderr(&output).contains("Expected a session ID from start"),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+    }
+    for args in [vec!["click", SESSION, "button"], vec!["db", SESSION]] {
+        let output = checkout.control(&args, &[]);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(
+            stderr(&output).contains("Invalid control command"),
+            "{}",
+            stderr(&output)
+        );
+    }
+    for args in [vec!["stop", SESSION], vec!["db", SESSION, "SELECT 1"]] {
+        let output = checkout.control(&args, &[]);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(stderr(&output).contains("ENOENT"), "{}", stderr(&output));
+    }
+    let help = checkout.control(&["help"], &[]);
+    assert_eq!(help.status.code(), Some(0));
+    assert!(stdout(&help).starts_with("Usage: cargo xtask gpui:control start"));
+    assert_eq!(checkout.control(&[], &[]).status.code(), Some(0));
+    checkout.assert_nothing_started();
+}
+
+// The db subcommand replaces the Node one-liner of the verify-mediatagger skill: it reads the
+// database of a halted session only, read-only, with the guards of the session files.
+#[test]
+fn db_reads_the_database_of_a_halted_session_and_refuses_while_the_application_runs() {
+    let checkout = BuildCheckout::new();
+    let tmp = tempfile::tempdir().expect("a temporary directory");
+    let tmpdir = tmp.path().canonicalize().expect("its real path");
+    let scratch = tmpdir.join("media-tagger-gpui-control-abc123");
+    let app_data = scratch.join("data/com.example.mediatagger.gpui.e2e");
+    fs::create_dir_all(&app_data).expect("the profile");
+    fs::write(scratch.join("owner"), SESSION).expect("the owner mark");
+    let database = rusqlite::Connection::open(app_data.join("media.db")).expect("a database");
+    database
+        .execute_batch("CREATE TABLE assets (id INTEGER, path TEXT); INSERT INTO assets VALUES (1, 'a.png'), (2, 'b.png');")
+        .expect("rows");
+    drop(database);
+    let manifest = |app_pid: serde_json::Value| {
+        let manifest = serde_json::json!({
+            "id": SESSION,
+            "status": "ready",
+            "scratch": scratch.to_string_lossy(),
+            "appData": app_data.to_string_lossy(),
+            "media": scratch.join("media").to_string_lossy(),
+            "appPid": app_pid,
+        });
+        checkout.write(
+            &format!("artifacts/gpui-control/{SESSION}/session.json"),
+            &manifest.to_string(),
+        );
+    };
+    let tmp_env = tmpdir.to_string_lossy().into_owned();
+    let env = [("TMPDIR", tmp_env.as_str())];
+
+    manifest(serde_json::Value::Null);
+    let rows = checkout.control(
+        &[
+            "db",
+            SESSION,
+            "SELECT count(*) AS n, max(path) AS last FROM assets",
+        ],
+        &env,
+    );
+    assert_eq!(rows.status.code(), Some(0), "{}", stderr(&rows));
+    assert_eq!(
+        stdout(&rows),
+        "[\n  {\n    \"n\": 2,\n    \"last\": \"b.png\"\n  }\n]\n"
+    );
+
+    // Read-only: a write is refused by SQLite.
+    let write = checkout.control(&["db", SESSION, "DELETE FROM assets"], &env);
+    assert_eq!(write.status.code(), Some(1));
+    assert!(stderr(&write).contains("readonly"), "{}", stderr(&write));
+
+    // This test's own process stands for a running application.
+    manifest(serde_json::Value::from(std::process::id()));
+    let running = checkout.control(&["db", SESSION, "SELECT 1"], &env);
+    assert_eq!(running.status.code(), Some(1));
+    assert!(
+        stderr(&running).contains("is running; read the database only once it has stopped"),
+        "{}",
+        stderr(&running)
+    );
+}

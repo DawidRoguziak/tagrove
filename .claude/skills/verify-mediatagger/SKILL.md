@@ -1,6 +1,6 @@
 ---
 name: verify-mediatagger
-description: Launch and control the real Tagrove GPUI E2E build on a private Xvfb display using disposable seeded media (bun run gpui:control). Use for clicks, typing, keys, screenshots, the state probe and logs, to see a UI change working.
+description: Launch and control the real Tagrove GPUI E2E build on a private Xvfb display using disposable seeded media (cargo xtask gpui:control). Use for clicks, typing, keys, screenshots, the state probe and logs, to see a UI change working.
 ---
 
 # Verify Tagrove
@@ -22,29 +22,30 @@ decoding on a private Xvfb display. The owning documentation is `docs/developmen
 ## Launch
 
 ```sh
-bun run gpui:control start [--scenario <id>]
+cargo xtask gpui:control start [--scenario <id>]
 ```
 
 `--scenario kit` starts on the board of every shared control (both modes, a palette switcher at
-the top left) instead of a catalogue scenario. In Claude Code, run it with `run_in_background: true`; the controller stays alive for the whole
-session. Wait for the `READY {json}` line (use Monitor on the output instead of sleeping). It names
+the top left) instead of a catalogue scenario. In Claude Code, run it with `run_in_background: true`; `start` is the daemon of the session and stays alive for the whole
+session (the first `cargo xtask` also compiles xtask). Wait for the `READY {json}` line (use Monitor on the output instead of sleeping). It names
 the session ID, the window title and the private display. Every later command is a separate call
 with the literal session ID.
 
 ## Drive
 
 ```sh
-bun run gpui:control click <session> <x> <y>          # window pixels; the window fills 1440x900
-bun run gpui:control keys <session> Control a          # one chord; X keysym names or aliases
-bun run gpui:control type <session> "cat"              # printable ASCII
-bun run gpui:control wheel <session> 700 400 3         # positive turns down
-bun run gpui:control drag <session> x1 y1 x2 y2
-bun run gpui:control probe <session>                   # {idle, busy, snapshot}
-bun run gpui:control wait <session> library.results 7  # wait for a fact of the snapshot
-bun run gpui:control screenshot <session>              # prints the PNG path; open it with Read
-bun run gpui:control logs <session>
-bun run gpui:control scenario <session> <id>           # restart the app in another scenario state
-bun run gpui:control stop <session>                    # always stop what you started
+cargo xtask gpui:control click <session> <x> <y>          # window pixels; the window fills 1440x900
+cargo xtask gpui:control keys <session> Control a          # one chord; X keysym names or aliases
+cargo xtask gpui:control type <session> "cat"              # printable ASCII
+cargo xtask gpui:control wheel <session> 700 400 3         # positive turns down
+cargo xtask gpui:control drag <session> x1 y1 x2 y2
+cargo xtask gpui:control probe <session>                   # {idle, busy, snapshot}
+cargo xtask gpui:control wait <session> library.results 7  # wait for a fact of the snapshot
+cargo xtask gpui:control screenshot <session>              # prints the PNG path; open it with Read
+cargo xtask gpui:control logs <session>
+cargo xtask gpui:control db <session> "select count(*) n from assets"   # only after halt, see below
+cargo xtask gpui:control scenario <session> <id>           # restart the app in another scenario state
+cargo xtask gpui:control stop <session>                    # always stop what you started
 ```
 
 Aim at named targets instead of pixels with `@name` (`click <session> @search-field`, `drag <session> @tile:0 @tile:5`);
@@ -63,10 +64,10 @@ page's link (`@settings-nav:<id>`) before a control of that page; `settings.sect
 snapshot names the page shown.
 
 ```sh
-bun run gpui:control click <session> @settings-button
-bun run gpui:control click <session> @settings-nav:scan
-bun run gpui:control click <session> @button:settings.scan.chooseFolder
-bun run gpui:control dialog <session> media/extra     # answer the next folder/file dialog (paths inside the scratch root); "cancel" cancels
+cargo xtask gpui:control click <session> @settings-button
+cargo xtask gpui:control click <session> @settings-nav:scan
+cargo xtask gpui:control click <session> @button:settings.scan.chooseFolder
+cargo xtask gpui:control dialog <session> media/extra     # answer the next folder/file dialog (paths inside the scratch root); "cancel" cancels
 ```
 
 Theme and palette from the settings page (Appearance): the mode cards are `@theme-card:light` and
@@ -75,10 +76,10 @@ Theme and palette from the settings page (Appearance): the mode cards are `@them
 `theme` and `palette` facts say what the window draws in:
 
 ```sh
-bun run gpui:control click <session> @settings-button
-bun run gpui:control click <session> @settings-nav:appearance
-bun run gpui:control click <session> @button:settings.palette.tealCoral
-bun run gpui:control wait <session> palette teal-coral
+cargo xtask gpui:control click <session> @settings-button
+cargo xtask gpui:control click <session> @settings-nav:appearance
+cargo xtask gpui:control click <session> @button:settings.palette.tealCoral
+cargo xtask gpui:control wait <session> palette teal-coral
 ```
 
 Tags (plan "tags v2"). `--scenario settings-tags` opens the Tags page on the control seed with the
@@ -92,27 +93,27 @@ Enter to write it, Escape or a click elsewhere cancels. The recipes, each on the
 
 ```sh
 # an icon through the file dialog (a PNG, JPEG, WebP or GIF inside the scratch root, e.g. icons/dana.png)
-bun run gpui:control dialog <session> icons/dana.png
-bun run gpui:control click <session> @control:tags-row-dana
-bun run gpui:control click <session> @button:settings.tags.editor.chooseIcon
+cargo xtask gpui:control dialog <session> icons/dana.png
+cargo xtask gpui:control click <session> @control:tags-row-dana
+cargo xtask gpui:control click <session> @button:settings.tags.editor.chooseIcon
 # colours: the modal draws the picker of one slot (Text colour when it opens); its hex field takes #RRGGBBAA and Enter writes it
-bun run gpui:control click <session> @control:tag-text-hex      # then keys Control a, type "#ff0000ff", keys Enter
-bun run gpui:control click <session> @control:tag-color-slot-background   # the background picker is drawn only now
-bun run gpui:control click <session> @control:tag-background-hex
-bun run gpui:control click <session> @control:tag-color-default   # "Default (theme)" for the slot shown
+cargo xtask gpui:control click <session> @control:tag-text-hex      # then keys Control a, type "#ff0000ff", keys Enter
+cargo xtask gpui:control click <session> @control:tag-color-slot-background   # the background picker is drawn only now
+cargo xtask gpui:control click <session> @control:tag-background-hex
+cargo xtask gpui:control click <session> @control:tag-color-default   # "Default (theme)" for the slot shown
 # the modal closes with the × of its header (@button:common.close), Escape or the footer's @control:tag-editor-close
 # a category of the modal (none or the category's ID) and a meta-tag (the modal's field is field:lightbox-tag)
-bun run gpui:control click <session> @control:tag-category-1
-bun run gpui:control click <session> @field:lightbox-tag        # type "eli", keys Enter
+cargo xtask gpui:control click <session> @control:tag-category-1
+cargo xtask gpui:control click <session> @field:lightbox-tag        # type "eli", keys Enter
 # a row's actions: the pencil opens the modal, the arrow-out icon shows the tag in the gallery
-bun run gpui:control click <session> @control:tags-row-dana-gallery
+cargo xtask gpui:control click <session> @control:tags-row-dana-gallery
 # a category's name is edited in place: pencil first, then type (the text is selected) and Enter
-bun run gpui:control click <session> @control:tags-category-1-rename
-bun run gpui:control type <session> "Folks"        # then keys Enter
+cargo xtask gpui:control click <session> @control:tags-category-1-rename
+cargo xtask gpui:control type <session> "Folks"        # then keys Enter
 # rename, merge and delete: the name field, then the button; a name that is taken and a delete ask first
-bun run gpui:control click <session> @field:tag-name            # keys Control a, type "kit"
-bun run gpui:control click <session> @button:settings.tags.editor.rename
-bun run gpui:control click <session> @button:settings.tags.operations.merge   # or .delete after settings.tags.editor.deleteTag
+cargo xtask gpui:control click <session> @field:tag-name            # keys Control a, type "kit"
+cargo xtask gpui:control click <session> @button:settings.tags.editor.rename
+cargo xtask gpui:control click <session> @button:settings.tags.operations.merge   # or .delete after settings.tags.editor.deleteTag
 ```
 
 A modal's body scrolls: a target it clips is refused by `locate`, so `wheel <session> 720 450 4` until it
@@ -133,17 +134,21 @@ active window). Find coordinates from a screenshot.
 
 ## Check what was written
 
-`halt` stops only the application and keeps the profile, media and display, so the database can be read:
+`halt` stops only the application and keeps the profile, media and display, so the database can be read with `db`:
 
 ```sh
-bun run gpui:control halt <session>
-node --input-type=module -e 'const m=await import("./e2e/gpui/session-files.js");const man=await m.readManifest("artifacts/gpui-control/<session>");console.log(await m.queryDb(man,"select count(*) n from assets"))'
-bun run gpui:control restart <session>               # the same profile and media again
+cargo xtask gpui:control halt <session>
+cargo xtask gpui:control db <session> "select count(*) n from assets"   # the rows as pretty JSON
+cargo xtask gpui:control restart <session>               # the same profile and media again
 ```
 
-`readDb` and `queryDb` in `e2e/gpui/session-files.js` open `media.db` read-only and only while the
-application is not running: after `halt` and before `restart` or `scenario`, never after `stop` (it removes the scratch root, so they refuse). While halted only `restart`, `scenario`,
-`halt`, `logs` and `stop` work. Files are changed only through `mediaPath`, `copyMedia`, `corruptMedia` and `touchMedia`.
+`db <session> "<sql>"` runs one SQL query on `media.db` of the session, opened read-only, and prints the
+rows as a JSON array of objects. It is refused while the application runs and after `stop` (`stop` removes
+the scratch root), so it works after `halt` and before `restart` or `scenario`. It has the guards of
+`src-gpui/xtask/src/session_files.rs` (`read_db`): the scratch root must be the session's own marked
+root. While halted only `restart`, `scenario`, `halt`, `logs`, `db` and `stop` work. A spec
+changes files only through `mediaPath`, `copyMedia`, `corruptMedia` and `touchMedia` of
+`e2e/gpui/session-files.js`; a session you drive by hand needs none of them.
 
 ## The session test
 

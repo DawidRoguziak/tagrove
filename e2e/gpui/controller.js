@@ -1,12 +1,22 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import path from "node:path";
 import readline from "node:readline";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { projectRoot } from "../../scripts/gpui-build-e2e.mjs";
 import { parseControllerLine, settlesWithin } from "./controller-support.js";
 
 // The launcher's side of a control session, used by `bun run test:e2e:gpui` (gpui-e2e.js): it starts the
 // `start` process of gpui:control, reads its READY line, runs the session's client commands and always stops it.
+//
+// The window driver is the Rust one, `cargo xtask gpui:control` (src-gpui/xtask/src/gpui_control/).
+// The launcher builds the xtask binary once (`cargo build -p xtask`, before the first start) and runs
+// that binary directly: <target>/debug/xtask, where <target> is CARGO_TARGET_DIR (relative to the
+// checkout when relative) or src-gpui/target. The daemon is started with --exit-with-stdin and
+// the launcher never ends its stdin: when this process dies, however it dies, the pipe closes,
+// the daemon reads EOF, cleans up its session and exits 1. That replaces the IPC disconnect
+// the JavaScript driver used. Client commands are separate runs of the same binary.
 
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const execFileAsync = promisify(execFile);
 // A cold build of the application can take many minutes.
 export const READY_TIMEOUT_MS = 45 * 60_000;
@@ -14,8 +24,29 @@ export const COMMAND_TIMEOUT_MS = 200_000;
 export const STOP_TIMEOUT_MS = 90_000;
 export const signalExitCodes = Object.freeze({ SIGHUP: 129, SIGINT: 130, SIGTERM: 143 });
 
+// The xtask binary, built once per process.
+let xtaskBinary = null;
+function buildXtask() {
+  if (xtaskBinary) return xtaskBinary;
+  const built = spawnSync(
+    "cargo",
+    ["build", "--manifest-path", "src-gpui/Cargo.toml", "--locked", "--quiet", "-p", "xtask"],
+    { cwd: projectRoot, stdio: ["ignore", "inherit", "inherit"] }
+  );
+  if (built.error || built.status !== 0)
+    throw new Error(
+      `Building the xtask window driver failed (${built.error ?? `exit ${built.status ?? built.signal}`}); run cargo build --manifest-path src-gpui/Cargo.toml --locked -p xtask to see why.`
+    );
+  const target = process.env.CARGO_TARGET_DIR
+    ? path.resolve(projectRoot, process.env.CARGO_TARGET_DIR)
+    : path.join(projectRoot, "src-gpui", "target");
+  xtaskBinary = path.join(target, "debug", "xtask");
+  return xtaskBinary;
+}
+
 // One `start` process of gpui:control and the client commands of its session.
-export function createController(label, script, { ipc = false, startArguments = [] } = {}) {
+export function createController(label, { startArguments = [] } = {}) {
+  let binary = null;
   let child;
   let id = null;
   let ready = false;
@@ -24,7 +55,7 @@ export function createController(label, script, { ipc = false, startArguments = 
   const log = (line) => console.log(`[${label}] ${line}`);
 
   async function command(name, ...args) {
-    const { stdout } = await execFileAsync(process.execPath, [script, name, id, ...args], {
+    const { stdout } = await execFileAsync(binary, ["gpui:control", name, id, ...args], {
       cwd: projectRoot,
       encoding: "utf8",
       timeout: COMMAND_TIMEOUT_MS,
@@ -40,10 +71,13 @@ export function createController(label, script, { ipc = false, startArguments = 
     label,
     command,
     start() {
-      child = spawn(process.execPath, [script, "start", ...startArguments], {
+      binary = buildXtask();
+      child = spawn(binary, ["gpui:control", "start", "--exit-with-stdin", ...startArguments], {
         cwd: projectRoot,
-        stdio: ["ignore", "pipe", "pipe", ...(ipc ? ["ipc"] : [])]
+        stdio: ["pipe", "pipe", "pipe"]
       });
+      // Never ended on purpose (see the header); a daemon that is gone must not crash this process.
+      child.stdin.on("error", () => {});
       exited = new Promise((resolve) => {
         child.once("exit", (code, signal) => resolve({ code, signal }));
         child.once("error", (error) => resolve({ error }));

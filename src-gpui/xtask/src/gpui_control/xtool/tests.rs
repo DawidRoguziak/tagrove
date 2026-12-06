@@ -25,7 +25,7 @@ fn scratch() -> String {
         .to_string()
 }
 
-/// A /proc that holds one Xvfb: the session's, on `display›, with the session's authority.
+/// A /proc that holds one Xvfb: the session's, on `display`, with the session's authority.
 fn fake_proc(display: &str) -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("fake proc");
     let entry = root.path().join("10");

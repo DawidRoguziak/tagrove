@@ -8,7 +8,9 @@ use std::{
     path::Path,
 };
 
-use crate::{build_e2e, cargo_dev, locale, measure, mutants, process, release, USAGE};
+use crate::{
+    build_e2e, cargo_dev, gpui_control, locale, measure, mutants, process, release, USAGE,
+};
 
 /// One command of `cargo xtask`.
 pub struct Task {
@@ -212,6 +214,11 @@ pub const TASKS: &[Task] = &[
         plan: Plan::Own(build_e2e::main),
     },
     Task {
+        name: "gpui:control",
+        about: "the window driver: start a session on a private Xvfb, then its commands (help)",
+        plan: Plan::Own(gpui_control::main),
+    },
+    Task {
         name: "gpui:dev",
         about: "the application on its development profile; arguments go to cargo run",
         plan: Plan::Cargo(&[
@@ -365,7 +372,6 @@ pub const TASKS: &[Task] = &[
                 "node",
                 "--test",
                 "e2e/gpui",
-                "e2e/display.test.js",
                 "e2e/fixtures.test.js",
             ]),
             Part::Task("test:packaging"),

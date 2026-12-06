@@ -35,6 +35,11 @@ only read: Read, grep/rg, read-only git. Never edit, build, run tests, start the
   `com.example.mediatagger`), the user's display, a personal folder, delete a lock it did not
   create, run two display-bound sessions at once, or kill a process by name or outside its own
   group is P0/P1. `e2e/gpui/guards.test.js` pins these; a weakened test is a finding too.
+- **Mutation sandbox.** `src-gpui/xtask/src/mutants/` (`bwrap_args`, `scope_args`, `PROBE`, the
+  lock and the stop of the scope, ADR 0073): a new read-write bind, a bound HOME, repository root,
+  `/run` or `/home`, a lost `--unshare-all`/`--clearenv`/`--new-session`/`--die-with-parent`/
+  `--cap-drop ALL`, a weakened probe check, a mode that skips the probe or runs without the
+  sandbox, or `--in-place` is P0/P1. The golden tests of `sandbox.rs` pin the arguments.
 - **Flakiness.** Fixed sleeps instead of waiting on the idle answer or a probe fact
   (`wait`); steps that depend on copy, order or timing instead of `@name` targets from
   `locate`; state leaking between specs (theme, language, roots, selection, profile); assertions

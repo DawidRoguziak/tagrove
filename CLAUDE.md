@@ -14,7 +14,7 @@ Tagrove is a Linux desktop app for browsing and tagging very large local collect
 - **Tauri is gone.** The Tauri application, its Solid frontend, its desktop E2E and the comparison harness were removed in epic E22 (ADR 0059–0061). Don't restore them, and don't run their old commands (`tauri:dev`, `test:e2e:tauri`, `tauri:build:e2e`, `app:control`, `compare:ui`, Vitest).
 - **Lockfiles:** Cargo commands always use `--locked`. Don't rewrite `bun.lock` or `src-gpui/Cargo.lock` as a side effect, and use `bun install --frozen-lockfile` unless you are changing dependencies.
 - **Leave alone** the ignored output folders `artifacts/`, `raports/` and `output/`. They are not sources.
-- **Mutation testing only through `bun run mutants`** (ADR 0073). Never run `cargo mutants` directly or with `--in-place`: a mutated path guard or cleanup can reach real files, and only the script's bubblewrap sandbox keeps HOME, the profiles and the checkout out of reach. Never weaken `bwrapArgs`, `scopeArgs` or the probe in `scripts/mutants.mjs`.
+- **Mutation testing only through `cargo xtask mutants`** (ADR 0073; `bun run mutants` calls it). Never run `cargo mutants` directly or with `--in-place`: a mutated path guard or cleanup can reach real files, and only the runner's bubblewrap sandbox keeps HOME, the profiles and the checkout out of reach. Never weaken `bwrap_args`, `scope_args` or `PROBE` in `src-gpui/xtask/src/mutants/`.
 - **Source wins over docs.** Source, executable config, and tests define current behavior; `docs/` explains it. When they disagree, fix the owning doc page in the same change. Keep intended conventions separate from what is enforced and what is tested.
 
 ## Naming
@@ -55,7 +55,8 @@ src-gpui/                 the Cargo workspace (Cargo.toml: members, [workspace.d
                          headless-renderer skip they share), large_picture_memory.rs (its own allocator), measure/ (--features measure)
   xtask/                 developer commands, `cargo xtask <command>` from the repository root (alias in /.cargo/config.toml, its only content; ADR 0082):
                          main.rs (dispatch, one leading `--` dropped), root.rs (root = cwd checked by markers), process.rs (children, exit codes, SIGINT),
-                         tasks.rs (the command table: names of package.json), cargo_dev.rs (mold), release.rs (build:release), build_e2e.rs (gpui:build:e2e), locale/ (locale:check and locale:generate over client/src/i18n/contract.rs, shared through `#[path]`);
+                         tasks.rs (the command table: names of package.json), cargo_dev.rs (mold), release.rs (build:release), build_e2e.rs (gpui:build:e2e), locale/ (locale:check and locale:generate over client/src/i18n/contract.rs, shared through `#[path]`),
+                         mutants/ (mutants, mutants:install, mutants:sandbox-check: cargo-mutants only inside bwrap under a systemd scope; ADR 0073);
                          tests/xtask/ (the binary as a process, fake cargo); ships in no package
 .cargo/config.toml       only [alias] xtask (pinned by tests)
 e2e/                     shared display.js and fixtures.js (with tests)
@@ -115,8 +116,8 @@ cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --f
 bun run test:tools && bun run test:gpui-tools && bun run test:e2e-tools && bun run test:packaging && bun run audit:rust
 
 # Mutation testing (on demand; cargo-mutants inside a bubblewrap sandbox, core and client only; testing.md "Mutation testing")
-bun run mutants:install           # once: cargo-mutants into src-gpui/target-mutants/tools, built in the sandbox
-bun run mutants                   # mutants in lines changed against merge-base(main); --all, --crate core|client, --file <glob>, --shard k/n, --list
+cargo xtask mutants:install       # once: cargo-mutants into src-gpui/target-mutants/tools, built in the sandbox
+cargo xtask mutants               # mutants in lines changed against merge-base(main); --all, --crate core|client, --file <glob>, --shard k/n, --list
 
 # Window driver (display-bound and serial; needs Xvfb, xauth, xprop, ImageMagick, ffmpeg, xdotool; testing.md "GPUI window driver and session test")
 bun run gpui:control start [--scenario <id>]   # E2E binary on a private Xvfb; prints READY with the session ID

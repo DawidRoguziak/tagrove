@@ -115,8 +115,8 @@ verdict you expect.
 - Save the result as `verification/DR-NNN.json`.
 - A verifier's `new_issue` becomes a new candidate and goes to a different verifier.
 
-**Mutation pass.** Unless the user passed `--no-mutants`, run the mutation pass of
-[review-changes step 4b](../review-changes/SKILL.md#4b-mutation-pass-only-with---mutants) when the scope holds
+**Mutation pass.** Unless the user passed `--no-mutants`, run the mutation pass (`cargo xtask mutants`, only
+in its sandbox) of [review-changes step 4b](../review-changes/SKILL.md#4b-mutation-pass-only-with---mutants) when the scope holds
 Rust under `media_tagger_core/src/` or `media_tagger_client/src/`: in changes mode with
 `--base <comparison_base>` (a committed `--range` cannot be mutated: record the limitation);
 in path mode with `--all` and `--file` globs for the paths, after the same size check (over the

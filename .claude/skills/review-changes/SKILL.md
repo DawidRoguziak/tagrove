@@ -11,7 +11,7 @@ Arguments: `$ARGUMENTS`
 Find the defects in this change that a maintainer would act on, and nothing else. This
 review is **read-only**: no edits, builds, tests or app launches. The single exception is
 the report file under `--save`, and the mutation pass under `--mutants` (step 4b), which builds and
-runs tests only inside the sandbox of `bun run mutants` and writes only the ignored
+runs tests only inside the sandbox of `cargo xtask mutants` and writes only the ignored
 `src-gpui/target-mutants/` (ADR 0074). Use `/deep-review` instead when the user wants a saved,
 multi-perspective audit with test execution.
 
@@ -95,7 +95,7 @@ anchoring are the point.
 
 A surviving mutant is a change to the code (`>` into `>=`, a body into `Default::default()`)
 that every test of its crate still passes: the behaviour it decides is not pinned. The pass
-runs only through `bun run mutants` (ADR 0073); never call `cargo mutants` directly.
+runs only through `cargo xtask mutants` (ADR 0073); never call `cargo mutants` directly.
 
 1. **Applies when** the scope's `target` is the working tree (the default mode or
    `--staged`; the pass always sees the whole working tree, so say so under Coverage for
@@ -105,10 +105,10 @@ runs only through `bun run mutants` (ADR 0073); never call `cargo mutants` direc
 2. **Arguments**: `--base <scope.base>`, plus `--crate core` and/or `--crate client` for the
    crates that changed. A path filter becomes `--file` globs relative to `src-gpui` (a
    directory `src-gpui/crates/x/src/dir` becomes `--file 'crates/x/src/dir/**'`).
-3. **Size check** first: `bun run mutants <arguments> --list` (seconds). Over 400 mutants, or
+3. **Size check** first: `cargo xtask mutants <arguments> --list` (seconds). Over 400 mutants, or
    over 150 in the core (about 6 s each with 4 jobs), skip the run and write under Coverage
-   "Mutation: <n> mutants, too many for one review; run `bun run mutants ... --shard k/n`".
-4. **Run** `bun run mutants <arguments>` in the background, started before the lens agents of
+   "Mutation: <n> mutants, too many for one review; run `cargo xtask mutants ... --shard k/n`".
+4. **Run** `cargo xtask mutants <arguments>` in the background, started before the lens agents of
    step 4, so it overlaps them (a few minutes per hundred client mutants). Exit code 0 (no
    survivors) and 2 (survivors) are results; anything else, or "another mutants run holds
    the lock", is a coverage gap with its message. Never delete the lock.
@@ -189,7 +189,7 @@ Print in the terminal, in the user's language and in this order:
 ### Coverage
 Lenses: … · Rejected: n (one line each: id, reason) · Not checked: native rendering, tests not run, …
 Mutation: <caught> caught, <missed> missed (<confirmed> confirmed, <rejected> equivalent or noise), <unviable> unviable · or "not run" / "not applicable (<reason>)"
-Suggested checks: `bun run rust:clippy`, `<targeted nextest command>`, `bun run locale:check` (locales), `bun run test:e2e-tools` (driver)
+Suggested checks: `cargo xtask rust:clippy`, `<targeted nextest command>`, `cargo xtask locale:check` (locales), `cargo xtask test:tools` (xtask), `bun run test:e2e-tools` (driver)
 ```
 
 - Sort by priority. Keep each finding to 4 lines or fewer, and put the long evidence behind
@@ -208,7 +208,7 @@ succeeds. This is the only file the review creates.
 
 - Never edit source, stage, commit, or create worktrees. Never run builds, tests, E2E,
   `gpui:control`, `bun install`, or `cargo`. The LSP tool is reading, not building. The one
-  exception is `bun run mutants` under `--mutants` (step 4b), which builds and tests only
+  exception is `cargo xtask mutants` under `--mutants` (step 4b), which builds and tests only
   inside its sandbox.
 - Never paste secrets, private paths or media names from the diff into the report. Refer to
   them by `path:line`.

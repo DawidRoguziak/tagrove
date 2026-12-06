@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-use crate::{build_e2e, cargo_dev, locale, process, release, USAGE};
+use crate::{build_e2e, cargo_dev, locale, mutants, process, release, USAGE};
 
 /// One command of `cargo xtask`.
 pub struct Task {
@@ -234,6 +234,22 @@ pub const TASKS: &[Task] = &[
         plan: Plan::Own(locale::generate_main),
     },
     Task {
+        name: "mutants",
+        about:
+            "mutation testing of the core and the client, only in its bubblewrap sandbox (ADR 0073)",
+        plan: Plan::Own(mutants::run_main),
+    },
+    Task {
+        name: "mutants:install",
+        about: "cargo-mutants into src-gpui/target-mutants/tools, built in the sandbox",
+        plan: Plan::Own(mutants::install_main),
+    },
+    Task {
+        name: "mutants:sandbox-check",
+        about: "the sandbox probe of the mutation runs alone (every run starts with it)",
+        plan: Plan::Own(mutants::sandbox_check_main),
+    },
+    Task {
         name: "lock:sources",
         about: "every package of src-gpui/Cargo.lock comes from a reviewed source",
         plan: Plan::Run(&["python3", "scripts/lock-sources.py"]),
@@ -340,7 +356,6 @@ pub const TASKS: &[Task] = &[
             Part::Task("lock:sources"),
             Part::Task("audit:rust"),
             Part::Task("test:tools"),
-            Part::Run(&["node", "--test", "scripts/mutants.test.mjs"]),
             Part::Run(&[
                 "node",
                 "--test",
@@ -462,7 +477,6 @@ mod tests {
             "test_gpui_*.py",
             "test_lock_sources.py",
             "-p xtask",
-            "mutants.test.mjs",
             "e2e/fixtures.test.js",
             "packaging/tests",
             "test_privacy.py",

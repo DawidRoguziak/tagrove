@@ -1,8 +1,8 @@
-# cargo-mutants configuration, read only through `bun run mutants` (scripts/mutants.mjs), which runs
+# cargo-mutants configuration, read only through `cargo xtask mutants` (src-gpui/xtask/src/mutants/), which runs
 # cargo-mutants inside its sandbox and passes this file with --config (ADR 0073,
 # docs/development/testing.md "Mutation testing"). Never run cargo-mutants directly.
 
-# nextest, with the profile `mutants` of nextest.toml (NEXTEST_PROFILE is set by the script).
+# nextest, with the profile `mutants` of nextest.toml (NEXTEST_PROFILE is set by the runner).
 test_tool = "nextest"
 additional_cargo_args = ["--locked"]
 # Only the tests of the mutated crate: the client's tests do not exercise the core's code paths

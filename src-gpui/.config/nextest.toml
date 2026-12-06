@@ -13,7 +13,7 @@ leak-timeout = "500ms"
 final-status-level = "slow"
 
 [profile.mutants]
-# Used by `bun run mutants` (ADR 0073): a mutant counts as caught at the first failing test, so
+# Used by `cargo xtask mutants` (ADR 0073): a mutant counts as caught at the first failing test, so
 # the rest of its run is wasted time. The overrides of the default profile still apply.
 fail-fast = true
 final-status-level = "none"

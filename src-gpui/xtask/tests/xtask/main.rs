@@ -894,3 +894,63 @@ fn gpui_build_e2e_reports_a_failed_or_empty_build_and_leaves_no_stale_binary() {
         stderr(&empty)
     );
 }
+
+/// The mutation commands refuse what the former script refused, before any tool runs: an
+/// argument of `mutants:install` or `mutants:sandbox-check` (usage, 64), `--in-place` and an
+/// unknown option (`mutants: <message>`, 1), and a missing sandbox tool, before the scratch
+/// directory is created (ADR 0073).
+#[test]
+fn the_mutation_commands_refuse_before_any_tool_runs() {
+    let checkout = Checkout::new();
+    for name in ["bwrap", "systemd-run", "systemctl", "git", "cargo", "du"] {
+        checkout.program(name, "exit 0");
+    }
+    let usage = "usage: cargo xtask mutants [options] | mutants:install | mutants:sandbox-check\n";
+    for args in [
+        &["mutants:install", "x"][..],
+        &["mutants:sandbox-check", "--list"],
+    ] {
+        let output = checkout.run(args);
+        assert_eq!(output.status.code(), Some(64), "{args:?}");
+        assert_eq!(stderr(&output), usage, "{args:?}");
+    }
+    for (args, message) in [
+        (
+            &["mutants", "--in-place"][..],
+            "mutants: --in-place is refused: mutants never touch the working tree (ADR 0073)\n",
+        ),
+        (
+            &["mutants", "--", "--crate", "gpui"],
+            "mutants: --crate takes core or client; the GPUI adapter is out of scope (ADR 0073)\n",
+        ),
+        (
+            &["mutants", "-p", "media_tagger_gpui"],
+            "mutants: unknown option -p\n",
+        ),
+    ] {
+        let output = checkout.run(args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(stderr(&output), message, "{args:?}");
+    }
+    assert!(checkout.calls().is_empty(), "{:?}", checkout.calls());
+
+    for args in [
+        &["mutants"][..],
+        &["mutants:install"],
+        &["mutants:sandbox-check"],
+    ] {
+        let output = checkout
+            .command(args)
+            .env("PATH", checkout.bin().join("none"))
+            .output()
+            .expect("run xtask");
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(
+            stderr(&output),
+            "mutants: missing bwrap, systemd-run, systemctl: mutants never run without the sandbox\n",
+            "{args:?}"
+        );
+    }
+    assert!(!checkout.root().join("src-gpui/target-mutants").exists());
+    assert!(checkout.calls().is_empty(), "{:?}", checkout.calls());
+}

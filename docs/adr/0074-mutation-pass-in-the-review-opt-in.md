@@ -1,6 +1,6 @@
 # 0074: The mutation pass is part of the review, opt-in in /review-changes
 
-- Status: Accepted
+- Status: Accepted; its `scripts/mutants.mjs` and `bun run mutants` are `cargo xtask mutants` (`src-gpui/xtask/src/mutants/`) since [0082](0082-developer-tooling-in-rust-cargo-xtask.md), with the same lock and `summary.json`
 - Date: 2026-12-04
 - Areas: tests, developer tooling, review skills
 - Related: [ADR 0073](0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md), [testing](../development/testing.md#mutation-testing), `.claude/skills/review-changes/SKILL.md` (step 4b), `.claude/skills/deep-review/SKILL.md` (step 5)

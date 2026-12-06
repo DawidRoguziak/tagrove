@@ -182,16 +182,6 @@ impl<R: Read> Read for LimitedReader<R> {
 }
 
 #[cfg(test)]
-fn read_with_byte_limit(reader: impl Read, max_bytes: u64) -> AppResult<Vec<u8>> {
-    let mut document = Vec::new();
-    reader.take(max_bytes + 1).read_to_end(&mut document)?;
-    if document.len() as u64 > max_bytes {
-        return Err(format!("CSV exceeds the {max_bytes}-byte file size limit").into());
-    }
-    Ok(document)
-}
-
-#[cfg(test)]
 fn parse_csv_document(reader: impl Read) -> AppResult<Vec<CsvImportRecord>> {
     parse_csv_document_with_limits(reader, MAX_CSV_RECORDS, MAX_CSV_FIELD_BYTES)
 }
@@ -333,13 +323,16 @@ fn sync_parent_directory(path: &Path) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, io::Cursor};
+    use std::{
+        fs,
+        io::{Cursor, Read},
+    };
 
     use tempfile::tempdir;
 
     use super::{
-        export_tags_csv, parse_csv_document, parse_csv_document_with_limits, read_with_byte_limit,
-        validate_csv_file_size, MAX_CSV_FILE_BYTES,
+        export_tags_csv, parse_csv_document, parse_csv_document_with_limits,
+        validate_csv_file_size, LimitedReader, MAX_CSV_FILE_BYTES,
     };
     use crate::{
         db::{self, CsvImportRecord},
@@ -594,11 +587,102 @@ mod tests {
 
     #[test]
     fn bounded_csv_read_accepts_boundary_and_rejects_next_byte() {
+        let read_all = |bytes: &[u8], limit| {
+            let mut document = Vec::new();
+            LimitedReader::new(Cursor::new(bytes.to_vec()), limit)
+                .read_to_end(&mut document)
+                .map(|_| document)
+        };
+        assert_eq!(read_all(b"1234", 4).unwrap(), b"1234");
+        assert_eq!(read_all(b"123", 4).unwrap(), b"123");
+        assert_eq!(read_all(b"", 0).unwrap(), b"");
+        let error = read_all(b"12345", 4).expect_err("one byte over the limit");
+        assert!(error.to_string().contains("byte limit exceeded"), "{error}");
+        assert!(read_all(b"1", 0).is_err());
+    }
+
+    #[test]
+    fn parser_accepts_a_document_of_exactly_the_byte_limit_and_rejects_one_more_byte() {
+        let document = format!("{HEADERS}a.jpg,cat,1,,\n");
+        let limit = document.len() as u64;
+        let parse = |text: &str, limit| {
+            super::parse_csv_to_sink(
+                LimitedReader::new(Cursor::new(text.to_string()), limit),
+                10,
+                64,
+                |_| Ok(()),
+            )
+        };
+        parse(&document, limit).expect("a document of exactly the limit parses");
+        parse(&document, limit - 1).expect_err("a document one byte over the limit is rejected");
+    }
+
+    #[test]
+    fn parser_errors_name_the_csv_row_with_the_header_as_row_one() {
+        let first_field = format!("{HEADERS}a.jpg,cat,1,{},\n", "x".repeat(33));
+        let second_field = format!("{HEADERS}a.jpg,cat,1,,\nb.jpg,cat,1,{},\n", "x".repeat(33));
+        let first_favorite = format!("{HEADERS}a.jpg,cat,maybe,,\n");
+        let second_favorite = format!("{HEADERS}a.jpg,cat,1,,\nb.jpg,cat,maybe,,\n");
+        let first_order = format!("{HEADERS}a.jpg,cat,1,trip,NaN\n");
+        let second_order = format!("{HEADERS}a.jpg,cat,1,,\nb.jpg,cat,1,trip,abc\n");
+        for (case, document, row) in [
+            ("field over the limit", first_field, "row 2"),
+            ("field over the limit", second_field, "row 3"),
+            ("invalid favorite", first_favorite, "row 2"),
+            ("invalid favorite", second_favorite, "row 3"),
+            ("invalid media_group_order", first_order, "row 2"),
+            ("invalid media_group_order", second_order, "row 3"),
+        ] {
+            let error =
+                parse_csv_document_with_limits(Cursor::new(document), 10, 32).expect_err(case);
+            assert!(
+                error.to_string().ends_with(row) || error.to_string().contains(&format!("{row} ")),
+                "{case}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn export_reports_the_exported_rows_and_accepts_a_file_of_exactly_the_byte_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("profile");
+        std::fs::create_dir(&data).unwrap();
+        let path = data.join("media.db");
+        let runtime = crate::services::db_pool::DatabaseRuntime::new(path.clone());
+        let permit = runtime.admit().unwrap();
+        {
+            let conn = permit.connection().unwrap();
+            db::init_schema(&conn).unwrap();
+            for name in ["a.jpg", "b.jpg", "c.jpg"] {
+                db::upsert_asset(&conn, &asset(&format!("/media/{name}"))).unwrap();
+            }
+        }
+        let export = |name: &str, max_bytes| {
+            let output = dir.path().join(name);
+            let result = super::export_tags_csv_with_limits(
+                output.to_str().unwrap(),
+                &path,
+                &permit,
+                max_bytes,
+                10,
+            );
+            (output, result)
+        };
+
+        let (output, result) = export("full.csv", 1024 * 1024);
+        assert_eq!(result.unwrap().rows, 3);
+        let size = std::fs::metadata(&output).unwrap().len();
+
+        let (exact, result) = export("exact.csv", size);
+        assert_eq!(result.unwrap().rows, 3);
         assert_eq!(
-            read_with_byte_limit(Cursor::new(b"1234"), 4).unwrap(),
-            b"1234"
+            std::fs::read(&exact).unwrap(),
+            std::fs::read(&output).unwrap()
         );
-        assert!(read_with_byte_limit(Cursor::new(b"12345"), 4).is_err());
+
+        let (short, result) = export("short.csv", size - 1);
+        assert!(result.is_err());
+        assert!(!short.exists());
     }
 
     #[test]

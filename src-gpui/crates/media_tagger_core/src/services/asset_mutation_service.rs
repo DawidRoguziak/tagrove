@@ -1756,6 +1756,11 @@ mod tests {
                 "target path is already indexed",
             ),
             (
+                "name already used in another folder",
+                vec![rename(t, "gone.jpg")],
+                "would leave or create another duplicate file name",
+            ),
+            (
                 "occupied target",
                 vec![rename(b, "occupied.jpg")],
                 "target file already exists",
@@ -1883,5 +1888,230 @@ mod tests {
         assert!(!first.exists());
         assert!(fixture.root.join("b/kept.jpg").exists());
         assert_eq!(journal_len(&fixture.conn), 0);
+    }
+
+    #[test]
+    fn rename_reports_cleanup_pending_when_the_journal_row_cannot_be_removed_after_the_commit() {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
+        let mut fixture = journal_fixture();
+        let source = fixture.root.join("photo.jpg");
+        let renamed = fixture.root.join("renamed.jpg");
+        fs::write(&source, b"source").expect("write source");
+        let asset_id = index_asset(&fixture, &source);
+
+        // Only the journal-row removal after the commit deletes from this table.
+        fixture
+            .conn
+            .authorizer(Some(|context: AuthContext<'_>| match context.action {
+                AuthAction::Delete {
+                    table_name: "pending_file_operations",
+                    ..
+                } => Authorization::Deny,
+                _ => Authorization::Allow,
+            }))
+            .expect("install journal delete denial");
+        let summary = rename_asset(
+            &fixture.conn,
+            &thumbs_dir(&fixture),
+            asset_id,
+            "renamed.jpg".into(),
+        )
+        .expect("a committed rename is not an error");
+        remove_concurrent_writer(&mut fixture.conn);
+
+        assert!(matches!(summary.status, RenameAssetStatus::CleanupPending));
+        assert_eq!(
+            summary.recovery_path.as_deref(),
+            Some(renamed.to_string_lossy().as_ref())
+        );
+        assert_eq!(summary.new_path, renamed.to_string_lossy());
+        assert_eq!(fs::read(&renamed).expect("renamed file"), b"source");
+        assert!(!source.exists());
+        assert_eq!(
+            asset_path(&fixture.conn, asset_id).as_deref(),
+            Some(renamed.to_string_lossy().as_ref())
+        );
+        let pending = db::list_pending_file_operations(&fixture.conn).expect("list journal");
+        assert_eq!(pending.len(), 1);
+        assert!(pending[0].committed);
+
+        recover_pending_file_operations(&fixture.conn).expect("recovery");
+
+        assert_eq!(journal_len(&fixture.conn), 0);
+        assert_eq!(fs::read(&renamed).expect("renamed file"), b"source");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_and_rename_refuse_an_indexed_source_that_is_a_symlink_or_a_directory() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = journal_fixture();
+        let real = fixture.root.join("real.jpg");
+        let link = fixture.root.join("link.jpg");
+        let folder = fixture.root.join("folder.jpg");
+        fs::write(&real, b"source").expect("write source");
+        symlink(&real, &link).expect("symlink inside the root");
+        fs::create_dir(&folder).expect("directory with a file name");
+        let link_id = index_asset(&fixture, &link);
+        let folder_id = index_asset(&fixture, &folder);
+        let files = tree_snapshot(&fixture.root);
+
+        for (asset_id, path) in [(link_id, &link), (folder_id, &folder)] {
+            let thumbs = thumbs_dir(&fixture);
+            let delete_error =
+                delete_asset(&fixture.conn, &thumbs, asset_id).expect_err("delete refused");
+            assert!(
+                delete_error.to_string().contains("not a regular file"),
+                "{delete_error}"
+            );
+            let rename_error = rename_asset(&fixture.conn, &thumbs, asset_id, "other.jpg".into())
+                .expect_err("rename refused");
+            assert!(
+                rename_error.to_string().contains("not a regular file"),
+                "{rename_error}"
+            );
+            assert!(fs::symlink_metadata(path).is_ok());
+            assert_eq!(
+                asset_path(&fixture.conn, asset_id).as_deref(),
+                Some(path.to_string_lossy().as_ref())
+            );
+            assert_eq!(journal_len(&fixture.conn), 0);
+        }
+        assert_eq!(tree_snapshot(&fixture.root), files);
+        assert!(fs::symlink_metadata(&link)
+            .expect("link")
+            .file_type()
+            .is_symlink());
+        assert!(folder.is_dir());
+    }
+
+    #[test]
+    fn delete_fails_and_keeps_the_row_when_the_source_cannot_be_inspected() {
+        let fixture = journal_fixture();
+        let parent_file = fixture.root.join("not-a-folder");
+        fs::write(&parent_file, b"regular file").expect("write file");
+        // The path runs through a regular file, so its lstat fails with an error that is not
+        // "not found": the source is neither present nor known to be gone.
+        let inner = parent_file.join("inner.jpg");
+        let asset_id = index_asset(&fixture, &inner);
+        let revision = db::current_library_revision(&fixture.conn).expect("revision");
+
+        let error = delete_asset(&fixture.conn, &thumbs_dir(&fixture), asset_id)
+            .expect_err("an uninspectable source is not a missing source");
+
+        assert!(
+            error.to_string().contains("cannot inspect source"),
+            "{error}"
+        );
+        assert_eq!(
+            asset_path(&fixture.conn, asset_id).as_deref(),
+            Some(inner.to_string_lossy().as_ref())
+        );
+        assert_eq!(journal_len(&fixture.conn), 0);
+        assert_eq!(
+            db::current_library_revision(&fixture.conn).expect("revision"),
+            revision
+        );
+        assert_eq!(fs::read(&parent_file).expect("file"), b"regular file");
+    }
+
+    #[test]
+    fn a_staging_failure_on_the_first_item_rolls_back_a_batch_whose_other_item_never_moved() {
+        let fixture = journal_fixture();
+        let first = fixture.root.join("first.jpg");
+        let second = fixture.root.join("second.jpg");
+        for path in [&first, &second] {
+            fs::write(path, path.to_string_lossy().as_bytes()).expect("write source");
+        }
+        let first_id = index_asset(&fixture, &first);
+        let second_id = index_asset(&fixture, &second);
+        let revision = db::current_library_revision(&fixture.conn).expect("revision");
+
+        // Sync 1 follows staging the first item, so the second is never staged.
+        super::SYNC_FAILURE_AFTER.with(|remaining| remaining.set(1));
+        let summary = apply_duplicate_resolution_batch(
+            &fixture.conn,
+            &thumbs_dir(&fixture),
+            DuplicateResolutionBatchInput {
+                scan_revision: revision,
+                changes: [(first_id, &first), (second_id, &second)]
+                    .into_iter()
+                    .map(|(asset_id, path)| DuplicateResolutionChangeInput::Delete {
+                        asset_id,
+                        expected_path: path.to_string_lossy().into_owned(),
+                        expected_record_version: 1,
+                    })
+                    .collect(),
+            },
+        )
+        .expect("a pre-commit failure returns a summary");
+
+        assert!(matches!(
+            summary.status,
+            DuplicateResolutionBatchStatus::RolledBack
+        ));
+        assert_eq!(summary.results.len(), 2);
+        for item in &summary.results {
+            assert!(
+                matches!(item.status, DuplicateResolutionItemStatus::RolledBack),
+                "asset {}",
+                item.asset_id
+            );
+            assert_eq!(item.recovery_path, None, "asset {}", item.asset_id);
+        }
+        for path in [&first, &second] {
+            assert_eq!(
+                fs::read(path).expect("restored source"),
+                path.to_string_lossy().as_bytes()
+            );
+        }
+        assert_eq!(tree_snapshot(&fixture.root).len(), 2, "no staging file");
+        assert_eq!(
+            asset_path(&fixture.conn, first_id).as_deref(),
+            Some(first.to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            asset_path(&fixture.conn, second_id).as_deref(),
+            Some(second.to_string_lossy().as_ref())
+        );
+        assert_eq!(journal_len(&fixture.conn), 0);
+        assert_eq!(
+            db::current_library_revision(&fixture.conn).expect("revision"),
+            revision
+        );
+    }
+
+    #[test]
+    fn file_names_reserved_on_windows_are_rejected_and_lookalikes_are_accepted() {
+        for reserved in [
+            "con.jpg", "CON", "Prn.png", "aux.txt", "NUL", "nul.mp4", "COM1.txt", "com9.jpg",
+            "lpt1.png", "LPT9.png", "Com5",
+        ] {
+            let error = super::validate_file_name(reserved).expect_err(reserved);
+            assert!(
+                error.to_string().contains("reserved on Windows"),
+                "{reserved}: {error}"
+            );
+        }
+        for accepted in [
+            "COM0.jpg",
+            "LPT0.png",
+            "COM10.jpg",
+            "LPT12.png",
+            "COMA.jpg",
+            "COM.jpg",
+            "console.jpg",
+            "xcon.jpg",
+            "nullable.png",
+            "my.con.jpg",
+        ] {
+            assert_eq!(
+                super::validate_file_name(accepted)
+                    .unwrap_or_else(|error| panic!("{accepted}: {error}")),
+                accepted
+            );
+        }
     }
 }

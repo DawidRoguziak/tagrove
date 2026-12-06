@@ -37,6 +37,29 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| R3 | `services/asset_mutation_service.rs:107` | `replace match guard matches!( summary.status, DuplicateResolutionBatchStatus::RecoveryRequired ) with true in rename_asset` | równoważny | Pozycja dostaje `CleanupPending` tylko razem z `recovery_required`, więc partia ma wtedy zawsze status `RecoveryRequired`. |
+| R3 | `services/asset_mutation_service.rs:434` | `replace match guard error.kind() == io::ErrorKind::NotFound with true in validate_and_prepare` | równoważny | Błąd `lstat` celu inny niż „brak” (np. za długa nazwa) powtarza się w `renameat2`, partia wraca do tego samego stanu po wycofaniu. |
+| R3 | `services/asset_mutation_service.rs:563` | `replace match guard error.kind() == io::ErrorKind::NotFound with true in rollback_files` | szum | Różnica tylko przy błędzie `lstat` innym niż „brak” dla pliku w katalogu, którego oryginał da się odczytać; nieodtwarzalne na katalogu tymczasowym, a drugie sprawdzenie i tak zgłasza błąd. |
+| R3 | `services/asset_mutation_service.rs:570` | `replace match guard metadata.file_type().is_file() with true in rollback_files` | szum | Wymaga podmiany oryginału na nie-plik między przeniesieniem a wycofaniem (zmiana współbieżna) bez szwu w kodzie; zajęty oryginał i tak blokuje `rename_no_replace`. |
+| R3 | `services/asset_mutation_service.rs:650` | `replace \|\| with && in clear_restored_journal` | równoważny | Pozycje bez błędu wycofania mają już przywrócony oryginał i brak plików pośrednich (sprawdza to `rollback_files`), więc decyduje tylko usunięcie wiersza dziennika. |
+| R3 | `services/asset_mutation_service.rs:651` | `replace \|\| with && in clear_restored_journal` | równoważny | Jak wyżej. |
+| R3 | `services/asset_mutation_service.rs:743` | `replace match guard error.kind() == io::ErrorKind::NotFound with true in finish_committed_delete` | równoważny | Błąd `lstat` inny niż „brak” powtarza się w `remove_file`, więc wiersz dziennika zostaje w obu wersjach. |
+| R3 | `services/asset_mutation_service.rs:776` | `replace staged_file_verifiably_absent -> bool with true` | równoważny | Wzajemne zabezpieczenie z `remove_file_and_sync_parent`: brak katalogu nadrzędnego kończy się błędem synchronizacji, więc wynik (zostaje wiersz, `CleanupPending`) jest ten sam. |
+| R3 | `services/asset_mutation_service.rs:777` | `replace && with \|\| in staged_file_verifiably_absent` | równoważny | Jak wyżej. |
+| R3 | `services/asset_mutation_service.rs:811` | `replace \|\| with && in validate_file_name` | równoważny | „.” i „..” odrzuca też reguła kropki na końcu nazwy; zmienia się tylko treść błędu. |
+| R3 | `services/asset_mutation_service.rs:883` | `replace <impl std::fmt::Display for MoveError>::fmt -> std::fmt::Result with Ok(Default::default())` | szum | Tylko tekst komunikatu błędu. |
+| R3 | `services/asset_mutation_service.rs:903` | `replace match guard error.kind() == io::ErrorKind::NotFound with true in remove_file_and_sync_parent` | równoważny | Plik, którego nie dało się usunąć, wykrywa potem `staged_file_verifiably_absent`; wynik ten sam (zostaje wiersz dziennika). |
+| R3 | `services/asset_query_service.rs:21` | `replace * with +` | szum | Stała `MAX_RETAINED_ID_BYTES` (64 MiB); próg budżetu sprawdzają testy względem `max_id_bytes`. |
+| R3 | `services/asset_query_service.rs:27` | `replace * with +` | szum | Stała `SESSION_TTL` (5 min); wygasanie sprawdzają testy względem samej stałej. |
+| R3 | `services/asset_query_service.rs:393` | `replace += with *= in AssetQueryManager::resolve_selection` | równoważny | `covered` służy tylko do `Vec::with_capacity`. |
+| R3 | `services/asset_query_service.rs:393` | `replace + with * in AssetQueryManager::resolve_selection` | równoważny | Jak wyżej. |
+| R3 | `services/asset_query_service.rs:393` | `replace - with + in AssetQueryManager::resolve_selection` | równoważny | Jak wyżej. |
+| R3 | `services/asset_query_service.rs:612` | `replace perf_log with ()` | szum | Diagnostyka pod `MEDIATAGGER_PERF`. |
+| R3 | `services/csv_service.rs:27` | `replace * with + (trzy pozycje w `4 * 1024 * 1024 * 1024`)` | szum | Stała `MAX_CSV_FILE_BYTES`; granicę sprawdza test względem stałej. |
+| R3 | `services/csv_service.rs:29` | `replace * with +` | szum | Stała `MAX_CSV_FIELD_BYTES`; granicę pola sprawdzają testy z limitem jako parametrem. |
+| R3 | `services/csv_service.rs:126` | `delete - in import_tags_csv` | szum | `cache_size` bazy pośredniej (KiB albo strony): tylko wydajność. |
+| R3 | `services/db_pool.rs:106` | `replace < with <= in DatabaseRuntime::checkout` | równoważny | Bez wolnego połączenia `checked_out == total`, a `checked_out < limit <= MAX_CONNECTIONS`, więc `total < MAX_CONNECTIONS` zawsze tam zachodzi. |
+| R3 | `services/db_pool.rs:170` | `replace <impl std::fmt::Debug for OperationPermit>::fmt -> std::fmt::Result with Ok(Default::default())` | szum | Tylko `Debug`. |
 
 ## R4. core: schemat, katalog tagów, start i blokady
 

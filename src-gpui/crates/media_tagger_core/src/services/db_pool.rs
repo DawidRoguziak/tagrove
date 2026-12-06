@@ -495,4 +495,85 @@ mod tests {
         let conn = runtime.admit().unwrap().connection().unwrap();
         assert_eq!(conn.query_row("WITH RECURSIVE n(x) AS (VALUES (1) UNION ALL SELECT x + 1 FROM n WHERE x < 1000) SELECT SUM(x) FROM n", [], |row| row.get::<_, i64>(0)).unwrap(), 500500);
     }
+
+    #[test]
+    fn a_failed_open_frees_its_pool_slot() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("missing");
+        let runtime = DatabaseRuntime::new(folder.join("media.db"));
+        let permit = runtime.admit().unwrap();
+
+        // More failures than the pool has connections: no failure may keep a slot.
+        for _ in 0..=MAX_CONNECTIONS {
+            assert!(permit.connection().is_err(), "the folder does not exist");
+            assert_eq!(runtime.checked_out_connections(), 0);
+            assert_eq!(runtime.pool.lock().unwrap().total, 0);
+        }
+        assert!(permit.user_write_connection().is_err());
+        assert_eq!(runtime.checked_out_connections(), 0);
+
+        std::fs::create_dir(&folder).unwrap();
+        let started = Instant::now();
+        let held: Vec<_> = (0..ORDINARY_CHECKOUTS)
+            .map(|_| permit.connection().expect("the slots are free again"))
+            .collect();
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "no wait for a slot"
+        );
+        assert_eq!(runtime.checked_out_connections(), ORDINARY_CHECKOUTS);
+        drop(held);
+        assert_eq!(runtime.checked_out_connections(), 0);
+    }
+
+    #[test]
+    fn a_dropped_user_write_connection_goes_back_to_the_pool_idle() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = DatabaseRuntime::new(dir.path().join("media.db"));
+        let permit = runtime.admit().unwrap();
+
+        drop(permit.user_write_connection().unwrap());
+
+        let pool = runtime.pool.lock().unwrap();
+        assert_eq!(
+            (pool.total, pool.idle.len()),
+            (1, 1),
+            "recycled, not discarded"
+        );
+    }
+
+    #[test]
+    fn a_connection_dropped_inside_a_transaction_is_discarded_and_frees_its_slot() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = DatabaseRuntime::new(dir.path().join("media.db"));
+        let permit = runtime.admit().unwrap();
+
+        // More drops than the pool has connections: a leaked slot would exhaust it.
+        for round in 0..=MAX_CONNECTIONS {
+            let connection = if round % 2 == 0 {
+                permit.connection().unwrap()
+            } else {
+                permit.user_write_connection().unwrap()
+            };
+            connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+            assert!(!connection.is_autocommit());
+            drop(connection);
+            assert_eq!(runtime.checked_out_connections(), 0, "round {round}");
+            assert!(
+                runtime.pool.lock().unwrap().idle.is_empty(),
+                "round {round}"
+            );
+        }
+
+        let started = Instant::now();
+        let fresh = permit.connection().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(
+            fresh.is_autocommit(),
+            "no open transaction is handed out again"
+        );
+        fresh
+            .execute_batch("CREATE TABLE after_rollback (id INTEGER)")
+            .unwrap();
+    }
 }

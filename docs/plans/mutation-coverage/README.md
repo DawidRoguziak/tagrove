@@ -1,6 +1,6 @@
 # Pokrycie mutacyjne rdzenia i klienta
 
-Plan wieloetapowy. Stan: **etapy 0 (przygotowanie), R1 i R2 zrobione; etapy R3–R7 i K1–K13 czekają.** Cel: przejść całym `cargo xtask mutants` po `media_tagger_core` i `media_tagger_client` w grupach, które da się uruchomić, przejrzeć i naprawić w jednym podejściu, i dopisać testy tam, gdzie przeżyły mutanty, które znaczą brakujący test.
+Plan wieloetapowy. Stan: **etapy 0 (przygotowanie), R1, R2 i R3 zrobione; etapy R4–R7 i K1–K13 czekają.** Cel: przejść całym `cargo xtask mutants` po `media_tagger_core` i `media_tagger_client` w grupach, które da się uruchomić, przejrzeć i naprawić w jednym podejściu, i dopisać testy tam, gdzie przeżyły mutanty, które znaczą brakujący test.
 
 ## Stan wyjściowy
 
@@ -352,6 +352,7 @@ cargo xtask mutants --crate client --all --jobs 4 \
 | 0 | – (bez przebiegu; `--list`: 12 782, K1 827, K7 1046) | – | 0 | – | 63911d1 |
 | R1 | 421/40/1/47 (`--list`: 509) | 0 (0/0); zostaje 9 missed (równoważny/szum, `survivors.md`) i 1 timeout (patrz niżej) | 11 testów w `db/write_query_edge_tests.rs` + 2 asercje w istniejących | 1 (bez uwag) | 90e2cc9 |
 | R2 | 244/101/0/189 (`--list`: 534) | 0 (0/0); zostaje 10 missed (równoważny/szum, `survivors.md`), 0 timeout | 28 testów w `services/backup_service/edge_tests.rs` + 2 w `services/export_target.rs` | 1 (bez uwag) | `test(core): mutation coverage R2 backup and export` |
+| R3 | 222/57/6/173 (`--list`: 458) | 0 (0/0); zostaje 25 missed (równoważny/szum, `survivors.md`) i 6 timeout (patrz niżej) | 14 nowych testów w `services/{asset_mutation_service,asset_query_service,csv_service,db_pool}.rs`, 1 przepisany (`LimitedReader`), nowe przypadki w 2 istniejących | 1 (bez uwag) | `test(core): mutation coverage R3 query, mutation, CSV and pool services` |
 
 Otwarte po R1:
 
@@ -361,3 +362,8 @@ Otwarte po R1:
 Otwarte po R2:
 
 - `path_is_within_root` i `stored_relative_path` (`backup_service.rs`) zamieniają `\` na `/` przed `is_windows_absolute`, więc ścieżka UNC (`\\serwer\udział`) nie jest już rozpoznana jako windowsowa i porównuje się z rozróżnianiem wielkości liter. Obserwacja z triage, nie mutant; zasób, którego ścieżka różni się od korzenia UNC tylko wielkością liter, zatrzymałby przywracanie. Kandydat do osobnej zmiany z testem.
+
+Otwarte po R3:
+
+- 6 mutantów kończy się `timeout`, bo istniejące testy na nich wiszą: `Drop` dla `AdmittedOperation` (`db_pool.rs:133`, `:138` `-=` na `+=` i `/=`) i `MaintenancePermit` (`db_pool.rs:266`) nie zwalniają przyjęcia, więc `maintenance()` czeka bez końca; `>` na `<` w `insert_session` (`asset_query_service.rs:537`) to nieskończona pętla eksmisji; `LimitedReader::read` jako `Ok(1)` (`csv_service.rs:164`) nigdy nie dochodzi do końca danych. Są wykryte (klasa **test**, zawieszenie), ale jak w R1 profil nextest `mutants` czeka na zawieszone testy; zamiana na `caught` wymaga zmiany narzędzi (`terminate = "immediate"` albo krótszy `slow-timeout`), poza zakresem etapu.
+- Istniejący test `bounded_csv_read_accepts_boundary_and_rejects_next_byte` sprawdzał pomocniczą funkcję tylko dla testów (`read_with_byte_limit`), a nie produkcyjny `LimitedReader`; test przepisano na `LimitedReader`, a funkcję usunięto.

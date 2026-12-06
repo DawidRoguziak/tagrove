@@ -808,6 +808,10 @@ mod tests {
         // Empty but ready ranges still carry the eight-byte count header.
         assert_eq!(range(6, 5), Some(vec![]));
         assert_eq!(range(400, 410), Some(vec![]));
+        // An inverted range inside the snapshot and a start past its end are empty, not a panic.
+        assert_eq!(range(3, 1), Some(vec![]));
+        assert_eq!(range(405, 410), Some(vec![]));
+        assert_eq!(range(10_000, 20_000), Some(vec![]));
         assert_eq!(
             manager
                 .id_range(&permit, session_id, 6, 5)
@@ -1506,6 +1510,128 @@ mod tests {
             panic!("ready")
         };
         (session_id, revision, total)
+    }
+
+    #[test]
+    fn selection_resolves_single_item_ranges_and_applies_excluded_and_included_ids_once() {
+        let target = test_db(5);
+        let manager = AssetQueryManager::new();
+        let request = manager.begin_request("test", 1);
+        let (session_id, _, total) =
+            ready_id(start(&manager, &target.path, &filters(&[]), request, 1));
+        assert_eq!(total, 5);
+        // Newest first: position i holds asset ID i + 1 in this fixture.
+        let resolve = |ranges: Vec<[usize; 2]>, excluded: Vec<i64>, included: Vec<i64>| {
+            manager
+                .resolve_selection(&SelectionSpec {
+                    session_id,
+                    ranges,
+                    excluded,
+                    included,
+                })
+                .expect("resolve")
+                .expect("session present")
+                .asset_ids
+        };
+
+        // A one-item range selects exactly that item.
+        assert_eq!(resolve(vec![[2, 2]], vec![], vec![]), vec![3]);
+        assert_eq!(resolve(vec![[0, 0], [4, 4]], vec![], vec![]), vec![1, 5]);
+        // Excluded IDs are left out even when nothing is included.
+        assert_eq!(resolve(vec![[0, 4]], vec![2, 4], vec![]), vec![1, 3, 5]);
+        // An included ID that a range already covers is selected once; the others follow.
+        assert_eq!(resolve(vec![[0, 2]], vec![], vec![2]), vec![1, 2, 3]);
+        assert_eq!(
+            resolve(vec![[0, 2]], vec![], vec![2, 5, 5, 4]),
+            vec![1, 2, 3, 5, 4]
+        );
+        assert_eq!(resolve(vec![[0, 2]], vec![1], vec![3, 5]), vec![2, 3, 5]);
+        // An empty range list selects only the included IDs.
+        assert_eq!(resolve(vec![], vec![], vec![4, 2]), vec![4, 2]);
+    }
+
+    #[test]
+    fn sessions_of_different_filters_stay_readable_side_by_side() {
+        let target = test_db(4);
+        let manager = AssetQueryManager::new();
+        let mut conn = db::open_connection(&target.path).unwrap();
+        db::set_asset_tags_with_revision(&mut conn, 1, &["first".into()]).unwrap();
+        db::set_asset_tags_with_revision(&mut conn, 2, &["second".into()]).unwrap();
+        let request = manager.begin_request("test", 1);
+        let (older, _, _) = ready_id(start(
+            &manager,
+            &target.path,
+            &filters(&["first"]),
+            request,
+            1,
+        ));
+        let request = manager.begin_request("test", 2);
+        let (newer, _, _) = ready_id(start(
+            &manager,
+            &target.path,
+            &filters(&["second"]),
+            request,
+            2,
+        ));
+        assert_ne!(older, newer);
+
+        let permit = target.runtime.admit().unwrap();
+        assert_eq!(
+            decode_id_range(&manager.id_range(&permit, older, 0, 0).unwrap().unwrap()),
+            vec![1]
+        );
+        assert_eq!(
+            decode_id_range(&manager.id_range(&permit, newer, 0, 0).unwrap().unwrap()),
+            vec![2]
+        );
+        let AssetQueryPageResult::Ready { items, .. } =
+            manager.page(&permit, older, 0, 10).unwrap()
+        else {
+            panic!("the older session is still ready")
+        };
+        assert_eq!(items.len(), 1);
+    }
+
+    #[test]
+    fn retained_id_bytes_limit_evicts_only_the_oldest_sessions_that_do_not_fit() {
+        let mut manager = AssetQueryManager::new();
+        // Two sessions of two IDs (16 bytes each) fill the budget exactly.
+        manager.max_id_bytes = 32;
+        let request = manager.begin_request("test", 1);
+        let session = |id| QuerySession {
+            id,
+            dependency_revision: 1,
+            dependencies: vec!["general".into()],
+            key: id.to_string(),
+            asset_ids: Arc::new(vec![1, 2]),
+            sections: Arc::default(),
+            last_accessed: Instant::now(),
+        };
+        let retained = |manager: &AssetQueryManager| {
+            manager
+                .cache
+                .lock()
+                .unwrap()
+                .sessions
+                .iter()
+                .map(|session| session.id)
+                .collect::<Vec<_>>()
+        };
+
+        assert!(manager.insert_session(session(1), request, 0).unwrap());
+        assert!(manager.insert_session(session(2), request, 0).unwrap());
+        assert_eq!(
+            retained(&manager),
+            vec![2, 1],
+            "an exactly full budget keeps both"
+        );
+
+        assert!(manager.insert_session(session(3), request, 0).unwrap());
+        assert_eq!(
+            retained(&manager),
+            vec![3, 2],
+            "only the oldest session is evicted"
+        );
     }
 
     #[test]

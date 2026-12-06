@@ -1,0 +1,352 @@
+# Pokrycie mutacyjne rdzenia i klienta
+
+Plan wieloetapowy. Stan: **etap 0 (przygotowanie) zrobiony; etapy R1–R7 i K1–K13 czekają.** Cel: przejść całym `cargo xtask mutants` po `media_tagger_core` i `media_tagger_client` w grupach, które da się uruchomić, przejrzeć i naprawić w jednym podejściu, i dopisać testy tam, gdzie przeżyły mutanty, które znaczą brakujący test.
+
+## Stan wyjściowy
+
+- `cargo xtask mutants --all --list` (2026-12-06): **12 892 mutanty**, z czego core 2 973, client 9 919. Adapter GPUI jest poza zakresem (ADR 0073).
+- Po etapie 0 (dublery testowe klienta w `exclude_globs`): **12 782 mutanty**, core 2 973, client 9 809.
+- Dotąd mutanty szły tylko po diffie (`/review-changes --mutants`). Pełnego przebiegu żadnej skrzyni nie było.
+- Koszt wg testing.md: ok. 20–25 s na mutanta rdzenia i ok. 3 s na mutanta klienta, dzielone przez `--jobs`. Przy `--jobs 4` cały core to ok. 4,5 h, cały client ok. 2 h. Stąd podział na 20 grup.
+- Uwaga techniczna: w `--file` znak `*` przechodzi przez `/` (`search/*.rs` łapie też podkatalogi). Dlatego grupy z wyjątkami (K3, K6) wyliczają pliki jawnie. Liczby z tabeli sprawdzono `--list` z dokładnie tymi poleceniami. Wszystkie 20 grup daje razem 12 892 mutanty, bez powtórzeń i bez luk; po etapie 0 razem 12 782 (K1 i K7 bez dublerów testowych, sprawdzone `--list`).
+
+## Zasady
+
+1. **Testy, nie kod.** Etap dopisuje testy. Kod produkcyjny zmienia tylko wtedy, gdy mutant ujawnił prawdziwy błąd (poprawka plus test regresyjny), albo gdy test jest niemożliwy bez minimalnego szwu. Każdą taką zmianę opisuje commit.
+2. **Najniższa warstwa, która to dowodzi** (tabela „Choosing the test level” w `docs/development/testing.md`): test jednostkowy rdzenia, moduł binarki `core`, test portu w `backend/core_tests.rs`, test modelu z `FakeBackend` i `ManualExecutor`. Testy mają sprawdzać zachowanie, a nie odtwarzać implementację tylko po to, żeby zabić mutanta.
+3. **Klasyfikacja ocalałych** (`missed` i `timeout`), każdy trafia do jednej klasy:
+   - **test** – brakuje testu: porównanie, gałąź, wynik. Do zabicia w tym etapie.
+   - **błąd** – mutant pokazał, że kod jest źle. Poprawka plus test.
+   - **równoważny** – mutacja nie zmienia zachowania (np. `<` na `<=` przy wartości, która nie może być równa).
+   - **szum** – log, `Debug`, tekst komunikatu, stała rozmiaru czy limitu bez obserwowalnego progu, czysto wizualna wartość.
+   - **timeout** – osobno: albo pętla, którą test powinien wykryć (klasa **test**), albo koszt testu (wtedy **szum**, z uzasadnieniem).
+4. **Rejestr.** Ocaleni z klas **równoważny** i **szum** trafiają do `docs/plans/mutation-coverage/survivors.md`: etap, plik:linia, mutacja, klasa i jedno zdanie uzasadnienia. Dzięki temu kolejny przebieg nie wymaga ponownej oceny. Bez prywatnych ścieżek i danych.
+5. **Bez nowej zależności.** Nie dodajemy skrzynki `mutants` (`#[mutants::skip]`). Trwałe wykluczenie to wpis `exclude_re` w `src-gpui/.config/mutants.toml`, tylko dla mutantów udowodnionych jako równoważne i tylko wtedy, gdy wracają przy każdym przebiegu. Przy tym aktualizujemy testing.md.
+6. **Jeden przebieg naraz.** Runner bierze `src-gpui/target-mutants/active.lock`. Przebiegu rdzenia nie łączymy z `test:e2e:gpui` ani z innym ciężkim buildem, bo testy zależne od czasu łapią wtedy fałszywe timeouty.
+7. **Modele:** Opus prowadzi etap, robi triage, bierze etapy trudne (kolumna „Wykonawca”) i końcowy przegląd. Sonnet (effort high) dopisuje testy w pozostałych. Bez Fable i bez worktree.
+
+## Przebieg jednego etapu
+
+1. **Przygotowanie.** Drzewo czyste, testy skrzyni zielone. `--list` z poleceniem etapu daje liczbę z tabeli; jeśli kod się zmienił, nowa liczba trafia do stanu realizacji.
+2. **Przebieg mutacyjny.** Polecenie etapu z sekcji „Grupy”. Rdzeń biegnie w tle; cała grupa idzie w jednym przebiegu. Po przebiegu `summary.json`, `missed.txt`, `timeout.txt` i `caught.txt` kopiujemy do `src-gpui/target-mutants/stages/<etap>/` (ignorowane), bo następny przebieg nadpisuje `run/`.
+3. **Triage (Opus).** Ocaleni pogrupowani po funkcjach, każdy dostaje klasę z zasady 3. Wynik to lista „do zabicia” z wybraną warstwą testu i zestawem testów na funkcję.
+4. **Poprawki (wykonawca etapu).** Testy dla klas **test** i **błąd**. Po nich testy skrzyni (`cargo xtask test:backend` albo `test:client`), `rust:fmt` i `rust:clippy`.
+5. **Ponowny przebieg.** Ta sama grupa z `--re`, zawężonym do funkcji, w których były ocalałe (dla klienta można powtórzyć całą grupę). Wszystkie mutanty z klasy **test** mają wyjść jako `caught`. Nowe ocalałe wracają do kroku 3.
+6. **Review w pętli, maksymalnie 6 rund.** `/review-changes <commit przed etapem>`. Z flagą `--mutants`, gdy etap zmienił kod produkcyjny. Po każdej rundzie poprawki potwierdzonych uwag, testy skrzyni, kolejna runda. Pętla kończy się po rundzie bez potwierdzonych uwag albo po 6. rundzie; wtedy to, co zostało, trafia do stanu realizacji jako otwarte.
+7. **Bramka i commit.** `rust:fmt`, `rust:clippy`, testy skrzyni, przegląd zastagowanego diffu pod kątem prywatnych treści, `privacy:check`. Commit `test(core|client): mutation coverage <etap> <nazwa>`. Aktualizacja `survivors.md` i tabeli stanu realizacji (mutanty: caught/missed/timeout/unviable przed i po, liczba nowych testów, rundy review). Po każdym zweryfikowanym etapie commit bez ponownego pytania.
+
+## Etap 0: przygotowanie
+
+- Gałąź `feature/mutation-coverage` (do decyzji: od `main` czy od `feature/tooling-in-rust`, która ma niezacommitowaną poprawkę `mutants/supervise.rs`: Ctrl-C przed tickiem kończy przebieg kodem 75).
+  **Decyzja:** od bieżącego HEAD `feature/tooling-in-rust`, z niezacommitowanym drzewem. Poprawka `mutants/{mod.rs,supervise.rs}` poszła osobnym commitem `fix(xtask)` przed commitem etapu 0.
+- `cargo xtask mutants:sandbox-check` i `mutants:install`, jeśli narzędzia nie ma.
+- **Dublery testowe poza mutacją:** `backend/fake.rs` (27), `exec/manual.rs` (34), `lightbox/video/fake.rs` (49) to 110 mutantów kodu, który istnieje tylko dla testów. Propozycja: dopisać je do `exclude_globs` w `.config/mutants.toml` i do testing.md. Wtedy K1 spada do 827, a K7 do 1046.
+  **Przyjęte:** wpisane do `exclude_globs` i do testing.md („Mutation testing”, „Configuration”); `--list` z poleceniami K1 i K7 daje 827 i 1046.
+- Szablony `survivors.md` i tabeli stanu realizacji.
+- Zielona linia bazowa: `cargo xtask test:backend` i `test:client`.
+
+## Grupy
+
+Kolejność: najpierw bezpieczeństwo danych (SQL, kopia zapasowa), potem reszta rdzenia, na końcu klient, od modułów z najgęstszą logiką. Czas to szacunek przy `--jobs 4` dla pierwszego przebiegu, bez poprawek i review.
+
+| Etap | Grupa | Skrzynia | Mutanty | Przebieg | Wykonawca |
+| --- | --- | --- | --- | --- | --- |
+| R1 | zapisy i zapytania SQL | core | 509 | ~45 min | Opus |
+| R2 | kopia zapasowa i eksport | core | 534 | ~50 min | Opus |
+| R3 | serwisy zapytań, mutacji, CSV i pula | core | 458 | ~40 min | Sonnet |
+| R4 | schemat, katalog tagów, start i blokady | core | 349 | ~30 min | Sonnet |
+| R5 | skan, indeksowanie, nagłówki mediów | core | 308 | ~30 min | Sonnet |
+| R6 | miniatury | core | 495 | ~45 min | Opus |
+| R7 | przypadki użycia i drobne moduły | core | 320 | ~30 min | Sonnet |
+| K1 | port i wykonawcy | client | 827 | ~10 min | Opus |
+| K2 | biblioteka (zapytanie, cache stron, mutacje, tagi) | client | 741 | ~10 min | Sonnet |
+| K3 | wyszukiwanie (gramatyka, dopasowanie, combobox, podpowiedzi) | client | 620 | ~10 min | Sonnet |
+| K4 | lista tagów, ikony tagów, edytor tagów | client | 504 | ~5 min | Sonnet |
+| K5 | galeria | client | 955 | ~10 min | Sonnet |
+| K6 | lightbox – model i sesja | client | 871 | ~10 min | Opus |
+| K7 | lightbox – media, dekodowanie, zoom, wideo | client | 1046 | ~15 min | Sonnet |
+| K8 | dok zbiorczy | client | 850 | ~10 min | Sonnet |
+| K9 | ustawienia | client | 1072 | ~15 min | Sonnet |
+| K10 | pole tekstowe i warstwy | client | 550 | ~5 min | Sonnet |
+| K11 | kontrolki | client | 628 | ~10 min | Sonnet |
+| K12 | animacje i motyw | client | 618 | ~10 min | Sonnet |
+| K13 | i18n, preferencje, skróty, powłoka, sonda E2E | client | 527 | ~5 min | Sonnet |
+| | **razem** | | **12 782** | ~6,5 h | |
+
+### R1. core: zapisy i zapytania SQL (509)
+
+Pliki (mutanty): `db/mutations.rs` 205, `db/query_sections.rs` 131, `db/queries.rs` 119, `db/scan_membership.rs` 37, `db/query_revisions.rs` 13, `db.rs` 4.
+
+```bash
+cargo xtask mutants --crate core --all --jobs 4 \
+  --file 'crates/media_tagger_core/src/db.rs' \
+  --file 'crates/media_tagger_core/src/db/mutations.rs' \
+  --file 'crates/media_tagger_core/src/db/queries.rs' \
+  --file 'crates/media_tagger_core/src/db/query_sections.rs' \
+  --file 'crates/media_tagger_core/src/db/query_revisions.rs' \
+  --file 'crates/media_tagger_core/src/db/scan_membership.rs'
+```
+
+### R2. core: kopia zapasowa i eksport (534)
+
+Pliki (mutanty): `services/backup_service.rs` 495, `services/export_target.rs` 39.
+
+```bash
+cargo xtask mutants --crate core --all --jobs 4 \
+  --file 'crates/media_tagger_core/src/services/backup_service.rs' \
+  --file 'crates/media_tagger_core/src/services/export_target.rs'
+```
+
+### R3. core: serwisy zapytań, mutacji, CSV i pula (458)
+
+Pliki (mutanty): `services/asset_query_service.rs` 156, `services/asset_mutation_service.rs` 113, `services/csv_service.rs` 96, `services/db_pool.rs` 75, `services/progress.rs` 8, `services/selection_service.rs` 5, `services/video_source_service.rs` 5.
+
+```bash
+cargo xtask mutants --crate core --all --jobs 4 \
+  --file 'crates/media_tagger_core/src/services/asset_mutation_service.rs' \
+  --file 'crates/media_tagger_core/src/services/asset_query_service.rs' \
+  --file 'crates/media_tagger_core/src/services/selection_service.rs' \
+  --file 'crates/media_tagger_core/src/services/csv_service.rs' \
+  --file 'crates/media_tagger_core/src/services/video_source_service.rs' \
+  --file 'crates/media_tagger_core/src/services/progress.rs' \
+  --file 'crates/media_tagger_core/src/services/db_pool.rs'
+```
+
+### R4. core: schemat, katalog tagów, start i blokady (349)
+
+Pliki (mutanty): `db/schema.rs` 111, `db/tag_catalog.rs` 70, `app/locks.rs` 57, `db/thumbnails.rs` 37, `db/tag_definitions.rs` 25, `app/bootstrap.rs` 21, `db/connections.rs` 12, `db/animation_flags.rs` 11, `app/instance_lock.rs` 5.
+
+```bash
+cargo xtask mutants --crate core --all --jobs 4 \
+  --file 'crates/media_tagger_core/src/db/schema.rs' \
+  --file 'crates/media_tagger_core/src/db/tag_catalog.rs' \
+  --file 'crates/media_tagger_core/src/db/tag_definitions.rs' \
+  --file 'crates/media_tagger_core/src/db/thumbnails.rs' \
+  --file 'crates/media_tagger_core/src/db/animation_flags.rs' \
+  --file 'crates/media_tagger_core/src/db/connections.rs' \
+  --file 'crates/media_tagger_core/src/app/**'
+```
+
+### R5. core: skan, indeksowanie, nagłówki mediów (308)
+
+Pliki (mutanty): `media_header.rs` 137, `services/scan_service.rs` 122, `indexer.rs` 49.
+
+```bash
+cargo xtask mutants --crate core --all --jobs 4 \
+  --file 'crates/media_tagger_core/src/services/scan_service.rs' \
+  --file 'crates/media_tagger_core/src/indexer.rs' \
+  --file 'crates/media_tagger_core/src/media_header.rs'
+```
+
+### R6. core: miniatury (495)
+
+Pliki (mutanty): `services/thumb_service.rs` 237, `thumbs.rs` 154, `services/thumb_scheduler.rs` 104.
+
+```bash
+cargo xtask mutants --crate core --all --jobs 4 \
+  --file 'crates/media_tagger_core/src/services/thumb_service.rs' \
+  --file 'crates/media_tagger_core/src/services/thumb_scheduler.rs' \
+  --file 'crates/media_tagger_core/src/thumbs.rs'
+```
+
+### R7. core: przypadki użycia i drobne moduły (320)
+
+Pliki (mutanty): `usecases/tags.rs` 152, `usecases/assets.rs` 84, `utils/tags.rs` 31, `usecases/scan.rs` 14, `error.rs` 8, `models.rs` 8, `usecases/import_export.rs` 6, `utils/paths.rs` 6, `usecases/thumbs.rs` 5, `usecases/video.rs` 4, `utils/text.rs` 2.
+
+```bash
+cargo xtask mutants --crate core --all --jobs 4 \
+  --file 'crates/media_tagger_core/src/usecases/**' \
+  --file 'crates/media_tagger_core/src/utils/**' \
+  --file 'crates/media_tagger_core/src/error.rs' \
+  --file 'crates/media_tagger_core/src/models.rs'
+```
+
+### K1. client: port i wykonawcy (827)
+
+Pliki (mutanty): `backend/core_backend.rs` 314, `runtime.rs` 193, `thumbs.rs` 81, `model.rs` 68, `exec/thread.rs` 66, `exec/watch.rs` 26, `backend.rs` 19, `backend/error.rs` 17, `progress.rs` 13, `exec.rs` 12, `startup_scan.rs` 9, `backend/id_range.rs` 9. Bez dublerów `exec/manual.rs` (34) i `backend/fake.rs` (27), wykluczonych w etapie 0.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/backend.rs' \
+  --file 'crates/media_tagger_client/src/backend/**' \
+  --file 'crates/media_tagger_client/src/exec.rs' \
+  --file 'crates/media_tagger_client/src/exec/**' \
+  --file 'crates/media_tagger_client/src/runtime.rs' \
+  --file 'crates/media_tagger_client/src/runtime/**' \
+  --file 'crates/media_tagger_client/src/startup_scan.rs' \
+  --file 'crates/media_tagger_client/src/progress.rs' \
+  --file 'crates/media_tagger_client/src/thumbs.rs' \
+  --file 'crates/media_tagger_client/src/model.rs'
+```
+
+### K2. client: biblioteka (zapytanie, cache stron, mutacje, tagi) (741)
+
+Pliki (mutanty): `library/tag_state.rs` 155, `library/query.rs` 129, `library/library_model.rs` 103, `library/page_cache.rs` 91, `library/tag_style.rs` 81, `library/mutations.rs` 70, `library/vocabulary.rs` 56, `library/details.rs` 42, `library/query_impact.rs` 7, `library/tags.rs` 6, `library/filters.rs` 1.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/library.rs' \
+  --file 'crates/media_tagger_client/src/library/**'
+```
+
+### K3. client: wyszukiwanie (gramatyka, dopasowanie, combobox, podpowiedzi) (620)
+
+Pliki (mutanty): `search/matcher.rs` 182, `search/combobox.rs` 155, `search/suggestions.rs` 52, `search/grammar.rs` 48, `search/chips.rs` 37, `search/layout.rs` 36, `search/active_token.rs` 28, `search/model.rs` 26, `search/tokens.rs` 16, `search/filters.rs` 15, `search/text.rs` 15, `search/category_index.rs` 10.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/search/active_token.rs' \
+  --file 'crates/media_tagger_client/src/search/category_index.rs' \
+  --file 'crates/media_tagger_client/src/search/chips.rs' \
+  --file 'crates/media_tagger_client/src/search/combobox.rs' \
+  --file 'crates/media_tagger_client/src/search/filters.rs' \
+  --file 'crates/media_tagger_client/src/search/grammar.rs' \
+  --file 'crates/media_tagger_client/src/search/layout.rs' \
+  --file 'crates/media_tagger_client/src/search/matcher.rs' \
+  --file 'crates/media_tagger_client/src/search/model.rs' \
+  --file 'crates/media_tagger_client/src/search/suggestions.rs' \
+  --file 'crates/media_tagger_client/src/search/text.rs' \
+  --file 'crates/media_tagger_client/src/search/tokens.rs'
+```
+
+### K4. client: lista tagów, ikony tagów, edytor tagów (504)
+
+Pliki (mutanty): `search/tag_list/rows.rs` 116, `tag_icons.rs` 114, `search/tag_list.rs` 110, `search/tag_list/layout.rs` 66, `tagging.rs` 44, `search/tag_list/selection.rs` 43, `search/tag_list/sections.rs` 11.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/search/tag_list.rs' \
+  --file 'crates/media_tagger_client/src/search/tag_list/**' \
+  --file 'crates/media_tagger_client/src/tag_icons.rs' \
+  --file 'crates/media_tagger_client/src/tag_icons/**' \
+  --file 'crates/media_tagger_client/src/tagging.rs'
+```
+
+### K5. client: galeria (955)
+
+Pliki (mutanty): `gallery/timeline.rs` 180, `gallery/selection.rs` 162, `gallery/selection_geometry.rs` 142, `gallery/virtual_grid.rs` 113, `gallery/geometry.rs` 88, `gallery/selection_gesture.rs` 87, `gallery/layout.rs` 70, `gallery/picture_cache.rs` 46, `gallery/thumbnail_demand.rs` 44, `gallery/scrollbar.rs` 23.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/gallery.rs' \
+  --file 'crates/media_tagger_client/src/gallery/**'
+```
+
+### K6. client: lightbox – model i sesja (871)
+
+Pliki (mutanty): `lightbox/model.rs` 292, `lightbox/session.rs` 212, `lightbox/presentation.rs` 100, `lightbox/layout.rs` 88, `lightbox/delete_confirm.rs` 85, `lightbox/intents.rs` 47, `lightbox/info.rs` 31, `lightbox/buckets.rs` 16.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/lightbox/buckets.rs' \
+  --file 'crates/media_tagger_client/src/lightbox/delete_confirm.rs' \
+  --file 'crates/media_tagger_client/src/lightbox/info.rs' \
+  --file 'crates/media_tagger_client/src/lightbox/intents.rs' \
+  --file 'crates/media_tagger_client/src/lightbox/layout.rs' \
+  --file 'crates/media_tagger_client/src/lightbox/model.rs' \
+  --file 'crates/media_tagger_client/src/lightbox/presentation.rs' \
+  --file 'crates/media_tagger_client/src/lightbox/session.rs'
+```
+
+### K7. client: lightbox – media, dekodowanie, zoom, wideo (1046)
+
+Pliki (mutanty): `lightbox/media.rs` 239, `lightbox/reduce.rs` 217, `lightbox/image_controls.rs` 211, `lightbox/video/controls.rs` 148, `lightbox/video/model.rs` 97, `lightbox/pan_zoom.rs` 63, `lightbox/video/frames.rs` 46, `lightbox/video/port.rs` 25. Bez dublera `lightbox/video/fake.rs` (49), wykluczonego w etapie 0.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/lightbox/video.rs' \
+  --file 'crates/media_tagger_client/src/lightbox/video/**' \
+  --file 'crates/media_tagger_client/src/lightbox/media.rs' \
+  --file 'crates/media_tagger_client/src/lightbox/reduce.rs' \
+  --file 'crates/media_tagger_client/src/lightbox/pan_zoom.rs' \
+  --file 'crates/media_tagger_client/src/lightbox/image_controls.rs'
+```
+
+### K8. client: dok zbiorczy (850)
+
+Pliki (mutanty): `bulk/model.rs` 289, `bulk/board.rs` 213, `bulk/dock.rs` 179, `bulk/selected_summaries.rs` 83, `bulk/group_order.rs` 46, `bulk/layout.rs` 28, `bulk/tag_merge.rs` 12.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/bulk.rs' \
+  --file 'crates/media_tagger_client/src/bulk/**'
+```
+
+### K9. client: ustawienia (1072)
+
+Pliki (mutanty): `settings/tags.rs` 231, `settings/model.rs` 149, `settings/duplicates.rs` 123, `settings/tags/list.rs` 101, `settings/transfer.rs` 86, `settings/model/data.rs` 65, `settings/scan.rs` 63, `settings/tags/editor.rs` 60, `settings/layout.rs` 54, `settings/status.rs` 45, `settings/progress.rs` 38, `settings/model/tag_ops.rs` 24, `settings/about.rs` 23, `settings/navigation.rs` 10.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/settings.rs' \
+  --file 'crates/media_tagger_client/src/settings/**'
+```
+
+### K10. client: pole tekstowe i warstwy (550)
+
+Pliki (mutanty): `text/editor.rs` 187, `text/boundary.rs` 66, `overlay/presence.rs` 64, `overlay/layers.rs` 50, `text/a11y.rs` 39, `text/utf16.rs` 30, `text/blink.rs` 22, `text/scroll.rs` 21, `text/autoscroll.rs` 19, `text/history.rs` 19, `text/sanitize.rs` 14, `text/runs.rs` 7, `text/visuals.rs` 7, `text/keymap.rs` 5.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/text.rs' \
+  --file 'crates/media_tagger_client/src/text/**' \
+  --file 'crates/media_tagger_client/src/overlay.rs' \
+  --file 'crates/media_tagger_client/src/overlay/**'
+```
+
+### K11. client: kontrolki (628)
+
+Pliki (mutanty): `controls/scrollbar.rs` 194, `controls/color_picker.rs` 160, `controls/tag_chip.rs` 72, `controls/slider.rs` 61, `controls/segmented.rs` 37, `controls/tooltip.rs` 32, `controls/focus_visible.rs` 18, `controls/spinner.rs` 18, `controls/progress.rs` 11, `controls/switch.rs` 9, `controls/button.rs` 7, `controls.rs` 6, `controls/alert.rs` 1, `controls/chip.rs` 1, `controls/dialog.rs` 1.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/controls.rs' \
+  --file 'crates/media_tagger_client/src/controls/**'
+```
+
+### K12. client: animacje i motyw (618)
+
+Pliki (mutanty): `animation.rs` 247, `animation/compose.rs` 214, `theme.rs` 148, `animation_backfill.rs` 9.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/animation.rs' \
+  --file 'crates/media_tagger_client/src/animation/**' \
+  --file 'crates/media_tagger_client/src/animation_backfill.rs' \
+  --file 'crates/media_tagger_client/src/theme.rs' \
+  --file 'crates/media_tagger_client/src/theme/**'
+```
+
+### K13. client: i18n, preferencje, skróty, powłoka, sonda E2E (527)
+
+Pliki (mutanty): `probe.rs` 120, `window_chrome.rs` 79, `shell.rs` 66, `i18n.rs` 63, `i18n/plural.rs` 36, `scenario.rs` 25, `icons.rs` 17, `i18n/interpolate.rs` 17, `prefs.rs` 16, `i18n/language.rs` 16, `i18n/number.rs` 16, `shortcuts.rs` 13, `i18n/backend_text.rs` 11, `i18n/date.rs` 11, `prefs/memory.rs` 11, `prefs/file_store.rs` 10.
+
+```bash
+cargo xtask mutants --crate client --all --jobs 4 \
+  --file 'crates/media_tagger_client/src/i18n.rs' \
+  --file 'crates/media_tagger_client/src/i18n/**' \
+  --file 'crates/media_tagger_client/src/prefs.rs' \
+  --file 'crates/media_tagger_client/src/prefs/**' \
+  --file 'crates/media_tagger_client/src/icons.rs' \
+  --file 'crates/media_tagger_client/src/shortcuts.rs' \
+  --file 'crates/media_tagger_client/src/shell.rs' \
+  --file 'crates/media_tagger_client/src/window_chrome.rs' \
+  --file 'crates/media_tagger_client/src/probe.rs' \
+  --file 'crates/media_tagger_client/src/scenario.rs' \
+  --file 'crates/media_tagger_client/src/kit.rs' \
+  --file 'crates/media_tagger_client/src/lib.rs'
+```
+
+## Ryzyka
+
+- **Przebiegi rdzenia trwają długo.** R1, R2 i R6 to po ok. 45–50 minut i więcej, bo testy miniatur uruchamiają ffmpeg, a timeouty mnożą czas. Przebieg idzie w tle; jeśli grupa okaże się za duża, dzielimy ją `--shard k/n` i nie zmieniamy podziału na etapy.
+- **Testy zależne od czasu** (`thumb_scheduler::`, pula połączeń, keep-alive) pod obciążeniem dają timeouty, które nie znaczą brakującego testu. Każdy timeout klasyfikujemy ręcznie.
+- **Pokusa testów pod mutanta.** Test, który sprawdza dokładną wartość pośrednią tylko po to, żeby zabić `*` na `+`, usztywnia kod. Lens `review-conventions` i `review-rust`/`review-gpui` w pętli review mają to wyłapywać; w razie wątpliwości mutant idzie do klasy **szum** z uzasadnieniem.
+- **Dysk.** Runner zatrzymuje przebieg poniżej 50 GiB wolnego miejsca albo przy `target-mutants` powyżej 80 GiB. Między etapami można wyczyścić `target-mutants/tmp`.
+- **K13** (`probe.rs`, `scenario.rs`, `window_chrome.rs`) to głównie powierzchnia E2E i kosmetyka. Spodziewany jest duży odsetek szumu; etap może się skończyć samym rejestrem.
+
+## Stan realizacji
+
+| Etap | Przed: caught/missed/timeout/unviable | Po: missed (test/błąd) | Nowe testy | Rundy review | Commit |
+| --- | --- | --- | --- | --- | --- |
+| 0 | – (bez przebiegu; `--list`: 12 782, K1 827, K7 1046) | – | 0 | – | `chore(mutants): mutation coverage stage 0 preparation` |

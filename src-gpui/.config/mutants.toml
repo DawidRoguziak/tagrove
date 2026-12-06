@@ -9,5 +9,14 @@ additional_cargo_args = ["--locked"]
 # enough to be worth a second build per mutant.
 test_workspace = false
 
-# Mutate production code only: not the test support, the integration tests or the measurements.
-exclude_globs = ["**/test_support.rs", "**/tests/**", "**/core_tests.rs"]
+# Mutate production code only: not the test support, the integration tests or the measurements,
+# and not the client's test doubles (FakeBackend, ManualExecutor, the fake video player), which are
+# public only so that the adapter's tests can use them and which no test checks for their own sake.
+exclude_globs = [
+    "**/test_support.rs",
+    "**/tests/**",
+    "**/core_tests.rs",
+    "crates/media_tagger_client/src/backend/fake.rs",
+    "crates/media_tagger_client/src/exec/manual.rs",
+    "crates/media_tagger_client/src/lightbox/video/fake.rs",
+]

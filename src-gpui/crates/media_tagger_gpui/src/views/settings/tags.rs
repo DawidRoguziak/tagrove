@@ -1488,8 +1488,8 @@ impl SettingsView {
     }
 
     /// The categories card: the title and the "new category" field in the header, the
-    /// categories as tiles in a grid of one or two columns ([`measures::category_columns`]),
-    /// and the colour pickers of the open category under the grid.
+    /// categories as tiles, one per row and as wide as the card, and the colour pickers of
+    /// the open category under the list.
     fn categories_card(
         &mut self,
         i18n: &I18n<'_>,
@@ -1521,9 +1521,6 @@ impl SettingsView {
             .as_ref()
             .map(|rename| (rename.id, rename.input.clone()));
         let count = categories.len();
-        let columns = measures::category_columns(measures::card_inner_width(f32::from(
-            window.viewport_size().width,
-        )));
         // The pencil of a tile keeps its focus handle, so the focus can go back to it when
         // the rename ends.
         let pencils: Vec<FocusHandle> = categories
@@ -1664,7 +1661,7 @@ impl SettingsView {
                         let selector = control(CategoryControl::Row);
                         move || selector.to_string()
                     })
-                    .flex_1()
+                    .w_full()
                     .min_w_0()
                     .h(px(measures::CATEGORY_TILE_HEIGHT))
                     .flex()
@@ -1682,7 +1679,7 @@ impl SettingsView {
             })
             .collect();
 
-        // The pickers of the open category's colours, under the grid and as wide as the
+        // The pickers of the open category's colours, under the tiles and as wide as the
         // card, named by the category.
         let pickers = open
             .and_then(|id| categories.iter().find(|(category, _)| category.id == id))
@@ -1756,32 +1753,11 @@ impl SettingsView {
                 )
                 .into_any_element()
         } else {
-            // Rows of `columns` tiles; the last row is padded with room, so a lone tile
-            // keeps the width of the others.
-            let mut grid_rows: Vec<Vec<AnyElement>> = Vec::new();
-            let mut current: Vec<AnyElement> = Vec::new();
-            for tile in tiles {
-                current.push(tile);
-                if current.len() == columns {
-                    grid_rows.push(std::mem::take(&mut current));
-                }
-            }
-            if !current.is_empty() {
-                while current.len() < columns {
-                    current.push(div().flex_1().min_w_0().into_any_element());
-                }
-                grid_rows.push(current);
-            }
             div()
                 .flex()
                 .flex_col()
                 .gap(px(measures::CATEGORY_TILE_GAP))
-                .children(grid_rows.into_iter().map(|cells| {
-                    div()
-                        .flex()
-                        .gap(px(measures::CATEGORY_TILE_GAP))
-                        .children(cells)
-                }))
+                .children(tiles)
                 .into_any_element()
         };
 

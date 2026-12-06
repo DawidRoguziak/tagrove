@@ -492,10 +492,7 @@ pub mod tags {
     /// The dot of a tile: the category's text colour, else its background colour, else
     /// an empty ring.
     pub const CATEGORY_SWATCH: f32 = 14.0;
-    /// The tiles lie in two columns while each of them is at least this wide, else in
-    /// one ([`category_columns`]).
-    pub const CATEGORY_TILE_MIN_WIDTH: f32 = 340.0;
-    /// The pickers of a category's colours, under the grid: two columns of this width.
+    /// The pickers of a category's colours, under the tiles: two columns of this width.
     pub const CATEGORY_PICKER_WIDTH: f32 = 280.0;
 
     /// The filter bar: a bordered box around the name filter and the category chips.
@@ -562,26 +559,6 @@ pub mod tags {
     pub const PREVIEW_GAP: f32 = 8.0;
     /// The chips of the icon's preview (the sizes of the places a chip is drawn).
     pub const ICON_PREVIEW_GAP: f32 = 12.0;
-
-    /// The columns of a card's inner width the category tiles lie in: two while each is at
-    /// least [`CATEGORY_TILE_MIN_WIDTH`] wide, else one.
-    pub fn category_columns(card_inner_width: f32) -> usize {
-        if card_inner_width >= 2.0 * CATEGORY_TILE_MIN_WIDTH + CATEGORY_TILE_GAP {
-            2
-        } else {
-            1
-        }
-    }
-
-    /// The inner width of a card of the settings page in a window `viewport_width` wide:
-    /// the sections' column less the card's padding and edges.
-    pub fn card_inner_width(viewport_width: f32) -> f32 {
-        let columns = super::columns(viewport_width);
-        viewport_width
-            - columns.sections_left
-            - columns.sections_right
-            - 2.0 * (super::card::PADDING + super::card::BORDER)
-    }
 
     /// Whether the body of the edit modal, in a dialog `dialog_width` wide, stacks its two
     /// columns.
@@ -662,20 +639,6 @@ mod tests {
                 sections_right: 168.0,
             }
         );
-    }
-
-    /// The category tiles lie in two columns while the card is wide enough for two of
-    /// [`tags::CATEGORY_TILE_MIN_WIDTH`], and in one below; the card's width follows the
-    /// window's through the page's columns.
-    #[test]
-    fn the_category_tiles_take_two_columns_in_a_wide_card_and_one_in_a_narrow_one() {
-        let two = 2.0 * tags::CATEGORY_TILE_MIN_WIDTH + tags::CATEGORY_TILE_GAP;
-        assert_eq!(tags::category_columns(two), 2);
-        assert_eq!(tags::category_columns(two - 1.0), 1);
-        // 1280: the page is 1152 wide; the sections 840 less the card's 50.
-        assert_eq!(tags::card_inner_width(1280.0), 790.0);
-        assert_eq!(tags::category_columns(tags::card_inner_width(1280.0)), 2);
-        assert_eq!(tags::category_columns(tags::card_inner_width(900.0)), 1);
     }
 
     /// The edit modal's columns stack below 820 px of dialog: the Large dialog is that

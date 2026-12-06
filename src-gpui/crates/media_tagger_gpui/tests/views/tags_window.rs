@@ -1682,23 +1682,26 @@ fn escape_and_a_click_elsewhere_cancel_the_rename_and_one_category_is_edited_at_
 }
 
 #[gpui::test]
-fn the_category_tiles_lie_in_two_columns_and_in_one_in_a_narrow_window(cx: &mut TestAppContext) {
+fn the_category_tiles_lie_one_per_row_as_wide_as_the_card(cx: &mut TestAppContext) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     let first = tags.bounds(&settings::category_control_id(CategoryControl::Row, 1));
     let second = tags.bounds(&settings::category_control_id(CategoryControl::Row, 2));
-    // The test window is wide: side by side, equal, in one row.
-    assert_eq!(first.top(), second.top());
-    assert!(first.right() < second.left());
+    // The test window is wide: one under the other, equal, each as wide as the card's
+    // content.
+    assert_eq!(first.left(), second.left());
+    assert!(second.top() >= first.bottom());
     assert!((first.size.width - second.size.width).abs() < px(1.0));
     let card = tags.bounds(settings::CATEGORIES_CARD_SELECTOR);
+    assert!(first.size.width > card.size.width - px(60.0));
+    assert!(first.left() > card.left() && first.right() < card.right());
     let field = tags.bounds(settings::NEW_CATEGORY_FIELD_ID);
     assert!(
         field.left() > card.left() + card.size.width / 2.0,
         "the new-category field is at the right of the header"
     );
 
-    // In a window of 700 px the card is narrower than two tiles: one column, and the
-    // header's field wraps under the title.
+    // In a window of 700 px the tiles still lie one per row, as wide as the narrower
+    // card, and the header's field wraps under the title.
     tags.cx.simulate_resize(gpui::size(px(700.0), px(900.0)));
     tags.settle();
     let first = tags.bounds(&settings::category_control_id(CategoryControl::Row, 1));
@@ -1707,6 +1710,7 @@ fn the_category_tiles_lie_in_two_columns_and_in_one_in_a_narrow_window(cx: &mut 
     assert_eq!(first.size.width, second.size.width);
     assert!(second.top() >= first.bottom());
     let card = tags.bounds(settings::CATEGORIES_CARD_SELECTOR);
+    assert!(first.size.width > card.size.width - px(60.0));
     let field = tags.bounds(settings::NEW_CATEGORY_FIELD_ID);
     assert!(
         field.left() < card.left() + px(60.0),
@@ -1715,7 +1719,7 @@ fn the_category_tiles_lie_in_two_columns_and_in_one_in_a_narrow_window(cx: &mut 
 }
 
 #[gpui::test]
-fn the_pickers_of_a_category_lie_under_the_grid_as_wide_as_the_card(cx: &mut TestAppContext) {
+fn the_pickers_of_a_category_lie_under_the_tiles_as_wide_as_the_card(cx: &mut TestAppContext) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     tags.click(&settings::category_control_id(CategoryControl::Colors, 1));
     let first = tags.bounds(&settings::category_control_id(CategoryControl::Row, 1));
@@ -1724,6 +1728,7 @@ fn the_pickers_of_a_category_lie_under_the_grid_as_wide_as_the_card(cx: &mut Tes
     assert!(pickers.top() >= first.bottom().max(second.bottom()));
     assert!(pickers.left() <= first.left() + px(1.0));
     assert!(pickers.right() >= second.right() - px(1.0));
+    assert!((pickers.size.width - second.size.width).abs() < px(1.0));
 }
 
 #[gpui::test]

@@ -391,7 +391,7 @@ export const steps = Object.freeze([
       assert.equal(renamed.operation.name, "rename-tag");
       assert.equal(renamed.operation.errorKey, null);
       if (renamed.layers.modal) await closeModal(command);
-      // The page is longer than the window once the categories fill three rows of tiles.
+      // The page is longer than the window once five categories lie one tile per row.
       await reveal(command, "control:tags-row-kit");
       await assert.rejects(command("locate", "control:tags-row-cat"));
 

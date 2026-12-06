@@ -40,7 +40,7 @@ Rozmiar `ModalSize::Large` (do 68 rem = 1088 px). Trzy pasy: nagłówek, ciało 
 - Nagłówek strony „Tags” z opisem **zostaje** nad kartami.
 - **Karta „Categories”:**
   - nagłówek karty: tytuł i opis po lewej; pole „New category…” i „+ Add category” po prawej;
-  - kategorie jako kafelki w siatce (2 kolumny, 1 w wąskim oknie): kropka koloru kategorii, nazwa, po prawej ikony: ołówek (zmiana nazwy), paleta, w górę, w dół, kosz. Bez licznika tagów (decyzja 3);
+  - kategorie jako kafelki jeden pod drugim na całą szerokość karty (decyzja 7): kropka koloru kategorii, nazwa, po prawej ikony: ołówek (zmiana nazwy), paleta, w górę, w dół, kosz. Bez licznika tagów (decyzja 3);
   - zmiana nazwy: ołówek zamienia nazwę w kafelku w pole tekstowe (Enter zapisuje, Escape i utrata fokusu anulują). Stałe pole i przycisk „Rename” znikają;
   - paleta otwiera próbniki kolorów kategorii jak dziś (pod kafelkiem, na całą szerokość karty).
 - **Karta „All tags”:**
@@ -109,6 +109,10 @@ Potwierdzone 2026-12-05:
 4. **Usuwanie taga tylko w modalu.** Wiersz tabeli ma dwie akcje: edycję i „Show in gallery”.
 5. **Nagłówek strony „Tags” zostaje.**
 6. **Zmiana nazwy kategorii w miejscu** (ołówek → pole) zamiast stałego pola z „Rename”. *(Wynika z projektu.)*
+
+Decyzja użytkownika z 2026-12-06:
+
+7. **Kafelki kategorii jeden pod drugim na całą szerokość karty**, w żadnym oknie w dwóch kolumnach (projekt pokazywał je obok siebie; logiczniej jest pod sobą). Próbniki otwartej kategorii leżą pod listą kafelków.
 
 ## Stan realizacji
 

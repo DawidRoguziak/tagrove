@@ -200,6 +200,13 @@ mod tests {
         }
         let months: Vec<u32> = builder.finish().iter().map(|section| section.t).collect();
         assert_eq!(months, vec![202_403, 202_402, 202_404, 202_402]);
+        // A cached December ends at the next January.
+        let mut builder = SectionBuilder::default();
+        for time in [ts(2024, 12, 15), ts(2025, 1, 1), ts(2024, 12, 31)] {
+            builder.push(time, time);
+        }
+        let months: Vec<u32> = builder.finish().iter().map(|section| section.t).collect();
+        assert_eq!(months, vec![202_412, 202_501, 202_412]);
     }
 
     #[test]

@@ -8,6 +8,15 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| R1 | `db/queries.rs:453` | `replace optimize -> anyhow::Result<()> with Ok(())` | szum | `PRAGMA optimize` odświeża tylko statystyki planera; żaden wynik ani stan widoczny dla wywołującego od tego nie zależy. |
+| R1 | `db/mutations.rs:1170` | `replace += with *= in merge_asset_tags_bulk_in_tx` | równoważny | `processed` tej funkcji nie czyta żaden wywołujący: `merge_asset_tags_bulk_with_revision` go odrzuca, a `selection_service` czyta liczniki z `merge_tags_into_selection_in_tx`. |
+| R1 | `db/mutations.rs:1171` | `replace += with *= in merge_asset_tags_bulk_in_tx` | równoważny | Jak wyżej, dla `updated`. |
+| R1 | `db/scan_membership.rs:184` | `replace list_asset_fingerprints_for_root -> anyhow::Result<HashMap<String, ExistingAssetFingerprint>> with Ok(HashMap::new())` | równoważny | Funkcja nie ma żadnego wywołania w workspace (martwy kod); otwarte jako kandydat do usunięcia. |
+| R1 | `db/query_sections.rs:76` | `replace % with / in SectionBuilder::month_of` | równoważny | Grudzień dostaje wtedy koniec `rrrr13`, a `month_start` liczy miesiąc 13 jako styczeń następnego roku, więc zakres pamięci podręcznej jest ten sam. |
+| R1 | `db/query_sections.rs:76` | `replace % with + in SectionBuilder::month_of` | równoważny | Jak wyżej: warunek grudnia nigdy nie zachodzi, a `key + 1` daje ten sam koniec przez miesiąc 13. |
+| R1 | `db/query_sections.rs:76` | `replace + with - in SectionBuilder::month_of` (w `key + 89`) | równoważny | Koniec grudnia wypada przed jego początkiem: zakres jest pusty, każdy wiersz liczy miesiąc od nowa, klucze bez zmian (tylko koszt). |
+| R1 | `db/query_sections.rs:76` | `replace + with - in SectionBuilder::month_of` (w `key + 1`) | równoważny | Pusty zakres pamięci podręcznej jak wyżej; wynik bez zmian, tylko koszt. |
+| R1 | `db/query_sections.rs:76` | `replace + with * in SectionBuilder::month_of` (w `key + 1`) | równoważny | `key * 1` daje koniec równy początkowi: pusty zakres, wynik bez zmian, tylko koszt. |
 
 ## R2. core: kopia zapasowa i eksport
 

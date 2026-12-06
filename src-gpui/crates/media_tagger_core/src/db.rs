@@ -21,6 +21,8 @@ mod tag_catalog;
 pub use tag_catalog::*;
 #[cfg(test)]
 mod meta_tag_search_tests;
+#[cfg(test)]
+mod write_query_edge_tests;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -2214,6 +2216,12 @@ mod tests {
 
         assert_eq!(processed_second, 2);
         assert_eq!(updated_second, 0);
+
+        // An empty tag list is no write at all.
+        assert_eq!(
+            merge_asset_tags_bulk(&conn, &[1, 2], &[]).expect("empty merge"),
+            (0, 0)
+        );
     }
 
     #[test]

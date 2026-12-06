@@ -1,6 +1,6 @@
 # Pokrycie mutacyjne rdzenia i klienta
 
-Plan wieloetapowy. Stan: **etap 0 (przygotowanie) zrobiony; etapy R1–R7 i K1–K13 czekają.** Cel: przejść całym `cargo xtask mutants` po `media_tagger_core` i `media_tagger_client` w grupach, które da się uruchomić, przejrzeć i naprawić w jednym podejściu, i dopisać testy tam, gdzie przeżyły mutanty, które znaczą brakujący test.
+Plan wieloetapowy. Stan: **etapy 0 (przygotowanie) i R1 zrobione; etapy R2–R7 i K1–K13 czekają.** Cel: przejść całym `cargo xtask mutants` po `media_tagger_core` i `media_tagger_client` w grupach, które da się uruchomić, przejrzeć i naprawić w jednym podejściu, i dopisać testy tam, gdzie przeżyły mutanty, które znaczą brakujący test.
 
 ## Stan wyjściowy
 
@@ -349,4 +349,10 @@ cargo xtask mutants --crate client --all --jobs 4 \
 
 | Etap | Przed: caught/missed/timeout/unviable | Po: missed (test/błąd) | Nowe testy | Rundy review | Commit |
 | --- | --- | --- | --- | --- | --- |
-| 0 | – (bez przebiegu; `--list`: 12 782, K1 827, K7 1046) | – | 0 | – | `chore(mutants): mutation coverage stage 0 preparation` |
+| 0 | – (bez przebiegu; `--list`: 12 782, K1 827, K7 1046) | – | 0 | – | 63911d1 |
+| R1 | 421/40/1/47 (`--list`: 509) | 0 (0/0); zostaje 9 missed (równoważny/szum, `survivors.md`) i 1 timeout (patrz niżej) | 11 testów w `db/write_query_edge_tests.rs` + 2 asercje w istniejących | 1 (bez uwag) | `test(core): mutation coverage R1 SQL writes and queries` |
+
+Otwarte po R1:
+
+- `mutations.rs:963` (`+=` na `*=` w `import_csv_record_batches`, nieskończona pętla) jest klasy **test** i nowy test `csv_batches_are_read_at_consecutive_offsets_until_an_empty_batch` pada na nim w kilka milisekund, ale przebieg nadal raportuje `timeout`: profil nextest `mutants` przy `fail-fast` czeka na pozostałe, zawieszone testy CSV. Opcja `terminate = "immediate"` profilu zamieniłaby takie timeouty na `caught`; to zmiana narzędzi, poza zakresem etapu.
+- `scan_membership.rs:184` `list_asset_fingerprints_for_root` nie ma żadnego wywołania w workspace (martwy kod od pierwszego commita); kandydat do usunięcia osobną zmianą.

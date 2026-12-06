@@ -1,6 +1,6 @@
 # 0059: The GPUI binary takes the release identifier and opens the Tauri library without a migration
 
-- Status: Accepted
+- Status: Accepted; its `scripts/build-release.mjs` is `cargo xtask build:release` (`src-gpui/xtask/src/release.rs`) since [0082](0082-developer-tooling-in-rust-cargo-xtask.md), with the same guards
 - Date: 2026-11-29
 - Areas: profiles, app data, startup, packaging
 - Related: [system overview](../architecture/system-overview.md#profiles-identifiers-and-data-isolation), [Linux packaging](../development/linux-packaging.md), [ADR 0036](0036-gpui-second-adapter-in-its-own-workspace.md), [ADR 0034](0034-tauri-independent-backend-core.md)

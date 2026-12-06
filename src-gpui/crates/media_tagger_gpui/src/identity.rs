@@ -80,7 +80,7 @@ pub fn check_baked(identifier: &str, publisher: &str, build: Build) -> Result<()
     if is_release_identifier(identifier, publisher) && build != Build::Release {
         return Err(format!(
             "the release identifier {identifier} is baked only into a release build \
-             (cargo build --release; bun run build:release); this build would open the \
+             (cargo build --release; cargo xtask build:release); this build would open the \
              user's library"
         ));
     }

@@ -1,12 +1,14 @@
 //! The commands of `cargo xtask` and what each runs. Their names are the script names of
 //! `package.json` (ADR 0082). A command is ported to Rust stage by stage
 //! (`docs/plans/tooling-in-rust/README.md`); until then a part that is still JavaScript runs
-//! through `node` or `bun run`, and the commands that go through `scripts/cargo-dev.mjs`
-//! (mold) keep going through it.
+//! through `node` or `bun run`.
 
-use std::{ffi::OsString, path::Path};
+use std::{
+    ffi::{OsStr, OsString},
+    path::Path,
+};
 
-use crate::{process, USAGE};
+use crate::{build_e2e, cargo_dev, process, release, USAGE};
 
 /// One command of `cargo xtask`.
 pub struct Task {
@@ -18,6 +20,11 @@ pub struct Task {
 enum Plan {
     /// One program and its arguments; the arguments given to the command are appended.
     Run(&'static [&'static str]),
+    /// The arguments of cargo, run through mold when it is installed (`cargo_dev`); the
+    /// arguments given to the command are appended.
+    Cargo(&'static [&'static str]),
+    /// A command written in Rust, given the root and the arguments.
+    Own(fn(&Path, &[OsString]) -> u8),
     /// Commands and programs one after another, stopping at the first that fails. Takes no
     /// arguments.
     Sequence(&'static [Part]),
@@ -26,9 +33,49 @@ enum Plan {
 enum Part {
     Task(&'static str),
     Run(&'static [&'static str]),
+    Cargo(&'static [&'static str]),
 }
 
-const CARGO_DEV: &str = "scripts/cargo-dev.mjs";
+/// One program a command runs, with every command of a sequence expanded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Run(&'static [&'static str]),
+    Cargo(&'static [&'static str]),
+    /// The command of this name, written in Rust.
+    Own(&'static str),
+}
+
+impl Step {
+    fn run(self, root: &Path, args: &[OsString]) -> u8 {
+        match self {
+            Self::Run(argv) => {
+                let mut all: Vec<OsString> = argv[1..].iter().map(OsString::from).collect();
+                all.extend(args.iter().cloned());
+                process::run(root, OsStr::new(argv[0]), &all)
+            }
+            Self::Cargo(cargo_args) => {
+                let mut all: Vec<OsString> = cargo_args.iter().map(OsString::from).collect();
+                all.extend(args.iter().cloned());
+                cargo_dev::run(root, &all)
+            }
+            Self::Own(name) => match find(name).map(|task| &task.plan) {
+                Some(Plan::Own(main)) => main(root, args),
+                _ => unreachable!("{name} is a command written in Rust"),
+            },
+        }
+    }
+
+    /// The command line, for the tests: `cargo …` for a cargo step, `cargo xtask <name>` for
+    /// a command written in Rust.
+    #[cfg(test)]
+    fn line(self) -> String {
+        match self {
+            Self::Run(argv) => argv.join(" "),
+            Self::Cargo(args) => format!("cargo {}", args.join(" ")),
+            Self::Own(name) => format!("cargo xtask {name}"),
+        }
+    }
+}
 
 pub const TASKS: &[Task] = &[
     Task {
@@ -63,9 +110,7 @@ pub const TASKS: &[Task] = &[
     Task {
         name: "rust:check",
         about: "cargo check of the workspace, every target and feature (mold when installed)",
-        plan: Plan::Run(&[
-            "node",
-            CARGO_DEV,
+        plan: Plan::Cargo(&[
             "check",
             "--manifest-path",
             "src-gpui/Cargo.toml",
@@ -77,9 +122,7 @@ pub const TASKS: &[Task] = &[
     Task {
         name: "test:rust",
         about: "every Rust test of the workspace with nextest (mold when installed)",
-        plan: Plan::Run(&[
-            "node",
-            CARGO_DEV,
+        plan: Plan::Cargo(&[
             "nextest",
             "run",
             "--manifest-path",
@@ -91,9 +134,7 @@ pub const TASKS: &[Task] = &[
     Task {
         name: "test:backend",
         about: "the tests of media_tagger_core with nextest",
-        plan: Plan::Run(&[
-            "node",
-            CARGO_DEV,
+        plan: Plan::Cargo(&[
             "nextest",
             "run",
             "--manifest-path",
@@ -106,9 +147,7 @@ pub const TASKS: &[Task] = &[
     Task {
         name: "test:backend:integration",
         about: "the module backend_integration of the core's binary core, with cargo test",
-        plan: Plan::Run(&[
-            "node",
-            CARGO_DEV,
+        plan: Plan::Cargo(&[
             "test",
             "--manifest-path",
             "src-gpui/Cargo.toml",
@@ -123,9 +162,7 @@ pub const TASKS: &[Task] = &[
     Task {
         name: "test:backend:e2e",
         about: "the module backend_e2e of the core's binary core, with cargo test",
-        plan: Plan::Run(&[
-            "node",
-            CARGO_DEV,
+        plan: Plan::Cargo(&[
             "test",
             "--manifest-path",
             "src-gpui/Cargo.toml",
@@ -140,9 +177,7 @@ pub const TASKS: &[Task] = &[
     Task {
         name: "test:client",
         about: "the tests of media_tagger_client with nextest",
-        plan: Plan::Run(&[
-            "node",
-            CARGO_DEV,
+        plan: Plan::Cargo(&[
             "nextest",
             "run",
             "--manifest-path",
@@ -155,9 +190,7 @@ pub const TASKS: &[Task] = &[
     Task {
         name: "test:gpui",
         about: "the tests of media_tagger_gpui with nextest",
-        plan: Plan::Run(&[
-            "node",
-            CARGO_DEV,
+        plan: Plan::Cargo(&[
             "nextest",
             "run",
             "--manifest-path",
@@ -168,11 +201,20 @@ pub const TASKS: &[Task] = &[
         ]),
     },
     Task {
+        name: "build:release",
+        about:
+            "the release binary for com.example.mediatagger (the user's library) in src-gpui/target",
+        plan: Plan::Own(release::main),
+    },
+    Task {
+        name: "gpui:build:e2e",
+        about: "the E2E-profile binary in src-gpui/target-e2e; --release for a measurement build",
+        plan: Plan::Own(build_e2e::main),
+    },
+    Task {
         name: "gpui:dev",
         about: "the application on its development profile; arguments go to cargo run",
-        plan: Plan::Run(&[
-            "node",
-            CARGO_DEV,
+        plan: Plan::Cargo(&[
             "run",
             "--manifest-path",
             "src-gpui/Cargo.toml",
@@ -265,9 +307,7 @@ pub const TASKS: &[Task] = &[
                 "test_lock_sources.py",
                 "-v",
             ]),
-            Part::Run(&[
-                "node",
-                CARGO_DEV,
+            Part::Cargo(&[
                 "nextest",
                 "run",
                 "--manifest-path",
@@ -291,14 +331,7 @@ pub const TASKS: &[Task] = &[
             Part::Task("lock:sources"),
             Part::Task("audit:rust"),
             Part::Task("test:tools"),
-            Part::Run(&[
-                "node",
-                "--test",
-                "scripts/gpui-build-e2e.test.mjs",
-                "scripts/build-release.test.mjs",
-                "scripts/cargo-dev.test.mjs",
-                "scripts/mutants.test.mjs",
-            ]),
+            Part::Run(&["node", "--test", "scripts/mutants.test.mjs"]),
             Part::Run(&[
                 "node",
                 "--test",
@@ -338,33 +371,34 @@ pub fn usage() -> String {
 }
 
 /// Runs `task` in `root` and returns the exit code of xtask.
-pub fn run(task: &Task, root: &Path, args: &[OsString]) -> u8 {
-    match task.plan {
-        Plan::Run(argv) => process::run(root, argv[0], &argv[1..], args),
-        Plan::Sequence(_) => {
-            if !args.is_empty() {
-                eprintln!("error: {} takes no arguments", task.name);
-                return USAGE;
-            }
-            for argv in steps(task) {
-                let code = process::run(root, argv[0], &argv[1..], &[]);
-                if code != 0 {
-                    return code;
-                }
-            }
-            0
+pub fn run(task: &'static Task, root: &Path, args: &[OsString]) -> u8 {
+    if let Plan::Sequence(_) = task.plan {
+        if !args.is_empty() {
+            eprintln!("error: {} takes no arguments", task.name);
+            return USAGE;
         }
+        for step in steps(task) {
+            let code = step.run(root, &[]);
+            if code != 0 {
+                return code;
+            }
+        }
+        return 0;
     }
+    steps(task)[0].run(root, args)
 }
 
 /// The programs a task runs, in order, with every command of a sequence expanded.
-fn steps(task: &Task) -> Vec<&'static [&'static str]> {
+fn steps(task: &'static Task) -> Vec<Step> {
     match task.plan {
-        Plan::Run(argv) => vec![argv],
+        Plan::Run(argv) => vec![Step::Run(argv)],
+        Plan::Cargo(args) => vec![Step::Cargo(args)],
+        Plan::Own(_) => vec![Step::Own(task.name)],
         Plan::Sequence(parts) => parts
             .iter()
             .flat_map(|part| match part {
-                Part::Run(argv) => vec![*argv],
+                Part::Run(argv) => vec![Step::Run(argv)],
+                Part::Cargo(args) => vec![Step::Cargo(args)],
                 Part::Task(name) => {
                     steps(find(name).unwrap_or_else(|| panic!("no command {name}")))
                 }
@@ -386,7 +420,10 @@ mod tests {
                 task.name
             );
             assert!(
-                steps(task).iter().all(|argv| !argv.is_empty()),
+                steps(task).iter().all(|step| match step {
+                    Step::Run(argv) => !argv.is_empty(),
+                    Step::Cargo(_) | Step::Own(_) => true,
+                }),
                 "{}",
                 task.name
             );
@@ -396,8 +433,8 @@ mod tests {
     #[test]
     fn quality_runs_the_checks_in_the_order_of_package_json() {
         let programs: Vec<String> = steps(find("quality").expect("quality"))
-            .iter()
-            .map(|argv| argv.join(" "))
+            .into_iter()
+            .map(Step::line)
             .collect();
         let position = |needle: &str| {
             programs
@@ -439,7 +476,10 @@ mod tests {
             all[quality.len()],
             steps(find("test:rust").expect("test:rust"))[0]
         );
-        assert_eq!(all[quality.len() + 1], &["node", "e2e/gpui/gpui-e2e.js"]);
+        assert_eq!(
+            all[quality.len() + 1],
+            Step::Run(&["node", "e2e/gpui/gpui-e2e.js"])
+        );
         assert_eq!(all.len(), quality.len() + 2);
     }
 }

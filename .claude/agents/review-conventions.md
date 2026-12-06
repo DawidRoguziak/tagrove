@@ -64,7 +64,7 @@ rule it breaks and shows that the rule applies to this file. You only read: use 
   a finding.
 - **Guards.** Watch for weakened identifier, target-dir, title, lock or app-data guards in
   `build.rs`, `src/identity.rs`, `src/profile.rs`, `scripts/gpui-build-e2e.mjs`,
-  `scripts/build-release.mjs`, `e2e/gpui/gpui-control.js` and `e2e/gpui/gpui-control-support.js`;
+  `src-gpui/xtask/src/release.rs`, `src-gpui/xtask/src/build_e2e.rs`, `e2e/gpui/gpui-control.js` and `e2e/gpui/gpui-control-support.js`;
   the release identifier accepted outside a release build; the Tauri identifiers `.dev`/`.e2e`
   brought back; destructive tests pointed at non-temporary roots.
 - **Tauri is gone.** A change that restores the Tauri app, its Solid frontend, `src-tauri/`, or

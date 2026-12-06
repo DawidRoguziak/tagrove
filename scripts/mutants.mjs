@@ -649,7 +649,7 @@ async function run(argv) {
   }
   fs.rmSync(path.join(scratch, "tmp"), { recursive: true, force: true });
   fs.mkdirSync(path.join(scratch, "tmp"), { recursive: true });
-  // mold as in scripts/cargo-dev.mjs (ADR 0065), when the sandbox sees it (only /usr is there).
+  // mold as in cargo xtask's cargo_dev.rs (ADR 0065), when the sandbox sees it (only /usr is there).
   const mold = process.env.TAGROVE_LINKER !== "default" && onPath("mold");
   const cargo = mold?.startsWith("/usr/") ? [mold, "-run", "cargo"] : ["cargo"];
   const code = await runInSandbox("run", [...cargo, ...cargoMutantsArgs(options, diffFile)], {

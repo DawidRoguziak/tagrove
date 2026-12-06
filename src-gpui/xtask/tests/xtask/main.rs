@@ -91,6 +91,10 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
 #[test]
 fn a_command_runs_its_program_from_the_root_with_the_arguments_appended() {
     let checkout = Checkout::new();
@@ -367,5 +371,470 @@ fn the_cargo_config_of_the_repository_is_only_the_xtask_alias() {
             "[alias]",
             r#"xtask = "run --manifest-path src-gpui/Cargo.toml --locked --quiet -p xtask --""#
         ]
+    );
+}
+
+/// The mold wrapper of the development commands: `rust:check` (like `test:*` and `gpui:dev`)
+/// runs `mold -run cargo …` when mold is on `PATH`, plain cargo with `TAGROVE_LINKER=default`
+/// or without mold, and passes the arguments and the exit code of cargo through.
+#[test]
+fn the_development_commands_pass_the_arguments_and_the_exit_code_of_cargo_through() {
+    let checkout = Checkout::new();
+    checkout.program("cargo", "exit \"$CARGO_EXIT\"");
+
+    let output = checkout
+        .command(&["rust:check", "--quiet"])
+        .env("PATH", checkout.bin())
+        .env("CARGO_EXIT", "3")
+        .env("TAGROVE_LINKER", "default")
+        .output()
+        .expect("run xtask");
+
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
+    assert_eq!(
+        checkout.calls(),
+        ["cargo check --manifest-path src-gpui/Cargo.toml --all-targets --all-features --locked --quiet"]
+    );
+}
+
+#[test]
+fn the_development_commands_link_with_mold_unless_tagrove_linker_is_default() {
+    let checkout = Checkout::new();
+    checkout.program("cargo", "");
+    checkout.program("mold", "exit 4");
+
+    let wrapped = checkout
+        .command(&["test:client"])
+        .env("PATH", checkout.bin())
+        .env_remove("TAGROVE_LINKER")
+        .output()
+        .expect("run xtask");
+    assert_eq!(wrapped.status.code(), Some(4), "{}", stderr(&wrapped));
+    let mold = checkout.bin().join("mold");
+    assert!(
+        stderr(&wrapped).contains(&format!("$ {} -run cargo nextest run", mold.display())),
+        "{}",
+        stderr(&wrapped)
+    );
+
+    for linker in ["mold", ""] {
+        let kept = checkout
+            .command(&["gpui:dev"])
+            .env("PATH", checkout.bin())
+            .env("TAGROVE_LINKER", linker)
+            .output()
+            .expect("run xtask");
+        assert_eq!(kept.status.code(), Some(4), "{linker:?}");
+    }
+
+    let plain = checkout
+        .command(&["test:client"])
+        .env("PATH", checkout.bin())
+        .env("TAGROVE_LINKER", "default")
+        .output()
+        .expect("run xtask");
+    assert_eq!(plain.status.code(), Some(0), "{}", stderr(&plain));
+
+    assert_eq!(
+        checkout.calls(),
+        [
+            "mold -run cargo nextest run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client",
+            "mold -run cargo run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui",
+            "mold -run cargo run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui",
+            "cargo nextest run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client",
+        ]
+    );
+}
+
+const RELEASE_IDENTIFIER: &str = "com.example.mediatagger";
+const E2E_IDENTIFIER: &str = "com.example.mediatagger.gpui.e2e";
+const DEV_IDENTIFIER: &str = "com.example.mediatagger.gpui.dev";
+const SOURCES: &str = "src-gpui/crates/media_tagger_gpui/src";
+
+/// A fake checkout for the build commands: the real `identity.rs` and `profile.rs`, and a fake
+/// `cargo` that records its arguments in `calls` and its target directory and identifier in
+/// `environment`, then writes a binary that answers `--identifier` with the identifier it was
+/// built for. `FAIL_CARGO` makes it fail, `SKIP_BINARY` writes no binary and `FAKE_IDENTIFIER`
+/// bakes another identifier.
+struct BuildCheckout {
+    checkout: Checkout,
+}
+
+impl BuildCheckout {
+    fn new() -> Self {
+        let checkout = Checkout::new();
+        let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/media_tagger_gpui/src");
+        for file in ["identity.rs", "profile.rs"] {
+            fs::copy(sources.join(file), checkout.root().join(SOURCES).join(file))
+                .expect("copy a source of the adapter");
+        }
+        let cargo = checkout.bin().join("cargo");
+        fs::write(
+            &cargo,
+            [
+                "#!/bin/sh",
+                "set -eu",
+                r#"printf "%s\n" "$*" >> calls"#,
+                r#"printf "%s %s\n" "$CARGO_TARGET_DIR" "$MEDIATAGGER_GPUI_IDENTIFIER" >> environment"#,
+                r#"[ "$FAIL_CARGO" = 0 ] || exit "$FAIL_CARGO""#,
+                r#"[ "$SKIP_BINARY" = 0 ] || exit 0"#,
+                "profile=debug",
+                r#"case " $* " in *" --release "*) profile=release ;; esac"#,
+                r#"mkdir -p "$CARGO_TARGET_DIR/$profile""#,
+                r#"identifier="$MEDIATAGGER_GPUI_IDENTIFIER""#,
+                r#"[ -z "$FAKE_IDENTIFIER" ] || identifier="$FAKE_IDENTIFIER""#,
+                r##"printf "#!/bin/sh\necho %s\n" "$identifier" > "$CARGO_TARGET_DIR/$profile/media_tagger_gpui""##,
+                r#"chmod +x "$CARGO_TARGET_DIR/$profile/media_tagger_gpui""#,
+                "",
+            ]
+            .join("\n"),
+        )
+        .expect("write the fake cargo");
+        fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).expect("make it executable");
+        Self { checkout }
+    }
+
+    /// The root as xtask sees it (its working directory, with symbolic links resolved).
+    fn root(&self) -> PathBuf {
+        self.checkout.root().canonicalize().expect("the root")
+    }
+
+    fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let mut command = self.checkout.command(args);
+        command
+            .env("FAIL_CARGO", "0")
+            .env("SKIP_BINARY", "0")
+            .env("FAKE_IDENTIFIER", "")
+            .env("MEDIATAGGER_GPUI_IDENTIFIER", DEV_IDENTIFIER)
+            .env("CARGO_TARGET_DIR", "/elsewhere")
+            .env("TAGROVE_LINKER", "mold");
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        command.output().expect("run xtask")
+    }
+
+    fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.checkout.root().join(name)).unwrap_or_default()
+    }
+
+    fn edit(&self, file: &str, from: &str, to: &str) {
+        let path = self.checkout.root().join(SOURCES).join(file);
+        let text = fs::read_to_string(&path).expect("read the source");
+        assert!(text.contains(from), "{file} names {from}");
+        fs::write(&path, text.replace(from, to)).expect("write the source");
+    }
+
+    fn release_binary(&self) -> PathBuf {
+        self.checkout
+            .root()
+            .join("src-gpui/target/release/media_tagger_gpui")
+    }
+
+    fn e2e_binary(&self, profile: &str) -> PathBuf {
+        self.checkout
+            .root()
+            .join("src-gpui/target-e2e")
+            .join(profile)
+            .join("media_tagger_gpui")
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        self.checkout.root().join(path).exists()
+    }
+}
+
+fn identifier_of(binary: &Path) -> String {
+    let output = Command::new(binary)
+        .arg("--identifier")
+        .output()
+        .expect("run the binary");
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn build_release_builds_the_locked_optimized_adapter_for_the_release_identifier_in_src_gpui_target()
+{
+    let fixture = BuildCheckout::new();
+
+    let output = fixture.run(&["build:release"], &[]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let root = fixture.root();
+    assert_eq!(
+        fixture.read("calls"),
+        format!(
+            "build --manifest-path {} --locked --release -p media_tagger_gpui\n",
+            root.join("src-gpui/Cargo.toml").display()
+        )
+    );
+    assert_eq!(
+        fixture.read("environment"),
+        format!(
+            "{} {RELEASE_IDENTIFIER}\n",
+            root.join("src-gpui/target").display()
+        )
+    );
+    assert_eq!(
+        identifier_of(&fixture.release_binary()),
+        format!("{RELEASE_IDENTIFIER}\n")
+    );
+    assert!(!fixture.exists("src-gpui/target-e2e"));
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "Release binary for {RELEASE_IDENTIFIER}: src-gpui/target/release/media_tagger_gpui\n"
+        )
+    );
+}
+
+#[test]
+fn build_release_deletes_and_reports_a_binary_that_names_another_identifier() {
+    for other in [DEV_IDENTIFIER, "com.example.mediatagger.dev"] {
+        let fixture = BuildCheckout::new();
+
+        let output = fixture.run(&["build:release"], &[("FAKE_IDENTIFIER", other)]);
+
+        assert_eq!(output.status.code(), Some(1), "{other}");
+        assert!(
+            stderr(&output).contains(&format!(
+                "error: Release build produced a binary for \"{other}\" instead of {RELEASE_IDENTIFIER}"
+            )),
+            "{}",
+            stderr(&output)
+        );
+        assert!(!fixture.release_binary().exists());
+    }
+}
+
+#[test]
+fn build_release_refuses_an_identity_file_without_the_release_identifier_before_cargo_runs() {
+    let fixture = BuildCheckout::new();
+    fixture.edit(
+        "identity.rs",
+        &format!("\"{RELEASE_IDENTIFIER}\""),
+        "\"com.example.other\"",
+    );
+
+    let output = fixture.run(&["build:release"], &[]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("error: Refusing release build: identity.rs does not name the release identifier com.example.mediatagger"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(fixture.read("calls"), "");
+}
+
+#[test]
+fn build_release_refuses_an_argument_before_cargo_runs() {
+    let fixture = BuildCheckout::new();
+
+    for args in [
+        &["build:release", "--debug"][..],
+        &["build:release", "--", "--release"],
+    ] {
+        let output = fixture.run(args, &[]);
+
+        assert_eq!(output.status.code(), Some(64), "{args:?}");
+        assert!(
+            stderr(&output).contains("Usage: cargo xtask build:release"),
+            "{}",
+            stderr(&output)
+        );
+    }
+    assert_eq!(fixture.read("calls"), "");
+}
+
+#[test]
+fn build_release_reports_a_failed_or_empty_build_and_leaves_no_stale_binary() {
+    let fixture = BuildCheckout::new();
+    assert_eq!(fixture.run(&["build:release"], &[]).status.code(), Some(0));
+    assert!(fixture.release_binary().exists());
+
+    let failed = fixture.run(&["build:release"], &[("FAIL_CARGO", "101")]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(stderr(&failed).contains("error: Release build failed"));
+    assert!(
+        !fixture.release_binary().exists(),
+        "the binary of the previous build is removed first"
+    );
+
+    let empty = fixture.run(&["build:release"], &[("SKIP_BINARY", "1")]);
+    assert_eq!(empty.status.code(), Some(1));
+    assert!(
+        stderr(&empty).contains(&format!(
+            "error: Release build did not create the binary: {}",
+            fixture
+                .root()
+                .join("src-gpui/target/release/media_tagger_gpui")
+                .display()
+        )),
+        "{}",
+        stderr(&empty)
+    );
+}
+
+#[test]
+fn gpui_build_e2e_builds_the_locked_adapter_for_the_e2e_identifier_in_its_own_target_directory() {
+    let fixture = BuildCheckout::new();
+
+    let output = fixture.run(&["gpui:build:e2e"], &[]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let root = fixture.root();
+    assert_eq!(
+        fixture.read("calls"),
+        format!(
+            "build --manifest-path {} --locked -p media_tagger_gpui\n",
+            root.join("src-gpui/Cargo.toml").display()
+        )
+    );
+    assert_eq!(
+        fixture.read("environment"),
+        format!(
+            "{} {E2E_IDENTIFIER}\n",
+            root.join("src-gpui/target-e2e").display()
+        )
+    );
+    assert_eq!(
+        identifier_of(&fixture.e2e_binary("debug")),
+        format!("{E2E_IDENTIFIER}\n")
+    );
+    assert!(!fixture.exists("src-gpui/target"));
+    assert_eq!(stdout(&output), "");
+}
+
+#[test]
+fn gpui_build_e2e_release_builds_the_same_profile_optimized_beside_the_debug_binary() {
+    let fixture = BuildCheckout::new();
+    assert_eq!(fixture.run(&["gpui:build:e2e"], &[]).status.code(), Some(0));
+
+    // `bun run gpui:build:e2e --release` reaches xtask as `gpui:build:e2e -- --release`.
+    let output = fixture.run(&["gpui:build:e2e", "--", "--release"], &[]);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let root = fixture.root();
+    assert_eq!(
+        fixture.read("calls").lines().nth(1),
+        Some(
+            format!(
+                "build --manifest-path {} --locked -p media_tagger_gpui --release",
+                root.join("src-gpui/Cargo.toml").display()
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(
+        fixture.read("environment"),
+        format!(
+            "{} {E2E_IDENTIFIER}\n",
+            root.join("src-gpui/target-e2e").display()
+        )
+        .repeat(2)
+    );
+    assert_eq!(
+        identifier_of(&fixture.e2e_binary("release")),
+        format!("{E2E_IDENTIFIER}\n")
+    );
+    assert!(
+        fixture.e2e_binary("debug").exists(),
+        "the debug binary stays"
+    );
+
+    // A release binary for another identifier is deleted like a debug one.
+    let wrong = fixture.run(
+        &["gpui:build:e2e", "--release"],
+        &[("FAKE_IDENTIFIER", DEV_IDENTIFIER)],
+    );
+    assert_eq!(wrong.status.code(), Some(1));
+    assert!(!fixture.e2e_binary("release").exists());
+}
+
+#[test]
+fn gpui_build_e2e_refuses_any_other_argument_before_cargo_runs() {
+    for args in [&["--debug"][..], &["--release", "--release"], &["release"]] {
+        let fixture = BuildCheckout::new();
+        let mut all = vec!["gpui:build:e2e"];
+        all.extend(args);
+
+        let output = fixture.run(&all, &[]);
+
+        assert_eq!(output.status.code(), Some(64), "{args:?}");
+        assert!(
+            stderr(&output).contains("Usage: cargo xtask gpui:build:e2e [--release]"),
+            "{}",
+            stderr(&output)
+        );
+        assert_eq!(fixture.read("calls"), "");
+    }
+}
+
+#[test]
+fn gpui_build_e2e_refuses_a_profile_list_without_the_e2e_profile_before_cargo_runs() {
+    for removed in [E2E_IDENTIFIER, "Tagrove GPUI E2E"] {
+        let fixture = BuildCheckout::new();
+        for file in ["profile.rs", "identity.rs"] {
+            let path = fixture.checkout.root().join(SOURCES).join(file);
+            let text = fs::read_to_string(&path).expect("read the source");
+            fs::write(&path, text.replace(removed, "removed")).expect("write the source");
+        }
+
+        let output = fixture.run(&["gpui:build:e2e"], &[]);
+
+        assert_eq!(output.status.code(), Some(1), "{removed}");
+        assert!(
+            stderr(&output).contains("error: Refusing GPUI E2E build"),
+            "{}",
+            stderr(&output)
+        );
+        assert_eq!(fixture.read("calls"), "");
+    }
+}
+
+#[test]
+fn gpui_build_e2e_deletes_and_reports_a_binary_built_for_another_identifier() {
+    let fixture = BuildCheckout::new();
+
+    let output = fixture.run(&["gpui:build:e2e"], &[("FAKE_IDENTIFIER", DEV_IDENTIFIER)]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains(&format!(
+            "error: GPUI E2E build produced a binary for \"{DEV_IDENTIFIER}\" instead of {E2E_IDENTIFIER}"
+        )),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!fixture.e2e_binary("debug").exists());
+}
+
+#[test]
+fn gpui_build_e2e_reports_a_failed_or_empty_build_and_leaves_no_stale_binary() {
+    let fixture = BuildCheckout::new();
+    assert_eq!(fixture.run(&["gpui:build:e2e"], &[]).status.code(), Some(0));
+    assert!(fixture.e2e_binary("debug").exists());
+
+    let failed = fixture.run(&["gpui:build:e2e"], &[("FAIL_CARGO", "101")]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(stderr(&failed).contains("error: GPUI E2E build failed"));
+    assert!(
+        !fixture.e2e_binary("debug").exists(),
+        "the binary of the previous build is removed first"
+    );
+
+    let empty = fixture.run(&["gpui:build:e2e"], &[("SKIP_BINARY", "1")]);
+    assert_eq!(empty.status.code(), Some(1));
+    assert!(
+        stderr(&empty).contains(&format!(
+            "error: GPUI E2E build did not create the isolated binary: {}",
+            fixture
+                .root()
+                .join("src-gpui/target-e2e/debug/media_tagger_gpui")
+                .display()
+        )),
+        "{}",
+        stderr(&empty)
     );
 }

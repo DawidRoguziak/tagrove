@@ -8,7 +8,7 @@ Tagrove is a Linux desktop app for browsing and tagging very large local collect
 ## Hard rules
 
 - **The repository is public.** Never commit secrets, tokens, keys, personal data, private paths, private media, local databases, or logs and screenshots that contain private information. Use synthetic fixtures and anonymized examples. Review the staged diff for private content before every commit. `bun run privacy:check` (Gitleaks plus a custom scanner over the full history) is a backstop, not a replacement for that review.
-- **App-data profiles are isolated by identifier.** `build.rs` bakes the identifier; the release identifier `com.example.mediatagger` (the user's library) is accepted only in a release build (`bun run build:release`), by `build.rs` and `profile.rs` alike (`src-gpui/crates/media_tagger_gpui/src/identity.rs`, ADR 0059). Develop on `bun run gpui:dev`. Never weaken the identifier, target-dir, title, lock, or app-data guards in `build.rs`, `src/identity.rs`, `src/profile.rs`, `scripts/gpui-build-e2e.mjs`, `scripts/build-release.mjs`, `e2e/gpui/gpui-control.js`, or `e2e/gpui/gpui-control-support.js`.
+- **App-data profiles are isolated by identifier.** `build.rs` bakes the identifier; the release identifier `com.example.mediatagger` (the user's library) is accepted only in a release build (`bun run build:release`), by `build.rs` and `profile.rs` alike (`src-gpui/crates/media_tagger_gpui/src/identity.rs`, ADR 0059). Develop on `bun run gpui:dev`. Never weaken the identifier, target-dir, title, lock, or app-data guards in `build.rs`, `src/identity.rs`, `src/profile.rs`, `src-gpui/xtask/src/release.rs`, `src-gpui/xtask/src/build_e2e.rs`, `scripts/gpui-build-e2e.mjs`, `e2e/gpui/gpui-control.js`, or `e2e/gpui/gpui-control-support.js`.
 - **Destructive tests** (delete, clear, restore, duplicate resolution) index only fresh temporary media roots. Never use personal folders, the repo root, or real app data. Rust tests use `tempfile` or in-memory SQLite.
 - **Display-bound runs go one at a time.** `bun run gpui:control` and `bun run test:e2e:gpui` each start a private Xvfb and share `src-gpui/target-e2e` and the lock `artifacts/gpui-control/active.lock`; never start one while that lock exists. Never kill processes by name, and never delete a lock just because a client cannot connect.
 - **Tauri is gone.** The Tauri application, its Solid frontend, its desktop E2E and the comparison harness were removed in epic E22 (ADR 0059–0061). Don't restore them, and don't run their old commands (`tauri:dev`, `test:e2e:tauri`, `tauri:build:e2e`, `app:control`, `compare:ui`, Vitest).
@@ -28,7 +28,7 @@ The product name everywhere a user sees it is **Tagrove**. The internal names st
 
 ## Stack
 
-- Rust 1.98 (`rust-toolchain.toml`); one Cargo workspace `src-gpui/` with one `Cargo.lock` (ADR 0060). Tests run with cargo-nextest (`src-gpui/.config/nextest.toml`; `cargo test` is the fallback); `scripts/cargo-dev.mjs` links the dev commands with mold when installed (ADR 0065).
+- Rust 1.98 (`rust-toolchain.toml`); one Cargo workspace `src-gpui/` with one `Cargo.lock` (ADR 0060). Tests run with cargo-nextest (`src-gpui/.config/nextest.toml`; `cargo test` is the fallback); `cargo xtask` (`src-gpui/xtask/src/cargo_dev.rs`) links the dev commands with mold when installed (ADR 0065).
 - GPUI from the `zed-industries/zed` repository at one pinned `rev` (no `gpui-pre`, no `gpui-component`); it draws through Vulkan with an EGL fallback.
 - SQLite through `rusqlite` (WAL, connection pool) in the core.
 - Video playback uses libmpv's software renderer, drawn as pictures of the window (ADR 0057). ffmpeg and ffprobe handle thumbnails and probing.
@@ -55,12 +55,13 @@ src-gpui/                 the Cargo workspace (Cargo.toml: members, [workspace.d
                          headless-renderer skip they share), large_picture_memory.rs (its own allocator), measure/ (--features measure)
   xtask/                 developer commands, `cargo xtask <command>` from the repository root (alias in /.cargo/config.toml, its only content; ADR 0082):
                          main.rs (dispatch, one leading `--` dropped), root.rs (root = cwd checked by markers), process.rs (children, exit codes, SIGINT),
-                         tasks.rs (the command table: names of package.json); tests/xtask/ (the binary as a process); ships in no package
+                         tasks.rs (the command table: names of package.json), cargo_dev.rs (mold), release.rs (build:release), build_e2e.rs (gpui:build:e2e);
+                         tests/xtask/ (the binary as a process, fake cargo); ships in no package
 .cargo/config.toml       only [alias] xtask (pinned by tests)
 e2e/                     shared display.js and fixtures.js (with tests)
   gpui/                  window driver: gpui-control.js (+ input commands), controller.js, gpui-e2e.js (test:e2e:gpui), measure.js, scenarios/, seed.js (testing.md "GPUI window driver and session test")
 packaging/               Flatpak (generate.py, vendor_git.py, install.sh), AppImage and native (linux/: desktop entry, icons/, notices.py), tests/
-scripts/                 build-release.mjs, gpui-build-e2e.mjs, lock-sources.py, font instance generator, locale and privacy tooling
+scripts/                 gpui-build-e2e.mjs (the driver's E2E constants), lock-sources.py, font instance generator, locale and privacy tooling
 docs/                    owning documentation per subsystem (see index below)
   adr/                   Architecture Decision Records (NNNN-title.md, template.md)
 ```
@@ -111,7 +112,7 @@ TMPDIR=/var/tmp cargo test --manifest-path src-gpui/Cargo.toml --locked --releas
 cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --test large_picture_memory -- --ignored --nocapture
 cargo test --manifest-path src-gpui/Cargo.toml --locked --release -p media_tagger_gpui --features measure --test gallery frame_and_raster_time_on_the_headless_renderer -- --ignored --nocapture
 cargo test --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui --features measure --test measure video_mpv -- --ignored --nocapture --test-threads=1   # the real libmpv (needs ffmpeg)
-bun run test:gpui-tools && bun run test:e2e-tools && bun run test:packaging && bun run audit:rust
+bun run test:tools && bun run test:gpui-tools && bun run test:e2e-tools && bun run test:packaging && bun run audit:rust
 
 # Mutation testing (on demand; cargo-mutants inside a bubblewrap sandbox, core and client only; testing.md "Mutation testing")
 bun run mutants:install           # once: cargo-mutants into src-gpui/target-mutants/tools, built in the sandbox

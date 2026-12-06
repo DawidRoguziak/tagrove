@@ -29,7 +29,8 @@ only read: Read, grep/rg, read-only git. Never edit, build, run tests, start the
 - **Driver guards.** `e2e/gpui/gpui-control.js` and `gpui-control-support.js` (the private Xvfb,
   the lock `artifacts/gpui-control/active.lock`, the owned scratch root and disposable profile,
   process groups, `doctor`, `halt`/`stop`), `e2e/display.js`, `scripts/gpui-build-e2e.mjs`
-  (identifier `.gpui.e2e`, title, `src-gpui/target-e2e`) and `scripts/build-release.mjs`. Any
+  and `src-gpui/xtask/src/build_e2e.rs` (identifier `.gpui.e2e`, title, `src-gpui/target-e2e`) and
+  `src-gpui/xtask/src/release.rs`. Any
   path by which a test or the driver could touch a real profile (above all the release
   `com.example.mediatagger`), the user's display, a personal folder, delete a lock it did not
   create, run two display-bound sessions at once, or kill a process by name or outside its own
@@ -45,7 +46,7 @@ only read: Read, grep/rg, read-only git. Never edit, build, run tests, start the
 - **Scripts and config.** `package.json` scripts that skip `--locked`/`--frozen-lockfile`,
   rewrite a lockfile, start a display-bound run beside another, or point at removed files (the
   Tauri commands `tauri:dev`, `test:e2e:tauri`, `app:control`, `compare:ui`, Vitest are gone);
-  `scripts/cargo-dev.mjs` linker selection (mold, `TAGROVE_LINKER=default`);
+  `src-gpui/xtask/src/cargo_dev.rs` linker selection (mold, `TAGROVE_LINKER=default`);
   `src-gpui/.config/nextest.toml` groups that let serial tests run in parallel; privacy, locale
   and lock-source tooling gaps (`scripts/privacy-check.py`, `validate-locales.mjs`,
   `lock-sources.py`).

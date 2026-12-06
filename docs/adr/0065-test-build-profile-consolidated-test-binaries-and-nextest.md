@@ -1,6 +1,6 @@
 # 0065: Test build profile, consolidated test binaries and nextest
 
-- Status: Accepted; its "there is no `.cargo/config.toml`" superseded by [0082](0082-developer-tooling-in-rust-cargo-xtask.md) (the repository's `.cargo/config.toml` holds only the `cargo xtask` alias; mold still runs only through the wrapper)
+- Status: Accepted; its "there is no `.cargo/config.toml`" superseded by [0082](0082-developer-tooling-in-rust-cargo-xtask.md) (the repository's `.cargo/config.toml` holds only the `cargo xtask` alias; mold still runs only through the wrapper); its `scripts/cargo-dev.mjs` is the wrapper of `cargo xtask` (`src-gpui/xtask/src/cargo_dev.rs`) since 0082, with the same rule
 - Date: 2026-11-30
 - Areas: build, tests, developer tooling
 - Related: [testing](../development/testing.md#test-runner) ("Test runner", "Build cost", "Test binaries"), [setup and build](../development/setup-and-build.md#prerequisites), [ADR 0060](0060-one-cargo-workspace-with-the-core-in-src-gpui.md)

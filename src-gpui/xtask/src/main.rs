@@ -2,7 +2,10 @@
 //! (ADR 0082). The command names are the script names of `package.json`; until a command is
 //! ported, its `package.json` script stays, and the ones ported run here.
 
+mod build_e2e;
+mod cargo_dev;
 mod process;
+mod release;
 mod root;
 mod tasks;
 

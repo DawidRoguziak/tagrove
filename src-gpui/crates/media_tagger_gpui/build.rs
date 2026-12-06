@@ -1,6 +1,6 @@
-//! Bakes the application identifier into the binary. `bun run gpui:dev` builds the dev
-//! profile; `bun run gpui:build:e2e` sets `MEDIATAGGER_GPUI_IDENTIFIER` for the E2E
-//! profile and `bun run build:release` for the release profile. The binary checks the
+//! Bakes the application identifier into the binary. `cargo xtask gpui:dev` builds the dev
+//! profile; `cargo xtask gpui:build:e2e` sets `MEDIATAGGER_GPUI_IDENTIFIER` for the E2E
+//! profile and `cargo xtask build:release` for the release profile. The binary checks the
 //! baked value against its allowlist at startup (`src/profile.rs`).
 //!
 //! The release identifiers (`com.example.mediatagger`, and the `appId` of

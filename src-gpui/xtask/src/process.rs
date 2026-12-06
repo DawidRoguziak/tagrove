@@ -1,9 +1,10 @@
 //! Children of xtask: run from the repository root with the terminal, their exit code passed
-//! through as `scripts/cargo-dev.mjs` did (`exitCodeOf`): the child's code, 128 + the signal
-//! number when a signal ended it, 127 when it could not be started.
+//! through as the former `scripts/cargo-dev.mjs` did (`exitCodeOf`): the child's code, 128 + the
+//! signal number when a signal ended it, 127 when it could not be started.
 
 use std::{
     ffi::{OsStr, OsString},
+    io,
     os::unix::process::ExitStatusExt,
     path::Path,
     process::{Command, ExitStatus},
@@ -22,28 +23,60 @@ const CARGO_RUN_VARIABLES: [&str; 5] = [
     "CARGO_BIN_NAME",
 ];
 
-/// Runs `program args… extra…` in `root` and waits for it. The command line is echoed on
-/// stderr first, as `bun run` does.
-pub fn run(root: &Path, program: &str, args: &[&str], extra: &[OsString]) -> u8 {
+/// Runs `program args…` in `root` and waits for it. The command line is echoed on stderr
+/// first, as `bun run` does.
+pub fn run(root: &Path, program: &OsStr, args: &[OsString]) -> u8 {
+    let mut child = command(root, program);
+    child.args(args);
+    eprintln!("$ {}", display(program, args));
+    match status(&mut child) {
+        Ok(status) => exit_code_of(status),
+        Err(error) => {
+            eprintln!("error: cannot run {}: {error}", program.to_string_lossy());
+            NOT_STARTED
+        }
+    }
+}
+
+/// `program` to run in `root`, without the variables of xtask's own package.
+pub fn command(root: &Path, program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
-    command.args(args).args(extra).current_dir(root);
+    command.current_dir(root);
     for (name, _) in std::env::vars_os() {
         if is_cargo_run_variable(&name) {
             command.env_remove(&name);
         }
     }
-    eprintln!("$ {}", display(program, args, extra));
+    command
+}
 
-    // A Ctrl-C reaches the child through the terminal's process group; xtask waits for the
-    // child to decide and then passes its code on. A handler, not SIG_IGN: an ignored
-    // disposition would be inherited through exec, a handler is reset to the default.
+/// Runs `command` with the terminal and waits for it.
+///
+/// A Ctrl-C reaches the child through the terminal's process group; xtask waits for the
+/// child to decide and then passes its code on. A handler, not SIG_IGN: an ignored
+/// disposition would be inherited through exec, a handler is reset to the default.
+pub fn status(command: &mut Command) -> io::Result<ExitStatus> {
     let _interrupt = InterruptGuard::install();
-    match command.status() {
-        Ok(status) => exit_code_of(status),
-        Err(error) => {
-            eprintln!("error: cannot run {program}: {error}");
-            NOT_STARTED
+    command.status()
+}
+
+/// What `binary --identifier` prints, trimmed, when it exits 0; empty otherwise. The
+/// application answers `--identifier` before it touches a display or the disk.
+pub fn baked_identifier(binary: &Path) -> String {
+    match Command::new(binary).arg("--identifier").output() {
+        Ok(output) if output.status.success() => {
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
         }
+        _ => String::new(),
+    }
+}
+
+/// Removes `path` when it exists, as `rm -f`.
+pub fn remove_file_if_present(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("cannot remove {}: {error}", path.display())),
     }
 }
 
@@ -67,10 +100,9 @@ pub fn exit_code_of(status: ExitStatus) -> u8 {
 
 /// The command line as it is echoed: arguments with a space or a shell character in single
 /// quotes.
-fn display(program: &str, args: &[&str], extra: &[OsString]) -> String {
-    std::iter::once(program.to_owned())
-        .chain(args.iter().map(|arg| quote(arg)))
-        .chain(extra.iter().map(|arg| quote(&arg.to_string_lossy())))
+fn display(program: &OsStr, args: &[OsString]) -> String {
+    std::iter::once(program.to_string_lossy().into_owned())
+        .chain(args.iter().map(|arg| quote(&arg.to_string_lossy())))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -124,18 +156,19 @@ impl Drop for InterruptGuard {
 mod tests {
     use super::*;
 
-    fn status(raw: i32) -> ExitStatus {
+    fn raw_status(raw: i32) -> ExitStatus {
         ExitStatus::from_raw(raw)
     }
 
     #[test]
     fn the_exit_code_is_the_childs_or_128_plus_its_signal() {
-        assert_eq!(exit_code_of(status(0)), 0);
-        assert_eq!(exit_code_of(status(3 << 8)), 3);
-        assert_eq!(exit_code_of(status(255 << 8)), 255);
-        assert_eq!(exit_code_of(status(libc::SIGINT)), 130);
-        assert_eq!(exit_code_of(status(libc::SIGKILL)), 137);
-        assert_eq!(exit_code_of(status(libc::SIGTERM)), 143);
+        assert_eq!(exit_code_of(raw_status(0)), 0);
+        assert_eq!(exit_code_of(raw_status(3 << 8)), 3);
+        assert_eq!(exit_code_of(raw_status(101 << 8)), 101);
+        assert_eq!(exit_code_of(raw_status(255 << 8)), 255);
+        assert_eq!(exit_code_of(raw_status(libc::SIGINT)), 130);
+        assert_eq!(exit_code_of(raw_status(libc::SIGKILL)), 137);
+        assert_eq!(exit_code_of(raw_status(libc::SIGTERM)), 143);
     }
 
     #[test]
@@ -161,9 +194,9 @@ mod tests {
 
     #[test]
     fn the_echoed_command_quotes_what_a_shell_would_split() {
-        let extra = [OsString::from("test(a b)"), OsString::from("it's")];
+        let args = ["nextest", "-E", "test(a b)", "it's"].map(OsString::from);
         assert_eq!(
-            display("cargo", &["nextest", "-E"], &extra),
+            display(OsStr::new("cargo"), &args),
             "cargo nextest -E 'test(a b)' 'it'\\''s'"
         );
     }

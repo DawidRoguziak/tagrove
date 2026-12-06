@@ -7,7 +7,8 @@ paths:
   - "scripts/gpui-font-instances.py"
   - "scripts/test_gpui_font_instances.py"
   - "scripts/lock-sources.py"
-  - "scripts/build-release.mjs"
+  - "src-gpui/xtask/src/release.rs"
+  - "src-gpui/xtask/src/build_e2e.rs"
   - "e2e/gpui/**"
 ---
 

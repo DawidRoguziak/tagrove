@@ -211,7 +211,7 @@ Before merging an architectural change:
 - For `AppState` changes, update its construction in `app::bootstrap::start_workers` and all test fixtures.
 - For database writes, use transactions where a workflow must be atomic, bump the library revision when query-visible state changes, and invalidate process caches/pools when replacing the database. Follow [database](../subsystems/database.md) and [data safety](../subsystems/data-safety-and-portability.md) guidance.
 - For file mutations, define failure ordering and rollback/repair behavior across the database, source file, thumbnail, WAL/SHM sidecars, and restore staging.
-- Never let a debug build open the release profile, and never reuse it for dev/E2E. Preserve the identifier, title, target and lock checks of `build.rs`, `profile.rs`, `scripts/gpui-build-e2e.mjs`, `scripts/build-release.mjs` and `e2e/gpui/gpui-control-support.js`.
+- Never let a debug build open the release profile, and never reuse it for dev/E2E. Preserve the identifier, title, target and lock checks of `build.rs`, `profile.rs`, `src-gpui/xtask/src/release.rs`, `src-gpui/xtask/src/build_e2e.rs`, `scripts/gpui-build-e2e.mjs` and `e2e/gpui/gpui-control-support.js`.
 - When changing product, crate, or binary names, update packaging, icons, E2E paths, user-visible text, and data migration intentionally.
 - When changing native media dependencies, verify libmpv linkage and both ffmpeg tools in the Linux artifact.
 
@@ -224,6 +224,6 @@ Use [testing](../development/testing.md) for the full test workflow. The most re
 - `bun run test:gpui`: the profiles per build kind and the app-data directory, the startup guards and the binary's exit status, the library of the Tauri release opened with its data unchanged and its schema raised to version 4 (`tests/process/startup.rs`), and the window tests of every screen area on GPUI's test platform and the headless renderer.
 - `bun run test:e2e:gpui`: the specs of `e2e/gpui/specs/` (tiers `core`, `video`, `scale`) through the real window on a private Xvfb display: input, edits that reach `media.db`, restarts, answered file dialogs and destructive flows on a scratch root.
 - `cargo tree --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_core -e normal` and `-p media_tagger_client`: no GUI crate in the core; no `gpui`, `wgpu`, `blade`, `tauri`, `gtk`, `webkit` or `libmpv` package in the client.
-- `bun run lock:sources`, `bun run test:gpui-tools` and `bun run test:packaging`: reviewed lock sources, the build scripts' guards, the Flatpak generator, `vendor_git.py`, the notices and the package inputs.
+- `bun run lock:sources`, `bun run test:tools` and `bun run test:packaging`: reviewed lock sources, the build commands' guards (the fake-`cargo` tests of `xtask`), the Flatpak generator, `vendor_git.py`, the notices and the package inputs.
 
 Choose checks from [the test-level matrix](../development/testing.md#choosing-the-test-level).

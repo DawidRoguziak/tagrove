@@ -1276,4 +1276,163 @@ mod tests {
             );
         }
     }
+
+    /// An executable shell script standing in for ffmpeg or ffprobe.
+    #[cfg(unix)]
+    fn fake_tool(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[test]
+    fn jpeg_sources_are_recognized_by_their_magic_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let jpeg = dir.path().join("photo.png");
+        quadrants(64, 48)
+            .save_with_format(&jpeg, image::ImageFormat::Jpeg)
+            .unwrap();
+        let png = dir.path().join("photo.jpg");
+        quadrants(64, 48)
+            .save_with_format(&png, image::ImageFormat::Png)
+            .unwrap();
+        let short = dir.path().join("short.jpg");
+        std::fs::write(&short, [0xFF, 0xD8]).unwrap();
+
+        // The content decides, not the extension.
+        assert!(super::is_jpeg(&jpeg).unwrap());
+        assert!(!super::is_jpeg(&png).unwrap());
+        assert!(!super::is_jpeg(&short).unwrap());
+    }
+
+    #[test]
+    fn an_oriented_image_is_shrunk_to_the_decode_request_before_it_is_rotated() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.png");
+        // Rotate180 keeps the axes. Neither image gets the tall crop, so the
+        // request is the 390x390 thumbnail box; each exceeds it on one axis.
+        for (width, height) in [(1_600, 200), (300, 450)] {
+            write_oriented(
+                &source,
+                &quadrants(width, height),
+                image::ImageFormat::Png,
+                Some(3),
+            );
+            let decoded = super::decode_full(&source).unwrap();
+            assert!(
+                decoded.width() <= 390 && decoded.height() <= 390,
+                "{width}x{height} decoded at {}x{}",
+                decoded.width(),
+                decoded.height()
+            );
+        }
+    }
+
+    #[test]
+    fn top_biased_crop_rect_rejects_a_zero_axis() {
+        assert_eq!(top_biased_square_crop_rect(0, 10), None);
+        assert_eq!(top_biased_square_crop_rect(10, 0), None);
+    }
+
+    #[test]
+    fn a_five_second_video_seeks_one_second_before_its_end() {
+        assert_eq!(resolve_video_seek_seconds(Some(5_000)), 4.0);
+    }
+
+    #[test]
+    fn ffprobe_durations_must_be_finite_and_not_negative() {
+        assert_eq!(parse_duration_ms_from_ffprobe_stdout("-1.5\n"), None);
+        assert_eq!(parse_duration_ms_from_ffprobe_stdout("inf\n"), None);
+        assert_eq!(parse_duration_ms_from_ffprobe_stdout("NaN\n"), None);
+    }
+
+    #[test]
+    fn ffmpeg_durations_count_hours_and_minutes() {
+        let stderr = "  Duration: 01:02:03.25, start: 0.000000, bitrate: 512 kb/s";
+        assert_eq!(
+            parse_duration_ms_from_ffmpeg_stderr(stderr),
+            Some(3_723_250)
+        );
+    }
+
+    #[test]
+    fn ffprobe_is_looked_up_beside_ffmpeg_first_without_duplicates() {
+        use std::path::PathBuf;
+        assert_eq!(
+            super::ffprobe_candidates(std::path::Path::new("/opt/tools/ffmpeg-7")),
+            [
+                PathBuf::from("/opt/tools/ffprobe-7"),
+                PathBuf::from("/opt/tools/ffprobe"),
+                PathBuf::from("ffprobe"),
+                PathBuf::from("/usr/bin/ffprobe"),
+            ]
+        );
+        assert_eq!(
+            super::ffprobe_candidates(std::path::Path::new("/usr/bin/ffmpeg")),
+            [PathBuf::from("/usr/bin/ffprobe"), PathBuf::from("ffprobe")]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_bare_names_and_executable_files_are_launchable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let executable = fake_tool(dir.path(), "ffmpeg", "exit 0");
+        let plain = dir.path().join("plain");
+        std::fs::write(&plain, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        assert!(super::is_launchable_tool_path(std::path::Path::new(
+            "ffmpeg"
+        )));
+        assert!(super::is_launchable_tool_path(&executable));
+        assert!(!super::is_launchable_tool_path(&plain));
+        assert!(!super::is_launchable_tool_path(dir.path()));
+        assert!(!super::is_launchable_tool_path(&dir.path().join("missing")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn video_tool_status_reports_each_tool_by_its_version_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let working = dir.path().join("working");
+        let ffmpeg = fake_tool(&working, "ffmpeg", "exit 0");
+        fake_tool(&working, "ffprobe", "exit 0");
+        let broken = dir.path().join("broken");
+        let broken_ffmpeg = fake_tool(&broken, "ffmpeg", "exit 1");
+        fake_tool(&broken, "ffprobe", "exit 0");
+
+        assert_eq!(super::video_tool_status(&ffmpeg), (true, true));
+        assert_eq!(super::video_tool_status(&broken_ffmpeg), (false, true));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn duration_probe_prefers_ffprobe_and_falls_back_to_ffmpeg_output() {
+        let dir = tempfile::tempdir().unwrap();
+        // Not a container any real ffprobe on the machine could read.
+        let source = dir.path().join("clip.mp4");
+        std::fs::write(&source, b"not a video").unwrap();
+        let ffmpeg_output = "echo '  Duration: 00:00:03.00, start: 0.000000' >&2; exit 1";
+
+        let answering = dir.path().join("answering");
+        let ffmpeg = fake_tool(&answering, "ffmpeg", ffmpeg_output);
+        fake_tool(&answering, "ffprobe", "echo 12.5");
+        assert_eq!(probe_video_duration_ms(&ffmpeg, &source), Some(12_500));
+
+        // A failing ffprobe is not read, even when it prints a number.
+        let failing = dir.path().join("failing");
+        let ffmpeg = fake_tool(&failing, "ffmpeg", ffmpeg_output);
+        fake_tool(&failing, "ffprobe", "echo 12.5; exit 1");
+        assert_eq!(probe_video_duration_ms(&ffmpeg, &source), Some(3_000));
+
+        assert_eq!(
+            probe_video_duration_ms(&ffmpeg, &dir.path().join("missing.mp4")),
+            None
+        );
+    }
 }

@@ -112,6 +112,17 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| R6 | `thumbs.rs:222` | `replace > with >= in decode_full` | równoważny | Przy szerokości równej żądaniu `thumbnail` zmniejsza do tych samych wymiarów, więc obraz wychodzi ten sam. |
+| R6 | `thumbs.rs:222` | `replace > with >= in decode_full` | równoważny | Jak wyżej, dla wysokości. |
+| R6 | `thumbs.rs:267` | `replace \|\| with && in top_biased_square_crop_rect` | równoważny | Z pierwszeństwem `&&` powstaje `w == 0 \|\| (h == 0 && h <= w)`, czyli `w == 0 \|\| h == 0`; `h <= w` daje proporcję ≤ 1 i i tak zwraca `None` przy progu 1,6. |
+| R6 | `services/thumb_scheduler.rs:328` | `replace == with != in ThumbnailScheduler::enqueue_waiter` | równoważny | Przestawienie zadania w kolejce nie zmienia, które zadania da się uruchomić, a bezczynny wątek wziąłby uruchamialne zadanie już wcześniej, więc pobudka nic nie zmienia. |
+| R6 | `services/thumb_scheduler.rs:522` | `replace > with >= in stronger_priority` | równoważny | Przy równej randze `a` i `b` to ten sam priorytet. |
+| R6 | `services/thumb_scheduler.rs:633` | `replace && with \|\| in process_thumbnail_task` | równoważny | `create_video_thumb` zwraca `Ok` bez pliku tylko dla nieuruchamialnego ffmpeg (bez żadnego uruchomienia), a `Err` przy istniejącym pliku nie występuje; wynik jest ten sam. |
+| R6 | `services/thumb_service.rs:532` | `replace > with >= in wait_next_render_result_with_stall` | równoważny | Różnica jednego tiku zegara przy limicie 180 s; równości czasu ciągłego nie da się zaobserwować. |
+| R6 | `services/thumb_service.rs:1202` | `replace BulkRenderMode::start_message -> &'static str with ""` | szum | Tekst komunikatu postępu; klient pokazuje tekst z locale dobrany po fazie. |
+| R6 | `services/thumb_service.rs:1202` | `replace BulkRenderMode::start_message -> &'static str with "xyzzy"` | szum | Jak wyżej. |
+| R6 | `services/thumb_service.rs:1209` | `replace BulkRenderMode::done_message_prefix -> &'static str with ""` | szum | Jak wyżej, dla komunikatu końcowego. |
+| R6 | `services/thumb_service.rs:1209` | `replace BulkRenderMode::done_message_prefix -> &'static str with "xyzzy"` | szum | Jak wyżej. |
 
 ## R7. core: przypadki użycia i drobne moduły
 

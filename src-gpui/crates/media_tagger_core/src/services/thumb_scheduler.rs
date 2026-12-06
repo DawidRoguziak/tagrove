@@ -1549,4 +1549,95 @@ mod tests {
 
         release.open();
     }
+
+    #[test]
+    fn a_worker_that_failed_to_start_makes_the_scheduler_unhealthy() {
+        let scheduler =
+            ThumbnailScheduler::with_processor(1, "ffmpeg".into(), Arc::new(|_, _| None));
+        assert!(scheduler.is_healthy());
+        // `thread::Builder::spawn` cannot be made to fail here; the counter is
+        // what a failed spawn increments.
+        scheduler
+            .shared
+            .worker_spawn_failures
+            .fetch_add(1, Ordering::SeqCst);
+        assert_eq!(scheduler.worker_spawn_failures(), 1);
+        assert!(!scheduler.is_healthy());
+    }
+
+    /// A fake ffmpeg that logs each run's arguments and writes its output
+    /// file only for an exact (not keyframe-only) seek to `succeeds_at`.
+    #[cfg(unix)]
+    fn fake_ffmpeg(
+        dir: &std::path::Path,
+        succeeds_at: &str,
+    ) -> (std::path::PathBuf, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let ffmpeg = dir.join("ffmpeg");
+        let log = dir.join("runs.log");
+        std::fs::write(
+            &ffmpeg,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> '{}'\ncase \" $* \" in *\" -skip_frame \"*) exit 1;; esac\ncase \" $* \" in *\" -ss {succeeds_at} \"*) ;; *) exit 1;; esac\nfor last; do :; done\nprintf frame > \"$last\"\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (ffmpeg, log)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_video_falls_back_to_its_first_frame_and_a_zero_seek_runs_once_per_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("clip.mp4");
+        std::fs::write(&source, b"not decoded").unwrap();
+        let render = |name: &str, succeeds_at: &str, duration_ms: i64| {
+            let tools = dir.path().join(name);
+            std::fs::create_dir_all(&tools).unwrap();
+            let (ffmpeg, log) = fake_ffmpeg(&tools, succeeds_at);
+            let target = tools.join("thumbs/target.jpg");
+            let mut job = task(1, &target.to_string_lossy());
+            job.kind = "video".into();
+            job.source_path = source.clone();
+            job.duration_ms = Some(duration_ms);
+            let result = super::process_thumbnail_task(&ffmpeg, &job);
+            let runs = std::fs::read_to_string(log).unwrap_or_default();
+            (result, target, runs.lines().count())
+        };
+
+        // An 8 s video seeks to 7 s: keyframe, exact, then the first frame.
+        let (result, target, runs) = render("first-frame", "0.000", 8_000);
+        assert_eq!(result, Some(target.to_string_lossy().into_owned()));
+        assert_eq!(runs, 3);
+
+        // A zero seek has no separate first-frame attempt.
+        let (result, target, runs) = render("zero-seek", "0.000", 0);
+        assert_eq!(result, Some(target.to_string_lossy().into_owned()));
+        assert_eq!(runs, 2);
+        let (result, _, runs) = render("zero-seek-fails", "never", 0);
+        assert_eq!(result, None);
+        assert_eq!(runs, 2);
+    }
+
+    #[test]
+    fn a_fresh_render_never_removes_a_legacy_file_outside_the_thumbnail_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.png");
+        image::RgbImage::new(64, 48).save(&source).unwrap();
+        let outside = dir.path().join("outside.jpg");
+        std::fs::write(&outside, b"user file").unwrap();
+        let target = dir.path().join("thumbs/target.jpg");
+        let mut job = task(1, &target.to_string_lossy());
+        job.source_path = source;
+        job.legacy_thumb = Some(outside.clone());
+
+        assert_eq!(
+            super::process_thumbnail_task(std::path::Path::new("ffmpeg"), &job),
+            Some(target.to_string_lossy().into_owned())
+        );
+        assert!(target.is_file());
+        assert_eq!(std::fs::read(&outside).unwrap(), b"user file");
+    }
 }

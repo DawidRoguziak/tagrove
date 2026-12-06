@@ -1324,9 +1324,14 @@ mod tests {
             .expect("request thumb")
             .expect("served");
         assert_eq!(served.bytes, b"thumb");
-        let version =
-            super::source_version_for(&db::get_asset_for_thumbnail(&conn, 1).unwrap().unwrap());
-        assert_eq!(served.version, super::version_token(&version));
+        // The token is the public prefix of the thumbnail file stem.
+        let stem = existing_thumb.file_stem().unwrap().to_string_lossy();
+        assert_eq!(served.version.len(), crate::thumbs::THUMB_VERSION_LEN);
+        assert!(
+            stem.starts_with(&served.version),
+            "{stem} {}",
+            served.version
+        );
     }
 
     #[test]
@@ -3180,5 +3185,363 @@ mod tests {
         assert!(db::list_failed_thumbnail_asset_ids(&conn)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn a_served_current_thumbnail_clears_a_stale_marker_except_when_cached_only() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("media.db");
+        let thumbs = dir.path().join("thumbs");
+        fs::create_dir_all(&thumbs).unwrap();
+        let source = dir.path().join("source.png");
+        fs::write(&source, b"source").unwrap();
+        let conn = db::open_connection(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        db::upsert_asset(&conn, &new_asset(&source, "image", 3, None)).unwrap();
+        let version =
+            super::source_version_for(&db::get_asset_for_thumbnail(&conn, 1).unwrap().unwrap());
+        let target = crate::thumbs::thumb_target(&thumbs, &version);
+        fs::write(&target, b"current").unwrap();
+        conn.execute(
+            "UPDATE assets SET thumb_path = ?1 WHERE id = 1",
+            [target.to_string_lossy()],
+        )
+        .unwrap();
+        db::record_thumbnail_failure(&conn, 1, 3, Some("stale marker")).unwrap();
+        assert_eq!(db::list_failed_thumbnail_asset_ids(&conn).unwrap(), vec![1]);
+        let mut state = app_state_at(&db_path, &thumbs, 1);
+        state.thumb_scheduler = ThumbnailScheduler::with_processor(
+            1,
+            "ffmpeg".into(),
+            Arc::new(|_, _| panic!("a current thumbnail is not rendered")),
+        );
+        let permit = state.database.admit().unwrap();
+        let served =
+            |mode| match super::request_thumbnail(1, mode, &state, &permit, |_| {}).unwrap() {
+                super::ThumbnailRequestOutcome::Ready(served) => served.bytes,
+                _ => panic!("the recorded thumbnail is served"),
+            };
+
+        // Fast scroll serves the file and writes nothing.
+        assert_eq!(served(cached_only()), b"current");
+        assert_eq!(db::list_failed_thumbnail_asset_ids(&conn).unwrap(), vec![1]);
+        // A normal request clears the marker and keeps the path.
+        assert_eq!(served(Default::default()), b"current");
+        assert!(db::list_failed_thumbnail_asset_ids(&conn)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            thumb_path_of(&conn, 1),
+            Some(target.to_string_lossy().into_owned())
+        );
+    }
+
+    #[test]
+    fn a_clear_before_publication_takes_every_result_of_the_page_out_of_the_counts() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("media.db");
+        let thumbs = dir.path().join("thumbs");
+        fs::create_dir_all(&thumbs).unwrap();
+        let conn = db::open_connection(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        // Two renders, one failed render and one offline source whose cached
+        // thumbnail is kept without a write.
+        for name in ["a.png", "b.png", "broken.png"] {
+            let source = dir.path().join(name);
+            fs::write(&source, b"source").unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
+        }
+        let kept = thumbs.join("kept.jpg");
+        fs::write(&kept, b"kept").unwrap();
+        db::upsert_asset(
+            &conn,
+            &new_asset(&dir.path().join("offline.png"), "image", 1, Some(&kept)),
+        )
+        .unwrap();
+        let mut state = app_state_at(&db_path, &thumbs, 1);
+        state.thumb_scheduler = ThumbnailScheduler::with_processor(
+            2,
+            "ffmpeg".into(),
+            Arc::new(|_, task| {
+                if task.asset_id == 3 {
+                    return None;
+                }
+                fs::write(&task.target_path, b"thumbnail").unwrap();
+                Some(task.target_path.to_string_lossy().into())
+            }),
+        );
+
+        // The last per-asset event fires once every result has arrived and
+        // before the page is published: Clear all runs in between.
+        let permit = state.database.admit().unwrap();
+        let generation = &state.thumbnail_generation;
+        let summary = super::render_all_thumbnails(
+            &state,
+            &permit,
+            &|progress: crate::models::ScanProgress| {
+                if progress.phase == "thumbs" && progress.processed == progress.total {
+                    generation.fetch_add(1, Ordering::SeqCst);
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                summary.processed,
+                summary.generated,
+                summary.failed,
+                summary.stale
+            ),
+            (4, 0, 0, 4)
+        );
+        assert_eq!(
+            (1..=3)
+                .map(|id| thumb_path_of(&conn, id))
+                .collect::<Vec<_>>(),
+            [None, None, None]
+        );
+        assert!(db::list_failed_thumbnail_asset_ids(&conn)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn results_finished_before_a_cancel_are_still_counted_and_published() {
+        use crate::services::thumb_scheduler::test_support::{wait_for_pending, WAIT};
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("media.db");
+        let thumbs = dir.path().join("thumbs");
+        fs::create_dir_all(&thumbs).unwrap();
+        let conn = db::open_connection(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        // More assets than the bulk window of four workers (24), so the
+        // coordinator is still submitting when it sees the cancel.
+        for id in 0..30 {
+            let source = dir.path().join(format!("source-{id}.png"));
+            fs::write(&source, b"source").unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
+        }
+        let gate = Arc::new(std::sync::RwLock::new(()));
+        let closed = gate.write().unwrap();
+        let mut state = app_state_at(&db_path, &thumbs, 1);
+        let processor_gate = Arc::clone(&gate);
+        state.thumb_scheduler = ThumbnailScheduler::with_processor(
+            4,
+            "ffmpeg".into(),
+            Arc::new(move |_, task| {
+                if task.asset_id == 1 {
+                    return None;
+                }
+                let _open = processor_gate.read().unwrap();
+                fs::write(&task.target_path, b"thumbnail").unwrap();
+                Some(task.target_path.to_string_lossy().into())
+            }),
+        );
+        let state = Arc::new(state);
+
+        // The coordinator reports the failed render and waits in the sink
+        // while the other renders finish.
+        let (blocked_tx, blocked_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel::<()>();
+        let worker_state = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            let permit = worker_state.database.admit().unwrap();
+            super::render_all_thumbnails(
+                &worker_state,
+                &permit,
+                &|progress: crate::models::ScanProgress| {
+                    if progress.phase == "thumbs-warn" {
+                        blocked_tx.send(()).unwrap();
+                        resume_rx.recv_timeout(WAIT).unwrap();
+                    }
+                    Ok(())
+                },
+            )
+        });
+        blocked_rx.recv_timeout(WAIT).unwrap();
+        drop(closed);
+        wait_for_pending(&state.thumb_scheduler, 0);
+        // A job leaves the scheduler just before its result is sent.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(cancel_render_all_thumbnails(&state).unwrap());
+        resume_tx.send(()).unwrap();
+        let summary = worker.join().unwrap().unwrap();
+
+        assert!(summary.cancelled);
+        assert_eq!(summary.failed, 1);
+        assert!(summary.processed > 1, "{summary:?}");
+        assert_eq!(summary.generated + summary.failed, summary.processed);
+        let published = (1..=30)
+            .filter(|id| thumb_path_of(&conn, *id).is_some())
+            .count();
+        assert_eq!(published, summary.generated);
+    }
+
+    #[test]
+    fn clearing_reports_every_25th_file_and_ends_on_the_files_it_found() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("media.db");
+        let thumbs = dir.path().join("thumbs");
+        fs::create_dir_all(&thumbs).unwrap();
+        let conn = db::open_connection(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        let state = app_state_at(&db_path, &thumbs, 1);
+        let permit = state.database.admit().unwrap();
+        let fill = || {
+            for index in 0..30 {
+                fs::write(thumbs.join(format!("{index}.jpg")), b"thumbnail").unwrap();
+            }
+        };
+        let clear = |vanish: usize| {
+            let events = std::sync::Mutex::new(Vec::new());
+            let removed = super::clear_all_thumbnails(
+                &state,
+                &permit,
+                &|progress: crate::models::ScanProgress| {
+                    let mut events = events.lock().unwrap();
+                    // The first event comes between the counting and the
+                    // removing pass, where a finishing render can change the count.
+                    if events.is_empty() {
+                        for index in 0..vanish {
+                            fs::remove_file(thumbs.join(format!("{index}.jpg"))).unwrap();
+                        }
+                    }
+                    assert_eq!(progress.phase, "thumbs-clear");
+                    events.push((progress.processed, progress.total));
+                    Ok(())
+                },
+            )
+            .unwrap();
+            (removed, events.into_inner().unwrap())
+        };
+
+        fill();
+        assert_eq!(clear(0), (30, vec![(0, 30), (25, 30), (30, 30)]));
+        fill();
+        assert_eq!(clear(5), (25, vec![(0, 30), (25, 30), (25, 25)]));
+    }
+
+    #[test]
+    fn deleting_with_progress_counts_removed_owned_files_and_reports_every_25th() {
+        let dir = tempdir().unwrap();
+        let thumbs = dir.path().join("thumbs");
+        fs::create_dir_all(&thumbs).unwrap();
+        let outside = dir.path().join("outside.jpg");
+        fs::write(&outside, b"user file").unwrap();
+        let mut paths = vec![
+            outside.to_string_lossy().into_owned(),
+            thumbs.join("missing.jpg").to_string_lossy().into_owned(),
+        ];
+        for index in 0..28 {
+            let path = thumbs.join(format!("{index}.jpg"));
+            fs::write(&path, b"thumbnail").unwrap();
+            paths.push(path.to_string_lossy().into_owned());
+        }
+        let events = std::sync::Mutex::new(Vec::new());
+        let removed = super::delete_thumbnail_files_with_progress(
+            &|progress: crate::models::ScanProgress| {
+                events
+                    .lock()
+                    .unwrap()
+                    .push((progress.phase, progress.processed, progress.total));
+                Ok(())
+            },
+            &thumbs,
+            paths,
+            30,
+            "thumbs-delete",
+        );
+
+        assert_eq!(removed, 28);
+        assert!(outside.exists());
+        assert_eq!(
+            events.into_inner().unwrap(),
+            [
+                ("thumbs-delete".to_string(), 25, 30),
+                ("thumbs-delete".to_string(), 30, 30)
+            ]
+        );
+    }
+
+    #[test]
+    fn only_an_owned_regular_file_other_than_the_target_is_a_legacy_thumbnail() {
+        let dir = tempdir().unwrap();
+        let thumbs = dir.path().join("thumbs");
+        fs::create_dir_all(thumbs.join("folder")).unwrap();
+        let root = thumbs.canonicalize().unwrap();
+        let target = thumbs.join("target.jpg");
+        fs::write(&target, b"current").unwrap();
+        let owned = thumbs.join("old.jpg");
+        fs::write(&owned, b"old").unwrap();
+        let outside = dir.path().join("outside.jpg");
+        fs::write(&outside, b"user file").unwrap();
+        let legacy = |recorded: &Path| {
+            super::legacy_thumbnail(Some(&recorded.to_string_lossy()), &target, Some(&root))
+        };
+
+        assert_eq!(legacy(&owned), Some(owned.clone()));
+        assert_eq!(legacy(&target), None);
+        assert_eq!(legacy(&outside), None);
+        assert_eq!(legacy(&thumbs.join("folder")), None);
+        assert_eq!(super::legacy_thumbnail(None, &target, Some(&root)), None);
+        assert_eq!(
+            super::legacy_thumbnail(Some(&owned.to_string_lossy()), &target, None),
+            None
+        );
+    }
+
+    #[test]
+    fn bulk_runs_start_and_end_with_the_phases_the_settings_page_maps() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("media.db");
+        let thumbs = dir.path().join("thumbs");
+        fs::create_dir_all(&thumbs).unwrap();
+        let source = dir.path().join("source.png");
+        fs::write(&source, b"source").unwrap();
+        let conn = db::open_connection(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
+        let (state, _) = counting_bulk_state(&db_path, &thumbs);
+        let permit = state.database.admit().unwrap();
+        for (failed_only, start, done) in [
+            (false, "thumbs-start", "thumbs-done"),
+            (true, "thumbs-failed-start", "thumbs-failed-done"),
+        ] {
+            let phases = std::sync::Mutex::new(Vec::new());
+            let sink = |progress: crate::models::ScanProgress| {
+                phases.lock().unwrap().push(progress.phase);
+                Ok(())
+            };
+            if failed_only {
+                super::render_failed_thumbnails(&state, &permit, &sink).unwrap();
+            } else {
+                super::render_all_thumbnails(&state, &permit, &sink).unwrap();
+            }
+            let phases = phases.into_inner().unwrap();
+            assert_eq!(phases.first().map(String::as_str), Some(start));
+            assert_eq!(phases.last().map(String::as_str), Some(done));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_socket_inside_the_thumbnail_root_is_never_removed() {
+        let dir = tempdir().unwrap();
+        let thumbs = dir.path().join("thumbs");
+        fs::create_dir_all(&thumbs).unwrap();
+        let socket = thumbs.join("socket");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+
+        // Neither a regular file nor a symbolic link: not a thumbnail.
+        assert!(!super::remove_owned_thumbnail_file(
+            &thumbs.canonicalize().unwrap(),
+            &socket
+        ));
+        assert_eq!(
+            delete_thumbnail_files_in_root(&thumbs, vec![socket.to_string_lossy().into_owned()]),
+            0
+        );
+        assert!(fs::symlink_metadata(&socket).is_ok());
     }
 }

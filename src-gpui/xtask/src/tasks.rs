@@ -9,7 +9,7 @@ use std::{
 };
 
 use crate::{
-    build_e2e, cargo_dev, gpui_control, locale, measure, mutants, process, release, USAGE,
+    build_e2e, cargo_dev, e2e, gpui_control, locale, measure, mutants, process, release, USAGE,
 };
 
 /// One command of `cargo xtask`.
@@ -217,6 +217,11 @@ pub const TASKS: &[Task] = &[
         name: "gpui:control",
         about: "the window driver: start a session on a private Xvfb, then its commands (help)",
         plan: Plan::Own(gpui_control::main),
+    },
+    Task {
+        name: "test:e2e:gpui",
+        about: "the session test through one real window (display-bound, serial); --tier, --spec, --list",
+        plan: Plan::Own(e2e::main),
     },
     Task {
         name: "gpui:dev",

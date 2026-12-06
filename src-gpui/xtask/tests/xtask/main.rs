@@ -365,6 +365,11 @@ fn wait_for(path: &Path) {
     }
 }
 
+/// The commands of xtask whose `package.json` script still runs JavaScript: the Rust runner of the
+/// session test holds the smoke alone until stage 6b of the plan tooling-in-rust ports the other
+/// specs and switches the script.
+const NOT_YET_FORWARDED: [(&str, &str); 1] = [("test:e2e:gpui", "node ./e2e/gpui/gpui-e2e.js")];
+
 /// Until Bun goes (ADR 0082, D9) a ported script of `package.json` is `cargo xtask <its name> --`:
 /// the trailing `--` takes the place of the one `bun run <name> -- …` drops, so the arguments
 /// reach the command as they reached the script before.
@@ -389,6 +394,14 @@ fn the_package_scripts_that_xtask_runs_forward_to_the_command_of_their_name() {
             .expect("parse package.json");
     let scripts = package["scripts"].as_object().expect("scripts");
     for command in &commands {
+        if let Some((_, script)) = NOT_YET_FORWARDED.iter().find(|(name, _)| name == command) {
+            assert_eq!(
+                scripts.get(*command).and_then(|script| script.as_str()),
+                Some(*script),
+                "{command}"
+            );
+            continue;
+        }
         assert_eq!(
             scripts.get(*command).and_then(|script| script.as_str()),
             Some(format!("cargo xtask {command} --").as_str()),
@@ -1478,6 +1491,30 @@ fn client_commands_need_a_session_id_and_a_known_session() {
     checkout.assert_nothing_started();
 }
 
+// spec-gpui-control.md §4.4: `stop` of a session whose manifest says it was stopped answers
+// from the manifest, without the daemon, on one compact line (the JavaScript's
+// `JSON.stringify(value)`), not indented like the daemon's answers.
+#[test]
+fn stop_of_a_stopped_session_prints_one_compact_line_without_the_daemon() {
+    let checkout = BuildCheckout::new();
+    checkout.write(
+        &format!("artifacts/gpui-control/{SESSION}/session.json"),
+        &serde_json::json!({
+            "status": "stopped",
+            "socket": "/nonexistent/control.sock",
+            "evidence": "artifacts/gpui-control/evidence-of-the-session",
+        })
+        .to_string(),
+    );
+    let output = checkout.control(&["stop", SESSION], &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        "{\"status\":\"stopped\",\"evidence\":\"artifacts/gpui-control/evidence-of-the-session\"}\n"
+    );
+    assert_eq!(stderr(&output), "");
+}
+
 // The db subcommand replaces the Node one-liner of the verify-mediatagger skill: it reads the
 // database of a halted session only, read-only, with the guards of the session files.
 #[test]
@@ -1540,4 +1577,201 @@ fn db_reads_the_database_of_a_halted_session_and_refuses_while_the_application_r
         "{}",
         stderr(&running)
     );
+}
+
+// ---- test:e2e:gpui ------------------------------------------------------------------------------
+// The port of e2e/gpui/guards.test.js (the runner's part): the session test refuses beside a
+// lock and lists its steps without a session; a session that refuses to start ends the run
+// with the daemon's own error. No case needs a display.
+
+const E2E_LIST: &str = include_str!("golden/e2e-list.txt");
+
+impl BuildCheckout {
+    fn session_test(&self, args: &[&str]) -> Output {
+        let mut all = vec!["test:e2e:gpui"];
+        all.extend_from_slice(args);
+        self.control_command(&all).output().expect("run xtask")
+    }
+}
+
+#[test]
+fn the_gpui_session_test_does_not_start_next_to_a_gpui_control_session() {
+    let checkout = BuildCheckout::new();
+    let lock = format!("{{\"id\":\"{SESSION}\",\"pid\":1}}");
+    checkout.write(CONTROL_LOCK, &lock);
+
+    let output = checkout.session_test(&[]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert_eq!(
+        stderr(&output),
+        "Refusing to run the GPUI session test: artifacts/gpui-control/active.lock exists: a gpui:control session owns this checkout. Stop it first; never delete a live lock.\n"
+    );
+    assert!(
+        !stdout(&output).lines().any(|line| line.starts_with("ok ")
+            || line.contains("BUILD")
+            || line.contains("READY")),
+        "{}",
+        stdout(&output)
+    );
+    assert_eq!(
+        checkout.read(CONTROL_LOCK),
+        lock,
+        "the foreign lock was touched"
+    );
+    checkout.assert_nothing_started();
+}
+
+#[test]
+fn the_gpui_session_test_lists_its_steps_and_refuses_other_arguments_without_a_session() {
+    let checkout = BuildCheckout::new();
+
+    let listed = checkout.session_test(&["--list"]);
+    assert_eq!(listed.status.code(), Some(0), "{}", stderr(&listed));
+    assert!(stdout(&listed)
+        .lines()
+        .any(|line| line == "smoke core gallery-default"));
+    assert!(stdout(&listed)
+        .lines()
+        .any(|line| line == "  1 the gallery shows the seeded tiles"));
+    // The smoke alone is its header and six steps, the lines the JavaScript runner printed.
+    for args in [
+        &["--list", "--spec", "smoke"][..],
+        &["--", "--spec", "smoke", "--list"],
+    ] {
+        let smoke = checkout.session_test(args);
+        assert_eq!(smoke.status.code(), Some(0), "{}", stderr(&smoke));
+        let recorded: Vec<&str> = E2E_LIST.lines().take(7).collect();
+        assert_eq!(
+            stdout(&smoke).lines().collect::<Vec<_>>(),
+            recorded,
+            "{args:?}"
+        );
+    }
+
+    let unknown = checkout.session_test(&["--headed"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(
+        stderr(&unknown)
+            .contains("Unknown arguments [\"--headed\"]. Usage: cargo xtask test:e2e:gpui"),
+        "{}",
+        stderr(&unknown)
+    );
+    let unknown = checkout.session_test(&["--spec", "nope"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(stderr(&unknown).starts_with("Unknown spec \"nope\"; the specs are smoke"));
+    assert!(!checkout.exists(CONTROL_LOCK));
+    checkout.assert_nothing_started();
+}
+
+/// The runner starts the daemon of this same binary; one that refuses its start (here an
+/// adapter without the E2E identifier) ends the run with its own error, before the lock and
+/// the build, and leaves nothing behind.
+#[test]
+fn a_session_test_whose_session_refuses_to_start_ends_with_the_daemons_error() {
+    let checkout = BuildCheckout::new();
+    let from = "\"com.example.mediatagger.gpui.e2e\"";
+    let mut edited = false;
+    for file in ["identity.rs", "profile.rs"] {
+        let path = checkout.root().join(SOURCES).join(file);
+        let text = fs::read_to_string(&path).expect("read the source");
+        if text.contains(from) {
+            fs::write(
+                &path,
+                text.replace(from, "\"com.example.mediatagger.gpui.dev\""),
+            )
+            .expect("write the source");
+            edited = true;
+        }
+    }
+    assert!(edited, "no adapter source names the E2E identifier");
+
+    let output = checkout.session_test(&["--spec", "smoke"]);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+    assert!(
+        stderr(&output).starts_with("gpui start ended before READY (1): error: "),
+        "{}",
+        stderr(&output)
+    );
+    assert!(
+        stderr(&output).contains("does not allow the isolated identifier"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(
+        stdout(&output)
+            .lines()
+            .any(|line| line.starts_with("[gpui] error: ")),
+        "{}",
+        stdout(&output)
+    );
+    assert!(!checkout.exists(CONTROL_LOCK));
+    checkout.assert_nothing_started();
+}
+
+/// A signal to the runner while its session comes up: the runner stops the session (the daemon
+/// alone gets SIGTERM, since it has not served READY) and exits with the signal's code; the
+/// session's Xvfb, scratch root and lock are gone (ADR 0082, D12).
+#[test]
+fn a_session_test_interrupted_while_its_session_starts_stops_it_and_exits_with_the_signals_code() {
+    for (signal, name, code) in [
+        (libc::SIGINT, "SIGINT", 130),
+        (libc::SIGTERM, "SIGTERM", 143),
+    ] {
+        let checkout = BuildCheckout::new();
+        let _stand_ins = XvfbStandIns {
+            checkout: &checkout,
+        };
+        checkout.fake_session_tools();
+        let mut runner = checkout
+            .control_command(&["test:e2e:gpui", "--spec", "smoke"])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .expect("start the runner");
+        wait_until("the session's Xvfb", Duration::from_secs(60), || {
+            !checkout.xvfb_started().is_empty() || matches!(runner.try_wait(), Ok(Some(_)))
+        });
+        assert!(
+            matches!(runner.try_wait(), Ok(None)),
+            "the runner ended before its Xvfb"
+        );
+        let xvfb = checkout.xvfb_started()[0];
+        let sessions = checkout.sessions();
+        assert_eq!(sessions.len(), 1, "{sessions:?}");
+        let scratch = PathBuf::from(
+            manifest_of(&checkout, &sessions[0])["scratch"]
+                .as_str()
+                .expect("a scratch root"),
+        );
+
+        // SAFETY: a signal to the runner this test started.
+        unsafe {
+            libc::kill(runner.id() as libc::pid_t, signal);
+        }
+        let output = runner.wait_with_output().expect("the interrupted runner");
+
+        assert_eq!(
+            output.status.code(),
+            Some(code),
+            "{name}: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).starts_with(&format!(
+                "test:e2e:gpui interrupted by {name}; stopping the session\n"
+            )),
+            "{}",
+            stderr(&output)
+        );
+        assert!(
+            stdout(&output)
+                .lines()
+                .any(|line| line.starts_with(&format!("[gpui] BUILD {}", sessions[0]))),
+            "{}",
+            stdout(&output)
+        );
+        assert_cleaned_up(&checkout, xvfb, &sessions[0], &scratch);
+    }
 }

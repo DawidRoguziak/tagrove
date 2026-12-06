@@ -4,6 +4,7 @@
 
 mod build_e2e;
 mod cargo_dev;
+mod e2e;
 mod gpui_control;
 mod locale;
 mod measure;

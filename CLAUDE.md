@@ -58,10 +58,11 @@ src-gpui/                 the Cargo workspace (Cargo.toml: members, [workspace.d
                          tasks.rs (the command table: names of package.json), cargo_dev.rs (mold), release.rs (build:release), build_e2e.rs (gpui:build:e2e), locale/ (locale:check and locale:generate over client/src/i18n/contract.rs, shared through `#[path]`),
                          mutants/ (mutants, mutants:install, mutants:sandbox-check: cargo-mutants only inside bwrap under a systemd scope; ADR 0073), measure/ (measure fingerprint|frames|memory),
                          gpui_control/ (the window driver `gpui:control`, stages 5a and 5b: daemon.rs (`start`: the session's process), client.rs (every other command, `db`, the help text), surface.rs (the application's control surface on its standard streams), tool.rs (programs with timeouts), procs.rs (owned process groups), and the modules of the argument grammar, xdotool input, identity, environments, scratch root, lock, probe channel as a state machine, wait, dialog, settle, launch, command queue), and the libraries it and the session runner share (fsx.rs also serves measure): seed/ (every seed, plain_png byte for byte), fixtures.rs (icons, ffmpeg media), scenarios.rs (data/scenarios.json), display.rs (the private-display guard), session_files.rs (the session's disk and read-only database, with their guards);
+                         e2e/ (the Rust runner `test:e2e:gpui`, stage 6a: cli.rs, select.rs (tiers, order, gates, --list), libmpv.rs, runner.rs (steps, specs, TAP, evidence names), evidence.rs, launcher.rs (the daemon of this binary with --exit-with-stdin, READY, stop, signals), context.rs (`Cx` and the `Control` trait; commands in process over the socket), snap.rs (`Snap`, check_eq!/check!/check_close!), specs/ (the smoke until stage 6b));
                          tests/xtask/ (the binary as a process, fake cargo); ships in no package
 .cargo/config.toml       only [alias] xtask (pinned by tests)
 e2e/                     shared fixtures.js (with tests; the private-display guard is src-gpui/xtask/src/display.rs)
-  gpui/                  session runner, JavaScript until stage 6 of the plan tooling-in-rust (the window driver itself is src-gpui/xtask/src/gpui_control/): controller.js (launcher of the Rust daemon), gpui-e2e.js (test:e2e:gpui), scenarios/, seed.js, session-files.js, specs/ (testing.md "GPUI window driver and session test")
+  gpui/                  session runner, JavaScript until stage 6b of the plan tooling-in-rust (the Rust runner, src-gpui/xtask/src/e2e/, holds the smoke so far) (the window driver itself is src-gpui/xtask/src/gpui_control/): controller.js (launcher of the Rust daemon), gpui-e2e.js (test:e2e:gpui), scenarios/, seed.js, session-files.js, specs/ (testing.md "GPUI window driver and session test")
 packaging/               Flatpak (generate.py, vendor_git.py, install.sh), AppImage and native (linux/: desktop entry, icons/, notices.py), tests/
 scripts/                 lock-sources.py, font instance generator, privacy tooling
 docs/                    owning documentation per subsystem (see index below)
@@ -127,6 +128,7 @@ bun run gpui:control move|click|dblclick|modclick|press|release|drag|wheel|keys|
 bun run gpui:control halt|locate|dialog|db <session> ...   # halt: stop the app, keep the profile; db "<sql>" then reads media.db read-only; locate <name>; dialog cancel|<path>
 bun run gpui:control probe|wait <session> ...   # state probe; wait idle or for a fact
 bun run test:e2e:gpui             # specs through the real window (one gpui:control session); -- --tier core|video|scale|all, -- --spec <name>, -- --list
+cargo xtask test:e2e:gpui --spec smoke   # the Rust runner (same options); holds the smoke alone until stage 6b of the plan tooling-in-rust
 cargo xtask measure fingerprint|frames|memory ...   # read-only tools of a measurement session (gpui:control start --release --frame-log)
 
 # Packages (Docker; testing.md "Manual checks on a real desktop")

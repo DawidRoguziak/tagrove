@@ -98,7 +98,7 @@ pub fn main(root: &Path, args: &[OsString]) -> u8 {
             0
         }
         "start" => daemon::start(root, rest),
-        _ => match client(root, command, rest) {
+        _ => match answer(root, command, rest).and_then(Answer::printed) {
             Ok(output) => {
                 println!("{output}");
                 0
@@ -111,8 +111,41 @@ pub fn main(root: &Path, args: &[OsString]) -> u8 {
     }
 }
 
-/// A command of a session: what to print, or why it failed.
-fn client(root: &Path, command: &str, rest: &[String]) -> Result<String, String> {
+/// A command of a session (`rest` is the session ID and the arguments): the value of the
+/// daemon's answer, with whole numbers as JavaScript reads them (`220.0` is `220`), or why it
+/// failed. The session test's runner calls it in its own process (ADR 0082, D11), with the
+/// same checks as the client of the command line.
+pub fn request(root: &Path, command: &str, rest: &[String]) -> Result<Value, String> {
+    answer(root, command, rest).map(Answer::into_value)
+}
+
+/// What a command of a session answered, as the client of the command line prints it.
+enum Answer {
+    /// `stop` of a session that was already stopped, answered from its manifest without the
+    /// daemon: one compact line, as the JavaScript client printed it (`JSON.stringify(value)`).
+    AlreadyStopped(Value),
+    /// The daemon's value: indented (`JSON.stringify(value, null, 2)`).
+    Daemon(Value),
+}
+
+impl Answer {
+    fn into_value(self) -> Value {
+        match self {
+            Self::AlreadyStopped(value) | Self::Daemon(value) => value,
+        }
+    }
+
+    fn printed(self) -> Result<String, String> {
+        match self {
+            Self::AlreadyStopped(value) => {
+                serde_json::to_string(&value).map_err(|error| error.to_string())
+            }
+            Self::Daemon(value) => pretty(value),
+        }
+    }
+}
+
+fn answer(root: &Path, command: &str, rest: &[String]) -> Result<Answer, String> {
     let (id, args) = match rest.split_first() {
         Some((id, args)) => (Some(id.as_str()), args),
         None => (None, &[][..]),
@@ -120,16 +153,19 @@ fn client(root: &Path, command: &str, rest: &[String]) -> Result<String, String>
     let id = validate_session_id(id)?;
     let evidence = root.join("artifacts/gpui-control").join(id);
     if command == "db" {
-        return db(&evidence, args);
+        return db(&evidence, args).map(Answer::Daemon);
     }
     validate_command(command, args)?;
     let manifest = session_files::read_manifest(&evidence)?;
     if manifest.get("status").and_then(Value::as_str) == Some("stopped") && command == "stop" {
-        let stopped = serde_json::json!({
-            "status": "stopped",
-            "evidence": manifest.get("evidence").cloned().unwrap_or(Value::Null),
-        });
-        return Ok(stopped.to_string());
+        // In this order (`preserve_order`); without an evidence member there is none, as
+        // `JSON.stringify` leaves out `undefined`.
+        let mut stopped = serde_json::Map::new();
+        stopped.insert("status".to_owned(), Value::from("stopped"));
+        if let Some(evidence) = manifest.get("evidence") {
+            stopped.insert("evidence".to_owned(), evidence.clone());
+        }
+        return Ok(Answer::AlreadyStopped(Value::Object(stopped)));
     }
     // Input never leaves for a display this command could be running on itself.
     if INPUT_COMMANDS.contains(&command) {
@@ -174,7 +210,9 @@ fn client(root: &Path, command: &str, rest: &[String]) -> Result<String, String>
             None => "The controller answered without a result.".to_owned(),
         });
     }
-    pretty(result.get("value").cloned().unwrap_or(Value::Null))
+    Ok(Answer::Daemon(whole_numbers(
+        result.get("value").cloned().unwrap_or(Value::Null),
+    )))
 }
 
 /// `JSON.stringify(value, null, 2)`: a number that is a whole number has no fraction (the
@@ -204,13 +242,15 @@ fn whole_numbers(value: Value) -> Value {
 /// `db <session> "<sql>"`: the rows of one query on the session's `media.db`, opened
 /// read-only, only while the application of the session does not run (`halt`), with the
 /// guards of the session files.
-fn db(evidence: &Path, args: &[String]) -> Result<String, String> {
+fn db(evidence: &Path, args: &[String]) -> Result<Value, String> {
     let [sql] = args else {
         return Err(super::invalid("db takes one SQL query"));
     };
     let manifest = session_files::read_manifest(evidence)?;
     let rows = session_files::query_db(&manifest, sql, &[], &session_files::process_alive, None)?;
-    pretty(Value::Array(rows.into_iter().map(Value::Object).collect()))
+    Ok(whole_numbers(Value::Array(
+        rows.into_iter().map(Value::Object).collect(),
+    )))
 }
 
 #[cfg(test)]

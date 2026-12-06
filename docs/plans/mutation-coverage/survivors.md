@@ -65,6 +65,21 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| R4 | `app/bootstrap.rs:85` | `replace > with < in start_workers` | szum | Odmowa startu wymaga, by system odmówił utworzenia wątku; `start_workers` sam buduje harmonogram, więc test potrzebowałby szwu w kodzie produkcyjnym tylko dla tej gałęzi (koszt testu). |
+| R4 | `app/instance_lock.rs:27` | `replace match guard error.kind() == fs2::lock_contended_error().kind() with true in InstanceLock::acquire` | szum | Różnica tylko przy błędzie `flock` innym niż zajęta blokada (EBADF, ENOLCK), nieodtwarzalnym na zwykłym pliku tymczasowym. |
+| R4 | `app/instance_lock.rs:37` | `replace <impl Drop for InstanceLock>::drop with ()` | równoważny | Zwolnienie `File` zamyka deskryptor, co i tak zdejmuje blokadę `flock`. |
+| R4 | `db/connections.rs:40` | `delete - in open_connection_untracked` | szum | Znak `cache_size` zmienia tylko jednostkę pamięci podręcznej stron (strony zamiast KiB); żaden wynik od tego nie zależy. |
+| R4 | `db/connections.rs:53` | `replace \| with ^ in open_connection_read_only_untracked` | równoważny | `SQLITE_OPEN_READ_ONLY` i `SQLITE_OPEN_NO_MUTEX` to rozłączne bity; xor daje to samo co or. |
+| R4 | `db/schema.rs:128` | `replace < with <= in init_schema` | równoważny | Przy wersji 1 ponawia idempotentne uzupełnienie v1 (tylko puste i pochodne wartości), a v3 i tak przelicza potem klucze. |
+| R4 | `db/schema.rs:165` | `replace < with <= in init_schema` | równoważny | Przy wersji 2 ponawia `INSERT OR IGNORE` przynależności, które już istnieją, i zapisuje znowu 2; v3 i v4 idą jak wcześniej. |
+| R4 | `db/schema.rs:172` | `replace < with <= in init_schema` | równoważny | Przy wersji 3 ponawia `migrate_canonical_keys_and_tags`, który zmienia tylko wiersze z innym kluczem (żadnych). |
+| R4 | `db/schema.rs:180` | `replace > with >= in init_schema` | równoważny | `backfill_sort_keys` biegnie wtedy przy każdym starcie i przelicza klucze, które utrzymują wyzwalacze: ten sam wynik, tylko koszt. |
+| R4 | `db/schema.rs:181` | `replace < with <= in init_schema` | równoważny | Jak wyżej, przy wersji 4. |
+| R4 | `db/schema.rs:554` | `replace && with \|\| in has_unique_index (kol. 17)` | równoważny | Każde wywołanie z `tags`/`tag_categories` podaje `["name"]`, a żadne inne nie podaje `["name"]`. |
+| R4 | `db/schema.rs:555` | `replace && with \|\| in has_unique_index (kol. 17)` | równoważny | Jak wyżej: `expected[0] == "name"` tylko dla `tags`/`tag_categories` z jedną kolumną. |
+| R4 | `db/thumbnails.rs:259` | `replace > with < in thumbnail_cas_execute` | równoważny | Po wykonanym `UPDATE` ponowny odczyt znajduje równą ścieżkę i zgodną wersję, więc odpowiedź to nadal `Applied`. |
+| R4 | `db/thumbnails.rs:275` | `replace match guard stored == expected with true in thumbnail_cas_execute` | równoważny | Zero zmienionych wierszy przy innej zapisanej ścieżce znaczy, że wersja się nie zgadza, więc zapytanie o wersję też daje `VersionMismatch`. |
+| R4 | `db/tag_definitions.rs:50` | `replace * with +` | szum | Stała limitu `MAX_TAG_ICON_BYTES`; progi są testowane względem stałej (ikona na limicie i powyżej). |
 
 ## R5. core: skan, indeksowanie, nagłówki mediów
 

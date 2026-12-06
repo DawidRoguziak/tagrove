@@ -57,3 +57,68 @@ pub(crate) fn open_connection_read_only_untracked(db_path: &Path) -> anyhow::Res
     conn.busy_timeout(BUSY_TIMEOUT)?;
     Ok(conn)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn the_busy_handler_retries_until_the_timeout_and_every_new_wait_gets_a_fresh_budget() {
+        // A wait starts with attempt 0 and retries at once.
+        assert!(poll_busy_lock_quickly(0));
+
+        // It keeps retrying and gives up only after BUSY_TIMEOUT has passed.
+        let started = Instant::now();
+        let hard_limit = BUSY_TIMEOUT + Duration::from_secs(3);
+        let mut attempt = 1;
+        while poll_busy_lock_quickly(attempt) {
+            assert!(
+                started.elapsed() < hard_limit,
+                "the handler never gave up after {attempt} attempts"
+            );
+            attempt += 1;
+        }
+        assert!(
+            started.elapsed() >= BUSY_TIMEOUT - Duration::from_millis(100),
+            "gave up after {:?}, before the busy timeout",
+            started.elapsed()
+        );
+        assert!(attempt > 1, "the first retries were granted");
+
+        // The next wait on this thread (attempt 0 again) gets a new budget.
+        assert!(poll_busy_lock_quickly(0));
+        assert!(poll_busy_lock_quickly(1));
+    }
+
+    #[test]
+    fn the_busy_handler_lets_a_writer_wait_for_a_lock_that_is_released_soon() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("busy.db");
+        let holder = open_connection(&path).expect("holder");
+        holder
+            .execute_batch("CREATE TABLE t(v INTEGER)")
+            .expect("table");
+        let mut waiter = open_connection(&path).expect("waiter");
+        waiter
+            .busy_handler(Some(poll_busy_lock_quickly))
+            .expect("busy handler");
+        holder
+            .execute_batch("BEGIN IMMEDIATE")
+            .expect("hold the write lock");
+
+        let release = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            holder.execute_batch("COMMIT").expect("release");
+        });
+        waiter
+            .execute("INSERT INTO t(v) VALUES (1)", [])
+            .expect("the write waits for the lock instead of failing");
+        release.join().expect("holder thread");
+
+        let rows: i64 = waiter
+            .query_row("SELECT COUNT(*) FROM t", [], |row| row.get(0))
+            .expect("count");
+        assert_eq!(rows, 1);
+    }
+}

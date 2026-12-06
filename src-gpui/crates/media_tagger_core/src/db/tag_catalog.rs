@@ -1307,6 +1307,30 @@ mod tests {
     }
 
     #[test]
+    fn moving_a_category_down_swaps_it_with_the_next_one_and_the_last_stays() {
+        let mut conn = open();
+        let first = create_tag_category(&mut conn, "First", None, None).unwrap();
+        let second = create_tag_category(&mut conn, "Second", None, None).unwrap();
+        let third = create_tag_category(&mut conn, "Third", None, None).unwrap();
+        let order = |categories: Vec<TagCategory>| -> Vec<i64> {
+            categories.iter().map(|category| category.id).collect()
+        };
+
+        let moved = move_tag_category(&mut conn, first.id, TagCategoryMove::Down).unwrap();
+        assert_eq!(order(moved), [second.id, first.id, third.id]);
+        let moved = move_tag_category(&mut conn, first.id, TagCategoryMove::Down).unwrap();
+        assert_eq!(order(moved), [second.id, third.id, first.id]);
+        let moved = move_tag_category(&mut conn, first.id, TagCategoryMove::Down).unwrap();
+        assert_eq!(order(moved), [second.id, third.id, first.id]);
+        let positions: Vec<_> = list_tag_categories(&conn)
+            .unwrap()
+            .iter()
+            .map(|category| category.position)
+            .collect();
+        assert_eq!(positions, [0, 1, 2]);
+    }
+
+    #[test]
     fn a_tag_is_found_by_its_normalized_name() {
         let mut conn = open();
         let a = asset(&conn, "/m/a.jpg");

@@ -877,6 +877,38 @@ mod tests {
     }
 
     #[test]
+    fn backup_validation_accepts_chains_and_diamonds_of_tag_links() {
+        let conn = open();
+        add_scan_root(&conn, "/media").unwrap();
+        upsert_scanned_asset(&conn, &asset("/media/a.jpg"), 1, "/media", 1).unwrap();
+        let tags = ["a", "b", "c", "d"].map(String::from);
+        set_asset_tags(&conn, 1, &tags).unwrap();
+
+        // A chain a -> b -> c is deeper than one link.
+        link(&conn, "a", "b");
+        link(&conn, "b", "c");
+        assert_eq!(
+            validate_backup_database(&conn, false).unwrap(),
+            BackupSchemaCompatibility::Current
+        );
+
+        // A diamond: c has two incoming links and a meta-tag of its own.
+        link(&conn, "a", "c");
+        link(&conn, "c", "d");
+        assert_eq!(
+            validate_backup_database(&conn, false).unwrap(),
+            BackupSchemaCompatibility::Current
+        );
+
+        // The same graph with one link back is still refused.
+        link(&conn, "d", "a");
+        let error = validate_backup_database(&conn, false)
+            .expect_err("a cycle through the chain")
+            .to_string();
+        assert!(error.contains("cycle of tag links"), "{error}");
+    }
+
+    #[test]
     fn backup_validation_takes_a_backup_without_tag_definitions() {
         let conn = library();
         downgrade(&conn, 3);

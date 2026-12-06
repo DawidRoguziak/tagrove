@@ -22,6 +22,8 @@ pub use tag_catalog::*;
 #[cfg(test)]
 mod meta_tag_search_tests;
 #[cfg(test)]
+mod schema_edge_tests;
+#[cfg(test)]
 mod write_query_edge_tests;
 
 use std::{

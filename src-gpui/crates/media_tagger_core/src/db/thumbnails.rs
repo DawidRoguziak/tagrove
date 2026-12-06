@@ -452,6 +452,78 @@ mod candidate_page_tests {
         crate::thumbs::SourceVersion::new(path, 10, mtime_ns)
     }
 
+    fn failure_asset_ids(conn: &Connection) -> Vec<i64> {
+        let mut stmt = conn
+            .prepare("SELECT asset_id FROM thumbnail_failures ORDER BY asset_id")
+            .unwrap();
+        let rows = stmt.query_map([], |row| row.get::<_, i64>(0)).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    }
+
+    #[test]
+    fn listing_failed_thumbnails_prunes_records_of_missing_and_reindexed_assets() {
+        for list in [
+            |conn: &Connection| list_failed_thumbnail_asset_ids(conn).unwrap(),
+            |conn: &Connection| {
+                list_failed_assets_for_thumbnail_render(conn)
+                    .unwrap()
+                    .iter()
+                    .map(|asset| asset.id)
+                    .collect()
+            },
+        ] {
+            let conn = Connection::open_in_memory().unwrap();
+            init_schema(&conn).unwrap();
+            for index in 1..=3 {
+                scanned_asset(&conn, &format!("/media/{index}.jpg"), index);
+                record_thumbnail_failure_if_version_matches(&conn, index, 1, Some("failed"))
+                    .unwrap();
+            }
+            // Asset 2 was re-indexed after its failure; asset 3 no longer exists.
+            conn.execute("UPDATE assets SET record_version = 2 WHERE id = 2", [])
+                .unwrap();
+            conn.execute("PRAGMA foreign_keys = OFF", []).unwrap();
+            conn.execute("DELETE FROM assets WHERE id = 3", []).unwrap();
+            assert_eq!(failure_asset_ids(&conn), vec![1, 2, 3]);
+
+            assert_eq!(list(&conn), vec![1]);
+            assert_eq!(
+                failure_asset_ids(&conn),
+                vec![1],
+                "the records of the missing and the re-indexed asset are gone"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stale_source_version_is_a_mismatch_even_when_the_stored_path_is_equal() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        let current = scanned_asset(&conn, "/media/a.jpg", 5);
+        conn.execute(
+            "UPDATE assets SET thumb_path = '/thumbs/a.jpg' WHERE id = 1",
+            [],
+        )
+        .unwrap();
+        let stored = Some("/thumbs/a.jpg");
+
+        assert_eq!(
+            update_asset_thumbnail_path_if_version_matches(&conn, 1, stored, &current).unwrap(),
+            ThumbnailCasOutcome::Applied,
+            "the current version with the stored path is a successful no-op"
+        );
+        let stale_mtime = crate::thumbs::SourceVersion::new("/media/a.jpg", 10, 6);
+        assert_eq!(
+            update_asset_thumbnail_path_if_version_matches(&conn, 1, stored, &stale_mtime).unwrap(),
+            ThumbnailCasOutcome::VersionMismatch
+        );
+        let stale_size = crate::thumbs::SourceVersion::new("/media/a.jpg", 11, 5);
+        assert_eq!(
+            update_asset_thumbnail_path_if_version_matches(&conn, 1, stored, &stale_size).unwrap(),
+            ThumbnailCasOutcome::VersionMismatch
+        );
+    }
+
     #[test]
     fn thumbnail_results_commit_paths_and_failure_markers_in_one_transaction() {
         let mut conn = Connection::open_in_memory().unwrap();

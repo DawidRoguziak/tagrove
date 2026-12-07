@@ -141,6 +141,25 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K1 | `backend.rs:257` | `replace <impl Debug for ThumbnailResponder>::fmt -> std::fmt::Result with Ok(Default::default())` | szum | `Debug` służy tylko komunikatom asercji i logom; nic widocznego od niego nie zależy. |
+| K1 | `backend/core_backend.rs:122` | `replace <impl std::fmt::Display for AttachError>::fmt -> std::fmt::Result with Ok(Default::default())` | szum | Tekst komunikatu błędu dołączenia rdzenia; wariant błędu, który decyduje o zachowaniu, zostaje ten sam. |
+| K1 | `backend/core_backend.rs:790` | `replace < with == in publish_rendered` | równoważny | `PUBLISH_BATCH` tylko grupuje gotowe rendery w jedną transakcję; z jednym wynikiem na partię każdy jest tak samo publikowany i odpowiadany, zmienia się tylko liczba transakcji. |
+| K1 | `backend/core_backend.rs:790` | `replace < with > in publish_rendered` | równoważny | Jak wyżej: partie po jednym wyniku. |
+| K1 | `backend/core_backend.rs:790` | `replace < with <= in publish_rendered` | równoważny | Jak wyżej: partia do 65 zamiast 64 wyników, ten sam wynik dla każdego żądania. |
+| K1 | `backend/core_backend.rs:1110` | `replace test_support::<impl Drop for HeldScanLock>::drop with ()` | szum | Kod pomocniczy testów: pola i tak się zwalniają (kanał zamyka się, wątek zwalnia blokadę), ginie tylko `join`, czyli wyścig z następnym wywołaniem testu, którego nie da się odtworzyć deterministycznie. |
+| K1 | `runtime.rs:175` | `replace > with >= in next_tile_size_by_wheel` | równoważny | `delta_y == 0.0` wraca już w linii 171, więc porównanie nigdy nie widzi zera. |
+| K1 | `thumbs.rs:294` | `replace \|\| with && in ThumbnailPipeline::accept` | równoważny | Token z `awaited` zawsze równa się `entry.token` (zastąpienie usuwa stary token), a token żądania wraca tylko jako `Reply`, token timera tylko jako `RetryDue`; gdy zgadza się token, zgadza się i faza. |
+| K1 | `exec/thread.rs:79` | `replace <impl PartialEq for Timer>::eq -> bool with true` | równoważny | `BinaryHeap` porządkuje timery przez `PartialOrd`/`Ord`, nigdy przez `eq`; `PartialEq` istnieje tylko jako wymóg `Ord`. |
+| K1 | `exec/thread.rs:79` | `replace <impl PartialEq for Timer>::eq -> bool with false` | równoważny | Jak wyżej. |
+| K1 | `exec/thread.rs:79` | `replace && with \|\| in <impl PartialEq for Timer>::eq` | równoważny | Jak wyżej. |
+| K1 | `exec/thread.rs:79` | `replace == with != in <impl PartialEq for Timer>::eq` (`due`) | równoważny | Jak wyżej. |
+| K1 | `exec/thread.rs:79` | `replace == with != in <impl PartialEq for Timer>::eq` (`sequence`) | równoważny | Jak wyżej. |
+| K1 | `exec/thread.rs:214` | `replace += with *= in <impl Executor for ThreadExecutor>::spawn_after` | szum | Numer kolejny rozstrzyga tylko timery o identycznym `Instant`; dwa wywołania `Instant::now()` z tym samym opóźnieniem nie dają w teście równych chwil, więc remisu nie da się wywołać deterministycznie (koszt testu). |
+| K1 | `exec/thread.rs:243` | `replace match guard state.threads == 0 with true in Pool::spawn` | szum | Gałąź tylko dla nieudanego `thread::Builder::spawn`, którego nie da się wywołać w teście bez szwu w kodzie produkcyjnym (jak `start_workers` w R4). |
+| K1 | `exec/thread.rs:243` | `replace match guard state.threads == 0 with false in Pool::spawn` | szum | Jak wyżej. |
+| K1 | `exec/thread.rs:243` | `replace == with != in Pool::spawn` | szum | Jak wyżej. |
+| K1 | `exec/thread.rs:268` | `replace && with \|\| in Pool::work` | równoważny | Dodaje tylko zbędne `notify_all` na `quiet`; `wait_until_quiet` po każdym przebudzeniu sprawdza warunek w pętli. |
+| K1 | `exec/thread.rs:283` | `replace && with \|\| in Pool::work` | szum | Pracownik kończy się wtedy także po przebudzeniu, w którym zadanie wziął inny (tylko wcześniejsze wygaszenie, `spawn` nadrabia nowym wątkiem); zgubienie zadania wymaga zbiegu przebudzenia z końcem `KEEP_ALIVE`, którego nie da się odtworzyć deterministycznie. |
 
 ## K2. client: biblioteka
 

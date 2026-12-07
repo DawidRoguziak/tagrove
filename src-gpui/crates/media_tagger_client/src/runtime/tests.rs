@@ -1572,6 +1572,174 @@ fn a_restored_library_fetches_its_icons_again() {
     );
 }
 
+/// The runtime hands the icon model's evictions and failures to the adapter, which
+/// keeps or drops its decoded pictures by them.
+#[test]
+fn evicted_and_failed_icons_are_reported_once_through_the_runtime() {
+    use crate::tag_icons::CACHE_BYTES;
+    let mut fx = Fixture::new();
+    fx.backend.on_start_asset_query(|_| Ok(ready(0)));
+    fx.backend.on_list_tags(|_, _, _| {
+        Ok(TagListPage {
+            items: vec![
+                TagInfo {
+                    icon_version: Some(2),
+                    ..TagInfo::plain(2, "dana")
+                },
+                TagInfo {
+                    icon_version: Some(2),
+                    ..TagInfo::plain(3, "cat")
+                },
+            ],
+            total: 2,
+        })
+    });
+    // Two icons that do not fit into the cache together.
+    fx.backend.on_get_tag_icons(|ids| {
+        Ok(ids
+            .into_iter()
+            .map(|tag_id| TagIcon {
+                tag_id,
+                version: 2,
+                png: vec![1; CACHE_BYTES / 2 + 1],
+            })
+            .collect())
+    });
+    fx.send(RuntimeInput::RefreshLibrary);
+    fx.settle();
+
+    let evicted = fx.driver.model_mut().take_evicted_tag_icons();
+    assert_eq!(evicted.len(), 1, "{evicted:?}");
+    assert!([(2, 2), (3, 2)].contains(&evicted[0]), "{evicted:?}");
+    assert!(fx.driver.model_mut().take_evicted_tag_icons().is_empty());
+    assert!(
+        fx.driver.model_mut().take_released_tag_icons().is_empty(),
+        "an evicted icon is still wanted"
+    );
+    assert!(fx.driver.model_mut().take_failed_tag_icons().is_empty());
+
+    // The next vocabulary has another icon version, and its fetch fails.
+    fx.backend.on_list_tags(|_, _, _| {
+        Ok(TagListPage {
+            items: vec![TagInfo {
+                icon_version: Some(3),
+                ..TagInfo::plain(2, "dana")
+            }],
+            total: 1,
+        })
+    });
+    fx.backend
+        .on_get_tag_icons(|_| Err::<Vec<TagIcon>, _>(BackendError::rejected("down")));
+    fx.send(RuntimeInput::definitions_changed());
+    fx.settle();
+    assert_eq!(fx.driver.model_mut().take_failed_tag_icons(), [(2, 3)]);
+    assert!(fx.driver.model_mut().take_failed_tag_icons().is_empty());
+}
+
+/// A view may keep a session alive with a ticket of its own; the answer is the view's,
+/// not the selection's.
+#[test]
+fn a_keepalive_answer_to_a_ticket_of_the_view_reaches_the_view() {
+    use crate::library::{KeepAlive, QueryEvent, QueryInput, Ticket};
+    let mut fx = Fixture::new();
+
+    fx.send(RuntimeInput::Query(QueryInput::KeepSessionAlive {
+        ticket: Ticket(7),
+        session_id: 1,
+    }));
+    fx.settle();
+
+    assert!(matches!(
+        &fx.driver.model_mut().take_query_events()[..],
+        [QueryEvent::SessionKeptAlive {
+            ticket: Ticket(7),
+            result: Ok(KeepAlive::Skipped),
+        }]
+    ));
+}
+
+/// What the adapter reads to know whether the runtime still waits: the start, the
+/// library refresh, the root listing (and its failure) and the backfill of animation
+/// flags.
+#[test]
+fn the_runtime_reports_what_it_waits_for_and_a_failed_root_listing() {
+    use media_tagger_core::models::AnimationBackfill;
+    let mut fx = Fixture::new();
+    fx.backend
+        .on_start_asset_query(|_| Ok(ready(1)))
+        .on_scan_startup_roots(|| Ok(None))
+        .on_list_scan_roots(|| Err(BackendError::rejected("synthetic listing failure")))
+        .on_backfill_animation_flags(|_| Ok(AnimationBackfill::default()));
+
+    fx.send(RuntimeInput::Start);
+    assert!(fx.runtime().is_started());
+    assert!(fx.runtime().library_loading());
+    assert!(fx.runtime().scan_roots_loading());
+    assert!(fx.runtime().scan_roots_error().is_none());
+
+    let mut backfill_seen = false;
+    loop {
+        let ran = fx.executor.run_next();
+        let applied = fx.driver.pump();
+        backfill_seen |= fx.runtime().animation_backfill_running();
+        if !ran && applied == 0 {
+            break;
+        }
+    }
+
+    assert!(backfill_seen, "the backfill ran after the startup scan");
+    assert_eq!(fx.calls("backfill_animation_flags"), 1);
+    assert!(!fx.runtime().animation_backfill_running());
+    assert!(!fx.runtime().library_loading());
+    assert!(!fx.runtime().scan_roots_loading());
+    assert_eq!(
+        fx.runtime().scan_roots_error().map(BackendError::text),
+        Some("synthetic listing failure")
+    );
+    assert!(fx.runtime().is_started());
+}
+
+/// When the runtime refreshes after the startup scan itself (the runner was taken), the
+/// scan is finished only once both the library and the roots have answered.
+#[test]
+fn a_startup_scan_refreshed_by_the_runtime_waits_for_the_library_and_the_roots() {
+    let mut fx = Fixture::new();
+    fx.backend
+        .on_start_asset_query(|_| Ok(ready(1)))
+        .on_scan_startup_roots(|| Ok(Some(summary(3))))
+        .on_list_scan_roots(|| Ok(vec![root("/media")]));
+    fx.send(RuntimeInput::settings(SettingsCommand::PickFolder));
+    fx.send(RuntimeInput::Start);
+    assert!(!fx.runtime().settings().startup_running());
+
+    let mut one_of_two_out = false;
+    loop {
+        let ran = fx.executor.run_next();
+        let applied = fx.driver.pump();
+        let library = fx.runtime().library().refreshing();
+        let roots = fx.runtime().scan_roots_loading();
+        let phase = fx.runtime().startup_scan();
+        if library || roots {
+            assert!(
+                !matches!(phase, StartupScanPhase::Finished(_)),
+                "finished with the library {library} and the roots {roots} still out"
+            );
+        }
+        one_of_two_out |= library != roots && matches!(phase, StartupScanPhase::Refreshing(_));
+        if !ran && applied == 0 {
+            break;
+        }
+    }
+
+    assert!(one_of_two_out, "one refresh answered before the other");
+    match fx.runtime().startup_scan() {
+        StartupScanPhase::Finished(StartupScanOutcome::Scanned(summary)) => {
+            assert_eq!(summary.indexed, 3);
+        }
+        other => panic!("unexpected phase {other:?}"),
+    }
+}
+
 fn tags_page_fixture() -> Fixture {
     use media_tagger_core::models::{TagDefinitionPage, TagDefinitionRow, TagLinks};
     let fx = Fixture::new();

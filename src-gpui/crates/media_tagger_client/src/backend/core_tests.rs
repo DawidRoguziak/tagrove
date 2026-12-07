@@ -1514,6 +1514,7 @@ fn render_all_thumbnails_renders_every_image_and_reports_progress() {
         .unwrap()
         .unwrap();
     let thumb = details.thumb_path.expect("the thumbnail is recorded");
+    assert!(core.thumbs_dir().is_dir());
     assert!(Path::new(&thumb).starts_with(core.thumbs_dir()));
     assert!(is_jpeg(&fs::read(thumb).unwrap()));
 }

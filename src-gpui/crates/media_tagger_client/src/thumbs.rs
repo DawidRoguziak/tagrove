@@ -543,7 +543,7 @@ mod tests {
     use crate::{
         backend::{Backend, FakeBackend, ThumbnailImage, ThumbnailReply, ThumbnailRequest},
         exec::{Executor, ManualExecutor, ThreadExecutor},
-        model::{Driver, Model, RequestToken},
+        model::{Dispatch, Driver, Inbox, Model, RequestToken, Runner},
     };
 
     const VERSION: &str = "0123456789abcdef";
@@ -1167,6 +1167,70 @@ mod tests {
         assert_eq!(executor.pending(), 1);
         executor.run_all();
         assert_eq!(requested(&fake), [1, 2, 3, 5, 6]);
+    }
+
+    #[test]
+    fn the_fetcher_counts_a_request_as_open_until_it_is_answered_or_withdrawn() {
+        let fake = Arc::new(FakeBackend::new());
+        let executor = Arc::new(ManualExecutor::new());
+        let inbox = Inbox::new();
+        let dispatch = Dispatch::new(Arc::clone(&executor) as Arc<dyn Executor>, inbox.sender());
+        let mut fetcher = ThumbnailFetcher::with_limit(Arc::clone(&fake) as Arc<dyn Backend>, 1);
+        let mut pipeline = ThumbnailPipeline::new();
+        let mut effects = pipeline.handle(want(1, ThumbnailMode::Visible));
+        effects.extend(pipeline.handle(want(2, ThumbnailMode::Visible)));
+        let second = fetch_token(&effects[1..]);
+        assert_eq!(fetcher.open_requests(), 0);
+
+        for effect in effects {
+            fetcher.run(effect, &dispatch);
+        }
+        assert_eq!(fetcher.open_requests(), 2);
+
+        // A request withdrawn while it waits for a lane is no longer open.
+        fetcher.run(ThumbnailEffect::Cancel { token: second }, &dispatch);
+        assert_eq!(fetcher.open_requests(), 1);
+
+        // One inside the backend stays open until its answer.
+        executor.run_all();
+        assert_eq!(fake.held_thumbnails().len(), 1);
+        assert_eq!(fetcher.open_requests(), 1);
+        fake.answer_thumbnail(0, ThumbnailReply::NotFound);
+        assert_eq!(fetcher.open_requests(), 0);
+        assert!(matches!(
+            inbox.try_recv(),
+            Some(ThumbnailInput::Reply {
+                reply: ThumbnailReply::NotFound,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_pipeline_counts_its_entries_and_the_requests_in_flight() {
+        let mut pipeline = ThumbnailPipeline::new();
+        assert!(pipeline.is_empty());
+        let first = fetch_token(&pipeline.handle(want(1, ThumbnailMode::Visible)));
+        let second = fetch_token(&pipeline.handle(want(2, ThumbnailMode::Visible)));
+        assert_eq!((pipeline.len(), pipeline.in_flight()), (2, 2));
+        assert!(!pipeline.is_empty());
+
+        // A miss waits for its retry: still an entry, no longer in flight.
+        pipeline.handle(ThumbnailInput::Reply {
+            token: first,
+            reply: ThumbnailReply::NotFound,
+        });
+        assert_eq!((pipeline.len(), pipeline.in_flight()), (2, 1));
+
+        // A delivered picture ends its entry, and so does a cancelled tile.
+        pipeline.handle(ThumbnailInput::Reply {
+            token: second,
+            reply: ThumbnailReply::Ready(image(VERSION)),
+        });
+        assert_eq!((pipeline.len(), pipeline.in_flight()), (1, 0));
+        pipeline.handle(ThumbnailInput::Cancel { key: key(1) });
+        assert_eq!(pipeline.len(), 0);
+        assert!(pipeline.is_empty());
     }
 
     #[test]

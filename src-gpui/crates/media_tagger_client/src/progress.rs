@@ -168,6 +168,22 @@ mod tests {
     }
 
     #[test]
+    fn dropping_one_subscription_keeps_the_others() {
+        let hub = ProgressHub::new();
+        let (first, first_listener) = recording();
+        let (second, second_listener) = recording();
+        let first_subscription = hub.subscribe(first_listener);
+        let _second = hub.subscribe(second_listener);
+
+        drop(first_subscription);
+        hub.publish(&progress("scanning", 2));
+
+        assert!(first.lock().unwrap().is_empty());
+        assert_eq!(*second.lock().unwrap(), [("scanning".to_owned(), 2)]);
+        assert_eq!(hub.listener_count(), 1);
+    }
+
+    #[test]
     fn a_subscription_may_outlive_its_hub() {
         let hub = ProgressHub::new();
         let (_, listener) = recording();

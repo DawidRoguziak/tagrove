@@ -75,3 +75,34 @@ pub trait Executor: Send + Sync + 'static {
     /// drops the firing of an obsolete timer by its token.
     fn spawn_after(&self, delay: Duration, task: Task);
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        panic::{catch_unwind, AssertUnwindSafe},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        },
+    };
+
+    use super::{in_task, run_task};
+
+    /// The strict `FakeBackend` relies on the mark: a thread that ran a task (the
+    /// test thread under `ManualExecutor`) must not count as inside one afterwards.
+    #[test]
+    fn a_task_marks_its_thread_only_while_it_runs_also_when_it_panics() {
+        assert!(!in_task());
+        let seen = Arc::new(AtomicBool::new(false));
+        let inside = Arc::clone(&seen);
+        run_task(Box::new(move || inside.store(in_task(), Ordering::SeqCst)));
+        assert!(seen.load(Ordering::SeqCst));
+        assert!(!in_task());
+
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            run_task(Box::new(|| panic!("synthetic task panic")));
+        }));
+        assert!(panicked.is_err());
+        assert!(!in_task());
+    }
+}

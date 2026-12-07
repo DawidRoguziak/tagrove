@@ -833,6 +833,35 @@ mod tests {
     }
 
     #[test]
+    fn a_driver_applies_every_waiting_input_in_one_pump_and_says_whether_one_waits() {
+        let fake = Arc::new(FakeBackend::new());
+        let executor = Arc::new(ManualExecutor::new());
+        let mut driver = tag_search(&fake, &executor);
+        assert!(!driver.has_waiting());
+
+        let sender = driver.sender();
+        sender.send(Input::Search("a".into()));
+        sender.send(Input::Search("b".into()));
+        assert!(driver.has_waiting());
+
+        assert_eq!(driver.pump(), 2);
+        assert!(!driver.has_waiting());
+        assert_eq!(executor.pending(), 2, "each search asked for its load");
+    }
+
+    #[test]
+    fn a_dispatch_sends_an_input_to_the_inbox_at_once_without_the_executor() {
+        let executor = Arc::new(ManualExecutor::new());
+        let inbox = Inbox::new();
+        let dispatch = Dispatch::new(Arc::clone(&executor) as Arc<dyn Executor>, inbox.sender());
+
+        dispatch.send(7);
+
+        assert_eq!(inbox.try_recv(), Some(7));
+        assert_eq!(executor.pending(), 0);
+    }
+
+    #[test]
     fn an_inbox_says_whether_an_input_waits_for_its_owner() {
         let inbox = Inbox::new();
         assert!(!inbox.has_waiting());

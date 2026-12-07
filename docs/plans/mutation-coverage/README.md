@@ -1,6 +1,6 @@
 # Pokrycie mutacyjne rdzenia i klienta
 
-Plan wieloetapowy. Stan: **etapy 0 (przygotowanie) i R1–R7 (cały rdzeń) zrobione; etapy K1–K13 czekają.** Cel: przejść całym `cargo xtask mutants` po `media_tagger_core` i `media_tagger_client` w grupach, które da się uruchomić, przejrzeć i naprawić w jednym podejściu, i dopisać testy tam, gdzie przeżyły mutanty, które znaczą brakujący test.
+Plan wieloetapowy. Stan: **etapy 0 (przygotowanie), R1–R7 (cały rdzeń) i K1 zrobione; etapy K2–K13 czekają.** Cel: przejść całym `cargo xtask mutants` po `media_tagger_core` i `media_tagger_client` w grupach, które da się uruchomić, przejrzeć i naprawić w jednym podejściu, i dopisać testy tam, gdzie przeżyły mutanty, które znaczą brakujący test.
 
 ## Stan wyjściowy
 
@@ -357,6 +357,7 @@ cargo xtask mutants --crate client --all --jobs 4 \
 | R5 | 191/80/0/37 (`--list`: 308) | 0 (0/0); zostaje 24 missed (równoważny/szum, `survivors.md`), 0 timeout | 24 testy: 13 w `media_header.rs`, 6 w `services/scan_service.rs`, 5 w `indexer.rs` | 2 (runda 1: 1 uwaga w planie, poprawiona; runda 2 bez uwag) | `test(core): mutation coverage R5 scan, indexing and media headers` |
 | R6 | 292/77/0/126 (`--list`: 495; przebieg w dwóch częściach, patrz niżej) | 0 (0/0); zostaje 11 missed (równoważny/szum, `survivors.md`) i 2 timeout (patrz niżej) | 21 testów: 10 w `thumbs.rs`, 8 w `services/thumb_service.rs`, 3 w `services/thumb_scheduler.rs` + 1 wzmocniona asercja (`request_thumbnail_serves_existing_thumbnail_bytes`) | 2 (runda 1: 1 uwaga – mutant w `remove_owned_thumbnail_file` nie był równoważny dla gniazda w korzeniu, dopisany test; runda 2 bez uwag) | `test(core): mutation coverage R6 thumbnails` |
 | R7 | 80/42/0/198 (`--list`: 320; `--jobs 2`) | 0 (0/0); zostaje 8 missed (równoważny/szum, `survivors.md`), 0 timeout | 13 testów: 4 w `usecases/assets.rs`, 4 w `usecases/tags.rs`, 2 w `usecases/scan.rs`, 2 w nowym module testów `models.rs`, 1 w nowym module testów `usecases/thumbs.rs` + 3 rozszerzone (`validation_errors_keep_their_wire_text`, `a_backfill_reads_unknown_flags_in_batches_and_ends_after_one_pass`, `the_source_file_must_be_a_file_within_the_size_limit`) | 2 (runda 1: 1 uwaga – wiersz R7 trafił do tabeli „Grupy” zamiast „Stan realizacji”, przeniesiony; runda 2 bez uwag) | `test(core): mutation coverage R7 use cases and small modules` |
+| K1 | 323/65/46/393 (`--list`: 827; `--jobs 2`) | 0 (0/0); zostaje 19 missed (równoważny/szum, `survivors.md`) i 46 timeout, wykryte zawieszeniem (19 z nich w ponownym przebiegu; patrz niżej) | 13 testów: 4 w `runtime/tests.rs`, 3 w `exec/thread.rs`, 2 w `model.rs`, 2 w `thumbs.rs`, 1 w `progress.rs`, 1 w nowym module testów `exec.rs` + 1 wzmocniona asercja (`render_all_thumbnails_renders_every_image_and_reports_progress` w `backend/core_tests.rs`) | 1 (bez uwag) | `test(client): mutation coverage K1 port and executors` |
 
 Otwarte po R1:
 
@@ -392,3 +393,10 @@ Otwarte po R7:
 
 - Od R7 przebiegi idą z `--jobs 2` zamiast `--jobs 4` (decyzja z 2026-12-07: presja pamięci). Pierwszy przebieg 320 mutantów trwał 22,5 min, ponowny (110 mutantów z funkcji z ocalałymi, `--re`) 15 min; czasy w tabeli „Grupy” są szacunkiem dla `--jobs 4`. Przebieg nie został przerwany.
 - GIF z zerową szerokością albo wysokością ekranu logicznego przechodzi przez `into_decoder()` i zatrzymuje go dopiero sprawdzenie `width == 0 || height == 0` w `encode_tag_icon`; teraz pilnuje tego test `a_gif_with_one_zero_dimension_is_refused_as_unreadable`. Obserwacja, nie błąd.
+
+Otwarte po K1:
+
+- Przebiegi z `--jobs 2`: pierwszy (827 mutantów) trwał 31 min, ponowny (154 mutanty funkcji z ocalałymi, `--re`) 11 min. Przebieg nie został przerwany.
+- 46 mutantów pierwszego przebiegu kończy się `timeout`, choć są wykryte: przy 41 log pokazuje już padający test, a profil nextest `mutants` przy `fail-fast` czeka na testy zawieszone przez tego samego mutanta (jak w R1, R3 i R6). Pięć wykrywa tylko zawieszenie: `delete !` w `AppRuntime::drive_models` (`runtime.rs:931`, pętla bez końca), `StartupScan::finish` jako `()` i `delete !` w nim (`startup_scan.rs:93`, `:94`, obserwatorzy czekają bez końca), `==` na `!=` w `Pool::work` (`exec/thread.rs:268`, `wait_until_quiet` czeka do końca limitu) oraz `Driver::pump` jako `1` (`model.rs:405`; nowy test pada na nim od razu, ale inne testy nadal wiszą). W ponownym przebiegu zostaje 19 takich timeoutów, wszystkie z listy pierwszego przebiegu. Zamiana na `caught` wymaga zmiany narzędzi (`terminate = "immediate"` albo krótszy `slow-timeout` profilu), poza zakresem etapu.
+- Moduł `test_support` w `backend/core_backend.rs` (`TempCore`, `HeldScanLock`) jest mutowany, bo `exclude_globs` wyklucza tylko pliki `test_support.rs`, a nie moduł wewnątrz pliku produkcyjnego. Mutant `TempCore::thumbs_dir` ujawnił słabą asercję testu portu `render_all_thumbnails_renders_every_image_and_reports_progress` (`starts_with` pustej ścieżki zawsze się zgadza), wzmocnioną w etapie. Wykluczenie modułu (`exclude_re`) to kandydat do osobnej zmiany narzędzi.
+- `Dispatch::send` (`model.rs:297`) nie ma wywołania w workspace poza nowym testem; publiczne API konwencji modelu. Obserwacja.

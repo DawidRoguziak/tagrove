@@ -453,6 +453,71 @@ mod tests {
     }
 
     #[test]
+    fn a_timer_set_after_a_later_one_still_fires_first() {
+        let executor = ThreadExecutor::new();
+        let (sender, receiver) = mpsc::channel();
+
+        for (label, delay) in [("soon", 20_u64), ("later", 400)] {
+            let sender = sender.clone();
+            executor.spawn_after(
+                Duration::from_millis(delay),
+                Box::new(move || sender.send(label).unwrap()),
+            );
+        }
+
+        let fired: Vec<_> = (0..2)
+            .map(|_| receiver.recv_timeout(WAIT).unwrap())
+            .collect();
+        assert_eq!(fired, ["soon", "later"]);
+    }
+
+    #[test]
+    fn an_idle_worker_takes_the_next_task_and_the_pool_does_not_grow() {
+        let executor = ThreadExecutor::with_limits(4, Duration::from_secs(60));
+        assert_eq!(executor.threads(), 0);
+
+        for _ in 0..3 {
+            executor.spawn(Box::new(|| {}));
+            assert!(executor.wait_until_quiet(WAIT));
+            assert_eq!(executor.threads(), 1);
+        }
+    }
+
+    #[test]
+    fn dropping_the_executor_shuts_it_down() {
+        struct Dropped(mpsc::Sender<&'static str>);
+        impl Drop for Dropped {
+            fn drop(&mut self) {
+                let _ = self.0.send("queued");
+            }
+        }
+
+        let executor = ThreadExecutor::with_limits(1, Duration::from_secs(5));
+        let (release, held) = mpsc::channel::<()>();
+        let (entered_tx, entered) = mpsc::channel();
+        let (events_tx, events) = mpsc::channel();
+        let ran = Arc::new(AtomicUsize::new(0));
+        executor.spawn(Box::new(move || {
+            entered_tx.send(()).unwrap();
+            let _ = held.recv();
+        }));
+        entered.recv_timeout(WAIT).unwrap();
+        let queued = Dropped(events_tx);
+        let counter = ran.clone();
+        executor.spawn(Box::new(move || {
+            let _keep = &queued;
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+
+        drop(executor);
+
+        // The queued task is dropped while the running one still holds its worker.
+        assert_eq!(events.recv_timeout(WAIT).unwrap(), "queued");
+        release.send(()).unwrap();
+        assert_eq!(ran.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
     fn shutdown_drops_queued_tasks_and_pending_timers_without_running_them() {
         struct Dropped(mpsc::Sender<&'static str>, &'static str);
         impl Drop for Dropped {

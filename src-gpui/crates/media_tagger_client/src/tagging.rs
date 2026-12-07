@@ -347,6 +347,18 @@ mod tests {
             SuggestionPlacement::Below,
         );
         assert_eq!((narrow.left, narrow.width), (12.0, 176.0));
+        // A field near the right edge keeps the gap from it.
+        let right = list_placement(
+            Rect {
+                left: 900.0,
+                width: 200.0,
+                ..anchor
+            },
+            1000.0,
+            900.0,
+            SuggestionPlacement::Below,
+        );
+        assert_eq!((right.left, right.width), (788.0, 200.0));
         let cramped = list_placement(
             Rect {
                 top: 10.0,

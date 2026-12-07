@@ -361,6 +361,34 @@ mod tests {
     }
 
     #[test]
+    fn the_chosen_spellings_are_listed_by_mode() {
+        let selections = TagSelections::new()
+            .put("Banana", TagSelectionMode::Include)
+            .put(" Apple ", TagSelectionMode::Include)
+            .put("Cherry", TagSelectionMode::Exclude)
+            .put("DATE", TagSelectionMode::Exclude);
+        let mut included: Vec<&str> = selections.included().collect();
+        included.sort_unstable();
+        assert_eq!(included, ["Apple", "Banana"]);
+        let mut excluded: Vec<&str> = selections.excluded().collect();
+        excluded.sort_unstable();
+        assert_eq!(excluded, ["Cherry", "DATE"]);
+        assert_eq!(TagSelections::new().included().count(), 0);
+        assert_eq!(TagSelections::new().excluded().count(), 0);
+    }
+
+    #[test]
+    fn selections_are_empty_only_without_included_and_excluded_tags() {
+        let empty = TagSelections::new();
+        assert!(empty.is_empty());
+        let included = empty.put("cat", TagSelectionMode::Include);
+        assert!(!included.is_empty());
+        let excluded = empty.put("cat", TagSelectionMode::Exclude);
+        assert!(!excluded.is_empty());
+        assert!(included.remove("cat").is_empty());
+    }
+
+    #[test]
     fn the_filter_input_sorts_and_serializes() {
         let selections = TagSelections::new()
             .put("banana", TagSelectionMode::Include)

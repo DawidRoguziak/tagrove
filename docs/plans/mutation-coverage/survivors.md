@@ -208,6 +208,29 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K4 | `tag_icons.rs:57` | `replace * with +` (w `4 * 1024`) | szum | `CACHE_BYTES` to stała limitu bajtów pamięci podręcznej; testy sprawdzają granicę względem stałej, a nie jej wartość, która nie ma progu obserwowalnego poza samym limitem. |
+| K4 | `tag_icons.rs:57` | `replace * with +` (w `1024 * 1024`) | szum | Jak wyżej. |
+| K4 | `tag_icons.rs:239` | `replace == with != in TagIcons::insert` | równoważny | Ikona o innej wersji nie zastaje w pamięci podręcznej wpisu tego tagu (`Sync` usuwa nieaktualne, a `loaded` wpuszcza tylko chcianą wersję), a ta sama wersja przez drugą gałąź daje ten sam stan, tylko z jednym dodatkowym podbiciem `revision`. |
+| K4 | `tag_icons.rs:278` | `replace += with *= in TagIcons::insert` | równoważny | Wyrzucenie dzieje się tylko w `insert`, który w tym samym wejściu już podbił `revision`, więc licznik i tak się zmienia. |
+| K4 | `tagging.rs:159` | `delete field min_height from struct EditorVisuals expression in editor_visuals` | równoważny | `..shared` daje tę samą wartość `0.0`. |
+| K4 | `search/tag_list.rs:402` | `replace < with <= in TagList::auto_load` | równoważny | Przy wszystkich wczytanych tagach `load_more` i tak wraca od razu (`items.len() >= total`), więc warunek w `auto_load` niczego nie zmienia. |
+| K4 | `search/tag_list/layout.rs:34` | `replace * with +` (w `dialog::INPUT_HEIGHT`) | szum | Wysokość pola filtra to czysto wizualna stała, którą czyta tylko widok adaptera. |
+| K4 | `search/tag_list/layout.rs:34` | `replace * with /` (w `dialog::INPUT_HEIGHT`) | szum | Jak wyżej. |
+| K4 | `search/tag_list/layout.rs:35` | `replace * with +` (w `dialog::INPUT_HEIGHT`) | szum | Jak wyżej. |
+| K4 | `search/tag_list/layout.rs:35` | `replace * with /` (w `dialog::INPUT_HEIGHT`) | szum | Jak wyżej. |
+| K4 | `search/tag_list/layout.rs:35` | `replace + with -` (w `dialog::INPUT_HEIGHT`) | szum | Jak wyżej. |
+| K4 | `search/tag_list/layout.rs:35` | `replace + with *` (w `dialog::INPUT_HEIGHT`) | szum | Jak wyżej. |
+| K4 | `search/tag_list/layout.rs:36` | `replace + with -` (w `dialog::INPUT_HEIGHT`) | szum | Jak wyżej. |
+| K4 | `search/tag_list/layout.rs:36` | `replace + with *` (w `dialog::INPUT_HEIGHT`) | szum | Jak wyżej. |
+| K4 | `search/tag_list/layout.rs:45` | `replace * with / in content_max_height` | równoważny | `dialog::BORDER` wynosi 1, więc `2.0 / 1.0` to to samo co `2.0 * 1.0`. |
+| K4 | `search/tag_list/layout.rs:75` | `replace section::header_height -> f32 with 0.0` | szum | Wysokość wiersza nagłówka sekcji to czysto wizualna wartość; model jej nie czyta, podaje ją do pakowania tylko widok adaptera. |
+| K4 | `search/tag_list/layout.rs:75` | `replace section::header_height -> f32 with 1.0` | szum | Jak wyżej. |
+| K4 | `search/tag_list/layout.rs:75` | `replace section::header_height -> f32 with -1.0` | szum | Jak wyżej. |
+| K4 | `search/tag_list/layout.rs:75` | `replace + with - in section::header_height` | szum | Jak wyżej. |
+| K4 | `search/tag_list/layout.rs:75` | `replace + with * in section::header_height` | szum | Jak wyżej. |
+| K4 | `search/tag_list/layout.rs:162` | `replace > with >= in reveal_scroll_top` | równoważny | Przycisk dokładnie tak wysoki jak lista dostaje w każdej gałęzi `item_top`: poniżej listy `bottom - viewport_height` to `item_top`, a w pełni widoczny jest tylko przy `item_top == scroll_top`. |
+| K4 | `search/tag_list/layout.rs:162` | `replace < with <= in reveal_scroll_top` | równoważny | Przy `item_top == scroll_top` obie gałęzie dają ten sam `scroll_top`. |
+| K4 | `search/tag_list/layout.rs:164` | `replace > with >= in reveal_scroll_top` | równoważny | Przy równości `bottom - viewport_height` to dokładnie bieżący `scroll_top`. |
 
 ## K5. client: galeria
 

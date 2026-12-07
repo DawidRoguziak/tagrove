@@ -323,6 +323,10 @@ fn the_cache_is_bounded_by_bytes_and_evicts_the_least_recently_used() {
     fx.settle();
     assert_eq!(fx.model().cached_bytes(), CACHE_BYTES);
     assert_eq!(fx.model().cached_len(), 4);
+    assert!(
+        fx.driver.model_mut().take_evicted().is_empty(),
+        "icons that add up to the bound exactly are all kept"
+    );
 
     // Using 1 makes 2 the oldest.
     fx.send(TagIconsInput::Demand(vec![1]));
@@ -480,4 +484,158 @@ fn an_evicted_icon_is_fetched_again_only_when_a_view_demands_it() {
     fx.send(TagIconsInput::Demand(vec![99, 1]));
     fx.settle();
     assert_eq!(fx.fetches().len(), 2);
+}
+
+/// A cache of two icons, each just over half the bound, in which (1, 1) was evicted and
+/// not reported yet.
+fn fixture_with_an_unreported_eviction() -> Fixture {
+    let mut fx = Fixture::new();
+    fx.serve(table(&[(1, 1), (2, 1)]), CACHE_BYTES / 2 + 1);
+    fx.send(vocabulary(vec![tag(1, Some(1)), tag(2, Some(1))]));
+    fx.settle();
+    assert!(fx.model().bytes(1, 1).is_none());
+    fx
+}
+
+#[test]
+fn evictions_follow_the_order_of_use_across_several_arrivals() {
+    let mut fx = Fixture::new();
+    let size = CACHE_BYTES / 4;
+    fx.serve(
+        table(&[(1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (7, 1)]),
+        size,
+    );
+    let first = |count: i64| -> Vec<TagInfo> { (1..=count).map(|id| tag(id, Some(1))).collect() };
+    fx.send(vocabulary(first(4)));
+    fx.settle();
+    // The icons were used in the order 3, 4, 1, 2, the oldest first.
+    fx.send(TagIconsInput::Demand(vec![1]));
+    fx.send(TagIconsInput::Demand(vec![2]));
+
+    let mut evictions = Vec::new();
+    for count in 5..=7 {
+        fx.send(vocabulary(first(count)));
+        fx.settle();
+        evictions.push(fx.driver.model_mut().take_evicted());
+    }
+
+    assert_eq!(evictions, [vec![(3, 1)], vec![(4, 1)], vec![(1, 1)]]);
+    assert!(fx.model().bytes(2, 1).is_some());
+    assert_eq!(fx.model().cached_len(), 4);
+}
+
+#[test]
+fn an_icon_that_alone_exceeds_the_bound_is_kept() {
+    let mut fx = Fixture::new();
+    fx.serve(table(&[(1, 1)]), CACHE_BYTES + 1);
+    fx.send(vocabulary(vec![tag(1, Some(1))]));
+    fx.settle();
+    assert!(fx.model().bytes(1, 1).is_some());
+    assert_eq!(fx.model().cached_len(), 1);
+    assert_eq!(fx.model().cached_bytes(), CACHE_BYTES + 1);
+    assert!(fx.driver.model_mut().take_evicted().is_empty());
+}
+
+#[test]
+fn the_revision_changes_when_an_icon_arrives_and_when_one_is_evicted() {
+    let mut fx = Fixture::new();
+    fx.serve(table(&[(1, 1), (2, 1)]), CACHE_BYTES / 2 + 1);
+    let empty = fx.model().revision();
+    fx.send(vocabulary(vec![tag(1, Some(1))]));
+    fx.settle();
+    let first = fx.model().revision();
+    assert_ne!(first, empty, "the first icon arrived");
+
+    // The arrival of the second evicts the first.
+    fx.send(vocabulary(vec![tag(1, Some(1)), tag(2, Some(1))]));
+    fx.settle();
+    assert!(fx.model().bytes(1, 1).is_none());
+    assert!(fx.model().revision() > first);
+}
+
+#[test]
+fn an_icon_that_goes_frees_exactly_its_bytes_and_changes_the_revision() {
+    let mut fx = Fixture::new();
+    fx.serve(table(&[(1, 1)]), 10);
+    fx.send(vocabulary(vec![tag(1, Some(1))]));
+    fx.settle();
+    fx.serve(table(&[(2, 1)]), 30);
+    fx.send(vocabulary(vec![tag(1, Some(1)), tag(2, Some(1))]));
+    fx.settle();
+    fx.serve(table(&[(3, 1)]), 5);
+    fx.send(vocabulary(vec![
+        tag(1, Some(1)),
+        tag(2, Some(1)),
+        tag(3, Some(1)),
+    ]));
+    fx.settle();
+    assert_eq!(fx.model().cached_bytes(), 45);
+
+    // Tag 1 lost its icon.
+    let before = fx.model().revision();
+    fx.send(vocabulary(vec![
+        tag(1, None),
+        tag(2, Some(1)),
+        tag(3, Some(1)),
+    ]));
+    assert!(fx.model().bytes(1, 1).is_none());
+    assert_eq!(fx.model().cached_bytes(), 35);
+    assert_ne!(fx.model().revision(), before);
+
+    // Tag 3 left the vocabulary.
+    let before = fx.model().revision();
+    fx.send(vocabulary(vec![tag(2, Some(1))]));
+    assert!(fx.model().bytes(3, 1).is_none());
+    assert_eq!(fx.model().cached_bytes(), 30);
+    assert_ne!(fx.model().revision(), before);
+
+    // Tag 2 got another version, whose bytes are not here yet.
+    let before = fx.model().revision();
+    fx.send(vocabulary(vec![tag(2, Some(2))]));
+    assert!(fx.model().bytes(2, 1).is_none());
+    assert_eq!(fx.model().cached_bytes(), 0);
+    assert_eq!(fx.model().cached_len(), 0);
+    assert_ne!(fx.model().revision(), before);
+}
+
+#[test]
+fn a_demand_for_an_icon_that_is_cached_or_on_its_way_asks_for_nothing() {
+    let mut fx = Fixture::new();
+    fx.serve(table(&[(1, 1), (2, 1)]), 10);
+    fx.send(vocabulary(vec![tag(1, Some(1))]));
+    // Tag 1 is on its way: a view that draws it asks for nothing more.
+    fx.send(TagIconsInput::Demand(vec![1]));
+    assert_eq!(fx.executor.run_all(), 1);
+    fx.settle();
+    assert_eq!(fx.fetches(), [vec![1]]);
+
+    // Cached now: the same.
+    fx.send(TagIconsInput::Demand(vec![1]));
+    assert!(!fx.model().is_fetching());
+    assert_eq!(fx.executor.run_all(), 0);
+    fx.settle();
+    assert_eq!(fx.fetches(), [vec![1]]);
+}
+
+#[test]
+fn an_eviction_stays_listed_only_while_its_icon_is_still_wanted() {
+    // Still wanted at the same version: listed, whatever else the vocabulary changed.
+    let mut fx = fixture_with_an_unreported_eviction();
+    fx.send(vocabulary(vec![tag(1, Some(1)), tag(2, Some(1))]));
+    assert_eq!(fx.driver.model_mut().take_evicted(), [(1, 1)]);
+
+    // The tag lost its icon.
+    let mut fx = fixture_with_an_unreported_eviction();
+    fx.send(vocabulary(vec![tag(1, None), tag(2, Some(1))]));
+    assert!(fx.driver.model_mut().take_evicted().is_empty());
+
+    // The tag left the vocabulary.
+    let mut fx = fixture_with_an_unreported_eviction();
+    fx.send(vocabulary(vec![tag(2, Some(1))]));
+    assert!(fx.driver.model_mut().take_evicted().is_empty());
+
+    // The tag got another version: the old one is not the adapter's to ask for again.
+    let mut fx = fixture_with_an_unreported_eviction();
+    fx.send(vocabulary(vec![tag(1, Some(2)), tag(2, Some(1))]));
+    assert!(fx.driver.model_mut().take_evicted().is_empty());
 }

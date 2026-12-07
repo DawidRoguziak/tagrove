@@ -241,6 +241,33 @@ mod tests {
     }
 
     #[test]
+    fn a_row_takes_exactly_the_buttons_that_fit_with_their_gaps() {
+        // 20 + 6 + 20 + 6 + 20 + 6 + 20 = 98 fits 100; the fifth button does not.
+        let rows = ChipRows::pack(sizes(&[20.0; 5]), 100.0, 6.0);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.chips(0), 0..4);
+        assert_eq!(rows.chips(1), 4..5);
+        // 50 + 6 + 50 is wider than 100: two buttons would fit only without the gap.
+        let rows = ChipRows::pack(sizes(&[50.0, 50.0]), 100.0, 6.0);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.chips(0), 0..1);
+        assert_eq!(rows.chips(1), 1..2);
+        // 45 + 6 + 45 = 96 fits.
+        assert_eq!(ChipRows::pack(sizes(&[45.0, 45.0]), 100.0, 6.0).len(), 1);
+    }
+
+    #[test]
+    fn the_rows_know_their_width_and_whether_they_hold_anything() {
+        let rows = ChipRows::pack(sizes(&[100.0, 100.0]), 210.0, 6.0);
+        assert_eq!(rows.width(), 210.0);
+        assert!(!rows.is_empty());
+        let headers_only = ChipRows::pack_items([header()], 180.0, 6.0);
+        assert_eq!(headers_only.width(), 180.0);
+        assert!(!headers_only.is_empty());
+        assert_eq!(ChipRows::pack(Vec::new(), 90.0, 6.0).width(), 90.0);
+    }
+
+    #[test]
     fn a_button_wider_than_the_row_takes_a_row_of_its_own() {
         let mut boxes = sizes(&[40.0, 500.0, 40.0]);
         boxes[1].height = 42.0;
@@ -374,6 +401,15 @@ mod tests {
         let drawn = rows.rows_to_draw(0.0, 50.0, Some(15));
         assert_eq!(drawn.len(), 2);
         assert_eq!(drawn[1], 29..34);
+        // A header only above it: the button row before the header is drawn.
+        let mut items: Vec<PackItem> = (0..10).map(|_| chip(150.0)).collect();
+        items.push(header());
+        items.extend((0..6).map(|_| chip(150.0)));
+        let rows = ChipRows::pack_items(items, 210.0, 6.0);
+        // Rows 0 to 9 are buttons, row 10 a header, rows 11 to 16 buttons.
+        assert_eq!(rows.row_of(10), Some(11));
+        let drawn = rows.rows_to_draw(0.0, 50.0, Some(10));
+        assert_eq!(drawn, ranges(&[(0, 5), (9, 13)]));
         // Without headers around it the neighbours are the next rows.
         let plain = ChipRows::pack(sizes(&[150.0; 30]), 210.0, 6.0);
         assert_eq!(plain.rows_to_draw(0.0, 50.0, Some(15))[1], 14..17);

@@ -483,3 +483,110 @@ fn literal_names_go_through_every_selection() {
         }
     }
 }
+
+#[test]
+fn the_page_version_changes_with_every_replacement_of_the_page() {
+    let mut list = TagList::new();
+    list.handle(TagListInput::SetVocabulary(vocabulary(&["a", "b"])));
+    let closed = list.page_version();
+
+    // Opening publishes the fallback page.
+    let effects = list.handle(TagListInput::Open);
+    let opened = list.page_version();
+    assert!(opened > closed);
+
+    // The first page answers.
+    let (token, _, _) = loads(&effects)[0].clone();
+    list.handle(TagListInput::PageLoaded {
+        token,
+        result: page(&["a", "b"], 3),
+    });
+    let first = list.page_version();
+    assert!(first > opened);
+
+    // A next page is appended.
+    let next = loads(&list.handle(TagListInput::LoadMore));
+    list.handle(TagListInput::PageLoaded {
+        token: next[0].0,
+        result: page(&["c"], 3),
+    });
+    let second = list.page_version();
+    assert!(second > first);
+
+    // A new filter starts over.
+    list.handle(TagListInput::SetQuery("c".into()));
+    assert!(list.page_version() > second);
+}
+
+#[test]
+fn a_click_is_pending_only_until_it_resolves() {
+    let mut list = opened(&[], page(&["a", "b"], 2));
+    assert!(!list.click_pending(), "a fresh list waits for no click");
+
+    let token = timer(&list.handle(TagListInput::Click {
+        tag: "a".into(),
+        count: 1,
+    }));
+    assert!(list.click_pending());
+    list.handle(TagListInput::ClickTimerFired(token));
+    assert!(!list.click_pending(), "the timer applied the click");
+
+    let token = timer(&list.handle(TagListInput::Click {
+        tag: "b".into(),
+        count: 1,
+    }));
+    assert!(list.click_pending());
+    list.handle(TagListInput::DoubleClick { tag: "b".into() });
+    assert!(!list.click_pending(), "a double click cancelled it");
+    list.handle(TagListInput::ClickTimerFired(token));
+    assert!(!list.click_pending());
+}
+
+#[test]
+fn nothing_more_is_requested_once_every_tag_is_loaded_and_the_list_fits() {
+    let mut list = opened(&["a", "b"], page(&["a", "b"], 2));
+    let fits = ListMetrics::default();
+    assert!(fits.fits());
+    assert!(loads(&list.handle(TagListInput::ListMetrics(fits))).is_empty());
+    assert!(!list.loading_more());
+    // The same when the list is scrolled to its end.
+    assert!(loads(&list.handle(TagListInput::ListMetrics(ListMetrics {
+        content_height: 400.0,
+        viewport_height: 100.0,
+        scroll_top: 300.0,
+    })))
+    .is_empty());
+    assert!(!list.loading_more());
+}
+
+#[test]
+fn clicks_are_ignored_while_applying_and_while_closed() {
+    let mut closed = TagList::new();
+    assert!(closed
+        .handle(TagListInput::Click {
+            tag: "a".into(),
+            count: 1,
+        })
+        .is_empty());
+    assert!(!closed.click_pending());
+
+    let mut list = opened(&[], page(&["a"], 1));
+    assert!(list
+        .handle(TagListInput::Click {
+            tag: "a".into(),
+            count: 2,
+        })
+        .is_empty());
+    assert!(!list.click_pending());
+
+    list.handle(TagListInput::Apply);
+    assert!(list.applying());
+    assert!(list
+        .handle(TagListInput::Click {
+            tag: "a".into(),
+            count: 1,
+        })
+        .is_empty());
+    assert!(!list.click_pending());
+    assert_eq!(list.selections().included_count(), 0);
+}

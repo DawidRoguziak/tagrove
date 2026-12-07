@@ -128,6 +128,14 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| R7 | `models.rs:205` | `replace <impl std::fmt::Debug for TagIcon>::fmt -> std::fmt::Result with Ok(Default::default())` | szum | Tekst `Debug` (identyfikator, wersja i długość PNG zamiast bajtów); żaden wynik ani stan od niego nie zależy. |
+| R7 | `usecases/assets.rs:228` | `replace > with >= in merge_asset_tags_bulk_service` | równoważny | Przepuszcza dodatkowo tylko identyfikator 0, a takiego zasobu nie ma (skan wstawia wiersze bez jawnego id); `merge_asset_tags_bulk_in_tx` pomija id bez wiersza. |
+| R7 | `usecases/assets.rs:275` | `replace log_user_write_perf with ()` | szum | Pomiar `MEDIATAGGER_PERF=1` na stderr; nic poza logiem. |
+| R7 | `usecases/assets.rs:348` | `replace > with >= in set_assets_media_group_bulk_service` | równoważny | Jak wyżej: id 0 nie istnieje, a `set_assets_media_group_bulk_in_tx` pomija id bez wiersza. |
+| R7 | `usecases/tags.rs:240` | `replace \|\| with && in read_icon_source` | szum | Katalog, brakujący plik i FIFO odrzucają dalej `open` z `O_NONBLOCK` albo `metadata.is_file()` tym samym tekstem; różnica zostaje tylko dla pliku o nazwie z samych spacji w katalogu roboczym procesu, którego test nie powinien tworzyć (koszt testu). |
+| R7 | `usecases/tags.rs:257` | `replace + with * in read_icon_source` | szum | `take(MAX)` zamiast `take(MAX + 1)` różni się tylko dla pliku, który urósł między `fstat` a odczytem (przycięty zamiast odrzuconego); wyścigu nie da się odtworzyć deterministycznie (koszt testu). |
+| R7 | `usecases/tags.rs:314` | `replace > with == in encode_tag_icon` | szum | Próg `MAX_TAG_ICON_BYTES` (256 KiB) dla PNG 32×32 RGBA, który ma najwyżej kilka KiB; progu nie da się osiągnąć. |
+| R7 | `usecases/tags.rs:314` | `replace > with >= in encode_tag_icon` | szum | Jak wyżej. |
 
 ## K1. client: port i wykonawcy
 

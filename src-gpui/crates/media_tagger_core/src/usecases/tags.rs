@@ -385,6 +385,22 @@ mod tests {
     }
 
     #[test]
+    fn a_tall_picture_is_cut_at_its_vertical_centre() {
+        // Top, middle and bottom thirds are red, green and blue.
+        let bands =
+            DynamicImage::ImageRgba8(RgbaImage::from_fn(100, 300, |_, y| match y * 3 / 300 {
+                0 => Rgba([255, 0, 0, 255]),
+                1 => Rgba([0, 255, 0, 255]),
+                _ => Rgba([0, 0, 255, 255]),
+            }));
+        let icon = icon(&encoded(&bands, ImageFormat::Png));
+        for (x, y) in [(16, 0), (16, 16), (16, 31), (0, 0), (31, 31)] {
+            let Rgba([red, green, blue, _]) = icon.get_pixel(x, y);
+            assert!(green > 200 && red < 40 && blue < 40, "{x},{y}");
+        }
+    }
+
+    #[test]
     fn a_gif_icon_is_made_from_the_first_frame() {
         use image::{codecs::gif::GifEncoder, Delay, Frame};
         let mut bytes = Vec::new();
@@ -469,6 +485,17 @@ mod tests {
         // Sparse: nothing is written.
         file.set_len(MAX_TAG_ICON_SOURCE_BYTES + 1).expect("grow");
         let text = |path: &std::path::Path| path.to_string_lossy().into_owned();
+        // The documented limit is 32 MiB, and a file of exactly that size is read whole.
+        assert_eq!(MAX_TAG_ICON_SOURCE_BYTES, 32 << 20);
+        let exact = dir.path().join("exact.png");
+        fs::File::create(&exact)
+            .expect("create")
+            .set_len(MAX_TAG_ICON_SOURCE_BYTES)
+            .expect("grow");
+        assert_eq!(
+            read_icon_source(&text(&exact)).unwrap().len() as u64,
+            MAX_TAG_ICON_SOURCE_BYTES
+        );
         assert_eq!(
             read_icon_source(&text(&large)).unwrap_err().to_string(),
             tag_errors::ICON_FILE_TOO_LARGE
@@ -498,6 +525,67 @@ mod tests {
         let link = dir.path().join("link.png");
         std::os::unix::fs::symlink(&small, &link).expect("symlink");
         assert_eq!(read_icon_source(&text(&link)).unwrap(), b"bytes");
+    }
+
+    fn schema_database(dir: &std::path::Path) -> Arc<DatabaseRuntime> {
+        let path = dir.join("media.db");
+        let conn = db::open_connection(&path).expect("open db");
+        db::init_schema(&conn).expect("init schema");
+        drop(conn);
+        DatabaseRuntime::new(path)
+    }
+
+    #[test]
+    fn an_icon_batch_of_the_limit_is_served_and_one_more_is_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let database = schema_database(dir.path());
+        assert_eq!(MAX_TAG_ICON_BATCH, 256);
+        let ids = |count: i64| (1..=count).collect::<Vec<_>>();
+        assert!(get_tag_icons_service(&database, &ids(3)).is_ok());
+        assert!(get_tag_icons_service(&database, &ids(256)).is_ok());
+        assert_eq!(
+            get_tag_icons_service(&database, &ids(257))
+                .unwrap_err()
+                .to_string(),
+            tag_errors::ICON_BATCH_TOO_LARGE
+        );
+    }
+
+    #[test]
+    fn a_tag_takes_at_most_the_limit_of_meta_tags() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let database = schema_database(dir.path());
+        let tag = create_tag_service(&database, "parent", None).expect("create tag");
+        let names = |count: usize| (0..count).map(|n| format!("meta{n}")).collect::<Vec<_>>();
+        assert_eq!(MAX_META_TAGS, 256);
+
+        let few = set_tag_meta_tags_service(&database, tag.id, names(3)).expect("a few");
+        assert_eq!(few.meta_tags.len(), 3);
+        let full = set_tag_meta_tags_service(&database, tag.id, names(256)).expect("the limit");
+        assert_eq!(full.meta_tags.len(), 256);
+        let error = set_tag_meta_tags_service(&database, tag.id, names(257))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("at most 256"), "{error}");
+        let kept = get_tag_links_service(&database, tag.id).expect("links");
+        assert_eq!(kept.meta_tags.len(), 256, "a refused write changes nothing");
+    }
+
+    #[test]
+    fn a_gif_with_one_zero_dimension_is_refused_as_unreadable() {
+        // The logical screen of the GIF (width, then height, little-endian u16 at
+        // bytes 6 and 8) is what the decoder reports as the size of the picture.
+        let gif = encoded(&thirds(8, 8), ImageFormat::Gif);
+        for (width, height) in [(0u16, 8u16), (8, 0), (0, 0)] {
+            let mut bytes = gif.clone();
+            bytes[6..8].copy_from_slice(&width.to_le_bytes());
+            bytes[8..10].copy_from_slice(&height.to_le_bytes());
+            assert_eq!(
+                refusal(encode_tag_icon(&bytes)),
+                tag_errors::ICON_UNREADABLE,
+                "{width}x{height}"
+            );
+        }
     }
 
     #[test]

@@ -539,6 +539,14 @@ mod tests {
             Err("Invalid hasNoTags meta filter".to_string())
         );
         assert_eq!(
+            begin(
+                Some(super::AssetMetaFilterInput::HasNoTags { tag_count: 0 }),
+                "owner"
+            ),
+            Ok(()),
+            "an asset without any tag is a valid filter"
+        );
+        assert_eq!(
             super::validate_summary_batch(&[1; 257]),
             Err("At most 256 asset IDs are allowed".to_string())
         );
@@ -673,6 +681,135 @@ mod tests {
         super::delete_asset_service(asset_id, &state).expect("a poisoned lock is not busy");
         assert!(!source.exists());
         assert_eq!(indexed_assets(&state), 0);
+    }
+
+    fn favorite_of(state: &crate::app::state::AppState, asset_id: i64) -> bool {
+        let conn = state.database.admit().unwrap().connection().unwrap();
+        conn.query_row(
+            "SELECT is_favorite FROM assets WHERE id = ?1",
+            [asset_id],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    fn media_group_of(
+        state: &crate::app::state::AppState,
+        asset_id: i64,
+    ) -> (Option<String>, Option<f64>) {
+        let conn = state.database.admit().unwrap().connection().unwrap();
+        conn.query_row(
+            "SELECT media_group_key, media_group_order FROM assets WHERE id = ?1",
+            [asset_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_bulk_tag_merge_ignores_non_positive_ids_and_repeats() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (state, asset_id, _) = delete_test_state(tmp.path());
+        let summary = super::merge_asset_tags_bulk_service(
+            vec![0, -3, asset_id, asset_id],
+            vec!["trip".to_string(), "beach".to_string()],
+            &state,
+        )
+        .expect("merge");
+        assert_eq!(summary.processed_asset_ids, [asset_id]);
+        assert_eq!(summary.processed_assets, 1);
+        assert_eq!(summary.updated_asset_ids, [asset_id]);
+        let conn = state.database.admit().unwrap().connection().unwrap();
+        let tags = crate::db::get_asset_details(&conn, asset_id)
+            .unwrap()
+            .expect("details")
+            .tags;
+        assert_eq!(tags, ["beach", "trip"]);
+    }
+
+    #[test]
+    fn setting_a_favorite_stores_it_and_clearing_removes_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (state, asset_id, _) = delete_test_state(tmp.path());
+        assert!(!favorite_of(&state, asset_id));
+        super::set_asset_favorite_service(asset_id, true, &state).expect("favorite");
+        assert!(favorite_of(&state, asset_id));
+        super::set_asset_favorite_service(asset_id, false, &state).expect("unfavorite");
+        assert!(!favorite_of(&state, asset_id));
+    }
+
+    #[test]
+    fn a_media_group_key_is_trimmed_and_a_blank_or_non_finite_value_clears_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (state, asset_id, _) = delete_test_state(tmp.path());
+        super::set_asset_media_group_service(
+            asset_id,
+            Some("  trip  ".to_string()),
+            Some(2.5),
+            &state,
+        )
+        .expect("set group");
+        assert_eq!(
+            media_group_of(&state, asset_id),
+            (Some("trip".to_string()), Some(2.5))
+        );
+
+        super::set_asset_media_group_service(asset_id, Some("   ".to_string()), Some(1.0), &state)
+            .expect("blank key");
+        assert_eq!(
+            media_group_of(&state, asset_id).0,
+            None,
+            "a blank key is no group"
+        );
+
+        super::set_asset_media_group_service(
+            asset_id,
+            Some("trip".to_string()),
+            Some(f64::NAN),
+            &state,
+        )
+        .expect("non-finite order");
+        assert_eq!(
+            media_group_of(&state, asset_id),
+            (Some("trip".to_string()), None),
+            "a non-finite order is stored as none"
+        );
+    }
+
+    #[test]
+    fn a_bulk_media_group_write_trims_the_key_and_ignores_non_positive_ids_and_repeats() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (state, asset_id, _) = delete_test_state(tmp.path());
+        let update = |asset_id: i64, order: Option<f64>| super::BulkMediaGroupUpdateInput {
+            asset_id,
+            media_group_order: order,
+        };
+        let updates = || {
+            vec![
+                update(0, Some(9.0)),
+                update(-1, Some(8.0)),
+                update(asset_id, Some(1.0)),
+                update(asset_id, Some(7.0)),
+            ]
+        };
+        let summary =
+            super::set_assets_media_group_bulk_service(updates(), Some("  trip ".into()), &state)
+                .expect("bulk group");
+        assert_eq!(summary.processed_asset_ids, [asset_id]);
+        assert_eq!(summary.processed_assets, 1);
+        assert_eq!(summary.updated_assets, 1);
+        assert_eq!(summary.media_group_key.as_deref(), Some("trip"));
+        assert_eq!(
+            media_group_of(&state, asset_id),
+            (Some("trip".to_string()), Some(1.0)),
+            "the first update of an asset wins"
+        );
+
+        let cleared =
+            super::set_assets_media_group_bulk_service(updates(), Some("  ".into()), &state)
+                .expect("blank key");
+        assert_eq!(cleared.media_group_key, None);
+        assert_eq!(media_group_of(&state, asset_id).0, None);
     }
 
     #[test]
@@ -856,6 +993,10 @@ mod animation_backfill_tests {
             }
             assert!(batches < 10, "the run ends");
         }
+        assert_eq!(
+            batches, 2,
+            "a batch that found candidates asks for another; the one past the cursor ends the run"
+        );
         assert_eq!(animated, 1);
         assert_eq!(
             flags(),

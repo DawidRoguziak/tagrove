@@ -625,3 +625,40 @@ pub struct AnimationBackfill {
     /// Whether another batch may find work.
     pub more: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::TagQueryImpact;
+
+    fn tags(names: &[&str], tag_count_changed: bool) -> TagQueryImpact {
+        TagQueryImpact::Tags {
+            changed_tags: names.iter().map(ToString::to_string).collect(),
+            tag_count_changed,
+        }
+    }
+
+    #[test]
+    fn a_union_of_tag_impacts_merges_sorted_names_and_keeps_a_changed_count() {
+        for (left, right) in [(true, false), (false, true), (true, true)] {
+            let mut impact = tags(&["b", "a"], left);
+            impact.union(tags(&["c", "a"], right));
+            assert_eq!(impact, tags(&["a", "b", "c"], true), "{left} {right}");
+        }
+        let mut impact = tags(&["a"], false);
+        impact.union(tags(&["a"], false));
+        assert_eq!(impact, tags(&["a"], false));
+    }
+
+    #[test]
+    fn a_union_with_none_or_all_keeps_the_wider_impact() {
+        let mut impact = TagQueryImpact::None;
+        impact.union(tags(&["a"], true));
+        assert_eq!(impact, tags(&["a"], true));
+        impact.union(TagQueryImpact::None);
+        assert_eq!(impact, tags(&["a"], true));
+        impact.union(TagQueryImpact::All);
+        assert_eq!(impact, TagQueryImpact::All);
+        impact.union(tags(&["a"], false));
+        assert_eq!(impact, TagQueryImpact::All);
+    }
+}

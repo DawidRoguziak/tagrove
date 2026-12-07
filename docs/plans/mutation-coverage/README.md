@@ -1,6 +1,6 @@
 # Pokrycie mutacyjne rdzenia i klienta
 
-Plan wieloetapowy. Stan: **etapy 0 (przygotowanie), R1, R2, R3, R4, R5 i R6 zrobione; etapy R7 i K1–K13 czekają.** Cel: przejść całym `cargo xtask mutants` po `media_tagger_core` i `media_tagger_client` w grupach, które da się uruchomić, przejrzeć i naprawić w jednym podejściu, i dopisać testy tam, gdzie przeżyły mutanty, które znaczą brakujący test.
+Plan wieloetapowy. Stan: **etapy 0 (przygotowanie) i R1–R7 (cały rdzeń) zrobione; etapy K1–K13 czekają.** Cel: przejść całym `cargo xtask mutants` po `media_tagger_core` i `media_tagger_client` w grupach, które da się uruchomić, przejrzeć i naprawić w jednym podejściu, i dopisać testy tam, gdzie przeżyły mutanty, które znaczą brakujący test.
 
 ## Stan wyjściowy
 
@@ -356,6 +356,7 @@ cargo xtask mutants --crate client --all --jobs 4 \
 | R4 | 187/48/0/114 (`--list`: 349) | 0 (0/0); zostaje 15 missed (równoważny/szum, `survivors.md`), 0 timeout | 20 testów: 11 w nowym `db/schema_edge_tests.rs`, 3 w `app/instance_lock.rs`, 2 w `db/connections.rs`, 2 w `db/thumbnails.rs`, po 1 w `db/tag_catalog.rs` i `db/tag_definitions.rs` | 1 (bez uwag) | `test(core): mutation coverage R4 schema, tag catalog, startup and locks` |
 | R5 | 191/80/0/37 (`--list`: 308) | 0 (0/0); zostaje 24 missed (równoważny/szum, `survivors.md`), 0 timeout | 24 testy: 13 w `media_header.rs`, 6 w `services/scan_service.rs`, 5 w `indexer.rs` | 2 (runda 1: 1 uwaga w planie, poprawiona; runda 2 bez uwag) | `test(core): mutation coverage R5 scan, indexing and media headers` |
 | R6 | 292/77/0/126 (`--list`: 495; przebieg w dwóch częściach, patrz niżej) | 0 (0/0); zostaje 11 missed (równoważny/szum, `survivors.md`) i 2 timeout (patrz niżej) | 21 testów: 10 w `thumbs.rs`, 8 w `services/thumb_service.rs`, 3 w `services/thumb_scheduler.rs` + 1 wzmocniona asercja (`request_thumbnail_serves_existing_thumbnail_bytes`) | 2 (runda 1: 1 uwaga – mutant w `remove_owned_thumbnail_file` nie był równoważny dla gniazda w korzeniu, dopisany test; runda 2 bez uwag) | `test(core): mutation coverage R6 thumbnails` |
+| R7 | 80/42/0/198 (`--list`: 320; `--jobs 2`) | 0 (0/0); zostaje 8 missed (równoważny/szum, `survivors.md`), 0 timeout | 13 testów: 4 w `usecases/assets.rs`, 4 w `usecases/tags.rs`, 2 w `usecases/scan.rs`, 2 w nowym module testów `models.rs`, 1 w nowym module testów `usecases/thumbs.rs` + 3 rozszerzone (`validation_errors_keep_their_wire_text`, `a_backfill_reads_unknown_flags_in_batches_and_ends_after_one_pass`, `the_source_file_must_be_a_file_within_the_size_limit`) | 2 (runda 1: 1 uwaga – wiersz R7 trafił do tabeli „Grupy” zamiast „Stan realizacji”, przeniesiony; runda 2 bez uwag) | `test(core): mutation coverage R7 use cases and small modules` |
 
 Otwarte po R1:
 
@@ -386,3 +387,8 @@ Otwarte po R6:
 - Pierwszy przebieg etapu zatrzymał się po 224 z 495 mutantów (sygnał SIGTERM z zewnątrz, kod 143, bez przyczyny w logu runnera ani cargo-mutants); pozostałe 271 poszły drugim przebiegiem z `--re` wybierającym dokładnie te mutanty. Liczby „przed” to suma obu części.
 - 2 mutanty kończą się `timeout` w ponownym przebiegu, choć w pierwszym były `caught`: `>=` na `<` w `render_bulk_thumbnails_inner` (`thumb_service.rs:316`, koordynator czeka na wynik, którego nie będzie, do 180-sekundowego limitu zastoju) i `>` na `==` w `wait_next_render_result_with_stall` (`thumb_service.rs:532`, limit zastoju nigdy nie zachodzi). Testy na nich wiszą; jak w R1 i R3 profil nextest `mutants` przy `fail-fast` czeka na zawieszone testy.
 - `services/thumb_scheduler.rs` i `services/thumb_service.rs` mają mieszane końce linii (CRLF i LF), jako jedyne pliki w repozytorium. `cargo fmt --check` je przepuszcza, ale `cargo fmt` zamienia całe pliki na LF; etap zachował końce linii, żeby diff obejmował tylko testy. Kandydat do osobnej zmiany.
+
+Otwarte po R7:
+
+- Od R7 przebiegi idą z `--jobs 2` zamiast `--jobs 4` (decyzja z 2026-12-07: presja pamięci). Pierwszy przebieg 320 mutantów trwał 22,5 min, ponowny (110 mutantów z funkcji z ocalałymi, `--re`) 15 min; czasy w tabeli „Grupy” są szacunkiem dla `--jobs 4`. Przebieg nie został przerwany.
+- GIF z zerową szerokością albo wysokością ekranu logicznego przechodzi przez `into_decoder()` i zatrzymuje go dopiero sprawdzenie `width == 0 || height == 0` w `encode_tag_icon`; teraz pilnuje tego test `a_gif_with_one_zero_dimension_is_refused_as_unreadable`. Obserwacja, nie błąd.

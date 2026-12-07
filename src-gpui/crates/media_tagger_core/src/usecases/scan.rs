@@ -133,7 +133,7 @@ mod tests {
 
     use super::{
         add_scan_root_service, list_scan_roots_service, remove_scan_root_service,
-        rescan_all_roots_service, scan_folder_service,
+        rescan_all_roots_service, scan_folder_service, set_scan_root_auto_scan_service,
     };
 
     #[test]
@@ -231,6 +231,53 @@ mod tests {
         assert!(list_scan_roots_service(&state)
             .expect("list roots")
             .is_empty());
+    }
+
+    #[test]
+    fn a_regular_file_is_refused_as_a_scan_folder_and_registers_no_root() {
+        let tmp = tempdir().expect("tempdir");
+        let db_path = tmp.path().join("media.db");
+        let thumbs_dir = tmp.path().join("thumbs");
+        let conn = db::open_connection(&db_path).expect("open db");
+        db::init_schema(&conn).expect("init schema");
+        drop(conn);
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
+        let file = tmp.path().join("photo.jpg");
+        fs::write(&file, b"not a folder").expect("write file");
+        let file = file.to_string_lossy().to_string();
+        let sink =
+            |_progress: crate::models::ScanProgress| -> crate::error::AppResult<()> { Ok(()) };
+
+        let expected = "Folder path does not exist or is not a directory".to_string();
+        assert_eq!(
+            scan_folder_service(file.clone(), &state, &sink).map(|_| ()),
+            Err(expected.clone())
+        );
+        assert_eq!(add_scan_root_service(file, &state), Err(expected));
+        assert!(list_scan_roots_service(&state)
+            .expect("list roots")
+            .is_empty());
+    }
+
+    #[test]
+    fn the_auto_scan_flag_of_a_root_is_stored_in_both_directions() {
+        let tmp = tempdir().expect("tempdir");
+        let db_path = tmp.path().join("media.db");
+        let thumbs_dir = tmp.path().join("thumbs");
+        let conn = db::open_connection(&db_path).expect("open db");
+        db::init_schema(&conn).expect("init schema");
+        drop(conn);
+        let root = tmp.path().join("library");
+        fs::create_dir_all(&root).expect("create root");
+        let root = root.to_string_lossy().to_string();
+        let state = app_state_at(&db_path, &thumbs_dir, 1);
+        add_scan_root_service(root.clone(), &state).expect("add root");
+        let flag = || list_scan_roots_service(&state).expect("list roots")[0].auto_scan_on_startup;
+        assert!(!flag(), "a new root does not scan on startup");
+        set_scan_root_auto_scan_service(root.clone(), true, &state).expect("enable");
+        assert!(flag());
+        set_scan_root_auto_scan_service(root, false, &state).expect("disable");
+        assert!(!flag());
     }
 
     #[test]

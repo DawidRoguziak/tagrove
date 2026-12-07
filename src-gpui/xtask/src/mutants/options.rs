@@ -166,8 +166,10 @@ pub fn cargo_mutants_args(options: &RunOptions, diff_file: Option<&str>) -> Vec<
     for glob in &options.files {
         args.extend(["--file".to_owned(), glob.clone()]);
     }
+    // One argument: a regex that starts with `-` (`-= with /=`) would otherwise be read by
+    // cargo-mutants as an option of its own.
     for re in &options.res {
-        args.extend(["--re".to_owned(), re.clone()]);
+        args.push(format!("--re={re}"));
     }
     if let Some(shard) = &options.shard {
         args.extend(["--shard".to_owned(), shard.clone()]);
@@ -325,8 +327,13 @@ mod tests {
         assert!(!args.iter().any(|arg| arg == "--in-place"));
         let filtered =
             cargo_mutants_args(&parse(&["--re", "parse_filter_tags"]).expect("ok"), None);
-        let at = filtered.iter().position(|arg| arg == "--re").expect("--re");
-        assert_eq!(filtered[at + 1], "parse_filter_tags");
+        assert!(filtered.iter().any(|arg| arg == "--re=parse_filter_tags"));
+        let dashed =
+            cargo_mutants_args(&parse(&["--re", "-= with /= in align"]).expect("ok"), None);
+        assert!(dashed.iter().any(|arg| arg == "--re=-= with /= in align"));
+        assert!(!dashed
+            .iter()
+            .any(|arg| arg == "--re" || arg.starts_with("-= ")));
         assert!(!cargo_mutants_args(&parse(&["--all"]).expect("ok"), None)
             .iter()
             .any(|arg| arg == "--in-diff"));
@@ -342,7 +349,7 @@ mod tests {
         .expect("ok");
         assert_eq!(
             cargo_mutants_args(&options, Some("/work/out/run-input/diff.patch")).join(" "),
-            "mutants --dir /work/src --config /work/src/.config/mutants.toml --output /work/out/run --jobs 2 --package media_tagger_client --package media_tagger_core --file a/** --re x --shard 1/4 --in-diff /work/out/run-input/diff.patch --list"
+            "mutants --dir /work/src --config /work/src/.config/mutants.toml --output /work/out/run --jobs 2 --package media_tagger_client --package media_tagger_core --file a/** --re=x --shard 1/4 --in-diff /work/out/run-input/diff.patch --list"
         );
         assert_eq!(
             cargo_mutants_args(&parse(&["--all"]).expect("ok"), None).join(" "),

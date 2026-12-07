@@ -274,3 +274,120 @@ impl DetailsCache {
         Some((flight.waiters, answer))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use media_tagger_core::models::{AssetDetails, AssetSummary};
+
+    use super::{DetailsCache, LoadStart};
+    use crate::{
+        library::{query::Ticket, tag_state::AssetTagState},
+        model::{RequestToken, Tokens},
+    };
+
+    fn details(id: i64) -> AssetDetails {
+        AssetDetails {
+            summary: AssetSummary {
+                id,
+                file_name: format!("{id}.jpg"),
+                preview_path: None,
+                kind: "image".into(),
+                modified_at: 1,
+                width: Some(10),
+                height: Some(10),
+                duration_ms: None,
+                thumb_version: "0123456789abcdef".into(),
+                is_favorite: false,
+                media_group_key: None,
+                media_group_order: None,
+            },
+            path: format!("/synthetic/{id}.jpg"),
+            size_bytes: 10,
+            thumb_path: None,
+            tags: vec!["cat".to_owned()],
+        }
+    }
+
+    fn request(start: LoadStart) -> RequestToken {
+        match start {
+            LoadStart::Request(token) => token,
+            other => panic!("expected a new read, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_cache_is_empty_until_details_are_stored() {
+        let mut cache = DetailsCache::new();
+        let mut tags = AssetTagState::new();
+        assert!(cache.is_empty());
+        cache.put(&mut tags, Arc::new(details(1)), cache.generation());
+        assert!(!cache.is_empty());
+        assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn a_read_is_in_flight_from_its_start_until_its_reply() {
+        let mut cache = DetailsCache::new();
+        let mut tags = AssetTagState::new();
+        let mut tokens = Tokens::default();
+        assert_eq!(cache.in_flight(), 0);
+        let token = request(cache.begin_load(&mut tags, &mut tokens, Ticket(1), 1));
+        assert_eq!(cache.in_flight(), 1);
+        assert!(cache.finish_load(&mut tags, token, Ok(None)).is_some());
+        assert_eq!(cache.in_flight(), 0);
+    }
+
+    #[test]
+    fn details_of_a_cleared_generation_are_not_stored() {
+        let mut cache = DetailsCache::new();
+        let mut tags = AssetTagState::new();
+        let before = cache.generation();
+        cache.clear();
+        cache.put(&mut tags, Arc::new(details(1)), before);
+        assert_eq!(cache.len(), 0);
+        assert!(cache.get(&tags, 1).is_none());
+
+        cache.put(&mut tags, Arc::new(details(1)), cache.generation());
+        assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn remove_tells_whether_the_asset_was_cached() {
+        let mut cache = DetailsCache::new();
+        let mut tags = AssetTagState::new();
+        cache.put(&mut tags, Arc::new(details(1)), cache.generation());
+        assert!(cache.remove(1));
+        assert!(!cache.remove(1), "already gone");
+        assert!(!cache.remove(2), "never cached");
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn the_late_reply_of_a_cleared_read_leaves_the_newer_read_of_the_asset_pending() {
+        let mut cache = DetailsCache::new();
+        let mut tags = AssetTagState::new();
+        let mut tokens = Tokens::default();
+        let old = request(cache.begin_load(&mut tags, &mut tokens, Ticket(1), 7));
+        assert_eq!(cache.clear(), [Ticket(1)]);
+        let newer = request(cache.begin_load(&mut tags, &mut tokens, Ticket(2), 7));
+        assert_ne!(old, newer);
+
+        let (waiters, answer) = cache
+            .finish_load(&mut tags, old, Ok(Some(details(7))))
+            .expect("asked for");
+        assert!(waiters.is_empty(), "the clear answered its readers");
+        assert!(matches!(answer, Ok(None)), "an obsolete generation");
+
+        // The newer read is still the one the asset's readers share.
+        assert!(matches!(
+            cache.begin_load(&mut tags, &mut tokens, Ticket(3), 7),
+            LoadStart::Joined
+        ));
+        let (waiters, _) = cache
+            .finish_load(&mut tags, newer, Ok(None))
+            .expect("asked for");
+        assert_eq!(waiters, [Ticket(2), Ticket(3)]);
+    }
+}

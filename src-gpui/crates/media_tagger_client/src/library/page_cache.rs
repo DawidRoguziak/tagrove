@@ -598,4 +598,60 @@ mod tests {
         assert!(!cache.is_active(0));
         assert!(cache.version() > version);
     }
+
+    #[test]
+    fn a_cache_is_empty_until_rows_are_stored() {
+        let mut cache = PageCache::new(2);
+        assert!(cache.is_empty());
+        cache.merge(0, page(0, 2), Merge::Replace, 2);
+        assert!(!cache.is_empty());
+        cache.reset();
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn a_replace_counts_the_pages_it_keeps_as_fallback() {
+        let mut cache = PageCache::new(2);
+        cache.merge(0, page(0, 2), Merge::Replace, 8);
+        cache.set_demand(2, 5, 8);
+        cache.merge(2, page(2, 2), Merge::Page, 8);
+        cache.merge(4, page(4, 2), Merge::Page, 8);
+        cache.merge(6, page(6, 2), Merge::Page, 8);
+        assert_eq!(cache.fallback_page_count(), 0);
+
+        cache.merge(0, vec![row(11), row(12)], Merge::Replace, 8);
+        assert_eq!(cache.fallback_page_count(), 2, "pages 2 and 4, not 6");
+    }
+
+    #[test]
+    fn the_demanded_range_is_reported_as_the_viewport() {
+        let mut cache = PageCache::new(2);
+        assert_eq!(cache.viewport(), None);
+        let span = cache.set_demand(2, 5, 8);
+        assert_eq!(span, Some(PageSpan { first: 2, last: 4 }));
+        assert_eq!(cache.viewport(), span);
+
+        assert_eq!(cache.set_demand(0, 0, 0), None);
+        assert_eq!(cache.viewport(), None);
+    }
+
+    #[test]
+    fn releasing_the_active_pages_lets_eviction_take_them() {
+        let mut cache = PageCache::new(1);
+        cache.merge(0, page(0, 1), Merge::Replace, 100);
+        cache.set_demand(0, 0, 100);
+        assert!(cache.is_active(0));
+
+        cache.release_active();
+        assert!(!cache.is_active(0));
+        assert_eq!(
+            cache.viewport(),
+            Some(PageSpan { first: 0, last: 0 }),
+            "the demanded range itself stays"
+        );
+        for offset in 1..=MAX_CACHED_PAGES {
+            cache.merge(offset, page(offset, 1), Merge::Page, 100);
+        }
+        assert!(!cache.has_page(0), "nothing protects the oldest page now");
+    }
 }

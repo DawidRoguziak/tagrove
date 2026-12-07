@@ -23,7 +23,7 @@ use crate::{
     exec::{Executor, ManualExecutor, ThreadExecutor},
     library::{
         LibraryFilters, QueryConfig, QueryError, QueryInput, TagEdit, TagStateError, Ticket,
-        MAX_CACHED_DETAILS,
+        VocabularyInput, MAX_CACHED_DETAILS,
     },
     model::Driver,
 };
@@ -1978,4 +1978,112 @@ fn new_filters_empty_the_details_cache_but_keep_the_tag_lists() {
         2,
         "read again for the new query"
     );
+}
+
+#[test]
+fn vocabulary_reads_in_flight_together_are_each_answered_once() {
+    let mut fx = Fixture::new();
+    let (first, second, third) = (fx.ticket(), fx.ticket(), fx.ticket());
+    fx.send(LibraryInput::Vocabulary(VocabularyInput::Refresh {
+        ticket: Some(first),
+    }));
+    fx.send(LibraryInput::Vocabulary(
+        VocabularyInput::RefreshAfterDefinitionWrite {
+            ticket: Some(second),
+        },
+    ));
+    fx.send(LibraryInput::Vocabulary(
+        VocabularyInput::RefreshAfterMutation {
+            vocabulary_changed: true,
+            ticket: Some(third),
+        },
+    ));
+    fx.settle();
+
+    let mut answered: Vec<Ticket> = fx
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            LibraryEvent::VocabularySettled { ticket, result } => {
+                assert!(result.is_ok());
+                Some(ticket)
+            }
+            _ => None,
+        })
+        .collect();
+    answered.sort_by_key(|ticket| ticket.0);
+    assert_eq!(answered, [first, second, third]);
+}
+
+#[test]
+fn a_maintenance_that_was_never_granted_does_not_reset_the_library_when_it_ends() {
+    let mut fx = Fixture::loaded();
+    fx.fake.on_set_asset_favorite(|_, _| Ok(()));
+    fx.mutate(favorite(1, true)); // still running: the barrier cannot be granted
+    let maintenance = fx.ticket();
+    fx.send(LibraryInput::BeginMaintenance {
+        ticket: maintenance,
+    });
+    assert!(!fx
+        .events()
+        .iter()
+        .any(|event| matches!(event, LibraryEvent::MaintenanceReady { .. })));
+    let epoch = fx.library().tags().epoch();
+
+    fx.send(LibraryInput::EndMaintenance {
+        ticket: maintenance,
+        reset: Some(LibraryReset::Cleared),
+    });
+
+    assert!(!fx.library().maintenance_active());
+    assert_eq!(fx.library().tags().epoch(), epoch);
+    assert_eq!(fx.tags(1), Some(list(&["cat"])));
+    assert_eq!(fx.library().query().total(), 1);
+    assert!(!fx.library().known_tags().is_empty());
+}
+
+#[test]
+fn a_granted_maintenance_that_ends_after_disposal_does_not_reset_the_library() {
+    let mut fx = Fixture::loaded();
+    let maintenance = fx.ticket();
+    fx.send(LibraryInput::BeginMaintenance {
+        ticket: maintenance,
+    });
+    assert!(fx.events().iter().any(
+        |event| matches!(event, LibraryEvent::MaintenanceReady { ticket } if *ticket == maintenance)
+    ));
+    let epoch = fx.library().tags().epoch();
+    fx.send(LibraryInput::Dispose);
+
+    fx.send(LibraryInput::EndMaintenance {
+        ticket: maintenance,
+        reset: Some(LibraryReset::Cleared),
+    });
+
+    assert!(!fx.library().maintenance_active());
+    assert_eq!(fx.library().tags().epoch(), epoch);
+}
+
+#[test]
+fn a_deletion_that_no_asset_took_answers_at_once_without_reading_again() {
+    let mut fx = Fixture::loaded();
+    fx.fake.on_delete_asset(|_| Ok(deleted()));
+    let removing = fx.mutate(Mutation::DeleteAsset { asset_id: 1 });
+    // The library changed while the deletion was out: its token is of another identity.
+    fx.send(LibraryInput::Reset(LibraryReset::Identity));
+    let (queries, tag_reads) = (fx.calls("start_asset_query"), fx.calls("list_tags"));
+
+    fx.answer_next();
+    let mut events = fx.events();
+    assert!(
+        matches!(
+            settled(&mut events, removing),
+            Some(Ok(MutationOutcome::Deleted(_)))
+        ),
+        "answered with the backend's outcome, not after a refresh"
+    );
+    assert!(commits(&events).is_empty());
+    fx.settle();
+    assert_eq!(fx.calls("start_asset_query"), queries);
+    assert_eq!(fx.calls("list_tags"), tag_reads);
 }

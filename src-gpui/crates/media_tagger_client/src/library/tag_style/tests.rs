@@ -1,8 +1,8 @@
 use media_tagger_core::models::{TagCategory, TagInfo};
 
 use super::{
-    black_or_white_over, composite_over, contrast_ratio, readable_text_color, relative_luminance,
-    TagStyle, BLACK, WHITE,
+    black_or_white_over, composite_over, contrast_ratio, pack, readable_text_color,
+    relative_luminance, TagStyle, BLACK, WHITE,
 };
 
 fn tag(category_id: Option<i64>, text: Option<u32>, bg: Option<u32>) -> TagInfo {
@@ -166,4 +166,55 @@ fn text_over_prefers_the_resolved_colour_then_the_computed_one() {
         Some(0x1234_56ff)
     );
     assert_eq!(TagStyle::default().text_over(surface, WHITE, BLACK), None);
+}
+
+#[test]
+fn a_style_with_only_one_colour_is_not_themed() {
+    let only_background = TagStyle {
+        text_color: None,
+        bg_color: Some(0x3366_99ff),
+    };
+    let only_text = TagStyle {
+        text_color: Some(0xffff_ffff),
+        bg_color: None,
+    };
+    assert!(!only_background.is_themed());
+    assert!(!only_text.is_themed());
+}
+
+#[test]
+fn a_dark_channel_is_scaled_linearly_for_the_luminance() {
+    // 10 / 255 is below the sRGB knee, so the linear segment value / 12.92 applies.
+    let expected = 10.0 / 255.0 / 12.92;
+    assert!((relative_luminance([10, 10, 10]) - expected).abs() < 1e-6);
+}
+
+#[test]
+fn a_tie_between_the_candidates_keeps_dark() {
+    // Both candidates are fully transparent: each is seen as the ground itself.
+    let light = 0x1111_1100;
+    let dark = 0x2222_2200;
+    assert_eq!(
+        readable_text_color(0x3366_99ff, 0xffff_ffff, light, dark),
+        dark
+    );
+}
+
+#[test]
+fn pack_makes_an_opaque_colour_from_red_green_and_blue() {
+    assert_eq!(pack([0x12, 0x34, 0x56]), 0x1234_56ff);
+    assert_eq!(pack([0, 0, 0]), BLACK);
+    assert_eq!(pack([0xff, 0xff, 0xff]), WHITE);
+}
+
+#[test]
+fn translucent_candidates_are_judged_over_the_composited_ground() {
+    // Over the grey ground 0x80 the half-transparent white is seen as 0xc0 and the
+    // faint black as 0x70: white has the higher contrast.
+    let light = 0xffff_ff80;
+    let dark = 0x0000_0020;
+    assert_eq!(readable_text_color(0x8080_80ff, WHITE, light, dark), light);
+    // Over a white ground the same pair flips: the faint black is seen as about 0xdf and
+    // the half-transparent white is the ground itself.
+    assert_eq!(readable_text_color(WHITE, BLACK, light, dark), dark);
 }

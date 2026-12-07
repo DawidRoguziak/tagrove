@@ -353,3 +353,219 @@ fn an_unchanged_detail_read_does_not_move_the_revision() {
     assert!(state.publish_details(1, list(&["dog"]), &token));
     assert_eq!(state.revision(), revision + 1);
 }
+
+/// Publishes a tag list for each asset of `ids`: one idle, unpinned record each.
+fn publish_idle(state: &mut AssetTagState, ids: std::ops::RangeInclusive<i64>) {
+    for id in ids {
+        let token = state.capture_generation(id);
+        assert!(state.publish_details(id, list(&["cached"]), &token));
+    }
+}
+
+const BEYOND_THE_BOUND: i64 = MAX_INACTIVE_RECORDS as i64 + 1;
+
+#[test]
+fn a_token_reports_the_identity_epoch_it_was_captured_in() {
+    let mut state = AssetTagState::new();
+    let first = state.capture_generation(1);
+    state.reset();
+    state.reset();
+    let third = state.capture_generation(1);
+    assert_eq!(first.epoch(), 0);
+    assert_eq!(third.epoch(), 2);
+}
+
+#[test]
+fn disposal_is_reported_only_after_dispose() {
+    let mut state = AssetTagState::new();
+    assert!(!state.is_disposed());
+    state.dispose();
+    assert!(state.is_disposed());
+}
+
+#[test]
+fn exactly_the_bound_of_idle_records_is_kept_and_the_next_one_evicts_the_oldest() {
+    let mut state = AssetTagState::new();
+    let oldest = state.capture_generation(1);
+    assert!(state.publish_details(1, list(&["first"]), &oldest));
+    publish_idle(&mut state, 2..=MAX_INACTIVE_RECORDS as i64);
+    assert!((1..=MAX_INACTIVE_RECORDS as i64).all(|id| state.is_known(id)));
+    assert!(state.is_current(&oldest));
+
+    publish_idle(&mut state, BEYOND_THE_BOUND..=BEYOND_THE_BOUND);
+    assert!(!state.is_known(1));
+    assert!(!state.is_current(&oldest));
+    assert!((2..=BEYOND_THE_BOUND).all(|id| state.is_known(id)));
+}
+
+#[test]
+fn reading_a_record_makes_it_the_most_recently_used_one() {
+    let mut state = AssetTagState::new();
+    publish_idle(&mut state, 1..=MAX_INACTIVE_RECORDS as i64);
+    assert!(state.get(1).is_some());
+
+    publish_idle(&mut state, BEYOND_THE_BOUND..=BEYOND_THE_BOUND);
+    assert!(state.is_known(1), "the read kept it");
+    assert!(!state.is_known(2), "the least recently used one went");
+}
+
+#[test]
+fn a_peek_leaves_the_place_of_a_record_in_the_inactive_list() {
+    let mut state = AssetTagState::new();
+    publish_idle(&mut state, 1..=MAX_INACTIVE_RECORDS as i64);
+    assert!(state.peek(1).is_some());
+
+    publish_idle(&mut state, BEYOND_THE_BOUND..=BEYOND_THE_BOUND);
+    assert!(!state.is_known(1));
+}
+
+#[test]
+fn every_pin_needs_its_own_unpin_before_the_record_can_be_evicted() {
+    let mut state = AssetTagState::new();
+    state.pin(1);
+    state.pin(1);
+    let token = state.capture_generation(1);
+    assert!(state.publish_details(1, list(&["pinned"]), &token));
+    state.unpin(1);
+
+    publish_idle(&mut state, 2..=BEYOND_THE_BOUND + 1);
+    assert!(state.is_known(1), "one pin is left");
+
+    state.unpin(1);
+    publish_idle(&mut state, 1000..=1000 + BEYOND_THE_BOUND);
+    assert!(!state.is_known(1), "the last unpin made it evictable");
+}
+
+#[test]
+fn an_unpin_without_a_pin_changes_nothing() {
+    let mut state = AssetTagState::new();
+    let token = state.capture_generation(1);
+    assert!(state.publish_details(1, list(&["cat"]), &token));
+    state.unpin(1);
+    assert!(state.is_known(1));
+    assert!(state.is_current(&token));
+}
+
+#[test]
+fn a_detail_read_of_a_disposed_state_is_never_published() {
+    let mut state = AssetTagState::new();
+    let token = state.capture_generation(1);
+    state.dispose();
+    assert!(!state.publish_details(1, list(&["late"]), &token));
+    assert!(!state.is_known(1));
+}
+
+#[test]
+fn a_library_turn_that_never_started_leaves_the_cached_tag_lists() {
+    let mut state = AssetTagState::new();
+    let token = state.capture_generation(1);
+    assert!(state.publish_details(1, list(&["cat"]), &token));
+
+    let unused = state.enqueue_library_mutation().unwrap();
+    assert!(state.release(unused.turn).is_empty());
+    assert!(state.is_known(1));
+    assert!(state.is_current(&token));
+
+    let used = state.enqueue_library_mutation().unwrap();
+    assert_eq!(state.begin(used.turn), Ok(Vec::new()));
+    state.release(used.turn);
+    assert!(
+        !state.is_known(1),
+        "a started selection write drops the lists"
+    );
+    assert!(!state.is_current(&token));
+}
+
+#[test]
+fn a_write_cannot_settle_after_disposal() {
+    let mut state = AssetTagState::new();
+    let (_, tokens) = begin(&mut state, &[1]);
+    state.dispose();
+    assert!(!state.settle_mutation(&tokens[0], Some(list(&["late"]))));
+    assert!(!state.is_known(1));
+}
+
+#[test]
+fn only_the_running_write_of_an_asset_can_settle_it() {
+    let mut state = AssetTagState::new();
+    let first = state.capture_generation(1);
+    assert!(state.publish_details(1, list(&["old"]), &first));
+    let read = state.capture_generation(1);
+
+    assert!(!state.settle_mutation(&read, Some(list(&["from-a-read"]))));
+    assert_eq!(known(&state, 1), Some(list(&["old"])));
+    assert!(!state.settle_mutation(&read, None));
+
+    let (turn, tokens) = begin(&mut state, &[1]);
+    assert!(state.settle_mutation(&tokens[0], Some(list(&["new"]))));
+    assert!(
+        !state.settle_mutation(&tokens[0], Some(list(&["again"]))),
+        "a write settles once"
+    );
+    state.release(turn);
+    assert_eq!(known(&state, 1), Some(list(&["new"])));
+}
+
+#[test]
+fn a_settled_write_of_an_unpinned_asset_can_be_evicted_again() {
+    let mut state = AssetTagState::new();
+    let (turn, tokens) = begin(&mut state, &[1]);
+    assert!(state.settle_mutation(&tokens[0], Some(list(&["saved"]))));
+    state.release(turn);
+    assert!(state.is_known(1));
+
+    publish_idle(&mut state, 100..=100 + MAX_INACTIVE_RECORDS as i64);
+    assert!(!state.is_known(1));
+}
+
+#[test]
+fn a_settled_write_of_a_pinned_asset_stays_known() {
+    let mut state = AssetTagState::new();
+    state.pin(1);
+    let (turn, tokens) = begin(&mut state, &[1]);
+    assert!(state.settle_mutation(&tokens[0], Some(list(&["saved"]))));
+    state.release(turn);
+
+    publish_idle(&mut state, 100..=100 + BEYOND_THE_BOUND);
+    assert_eq!(known(&state, 1), Some(list(&["saved"])));
+}
+
+#[test]
+fn the_tombstone_of_a_pinned_asset_is_not_evicted() {
+    let mut state = AssetTagState::new();
+    state.pin(1);
+    assert!(state.remove(1, None));
+
+    publish_idle(&mut state, 100..=100 + BEYOND_THE_BOUND);
+    let admission = state.enqueue_mutation(&[1]).unwrap();
+    assert_eq!(
+        state.begin(admission.turn),
+        Err(TagStateError::AssetDeleted)
+    );
+    state.release(admission.turn);
+}
+
+#[test]
+fn the_tombstone_of_an_unpinned_asset_is_evicted_like_any_idle_record() {
+    let mut state = AssetTagState::new();
+    let (turn, _) = begin(&mut state, &[1]);
+    assert!(state.remove(1, None), "deleted while a write held it");
+    state.release(turn);
+    assert!(state.peek_generation(1).is_some());
+
+    publish_idle(&mut state, 100..=100 + MAX_INACTIVE_RECORDS as i64);
+    assert!(state.peek_generation(1).is_none());
+    let admission = state.enqueue_mutation(&[1]).unwrap();
+    assert_eq!(state.begin(admission.turn).unwrap().len(), 1);
+}
+
+#[test]
+fn a_reset_moves_the_revision_also_after_earlier_changes() {
+    let mut state = AssetTagState::new();
+    let token = state.capture_generation(1);
+    assert!(state.publish_details(1, list(&["cat"]), &token));
+    let before = state.revision();
+    assert!(before > 0);
+    state.reset();
+    assert_eq!(state.revision(), before + 1);
+}

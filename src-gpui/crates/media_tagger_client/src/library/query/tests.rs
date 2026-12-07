@@ -2235,3 +2235,52 @@ fn spec_on_the_real_core_an_anchored_refresh_carries_the_visible_page() {
     assert_eq!(driver.model().asset_index(expected[5]), Some(5));
     executor.shutdown();
 }
+
+#[test]
+fn the_gallerys_viewport_is_reported_until_it_is_withdrawn() {
+    let mut fx = Fixture::new(PAGE);
+    fx.linear(5, 8);
+    fx.refresh();
+    assert_eq!(fx.query().viewport(), None);
+
+    fx.send(QueryInput::SetViewport(Some(viewport(2, 3))));
+    assert_eq!(fx.query().viewport(), Some(viewport(2, 3)));
+    fx.send(QueryInput::SetViewport(None));
+    assert_eq!(fx.query().viewport(), None);
+}
+
+#[test]
+fn a_read_at_or_beyond_the_total_answers_at_once_and_requests_no_page() {
+    let mut fx = Fixture::new(PAGE);
+    fx.linear(5, 4);
+    fx.refresh();
+    assert_eq!(fx.query().total(), 4);
+
+    // Index 4 starts the page at offset 4 == total; index 7 lies in a later page.
+    assert_eq!(fx.read(4), Ok(None));
+    assert_eq!(fx.read(7), Ok(None));
+    assert_eq!(fx.calls("get_asset_query_page"), 0);
+
+    // The last row of the result is still read from its page.
+    assert_eq!(fx.read(3), Ok(Some(4)));
+    assert_eq!(fx.page_offsets(), [2]);
+}
+
+#[test]
+fn the_timer_of_a_cancelled_stale_refresh_starts_nothing() {
+    let mut fx = Fixture::new(PAGE);
+    fx.fake
+        .on_start_asset_query(|_| Ok(start(5, 8, 0, &[1])))
+        .on_get_asset_query_page(|_, _, _| Ok(AssetQueryPageResult::Stale));
+    fx.refresh();
+    assert_eq!(fx.read(2), Ok(None)); // stale: timer 1, due at 250 ms
+    fx.advance(Duration::from_millis(100));
+    fx.refresh(); // explicit at 100 ms: cancels it
+    assert_eq!(fx.calls("start_asset_query"), 2);
+    assert_eq!(fx.read(2), Ok(None)); // stale again: timer 2, due at 350 ms
+
+    fx.advance(Duration::from_millis(150)); // 250 ms: timer 1 fires
+    assert_eq!(fx.calls("start_asset_query"), 2, "the old timer is ignored");
+    fx.advance(Duration::from_millis(100)); // 350 ms: timer 2 fires
+    assert_eq!(fx.calls("start_asset_query"), 3);
+}

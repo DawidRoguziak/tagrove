@@ -165,6 +165,18 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K2 | `library/library_model.rs:510` | `replace += with *= in Library::complete_after_refresh` | równoważny | Licznik jest wspólny z `internal_ticket`, który zaraz po każdym `complete_after_refresh` dodaje 1, więc identyfikatory zakończeń dalej rosną i się nie powtarzają. |
+| K2 | `library/page_cache.rs:286` | `replace - with + in PageCache::merge` | równoważny | `unwrap_or` jest nieosiągalne: chroniony zakres obejmuje najwyżej `MAX_CACHED_PAGES` różnych stron, a pętla działa tylko przy większej liczbie stron w `lru`, więc zawsze jest strona niechroniona. |
+| K2 | `library/page_cache.rs:286` | `replace - with / in PageCache::merge` | równoważny | Jak wyżej. |
+| K2 | `library/tag_state.rs:201` | `replace InactiveLru::clear with ()` | równoważny | Po `reset` `clock()` i `pin()` wyjmują każdy ponownie użyty zasób z listy, więc zostają tylko wpisy bez zegara, zawsze najstarsze; przycinanie zdejmuje najpierw je i żaden żywy rekord nie odchodzi wcześniej. |
+| K2 | `library/tag_state.rs:425` | `replace \|\| with && in AssetTagState::publish_details` | równoważny | Zostaje odrzucenie przy niezgodnej generacji, a generacje są unikalne między zegarami i epokami (licznik nie wraca przy `reset`), więc prawdziwy token innego zasobu albo innej epoki zawsze ma inną generację; odróżnić to może tylko token sfałszowany przez prywatne pola. |
+| K2 | `library/tag_style.rs:138:31` | `replace \| with ^ in pack` | równoważny | Kanały i stała alfa zajmują rozłączne bajty, więc `^` daje to samo co `\|`. |
+| K2 | `library/tag_style.rs:138:59` | `replace \| with ^ in pack` | równoważny | Jak wyżej. |
+| K2 | `library/tag_style.rs:138:86` | `replace \| with ^ in pack` | równoważny | Jak wyżej. |
+| K2 | `library/vocabulary.rs:308` | `replace += with *= in KnownTags::reset` | równoważny | `reset` zabiera bieżący przebieg z jego tokenem, a następne odświeżenie samo podbija generację; po `reset` nie ma przebiegu, z którym wartość generacji byłaby porównana. |
+| K2 | `library/mutations.rs:291` | `replace WriteRequest::operation -> &'static str with ""` | szum | Nazwa operacji trafia tylko do komunikatu `WorkerFailed` wykonawcy (etykieta diagnostyczna), nie do zachowania zapisu. |
+| K2 | `library/mutations.rs:291` | `replace WriteRequest::operation -> &'static str with "xyzzy"` | szum | Jak wyżej. |
+| K2 | `library/tag_state.rs:109` | `replace <impl Display for TagStateError>::fmt -> std::fmt::Result with Ok(Default::default())` | szum | Tekst komunikatu; o zachowaniu decyduje wariant błędu, który modele rozróżniają. |
 
 ## K3. client: wyszukiwanie
 

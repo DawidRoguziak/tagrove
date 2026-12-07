@@ -717,8 +717,12 @@ mod tests {
         TagQueryImpact,
     };
 
-    use super::{patches, request_of, Mutation, MutationError, Sent, TagEdit, WriteReply};
-    use crate::backend::MediaGroupUpdate;
+    use media_tagger_core::models::{tag_errors, TagInfo};
+
+    use super::{
+        define_new_tags, patches, request_of, Mutation, MutationError, Sent, TagEdit, WriteReply,
+    };
+    use crate::backend::{BackendError, FakeBackend, MediaGroupUpdate};
 
     fn list(tags: &[&str]) -> Vec<String> {
         tags.iter().map(|tag| (*tag).to_owned()).collect()
@@ -869,5 +873,64 @@ mod tests {
     #[test]
     fn a_reply_of_another_kind_patches_nothing() {
         assert!(patches(&Sent::DeleteAsset { asset_id: 1 }, &WriteReply::Done).is_none());
+    }
+
+    /// A backend whose `create_tag` answers by name: `exists` is already a tag,
+    /// `broken` fails, anything else is created.
+    fn creating_backend() -> FakeBackend {
+        let backend = FakeBackend::new();
+        backend.on_create_tag(|name, category_id| match name.as_str() {
+            "exists" => Err(BackendError::rejected(tag_errors::TAG_EXISTS)),
+            "broken" => Err(BackendError::rejected("the disk is full")),
+            _ => Ok(TagInfo {
+                category_id,
+                ..TagInfo::plain(9, name)
+            }),
+        });
+        backend
+    }
+
+    #[test]
+    fn a_tag_that_exists_is_skipped_and_the_others_are_created() {
+        let backend = creating_backend();
+        let mut created = false;
+        let result = define_new_tags(&backend, &list(&["exists", "fresh"]), Some(7), &mut created);
+        assert_eq!(result, Ok(()));
+        assert!(created);
+        assert_eq!(backend.called_methods(), ["create_tag", "create_tag"]);
+
+        let mut created = false;
+        assert_eq!(
+            define_new_tags(&backend, &list(&["exists"]), Some(7), &mut created),
+            Ok(())
+        );
+        assert!(!created, "nothing new was defined");
+    }
+
+    #[test]
+    fn any_other_error_of_a_tag_creation_ends_the_definitions_and_the_merge() {
+        let backend = creating_backend();
+        let mut created = false;
+        let result = define_new_tags(
+            &backend,
+            &list(&["fresh", "broken", "never-reached"]),
+            Some(7),
+            &mut created,
+        );
+        assert_eq!(result, Err(BackendError::rejected("the disk is full")));
+        assert!(created, "the first one was defined before the failure");
+        assert_eq!(backend.called_methods(), ["create_tag", "create_tag"]);
+    }
+
+    #[test]
+    fn without_a_category_no_tag_is_created() {
+        let backend = creating_backend();
+        let mut created = false;
+        assert_eq!(
+            define_new_tags(&backend, &list(&["broken"]), None, &mut created),
+            Ok(())
+        );
+        assert!(!created);
+        assert!(backend.called_methods().is_empty());
     }
 }

@@ -710,3 +710,24 @@ fn a_reset_empties_the_infos_the_map_and_the_categories() {
     assert!(model.info_by_name("cat").is_none());
     assert_eq!(model.version(), version + 1);
 }
+
+#[test]
+fn a_reset_or_disposal_before_any_refresh_leaves_an_empty_vocabulary() {
+    let mut fx = Fixture::new();
+    fx.send(VocabularyInput::Reset);
+    assert!(fx.known().is_empty());
+    assert!(fx.driver.model().is_dirty());
+    assert_eq!(fx.executor.pending(), 0);
+
+    // A refresh after it reads the backend as usual.
+    fx.script(vec![page(&["cat"], 1)]);
+    fx.refresh(1);
+    fx.settle();
+    assert_eq!(fx.known(), ["cat"]);
+    assert_eq!(fx.events(), [settled(1, &["cat"])]);
+
+    let mut fx = Fixture::new();
+    fx.send(VocabularyInput::Dispose);
+    assert!(fx.known().is_empty());
+    assert_eq!(fx.executor.pending(), 0);
+}

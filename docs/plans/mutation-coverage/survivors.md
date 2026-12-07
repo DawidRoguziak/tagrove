@@ -182,6 +182,27 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K3 | `search/combobox.rs:299` | `replace && with \|\| in Combobox::sync` | równoważny | Różni się tylko, gdy obie listy są puste (różne `Arc`); blok ustawia wtedy `active` na `default_active()`, a taką wartość `active` ma już zawsze przy pustej liście: każda ścieżka, która opróżnia `shown`, ją przywraca, a klawisze bez pozycji nic nie zmieniają. |
+| K3 | `search/combobox.rs:388` | `replace \|\| with && in Combobox::set_scope` | równoważny | Wczesny powrót to tylko skrót: bez filtra lista nie jest czytana, a ten sam filtr na tym samym `Arc` daje w `sync` to samo żądanie, więc dalsza ścieżka nie zmienia stanu ani nie wysyła efektu. |
+| K3 | `search/combobox.rs:438` | `replace - with + in Combobox::key` | równoważny | `active` jest zawsze mniejsze od liczby pozycji, gdy są pokazane (`sync` przycina je przy każdej zmianie pozycji, a klawisze i wybór ustawiają tylko poprawne indeksy), więc `min(count - 1)` niczego nie przycina. |
+| K3 | `search/combobox.rs:438` | `replace - with / in Combobox::key` | równoważny | Jak wyżej. |
+| K3 | `search/combobox.rs:449` | `replace < with <= in Combobox::key` | równoważny | Jak wyżej: `active` nigdy nie równa się liczbie pozycji, więc filtr Enter przepuszcza te same indeksy. |
+| K3 | `search/grammar.rs:220` | `replace \|\| with && in parse_filter_tags` | równoważny | Wynik błędny (`invalid`) i wynik operatora meta mają puste listy `include` i `exclude`, więc zwracają to samo co gałąź „nic”. |
+| K3 | `search/matcher.rs:175` | `replace % with / in TagIndex::search` | szum | Flaga jest wtedy sprawdzana przy pierwszych 1024 tagach zamiast co 1024; klient i tak odrzuca odpowiedź anulowanego wyszukiwania (`is_cancelled` w `handle`), więc zostaje tylko koszt, a anulowania w połowie przebiegu nie da się zgrać w teście (koszt testu). |
+| K3 | `search/matcher.rs:186` | `replace > with >= in TagIndex::search` | równoważny | Przy `len == limit` `select_nth_unstable_by` i `truncate` niczego nie usuwają, a `sort_by` i tak porządkuje wynik. |
+| K3 | `search/matcher.rs:187` | `replace - with / in TagIndex::search` | równoważny | `select_nth_unstable_by(limit)` też stawia `limit` najlepszych przed pozycją `limit` (gałąź działa tylko przy `len > limit`), więc po `truncate` i `sort_by` wynik jest ten sam. |
+| K3 | `search/matcher.rs:230` | `replace < with <= in Cell::better` | równoważny | Przy remisie obie komórki mają te same `errors` i `start`, a `Cell` ma tylko te pola, więc wybór jednej albo drugiej niczego nie zmienia. |
+| K3 | `search/matcher.rs:279` | `replace + with * in Scratch::best_score` | równoważny | `start` wiersza 0 trafia tylko do pominięcia pierwszego znaku zapytania w wierszu 1, które ma co najmniej tyle błędów co podstawienie w tej kolumnie; z mutantem ma ten sam początek (`column`), a remis zostawia podstawienie, więc nigdy nie wygrywa. |
+| K3 | `search/matcher.rs:303` | `replace < with <= in Scratch::best_score` | równoważny | Przy remisie nowy kandydat ma tę samą wartość wyniku. |
+| K3 | `search/matcher.rs:317` | `replace \|\| with && in align` | równoważny | Puste zapytanie daje wynik `NaN` na każdym końcu i pustą ścieżkę (pętla nie rusza z wiersza 0), a pusty tag nie ma końców (`fold` zwraca `None`); oba dają pustą listę jak wczesny powrót. |
+| K3 | `search/matcher.rs:329` | `replace + with * in align` | równoważny | Przy kroku wiersza `n` nachodzą na siebie tylko komórki `(r, n)` i `(r + 1, 0)`, a kolumnę 0 czyta wyłącznie kolumna 1, liczona przed kolumną `n` dla `n ≥ 2`; tag jednoznakowy pasuje tylko do jednoznakowego zapytania bez błędu, dla którego wynik jest ten sam. |
+| K3 | `search/matcher.rs:348` | `replace - with + in align` | szum | Zmienia tylko `start` podstawienia w wierszu 1, czyli wybór między dopasowaniami o tej samej liczbie błędów; to, który z równie dobrych zestawów znaków jest podświetlony, to czysto wizualna wartość, widoczna tylko przy sztucznych remisach. |
+| K3 | `search/matcher.rs:348` | `replace - with / in align` | szum | Jak wyżej. |
+| K3 | `search/matcher.rs:355` | `replace - with / in align` | szum | Jak wyżej, dla `start` pominięcia znaku tagu (liczba błędów zostaje prawidłowa). |
+| K3 | `search/matcher.rs:359` | `replace - with / in align` | szum | Jak wyżej, dla `start` pominięcia znaku zapytania (liczba błędów zostaje prawidłowa). |
+| K3 | `search/matcher.rs:393` | `replace > with >= in align` | równoważny | Pętla idzie wtedy dalej po dojściu do kolumny 0, ale komórki kolumny 0 mają ruch 2 (pominięcie znaku zapytania), który tylko zmniejsza wiersz i nie dodaje pozycji. |
+| K3 | `search/suggestions.rs:71` | `replace <impl std::hash::Hash for SuggestionScope>::hash with ()` | równoważny | Stały skrót jest zgodny z `Eq` (równe wartości mają równy skrót); zmienia tylko rozkład w tablicy, nie wynik. |
+| K3 | `search/suggestions.rs:269` | `replace > with >= in SuggestionClient::pump` | równoważny | Przy równych wersjach przypisanie zapisuje tę samą wartość. |
 
 ## K4. client: lista tagów, ikony tagów, edytor tagów
 

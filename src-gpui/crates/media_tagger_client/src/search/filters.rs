@@ -121,8 +121,8 @@ pub fn meta_filter_key(meta_filter: Option<&MetaFilter>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_filter_descriptor, js_string_order, media_kind_value, parse_media_kind_value,
-        SearchFilters, MEDIA_KIND_OPTIONS,
+        build_filter_descriptor, js_string_order, media_kind_label_key, media_kind_value,
+        parse_media_kind_value, SearchFilters, MEDIA_KIND_OPTIONS,
     };
     use std::cmp::Ordering;
 
@@ -132,6 +132,19 @@ mod tests {
             assert_eq!(parse_media_kind_value(media_kind_value(kind)), Some(kind));
         }
         assert_eq!(parse_media_kind_value("audio"), None);
+    }
+
+    #[test]
+    fn every_media_kind_option_has_a_label_in_the_catalogue() {
+        let catalog = crate::i18n::Catalog::english().expect("the English catalogue");
+        for kind in MEDIA_KIND_OPTIONS {
+            let key = media_kind_label_key(kind);
+            assert_eq!(key, format!("search.mediaKinds.{}", media_kind_value(kind)));
+            assert!(
+                catalog.text(key).is_some_and(|text| !text.is_empty()),
+                "{key}"
+            );
+        }
     }
 
     #[test]

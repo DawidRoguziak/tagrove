@@ -105,3 +105,26 @@ pub fn apply_suggestion_to_value(value: &str, token: &ActiveToken, tag: &str) ->
 pub fn suggestion_replacement(token: &ActiveToken, tag: &str) -> String {
     serialize_tag_token(tag, token.negative)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::read_active_token;
+
+    /// A caret between the two bytes of a multi-byte character belongs to the text before
+    /// the character: it is moved down to the character's start, not up past it.
+    #[test]
+    fn a_caret_inside_a_multi_byte_space_reads_the_token_before_it() {
+        let input = "ab\u{a0}cd";
+        assert_eq!(input.len(), 6);
+        for caret in [2, 3] {
+            let token = read_active_token(input, caret).expect("a token");
+            assert_eq!(
+                (token.start, token.end, token.query.as_str()),
+                (0, 2, "ab"),
+                "caret {caret}"
+            );
+        }
+        let after = read_active_token(input, 4).expect("a token");
+        assert_eq!((after.start, after.end, after.query.as_str()), (4, 6, "cd"));
+    }
+}

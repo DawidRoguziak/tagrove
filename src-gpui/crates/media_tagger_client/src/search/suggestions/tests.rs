@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::{
     EditorId, SuggestionClient, SuggestionContext, SuggestionEffect, SuggestionEvent,
-    SuggestionFailure, SuggestionInput, SuggestionRequest,
+    SuggestionFailure, SuggestionIndexCache, SuggestionInput, SuggestionRequest, SuggestionScope,
 };
 use crate::{
     model::Model,
@@ -249,4 +249,112 @@ fn a_scoped_request_suggests_only_its_category() {
         ["dart"]
     );
     assert_eq!(values(ask(None)), ["dana", "dart", "dave", "dawn"]);
+}
+
+#[test]
+fn editor_ids_are_distinct_and_rise() {
+    let (first, second) = (EditorId::next(), EditorId::next());
+    assert_ne!(first.value(), second.value());
+    assert!(second.value() > first.value());
+}
+
+#[test]
+fn a_scope_is_equal_to_one_of_the_same_filter_over_the_same_list() {
+    use media_tagger_core::models::{TagCategoryFilter, TagInfo};
+
+    let list = Arc::new(vec![TagInfo::plain(1, "dart")]);
+    let copy = Arc::new(vec![TagInfo::plain(1, "dart")]);
+    let scope = |filter, tags: &Arc<Vec<TagInfo>>| SuggestionScope {
+        filter,
+        tags: Arc::clone(tags),
+    };
+    assert_eq!(
+        scope(TagCategoryFilter::Category(7), &list),
+        scope(TagCategoryFilter::Category(7), &list)
+    );
+    assert_ne!(
+        scope(TagCategoryFilter::Category(7), &list),
+        scope(TagCategoryFilter::Uncategorized, &list)
+    );
+    assert_ne!(
+        scope(TagCategoryFilter::Category(7), &list),
+        scope(TagCategoryFilter::Category(8), &list)
+    );
+    assert_ne!(
+        scope(TagCategoryFilter::Category(7), &list),
+        scope(TagCategoryFilter::Category(7), &copy),
+        "the list is identified by its Arc, not its content"
+    );
+}
+
+#[test]
+fn the_client_reports_what_it_runs_what_waits_and_whether_it_failed() {
+    let mut client = SuggestionClient::new();
+    let (one, two, three) = (EditorId::next(), EditorId::next(), EditorId::next());
+    let tags = vocabulary(&["cat"]);
+    assert!(!client.is_searching());
+    assert_eq!(client.queued(), 0);
+    assert!(!client.is_failed());
+
+    let first = job(&search(&mut client, one, &tags, "c"));
+    assert!(client.is_searching());
+    assert_eq!(client.queued(), 0);
+    search(&mut client, two, &tags, "c");
+    search(&mut client, three, &tags, "c");
+    assert_eq!(client.queued(), 2);
+
+    let second = job(&answer(&mut client, first, "cat"));
+    assert_eq!(client.queued(), 1);
+    client.handle(SuggestionInput::Answered {
+        job: second,
+        result: Err(SuggestionFailure),
+    });
+    assert!(client.is_failed());
+    assert!(!client.is_searching());
+    client.handle(SuggestionInput::Retry);
+    assert!(!client.is_failed());
+}
+
+#[test]
+fn an_answer_of_an_earlier_job_does_not_settle_the_running_one() {
+    let mut client = SuggestionClient::new();
+    let editor = EditorId::next();
+    let tags = vocabulary(&["cat"]);
+    let first = job(&search(&mut client, editor, &tags, "c"));
+    assert!(answer(&mut client, first, "cat").is_empty());
+    assert_eq!(settled(&mut client).len(), 1);
+
+    let second = job(&search(&mut client, editor, &tags, "ca"));
+    assert_ne!(first, second, "every search has its own job");
+    assert!(answer(&mut client, first, "stale").is_empty());
+    assert!(settled(&mut client).is_empty());
+    assert!(client.is_searching(), "the running search stays");
+    answer(&mut client, second, "cat");
+    assert_eq!(settled(&mut client), [(editor, Ok(vec!["cat".to_owned()]))]);
+    assert!(!client.is_searching());
+}
+
+#[test]
+fn a_scoped_index_is_built_once_for_the_same_scope_and_list() {
+    use media_tagger_core::models::{TagCategoryFilter, TagInfo};
+
+    let cache = SuggestionIndexCache::new();
+    assert_eq!(cache.scoped_builds(), 0);
+    let list = Arc::new(vec![TagInfo::plain(1, "dart"), TagInfo::plain(2, "dawn")]);
+    let scope = SuggestionScope {
+        filter: TagCategoryFilter::Uncategorized,
+        tags: Arc::clone(&list),
+    };
+    let first = cache.scoped_index(&scope);
+    let again = cache.scoped_index(&scope);
+    assert!(Arc::ptr_eq(&first, &again));
+    assert_eq!(cache.scoped_builds(), 1);
+    assert_eq!(first.len(), 2);
+
+    let renewed = SuggestionScope {
+        filter: TagCategoryFilter::Uncategorized,
+        tags: Arc::new(vec![TagInfo::plain(1, "dart")]),
+    };
+    assert_eq!(cache.scoped_index(&renewed).len(), 1);
+    assert_eq!(cache.scoped_builds(), 2);
 }

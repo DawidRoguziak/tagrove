@@ -205,3 +205,167 @@ fn a_hundred_thousand_tags_are_searched_in_the_background_budget() {
     assert_eq!(found.len(), 8);
     assert!(search.as_secs_f64() < 5.0, "{search:?}");
 }
+
+#[test]
+fn a_cancel_flag_equals_its_clones_and_no_other() {
+    let flag = Cancel::new();
+    assert_eq!(flag, flag.clone());
+    assert_ne!(flag, Cancel::new());
+}
+
+#[test]
+fn an_index_counts_its_tags() {
+    let three = index(&["cat", "car", "dog"]);
+    assert_eq!(three.len(), 3);
+    assert!(!three.is_empty());
+    let none = index(&[]);
+    assert_eq!(none.len(), 0);
+    assert!(none.is_empty());
+}
+
+#[test]
+fn a_limit_of_zero_or_an_empty_query_finds_nothing() {
+    let index = index(&["cat", "car"]);
+    assert_eq!(index.search("ca", 0, &Cancel::new()), Ok(Vec::new()));
+    assert_eq!(index.search("", 5, &Cancel::new()), Ok(Vec::new()));
+}
+
+#[test]
+fn a_search_returns_the_best_limit_matches_in_score_order() {
+    let found = |tags: &[&str], limit: usize| -> Vec<usize> {
+        index(tags)
+            .search("cat", limit, &Cancel::new())
+            .expect("not cancelled")
+            .into_iter()
+            .map(|found| found.index)
+            .collect()
+    };
+    // One match more than the limit: the last of equal scores goes.
+    assert_eq!(found(&["cat", "cat2", "cat3"], 2), [0, 1]);
+    // Scores 0.02, 0, 0.01, 0, 0.01: the best two, then the best three.
+    let tags = ["xxcat", "cat", "scat", "cats", "xcat"];
+    assert_eq!(found(&tags, 2), [1, 3]);
+    assert_eq!(found(&tags, 3), [1, 3, 2]);
+    assert_eq!(found(&tags, 5), [1, 3, 2, 4, 0]);
+    assert_eq!(found(&tags, 9), [1, 3, 2, 4, 0]);
+}
+
+/// `errors / query length + start / 100`, 0 for an exact prefix.
+#[test]
+fn a_match_scores_its_errors_over_the_query_length_plus_its_start_over_100() {
+    let scores = |tags: &[&str], query: &str| -> Vec<(usize, f64)> {
+        index(tags)
+            .search(query, 20, &Cancel::new())
+            .expect("not cancelled")
+            .into_iter()
+            .map(|found| (found.index, found.score))
+            .collect()
+    };
+    let close = |found: f64, expected: f64| (found - expected).abs() < 1e-9;
+    // A prefix, two characters in, a substitution, a skipped text character; "dog" and
+    // "cxx" are past the threshold.
+    let found = scores(&["cat", "xxcat", "cbt", "coat", "dog", "cxx"], "cat");
+    let indexes: Vec<usize> = found.iter().map(|(index, _)| *index).collect();
+    assert_eq!(indexes, [0, 1, 2, 3]);
+    assert!(close(found[0].1, 0.0), "{found:?}");
+    assert!(close(found[1].1, 0.02), "{found:?}");
+    assert!(close(found[2].1, 1.0 / 3.0), "{found:?}");
+    assert!(close(found[3].1, 1.0 / 3.0), "{found:?}");
+    // One character too many in the query: one error over four.
+    let found = scores(&["cat"], "caxt");
+    assert!(close(found[0].1, 0.25), "{found:?}");
+    // A match that drops the query's last character starts where its first matched
+    // character is: "cat" at 2, not the c at 0.
+    let found = scores(&["cxcat"], "cats");
+    assert!(close(found[0].1, 0.25 + 0.02), "{found:?}");
+}
+
+#[test]
+fn highlights_follow_the_best_alignment_through_every_kind_of_error() {
+    let index = index(&["cat", "coat", "xxcatyy", "ŻÓŁW"]);
+    // The query has a character the tag lacks: c, a and t match.
+    let extra = TagIndex::new(Arc::new(vec!["cat".to_owned()]));
+    assert_eq!(extra.highlight(0, "caxt"), [0..3]);
+    // The tag has a character the query lacks.
+    assert_eq!(index.highlight(1, "cat"), [0..1, 2..4]);
+    // A substitution is not highlighted.
+    let substituted = TagIndex::new(Arc::new(vec!["cat".to_owned()]));
+    assert_eq!(substituted.highlight(0, "cbt"), [0..1, 2..3]);
+    // An exact substring in the middle of a longer tag.
+    assert_eq!(index.highlight(2, "cat"), [2..5]);
+    // Another case, and characters of two bytes: Ó and Ł touch W, so one range.
+    assert_eq!(index.highlight(3, "ółw"), [2..7]);
+    assert_eq!(index.highlight(3, "ÓŁ"), [2..6]);
+}
+
+#[test]
+fn used_tags_count_against_the_search_limit() {
+    let tags = ["cat1", "cat2", "cat3"];
+    let used: BTreeSet<String> = ["cat1".to_owned()].into();
+    // An exclusion that matches nothing: the search asks for one match more.
+    let excluded: HashSet<String> = ["zzz".to_owned()].into();
+    let found = build_tag_suggestions_with(
+        Some(&token("cat")),
+        &used,
+        &excluded,
+        &index(&tags),
+        2,
+        10,
+        &Cancel::new(),
+    )
+    .expect("not cancelled");
+    let found: Vec<&str> = found.iter().map(|found| found.value.as_str()).collect();
+    assert_eq!(found, ["cat2"], "the third match is past the search limit");
+}
+
+/// A match needs errors up to 0.35 of the query's length: a tag with only the first
+/// letter of a longer query is no match.
+#[test]
+fn a_tag_with_only_the_first_letter_of_a_longer_query_is_no_match() {
+    assert_eq!(
+        index(&["c"]).search("cats", 8, &Cancel::new()),
+        Ok(Vec::new())
+    );
+}
+
+#[test]
+fn a_missing_last_query_character_is_a_skipped_one_in_a_short_tag() {
+    let index = index(&["xca"]);
+    // c and a match, t is skipped: 1/3 plus a start one character in is within 0.35.
+    let found = index
+        .search("cat", 8, &Cancel::new())
+        .expect("not cancelled");
+    assert_eq!(
+        found.iter().map(|found| found.index).collect::<Vec<_>>(),
+        [0]
+    );
+    assert_eq!(index.highlight(0, "cat"), [1..3]);
+}
+
+#[test]
+fn highlights_hold_with_two_errors_in_a_longer_query() {
+    // "lanscapes" against "landscape": d is a skipped text character, the last s a
+    // skipped query character; 2/9 errors from the start.
+    let index = index(&["landscape"]);
+    let found = index
+        .search("lanscapes", 8, &Cancel::new())
+        .expect("not cancelled");
+    assert_eq!(
+        found.iter().map(|found| found.index).collect::<Vec<_>>(),
+        [0]
+    );
+    assert_eq!(index.highlight(0, "lanscapes"), [0..3, 4..9]);
+}
+
+#[test]
+fn a_wrong_or_extra_first_query_character_is_not_highlighted() {
+    let index = index(&["cat"]);
+    for query in ["kat", "xcat"] {
+        let found = index
+            .search(query, 8, &Cancel::new())
+            .expect("not cancelled");
+        assert_eq!(found.len(), 1, "{query}");
+    }
+    assert_eq!(index.highlight(0, "kat"), [1..3]);
+    assert_eq!(index.highlight(0, "xcat"), [0..3]);
+}

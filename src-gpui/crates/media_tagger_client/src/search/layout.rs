@@ -272,6 +272,15 @@ mod tests {
     }
 
     #[test]
+    fn a_range_ending_inside_a_character_is_clamped_down_to_its_start() {
+        // "ż" is two bytes.
+        assert_eq!(highlight_runs("żab", &[0..1]), [("żab", false)]);
+        assert_eq!(highlight_runs("żab", &[0..2]), [("ż", true), ("ab", false)]);
+        // A start inside the character moves down to it, so the character is covered.
+        assert_eq!(highlight_runs("żab", &[1..3]), [("ża", true), ("b", false)]);
+    }
+
+    #[test]
     fn the_list_is_at_most_288_pixels_or_45_percent_of_the_window() {
         assert_eq!(list::max_height(1000.0), 288.0);
         assert_eq!(list::max_height(600.0), 270.0);

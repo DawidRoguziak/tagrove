@@ -372,6 +372,34 @@ mod tests {
     }
 
     #[test]
+    fn a_viewport_ending_on_a_row_boundary_does_not_draw_the_next_row() {
+        let layout = BoardLayout::new(960.0, 280.0, 3000);
+        // Three rows of 262px fill the viewport exactly: rows 0..=2 plus two of overscan.
+        assert_eq!(layout.visible_rows(0.0, 3.0 * 262.0), 0..5);
+        assert_eq!(layout.visible_rows(0.0, 3.0 * 262.0 + 1.0), 0..6);
+        let scrolled = layout.visible_rows(10.0 * 262.0, 3.0 * 262.0);
+        assert_eq!(scrolled, 8..15);
+    }
+
+    #[test]
+    fn a_drop_between_rows_or_beside_a_short_row_lands_on_the_nearest_tile() {
+        // Five tiles in rows of three: tile 2 ends the first row, tile 4 the second.
+        let layout = BoardLayout::new(960.0, 280.0, 5);
+        let rows = layout.visible_rows(0.0, 560.0);
+        // The gap between the rows, below tile 1 (4px away) and above tile 4 (6px).
+        assert_eq!(layout.drop_target(500.0, 256.0, rows.clone()), Some(1));
+        // Below the first row, right of the last tile of the short second row: tile 2
+        // above is nearer than tile 4 to the left.
+        assert_eq!(layout.drop_target(900.0, 300.0, rows.clone()), Some(2));
+        // Above everything: the first row.
+        assert_eq!(layout.drop_target(500.0, -50.0, rows.clone()), Some(1));
+        // Inside a tile of the first row, low in it.
+        assert_eq!(layout.drop_target(160.0, 240.0, rows.clone()), Some(0));
+        // Midway in the column gap between two tiles: the earlier one.
+        assert_eq!(layout.drop_target(318.0, 10.0, rows), Some(0));
+    }
+
+    #[test]
     fn the_insertion_line_lies_after_a_later_target_and_before_an_earlier_one() {
         let layout = BoardLayout::new(960.0, 280.0, 6);
         let after = layout.insertion_line(0, 1).unwrap();
@@ -384,6 +412,22 @@ mod tests {
         // After the last column: clamped inside the board.
         assert_eq!(layout.insertion_line(0, 2).unwrap().left, 956.0);
         assert_eq!(layout.insertion_line(2, 2), None);
+        // A tile that is not in the order, on either side.
+        assert_eq!(layout.insertion_line(9, 1), None);
+        assert_eq!(layout.insertion_line(1, 9), None);
+    }
+
+    #[test]
+    fn an_arrow_key_has_no_target_past_the_last_tile() {
+        // Seven tiles in rows of three: the last row holds only tile 6.
+        let layout = BoardLayout::new(960.0, 280.0, 7);
+        assert_eq!(layout.key_target(5, BoardKey::Right), Some(6));
+        assert_eq!(layout.key_target(3, BoardKey::Down), Some(6));
+        assert_eq!(layout.key_target(6, BoardKey::Right), None);
+        assert_eq!(layout.key_target(4, BoardKey::Down), None);
+        assert_eq!(layout.key_target(5, BoardKey::Down), None);
+        assert_eq!(layout.key_target(0, BoardKey::Left), None);
+        assert_eq!(layout.key_target(2, BoardKey::Up), None);
     }
 
     #[test]
@@ -416,6 +460,10 @@ mod tests {
         assert_eq!(layout.reveal_row(0, 500.0, 560.0), 0.0);
         assert_eq!(layout.reveal_row(2, 0.0, 560.0), 3.0 * 262.0 - 560.0);
         assert_eq!(layout.reveal_row(1, 100.0, 560.0), 100.0);
+        // A row below the viewport: its bottom edge goes to the viewport's bottom.
+        assert_eq!(layout.reveal_row(5, 500.0, 560.0), 6.0 * 262.0 - 560.0);
+        // A viewport shorter than a row, at the row's top: its bottom edge decides.
+        assert_eq!(layout.reveal_row(1, 262.0, 100.0), 2.0 * 262.0 - 100.0);
         assert_eq!(layout.reveal_row(1000, 100.0, 560.0), 100.0);
     }
 
@@ -430,14 +478,26 @@ mod tests {
     }
 
     #[test]
+    fn on_a_board_shorter_than_two_edges_the_nearer_edge_decides() {
+        // 80px tall: the top and bottom zones (56px each) overlap.
+        assert!(edge_scroll_speed(24.0, 0.0, 80.0) < 0.0);
+        // 56px from the top, 24px from the bottom.
+        assert!(edge_scroll_speed(56.0, 0.0, 80.0) > 0.0);
+    }
+
+    #[test]
     fn a_press_becomes_a_drag_after_five_pixels_and_drops_on_release() {
         let mut drag = BoardDrag::new();
         assert!(!drag.press(1, 0.0, 0.0, true));
+        assert!(!drag.held());
         assert!(drag.press(1, 10.0, 10.0, false));
+        assert!(drag.held());
         assert!(!drag.press(2, 0.0, 0.0, false));
         assert!(!drag.moved(13.0, 13.0));
         assert_eq!(drag.dragged(), None);
+        assert!(drag.held());
         assert!(drag.moved(13.0, 14.0));
+        assert!(drag.held());
         assert_eq!(drag.dragged(), Some(1));
         drag.set_target(Some(3));
         assert_eq!(drag.target(), Some(3));

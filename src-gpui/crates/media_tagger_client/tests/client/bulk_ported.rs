@@ -22,9 +22,10 @@ use media_tagger_client::{
         build_bulk_media_group_assignments, derive_bulk_group_selection_state,
         layout::group::MODAL_MIN_TILE_WIDTH, normalize_group_key, reorder_asset_ids_by_drop,
         unique_ordered_asset_ids, BoardKey, BoardLayout, BulkCommand, BulkEvent,
-        BulkGroupSelectionState, BulkInput, Dock, DockEffect, DockTab, GroupSaveResult,
+        BulkGroupSelectionState, BulkInput, BulkView, Dock, DockEffect, DockTab, GroupSaveResult,
         PartialResult, SelectedSummaries, SummaryLoad, TabKey, TagMode, SUMMARY_BATCH,
     },
+    controls::ButtonVariant,
     exec::{Executor, ManualExecutor},
     gallery::{Interaction, SelectionInput, SelectionNotice},
     i18n::Language,
@@ -2402,4 +2403,648 @@ fn keeps_the_active_modal_save_when_shared_metadata_changes_during_acknowledgeme
     assert_eq!(dock.modal_order(), [2, 1, 3]);
     fx.sync_dock(&mut dock);
     assert!(!dock.order_modal_open(&fx.runtime().bulk()));
+}
+
+// ---------------------------------------------------------------------------
+// The model's accessors and guards, the view's derived states
+// ---------------------------------------------------------------------------
+
+/// Two grouped assets and one without a group: the selection of all three conflicts.
+fn conflicting_rows() -> Vec<AssetSummary> {
+    vec![
+        grouped(1, Some("trip"), Some(1.0)),
+        grouped(2, Some("trip"), Some(2.0)),
+        grouped(3, None, None),
+    ]
+}
+
+/// What the model's own accessors say is what the dock reads through its view.
+fn assert_accessors_agree(view: &BulkView<'_>) {
+    let bulk = view.bulk;
+    assert_eq!(bulk.group_key_draft(), view.group_key_draft());
+    assert_eq!(bulk.order(), view.ordered_asset_ids());
+    assert_eq!(bulk.order_version(), view.order_version());
+    assert_eq!(bulk.conflicting(), view.has_conflicting_groups());
+    assert_eq!(bulk.applied_tags(), view.applied_bulk_tags());
+    assert_eq!(bulk.partial(), view.partial_result());
+    assert_eq!(bulk.tag_applying(), view.tag_applying());
+    assert_eq!(bulk.tag_save_failed(), view.tag_save_failed());
+    assert_eq!(bulk.group_applying(), view.group_applying());
+    assert_eq!(bulk.group_failed(), view.group_failed());
+    assert_eq!(bulk.favorite_applying(), view.favorite_applying());
+    assert_eq!(bulk.favorite_failed(), view.favorite_failed());
+}
+
+/// The request of the one command a dock effect list holds.
+fn request_of(effects: &[DockEffect]) -> u64 {
+    match effects {
+        [DockEffect::Bulk(
+            BulkCommand::AddTag { request, .. } | BulkCommand::ApplyGroup { request, .. },
+        )] => *request,
+        other => panic!("one command with a request, not {other:?}"),
+    }
+}
+
+/// The scripted answers of a backend that takes every write, as [`Fx::with_rows`] sets
+/// them.
+fn accept_writes(fx: &Fx) {
+    fx.backend
+        .on_merge_asset_tags_bulk(|ids, tags| Ok(merged(ids, tags)))
+        .on_toggle_assets_favorite_bulk(|ids| {
+            Ok(BulkFavoriteSummary {
+                processed_asset_ids: ids,
+                is_favorite: true,
+                revision: 2,
+            })
+        })
+        .on_set_assets_media_group_bulk(|updates, key| Ok(grouped_all(updates, key)));
+}
+
+/// The accessors of the model that no production caller reads (the view reads the
+/// fields) report the documented values, in states that differ from any constant.
+#[test]
+fn the_models_accessors_report_what_the_dock_reads() {
+    let mut fx = Fx::with_rows(3, conflicting_rows());
+    fx.select(&[1, 2, 3]);
+    {
+        let view = fx.runtime().bulk();
+        assert_accessors_agree(&view);
+        let bulk = view.bulk;
+        assert!(bulk.conflicting() && view.has_conflicting_groups());
+        assert_eq!(bulk.order(), [1, 2, 3]);
+        assert!(bulk.order_version() > 1 && view.order_version() > 1);
+        assert_eq!(bulk.group_key_draft(), "");
+        assert!(bulk.applied_tags().is_empty());
+        assert_eq!(bulk.partial(), None);
+        assert_eq!(bulk.pending_writes(), 0);
+        assert!(!bulk.tag_save_failed() && !bulk.favorite_failed() && !bulk.group_failed());
+    }
+    fx.draft("trip");
+    assert_eq!(fx.runtime().bulk().bulk.group_key_draft(), "trip");
+
+    // Every kind of write fails: the three failure flags are up.
+    fx.backend
+        .on_merge_asset_tags_bulk(|_, _| rejected())
+        .on_toggle_assets_favorite_bulk(|_| rejected())
+        .on_set_assets_media_group_bulk(|_, _| rejected());
+    fx.add("dog");
+    fx.bulk(BulkCommand::ToggleFavorite);
+    fx.apply(None);
+    fx.settle();
+    {
+        let view = fx.runtime().bulk();
+        assert_accessors_agree(&view);
+        let bulk = view.bulk;
+        assert!(bulk.tag_save_failed() && bulk.favorite_failed() && bulk.group_failed());
+    }
+
+    // Two writes are on their way, then the retries take.
+    accept_writes(&fx);
+    fx.add("dog");
+    fx.bulk(BulkCommand::ToggleFavorite);
+    {
+        let view = fx.runtime().bulk();
+        assert_accessors_agree(&view);
+        assert_eq!(view.bulk.pending_writes(), 2);
+        assert!(view.bulk.tag_applying() && view.bulk.favorite_applying());
+    }
+    fx.settle();
+    let version = {
+        let view = fx.runtime().bulk();
+        assert_accessors_agree(&view);
+        let bulk = view.bulk;
+        assert_eq!(bulk.pending_writes(), 0);
+        assert_eq!(bulk.applied_tags(), ["dog"]);
+        assert_eq!(
+            bulk.partial(),
+            Some(PartialResult {
+                processed: 3,
+                requested: 3
+            })
+        );
+        assert!(!bulk.tag_save_failed() && !bulk.favorite_failed());
+        assert!(bulk.group_failed(), "no group write since the failure");
+        bulk.order_version()
+    };
+    fx.apply(None);
+    fx.settle();
+    let view = fx.runtime().bulk();
+    assert_accessors_agree(&view);
+    let bulk = view.bulk;
+    assert!(!bulk.group_failed());
+    assert!(!bulk.conflicting() && !view.has_conflicting_groups());
+    assert_eq!(bulk.group_key_draft(), "trip");
+    assert_eq!(bulk.order(), [1, 2, 3]);
+    assert!(
+        bulk.order_version() > version,
+        "a save assigns the order again"
+    );
+}
+
+/// The view's derived states for the selections of one kind each: nothing, one asset
+/// held by ID, several, and a vocabulary that is known.
+#[test]
+fn the_view_tells_the_selection_kind_the_tag_mode_and_the_known_tags() {
+    let mut fx = Fx::new(2);
+    {
+        let view = fx.runtime().bulk();
+        assert_eq!(view.tag_mode(), TagMode::None);
+        assert!(!view.selection_ranged());
+        assert!(!view.has_conflicting_groups());
+        assert_eq!(view.known_tags().as_slice(), ["cat", "dog"]);
+        assert_eq!(view.known_tags(), fx.runtime().library().known_tags());
+    }
+    fx.select(&[1]);
+    assert_eq!(fx.runtime().bulk().tag_mode(), TagMode::Single);
+    fx.select(&[2]);
+    let view = fx.runtime().bulk();
+    assert_eq!(view.tag_mode(), TagMode::Multiple);
+    assert!(!view.selection_ranged(), "IDs held directly are no range");
+    assert!(!view.has_conflicting_groups());
+}
+
+/// A range stays a range when exactly one position is left in it: tags are add-only.
+#[test]
+fn a_range_with_one_position_left_is_still_a_multiple_selection() {
+    let total = media_tagger_client::gallery::MATERIALIZE_LIMIT + 1;
+    let mut fx = Fx::new(total);
+    fx.interact(Interaction::SelectAll);
+    fx.settle();
+    for id in 2..=total as i64 {
+        fx.click(id);
+    }
+    fx.settle();
+    let view = fx.runtime().bulk();
+    assert!(view.selection_ranged());
+    assert_eq!(view.selected_count(), 1);
+    assert_eq!(view.tag_mode(), TagMode::Multiple);
+}
+
+/// A selection moved on while its old group write is on its way: the dock restarts
+/// the inline draft from the order of the save that ended, whatever the user moved in
+/// the meantime (the model counts every assignment of the order).
+#[test]
+fn the_inline_draft_restarts_from_the_models_order_after_a_group_save() {
+    let (mut fx, mut dock) = sorting();
+    dock.set_inline_order(vec![2, 1, 3]);
+    let effects = dock.apply_group(&fx.runtime().bulk());
+    fx.run_dock(effects);
+    // The user keeps sorting while the save is on its way.
+    dock.set_inline_order(vec![3, 2, 1]);
+    fx.settle();
+    fx.sync_dock(&mut dock);
+    assert_eq!(fx.runtime().bulk().ordered_asset_ids(), [2, 1, 3]);
+    assert_eq!(dock.inline_order(), [2, 1, 3]);
+}
+
+/// The group draft and the order are derived once per selection: a sync with nothing
+/// changed leaves the dock's inline draft alone.
+#[test]
+fn a_sync_with_nothing_changed_keeps_the_inline_draft() {
+    let (mut fx, mut dock) = sorting();
+    let version = fx.runtime().bulk().order_version();
+    dock.set_inline_order(vec![2, 1, 3]);
+    fx.send(RuntimeInput::Bulk(BulkInput::Sync));
+    fx.sync_dock(&mut dock);
+    assert_eq!(fx.runtime().bulk().order_version(), version);
+    assert_eq!(dock.inline_order(), [2, 1, 3]);
+}
+
+/// The group and the order are derived when every record is there, not from the ones
+/// that arrived first.
+#[test]
+fn derives_the_group_and_the_order_only_once_every_record_is_there() {
+    let mut fx = Fx::with_rows(3000, vec![grouped(1, Some("trip"), Some(1.0))]);
+    fx.backend.on_get_asset_summaries_by_ids(|ids| {
+        Ok(ids
+            .into_iter()
+            .map(|id| grouped(id, Some("trip"), Some(id as f64)))
+            .collect())
+    });
+    fx.click(1);
+    fx.click(2000);
+    let view = fx.runtime().bulk();
+    assert!(view.metadata_loading());
+    assert_eq!(
+        view.group_key_draft(),
+        "",
+        "the record of 2000 is not there"
+    );
+    assert_eq!(view.ordered_asset_ids(), [1, 2000]);
+    fx.settle();
+    let view = fx.runtime().bulk();
+    assert_eq!(view.group_key_draft(), "trip");
+    assert_eq!(view.ordered_asset_ids(), [1, 2000]);
+}
+
+/// The single selected asset's tag record is pinned: other records go when the
+/// library keeps too many, its own stays.
+#[test]
+fn the_single_selected_assets_tag_record_survives_the_eviction_of_others() {
+    let mut fx = Fx::new(1000);
+    fx.select(&[1]);
+    assert_eq!(fx.tags_of(1), Some(list(&["cat"])));
+    // Another owner publishes the tags of more assets than the library keeps.
+    for (ticket, ids) in [(1, 2..=400), (2, 401..=700)] {
+        fx.external(
+            ticket,
+            Mutation::MergeTags {
+                asset_ids: ids.collect(),
+                tags: list(&["bulk"]),
+                new_tags_category: None,
+            },
+        );
+        fx.settle();
+    }
+    assert_eq!(fx.tags_of(2), None, "the oldest unpinned record went");
+    assert_eq!(fx.tags_of(700), Some(list(&["cat", "bulk"])));
+    assert_eq!(
+        fx.tags_of(1),
+        Some(list(&["cat"])),
+        "the pinned record stays"
+    );
+    assert_eq!(fx.single_tags(), ["cat"]);
+}
+
+/// No complete tag list is read for the dock behind the settings page, and the read
+/// is made when the page is left.
+#[test]
+fn reads_no_tags_while_the_settings_page_is_open() {
+    let mut fx = Fx::new(2);
+    fx.backend
+        .on_get_asset_details(|_| Err(BackendError::rejected("read")));
+    fx.select(&[1]);
+    assert!(fx.runtime().bulk().tag_details_failed());
+    assert_eq!(fx.count("get_asset_details"), 1);
+    fx.backend
+        .on_get_asset_details(|id| Ok(Some(details(id, &["cat"]))));
+
+    fx.send(RuntimeInput::OpenSettings);
+    fx.settle();
+    let view = fx.runtime().bulk();
+    assert!(!view.tag_details_loading() && !view.tag_details_failed());
+    assert_eq!(
+        fx.count("get_asset_details"),
+        1,
+        "nothing is read behind it"
+    );
+
+    fx.send(RuntimeInput::CloseSettings);
+    fx.settle();
+    assert_eq!(fx.count("get_asset_details"), 2);
+    assert_eq!(fx.single_tags(), ["cat"]);
+}
+
+/// A tag write on the asset that ended (and published nothing) discards the read that
+/// was on its way; a sync in between does not make that read the current one.
+#[test]
+fn re_reads_tags_when_a_failed_write_ended_before_the_read_answered() {
+    let mut fx = Fx::new(2);
+    fx.backend.on_merge_asset_tags_bulk(|_, _| rejected());
+    fx.click(1);
+    fx.external(
+        1,
+        Mutation::MergeTags {
+            asset_ids: vec![1],
+            tags: list(&["other"]),
+            new_tags_category: None,
+        },
+    );
+    assert_eq!(fx.executor.pending(), 2, "the read and the write wait");
+    // The write fails and ends, then the read answers: it saw tags the write may
+    // have changed.
+    fx.answer(1);
+    fx.answer(0);
+    fx.settle();
+    let view = fx.runtime().bulk();
+    assert!(!view.tag_details_failed() && !view.tag_details_loading());
+    assert_eq!(fx.single_tags(), ["cat"]);
+    assert_eq!(fx.count("get_asset_details"), 2);
+}
+
+/// The answer to an earlier read of the details (the selection moved on) is not the
+/// current read's.
+#[test]
+fn an_answer_to_an_earlier_details_read_does_not_fail_the_current_one() {
+    let mut fx = Fx::new(2);
+    fx.backend.on_get_asset_details(|id| {
+        if id == 1 {
+            rejected()
+        } else {
+            Ok(Some(details(id, &["cat"])))
+        }
+    });
+    fx.replace(1);
+    fx.replace(2);
+    assert_eq!(fx.executor.pending(), 2);
+    // The read of the first asset fails first.
+    fx.answer(0);
+    let view = fx.runtime().bulk();
+    assert!(view.tag_details_loading());
+    assert!(!view.tag_details_failed());
+    fx.settle();
+    assert_eq!(fx.single_tags(), ["cat"]);
+}
+
+/// A write that was answered after the library's identity changed is not reported
+/// saved.
+#[test]
+fn a_single_tag_write_answered_after_an_identity_change_is_not_saved() {
+    let mut fx = Fx::new(2);
+    fx.select(&[1]);
+    let request = fx.add("dog");
+    assert_eq!(fx.executor.pending(), 1, "the write is on its way");
+    fx.send(RuntimeInput::library(LibraryInput::Reset(
+        LibraryReset::Identity,
+    )));
+    fx.settle();
+    assert_eq!(fx.count("set_asset_tags"), 1, "the backend took the write");
+    assert_eq!(fx.tag_saved(request), Some(false));
+}
+
+/// A draft that is no tag is refused without a write, for one asset and for several.
+#[test]
+fn a_draft_that_is_no_tag_sends_no_write() {
+    let mut fx = Fx::new(2);
+    fx.select(&[1]);
+    let request = fx.add("two words");
+    assert_eq!(fx.tag_saved(request), Some(false));
+    fx.select(&[2]);
+    let request = fx.add("   ");
+    assert_eq!(fx.tag_saved(request), Some(false));
+    fx.settle();
+    assert!(fx.set_tags_calls().is_empty());
+    assert!(fx.merge_calls().is_empty());
+    assert!(!fx.runtime().bulk().tag_applying());
+}
+
+/// Several selected assets take no removal: it is neither a merge nor a replacement.
+#[test]
+fn removing_a_tag_from_several_assets_sends_no_write() {
+    let mut fx = Fx::new(2);
+    fx.select(&[1, 2]);
+    let request = fx.remove("cat");
+    assert_eq!(fx.tag_saved(request), Some(false));
+    fx.settle();
+    assert!(fx.merge_calls().is_empty());
+    assert!(fx.set_tags_calls().is_empty());
+    assert!(fx.runtime().bulk().applied_bulk_tags().is_empty());
+}
+
+/// A tag write counts as applying from its send until its answer, for a merge and
+/// for a range.
+#[test]
+fn a_tag_write_of_several_assets_or_a_range_is_applying_until_it_is_answered() {
+    let mut fx = Fx::new(2);
+    fx.select(&[1, 2]);
+    fx.add("dog");
+    assert!(fx.runtime().bulk().tag_applying());
+    assert!(Dock::tag_controls_disabled(&fx.runtime().bulk()));
+    fx.settle();
+    assert!(!fx.runtime().bulk().tag_applying());
+
+    let mut fx = ranged();
+    fx.backend
+        .on_apply_selection_mutation(|_, _| Ok(ready_selection(RANGED_TOTAL - 1, None)));
+    fx.add("sunset");
+    assert!(fx.runtime().bulk().tag_applying());
+    assert_eq!(fx.runtime().bulk().bulk.pending_writes(), 1);
+    fx.settle();
+    assert!(!fx.runtime().bulk().tag_applying());
+}
+
+/// A group write of a range counts as applying until its answer; one that fails, or
+/// is stale, raises the failure.
+#[test]
+fn a_range_group_write_is_applying_until_it_is_answered_and_fails_with_a_stale_spec() {
+    let mut fx = ranged();
+    fx.draft("trip");
+    fx.backend
+        .on_apply_selection_mutation(|_, _| Ok(SelectionMutationResult::Stale));
+    let request = fx.apply(None);
+    assert!(fx.runtime().bulk().group_applying());
+    fx.settle();
+    assert!(!fx.runtime().bulk().group_applying());
+    assert_eq!(fx.group_result(request), Some(GroupSaveResult::Failed));
+    assert!(fx.runtime().bulk().group_failed());
+    assert_eq!(fx.runtime().bulk().group_key_draft(), "trip");
+
+    // The next write starts clean and takes.
+    fx.backend.on_apply_selection_mutation(|_, _| {
+        Ok(SelectionMutationResult::Ready {
+            processed_assets: RANGED_TOTAL - 1,
+            updated_assets: RANGED_TOTAL - 1,
+            revision: 5,
+            query_impact: TagQueryImpact::None,
+            vocabulary_changed: false,
+            is_favorite: None,
+            media_group_key: Some("trip".into()),
+        })
+    });
+    let request = fx.apply(None);
+    assert!(!fx.runtime().bulk().group_failed());
+    fx.settle();
+    assert_eq!(fx.group_result(request), Some(GroupSaveResult::Saved));
+}
+
+/// Applying a group is refused, without a write, while the records of the selection
+/// are not all there and while the selection settles, though the order matches.
+#[test]
+fn applying_a_group_waits_for_every_record_and_for_the_selection_to_settle() {
+    let mut fx = Fx::new(3000);
+    fx.click(1);
+    fx.click(2000);
+    fx.draft("trip");
+    assert!(fx.runtime().bulk().metadata_loading());
+    let request = fx.apply(Some(vec![1, 2000]));
+    assert_eq!(fx.group_result(request), Some(GroupSaveResult::Ignored));
+    fx.settle();
+    assert!(fx.group_calls().is_empty());
+
+    fx.interact(Interaction::RectangleStart);
+    assert!(fx.runtime().bulk().selection_busy());
+    let request = fx.apply(Some(vec![1, 2000]));
+    assert_eq!(fx.group_result(request), Some(GroupSaveResult::Ignored));
+    fx.settle();
+    assert!(fx.group_calls().is_empty());
+}
+
+/// One asset keeps its place in its group only while it stays in that group.
+#[test]
+fn one_asset_moved_to_another_group_starts_at_its_first_place() {
+    let mut fx = Fx::with_rows(1, vec![grouped(1, Some("a"), Some(5.0))]);
+    fx.select(&[1]);
+    fx.draft("b");
+    fx.apply(None);
+    fx.settle();
+    assert_eq!(
+        fx.group_calls(),
+        [(vec![update(1, Some(1.0))], Some("b".to_owned()))]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The dock's functions of a view
+// ---------------------------------------------------------------------------
+
+/// Two quick adds on one selection are two requests, each answered on its own.
+#[test]
+fn two_tag_adds_in_flight_are_two_requests_each_answered_on_its_own() {
+    let mut fx = Fx::new(2);
+    fx.select(&[1, 2]);
+    let mut dock = Dock::new();
+    fx.sync_dock(&mut dock);
+    let first = dock.add_tag("dog", &fx.runtime().bulk());
+    let first_request = request_of(&first);
+    let second = dock.add_tag("bird", &fx.runtime().bulk());
+    let second_request = request_of(&second);
+    assert_ne!(first_request, second_request);
+    fx.run_dock(first);
+    fx.run_dock(second);
+    fx.settle();
+    let events = fx.events();
+    for request in [first_request, second_request] {
+        assert!(events.contains(&BulkEvent::TagSettled {
+            request,
+            saved: true
+        }));
+    }
+    let effects = dock.sync(&fx.runtime().bulk(), &events);
+    assert!(effects.contains(&DockEffect::FocusTagInput));
+    assert_eq!(dock.tag_draft(), "");
+}
+
+/// The chips of one selected asset are its complete tags.
+#[test]
+fn the_chips_of_one_selected_asset_are_its_complete_tags() {
+    let mut fx = Fx::new(2);
+    fx.select(&[1]);
+    let view = fx.runtime().bulk();
+    assert_eq!(view.tag_mode(), TagMode::Single);
+    assert_eq!(Dock::displayed_tags(&view), ["cat"]);
+}
+
+/// A ready, idle selection takes input everywhere in the group tab.
+#[test]
+fn the_group_controls_of_a_ready_idle_selection_take_input() {
+    let (fx, dock) = sorting();
+    let view = fx.runtime().bulk();
+    assert!(!Dock::group_controls_disabled(&view));
+    assert!(!Dock::apply_group_disabled(&view));
+    assert!(!Dock::order_locked(&view));
+    assert!(!dock.modal_locked(&view));
+    assert!(!dock.modal_save_disabled(&view));
+}
+
+/// Apply group waits for the records on their own: while they load and when they
+/// failed.
+#[test]
+fn apply_group_is_disabled_while_the_metadata_loads_and_when_it_failed() {
+    let mut fx = Fx::new(3000);
+    fx.click(1);
+    fx.click(2000);
+    let view = fx.runtime().bulk();
+    assert!(view.metadata_loading() && !view.metadata_failed());
+    assert!(!Dock::group_controls_disabled(&view));
+    assert!(Dock::apply_group_disabled(&view));
+    assert!(Dock::open_order_modal_disabled(&view));
+    assert!(Dock::new().modal_save_disabled(&view));
+
+    let mut fx = Fx::new(3000);
+    fx.backend.on_get_asset_summaries_by_ids(|_| Ok(Vec::new()));
+    fx.select(&[2000]);
+    let view = fx.runtime().bulk();
+    assert!(view.metadata_failed() && !view.metadata_loading());
+    assert!(!Dock::group_controls_disabled(&view));
+    assert!(Dock::apply_group_disabled(&view));
+    assert!(Dock::open_order_modal_disabled(&view));
+    assert!(Dock::new().modal_save_disabled(&view));
+}
+
+/// Each reason alone locks what it should: the busy selection the boards and the
+/// save, a group write the boards, the group controls and the larger view.
+#[test]
+fn the_boards_and_the_larger_view_lock_for_each_reason_alone() {
+    let (mut fx, mut dock) = sorting();
+    fx.interact(Interaction::RectangleStart);
+    {
+        let view = fx.runtime().bulk();
+        assert!(view.selection_busy() && !view.group_applying());
+        assert!(Dock::order_locked(&view));
+        assert!(!dock.modal_locked(&view));
+        assert!(dock.modal_save_disabled(&view));
+    }
+    fx.interact(Interaction::RectangleCancel);
+    assert!(!Dock::order_locked(&fx.runtime().bulk()));
+
+    // An inline Apply is on its way: the larger view is not saving itself.
+    let effects = dock.apply_group(&fx.runtime().bulk());
+    fx.run_dock(effects);
+    {
+        let view = fx.runtime().bulk();
+        assert!(view.group_applying() && !view.selection_busy());
+        assert!(!dock.modal_saving());
+        assert!(Dock::order_locked(&view));
+        assert!(Dock::group_controls_disabled(&view));
+        assert!(Dock::apply_group_disabled(&view));
+        assert!(dock.modal_locked(&view));
+        assert!(dock.modal_save_disabled(&view));
+    }
+    fx.settle();
+    let view = fx.runtime().bulk();
+    assert!(!Dock::order_locked(&view));
+    assert!(!dock.modal_locked(&view));
+}
+
+/// "Save order" does nothing while another write of the group (an inline Apply) is
+/// on its way.
+#[test]
+fn saving_the_order_waits_for_an_inline_group_write() {
+    let (mut fx, mut dock) = open_sorter();
+    let effects = dock.apply_group(&fx.runtime().bulk());
+    fx.run_dock(effects);
+    assert!(fx.runtime().bulk().group_applying());
+    assert!(!dock.modal_saving());
+    assert!(dock.save_order_modal(&fx.runtime().bulk()).is_empty());
+    fx.settle();
+    assert_eq!(fx.group_calls().len(), 1, "no second write");
+}
+
+/// The Apply button says what it does, and is dangerous only for the removal.
+#[test]
+fn the_apply_button_names_what_it_does() {
+    let mut fx = Fx::new(2);
+    fx.select(&[1]);
+    let view = fx.runtime().bulk();
+    assert_eq!(Dock::apply_group_label_key(&view), "bulk.panel.removeGroup");
+    assert_eq!(Dock::apply_group_variant(&view), ButtonVariant::Danger);
+
+    fx.select(&[2]);
+    let view = fx.runtime().bulk();
+    assert_eq!(
+        Dock::apply_group_label_key(&view),
+        "bulk.panel.removeGroups"
+    );
+    assert_eq!(Dock::apply_group_variant(&view), ButtonVariant::Danger);
+
+    fx.draft("trip");
+    let view = fx.runtime().bulk();
+    assert_eq!(
+        Dock::apply_group_label_key(&view),
+        "bulk.groupModal.applyGroup"
+    );
+    assert_eq!(Dock::apply_group_variant(&view), ButtonVariant::Primary);
+
+    fx.apply(None);
+    let view = fx.runtime().bulk();
+    assert!(view.group_applying());
+    assert_eq!(
+        Dock::apply_group_label_key(&view),
+        "bulk.groupModal.applyInProgress"
+    );
+    fx.settle();
+    assert_eq!(
+        Dock::apply_group_label_key(&fx.runtime().bulk()),
+        "bulk.groupModal.applyGroup"
+    );
 }

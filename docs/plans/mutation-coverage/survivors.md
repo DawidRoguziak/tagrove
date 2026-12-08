@@ -316,6 +316,19 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K8 | `bulk/board.rs:82` | `replace * with / in BoardLayout::tile_height` | równoważny | `BORDER` ma 1 px, a `2.0 * 1.0 == 2.0 / 1.0`. |
+| K8 | `bulk/board.rs:151` | `replace < with <= in BoardLayout::insertion_line` | równoważny | Równe `dragged` i `target` odrzuca już pierwszy warunek funkcji. |
+| K8 | `bulk/board.rs:196` | `replace > with >= in BoardLayout::reveal_row` | szum | Przy dokładnej równości `end == scroll_top + viewport_height` wynik `end - viewport_height` jest równy `scroll_top` z gałęzi `else`; różnią się tylko wtedy, gdy suma w f32 zaokrągli się do `end`, a wtedy pozycja przewinięcia różni się o ułamek ulp (poniżej piksela). Test takiego zaokrąglenia sprawdzałby arytmetykę f32, nie zachowanie. |
+| K8 | `bulk/board.rs:212` | `replace > with >= in edge_scroll_speed` | równoważny | Przy `y == bottom - EDGE` mutant liczy `speed * (1 - 1) = 0`, tyle samo co gałąź `else` (dla współrzędnych okna poniżej 2^24 odejmowanie `bottom - y` jest dokładne). |
+| K8 | `bulk/dock.rs:518` | `replace - with + in Dock::tab_key` | równoważny | Przy dwóch zakładkach `(i + 3) % 2 == (i + 1) % 2`. |
+| K8 | `bulk/dock.rs:593:56` | `replace \| with ^ in uuid_v4` | równoważny | Bity wersji i wariantu maska przed chwilą wyzerowała, więc OR i XOR dają to samo. |
+| K8 | `bulk/dock.rs:593:70` | `replace \| with ^ in uuid_v4` | równoważny | Jak wyżej. |
+| K8 | `bulk/dock.rs:621` | `replace \| with ^ in random_bits` | równoważny | Połówki nie zachodzą na siebie: `half(2) < 2^64`, a `half(1) << 64` ma zerowe niskie 64 bity. |
+| K8 | `bulk/model.rs:649` | `replace && with \|\| in Bulk::on_idle` | równoważny | Bilet `Idle` powstaje tylko w fazie `WaitingIdle`, a każda zmiana fazy bierze nowy; nieaktualny bilet spotyka czekający odczyt tylko wtedy, gdy oba odpowiadają na tę samą bezczynność, i mutant zaczyna tę samą jedną próbę o odpowiedź wcześniej. |
+| K8 | `bulk/model.rs:873` | `replace \|\| with && in Bulk::apply_group` | równoważny | `&&` wiąże mocniej, więc mutant zmienia tylko `ids.len() != selected.len() \|\| unique.len() != ids.len()`; tam, gdzie wynik się różni, i tak zachodzi `unique != selected` (bez powtórzeń i przy `unique == selected` długości są równe). |
+| K8 | `bulk/selected_summaries.rs:55` | `replace is_empty_patch -> bool with false` | równoważny | Pusta łatka scalona z wpisem i nałożona na rekord niczego nie zmienia. |
+| K8 | `bulk/selected_summaries.rs:114` | `replace < with <= in SelectedSummaries::restart` | równoważny | Gdy każdy zaznaczony zasób ma rekord, pętla niczego nie dokłada (tylko koszt). |
+| K8 | `bulk/selected_summaries.rs:242` | `replace += with *= in SelectedSummaries::dispose` | równoważny | Po `dispose` funkcje `restart`, `loaded` i `pump` sprawdzają `disposed`, więc podbicie generacji niczego nie rozstrzyga. |
 
 ## K9. client: ustawienia
 

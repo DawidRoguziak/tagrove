@@ -175,5 +175,9 @@ mod tests {
         assert_eq!(dock::tall_height(100.0), 68.0);
         assert_eq!(dock::max_height(100.0), 68.0);
         assert_eq!(order_modal::height(1000.0, 20.0), 900.0);
+        // The overlay's padding on both sides leaves less than 90 percent.
+        assert_eq!(order_modal::height(1000.0, 100.0), 800.0);
+        // Padding larger than the viewport leaves nothing, never a negative height.
+        assert_eq!(order_modal::height(100.0, 80.0), 0.0);
     }
 }

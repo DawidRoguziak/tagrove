@@ -623,7 +623,25 @@ pub fn random_bits() -> u128 {
 
 #[cfg(test)]
 mod tests {
-    use super::{random_bits, uuid_v4, Dock, DockEffect, DockTab, TabKey};
+    use super::{
+        random_bits, uuid_v4, CategorySwitch, Dock, DockEffect, DockTab, TabKey,
+        SEGMENTED_CATEGORIES_MAX,
+    };
+    use crate::bulk::model::BulkCommand;
+
+    /// The shape of a lowercase version 4 UUID in its 8-4-4-4-12 form.
+    fn assert_uuid_v4(key: &str) {
+        let parts: Vec<&str> = key.split('-').collect();
+        assert_eq!(
+            parts.iter().map(|part| part.len()).collect::<Vec<_>>(),
+            [8, 4, 4, 4, 12]
+        );
+        assert!(parts[2].starts_with('4'));
+        assert!(matches!(parts[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b'));
+        assert!(key
+            .bytes()
+            .all(|byte| byte == b'-' || byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+    }
 
     #[test]
     fn a_generated_key_is_a_version_4_uuid() {
@@ -633,17 +651,75 @@ mod tests {
         let second = uuid_v4(random_bits());
         assert_ne!(first, second);
         for key in [first, second] {
-            let parts: Vec<&str> = key.split('-').collect();
-            assert_eq!(
-                parts.iter().map(|part| part.len()).collect::<Vec<_>>(),
-                [8, 4, 4, 4, 12]
-            );
-            assert!(parts[2].starts_with('4'));
-            assert!(matches!(parts[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b'));
-            assert!(key.bytes().all(|byte| byte == b'-'
-                || byte.is_ascii_digit()
-                || (b'a'..=b'f').contains(&byte)));
+            assert_uuid_v4(&key);
         }
+    }
+
+    #[test]
+    fn the_random_bits_fill_all_128_bits() {
+        // A high half of zero in every call has a chance of 2^-512.
+        assert!((0..8).any(|_| random_bits() >> 64 != 0));
+        assert!((0..8).any(|_| random_bits() as u64 != 0));
+    }
+
+    #[test]
+    fn the_tabs_name_their_locale_label_and_their_test_id() {
+        assert_eq!(DockTab::Tags.label_key(), "bulk.dock.tabTags");
+        assert_eq!(DockTab::Group.label_key(), "bulk.dock.tabGroup");
+        assert_eq!(DockTab::Tags.test_id(), "bulk-tab-tags");
+        assert_eq!(DockTab::Group.test_id(), "bulk-tab-group");
+    }
+
+    #[test]
+    fn the_category_switch_is_segmented_for_a_few_categories_and_a_list_for_more() {
+        assert_eq!(CategorySwitch::for_count(0), CategorySwitch::None);
+        assert_eq!(CategorySwitch::for_count(1), CategorySwitch::Segmented);
+        assert_eq!(
+            CategorySwitch::for_count(SEGMENTED_CATEGORIES_MAX),
+            CategorySwitch::Segmented
+        );
+        assert_eq!(
+            CategorySwitch::for_count(SEGMENTED_CATEGORIES_MAX + 1),
+            CategorySwitch::List
+        );
+    }
+
+    #[test]
+    fn the_tag_field_works_in_the_category_that_was_selected() {
+        let mut dock = Dock::new();
+        assert_eq!(dock.tag_category(), None);
+        dock.select_tag_category(Some(7));
+        assert_eq!(dock.tag_category(), Some(7));
+        dock.select_tag_category(None);
+        assert_eq!(dock.tag_category(), None);
+    }
+
+    #[test]
+    fn a_removed_chip_asks_the_model_to_remove_that_tag() {
+        let effects = Dock::new().remove_tag("sunset");
+        assert!(
+            matches!(
+                effects.as_slice(),
+                [DockEffect::Bulk(BulkCommand::RemoveTag { tag, .. })] if tag == "sunset"
+            ),
+            "{effects:?}"
+        );
+    }
+
+    #[test]
+    fn the_group_key_draft_is_passed_on_and_a_generated_one_is_a_uuid() {
+        let dock = Dock::new();
+        assert_eq!(
+            dock.set_group_key("trip".to_owned()),
+            [DockEffect::Bulk(BulkCommand::SetGroupKeyDraft(
+                "trip".to_owned()
+            ))]
+        );
+        let effects = dock.generate_group_key();
+        let [DockEffect::Bulk(BulkCommand::SetGroupKeyDraft(key))] = effects.as_slice() else {
+            panic!("{effects:?}");
+        };
+        assert_uuid_v4(key);
     }
 
     #[test]

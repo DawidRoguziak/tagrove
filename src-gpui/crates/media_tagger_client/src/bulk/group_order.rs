@@ -250,6 +250,35 @@ mod tests {
     }
 
     #[test]
+    fn assets_whose_saved_orders_are_equal_keep_the_selection_order() {
+        // Zero and negative zero are the same order, though `total_cmp` tells them apart.
+        let assets = [
+            asset(1, Some("trip"), Some(0.0)),
+            asset(2, Some("trip"), Some(-0.0)),
+        ];
+        assert_eq!(derive(&assets).ordered_asset_ids, [1, 2]);
+    }
+
+    #[test]
+    fn a_large_shared_group_puts_the_unordered_assets_last_as_selected() {
+        // Beyond 20 assets the sort is no insertion sort any more, and compares
+        // assets in either direction of the selection.
+        let assets: Vec<AssetSummary> = (0..30)
+            .map(|index| {
+                let order = (index % 3 != 0).then_some(f64::from(100 - index as i32));
+                asset(index + 1, Some("trip"), order)
+            })
+            .collect();
+        let ordered = derive(&assets).ordered_asset_ids;
+        // Saved orders ascending (the later assets have the lower orders), then the
+        // ones without an order, in the order they were selected.
+        let saved = (0..30).rev().filter(|index| index % 3 != 0);
+        let unordered = (0..30).filter(|index| index % 3 == 0);
+        let expected: Vec<i64> = saved.chain(unordered).map(|index| index + 1).collect();
+        assert_eq!(ordered, expected);
+    }
+
+    #[test]
     fn a_typed_order_is_a_positive_safe_integer_or_empty() {
         assert_eq!(parse_media_group_order(""), GroupOrderDraft::Clear);
         assert_eq!(parse_media_group_order("12"), GroupOrderDraft::Order(12));

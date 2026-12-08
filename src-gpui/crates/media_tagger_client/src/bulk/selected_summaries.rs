@@ -405,6 +405,65 @@ mod tests {
     }
 
     #[test]
+    fn the_answer_to_an_earlier_selection_stores_and_fails_nothing() {
+        let mut summaries = SelectedSummaries::new(0);
+        let old = summaries.restart(ids([1]), 0, []);
+        // The asset stays selected, but the read belongs to the selection before.
+        let new = summaries.restart(ids([1, 2]), 0, []);
+        assert_eq!(new[0].ids, [1, 2]);
+        summaries.loaded(old[0].clone(), Ok(vec![asset(1)]), 0);
+        assert_eq!(summaries.loaded_count(), 0);
+        summaries.loaded(
+            old[0].clone(),
+            Err(BackendError::worker_failed(
+                "get_asset_summaries_by_ids",
+                "x",
+            )),
+            0,
+        );
+        assert!(!summaries.failed());
+    }
+
+    #[test]
+    fn an_answer_stores_only_the_selected_assets_that_are_not_deleted() {
+        let mut summaries = SelectedSummaries::new(0);
+        let loads = summaries.restart(ids([1, 2]), 0, []);
+        summaries.commit(&MetadataCommit::Deleted(vec![2]));
+        summaries.loaded(loads[0].clone(), Ok(vec![asset(1), asset(2), asset(5)]), 0);
+        assert_eq!(summaries.loaded_count(), 1);
+        assert!(summaries.record(1).is_some());
+        assert!(summaries.record(2).is_none() && summaries.record(5).is_none());
+    }
+
+    #[test]
+    fn a_write_for_an_asset_that_is_not_selected_is_not_kept_for_later() {
+        let mut summaries = SelectedSummaries::new(0);
+        summaries.restart(ids([1]), 0, []);
+        summaries.commit(&favorite(9));
+        // Selected afterwards, with a row from the cache: the write does not reach it.
+        summaries.restart(ids([1, 9]), 0, &[asset(9)]);
+        assert!(summaries.record(9).is_some_and(|asset| !asset.is_favorite));
+        assert!(!summaries.all_favorites());
+    }
+
+    #[test]
+    fn a_disposed_selection_asks_for_nothing_and_stores_nothing() {
+        let mut summaries = SelectedSummaries::new(0);
+        let loads = summaries.restart(ids(1..=(5 * SUMMARY_BATCH as i64 + 1)), 0, []);
+        assert_eq!(loads.len(), SUMMARY_READS);
+        assert_eq!(summaries.queued(), 2);
+
+        summaries.dispose();
+        assert_eq!(summaries.queued(), 0);
+        let answer = loads[0].ids.iter().copied().map(asset).collect();
+        assert!(summaries.loaded(loads[0].clone(), Ok(answer), 0).is_empty());
+        assert_eq!(summaries.loaded_count(), 0);
+        assert!(summaries.restart(ids([1, 2]), 0, &[asset(1)]).is_empty());
+        assert_eq!(summaries.loaded_count(), 0);
+        assert_eq!(summaries.ids().len(), 5 * SUMMARY_BATCH + 1);
+    }
+
+    #[test]
     fn a_published_write_is_laid_over_an_older_answer() {
         let mut summaries = SelectedSummaries::new(0);
         let loads = summaries.restart(ids([1, 2]), 0, []);

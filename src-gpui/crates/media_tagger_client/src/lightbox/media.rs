@@ -781,4 +781,172 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn the_kinds_are_named_for_the_stage_attribute() {
+        assert_eq!(StageKind::Image.name(), "image");
+        assert_eq!(StageKind::Gif.name(), "gif");
+        assert_eq!(StageKind::Video.name(), "video");
+    }
+
+    /// SOI, `before`, then a SOF0 segment of a picture 30 wide and 20 high.
+    fn jpeg_with(before: &[u8]) -> Vec<u8> {
+        let mut bytes = vec![0xff, 0xd8];
+        bytes.extend_from_slice(before);
+        bytes.extend_from_slice(&[0xff, 0xc0, 0, 11, 8, 0, 20, 0, 30, 3]);
+        bytes
+    }
+
+    #[test]
+    fn fill_bytes_before_a_jpeg_marker_are_skipped() {
+        assert_eq!(probe_dimensions(&jpeg_with(&[])), Some((30, 20)));
+        assert_eq!(
+            probe_dimensions(&jpeg_with(&[0xff, 0xff, 0xff])),
+            Some((30, 20))
+        );
+        // Before a segment that is not the frame header too.
+        assert_eq!(
+            probe_dimensions(&jpeg_with(&[0xff, 0xff, 0xff, 0xff, 0xe0, 0, 4, 0, 0])),
+            Some((30, 20))
+        );
+    }
+
+    #[test]
+    fn jpeg_markers_without_a_segment_are_skipped() {
+        for marker in [0x01, 0xd0, 0xd3, 0xd7, 0xd8] {
+            assert_eq!(
+                probe_dimensions(&jpeg_with(&[0xff, marker])),
+                Some((30, 20)),
+                "marker {marker:#x}"
+            );
+        }
+        assert_eq!(
+            probe_dimensions(&jpeg_with(&[0xff, 0x01, 0xff, 0xd0, 0xff, 0xd1])),
+            Some((30, 20))
+        );
+    }
+
+    #[test]
+    fn a_jpeg_whose_scan_or_end_comes_before_a_frame_header_has_no_size() {
+        // A scan of an empty header, then what would be a frame header.
+        assert_eq!(probe_dimensions(&jpeg_with(&[0xff, 0xda, 0, 2])), None);
+        assert_eq!(probe_dimensions(&jpeg_with(&[0xff, 0xd9])), None);
+    }
+
+    #[test]
+    fn a_jpeg_table_or_a_comment_before_the_frame_header_is_not_the_frame_header() {
+        // DHT, DAC and JPG have the marker of a frame header's range and none of its
+        // content.
+        for marker in [0xc4, 0xc8, 0xcc] {
+            assert_eq!(
+                probe_dimensions(&jpeg_with(&[0xff, marker, 0, 7, 0, 0, 0, 0, 0])),
+                Some((30, 20)),
+                "marker {marker:#x}"
+            );
+        }
+        // An empty segment is its length only.
+        assert_eq!(
+            probe_dimensions(&jpeg_with(&[0xff, 0xfe, 0, 2])),
+            Some((30, 20))
+        );
+        assert_eq!(
+            probe_dimensions(&jpeg_with(&[0xff, 0xfe, 0, 2, 0xff, 0xfe, 0, 3, b'x'])),
+            Some((30, 20))
+        );
+    }
+
+    #[test]
+    fn a_border_of_pixels_that_are_not_there_is_none() {
+        assert_eq!(with_edge_border(&[], 0, 3), None);
+        assert_eq!(with_edge_border(&[], 3, 0), None);
+        assert_eq!(with_edge_border(&[1, 2, 3, 4], 0, 1), None);
+        assert_eq!(with_edge_border(&[1, 2, 3, 4], 1, 0), None);
+    }
+
+    #[test]
+    fn a_wider_border_is_laid_out_as_wide_as_its_pixels_are_drawn() {
+        let rect = ImageRect {
+            left: 160.0,
+            top: 21.0,
+            width: 780.0,
+            height: 390.0,
+        };
+        // A picture pixel is drawn 6.09375 wide and high: two of them on each side.
+        assert_eq!(
+            bordered_rect(rect, (128, 64), 2),
+            ImageRect {
+                left: 160.0 - 12.1875,
+                top: 21.0 - 12.1875,
+                width: 780.0 + 24.375,
+                height: 390.0 + 24.375,
+            }
+        );
+        // The two axes have scales of their own.
+        let wide = ImageRect {
+            left: 0.0,
+            top: 0.0,
+            width: 800.0,
+            height: 100.0,
+        };
+        assert_eq!(
+            bordered_rect(wide, (100, 50), 2),
+            ImageRect {
+                left: -16.0,
+                top: -4.0,
+                width: 832.0,
+                height: 108.0,
+            }
+        );
+    }
+
+    /// The start of a GIF: the header, a screen with a global table of two colours
+    /// that ends in a byte that is not a label.
+    fn gif_start() -> Vec<u8> {
+        let mut bytes = b"GIF89a".to_vec();
+        bytes.extend_from_slice(&[1, 0, 1, 0, 0x80, 0, 0]);
+        bytes.extend_from_slice(&[0, 0, 0, 0x10, 0x20, 0x30]);
+        bytes
+    }
+
+    const GIF_LOOP: [u8; 19] = [
+        0x21, 0xff, 11, b'N', b'E', b'T', b'S', b'C', b'A', b'P', b'E', b'2', b'.', b'0', 3, 1, 0,
+        0, 0,
+    ];
+    const GIF_CONTROL: [u8; 8] = [0x21, 0xf9, 4, 0, 10, 0, 0, 0];
+
+    #[test]
+    fn the_loop_extension_is_left_out_of_a_still_and_the_graphic_control_stays() {
+        let picture = [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0];
+        let mut whole = gif_start();
+        whole.extend_from_slice(&GIF_LOOP);
+        whole.extend_from_slice(&GIF_CONTROL);
+        whole.extend_from_slice(&picture);
+        // A second frame that is not in the still.
+        whole.extend_from_slice(&GIF_CONTROL);
+        whole.extend_from_slice(&picture);
+        whole.push(0x3b);
+
+        let mut expected = gif_start();
+        expected.extend_from_slice(&GIF_CONTROL);
+        expected.extend_from_slice(&picture);
+        expected.push(0x3b);
+        assert_eq!(gif_first_frame(&whole), Some(expected));
+    }
+
+    #[test]
+    fn a_first_picture_with_its_own_colour_table_keeps_the_whole_table() {
+        // A local table of four colours (packed 0x81: 2 << 1 entries of three bytes).
+        let mut picture = vec![0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0x81];
+        picture.extend_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2, 1, 11, 12, 13]);
+        picture.extend_from_slice(&[2, 3, 0x44, 0x01, 0x02, 0]);
+        let mut whole = gif_start();
+        whole.extend_from_slice(&picture);
+        whole.extend_from_slice(&[0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0]);
+        whole.push(0x3b);
+
+        let mut expected = gif_start();
+        expected.extend_from_slice(&picture);
+        expected.push(0x3b);
+        assert_eq!(gif_first_frame(&whole), Some(expected));
+    }
 }

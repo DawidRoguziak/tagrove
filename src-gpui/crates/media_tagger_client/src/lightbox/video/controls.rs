@@ -612,4 +612,119 @@ mod tests {
         assert_eq!(labels.fullscreen(true), "Exit fullscreen");
         assert_eq!(labels.volume_tooltip(40.0), "Volume: 40%");
     }
+
+    #[test]
+    fn the_shown_size_comes_from_the_first_size_with_two_positive_sides() {
+        let stored = (Some(640), Some(360));
+        let sixteen_nine = MediaDimensions::new(16.0, 9.0);
+        // Metadata with a side of zero is no size: the stored one is used.
+        for metadata in [(0, 10), (10, 0), (0, 0)] {
+            assert_eq!(
+                display_dimensions(Some(metadata), stored),
+                MediaDimensions::new(640.0, 360.0),
+                "{metadata:?}"
+            );
+        }
+        // A stored size with a side that is not positive is no size either.
+        for stored in [
+            (Some(0), Some(5)),
+            (Some(5), Some(0)),
+            (Some(-1), Some(5)),
+            (Some(5), Some(-1)),
+            (Some(0), Some(0)),
+            (None, Some(5)),
+            (Some(5), None),
+            (None, None),
+        ] {
+            assert_eq!(display_dimensions(None, stored), sixteen_nine, "{stored:?}");
+            assert_eq!(
+                display_dimensions(Some((0, 10)), stored),
+                sixteen_nine,
+                "{stored:?}"
+            );
+        }
+        // The smallest size there is is a size.
+        assert_eq!(
+            display_dimensions(None, (Some(1), Some(1))),
+            MediaDimensions::new(1.0, 1.0)
+        );
+        assert_eq!(
+            display_dimensions(Some((1, 1)), (Some(640), Some(360))),
+            MediaDimensions::new(1.0, 1.0)
+        );
+    }
+
+    #[test]
+    fn a_video_in_a_stage_wider_than_its_shape_is_centred_across() {
+        // 16:9 fitted into 1600 x 450 is 800 x 450, with 400 free on each side.
+        let rect = video_rect(MediaDimensions::new(16.0, 9.0), 1600.0, 450.0);
+        assert_eq!(
+            rect,
+            ImageRect {
+                left: 400.0,
+                top: 0.0,
+                width: 800.0,
+                height: 450.0,
+            }
+        );
+        // And in a stage taller than its shape, down.
+        let rect = video_rect(MediaDimensions::new(16.0, 9.0), 800.0, 900.0);
+        assert_eq!(
+            rect,
+            ImageRect {
+                left: 0.0,
+                top: 225.0,
+                width: 800.0,
+                height: 450.0,
+            }
+        );
+    }
+
+    #[test]
+    fn nothing_is_rendered_for_a_rectangle_or_a_scale_without_size() {
+        assert_eq!(render_size(640.0, 0.0, 1.0, None), None);
+        assert_eq!(render_size(0.0, 360.0, 1.0, None), None);
+        assert_eq!(render_size(640.0, 360.0, 0.0, None), None);
+        assert_eq!(render_size(640.0, 360.0, -1.0, None), None);
+    }
+
+    #[test]
+    fn a_source_without_a_size_does_not_shrink_the_frames() {
+        for source in [(0, 360), (640, 0), (0, 0)] {
+            assert_eq!(
+                render_size(640.0, 360.0, 1.0, Some(source)),
+                Some((640, 360)),
+                "{source:?}"
+            );
+        }
+        assert_eq!(
+            render_size(640.0, 360.0, 1.0, Some((1, 1))),
+            Some((1, 1)),
+            "the smallest source there is"
+        );
+    }
+
+    #[test]
+    fn a_rectangle_larger_than_the_source_is_shrunk_to_it_keeping_its_shape() {
+        // 800 x 450 at scale 2 is 1600 x 900 device pixels.
+        assert_eq!(
+            render_size(800.0, 450.0, 2.0, Some((640, 360))),
+            Some((640, 360))
+        );
+        // The narrower side of the source decides, whichever it is.
+        assert_eq!(
+            render_size(800.0, 450.0, 2.0, Some((320, 360))),
+            Some((320, 180))
+        );
+        assert_eq!(
+            render_size(800.0, 450.0, 2.0, Some((640, 180))),
+            Some((320, 180))
+        );
+    }
+
+    #[test]
+    fn the_player_is_named_for_the_asset_it_shows() {
+        let i18n = I18n::new(crate::i18n::Language::En);
+        assert_eq!(player_label(&i18n, "clip.mp4"), "Preview clip.mp4");
+    }
 }

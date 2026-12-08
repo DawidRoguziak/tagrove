@@ -250,4 +250,13 @@ mod tests {
         assert_eq!(bordered.texture_size(), (4, 3));
         assert!(bordered.is_well_formed());
     }
+
+    #[test]
+    fn a_frame_without_a_pixel_row_is_not_well_formed() {
+        let no_rows = VideoFrame::filled(1, 3, 0, [0; 4]);
+        assert!(no_rows.bgra.is_empty());
+        assert!(!no_rows.is_well_formed());
+        assert!(!VideoFrame::filled(1, 0, 3, [0; 4]).is_well_formed());
+        assert!(VideoFrame::filled(1, 3, 1, [0; 4]).is_well_formed());
+    }
 }

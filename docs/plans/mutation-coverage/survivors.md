@@ -282,6 +282,35 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K7 | `lightbox/media.rs:272` | `replace * with +` (dwie pozycje, `:39` i `:46`, w `512 * 1024 * 1024`) | szum | Stała limitu `MAX_SOURCE_BYTES`; granicę sprawdzają testy względem stałej (`source_refusal`, `file_plan`). |
+| K7 | `lightbox/media.rs:316` | `replace + with * in with_edge_border` (dwie pozycje) | równoważny | Liczba bajtów służy tylko do `try_reserve_exact`; wektor i tak rośnie przy `extend_from_slice`, więc wynik jest ten sam (zmienia się tylko rezerwacja). |
+| K7 | `lightbox/media.rs:426` | `replace > with == in gif_skip_sub_blocks` | równoważny | Indeks za końcem danych i tak kończy pętlę: następne `bytes.get(at)?` zwraca `None`. |
+| K7 | `lightbox/media.rs:426` | `replace > with >= in gif_skip_sub_blocks` | równoważny | Jak wyżej: dla `at == bytes.len()` następne `bytes.get(at)?` zwraca `None`, tak jak wczesny powrót. |
+| K7 | `lightbox/reduce.rs:31` | `replace * with +` (jedna pozycja, `:39`, w `4 * 1024 * 1024 * 1024`; pozostałe wychodzą `caught`) | szum | Stała limitu `MAX_STREAMED_BYTES`; granicę sprawdzają testy `file_plan` względem stałej. |
+| K7 | `lightbox/reduce.rs:37` | `replace * with +` (w `64 * 1024`, `HEAD_BYTES`) | szum | `HEAD_BYTES` czyta tylko adapter (ile bajtów pliku czytać przed decyzją); w kliencie nie ma progu do sprawdzenia. |
+| K7 | `lightbox/reduce.rs:37` | `replace * with /` (w `64 * 1024`, `HEAD_BYTES`) | szum | Jak wyżej. |
+| K7 | `lightbox/reduce.rs:68:60` | `replace \|\| with && in DecodeBudget::reduced_size` | równoważny | Budżet z jednym zerowym polem nie mieści żadnego piksela, więc pętla zmniejszania i tak kończy się `None`, tak jak wczesny powrót. |
+| K7 | `lightbox/reduce.rs:85:48` | `replace && with \|\| in DecodeBudget::reduced_size` | równoważny | Pętla rusza tylko, gdy krótszy bok przytrzymano na 1 px (pierwiastek gwarantuje iloczyn w budżecie, gdy oba boki ≥ 2; przeszukanie małych budżetów nie znalazło wyjątku z zaokrąglenia), a wtedy `w >= h` i `w > 1` są prawdziwe albo fałszywe razem albo dają ten sam `None`. |
+| K7 | `lightbox/reduce.rs:85:65` | `replace > with >= in DecodeBudget::reduced_size` | równoważny | Różni się tylko dla 1×1: mutant ustawia szerokość na 0 i wraca `None` w linii 96, oryginał wraca `None` w gałęzi `else`. |
+| K7 | `lightbox/reduce.rs:86` | `replace / with * in DecodeBudget::reduced_size` | równoważny | W tej gałęzi wysokość jest przytrzymana na 1 px, a `max_pixels * 1 == max_pixels / 1`. |
+| K7 | `lightbox/reduce.rs:87` | `replace - with + in DecodeBudget::reduced_size` | równoważny | `max_pixels / h` jest zawsze ≤ `w - 1`, bo pętla rusza tylko przy `w * h > max_pixels`, więc `.min(w - 1)` (ani `.min(w + 1)`) nigdy nie decyduje. |
+| K7 | `lightbox/reduce.rs:87` | `replace - with / in DecodeBudget::reduced_size` | równoważny | Jak wyżej (`w / 1 == w`). |
+| K7 | `lightbox/reduce.rs:89` | `replace > with >= in DecodeBudget::reduced_size` | równoważny | Różni się tylko dla 1×1: mutant ustawia wysokość na 0 i wraca `None` w linii 96, oryginał wraca `None` w gałęzi `else`. |
+| K7 | `lightbox/reduce.rs:90` | `replace / with * in DecodeBudget::reduced_size` | równoważny | W tej gałęzi szerokość jest przytrzymana na 1 px, a `max_pixels * 1 == max_pixels / 1`. |
+| K7 | `lightbox/reduce.rs:91` | `replace - with + in DecodeBudget::reduced_size` | równoważny | Jak przy linii 87, dla wysokości. |
+| K7 | `lightbox/reduce.rs:91` | `replace - with / in DecodeBudget::reduced_size` | równoważny | Jak przy linii 87, dla wysokości. |
+| K7 | `lightbox/reduce.rs:96:35` | `replace \|\| with && in DecodeBudget::reduced_size` | równoważny | Żaden bok nie spada w pętli do zera (`max_pixels / 1 ≥ 1`, `w - 1 ≥ 1`, `max_side ≥ 1`), więc warunek nigdy nie zachodzi. |
+| K7 | `lightbox/reduce.rs:180` | `replace > with >= in decode_plan` | równoważny | Dla `frames <= 1` wcześniejsze `holds(w, h, frames)` jest tym samym co `holds(w, h, 1)` (`frames.max(1)`), więc i tak jest fałszywe. |
+| K7 | `lightbox/reduce.rs:489` | `replace > with >= in AreaReducer::push_row` | równoważny | Dla `rest == 0` mutant zeruje sumy, które `fill_row` właśnie wyzerował, i odejmuje 0 od `room`. |
+| K7 | `lightbox/reduce.rs:525` | `replace && with \|\| in AreaReducer::finish` | równoważny | Wiersz wyniku zamyka się dopiero, gdy wpłynie cały wkład wierszy źródła, więc `filled == target.1` zachodzi dokładnie wtedy, gdy `pushed == source.1`. |
+| K7 | `lightbox/video/controls.rs:235` | `replace < with == in format_rate` | równoważny | Gałąź ułamkowa (`{:.2}` bez końcowych zer i kropki) daje dla wartości w odległości < 0,001 od całkowitej ten sam tekst co gałąź całkowita. |
+| K7 | `lightbox/video/controls.rs:235` | `replace < with <= in format_rate` | równoważny | Jak wyżej. |
+| K7 | `lightbox/video/controls.rs:235` | `replace - with + in format_rate` | równoważny | Jak wyżej: każda wartość trafia wtedy do gałęzi ułamkowej, która daje ten sam tekst. |
+| K7 | `lightbox/video/controls.rs:235` | `replace - with / in format_rate` | równoważny | Jak wyżej. |
+| K7 | `lightbox/video/controls.rs:353` | `replace \|\| with && in video_rect` | równoważny | Wymiary podaje `display_dimensions`, który przepuszcza tylko dodatnie boki, więc oba boki dopasowanego rozmiaru mają ten sam znak i są zerowe albo niezerowe razem. |
+| K7 | `lightbox/video/frames.rs:73` | `replace <impl Debug for VideoFrame>::fmt -> std::fmt::Result with Ok(Default::default())` | szum | Tekst `Debug` (do logu), bez wpływu na zachowanie. |
+| K7 | `lightbox/video/port.rs:187` | `replace <impl VideoPlayer for UnavailablePlayer>::begin_open -> u64 with 1` | równoważny | Numer żądania tylko wraca w `OpenFailed` tego samego `open`, które zawodzi zawsze; jego wartość niczego nie rozstrzyga. |
+| K7 | `lightbox/video/port.rs:206` | `replace <impl VideoPlayer for UnavailablePlayer>::frames -> FrameSlot with Default::default()` | równoważny | Do gniazda klatek tego odtwarzacza nikt nie pisze, więc pusty nowy slot i klon własnego są nie do odróżnienia. |
 
 ## K8. client: dok zbiorczy
 

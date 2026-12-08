@@ -1284,4 +1284,221 @@ mod tests {
         assert_eq!(screen.toggles, 1);
         assert!(screen.window_fullscreen);
     }
+
+    #[test]
+    fn the_viewer_reports_the_asset_the_stage_and_the_picture_it_was_given() {
+        let mut controls = ImageControls::new();
+        assert!(controls.is_image());
+        assert_eq!(controls.viewport(), None);
+        controls.select(1, false, Some(160), Some(90), MS(0));
+        assert!(!controls.is_image(), "a video");
+        assert_eq!(controls.intrinsic(), MediaDimensions::new(160.0, 90.0));
+        controls.select(2, true, Some(1600), Some(600), MS(0));
+        assert!(controls.is_image());
+        assert_eq!(controls.intrinsic(), MediaDimensions::new(1600.0, 600.0));
+        controls.set_viewport(STAGE);
+        assert_eq!(controls.viewport(), Some(STAGE));
+        controls.loaded(1200.0, 400.0);
+        assert_eq!(controls.intrinsic(), MediaDimensions::new(1200.0, 400.0));
+    }
+
+    #[test]
+    fn a_dragged_picture_is_drawn_centred_and_moved_by_its_pan() {
+        let mut controls = ImageControls::new();
+        controls.select(1, true, Some(1600), Some(600), MS(0));
+        controls.set_viewport(STAGE);
+        controls.set_mounted(true);
+        for _ in 0..4 {
+            controls.zoom_in();
+        }
+        assert_eq!(controls.zoom(), 2.44140625);
+        assert!(controls.pointer_down(true, 500.0, 350.0, MS(0)));
+        assert!(controls.pointer_move(560.0, 390.0));
+        assert_eq!(controls.pan(), Pan::new(60.0, 40.0));
+        // 800 x 300 times 2.44140625 is 1953.125 x 732.421875.
+        assert_eq!(
+            controls.image_rect(),
+            Some(ImageRect {
+                left: (800.0 - 1953.125) / 2.0 + 60.0,
+                top: (600.0 - 732.421875) / 2.0 + 40.0,
+                width: 1953.125,
+                height: 732.421875,
+            })
+        );
+        assert_eq!(controls.image_rect().map(|rect| rect.left), Some(-516.5625));
+        assert_eq!(
+            controls.image_rect().map(|rect| rect.top),
+            Some(-26.2109375)
+        );
+    }
+
+    #[test]
+    fn a_picture_whose_size_is_not_known_does_not_zoom() {
+        let mut controls = ImageControls::new();
+        controls.select(1, true, None, None, MS(0));
+        controls.set_viewport(STAGE);
+        controls.set_mounted(true);
+        controls.zoom_in();
+        assert_eq!(controls.zoom(), 1.0);
+        assert!(controls.click(700.0, 450.0, MS(0)));
+        assert_eq!(controls.zoom(), 1.0);
+        assert!(controls.wheel(-100.0, WheelMode::Pixels, 700.0, 450.0, MS(0)));
+        assert_eq!(controls.zoom(), 1.0);
+        assert_eq!(controls.image_rect(), None);
+    }
+
+    /// Sizes that are not positive (a stored size is whatever the file said) are no
+    /// sizes to zoom: each of the four guards of the zoom holds on its own, which the
+    /// sign of the other sides can show, since a fit scale takes the sign of the
+    /// smaller ratio.
+    #[test]
+    fn a_picture_or_a_stage_without_a_positive_size_does_not_zoom() {
+        // (stored size, stage). First the picture is fitted as 800 x -300; then it
+        // is fitted as 1600 x 600 and 800 x 300 into a stage with a side that is
+        // not positive.
+        let cases = [
+            (
+                (-1600, 600),
+                Viewport {
+                    width: 800.0,
+                    ..STAGE
+                },
+            ),
+            (
+                (-1600, -600),
+                Viewport {
+                    width: -800.0,
+                    ..STAGE
+                },
+            ),
+            (
+                (-1600, -600),
+                Viewport {
+                    height: -600.0,
+                    ..STAGE
+                },
+            ),
+        ];
+        for (index, ((width, height), stage)) in cases.into_iter().enumerate() {
+            let mut controls = ImageControls::new();
+            controls.select(1, true, Some(width), Some(height), MS(0));
+            controls.set_viewport(stage);
+            controls.set_mounted(true);
+            controls.zoom_in();
+            assert_eq!(controls.zoom(), 1.0, "key, case {index}");
+            controls.click(700.0, 450.0, MS(0));
+            assert_eq!(controls.zoom(), 1.0, "click, case {index}");
+            controls.wheel(-100.0, WheelMode::Pixels, 700.0, 450.0, MS(0));
+            assert_eq!(controls.zoom(), 1.0, "wheel, case {index}");
+            assert_eq!(controls.pan(), Pan::ZERO, "case {index}");
+        }
+        // A picture fitted with a side that is not positive is not drawn either.
+        let mut controls = ImageControls::new();
+        controls.select(1, true, Some(-1600), Some(600), MS(0));
+        controls.set_viewport(Viewport {
+            width: 800.0,
+            ..STAGE
+        });
+        assert_eq!(controls.image_rect(), None);
+    }
+
+    #[test]
+    fn a_click_keeps_the_point_under_the_pointer_where_it_is() {
+        // A 1600 x 1200 picture fits the 800 x 600 stage exactly.
+        let mut controls = ImageControls::new();
+        controls.select(1, true, Some(1600), Some(1200), MS(0));
+        controls.set_viewport(STAGE);
+        controls.set_mounted(true);
+        // The centre of the stage is (500, 350); the pointer is 200 right of it and
+        // 100 below: pan = offset - offset * 1.25 on each axis, within the bounds of
+        // 100 and 75 of a 1000 x 750 picture.
+        assert!(controls.click(700.0, 450.0, MS(0)));
+        assert_eq!(controls.zoom(), 1.25);
+        assert_eq!(controls.pan(), Pan::new(-50.0, -25.0));
+        // Again at the same point, now from a picture that has moved: the point under
+        // the pointer is 250 / 1.25 and 125 / 1.25 picture pixels from its centre.
+        assert!(controls.click(700.0, 450.0, MS(0)));
+        assert_eq!(controls.zoom(), 1.5625);
+        assert_eq!(controls.pan(), Pan::new(-112.5, -56.25));
+
+        // Left of the centre and above it.
+        let mut controls = ImageControls::new();
+        controls.select(1, true, Some(1600), Some(1200), MS(0));
+        controls.set_viewport(STAGE);
+        controls.set_mounted(true);
+        assert!(controls.click(400.0, 250.0, MS(0)));
+        assert_eq!(controls.pan(), Pan::new(25.0, 25.0));
+    }
+
+    #[test]
+    fn the_wheel_counts_a_line_as_sixteen_pixels_and_a_page_as_the_stage() {
+        // Up, at the centre of the stage: zoom * exp(-delta * 0.002), delta in pixels.
+        let mut controls = viewer();
+        assert!(controls.wheel(-3.0, WheelMode::Lines, 500.0, 350.0, MS(0)));
+        let lines = (48.0f64 * WHEEL_ZOOM_RATE).exp();
+        assert!((controls.zoom() - lines).abs() < 1e-12);
+
+        let mut controls = viewer();
+        assert!(controls.wheel(-0.1, WheelMode::Pages, 500.0, 350.0, MS(0)));
+        let pages = (60.0f64 * WHEEL_ZOOM_RATE).exp();
+        assert!((controls.zoom() - pages).abs() < 1e-12);
+
+        let mut controls = viewer();
+        assert!(controls.wheel(-60.0, WheelMode::Pixels, 500.0, 350.0, MS(0)));
+        assert!((controls.zoom() - (60.0f64 * WHEEL_ZOOM_RATE).exp()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn an_inactive_viewer_starts_no_drag() {
+        let mut controls = viewer();
+        controls.zoom_in();
+        controls.set_active(false, MS(0));
+        assert!(!controls.pointer_down(true, 500.0, 350.0, MS(10)));
+        assert!(!controls.is_dragging());
+        assert!(!controls.pointer_move(560.0, 390.0));
+        assert_eq!(controls.pan(), Pan::ZERO);
+    }
+
+    /// Whether the click that follows a drag of this much, within the pause after it,
+    /// zooms.
+    fn click_zooms_after_a_drag_of(dx: f64, dy: f64) -> bool {
+        let mut controls = viewer();
+        controls.zoom_in();
+        assert!(controls.pointer_down(true, 500.0, 350.0, MS(1000)));
+        assert!(controls.pointer_move(500.0 + dx, 350.0 + dy));
+        controls.pointer_up(MS(2000));
+        controls.click(500.0, 350.0, MS(2050))
+    }
+
+    #[test]
+    fn a_drag_of_exactly_the_threshold_is_not_a_move() {
+        assert_eq!(DRAG_THRESHOLD, 3.0);
+        for (dx, dy) in [(3.0, 0.0), (0.0, 3.0), (3.0, 3.0), (-3.0, -3.0), (0.0, 0.0)] {
+            assert!(click_zooms_after_a_drag_of(dx, dy), "{dx}, {dy}");
+        }
+    }
+
+    #[test]
+    fn a_drag_past_the_threshold_on_one_axis_alone_is_a_move() {
+        for (dx, dy) in [
+            (4.0, 0.0),
+            (-4.0, 0.0),
+            (0.0, 4.0),
+            (0.0, -4.0),
+            (0.0, 3.5),
+            (1.0, 40.0),
+        ] {
+            assert!(!click_zooms_after_a_drag_of(dx, dy), "{dx}, {dy}");
+        }
+    }
+
+    #[test]
+    fn a_window_already_fullscreen_is_not_followed_out_of_it() {
+        let mut fullscreen = Fullscreen::new();
+        assert!(!fullscreen.enter(true), "the window is not toggled");
+        fullscreen.window_changed(false);
+        assert!(fullscreen.is_on(), "the lightbox keeps what it did not ask");
+        fullscreen.window_changed(true);
+        assert!(fullscreen.is_on());
+    }
 }

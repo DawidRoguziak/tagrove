@@ -1028,4 +1028,43 @@ mod tests {
         assert!(reducer.push_row(&[1, 2], Samples::Gray));
         assert_eq!(reducer.finish(), None);
     }
+
+    #[test]
+    fn a_picture_without_pixels_is_reduced_to_nothing() {
+        let budget = DecodeBudget::LIGHTBOX;
+        assert_eq!(budget.reduced_size(10, 0), None);
+        assert_eq!(budget.reduced_size(0, 10), None);
+        assert_eq!(budget.reduced_size(0, 0), None);
+        let no_side = DecodeBudget {
+            max_side: 0,
+            max_pixels: 100,
+        };
+        assert_eq!(no_side.reduced_size(10, 10), None);
+        let no_pixels = DecodeBudget {
+            max_side: 100,
+            max_pixels: 0,
+        };
+        assert_eq!(no_pixels.reduced_size(10, 10), None);
+    }
+
+    /// A short side held at one pixel leaves the product over the budget, and the
+    /// excess comes off the long side alone.
+    #[test]
+    fn a_long_thin_picture_gives_up_length_to_stay_within_the_pixels() {
+        let budget = DecodeBudget {
+            max_side: 100,
+            max_pixels: 10,
+        };
+        // The scale is 0.0707: 70 x 1, which is 70 pixels; 10 x 1 holds.
+        assert_eq!(budget.reduced_size(1000, 2), Some((10, 1)));
+        assert_eq!(budget.reduced_size(2, 1000), Some((1, 10)));
+    }
+
+    #[test]
+    fn a_jpeg_without_pixels_is_decoded_at_no_scale() {
+        let budget = DecodeBudget::LIGHTBOX;
+        assert_eq!(budget.jpeg_denominator(10, 0), None);
+        assert_eq!(budget.jpeg_denominator(0, 10), None);
+        assert_eq!(budget.jpeg_denominator(0, 0), None);
+    }
 }

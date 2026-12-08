@@ -444,3 +444,291 @@ fn a_late_resolution_cancels_its_request() {
         [VideoEffect::CancelOpen { request: 4 }]
     );
 }
+
+fn event(model: &mut VideoModel, event: PlayerEvent) -> Vec<VideoEffect> {
+    let activation = model.activation();
+    model.handle(VideoInput::Player { activation, event })
+}
+
+/// A model that reserved request 1 for asset 1 and waits for the player to open it.
+fn opening_model() -> VideoModel {
+    let mut model = VideoModel::new();
+    model.handle(VideoInput::Activate { asset_id: 1 });
+    let activation = model.activation();
+    let effects = model.handle(VideoInput::Resolved {
+        activation,
+        request: 1,
+        result: Ok("/media/clip.mp4".into()),
+    });
+    assert_eq!(effects.len(), 1, "{effects:?}");
+    model
+}
+
+/// A model whose request 1 was committed as `session`.
+fn playing_model(session: u64) -> VideoModel {
+    let mut model = opening_model();
+    assert!(event(
+        &mut model,
+        PlayerEvent::Opened {
+            request: 1,
+            session
+        }
+    )
+    .is_empty());
+    assert_eq!(model.phase(), VideoPhase::Playing);
+    model
+}
+
+#[test]
+fn every_activation_has_a_number_of_its_own() {
+    let mut model = VideoModel::new();
+    assert_eq!(model.activation(), 0);
+    let effects = model.handle(VideoInput::Activate { asset_id: 1 });
+    assert_eq!(
+        effects,
+        [VideoEffect::Start {
+            activation: 1,
+            asset_id: 1
+        }]
+    );
+    assert_eq!(model.activation(), 1);
+    // The asset that is shown already is no new activation.
+    assert!(model
+        .handle(VideoInput::Activate { asset_id: 1 })
+        .is_empty());
+    assert_eq!(model.activation(), 1);
+    let effects = model.handle(VideoInput::Activate { asset_id: 2 });
+    assert_eq!(
+        effects,
+        [VideoEffect::Start {
+            activation: 2,
+            asset_id: 2
+        }]
+    );
+    assert_eq!(model.activation(), 2);
+    model.handle(VideoInput::Deactivate);
+    assert_eq!(model.activation(), 3);
+    model.handle(VideoInput::Activate { asset_id: 2 });
+    assert_eq!(model.activation(), 4);
+}
+
+#[test]
+fn the_file_is_loading_until_the_player_has_read_something() {
+    let mut model = playing_model(1);
+    assert!(!model.loading());
+    event(&mut model, PlayerEvent::Loading { session: 1 });
+    assert!(model.loading());
+    event(
+        &mut model,
+        PlayerEvent::Metadata {
+            session: 1,
+            duration: 3.0,
+            width: 640,
+            height: 360,
+        },
+    );
+    assert!(!model.loading(), "metadata is something read");
+    event(&mut model, PlayerEvent::Loading { session: 1 });
+    assert!(model.loading());
+    event(
+        &mut model,
+        PlayerEvent::Snapshot(crate::lightbox::video::PlaybackSnapshot::new(1)),
+    );
+    assert!(!model.loading(), "a snapshot is something read");
+    // The loading of another session is not this one's.
+    event(&mut model, PlayerEvent::Loading { session: 2 });
+    assert!(!model.loading());
+}
+
+#[test]
+fn a_control_that_is_not_answered_keeps_a_shown_video_busy() {
+    let mut model = playing_model(1);
+    model.handle(VideoInput::FrameShown { session: 1 });
+    assert!(!model.busy(), "the first frame was shown");
+    let effects = model.handle(VideoInput::Control(PlayerCommand::Pause));
+    assert_eq!(
+        effects,
+        [VideoEffect::Control {
+            session: 1,
+            command: PlayerCommand::Pause
+        }]
+    );
+    assert_eq!(model.pending_controls(), 1);
+    assert!(model.busy(), "the answer is awaited");
+    event(&mut model, PlayerEvent::ControlDone { session: 1 });
+    assert_eq!(model.pending_controls(), 0);
+    assert!(!model.busy());
+}
+
+#[test]
+fn a_session_committed_for_a_request_that_was_not_reserved_is_closed() {
+    let mut model = opening_model();
+    let effects = event(
+        &mut model,
+        PlayerEvent::Opened {
+            request: 99,
+            session: 5,
+        },
+    );
+    assert_eq!(effects, [VideoEffect::Close { session: 5 }]);
+    assert_eq!(model.phase(), VideoPhase::Opening);
+    assert_eq!(model.session(), None);
+
+    // The reserved one still opens, once.
+    assert!(event(
+        &mut model,
+        PlayerEvent::Opened {
+            request: 1,
+            session: 6
+        }
+    )
+    .is_empty());
+    assert_eq!(model.session(), Some(6));
+    let effects = event(
+        &mut model,
+        PlayerEvent::Opened {
+            request: 1,
+            session: 7,
+        },
+    );
+    assert_eq!(effects, [VideoEffect::Close { session: 7 }]);
+    assert_eq!(model.session(), Some(6));
+}
+
+#[test]
+fn an_open_that_fails_after_the_session_was_committed_is_ignored() {
+    let mut model = playing_model(1);
+    let effects = event(
+        &mut model,
+        PlayerEvent::OpenFailed {
+            request: 1,
+            message: "late".into(),
+        },
+    );
+    assert!(effects.is_empty());
+    assert_eq!(model.phase(), VideoPhase::Playing);
+    assert_eq!(model.error(), None);
+    assert_eq!(model.session(), Some(1));
+
+    // Nor does the failure of another request end an open that waits.
+    let mut model = opening_model();
+    let effects = event(
+        &mut model,
+        PlayerEvent::OpenFailed {
+            request: 99,
+            message: "another".into(),
+        },
+    );
+    assert!(effects.is_empty());
+    assert_eq!(model.phase(), VideoPhase::Opening);
+    assert_eq!(model.error(), None);
+}
+
+#[test]
+fn every_kind_of_early_event_of_the_session_is_applied_once_it_is_known() {
+    let mut model = opening_model();
+    for early in [
+        PlayerEvent::Loading { session: 3 },
+        PlayerEvent::Metadata {
+            session: 3,
+            duration: 3.0,
+            width: 640,
+            height: 360,
+        },
+        PlayerEvent::Snapshot(crate::lightbox::video::PlaybackSnapshot {
+            paused: false,
+            ..crate::lightbox::video::PlaybackSnapshot::new(3)
+        }),
+    ] {
+        assert!(event(&mut model, early).is_empty());
+    }
+    assert_eq!(model.metadata(), None);
+    assert!(model.snapshot().is_none());
+    event(
+        &mut model,
+        PlayerEvent::Opened {
+            request: 1,
+            session: 3,
+        },
+    );
+    assert_eq!(model.metadata(), Some((640, 360)));
+    assert_eq!(model.state_name(), "playing");
+    assert!(!model.loading(), "the snapshot came after the loading");
+}
+
+#[test]
+fn the_newest_early_event_of_a_kind_is_kept_for_each_session() {
+    let mut model = opening_model();
+    let metadata = |session, width, height| PlayerEvent::Metadata {
+        session,
+        duration: 3.0,
+        width,
+        height,
+    };
+    // Metadata of the session that will open, then of one that will not (an older
+    // open, closed since), then a newer one of the first: each session keeps its own.
+    for early in [
+        metadata(2, 100, 50),
+        metadata(1, 10, 10),
+        metadata(2, 640, 360),
+    ] {
+        event(&mut model, early);
+    }
+    event(
+        &mut model,
+        PlayerEvent::Opened {
+            request: 1,
+            session: 2,
+        },
+    );
+    assert_eq!(model.metadata(), Some((640, 360)));
+
+    let mut model = opening_model();
+    for early in [metadata(2, 640, 360), metadata(1, 10, 10)] {
+        event(&mut model, early);
+    }
+    event(
+        &mut model,
+        PlayerEvent::Opened {
+            request: 1,
+            session: 2,
+        },
+    );
+    assert_eq!(
+        model.metadata(),
+        Some((640, 360)),
+        "an event of another session does not push out this one's"
+    );
+}
+
+#[test]
+fn metadata_without_a_size_is_a_file_without_a_picture() {
+    for (width, height) in [(0, 10), (10, 0), (0, 0)] {
+        let mut model = playing_model(1);
+        assert!(model.busy(), "the first frame is awaited");
+        event(
+            &mut model,
+            PlayerEvent::Metadata {
+                session: 1,
+                duration: 3.0,
+                width,
+                height,
+            },
+        );
+        assert_eq!(model.metadata(), None, "{width} x {height}");
+        assert!(!model.busy(), "{width} x {height}: no picture to wait for");
+
+        // A size read later brings the picture back.
+        event(
+            &mut model,
+            PlayerEvent::Metadata {
+                session: 1,
+                duration: 3.0,
+                width: 1,
+                height: 1,
+            },
+        );
+        assert_eq!(model.metadata(), Some((1, 1)));
+        assert!(model.busy());
+    }
+}

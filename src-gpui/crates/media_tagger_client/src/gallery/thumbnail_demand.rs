@@ -416,6 +416,64 @@ mod tests {
     }
 
     #[test]
+    fn the_demand_holds_the_tiles_of_the_last_sync() {
+        let mut demand = ThumbnailDemand::new();
+        assert!(demand.is_empty());
+        assert_eq!(demand.keys().count(), 0);
+
+        demand.sync(&[tile(1, true), tile(2, false)], false, no_pictures);
+
+        assert!(!demand.is_empty());
+        let mut keys: Vec<i64> = demand.keys().map(|key| key.asset_id).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, [1, 2]);
+    }
+
+    #[test]
+    fn a_tile_in_view_in_one_sync_is_not_in_view_in_the_next_when_it_is_only_in_the_overscan() {
+        let mut demand = ThumbnailDemand::new();
+        demand.sync(&[tile(1, false)], false, no_pictures);
+        // In view, but the pause holds the promotion back.
+        assert!(demand.sync(&[tile(1, true)], true, no_pictures).is_empty());
+
+        // Back in the overscan after the pause: not in view, so not promoted.
+        assert!(demand
+            .sync(&[tile(1, false)], false, no_pictures)
+            .is_empty());
+        assert_eq!(demand.requested(&key(1)), Some(ThumbnailMode::Prefetch));
+        assert_eq!(
+            demand.sync(&[tile(1, true)], false, no_pictures),
+            [request(1, ThumbnailMode::Visible)]
+        );
+    }
+
+    #[test]
+    fn an_asset_twice_in_one_sync_is_in_view_if_either_row_is() {
+        let mut demand = ThumbnailDemand::new();
+        demand.sync(&[tile(1, false)], false, no_pictures);
+
+        let inputs = demand.sync(&[tile(1, false), tile(1, true)], false, no_pictures);
+        assert_eq!(inputs, [request(1, ThumbnailMode::Visible)]);
+
+        let mut demand = ThumbnailDemand::new();
+        demand.sync(&[tile(2, false)], false, no_pictures);
+        let inputs = demand.sync(&[tile(2, true), tile(2, false)], false, no_pictures);
+        assert_eq!(inputs, [request(2, ThumbnailMode::Visible)]);
+    }
+
+    #[test]
+    fn a_tile_first_in_view_during_a_pause_asks_at_the_view_priority_after_a_miss_in_the_overscan()
+    {
+        let mut demand = ThumbnailDemand::new();
+        demand.sync(&[tile(1, true)], true, no_pictures);
+        demand.on_event(&failed(1));
+
+        // The pause ended and the tile moved into the overscan: it was first shown in view.
+        let inputs = demand.sync(&[tile(1, false)], false, no_pictures);
+        assert_eq!(inputs, [request(1, ThumbnailMode::Visible)]);
+    }
+
+    #[test]
     fn a_tile_that_leaves_the_range_cancels_its_pending_request() {
         let mut demand = ThumbnailDemand::new();
         demand.sync(

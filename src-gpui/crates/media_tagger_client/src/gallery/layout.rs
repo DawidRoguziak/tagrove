@@ -221,14 +221,15 @@ pub fn result_count(i18n: &I18n<'_>, total: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        error_banner, footer, group_plates, lead, placeholder_pulse_opacity, result_count,
-        tile_area_width, trail, MediaBadge,
+        error_banner, footer, group_plates, lead, media_group, placeholder_pulse_opacity,
+        result_count, tile_area_width, trail, MediaBadge,
     };
     use crate::{
         controls::ChipTone,
         gallery::{grid_layout, GRID_GAP},
         i18n::{I18n, Language, Params},
     };
+    use media_tagger_core::models::AssetSummary;
 
     #[test]
     fn the_default_window_shows_six_columns_of_the_default_tile_size() {
@@ -309,6 +310,36 @@ mod tests {
         for key in ["gallery.endOfResults", "gallery.loadError", "gallery.retry"] {
             assert!(english.resolve(key, &Params::new()).is_some(), "{key}");
         }
+    }
+
+    #[test]
+    fn the_pulse_fades_in_and_out_symmetrically_around_the_half_period() {
+        let eased = |half: f32| 1.0 - 0.5 * super::PLACEHOLDER_PULSE_EASE.sample(half);
+        assert!((placeholder_pulse_opacity(0.25) - eased(0.5)).abs() < 1e-6);
+        assert!((placeholder_pulse_opacity(0.25) - placeholder_pulse_opacity(0.75)).abs() < 1e-6);
+        assert!((placeholder_pulse_opacity(0.1) - placeholder_pulse_opacity(0.9)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_media_group_is_the_trimmed_key_and_a_blank_one_is_none() {
+        let asset = |key: Option<&str>| AssetSummary {
+            id: 1,
+            file_name: "a.png".into(),
+            preview_path: None,
+            kind: "image".into(),
+            modified_at: 0,
+            width: None,
+            height: None,
+            duration_ms: None,
+            thumb_version: "v".into(),
+            is_favorite: false,
+            media_group_key: key.map(str::to_owned),
+            media_group_order: None,
+        };
+        assert_eq!(media_group(&asset(Some("  g1 "))), Some("g1"));
+        assert_eq!(media_group(&asset(Some("   "))), None);
+        assert_eq!(media_group(&asset(Some(""))), None);
+        assert_eq!(media_group(&asset(None)), None);
     }
 
     #[test]

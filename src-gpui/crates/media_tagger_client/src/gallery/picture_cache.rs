@@ -302,6 +302,14 @@ mod tests {
     }
 
     #[test]
+    fn a_cache_is_empty_until_it_holds_a_picture() {
+        let mut cache = PictureCache::new(10 * PICTURE);
+        assert!(cache.is_empty());
+        cache.insert(key(1), "one", PICTURE, true);
+        assert!(!cache.is_empty());
+    }
+
+    #[test]
     fn replacing_and_clearing_give_every_picture_back() {
         let mut cache = PictureCache::new(10 * PICTURE);
         cache.insert(key(1), "old", PICTURE, true);

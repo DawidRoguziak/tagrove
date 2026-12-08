@@ -664,6 +664,88 @@ mod tests {
     }
 
     #[test]
+    fn page_keys_stop_at_the_last_and_the_first_year() {
+        let months = timeline_months(&sections());
+        let key = |key, from| timeline_key_target(key, &months, from, TOTAL);
+        // The last month is the only one of its year: there is no year after it.
+        assert_eq!(key(TimelineKey::PageDown, 5212), None);
+        assert_eq!(key(TimelineKey::PageDown, 5205), Some(5210));
+        // Several months in the last year: the end of the list ends the search.
+        let one_year = [
+            TimelineMonth {
+                t: 202403,
+                start: 0,
+                count: 10,
+            },
+            TimelineMonth {
+                t: 202402,
+                start: 10,
+                count: 10,
+            },
+        ];
+        assert_eq!(
+            timeline_key_target(TimelineKey::PageDown, &one_year, 12, 20),
+            None
+        );
+        // At the very start of the first year nothing is before it.
+        assert_eq!(key(TimelineKey::PageUp, 0), None);
+        assert_eq!(key(TimelineKey::Up, 0), None);
+        assert_eq!(key(TimelineKey::PageUp, 5), Some(0));
+    }
+
+    #[test]
+    fn year_ticks_exactly_the_minimum_gap_apart_both_stay() {
+        let months = [
+            TimelineMonth {
+                t: 202401,
+                start: 0,
+                count: 10,
+            },
+            TimelineMonth {
+                t: 202301,
+                start: 10,
+                count: 90,
+            },
+        ];
+        let ticks = timeline_ticks(&months, 100, 140.0);
+        assert_eq!(
+            ticks
+                .iter()
+                .map(|tick| (tick.year, tick.y))
+                .collect::<Vec<_>>(),
+            [(2024, 0.0), (2023, 14.0)]
+        );
+        assert_eq!(timeline_ticks(&months, 100, 139.0).len(), 1);
+    }
+
+    #[test]
+    fn the_scrubber_reports_its_sections_marker_and_ticks() {
+        let mut scrubber = TimelineScrubber::new();
+        assert!(scrubber.sections().is_empty());
+        scrubber.handle(TimelineInput::Sections(sections()));
+        assert_eq!(scrubber.sections(), sections().as_slice());
+
+        scrubber.handle(TimelineInput::View {
+            total: TOTAL,
+            viewport: 608.0,
+            first_visible: 0,
+        });
+        assert_eq!(scrubber.ticks().len(), 2);
+        assert_eq!(
+            scrubber.ticks(),
+            timeline_ticks(scrubber.months(), TOTAL, 600.0)
+        );
+
+        let mut scrubber = TimelineScrubber::new();
+        scrubber.handle(TimelineInput::View {
+            total: 100,
+            viewport: 208.0,
+            first_visible: 25,
+        });
+        assert_eq!(scrubber.marker_y(), 50.0);
+    }
+
+    #[test]
     fn ticks_mark_year_starts_and_skip_crowded_ones() {
         let months = timeline_months(&sections());
         // On a 600 px rail 2022 starts 6 px below 2023: its tick is left out.

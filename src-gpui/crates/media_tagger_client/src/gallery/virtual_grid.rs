@@ -788,6 +788,115 @@ mod tests {
     }
 
     #[test]
+    fn the_grid_reports_its_measures_and_where_its_parts_lie_below_the_viewport_top() {
+        let mut grid = grid(10_000);
+        assert_eq!(grid.geometry(), GEOMETRY);
+        // 2 000 rows of 200 px; a 600 px viewport shows 3 rows and renders one more
+        // and four of overscan on each side.
+        assert_eq!(grid.pool_rows(), 12);
+        assert_eq!(grid.lead_y(), 0.0);
+
+        grid.handle(GridInput::ScrollBy {
+            delta: 100.0,
+            at: ms(0),
+        });
+        assert_eq!(grid.offset(), 80.0);
+        assert_eq!(grid.lead_y(), -100.0);
+
+        grid.handle(GridInput::JumpToIndex(5_000));
+        assert_eq!(grid.offset(), 200_000.0);
+        assert_eq!(grid.trail_y(), grid.layout().content_height - 200_000.0);
+    }
+
+    #[test]
+    fn steps_spread_wider_than_the_motion_window_never_add_up_to_a_viewport() {
+        let mut grid = grid(10_000);
+        for at in [0, 101, 150] {
+            let effects = grid.handle(GridInput::ScrollBy {
+                delta: 250.0,
+                at: ms(at),
+            });
+            assert!(effects.is_empty(), "at {at} ms");
+        }
+        assert!(!grid.paused());
+    }
+
+    #[test]
+    fn a_step_exactly_one_motion_window_old_still_counts() {
+        let mut grid = grid(10_000);
+        for at in [0, 50] {
+            assert!(grid
+                .handle(GridInput::ScrollBy {
+                    delta: 250.0,
+                    at: ms(at),
+                })
+                .is_empty());
+        }
+        let effects = grid.handle(GridInput::ScrollBy {
+            delta: 250.0,
+            at: ms(100),
+        });
+        idle_token(&effects);
+        assert!(grid.paused());
+    }
+
+    #[test]
+    fn a_viewport_without_height_never_pauses_demand() {
+        let mut grid = VirtualGrid::with_gap(SOLID_GAP);
+        grid.handle(GridInput::Layout {
+            geometry: GridGeometry {
+                viewport: 0.0,
+                ..GEOMETRY
+            },
+            count: 10_000,
+            tile_size: 188.0,
+        });
+        let effects = grid.handle(GridInput::ScrollBy {
+            delta: 100.0,
+            at: ms(0),
+        });
+        assert!(effects.is_empty());
+        assert!(!grid.paused());
+        assert_eq!(grid.offset(), 80.0);
+    }
+
+    #[test]
+    fn a_layout_without_width_renders_no_rows() {
+        let mut grid = grid(10_000);
+        grid.handle(GridInput::Layout {
+            geometry: GridGeometry {
+                width: 0.0,
+                ..GEOMETRY
+            },
+            count: 10,
+            tile_size: 188.0,
+        });
+        assert_eq!(grid.rows(), None);
+        assert_eq!(grid.viewport(), None);
+        assert_eq!(grid.layout().count, 0);
+    }
+
+    #[test]
+    fn a_scroll_step_that_is_not_a_number_changes_nothing() {
+        let mut grid = grid(10_000);
+        grid.handle(GridInput::ScrollBy {
+            delta: 100.0,
+            at: ms(0),
+        });
+        let before = grid.viewport();
+
+        let effects = grid.handle(GridInput::ScrollBy {
+            delta: f64::NAN,
+            at: ms(10),
+        });
+
+        assert!(effects.is_empty());
+        assert_eq!(grid.offset(), 80.0);
+        assert_eq!(grid.viewport(), before);
+        assert!(!grid.paused());
+    }
+
+    #[test]
     fn jumps_and_layout_anchors_are_not_motion() {
         let mut grid = grid(10_000);
 

@@ -164,6 +164,7 @@ mod tests {
         contains_index, edge_scroll_speed, intersected_ranges, rectangle_between, tile_index_at,
         Point, SelectionGrid, SelectionRectangle,
     };
+    use crate::gallery::{grid_layout, GRID_GAP};
 
     const GRID: SelectionGrid = SelectionGrid {
         column_count: 4,
@@ -231,6 +232,8 @@ mod tests {
     fn empty_rectangles_and_grids_select_nothing() {
         assert!(intersected_ranges(&rect(0.0, 0.0, 0.0, 50.0), &GRID).is_empty());
         assert!(intersected_ranges(&rect(0.0, 0.0, 50.0, 0.0), &GRID).is_empty());
+        // A line without height inside a row covers no area of its tiles either.
+        assert!(intersected_ranges(&rect(10.0, 10.0, 50.0, 0.0), &GRID).is_empty());
         assert!(intersected_ranges(&rect(-500.0, 0.0, 100.0, 50.0), &GRID).is_empty());
         assert!(intersected_ranges(&rect(0.0, -500.0, 100.0, 50.0), &GRID).is_empty());
         assert!(intersected_ranges(&rect(0.0, 5_000.0, 100.0, 50.0), &GRID).is_empty());
@@ -283,6 +286,56 @@ mod tests {
         // A viewport lower than two edge zones splits in the middle.
         assert_eq!(edge_scroll_speed(10.0, 0.0, 40.0), -450.0);
         assert_eq!(edge_scroll_speed(30.0, 0.0, 40.0), 450.0);
+        // A viewport without height has no edge zones, not even at its one edge.
+        assert_eq!(edge_scroll_speed(0.0, 0.0, 0.0), 0.0);
+        assert_eq!(edge_scroll_speed(250.0, 250.0, 250.0), 0.0);
+    }
+
+    #[test]
+    fn a_grid_takes_the_measures_of_a_layout() {
+        let layout = grid_layout(1004.0, 188.0, GRID_GAP, 26);
+        assert_eq!(
+            SelectionGrid::of(&layout),
+            SelectionGrid {
+                column_count: 5,
+                tile_size: 188.0,
+                tile_gap: 16.0,
+                asset_count: 26
+            }
+        );
+    }
+
+    #[test]
+    fn a_rectangle_with_a_measure_that_is_not_finite_selects_nothing() {
+        assert!(intersected_ranges(&rect(0.0, f64::NAN, 100.0, 50.0), &GRID).is_empty());
+        assert!(intersected_ranges(&rect(0.0, 0.0, f64::NAN, 50.0), &GRID).is_empty());
+        assert!(intersected_ranges(&rect(0.0, 0.0, 100.0, f64::INFINITY), &GRID).is_empty());
+        assert!(intersected_ranges(&rect(f64::NAN, f64::NAN, 100.0, 50.0), &GRID).is_empty());
+    }
+
+    #[test]
+    fn the_edge_zones_are_measured_from_the_viewport_edges_not_from_the_origin() {
+        // A short viewport: the zones are 30 px, half of its height.
+        assert_eq!(edge_scroll_speed(115.0, 100.0, 160.0), -450.0);
+        assert_eq!(edge_scroll_speed(145.0, 100.0, 160.0), 450.0);
+        assert_eq!(edge_scroll_speed(130.0, 100.0, 160.0), 0.0);
+    }
+
+    #[test]
+    fn a_point_before_the_first_tile_is_over_no_tile_even_in_the_slot_of_a_lane_before() {
+        // The slot of lane -1 is as wide as a tile, 11 px to the left of the first tile.
+        assert_eq!(tile_index_at(Point { x: -11.0, y: 115.0 }, &GRID), None);
+        assert_eq!(tile_index_at(Point { x: -11.0, y: 5.0 }, &GRID), None);
+        assert_eq!(tile_index_at(Point { x: 5.0, y: -11.0 }, &GRID), None);
+        assert_eq!(tile_index_at(Point { x: 115.0, y: -11.0 }, &GRID), None);
+    }
+
+    #[test]
+    fn a_tile_ends_exactly_where_its_gap_begins() {
+        assert_eq!(tile_index_at(Point { x: 99.99, y: 5.0 }, &GRID), Some(0));
+        assert_eq!(tile_index_at(Point { x: 100.0, y: 5.0 }, &GRID), None);
+        assert_eq!(tile_index_at(Point { x: 5.0, y: 99.99 }, &GRID), Some(0));
+        assert_eq!(tile_index_at(Point { x: 5.0, y: 100.0 }, &GRID), None);
     }
 
     #[test]

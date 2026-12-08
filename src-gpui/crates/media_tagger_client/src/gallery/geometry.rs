@@ -237,6 +237,33 @@ mod tests {
     }
 
     #[test]
+    fn a_range_counts_its_rendered_rows_and_is_never_empty() {
+        let range = |first, last| RowRange {
+            first,
+            last,
+            visible_first: first,
+            visible_last: last,
+        };
+        assert_eq!(range(3, 7).len(), 5);
+        assert_eq!(range(4, 4).len(), 1);
+        assert!(!range(3, 7).is_empty());
+        assert!(!range(0, 0).is_empty());
+    }
+
+    #[test]
+    fn only_indexes_of_rows_in_view_are_visible_not_those_of_the_overscan() {
+        let range = LibraryRange {
+            start_index: 480,
+            end_index: 534,
+            visible_start_index: 500,
+            visible_end_index: 514,
+        };
+        assert!(range.is_visible(500) && range.is_visible(514) && range.is_visible(507));
+        assert!(!range.is_visible(499) && !range.is_visible(515));
+        assert!(!range.is_visible(480) && !range.is_visible(534));
+    }
+
+    #[test]
     fn a_resize_anchors_on_the_first_visible_index_without_precision_loss() {
         let before = layout(1_000_000);
         let after = grid_layout(588.0, 340.0, GRID_GAP, 1_000_000);

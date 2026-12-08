@@ -236,6 +236,19 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K5 | `gallery/layout.rs:89` | `replace < with <= in placeholder_pulse_opacity` | równoważny | Przy `progress == 0.5` obie połowy klatek kluczowych dają `half = 1.0`, więc krycie jest to samo. |
+| K5 | `gallery/selection.rs:249` | `replace IdMap::is_empty -> bool with false` | równoważny | Jedyny wywołujący (`on_query_epoch`) przy pustej mapie tylko przypisuje sesję stanowi bez zakresów i zapomina pozycje pustej mapy; sesję czytają `spec` i `add_ranges` wyłącznie przy zakresach, a nic nie jest publikowane. |
+| K5 | `gallery/selection_geometry.rs:93` | `replace - with + in intersected_ranges` | równoważny | Granica ostatniego wiersza wypada o wiersz dalej, ale wiersze za ostatnim zasobem i tak pomija warunek `start > end`. |
+| K5 | `gallery/selection_geometry.rs:93` | `replace - with / in intersected_ranges` | równoważny | Jak wyżej. |
+| K5 | `gallery/selection_geometry.rs:148` | `replace \|\| with && in tile_index_at` (pierwszy, przy `column_count == 0`) | równoważny | Przy zerze kolumn filtr `column < column_count` odrzuca każdą kolumnę, więc wynik to i tak `None`. |
+| K5 | `gallery/selection_gesture.rs:246` | `replace += with *= in SelectionGesture::cancel` | równoważny | Generację czyta tylko `CommitSettled` (porównanie z `awaiting_commit`), a każde jej podbicie czyści też `awaiting_commit`, więc jej wartość niczego nie rozstrzyga. |
+| K5 | `gallery/selection_gesture.rs:480` | `replace += with *= in <impl Model for SelectionGesture>::handle` | równoważny | Jak wyżej (`LayoutChanged` bez trzymanego prostokąta). |
+| K5 | `gallery/selection_gesture.rs:492` | `replace += with *= in <impl Model for SelectionGesture>::handle` | równoważny | Jak wyżej (`Reset`). |
+| K5 | `gallery/selection_gesture.rs:521` | `replace += with *= in <impl Model for SelectionGesture>::handle` | równoważny | Jak wyżej (`TileClick`). |
+| K5 | `gallery/thumbnail_demand.rs:140` | `replace match guard tile.requested.is_some() with true in ThumbnailDemand::status` | równoważny | Kafel `Pending` bez żądania nie istnieje między wywołaniami: `sync` wysyła żądanie każdemu kaflowi `Pending`, a kafle powstają tylko w `sync`. |
+| K5 | `gallery/timeline.rs:141` | `replace + with * in timeline_key_target` | równoważny | `next` zaczyna wtedy od bieżącego miesiąca, a pętla i tak go pomija, bo `year(current) == year(current)`. |
+| K5 | `gallery/timeline.rs:521` | `delete -` (w `visuals::TICK_LABEL_TOP`) | szum | Przesunięcie etykiety roku nad znacznikiem; czysto wizualna wartość, czyta ją tylko widok adaptera. |
+| K5 | `gallery/virtual_grid.rs:404` | `replace \|\| with && in <impl Model for VirtualGrid>::handle` | równoważny | `idle` i `paused` są ustawiane (`scroll`, `HoldDemand`) i czyszczone (`end_pause`) zawsze razem, więc `\|\|` i `&&` dają to samo. |
 
 ## K6. client: lightbox – model i sesja
 

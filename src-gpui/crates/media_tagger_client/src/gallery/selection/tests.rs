@@ -11,7 +11,7 @@ use super::{
 use crate::{
     backend::{BackendError, SelectionSpec},
     library::{KeepAlive, Mutation, QueryError, Ticket},
-    model::{Model as _, RequestToken},
+    model::{Model as _, RequestToken, Tokens},
 };
 
 struct Fixture {
@@ -822,4 +822,95 @@ mod keepalive {
         assert_eq!(fx.model.count(), 2);
         assert_eq!(fx.model.notice(), None);
     }
+}
+
+#[test]
+fn a_large_range_that_does_not_start_at_the_top_counts_exactly_its_positions() {
+    let mut fx = Fixture::new();
+    fx.commit(&[[100, 20_099]], false);
+
+    assert!(fx.reads.is_empty(), "a large range reads no ID");
+    assert!(fx.model.ranged());
+    assert_eq!(fx.model.count(), 20_000);
+}
+
+#[test]
+fn ids_held_directly_come_back_in_the_order_they_were_selected() {
+    let mut fx = Fixture::new();
+    fx.click(50, 40);
+    fx.click(7, 3);
+    fx.click(30, 20);
+
+    assert_eq!(fx.ids(), [50, 7, 30]);
+}
+
+#[test]
+fn a_position_outside_every_range_is_not_selected_whatever_the_slot_holds() {
+    let mut fx = Fixture::new();
+    assert!(!fx.model.is_selected(0, None));
+
+    fx.commit(&[[0, 19_999]], false);
+
+    assert!(fx.model.is_selected(5, None) && fx.model.is_selected(5, Some(6)));
+    assert!(!fx.model.is_selected(25_000, None));
+    assert!(!fx.model.is_selected(25_000, Some(25_001)));
+}
+
+#[test]
+fn a_keepalive_timer_that_is_not_the_current_one_does_nothing() {
+    let mut fx = Fixture::new();
+    fx.commit(&[[0, 19_999]], false);
+    assert_eq!(fx.timers.len(), 1);
+
+    let mut tokens = Tokens::default();
+    let foreign = std::iter::repeat_with(|| tokens.issue())
+        .find(|token| !fx.timers.contains(token))
+        .expect("a token of another model");
+    assert!(fx
+        .model
+        .handle(SelectionInput::KeepAliveDue(foreign))
+        .is_empty());
+
+    // The armed one still rearms the timer and reads once its read is answered.
+    fx.keepalive_answer(Ok(KeepAlive::Ready));
+    assert!(!fx
+        .model
+        .handle(SelectionInput::KeepAliveDue(fx.timers[0]))
+        .is_empty());
+}
+
+#[test]
+fn a_range_read_for_a_large_selection_places_the_kept_ids_and_frees_the_excluded_it_covers() {
+    let mut fx = Fixture::new();
+    // Two IDs selected in session 1, one of them where a later range will reach.
+    fx.click(51, 50);
+    fx.click(50_101, 50_100);
+    // Another result: the IDs stay selected, their positions are forgotten.
+    fx.next_query(Some(2));
+    assert_eq!(fx.ids(), [51, 50_101]);
+
+    fx.commit(&[[30_000, 45_000]], true);
+    fx.answer();
+    assert!(fx.model.ranged());
+    fx.click(30_101, 30_100);
+    fx.click(44_001, 44_000);
+    assert_eq!(fx.model.count(), 15_001 - 2 + 2);
+
+    // The new range reads from its own first index, covers 44 000 and the second ID.
+    fx.commit(&[[43_900, 50_200]], true);
+    assert_eq!(fx.reads.len(), 1);
+    assert_eq!((fx.reads[0].1, fx.reads[0].2), (43_900, 50_200));
+    fx.answer();
+
+    // 30 000..=50 200, without the one excluded outside the new range, with the ID
+    // outside every range; the other kept ID is inside a range now and counted once.
+    assert_eq!(fx.model.count(), 20_201 - 1 + 1);
+    assert_eq!(fx.ids(), [51]);
+    assert!(fx.model.is_selected(44_000, Some(44_001)));
+    assert!(!fx.model.is_selected(30_100, Some(30_101)));
+    assert!(fx.model.is_selected(50_100, Some(50_101)));
+    assert_eq!(
+        fx.spec(),
+        Some(spec(2, &[[30_000, 50_200]], &[30_101], &[51]))
+    );
 }

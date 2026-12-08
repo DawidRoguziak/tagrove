@@ -787,6 +787,47 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_at_the_same_instant_asks_for_the_next_one_without_scrolling() {
+        let mut gesture = SelectionGesture::new();
+        press(&mut gesture, (150.0, 150.0));
+        // Into the bottom edge zone: the frames start.
+        assert_eq!(
+            move_to(&mut gesture, 1_000, (150.0, 590.0)),
+            [GestureEffect::RequestFrame]
+        );
+
+        assert_eq!(
+            gesture.handle(GestureInput::Frame { at: ms(1_000) }),
+            [GestureEffect::RequestFrame],
+            "no time passed, so nothing to scroll"
+        );
+        let effects = gesture.handle(GestureInput::Frame { at: ms(1_016) });
+        assert!(
+            matches!(effects.as_slice(), [GestureEffect::ScrollBy(delta), GestureEffect::RequestFrame] if *delta > 0.0),
+            "{effects:?}"
+        );
+    }
+
+    #[test]
+    fn a_layout_change_with_nothing_held_drops_a_released_rectangle_s_preview() {
+        let mut gesture = SelectionGesture::new();
+        press(&mut gesture, (150.0, 150.0));
+        move_to(&mut gesture, 200, (300.0, 260.0));
+        release(&mut gesture, (300.0, 260.0));
+        assert!(gesture.awaiting_commit() && gesture.preview().is_some());
+
+        assert!(gesture.handle(GestureInput::LayoutChanged).is_empty());
+        assert!(gesture.preview().is_none() && !gesture.awaiting_commit());
+        gesture.handle(GestureInput::CommitSettled);
+        assert!(gesture.preview().is_none() && !gesture.awaiting_commit());
+
+        // Before any gesture there is nothing to drop and nothing to tell.
+        let mut fresh = SelectionGesture::new();
+        assert!(fresh.handle(GestureInput::LayoutChanged).is_empty());
+        assert!(fresh.preview().is_none() && !fresh.held());
+    }
+
+    #[test]
     fn a_press_beyond_the_viewport_starts_nothing() {
         let mut gesture = SelectionGesture::new();
         assert!(press(&mut gesture, (800.0, 50.0)).is_empty());

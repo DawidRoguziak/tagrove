@@ -587,4 +587,90 @@ mod tests {
         clipboard.sync("other", 1);
         assert_eq!(clipboard.deadline(ms(2000)), None);
     }
+
+    #[test]
+    fn reduced_motion_switched_on_while_open_gives_the_column_back_at_once() {
+        let mut sidebar = Sidebar::new(false, false);
+        sidebar.set_reduced_motion(true);
+        sidebar.hide(ms(50));
+        assert!(!sidebar.occupied(ms(50)));
+        assert_eq!(sidebar.deadline(ms(50)), None);
+
+        let mut moving = Sidebar::new(false, true);
+        moving.set_reduced_motion(false);
+        moving.hide(ms(50));
+        assert!(moving.occupied(ms(50)), "the slide takes its time again");
+    }
+
+    #[test]
+    fn a_close_forgets_the_choice_and_an_opening_keeps_it() {
+        // A wide window: hidden by choice, then the lightbox closes.
+        let mut wide = Sidebar::new(false, false);
+        wide.hide(ms(0));
+        wide.set_active(false, ms(100));
+        assert!(wide.open(), "back to the wide window's default");
+
+        // A narrow window: shown by choice; an opening keeps it.
+        let mut narrow = Sidebar::new(true, false);
+        narrow.show(ms(0));
+        narrow.set_active(true, ms(100));
+        assert!(narrow.open());
+    }
+
+    /// The controls of a lightbox that closed stay as they were when it closed, for
+    /// the fade-out: hidden once the countdown ran out, shown before.
+    #[test]
+    fn closing_after_the_countdown_ran_out_leaves_the_controls_hidden() {
+        let mut late = Activity::new();
+        late.set_active(true, false, ms(0));
+        late.set_active(false, false, ms(3000));
+        assert!(!late.visible(ms(3000)));
+        assert!(!late.visible(ms(60_000)));
+
+        let mut early = Activity::new();
+        early.set_active(true, false, ms(0));
+        early.set_active(false, false, ms(2999));
+        assert!(early.visible(ms(2999)));
+        assert!(early.visible(ms(60_000)), "no countdown runs any more");
+    }
+
+    #[test]
+    fn a_republished_name_keeps_the_copy_and_another_asset_ends_it() {
+        let mut clipboard = GroupClipboard::new("group", 1);
+        let request = clipboard.begin_copy().expect("a group name to copy");
+        clipboard.sync("group", 1);
+        assert!(clipboard.finish_copy(&request, true, ms(0)));
+        clipboard.sync("group", 1);
+        assert!(
+            clipboard.confirmed(ms(100)),
+            "the same name of the same asset"
+        );
+
+        clipboard.sync("group", 2);
+        assert!(!clipboard.confirmed(ms(100)), "another asset");
+        let stale = request;
+        assert!(!clipboard.finish_copy(&stale, true, ms(200)));
+    }
+
+    #[test]
+    fn a_name_changed_and_changed_back_makes_the_copy_on_its_way_obsolete() {
+        let mut clipboard = GroupClipboard::new("a", 1);
+        let request = clipboard.begin_copy().expect("a group name to copy");
+        clipboard.sync("b", 1);
+        clipboard.sync("a", 1);
+        assert!(!clipboard.finish_copy(&request, true, ms(0)));
+        assert!(!clipboard.confirmed(ms(0)));
+    }
+
+    /// A request names its group name and asset: the button of another name or
+    /// another asset confirms nothing, even before either changed.
+    #[test]
+    fn a_copy_started_by_another_button_confirms_nothing() {
+        let request = GroupClipboard::new("group", 1)
+            .begin_copy()
+            .expect("a group name to copy");
+        assert!(!GroupClipboard::new("group", 2).finish_copy(&request, true, ms(0)));
+        assert!(!GroupClipboard::new("other", 1).finish_copy(&request, true, ms(0)));
+        assert!(GroupClipboard::new("group", 1).finish_copy(&request, true, ms(0)));
+    }
 }

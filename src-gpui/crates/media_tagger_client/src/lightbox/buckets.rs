@@ -201,4 +201,60 @@ mod tests {
             assert_eq!(placement(TagField::General, known), Placement::Allowed);
         }
     }
+
+    /// The fields of a medium over the vocabulary the library read: the category of a
+    /// known tag decides its field.
+    #[test]
+    fn the_vocabulary_puts_a_known_tag_in_the_field_of_its_category() {
+        use std::sync::Arc;
+
+        use media_tagger_core::models::{TagInfo, TagListPage};
+
+        use crate::{
+            backend::FakeBackend,
+            exec::{Executor, ManualExecutor},
+            library::{VocabularyInput, VocabularyRunner},
+            model::Driver,
+        };
+
+        let backend = Arc::new(FakeBackend::new());
+        backend
+            .on_list_tags(|_, _, _| {
+                Ok(TagListPage {
+                    items: vec![
+                        TagInfo::plain(1, "cat"),
+                        TagInfo {
+                            category_id: Some(7),
+                            ..TagInfo::plain(2, "dana")
+                        },
+                    ],
+                    total: 2,
+                })
+            })
+            .on_list_tag_categories(|| Ok(vec![category(7, "People", 0)]));
+        let executor = Arc::new(ManualExecutor::new());
+        let mut driver = Driver::new(
+            KnownTags::new(),
+            VocabularyRunner::new(backend),
+            executor.clone() as Arc<dyn Executor>,
+        );
+        driver.handle(VocabularyInput::Refresh { ticket: None });
+        while executor.run_all() > 0 || driver.pump() > 0 {}
+
+        assert_eq!(
+            tag_buckets_of(&list(&["cat", "dana", "new"]), driver.model()),
+            [
+                TagBucket {
+                    field: TagField::General,
+                    name: None,
+                    tags: list(&["cat", "new"]),
+                },
+                TagBucket {
+                    field: TagField::Category(7),
+                    name: Some("People".into()),
+                    tags: list(&["dana"]),
+                },
+            ]
+        );
+    }
 }

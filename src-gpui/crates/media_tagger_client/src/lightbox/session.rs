@@ -1157,6 +1157,16 @@ mod tests {
             })
         );
         assert_eq!(session.draft_in(people), "blond", "the draft stays");
+        assert_eq!(
+            session.tag_notice(),
+            Some((
+                people,
+                &TagNotice::Elsewhere {
+                    tag: "blond".into(),
+                    category: Some(3),
+                }
+            ))
+        );
         assert_eq!(session.tag_notice_in(TagField::General), None);
         assert!(!session.tag_invalid());
         assert_eq!(
@@ -1519,5 +1529,242 @@ mod tests {
         session.sync_fullscreen(StageKind::Image, false, true);
         assert!(!session.sync_fullscreen(StageKind::Image, true, true));
         assert!(!session.is_fullscreen());
+    }
+
+    #[test]
+    fn an_open_lightbox_shows_its_selection_with_the_tags_by_field() {
+        use std::sync::Arc;
+
+        use media_tagger_core::models::{
+            AssetDetails, AssetQueryPositionResult, StartAssetQueryResult, TagCategory, TagInfo,
+            TagListPage,
+        };
+
+        use crate::{
+            backend::FakeBackend,
+            exec::{Executor, ManualExecutor},
+            i18n::Language,
+            lightbox::LightboxCommand,
+            model::Driver,
+            prefs::MemoryPrefsStore,
+            runtime::{AppRuntime, RuntimeConfig, RuntimeInput, RuntimeRunner},
+            theme::ThemeName,
+        };
+
+        let summary = shown(1, "image").selected.summary;
+        let backend = Arc::new(FakeBackend::new());
+        let (listed, described) = (summary.clone(), summary.clone());
+        backend
+            .on_start_asset_query(move |_| {
+                Ok(StartAssetQueryResult::Ready {
+                    session_id: 1,
+                    revision: 1,
+                    total: 1,
+                    offset: 0,
+                    items: vec![listed.clone()],
+                })
+            })
+            .on_get_asset_query_position(|_, _| Ok(AssetQueryPositionResult::Resolved { index: 0 }))
+            .on_get_asset_details(move |_| {
+                Ok(Some(AssetDetails {
+                    summary: described.clone(),
+                    path: "/synthetic/asset-1.png".into(),
+                    size_bytes: 10,
+                    thumb_path: None,
+                    tags: vec!["cat".into(), "dana".into()],
+                }))
+            })
+            .on_list_tags(|_, _, _| {
+                Ok(TagListPage {
+                    items: vec![
+                        TagInfo::plain(1, "cat"),
+                        TagInfo {
+                            category_id: Some(7),
+                            ..TagInfo::plain(2, "dana")
+                        },
+                    ],
+                    total: 2,
+                })
+            })
+            .on_list_tag_categories(|| {
+                Ok(vec![TagCategory {
+                    id: 7,
+                    name: "People".into(),
+                    position: 0,
+                    text_color: None,
+                    bg_color: None,
+                }])
+            });
+        let executor = Arc::new(ManualExecutor::new());
+        let mut driver = Driver::new(
+            AppRuntime::new(RuntimeConfig {
+                theme: ThemeName::Dark,
+                palette: Default::default(),
+                language: Language::En,
+            }),
+            RuntimeRunner::new(backend, Arc::new(MemoryPrefsStore::default())),
+            executor.clone() as Arc<dyn Executor>,
+        );
+        let settle = |driver: &mut Driver<AppRuntime, RuntimeRunner>| {
+            while executor.run_all() > 0 || driver.pump() > 0 {}
+        };
+        driver.handle(RuntimeInput::RefreshLibrary);
+        settle(&mut driver);
+        assert_eq!(
+            Shown::of(&driver.model().lightbox()),
+            None,
+            "nothing is selected"
+        );
+
+        driver.handle(RuntimeInput::lightbox(LightboxCommand::Select {
+            asset: Box::new(summary),
+            index: Some(0),
+        }));
+        settle(&mut driver);
+        let shown = Shown::of(&driver.model().lightbox()).expect("an open lightbox");
+        assert_eq!(shown.selected.id(), 1);
+        assert_eq!(shown.selected_index, Some(0));
+        assert_eq!(shown.tags, ["cat", "dana"]);
+        let fields: Vec<(TagField, Vec<String>)> = shown
+            .buckets
+            .iter()
+            .map(|bucket| (bucket.field, bucket.tags.clone()))
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                (TagField::General, vec!["cat".to_owned()]),
+                (TagField::Category(7), vec!["dana".to_owned()]),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_panel_follows_the_window_across_the_breakpoint_until_a_choice() {
+        let mut session = session(false);
+        assert!(session.sidebar_visible());
+        session.set_narrow(true, MS(10));
+        assert!(
+            !session.sidebar_visible(),
+            "a narrow window starts with the drawer closed"
+        );
+        assert!(!session.media_inert());
+
+        session.open_sidebar(MS(20));
+        assert!(session.sidebar_visible() && session.media_inert());
+        session.close_sidebar(false, MS(30));
+        assert!(!session.sidebar_visible());
+    }
+
+    #[test]
+    fn a_press_shows_the_controls_again_and_a_touch_keeps_them() {
+        let mut session = session(false);
+        assert!(!session.controls_visible(MS(3000)));
+        session.pointer_pressed(false, MS(3500));
+        assert!(session.controls_visible(MS(3500)));
+        assert!(!session.controls_visible(MS(6500)));
+
+        session.pointer_pressed(true, MS(7000));
+        assert!(session.controls_visible(MS(60_000)));
+    }
+
+    /// The drawer of a narrow window lies over the action rail, also while it slides
+    /// out; the pointer resting on the rail under it does not keep the rail shown.
+    #[test]
+    fn the_drawer_covers_the_rail_and_a_hover_under_it_does_not_count() {
+        let mut session = session(true);
+        assert!(!session.rail_covered(MS(0)));
+        session.open_sidebar(MS(0));
+        assert!(session.rail_covered(MS(0)));
+        session.rail_hover(true, MS(100));
+
+        session.close_sidebar(false, MS(200));
+        assert!(session.rail_covered(MS(399)), "while the drawer slides out");
+        assert!(!session.rail_covered(MS(400)));
+        assert!(!session.controls_visible(MS(4000)));
+        assert!(
+            !session.rail_visible(MS(4000)),
+            "the hover under the drawer"
+        );
+
+        let wide = self::session(false);
+        assert!(
+            !wide.rail_covered(MS(0)),
+            "a panel beside the media covers nothing"
+        );
+    }
+
+    #[test]
+    fn the_group_name_is_copied_and_confirmed_for_its_asset_only() {
+        let mut session = session(false);
+        assert_eq!(session.begin_copy(), None, "no group name");
+        let mut grouped = shown(1, "image");
+        grouped.group_key = " trip ".into();
+        session.sync(&grouped, MS(0));
+
+        let request = session.begin_copy().expect("a group name to copy");
+        assert_eq!(request.text, "trip");
+        assert!(
+            !session.finish_copy(&request, false, MS(10)),
+            "the clipboard was not written"
+        );
+        assert!(session.finish_copy(&request, true, MS(20)));
+        assert!(session.clipboard().confirmed(MS(20)));
+
+        let stale = session.begin_copy().expect("a group name to copy");
+        let mut other = shown(2, "image");
+        other.group_key = "trip".into();
+        session.sync(&other, MS(30));
+        assert!(!session.finish_copy(&stale, true, MS(40)));
+    }
+
+    /// Only the answer of the running deletion that was refused gives the focus back
+    /// to the confirmation's field; an answer while nothing is being deleted does not.
+    #[test]
+    fn an_answer_while_nothing_is_deleted_takes_no_focus() {
+        let mut session = session(false);
+        session.open_delete_confirm(MS(0));
+        assert_eq!(session.focus_requests(MS(0)), [FocusTarget::ConfirmInput]);
+
+        let refused = Err(MutationError::Refused(TagStateError::Unavailable));
+        assert_eq!(session.delete_settled(41, &refused, MS(1)), None);
+        assert!(session.confirm().is_open());
+        assert!(session.focus_requests(MS(1)).is_empty());
+    }
+
+    /// Fullscreen entered in a window that was fullscreen already is not the window's
+    /// to take back, but the window manager taking the window out ends it.
+    #[test]
+    fn the_window_manager_taking_the_window_out_ends_a_video_s_fullscreen() {
+        let video = StageKind::Video;
+        let mut session = Session::new(false, false, false, MS(0));
+        session.sync(&shown(1, "video"), MS(0));
+        assert!(
+            !session.sync_fullscreen(video, true, true),
+            "not taken over"
+        );
+        assert_eq!(
+            session.toggle_fullscreen(video, true),
+            KeyOutcome::Handled,
+            "the window is fullscreen already"
+        );
+        assert!(session.video_fullscreen());
+
+        assert!(!session.sync_fullscreen(video, false, true));
+        assert!(!session.is_fullscreen());
+    }
+
+    /// The window going fullscreen while the lightbox is fullscreen already (the late
+    /// answer to its own request) leaves it as it is.
+    #[test]
+    fn a_late_answer_to_the_lightbox_s_own_request_keeps_its_fullscreen() {
+        let video = StageKind::Video;
+        let mut session = video_session(false);
+        assert_eq!(
+            session.toggle_fullscreen(video, false),
+            KeyOutcome::ToggleWindowFullscreen
+        );
+        assert!(!session.sync_fullscreen(video, true, true));
+        assert!(session.video_fullscreen());
     }
 }

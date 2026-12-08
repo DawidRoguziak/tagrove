@@ -254,6 +254,29 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K6 | `lightbox/layout.rs:44` | `replace >= with < in shell::size` | równoważny | Limit `MAX_WIDTH_SM` nigdy nie decyduje o wyniku: poniżej `BREAKPOINT_LG` szerokość okna minus 40 px nie przekracza 984 px, czyli zawsze leży pod oboma limitami (1800 i 1860), więc wybór między nimi nie zmienia rozmiaru dialogu. |
+| K6 | `lightbox/model.rs:522` | `replace && with \|\| in Lightbox::publish` | równoważny | Zamiar w stanie `Idle` ma zawsze `desired = None`, a zamiar z `desired = None` jest zawsze w stanie `Idle` (`desired` czyści tylko `saved()`, które ustawia `Idle`; edycję w `Idle` od razu wysyła `drain` albo kończy się `Failed`), więc oba operatory dają ten sam wynik. |
+| K6 | `lightbox/model.rs:589` | `replace Lightbox::read_is_current -> bool with true` | równoważny | Każde podbicie `selection_request` (`select`, `read_details`, `dispose`) zastępuje albo czyści `details_read`, a zasób zmienia się tylko przez `select`, więc żądanie, zasób i flaga `disposed` zawsze się zgadzają; inna epoka tożsamości zdarza się tylko w turze resetu, którego `Sync` zamyka lightbox i czyści odczyt. |
+| K6 | `lightbox/model.rs:590` | `replace && with \|\| in Lightbox::read_is_current` | równoważny | Jak wyżej. |
+| K6 | `lightbox/model.rs:591` | `replace && with \|\| in Lightbox::read_is_current` | równoważny | Jak wyżej. |
+| K6 | `lightbox/model.rs:592` | `replace && with \|\| in Lightbox::read_is_current` | równoważny | Jak wyżej. |
+| K6 | `lightbox/model.rs:603` | `replace % with + in Lightbox::prefetch` | równoważny | `(i + c + c − 1) % c == (i % c + c − 1) % c` dla każdego realnego indeksu, więc sąsiad jest ten sam. |
+| K6 | `lightbox/model.rs:604` | `replace % with + in Lightbox::prefetch` | równoważny | `(i + c + 1) % c == (i % c + 1) % c`, jak wyżej. |
+| K6 | `lightbox/model.rs:631` | `replace \|\| with && in Lightbox::on_prefetched` | równoważny | Wiersz `Some` wraca zawsze w tej samej epoce zapytania (odświeżenie i reset odpowiadają czekającym odczytom `Ok(None)`), a zbędny `LoadDetails` dla zbuforowanych szczegółów biblioteka obsługuje z pamięci podręcznej bez wywołania backendu. |
+| K6 | `lightbox/model.rs:774` | `replace && with \|\| in Lightbox::on_idle` | równoważny | Bilet `Idle` należy tylko do fazy `WaitingIdle`; przestarzały bilet `WaitForIdle` przychodzi w tej samej partii co bieżący i przy tym samym stanie biblioteki, więc odczyt startuje w tej samej turze z tym samym wynikiem. |
+| K6 | `lightbox/model.rs:797` | `replace += with *= in Lightbox::resolve_position` | równoważny | `position_read` i `navigation_read` są pojedynczymi `Option`, które każde podbicie licznika zastępuje albo czyści, więc filtr biletu odrzuca każdą starą odpowiedź, a porównanie `request` nigdy nie jest fałszywe. |
+| K6 | `lightbox/model.rs:798` | `replace += with *= in Lightbox::resolve_position` | równoważny | Jak wyżej. |
+| K6 | `lightbox/model.rs:861` | `replace \|\| with && in Lightbox::on_position_resolved` | równoważny | `position_read` czyści każdy `select`, więc zasób zawsze się zgadza; inna epoka zdarza się tylko przy odpowiedzi `Stale` w turze odświeżenia, a stan `Failed` ustawiony przez mutanta nadpisuje `Sync` tej samej tury (`resolve_position`). |
+| K6 | `lightbox/model.rs:888` | `replace += with *= in Lightbox::select` | równoważny | Jak przy `resolve_position:797` (`navigation_request`). |
+| K6 | `lightbox/model.rs:889` | `replace += with *= in Lightbox::select` | równoważny | Jak przy `resolve_position:797` (`position_request`). |
+| K6 | `lightbox/model.rs:936` | `replace \|\| with && in Lightbox::navigate` | równoważny | Komenda przychodzi zawsze po `Sync`, więc epoka jest zsynchronizowana; w czasie `pending` `resolve_position` zeruje oba indeksy, a `Missing` nie współistnieje z `pending`, więc `navigate` i tak wraca bez odczytu. |
+| K6 | `lightbox/model.rs:958` | `replace % with + in Lightbox::navigate` | równoważny | `((p % t) + 1) % t` i `((p % t) + t − 1) % t` dają to samo co bez pierwszego `%`, więc cel jest ten sam. |
+| K6 | `lightbox/model.rs:980` | `replace += with *= in Lightbox::load_target` | równoważny | Jak przy `resolve_position:797` (`navigation_read` zastępuje każde wywołanie). |
+| K6 | `lightbox/model.rs:1016` | `replace \|\| with && in Lightbox::on_asset_read` | równoważny | `navigation_read` zastępuje każde podbicie `navigation_request`, więc żądanie zawsze się zgadza; inna epoka zdarza się tylko przy `Ok(None)` w turze odświeżenia albo resetu, a stan ustawiony przez mutanta nadpisuje `Sync` tej samej tury. |
+| K6 | `lightbox/model.rs:1041` | `replace && with \|\| in Lightbox::retry_navigation` | równoważny | Epoka jest przy komendzie zawsze zsynchronizowana, a `failed_target` powstaje tylko z odczytu od znanego indeksu albo `lost_index` (i znika przy `select` i `resolve_position`), więc jeden z nich jest wtedy zawsze `Some`. |
+| K6 | `lightbox/model.rs:1518` | `replace += with *= in Lightbox::dispose` | równoważny | Po `dispose` `handle` wraca od razu, a wszystkie odczyty są wyczyszczone, więc liczników nic już nie porównuje (warianty `-=` z tych linii są zabite: przepełnienie). |
+| K6 | `lightbox/model.rs:1519` | `replace += with *= in Lightbox::dispose` | równoważny | Jak wyżej. |
+| K6 | `lightbox/model.rs:1520` | `replace += with *= in Lightbox::dispose` | równoważny | Jak wyżej. |
 
 ## K7. client: lightbox – media, dekodowanie, zoom, wideo
 

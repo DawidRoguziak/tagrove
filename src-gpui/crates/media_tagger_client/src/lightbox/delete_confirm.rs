@@ -448,4 +448,51 @@ mod tests {
             i18n.t("lightbox.deleteConfirm.sourceMissing")
         );
     }
+
+    /// Request IDs are unique in the process: a confirmation submitted again, or the
+    /// one of a reopened lightbox, never takes the answer to an earlier deletion.
+    #[test]
+    fn every_submit_gets_its_own_request_and_an_earlier_answer_settles_no_later_one() {
+        let refused = Err(MutationError::Backend(BackendError::rejected(
+            "i18n:common.libraryBusy",
+        )));
+        let accepted = Ok(Some(deleted(DeletedSource::Deleted, None)));
+        let mut confirm = open_with("yes");
+        let first = confirm.submit("yes").expect("the word is typed");
+        confirm.settled(first, &refused);
+        let second = confirm.submit("yes").expect("submitted again");
+        assert_ne!(first, second);
+
+        confirm.settled(first, &accepted);
+        assert!(
+            confirm.deleting(),
+            "the first deletion's answer came already"
+        );
+        assert!(confirm.is_open());
+
+        // The confirmation of a reopened lightbox.
+        let mut reopened = open_with("yes");
+        let third = reopened.submit("yes").expect("the word is typed");
+        assert!(third != first && third != second);
+        confirm.settled(second, &accepted);
+        assert!(!confirm.is_open());
+        assert!(reopened.deleting(), "the other confirmation's answer");
+    }
+
+    /// Only a lead followed by a vowel, and an open syllable of the Hangul block
+    /// followed by a trailing consonant, compose; everything else stays as typed.
+    #[test]
+    fn hangul_composes_only_a_lead_with_a_vowel_and_an_open_syllable_with_a_trail() {
+        assert_eq!(compose("\u{1100}\u{1161}\u{11A8}"), "각");
+        assert_eq!(compose("가\u{11A8}"), "각");
+        // A lead followed by a trailing consonant, not a vowel.
+        assert_eq!(compose("\u{1100}\u{11A8}"), "\u{1100}\u{11A8}");
+        // A vowel after a jamo that is no lead.
+        assert_eq!(compose("\u{1113}\u{1161}"), "\u{1113}\u{1161}");
+        // A closed syllable takes no second trailing consonant.
+        assert_eq!(compose("한\u{11A8}"), "한\u{11A8}");
+        // U+D7A4 lies past the syllables (19 x 21 x 28 of them).
+        assert_eq!(compose("\u{D7A4}\u{11A8}"), "\u{D7A4}\u{11A8}");
+        assert_eq!(compose("가a"), "가a");
+    }
 }

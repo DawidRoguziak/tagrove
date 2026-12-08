@@ -474,4 +474,70 @@ mod tests {
         assert!(writes.has(1, 1));
         assert_eq!(writes.finish(1, 1, false), Some(WriteState::Idle));
     }
+
+    /// Tags typed into another category's field wait for the next write; a merge onto
+    /// the writer ahead keeps them wanted.
+    #[test]
+    fn tags_left_for_the_next_write_survive_a_merge_onto_the_writer_ahead() {
+        let mut intent = TagIntent::new(1, &[]);
+        intent.want(list(&["dana"]), Some(7));
+        intent.want(list(&["dana", "blond"]), Some(9));
+        assert_eq!(intent.start(), write(&["dana"], &[], Some(7)));
+
+        intent.rebase_pending(&list(&["external"]));
+        assert_eq!(intent.desired, Some(list(&["external", "dana", "blond"])));
+        intent.saved(list(&["external", "dana"]));
+        assert_eq!(intent.start(), write(&["blond"], &[], Some(9)));
+    }
+
+    /// The library applies the write's difference to the tags of the moment it sends,
+    /// so each merge starts from the tags the edit was made on, not from the last
+    /// merge: a tag the write adds that a writer ahead added and another one removed
+    /// is still added, and a removal stays a removal.
+    #[test]
+    fn every_merge_of_a_waiting_write_starts_from_the_tags_it_was_made_on() {
+        let mut intent = TagIntent::new(1, &list(&["cat"]));
+        intent.want(list(&["cat", "dog"]), None);
+        assert_eq!(intent.start(), write(&["dog"], &[], None));
+        intent.rebase_pending(&list(&["cat", "dog"]));
+        intent.rebase_pending(&list(&["cat"]));
+        assert_eq!(intent.desired, Some(list(&["cat", "dog"])));
+        intent.saved(list(&["cat", "dog"]));
+        assert_eq!(intent.desired, None);
+
+        let mut intent = TagIntent::new(1, &list(&["cat", "dog"]));
+        intent.want(list(&["cat"]), None);
+        assert_eq!(intent.start(), write(&[], &["dog"], None));
+        intent.rebase_pending(&list(&["cat"]));
+        intent.rebase_pending(&list(&["cat", "dog"]));
+        assert_eq!(intent.desired, Some(list(&["cat"])));
+        intent.saved(list(&["cat"]));
+        assert_eq!(intent.desired, None);
+    }
+
+    /// A tag typed into a category's field and taken off before it was saved forgets
+    /// that field: when it comes back through the canonical tags, it is a tag of the
+    /// general field like every other one the editor shows.
+    #[test]
+    fn a_tag_taken_off_before_its_save_forgets_its_field() {
+        let mut intent = TagIntent::new(1, &list(&["cat"]));
+        intent.want(list(&["cat", "dana"]), Some(7));
+        intent.want(list(&["cat", "eve"]), None);
+        assert_eq!(intent.start(), write(&["eve"], &[], None));
+        intent.saved(list(&["cat", "eve"]));
+        assert_eq!(intent.desired, None);
+
+        // Another writer adds "dana"; the editor adds "fox", then "gil" while that
+        // write runs, and the writer takes "dana" away again.
+        intent.rebase(&list(&["cat", "eve", "dana"]));
+        intent.want(list(&["cat", "eve", "dana", "fox"]), None);
+        assert_eq!(intent.start(), write(&["fox"], &[], None));
+        intent.want(list(&["cat", "eve", "dana", "fox", "gil"]), None);
+        intent.saved(list(&["cat", "eve", "fox"]));
+        assert_eq!(
+            intent.start(),
+            write(&["dana", "gil"], &[], None),
+            "dana is no tag of category 7 any more"
+        );
+    }
 }

@@ -444,4 +444,31 @@ mod tests {
         let indigo = Theme::new(Palette::Indigo, ThemeName::Light);
         assert_eq!(video::surface(indigo).to_rgb_u32(), 0x0e0d16);
     }
+
+    /// `@media (max-width: 599px)`.
+    #[test]
+    fn the_rail_is_compact_up_to_599_pixels() {
+        assert!(rail::compact(320.0));
+        assert!(rail::compact(599.0));
+        assert!(!rail::compact(600.0));
+        assert!(!rail::compact(1440.0));
+    }
+
+    #[test]
+    fn a_poster_without_a_usable_stored_size_is_sixteen_by_nine() {
+        for (width, height) in [
+            (Some(0), Some(90)),
+            (Some(160), Some(0)),
+            (Some(-160), Some(90)),
+            (Some(160), Some(-90)),
+            (Some(0), Some(0)),
+            (Some(160), None),
+        ] {
+            let (poster_width, poster_height) = stage::poster_size(width, height, 1600.0, 900.0);
+            assert!(
+                (poster_width - 960.0).abs() < 0.01 && (poster_height - 540.0).abs() < 0.01,
+                "{width:?} x {height:?} gives {poster_width} x {poster_height}"
+            );
+        }
+    }
 }

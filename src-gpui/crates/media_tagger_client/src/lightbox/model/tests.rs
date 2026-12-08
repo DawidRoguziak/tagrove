@@ -10,7 +10,7 @@ use media_tagger_core::models::{
     TagListPage, TagQueryImpact,
 };
 
-use super::{DeletedSource, LightboxCommand, LightboxEvent, NavigationStatus};
+use super::{DeletedSource, LightboxCommand, LightboxEvent, NavigationStatus, MAX_DISCARDED_READS};
 use crate::{
     backend::{fake::Call, BackendError, FakeBackend, SelectionSpec},
     exec::{Executor, ManualExecutor},
@@ -89,6 +89,14 @@ struct Fx {
 impl Fx {
     /// A library of `total` assets (ID = index + 1, each tagged `cat`), loaded.
     fn new(total: usize) -> Self {
+        let mut fx = Self::unloaded(total);
+        fx.send(RuntimeInput::RefreshLibrary);
+        fx.settle();
+        fx
+    }
+
+    /// The same library before its first load.
+    fn unloaded(total: usize) -> Self {
         let backend = Arc::new(FakeBackend::new());
         backend
             .on_start_asset_query(move |_| {
@@ -135,14 +143,44 @@ impl Fx {
             RuntimeRunner::new(backend.clone(), Arc::new(MemoryPrefsStore::default())),
             executor.clone() as Arc<dyn Executor>,
         );
-        let mut fx = Self {
+        Self {
             backend,
             executor,
             driver,
-        };
-        fx.send(RuntimeInput::RefreshLibrary);
-        fx.settle();
-        fx
+        }
+    }
+
+    /// From now on the backend's query holds the assets `ids`, in this order.
+    fn serve(&self, ids: &[i64]) {
+        let ids = ids.to_vec();
+        let total = ids.len();
+        let first: Vec<i64> = ids.iter().copied().take(PAGE).collect();
+        self.backend
+            .on_start_asset_query(move |_| Ok(started(&first, total)))
+            .on_get_asset_query_page(move |session_id, offset, limit| {
+                Ok(AssetQueryPageResult::Ready {
+                    session_id,
+                    revision: 1,
+                    total,
+                    offset,
+                    items: ids
+                        .iter()
+                        .copied()
+                        .skip(offset)
+                        .take(limit)
+                        .map(summary)
+                        .collect(),
+                })
+            });
+    }
+
+    /// How often the backend was called with `method`.
+    fn count(&self, method: &str) -> usize {
+        self.backend
+            .called_methods()
+            .into_iter()
+            .filter(|called| *called == method)
+            .count()
     }
 
     fn send(&mut self, input: RuntimeInput) {
@@ -614,7 +652,18 @@ fn a_missing_asset_stays_open_and_a_failed_lookup_is_retried() {
     fx.send(RuntimeInput::RefreshLibrary);
     fx.settle();
     assert_eq!(fx.view().navigation_status(), NavigationStatus::Missing);
+    assert_eq!(
+        fx.view().lightbox.navigation_status(),
+        NavigationStatus::Missing
+    );
     assert_eq!(fx.selected_id(), Some(1));
+
+    // The result is empty: there is nothing to step to.
+    fx.lightbox(LightboxCommand::Next);
+    fx.lightbox(LightboxCommand::Previous);
+    fx.settle();
+    assert_eq!(fx.selected_id(), Some(1));
+    assert_eq!(fx.view().navigation_status(), NavigationStatus::Missing);
 
     fx.backend
         .on_get_asset_query_position(|_, _| Err(BackendError::rejected("position")));
@@ -959,6 +1008,7 @@ fn details_that_fail_show_retry_and_a_retry_reads_them_again() {
     fx.open(1);
     assert!(fx.view().asset_details_failed());
     assert!(fx.view().tag_details_failed());
+    assert!(!fx.view().tag_details_loading());
     assert!(fx.view().tag_editing_disabled());
 
     fx.backend
@@ -1027,6 +1077,7 @@ fn details_win_over_the_row_they_complete_until_a_refresh_reads_the_row_again() 
 fn a_disposed_library_ends_the_lightbox_model() {
     let mut fx = Fx::new(3);
     fx.select(1);
+    assert!(!fx.view().lightbox.is_disposed());
     fx.send(RuntimeInput::library(LibraryInput::Dispose));
     fx.settle();
     assert!(fx.driver.model().lightbox().lightbox.is_disposed());
@@ -1162,4 +1213,325 @@ fn a_save_from_a_category_field_creates_its_new_tags_in_that_category() {
     );
     assert_eq!(fx.view().tag_editor(), list(&["cat", "dana", "dog"]));
     assert!(!fx.view().tag_saving());
+}
+
+#[test]
+fn the_model_reports_the_index_the_status_and_the_selection_requests_its_view_shows() {
+    let mut fx = Fx::new(5);
+    let requests = |fx: &Fx| fx.view().lightbox.selection_request();
+    let before = requests(&fx);
+    fx.open(3);
+    assert!(fx.view().is_open());
+    let lightbox = fx.view().lightbox;
+    assert_eq!(lightbox.selected_index(), Some(2));
+    assert_eq!(lightbox.navigation_status(), NavigationStatus::Ready);
+    assert_eq!(
+        requests(&fx),
+        before + 2,
+        "the select and the read of its details"
+    );
+
+    fx.lightbox(LightboxCommand::Close);
+    assert_eq!(requests(&fx), before + 3, "the close");
+    fx.select(3);
+    assert_eq!(requests(&fx), before + 4, "cached details need no read");
+    fx.lightbox(LightboxCommand::RetryDetails);
+    assert_eq!(requests(&fx), before + 5);
+}
+
+#[test]
+fn a_saved_edit_is_forgotten_once_another_asset_is_shown_and_a_running_one_is_kept() {
+    let mut fx = Fx::new(3);
+    let retained = |fx: &Fx| fx.view().lightbox.retained_intents();
+    fx.open(1);
+    fx.save(&["cat", "a"]);
+    fx.settle();
+    assert_eq!(retained(&fx), 1, "the shown asset keeps its saved edit");
+    fx.lightbox(LightboxCommand::Next);
+    fx.settle();
+    assert_eq!(fx.selected_id(), Some(2));
+    assert_eq!(retained(&fx), 0);
+
+    // The save of the second asset is still running when the first is shown again.
+    fx.save(&["cat", "b"]);
+    fx.lightbox(LightboxCommand::Previous);
+    assert_eq!(fx.selected_id(), Some(1));
+    assert_eq!(retained(&fx), 1);
+    fx.lightbox(LightboxCommand::Next);
+    assert_eq!(fx.selected_id(), Some(2));
+    assert!(fx.view().tag_saving());
+
+    fx.settle();
+    assert!(!fx.view().tag_saving());
+    assert_eq!(fx.view().tag_editor(), ["cat", "b"]);
+}
+
+#[test]
+fn a_library_disposed_before_its_first_load_ends_the_lightbox_model() {
+    let mut fx = Fx::unloaded(3);
+    assert!(!fx.view().lightbox.is_disposed());
+    fx.send(RuntimeInput::library(LibraryInput::Dispose));
+    fx.settle();
+    assert!(fx.view().lightbox.is_disposed());
+    assert!(!fx.view().is_open());
+}
+
+#[test]
+fn details_of_an_asset_the_backend_no_longer_has_fail_after_one_read() {
+    let mut fx = Fx::new(3);
+    fx.backend.on_get_asset_details(|_| Ok(None));
+    fx.open(1);
+    assert!(fx.view().asset_details_failed());
+    assert_eq!(fx.detail_reads(1), 1, "nothing changed since the read");
+}
+
+/// The selected asset was deleted before it was selected (a tile of a row the gallery
+/// still showed): its details can never be published. The read gives up with Retry.
+#[test]
+fn details_that_can_never_be_published_give_up_after_a_bounded_number_of_reads() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    fx.serve(&[2, 3]);
+    fx.lightbox(LightboxCommand::DeleteSelected { request: 1 });
+    fx.settle();
+    assert_eq!(fx.selected_id(), None);
+
+    let before = fx.detail_reads(1);
+    fx.select(1);
+    for _ in 0..4 * usize::from(MAX_DISCARDED_READS) {
+        if fx.executor.pending() == 0 {
+            break;
+        }
+        fx.answer(0);
+    }
+    assert_eq!(fx.executor.pending(), 0, "the reads end");
+    assert!(fx.view().asset_details_failed());
+    assert_eq!(
+        fx.detail_reads(1) - before,
+        usize::from(MAX_DISCARDED_READS)
+    );
+    assert_eq!(fx.selected_id(), Some(1), "the lightbox stays open");
+}
+
+#[test]
+fn after_a_failed_refresh_keys_wait_for_retry_and_retry_reads_the_query_again() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    fx.backend
+        .on_start_asset_query(|_| Err(BackendError::rejected("query failed")));
+    fx.send(RuntimeInput::RefreshLibrary);
+    fx.settle();
+    assert_eq!(fx.view().navigation_status(), NavigationStatus::Failed);
+
+    fx.lightbox(LightboxCommand::Previous);
+    fx.settle();
+    assert_eq!(fx.selected_id(), Some(1));
+    assert_eq!(fx.view().navigation_status(), NavigationStatus::Failed);
+
+    fx.backend
+        .on_start_asset_query(|_| Ok(started(&[1, 2, 3], 3)));
+    fx.lightbox(LightboxCommand::RetryNavigation);
+    fx.settle();
+    assert_eq!(fx.view().navigation_status(), NavigationStatus::Ready);
+    assert_eq!(fx.view().selected_index(), Some(0));
+}
+
+#[test]
+fn retry_starts_no_query_while_a_refresh_is_on_its_way_or_the_lightbox_is_closed() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    let starts = fx.count("start_asset_query");
+    fx.send(RuntimeInput::RefreshLibrary);
+    let waiting = fx.executor.pending();
+    fx.lightbox(LightboxCommand::RetryNavigation);
+    assert_eq!(fx.executor.pending(), waiting);
+    fx.settle();
+    assert_eq!(fx.count("start_asset_query"), starts + 1);
+    assert_eq!(fx.view().navigation_status(), NavigationStatus::Ready);
+
+    fx.lightbox(LightboxCommand::Close);
+    fx.lightbox(LightboxCommand::RetryNavigation);
+    fx.settle();
+    assert_eq!(fx.count("start_asset_query"), starts + 1);
+}
+
+#[test]
+fn a_second_retry_while_the_first_reads_the_row_again_reads_no_query() {
+    let mut fx = Fx::new(260);
+    fx.backend
+        .on_get_asset_query_page(|_, _, _| Err(BackendError::rejected("page unavailable")));
+    fx.select_at(128, 127);
+    fx.settle();
+    fx.lightbox(LightboxCommand::Next);
+    fx.settle();
+    assert_eq!(fx.view().navigation_status(), NavigationStatus::Failed);
+
+    fx.serve(&(1..=260).collect::<Vec<i64>>());
+    let starts = fx.count("start_asset_query");
+    fx.lightbox(LightboxCommand::RetryNavigation);
+    fx.lightbox(LightboxCommand::RetryNavigation);
+    fx.settle();
+    assert_eq!(fx.selected_id(), Some(129));
+    assert_eq!(fx.view().navigation_status(), NavigationStatus::Ready);
+    assert_eq!(fx.count("start_asset_query"), starts);
+}
+
+#[test]
+fn many_rapid_presses_add_up_to_the_row_of_the_last() {
+    let mut fx = Fx::new(400);
+    fx.select_at(128, 127);
+    // The next page is not cached: every press waits for it.
+    for _ in 0..12 {
+        fx.lightbox(LightboxCommand::Next);
+    }
+    assert_eq!(fx.selected_id(), Some(128));
+    fx.settle();
+    assert_eq!(fx.selected_id(), Some(140));
+    assert_eq!(fx.view().selected_index(), Some(139));
+}
+
+/// An identity reset overtook a save; the same asset, selected again, is saved anew.
+/// The late answer of the old write is not the new save's.
+#[test]
+fn the_answer_of_a_save_an_identity_reset_overtook_leaves_a_new_save_running() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    fx.save(&["cat", "old"]);
+    assert_eq!(fx.executor.pending(), 1, "the old save waits");
+    fx.send(RuntimeInput::library(LibraryInput::Reset(
+        LibraryReset::Identity,
+    )));
+    fx.select(1);
+    // The details of the new identity arrive before the old save answers.
+    while fx.executor.pending() > 1 {
+        fx.answer(1);
+    }
+    assert!(!fx.view().tag_editing_disabled());
+    fx.save(&["cat", "new"]);
+    assert!(fx.view().tag_saving());
+
+    fx.answer(0);
+    assert!(
+        fx.view().tag_saving(),
+        "the old answer is not the new save's"
+    );
+    assert!(!fx.view().tag_failed());
+    fx.settle();
+    assert!(!fx.view().tag_saving());
+    assert_eq!(fx.view().tag_editor(), ["cat", "new"]);
+}
+
+#[test]
+fn a_save_that_fails_for_another_reason_keeps_its_category_for_retry() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    fx.backend
+        .on_set_asset_tags(|_, _, _| Err(BackendError::rejected("write failed")));
+    let vocabulary = fx.count("list_tags");
+    fx.lightbox(LightboxCommand::SaveTagsIn {
+        tags: list(&["cat", "dana"]),
+        category: 7,
+    });
+    fx.settle();
+    assert!(fx.view().tag_failed());
+    assert_eq!(fx.count("list_tags"), vocabulary, "the vocabulary stays");
+
+    fx.backend
+        .on_set_asset_tags(|id, tags, _| Ok(saved(id, tags)));
+    fx.lightbox(LightboxCommand::RetryTags);
+    fx.settle();
+    assert!(!fx.view().tag_failed());
+    let categories: Vec<Option<i64>> = fx
+        .backend
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::SetAssetTags {
+                new_tags_category, ..
+            } => Some(new_tags_category),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(categories, [Some(7), Some(7)]);
+}
+
+#[test]
+fn a_failed_group_save_keeps_the_drafts() {
+    let mut fx = Fx::new(3);
+    fx.backend.on_get_asset_details(|id| {
+        let mut details = details(id, &["cat"]);
+        details.summary.media_group_key = Some("canonical".into());
+        Ok(Some(details))
+    });
+    fx.open(1);
+    fx.backend
+        .on_set_asset_media_group(|_, _, _| Err(BackendError::rejected("write failed")));
+    fx.lightbox(LightboxCommand::SetMediaGroupKeyDraft("draft".into()));
+    fx.lightbox(LightboxCommand::SaveMediaGroup);
+    fx.settle();
+    assert!(fx.view().group_failed());
+    assert_eq!(fx.view().media_group_key_editor(), "draft");
+}
+
+#[test]
+fn a_write_of_another_asset_leaves_the_shown_one_unchanged() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    fx.send(RuntimeInput::library(LibraryInput::Mutate {
+        ticket: Ticket(2),
+        mutation: Mutation::SetFavorite {
+            asset_id: 2,
+            favorite: true,
+        },
+    }));
+    fx.settle();
+    assert_eq!(fx.selected_id(), Some(1));
+    assert!(!fx.view().selected().unwrap().summary.is_favorite);
+}
+
+#[test]
+fn a_reset_of_the_query_makes_the_known_index_obsolete() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    assert_eq!(fx.view().selected_index(), Some(0));
+    fx.send(RuntimeInput::Query(QueryInput::Reset));
+    fx.settle();
+    assert_eq!(fx.selected_id(), Some(1));
+    assert_eq!(fx.view().selected_index(), None);
+    assert_ne!(fx.view().navigation_status(), NavigationStatus::Ready);
+}
+
+#[test]
+fn tags_another_reader_published_replace_the_shown_ones() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    // The details cache belongs to one query: a refresh empties it.
+    fx.send(RuntimeInput::RefreshLibrary);
+    fx.settle();
+    fx.backend
+        .on_get_asset_details(|id| Ok(Some(details(id, &["cat", "dog"]))));
+    fx.send(RuntimeInput::library(LibraryInput::LoadDetails {
+        ticket: Ticket(5),
+        asset_id: 1,
+    }));
+    fx.settle();
+    assert_eq!(fx.view().selected().unwrap().tags, ["cat", "dog"]);
+    assert_eq!(fx.view().tag_editor(), ["cat", "dog"]);
+}
+
+#[test]
+fn a_refresh_that_failed_keeps_the_details_over_the_old_row() {
+    let mut fx = Fx::new(3);
+    fx.backend.on_get_asset_details(|id| {
+        let mut details = details(id, &["cat"]);
+        details.summary.width = Some(999);
+        Ok(Some(details))
+    });
+    fx.open(1);
+    fx.backend
+        .on_start_asset_query(|_| Err(BackendError::rejected("query failed")));
+    fx.send(RuntimeInput::RefreshLibrary);
+    fx.settle();
+    assert_eq!(fx.view().navigation_status(), NavigationStatus::Failed);
+    assert_eq!(fx.view().selected().unwrap().summary.width, Some(999));
 }

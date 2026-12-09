@@ -119,6 +119,28 @@ pub fn set_tag_icon_service(
     Ok(db::set_tag_icon(&mut conn, tag_id, &png)?)
 }
 
+/// Makes the icon of a tag from the bytes of a picture (one pasted from the clipboard)
+/// and stores it with a new version, like [`set_tag_icon_service`]: more than
+/// [`MAX_TAG_ICON_SOURCE_BYTES`] is refused before anything is decoded, and the picture
+/// is decoded before a connection is taken.
+pub fn set_tag_icon_bytes_service(
+    database: &Arc<DatabaseRuntime>,
+    tag_id: i64,
+    bytes: &[u8],
+) -> AppResult<TagInfo> {
+    let png = encode_tag_icon(check_icon_source_bytes(bytes)?)?;
+    let mut conn = database.admit()?.user_write_connection()?;
+    Ok(db::set_tag_icon(&mut conn, tag_id, &png)?)
+}
+
+/// The bytes of a picture an icon is made from, refused over the size limit of a file.
+fn check_icon_source_bytes(bytes: &[u8]) -> AppResult<&[u8]> {
+    if bytes.len() as u64 > MAX_TAG_ICON_SOURCE_BYTES {
+        return Err(refused(tag_errors::ICON_FILE_TOO_LARGE));
+    }
+    Ok(bytes)
+}
+
 pub fn clear_tag_icon_service(database: &Arc<DatabaseRuntime>, tag_id: i64) -> AppResult<TagInfo> {
     let mut conn = database.admit()?.user_write_connection()?;
     Ok(db::clear_tag_icon(&mut conn, tag_id)?)
@@ -463,6 +485,62 @@ mod tests {
         let link = dir.path().join("link.png");
         std::os::unix::fs::symlink(&small, &link).expect("symlink");
         assert_eq!(read_icon_source(&text(&link)).unwrap(), b"bytes");
+    }
+
+    #[test]
+    fn pasted_bytes_make_an_icon_and_more_than_the_limit_is_refused_unread() {
+        let exact = vec![0u8; MAX_TAG_ICON_SOURCE_BYTES as usize];
+        assert_eq!(
+            check_icon_source_bytes(&exact).unwrap().len() as u64,
+            MAX_TAG_ICON_SOURCE_BYTES
+        );
+        let large = vec![0u8; MAX_TAG_ICON_SOURCE_BYTES as usize + 1];
+        assert_eq!(
+            check_icon_source_bytes(&large).unwrap_err().to_string(),
+            tag_errors::ICON_FILE_TOO_LARGE
+        );
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let database = schema_database(dir.path());
+        let tag = create_tag_service(&database, "pasted", None).expect("create tag");
+        let picture = encoded(&thirds(300, 100), ImageFormat::Png);
+        let first = set_tag_icon_bytes_service(&database, tag.id, &picture).expect("an icon");
+        let version = first.icon_version.expect("an icon version");
+        let stored = get_tag_icons_service(&database, &[tag.id]).expect("icons");
+        assert_eq!(stored.len(), 1);
+        assert_eq!(
+            image::load_from_memory(&stored[0].png)
+                .expect("decode")
+                .dimensions(),
+            (TAG_ICON_SIZE, TAG_ICON_SIZE)
+        );
+        // The same picture from a file and from the clipboard gives the same icon.
+        let file = dir.path().join("picture.png");
+        fs::write(&file, &picture).expect("write");
+        let from_file = encode_tag_icon(&read_icon_source(&file.to_string_lossy()).unwrap());
+        assert_eq!(from_file.unwrap(), stored[0].png);
+
+        assert_eq!(
+            set_tag_icon_bytes_service(&database, tag.id, b"not a picture")
+                .unwrap_err()
+                .to_string(),
+            tag_errors::ICON_UNREADABLE
+        );
+        assert_eq!(
+            set_tag_icon_bytes_service(&database, tag.id, &large)
+                .unwrap_err()
+                .to_string(),
+            tag_errors::ICON_FILE_TOO_LARGE
+        );
+        assert_eq!(
+            set_tag_icon_bytes_service(&database, 9_999, &picture)
+                .unwrap_err()
+                .to_string(),
+            tag_errors::TAG_NOT_FOUND
+        );
+        // A refusal leaves the stored icon alone.
+        let after = get_tag_icons_service(&database, &[tag.id]).expect("icons");
+        assert_eq!(after[0].version, version);
     }
 
     fn schema_database(dir: &std::path::Path) -> Arc<DatabaseRuntime> {

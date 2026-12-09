@@ -182,6 +182,7 @@ fake_backend! {
     update_tag_style / on_update_tag_style / UpdateTagStyle(tag_id: i64, text_color: Option<u32>, bg_color: Option<u32>) -> TagInfo;
     set_tag_category / on_set_tag_category / SetTagCategory(tag_id: i64, category_id: Option<i64>) -> TagInfo;
     set_tag_icon / on_set_tag_icon / SetTagIcon(tag_id: i64, path: String) -> TagInfo;
+    set_tag_icon_bytes / on_set_tag_icon_bytes / SetTagIconBytes(tag_id: i64, bytes: Vec<u8>) -> TagInfo;
     clear_tag_icon / on_clear_tag_icon / ClearTagIcon(tag_id: i64) -> TagInfo;
     get_tag_icons / on_get_tag_icons / GetTagIcons(tag_ids: Vec<i64>) -> Vec<TagIcon>;
     set_tag_meta_tags / on_set_tag_meta_tags / SetTagMetaTags(tag_id: i64, meta_tags: Vec<String>) -> SetTagMetaTagsSummary;

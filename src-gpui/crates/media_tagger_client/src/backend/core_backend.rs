@@ -472,6 +472,11 @@ impl Backend for CoreBackend {
         Ok(tags::set_tag_icon_service(database, tag_id, &path)?)
     }
 
+    fn set_tag_icon_bytes(&self, tag_id: i64, bytes: Vec<u8>) -> BackendResult<TagInfo> {
+        let database = &self.state()?.database;
+        Ok(tags::set_tag_icon_bytes_service(database, tag_id, &bytes)?)
+    }
+
     fn clear_tag_icon(&self, tag_id: i64) -> BackendResult<TagInfo> {
         let database = &self.state()?.database;
         Ok(tags::clear_tag_icon_service(database, tag_id)?)

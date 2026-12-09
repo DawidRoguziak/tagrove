@@ -689,6 +689,43 @@ fn set_tag_icon_stores_a_32_pixel_png_that_get_tag_icons_reads() {
 }
 
 #[test]
+fn set_tag_icon_bytes_stores_the_icon_a_file_of_the_same_picture_makes() {
+    let core = library(0);
+    let backend = core.backend();
+    let from_file = backend.create_tag("from-file".into(), None).unwrap().id;
+    let pasted = backend.create_tag("pasted".into(), None).unwrap().id;
+    let path = core.write_image("picture.png");
+    let bytes = fs::read(&path).unwrap();
+
+    backend
+        .set_tag_icon(from_file, TempCore::text(&path))
+        .unwrap();
+    let with_icon = backend.set_tag_icon_bytes(pasted, bytes.clone()).unwrap();
+    let version = with_icon.icon_version.expect("an icon version");
+    let icons = backend.get_tag_icons(vec![from_file, pasted]).unwrap();
+    assert_eq!(icons.len(), 2);
+    assert_eq!((icons[1].tag_id, icons[1].version), (pasted, version));
+    assert_eq!(
+        icons[0].png, icons[1].png,
+        "the same picture, the same icon"
+    );
+    assert_eq!(icons[1].png[16..24], [0, 0, 0, 32, 0, 0, 0, 32]);
+
+    refused_with(
+        backend.set_tag_icon_bytes(pasted, b"not a picture".to_vec()),
+        tag_errors::ICON_UNREADABLE,
+    );
+    refused_with(
+        backend.set_tag_icon_bytes(pasted, vec![0; 32 * 1024 * 1024 + 1]),
+        tag_errors::ICON_FILE_TOO_LARGE,
+    );
+    refused_with(
+        backend.set_tag_icon_bytes(9_999, bytes),
+        tag_errors::TAG_NOT_FOUND,
+    );
+}
+
+#[test]
 fn set_tag_meta_tags_replaces_the_links_and_refuses_a_cycle() {
     let core = library(1);
     let backend = core.backend();

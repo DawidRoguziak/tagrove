@@ -274,6 +274,7 @@ Tags v2 gives a tag a definition: a category, colours, an icon and meta-tags ([A
 | `create_tag(name, category_id)` | A defined tag; the tag rule applies; a taken name is `TAG_EXISTS`. |
 | `update_tag_style`, `set_tag_category` | Both colours at once; the category (`None`: none). |
 | `set_tag_icon(tag_id, path)`, `clear_tag_icon` | The icon made by the core from a PNG, JPEG, WebP or GIF file (a new `icon_version`); refusals `ICON_FILE_TOO_LARGE`, `ICON_TOO_MANY_PIXELS`, `ICON_UNREADABLE`. |
+| `set_tag_icon_bytes(tag_id, bytes)` | The same icon from the bytes of a picture (one pasted from the clipboard), with the same formats, limits and refusals; more than 32 MiB is refused before anything is decoded. |
 | `get_tag_icons(tag_ids)` | The PNG bytes and versions of at most `MAX_TAG_ICON_BATCH` (256) tags in one call; tags without an icon are left out. |
 | `set_tag_meta_tags(tag_id, names)` | Replaces the meta-tags (new names become defined tags); `SELF_LINK` and `LINK_CYCLE` refuse the whole write; a changed set bumps the library revision. |
 | `list_tag_categories`, `create_tag_category`, `update_tag_category`, `delete_tag_category`, `move_tag_category` | Categories in field order with dense positions; a deleted category's tags stay, uncategorized. |

@@ -359,6 +359,9 @@ pub trait Backend: Send + Sync + 'static {
     /// frame of a GIF, within the core's size and pixel limits): a 32×32 PNG with a new
     /// `icon_version`.
     fn set_tag_icon(&self, tag_id: i64, path: String) -> BackendResult<TagInfo>;
+    /// Makes the tag's icon from the bytes of a picture (one pasted from the clipboard),
+    /// with the same formats, limits and refusals as [`Backend::set_tag_icon`].
+    fn set_tag_icon_bytes(&self, tag_id: i64, bytes: Vec<u8>) -> BackendResult<TagInfo>;
     fn clear_tag_icon(&self, tag_id: i64) -> BackendResult<TagInfo>;
     /// The icons of at most [`MAX_TAG_ICON_BATCH`] tags; tags without one are left out.
     fn get_tag_icons(&self, tag_ids: Vec<i64>) -> BackendResult<Vec<TagIcon>>;

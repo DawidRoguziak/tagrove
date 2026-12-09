@@ -15,13 +15,7 @@
 //! mutation barrier (`docs/subsystems/settings-operations.md`, "Tag rename, merge and
 //! delete"). Refusals are `models::tag_errors` texts.
 
-use std::{
-    fs,
-    io::{Cursor, Read},
-    sync::Arc,
-};
-
-use image::{imageops::FilterType, metadata::Orientation, ImageDecoder, ImageEncoder};
+use std::{fs, io::Read, sync::Arc};
 
 use crate::{
     app::{locks::with_scan_and_thumb_lock, state::AppState},
@@ -30,17 +24,15 @@ use crate::{
     models::{
         tag_errors, DeleteTagSummary, RenameTagSummary, SetTagMetaTagsSummary, TagCategory,
         TagCategoryFilter, TagCategoryMove, TagDefinitionPage, TagDefinitionRow, TagIcon, TagInfo,
-        TagLinks, TAG_ICON_SIZE,
+        TagLinks,
     },
     services::db_pool::DatabaseRuntime,
     utils::tags::normalize_and_validate_tags,
 };
 
-/// The largest picture file an icon is made from.
-pub const MAX_TAG_ICON_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
-/// The most pixels of a picture an icon is made from (checked from the header, before
-/// the picture is decoded).
-pub const MAX_TAG_ICON_SOURCE_PIXELS: u64 = 40_000_000;
+pub use crate::services::tag_icon::{
+    encode_tag_icon, MAX_TAG_ICON_SOURCE_BYTES, MAX_TAG_ICON_SOURCE_PIXELS,
+};
 /// The most icons one `get_tag_icons` call returns.
 pub const MAX_TAG_ICON_BATCH: usize = 256;
 /// The most meta-tags one tag can have.
@@ -262,61 +254,6 @@ fn read_icon_source(path: &str) -> AppResult<Vec<u8>> {
     Ok(bytes)
 }
 
-/// A tag icon from the bytes of a PNG, JPEG, WebP or GIF picture (the first frame of an
-/// animation): the EXIF orientation applied, the centred square cut out, scaled to
-/// [`TAG_ICON_SIZE`] square and encoded as an RGBA PNG. A picture of more than
-/// [`MAX_TAG_ICON_SOURCE_PIXELS`] is refused from its header, before it is decoded.
-pub fn encode_tag_icon(bytes: &[u8]) -> AppResult<Vec<u8>> {
-    let unreadable = |_| refused(tag_errors::ICON_UNREADABLE);
-    let reader = image::ImageReader::new(Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(unreadable)?;
-    if !matches!(
-        reader.format(),
-        Some(
-            image::ImageFormat::Png
-                | image::ImageFormat::Jpeg
-                | image::ImageFormat::WebP
-                | image::ImageFormat::Gif
-        )
-    ) {
-        return Err(refused(tag_errors::ICON_UNREADABLE));
-    }
-    let mut decoder = reader
-        .into_decoder()
-        .map_err(|_| refused(tag_errors::ICON_UNREADABLE))?;
-    let (width, height) = decoder.dimensions();
-    if width == 0 || height == 0 {
-        return Err(refused(tag_errors::ICON_UNREADABLE));
-    }
-    if u64::from(width) * u64::from(height) > MAX_TAG_ICON_SOURCE_PIXELS {
-        return Err(refused(tag_errors::ICON_TOO_MANY_PIXELS));
-    }
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut picture = image::DynamicImage::from_decoder(decoder)
-        .map_err(|_| refused(tag_errors::ICON_UNREADABLE))?;
-    picture.apply_orientation(orientation);
-    let (width, height) = (picture.width(), picture.height());
-    let side = width.min(height);
-    let icon = picture
-        .crop_imm((width - side) / 2, (height - side) / 2, side, side)
-        .resize_exact(TAG_ICON_SIZE, TAG_ICON_SIZE, FilterType::Lanczos3)
-        .to_rgba8();
-    let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png)
-        .write_image(
-            icon.as_raw(),
-            TAG_ICON_SIZE,
-            TAG_ICON_SIZE,
-            image::ExtendedColorType::Rgba8,
-        )
-        .map_err(|error| AppError::Anyhow(error.into()))?;
-    if png.len() > db::MAX_TAG_ICON_BYTES {
-        return Err(refused(tag_errors::ICON_FILE_TOO_LARGE));
-    }
-    Ok(png)
-}
-
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
@@ -324,6 +261,7 @@ mod tests {
     use image::{DynamicImage, GenericImageView, ImageFormat, Rgba, RgbaImage};
 
     use super::*;
+    use crate::models::TAG_ICON_SIZE;
 
     /// A picture whose left, middle and right thirds are red, green and blue.
     fn thirds(width: u32, height: u32) -> DynamicImage {

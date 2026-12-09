@@ -12,14 +12,14 @@ use crate::{
         DbBundleImportSummary, DbBundleInspection, DbRootMapping,
     },
     services::{
-        backup_service, csv_service,
+        backup_service,
         progress::{emit_progress, ProgressSink},
-        thumb_service,
+        tag_transfer, thumb_service,
     },
 };
 
 pub fn export_tags_csv_service(path: String, state: &AppState) -> Result<CsvExportSummary, String> {
-    csv_service::export_tags_csv(
+    tag_transfer::export_metadata(
         &path,
         &state.db_path,
         &state.database.admit().map_err(|e| e.to_string())?,
@@ -28,7 +28,7 @@ pub fn export_tags_csv_service(path: String, state: &AppState) -> Result<CsvExpo
 }
 
 pub fn import_tags_csv_service(path: String, state: &AppState) -> Result<CsvImportSummary, String> {
-    csv_service::import_tags_csv(&path, &state.database.admit().map_err(|e| e.to_string())?)
+    tag_transfer::import_metadata(&path, &state.database.admit().map_err(|e| e.to_string())?)
         .map_err(|error| error.to_string())
 }
 

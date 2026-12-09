@@ -313,7 +313,12 @@ fn a_dialog_that_cannot_open_is_the_operations_error_and_a_late_answer_is_droppe
 fn exports_go_to_the_chosen_path_and_refresh_nothing() {
     let mut fx = Fixture::started(|backend| {
         backend
-            .on_export_tags_csv(|_| Ok(CsvExportSummary { rows: 12 }))
+            .on_export_tags_csv(|_| {
+                Ok(CsvExportSummary {
+                    rows: 12,
+                    ..Default::default()
+                })
+            })
             .on_export_db_bundle(|_| {
                 Ok(DbBundleExportSummary {
                     copied_files: 3,
@@ -387,6 +392,7 @@ fn a_csv_import_runs_behind_the_mutation_barrier_and_refreshes_the_library() {
                 rows_applied: 4,
                 assets_matched: 6,
                 assets_updated: 3,
+                ..Default::default()
             })
         });
     });
@@ -456,6 +462,7 @@ fn a_refresh_that_fails_after_a_csv_import_is_the_imports_error() {
                 rows_applied: 1,
                 assets_matched: 1,
                 assets_updated: 1,
+                ..Default::default()
             })
         });
     });

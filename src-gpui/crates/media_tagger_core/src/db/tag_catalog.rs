@@ -283,14 +283,14 @@ fn ensure_category(conn: &Connection, category_id: i64) -> anyhow::Result<()> {
 }
 
 /// Gives the tag a `tag_meta` row unless it has one.
-fn define_tag_in_tx(tx: &rusqlite::Transaction<'_>, tag_id: i64) -> anyhow::Result<()> {
+pub(super) fn define_tag_in_tx(tx: &rusqlite::Transaction<'_>, tag_id: i64) -> anyhow::Result<()> {
     tx.prepare_cached("INSERT INTO tag_meta(tag_id) VALUES (?1) ON CONFLICT(tag_id) DO NOTHING")?
         .execute(params![tag_id])?;
     Ok(())
 }
 
 /// The ID of the tag named `name` (`NOCASE`).
-fn tag_id_by_name(conn: &Connection, name: &str) -> anyhow::Result<Option<i64>> {
+pub(super) fn tag_id_by_name(conn: &Connection, name: &str) -> anyhow::Result<Option<i64>> {
     Ok(conn
         .prepare_cached("SELECT id FROM tags WHERE name = ?1 COLLATE NOCASE")?
         .query_row(params![name], |row| row.get(0))
@@ -380,27 +380,38 @@ pub fn set_tag_icon(conn: &mut Connection, tag_id: i64, png: &[u8]) -> anyhow::R
     );
     retry_immediate_transaction(conn, |tx| {
         existing_tag(tx, tag_id)?;
-        define_tag_in_tx(tx, tag_id)?;
-        let version: i64 = tx.query_row(
-            "SELECT MAX(
-               COALESCE((SELECT value FROM library_metadata WHERE key = ?1), 0),
-               COALESCE((SELECT MAX(version) FROM tag_icons), 0)
-             ) + 1",
-            params![TAG_ICON_VERSION_KEY],
-            |row| row.get(0),
-        )?;
-        tx.execute(
-            "INSERT INTO library_metadata(key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![TAG_ICON_VERSION_KEY, version],
-        )?;
-        tx.execute(
-            "INSERT INTO tag_icons(tag_id, png, version) VALUES (?1, ?2, ?3)
-             ON CONFLICT(tag_id) DO UPDATE SET png = excluded.png, version = excluded.version",
-            params![tag_id, png, version],
-        )?;
+        set_tag_icon_in_tx(tx, tag_id, png)?;
         existing_tag(tx, tag_id)
     })
+}
+
+/// The write of [`set_tag_icon`] inside the caller's transaction: defines the tag and
+/// stores the icon with a new version. The caller checked the tag and the size.
+pub(super) fn set_tag_icon_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    tag_id: i64,
+    png: &[u8],
+) -> anyhow::Result<()> {
+    define_tag_in_tx(tx, tag_id)?;
+    let version: i64 = tx.query_row(
+        "SELECT MAX(
+           COALESCE((SELECT value FROM library_metadata WHERE key = ?1), 0),
+           COALESCE((SELECT MAX(version) FROM tag_icons), 0)
+         ) + 1",
+        params![TAG_ICON_VERSION_KEY],
+        |row| row.get(0),
+    )?;
+    tx.execute(
+        "INSERT INTO library_metadata(key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![TAG_ICON_VERSION_KEY, version],
+    )?;
+    tx.execute(
+        "INSERT INTO tag_icons(tag_id, png, version) VALUES (?1, ?2, ?3)
+         ON CONFLICT(tag_id) DO UPDATE SET png = excluded.png, version = excluded.version",
+        params![tag_id, png, version],
+    )?;
+    Ok(())
 }
 
 /// Removes a tag's icon; the tag stays defined.

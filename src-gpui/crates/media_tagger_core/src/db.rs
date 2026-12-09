@@ -19,6 +19,8 @@ mod tag_definitions;
 pub use tag_definitions::*;
 mod tag_catalog;
 pub use tag_catalog::*;
+mod tag_import;
+pub use tag_import::*;
 #[cfg(test)]
 mod meta_tag_search_tests;
 #[cfg(test)]

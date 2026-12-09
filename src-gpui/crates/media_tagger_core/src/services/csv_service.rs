@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -9,8 +9,7 @@ use anyhow::Context;
 use crate::{
     db::{self, CsvImportRecord},
     error::AppResult,
-    models::{CsvExportSummary, CsvImportSummary},
-    services::export_target::prepare_export_target,
+    models::CsvImportSummary,
     utils::{
         tags::{normalize_and_validate_tags, parse_csv_tags, split_legacy_feff},
         text::canonical_key,
@@ -24,92 +23,48 @@ const CSV_HEADERS: [&str; 5] = [
     "media_group_key",
     "media_group_order",
 ];
-const MAX_CSV_FILE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
-const MAX_CSV_RECORDS: usize = 2_000_000;
-const MAX_CSV_FIELD_BYTES: usize = 1024 * 1024;
+pub(super) const MAX_CSV_FILE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+pub(super) const MAX_CSV_RECORDS: usize = 2_000_000;
+pub(super) const MAX_CSV_FIELD_BYTES: usize = 1024 * 1024;
 
-pub fn export_tags_csv(
-    path: &str,
-    db_path: &Path,
-    permit: &crate::services::db_pool::OperationPermit,
-) -> AppResult<CsvExportSummary> {
-    export_tags_csv_with_limits(path, db_path, permit, MAX_CSV_FILE_BYTES, MAX_CSV_RECORDS)
-}
-
-fn export_tags_csv_with_limits(
-    path: &str,
-    db_path: &Path,
-    permit: &crate::services::db_pool::OperationPermit,
-    max_bytes: u64,
+/// Writes the `assets.csv` document (a header and a row per asset, by ID) to `writer` and
+/// returns the number of rows. More than `max_records` rows is refused.
+pub(super) fn write_assets_csv(
+    conn: &rusqlite::Connection,
+    writer: impl Write,
     max_records: usize,
-) -> AppResult<CsvExportSummary> {
-    let conn = permit.connection()?;
-    let target = validate_export_target(path, db_path, &conn)?;
-    let target_name = target
-        .file_name()
-        .ok_or("CSV export path has no file name")?
-        .to_string_lossy();
-    let temporary = target
-        .parent()
-        .ok_or("CSV export path has no parent")?
-        .join(format!(
-            ".{target_name}.{}-{}.tmp",
-            std::process::id(),
-            rand::random::<u64>()
-        ));
-
-    let result = (|| -> AppResult<CsvExportSummary> {
-        let file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        let mut writer = csv::WriterBuilder::new()
-            .has_headers(true)
-            .from_writer(file);
-        writer.write_record(CSV_HEADERS)?;
-        let mut rows = 0usize;
-        db::for_each_asset_for_csv_export(&conn, |row| {
-            let tags = normalize_and_validate_tags(split_legacy_feff(&row.tags))?;
-            let file_name = Path::new(&row.path)
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_default();
-            writer.write_record([
-                file_name,
-                tags.join(" "),
-                if row.is_favorite { "1" } else { "0" }.to_string(),
-                row.media_group_key.unwrap_or_default(),
-                row.media_group_order
-                    .map(|value| value.to_string())
-                    .unwrap_or_default(),
-            ])?;
-            rows += 1;
-            anyhow::ensure!(rows <= max_records, "CSV record limit exceeded");
-            Ok(())
-        })?;
-        writer.flush()?;
-        let file = writer.into_inner().map_err(|error| error.into_error())?;
-        file.sync_all()?;
-        if file.metadata()?.len() > max_bytes {
-            return Err("CSV byte limit exceeded".into());
-        }
-        parse_csv_to_sink(
-            LimitedReader::new(fs::File::open(&temporary)?, max_bytes),
-            max_records,
-            MAX_CSV_FIELD_BYTES,
-            |_| Ok(()),
-        )?;
-        publish_file(&temporary, &target)?;
-        sync_parent_directory(&target)?;
-        Ok(CsvExportSummary { rows })
-    })();
-
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
+) -> AppResult<usize> {
+    let mut writer = csv::WriterBuilder::new()
+        .has_headers(true)
+        .from_writer(writer);
+    writer.write_record(CSV_HEADERS)?;
+    let mut rows = 0usize;
+    db::for_each_asset_for_csv_export(conn, |row| {
+        let tags = normalize_and_validate_tags(split_legacy_feff(&row.tags))?;
+        let file_name = Path::new(&row.path)
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        writer.write_record([
+            file_name,
+            tags.join(" "),
+            if row.is_favorite { "1" } else { "0" }.to_string(),
+            row.media_group_key.unwrap_or_default(),
+            row.media_group_order
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        ])?;
+        rows += 1;
+        anyhow::ensure!(rows <= max_records, "CSV record limit exceeded");
+        Ok(())
+    })?;
+    writer.flush()?;
+    Ok(rows)
 }
 
+/// The legacy single-CSV import: the document is parsed and validated into a temporary
+/// database first, then applied in one transaction. A metadata archive goes through
+/// `tag_transfer`, which falls back to this for any other content.
 pub fn import_tags_csv(
     path: &str,
     permit: &crate::services::db_pool::OperationPermit,
@@ -122,32 +77,46 @@ pub fn import_tags_csv(
     }
     validate_csv_file_size(metadata.len())?;
     // SQLite's empty filename creates an automatically deleted disk database.
-    let mut staging = rusqlite::Connection::open("")?;
-    staging.pragma_update(None, "cache_size", -2048)?;
-    staging
-        .execute_batch("CREATE TABLE records (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")?;
-    let tx = staging.transaction()?;
+    let staging = open_record_staging()?;
+    let tx = staging.unchecked_transaction()?;
     parse_csv_to_sink(
         LimitedReader::new(file, MAX_CSV_FILE_BYTES),
         MAX_CSV_RECORDS,
         MAX_CSV_FIELD_BYTES,
-        |record| {
-            tx.execute(
-                "INSERT INTO records(payload) VALUES (?1)",
-                [serde_json::to_string(&record).map_err(|e| e.to_string())?],
-            )?;
-            Ok(())
-        },
+        |record| stage_record(&tx, &record),
     )?;
     tx.commit()?;
     let mut conn = permit.connection()?;
-    db::import_csv_record_batches(&mut conn, |offset| {
-        let mut stmt =
-            staging.prepare("SELECT payload FROM records WHERE id > ?1 ORDER BY id LIMIT 512")?;
-        let rows = stmt.query_map([offset as i64], |row| row.get::<_, String>(0))?;
-        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
-    })
-    .map_err(Into::into)
+    db::import_csv_record_batches(&mut conn, |offset| staged_records(&staging, offset))
+        .map_err(Into::into)
+}
+
+/// A temporary database for the parsed records. SQLite's empty filename creates an
+/// automatically deleted disk database.
+pub(super) fn open_record_staging() -> AppResult<rusqlite::Connection> {
+    let staging = rusqlite::Connection::open("")?;
+    staging.pragma_update(None, "cache_size", -2048)?;
+    staging
+        .execute_batch("CREATE TABLE records (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")?;
+    Ok(staging)
+}
+
+/// Appends one parsed record to the `records` table of [`open_record_staging`].
+pub(super) fn stage_record(conn: &rusqlite::Connection, record: &CsvImportRecord) -> AppResult<()> {
+    conn.prepare_cached("INSERT INTO records(payload) VALUES (?1)")?
+        .execute([serde_json::to_string(record).map_err(|e| e.to_string())?])?;
+    Ok(())
+}
+
+/// The next batch of staged records after the `offset` already read.
+pub(super) fn staged_records(
+    conn: &rusqlite::Connection,
+    offset: usize,
+) -> anyhow::Result<Vec<CsvImportRecord>> {
+    let mut stmt =
+        conn.prepare_cached("SELECT payload FROM records WHERE id > ?1 ORDER BY id LIMIT 512")?;
+    let rows = stmt.query_map([offset as i64], |row| row.get::<_, String>(0))?;
+    rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
 }
 
 struct LimitedReader<R> {
@@ -200,7 +169,8 @@ fn parse_csv_document_with_limits(
     Ok(parsed)
 }
 
-fn parse_csv_to_sink(
+/// Parses an `assets.csv` document, record by record; the first malformed row ends it.
+pub(super) fn parse_csv_to_sink(
     reader: impl Read,
     max_records: usize,
     max_field_bytes: usize,
@@ -300,27 +270,6 @@ fn parse_group_order(raw: &str, row: usize) -> AppResult<Option<f64>> {
     Ok(Some(value))
 }
 
-fn validate_export_target(
-    raw_path: &str,
-    db_path: &Path,
-    conn: &rusqlite::Connection,
-) -> AppResult<PathBuf> {
-    let profile = db_path
-        .parent()
-        .ok_or("Cannot resolve app data directory")?;
-    prepare_export_target(raw_path.trim(), profile, conn, "CSV export")
-}
-
-fn publish_file(source: &Path, target: &Path) -> AppResult<()> {
-    fs::rename(source, target)?;
-    Ok(())
-}
-
-fn sync_parent_directory(path: &Path) -> AppResult<()> {
-    fs::File::open(path.parent().ok_or("CSV export path has no parent")?)?.sync_all()?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use std::{
@@ -331,8 +280,8 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{
-        export_tags_csv, parse_csv_document, parse_csv_document_with_limits,
-        validate_csv_file_size, LimitedReader, MAX_CSV_FILE_BYTES,
+        parse_csv_document, parse_csv_document_with_limits, validate_csv_file_size, LimitedReader,
+        MAX_CSV_FILE_BYTES,
     };
     use crate::{
         db::{self, CsvImportRecord},
@@ -470,108 +419,6 @@ mod tests {
     }
 
     #[test]
-    fn failed_export_preserves_an_existing_target() {
-        let root = tempdir().unwrap();
-        let profile = root.path().join("profile");
-        let exports = root.path().join("exports");
-        fs::create_dir_all(&profile).unwrap();
-        fs::create_dir_all(&exports).unwrap();
-        let db_path = profile.join("media.db");
-        let conn = db::open_connection(&db_path).unwrap();
-        db::init_schema(&conn).unwrap();
-        db::upsert_asset(&conn, &asset("/source/a.jpg")).unwrap();
-        conn.execute("INSERT INTO tags(name) VALUES ('new york')", [])
-            .unwrap();
-        conn.execute("INSERT INTO asset_tags(asset_id, tag_id) VALUES (1, 1)", [])
-            .unwrap();
-        let target = exports.join("tags.csv");
-        fs::write(&target, "keep me").unwrap();
-
-        assert!(export_tags_csv(
-            target.to_str().unwrap(),
-            &db_path,
-            &crate::services::db_pool::DatabaseRuntime::new(db_path.clone())
-                .admit()
-                .unwrap()
-        )
-        .is_err());
-        assert_eq!(fs::read_to_string(target).unwrap(), "keep me");
-        let temporary_count = fs::read_dir(exports)
-            .unwrap()
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
-            .count();
-        assert_eq!(temporary_count, 0);
-    }
-
-    #[test]
-    fn export_writes_a_legacy_u_feff_tag_as_separate_tags() {
-        let root = tempdir().unwrap();
-        let profile = root.path().join("profile");
-        let exports = root.path().join("exports");
-        fs::create_dir_all(&profile).unwrap();
-        fs::create_dir_all(&exports).unwrap();
-        let db_path = profile.join("media.db");
-        let conn = db::open_connection(&db_path).unwrap();
-        db::init_schema(&conn).unwrap();
-        db::upsert_asset(&conn, &asset("/source/a.jpg")).unwrap();
-        conn.execute("INSERT INTO tags(name) VALUES ('ca\u{FEFF}t')", [])
-            .unwrap();
-        conn.execute("INSERT INTO asset_tags(asset_id, tag_id) VALUES (1, 1)", [])
-            .unwrap();
-        let target = exports.join("tags.csv");
-
-        export_tags_csv(
-            target.to_str().unwrap(),
-            &db_path,
-            &crate::services::db_pool::DatabaseRuntime::new(db_path.clone())
-                .admit()
-                .unwrap(),
-        )
-        .unwrap();
-
-        let exported = fs::read_to_string(target).unwrap();
-        assert!(exported.contains("a.jpg,ca t,"), "{exported}");
-    }
-
-    #[test]
-    fn rejected_export_targets_leave_no_new_directory() {
-        let root = tempdir().unwrap();
-        let profile = root.path().join("profile");
-        let media = root.path().join("media");
-        fs::create_dir_all(&profile).unwrap();
-        fs::create_dir_all(&media).unwrap();
-        let db_path = profile.join("media.db");
-        let conn = db::open_connection(&db_path).unwrap();
-        db::init_schema(&conn).unwrap();
-        db::add_scan_root(&conn, media.to_str().unwrap()).unwrap();
-        drop(conn);
-        let runtime = crate::services::db_pool::DatabaseRuntime::new(db_path.clone());
-
-        for (target, reason) in [
-            (
-                profile.join("new/deeper/tags.csv"),
-                "inside the active profile",
-            ),
-            (
-                media.join("new/deeper/tags.csv"),
-                "inside an indexed source root",
-            ),
-        ] {
-            let error = export_tags_csv(
-                target.to_str().unwrap(),
-                &db_path,
-                &runtime.admit().unwrap(),
-            )
-            .expect_err("protected target");
-            assert!(error.to_string().contains(reason), "{error}");
-        }
-
-        assert!(!profile.join("new").exists());
-        assert_eq!(fs::read_dir(&media).unwrap().count(), 0);
-    }
-
-    #[test]
     fn parser_rejects_invalid_optional_scalars() {
         for row in ["a.jpg,cat,maybe,,", "a.jpg,cat,1,,NaN"] {
             let csv = format!("{HEADERS}{row}\n");
@@ -640,49 +487,6 @@ mod tests {
                 "{case}: {error}"
             );
         }
-    }
-
-    #[test]
-    fn export_reports_the_exported_rows_and_accepts_a_file_of_exactly_the_byte_limit() {
-        let dir = tempfile::tempdir().unwrap();
-        let data = dir.path().join("profile");
-        std::fs::create_dir(&data).unwrap();
-        let path = data.join("media.db");
-        let runtime = crate::services::db_pool::DatabaseRuntime::new(path.clone());
-        let permit = runtime.admit().unwrap();
-        {
-            let conn = permit.connection().unwrap();
-            db::init_schema(&conn).unwrap();
-            for name in ["a.jpg", "b.jpg", "c.jpg"] {
-                db::upsert_asset(&conn, &asset(&format!("/media/{name}"))).unwrap();
-            }
-        }
-        let export = |name: &str, max_bytes| {
-            let output = dir.path().join(name);
-            let result = super::export_tags_csv_with_limits(
-                output.to_str().unwrap(),
-                &path,
-                &permit,
-                max_bytes,
-                10,
-            );
-            (output, result)
-        };
-
-        let (output, result) = export("full.csv", 1024 * 1024);
-        assert_eq!(result.unwrap().rows, 3);
-        let size = std::fs::metadata(&output).unwrap().len();
-
-        let (exact, result) = export("exact.csv", size);
-        assert_eq!(result.unwrap().rows, 3);
-        assert_eq!(
-            std::fs::read(&exact).unwrap(),
-            std::fs::read(&output).unwrap()
-        );
-
-        let (short, result) = export("short.csv", size - 1);
-        assert!(result.is_err());
-        assert!(!short.exists());
     }
 
     #[test]
@@ -769,34 +573,6 @@ mod tests {
     }
 
     #[test]
-    fn export_limit_failure_preserves_existing_destination() {
-        let dir = tempfile::tempdir().unwrap();
-        let data = dir.path().join("profile");
-        std::fs::create_dir(&data).unwrap();
-        let path = data.join("media.db");
-        let output = dir.path().join("export.csv");
-        let runtime = crate::services::db_pool::DatabaseRuntime::new(path.clone());
-        let permit = runtime.admit().unwrap();
-        {
-            let conn = permit.connection().unwrap();
-            db::init_schema(&conn).unwrap();
-            db::upsert_asset(&conn, &asset("/media/a.jpg")).unwrap();
-        }
-        std::fs::write(&output, b"previous export").unwrap();
-        for (bytes, records) in [(1, 10), (1024, 0)] {
-            assert!(super::export_tags_csv_with_limits(
-                output.to_str().unwrap(),
-                &path,
-                &permit,
-                bytes,
-                records
-            )
-            .is_err());
-            assert_eq!(std::fs::read(&output).unwrap(), b"previous export");
-        }
-    }
-
-    #[test]
     fn a_blank_favorite_an_unmatched_row_and_a_reimported_export_change_nothing() {
         let root = tempdir().unwrap();
         let profile = root.path().join("profile");
@@ -854,16 +630,19 @@ mod tests {
         );
         unchanged("unmatched row");
 
-        // The library's own export imported back is a no-op.
+        // The library's own export (an archive) imported back is a no-op.
         let exported = exports.join("round-trip.csv");
-        export_tags_csv(
+        crate::services::tag_transfer::export_metadata(
             exported.to_str().unwrap(),
             &db_path,
             &runtime.admit().unwrap(),
         )
         .unwrap();
-        let summary =
-            super::import_tags_csv(exported.to_str().unwrap(), &runtime.admit().unwrap()).unwrap();
+        let summary = crate::services::tag_transfer::import_metadata(
+            exported.to_str().unwrap(),
+            &runtime.admit().unwrap(),
+        )
+        .unwrap();
         assert_eq!(
             (
                 summary.rows_read,

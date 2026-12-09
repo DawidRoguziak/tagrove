@@ -6,6 +6,7 @@ mod backend_e2e;
 mod backend_integration;
 mod backend_runtime;
 mod support;
+mod tag_transfer;
 mod tag_vocabulary;
 mod thumbnail_bulk;
 mod thumbnail_clear;

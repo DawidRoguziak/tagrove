@@ -231,9 +231,12 @@ fn the_import_export_section_asks_the_platform_for_a_file_and_exports_to_it(
     cx: &mut TestAppContext,
 ) {
     let fixture = Fixture::new();
-    fixture
-        .backend
-        .on_export_tags_csv(|_| Ok(CsvExportSummary { rows: 4 }));
+    fixture.backend.on_export_tags_csv(|_| {
+        Ok(CsvExportSummary {
+            rows: 4,
+            ..Default::default()
+        })
+    });
     let (window, mut cx) = open_settings(&fixture, cx);
     assert!(
         !drawn(settings::IMPORT_EXPORT_SECTION_SELECTOR, &mut cx),

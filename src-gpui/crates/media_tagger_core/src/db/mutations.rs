@@ -947,6 +947,38 @@ pub fn import_csv_record_batches(
     mut read_batch: impl FnMut(usize) -> anyhow::Result<Vec<CsvImportRecord>>,
 ) -> anyhow::Result<crate::models::CsvImportSummary> {
     retry_immediate_transaction(conn, |tx| {
+        let counts = apply_csv_record_batches(tx, &mut read_batch)?;
+        cleanup_orphan_tags(tx)?;
+        if counts.assets_updated > 0 {
+            bump_library_revision_in_tx(tx)?;
+        }
+        Ok(crate::models::CsvImportSummary {
+            rows_read: counts.rows_read,
+            rows_applied: counts.rows_applied,
+            assets_matched: counts.assets_matched,
+            assets_updated: counts.assets_updated,
+            ..Default::default()
+        })
+    })
+}
+
+/// What [`apply_csv_record_batches`] did to the assets.
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct CsvRecordCounts {
+    pub rows_read: usize,
+    pub rows_applied: usize,
+    pub assets_matched: usize,
+    pub assets_updated: usize,
+}
+
+/// Applies the `assets.csv` records `read_batch` returns (from an offset, empty at the
+/// end) inside the caller's transaction: the tags are added, the favorite and the media
+/// group of a record overwrite. The caller removes orphan tags and bumps the revision.
+pub(super) fn apply_csv_record_batches(
+    tx: &rusqlite::Transaction<'_>,
+    mut read_batch: impl FnMut(usize) -> anyhow::Result<Vec<CsvImportRecord>>,
+) -> anyhow::Result<CsvRecordCounts> {
+    {
         let mut rows_applied = 0usize;
         let mut assets_matched = 0usize;
         let mut assets_updated = 0usize;
@@ -1025,17 +1057,13 @@ pub fn import_csv_record_batches(
         }
         drop(find_assets_stmt);
         sort_keys.finish(tx)?;
-        cleanup_orphan_tags(tx)?;
-        if assets_updated > 0 {
-            bump_library_revision_in_tx(tx)?;
-        }
-        Ok(crate::models::CsvImportSummary {
+        Ok(CsvRecordCounts {
             rows_read,
             rows_applied,
             assets_matched,
             assets_updated,
         })
-    })
+    }
 }
 
 pub fn set_asset_tags(conn: &Connection, asset_id: i64, tags: &[String]) -> anyhow::Result<()> {

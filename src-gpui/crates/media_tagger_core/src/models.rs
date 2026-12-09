@@ -532,17 +532,33 @@ pub struct ClearLibrarySummary {
     pub removed_thumbnails: usize,
 }
 
-#[derive(Debug, Serialize)]
+/// What a metadata export wrote: `rows` are the rows of `assets.csv`; the others count
+/// the tag definitions of the archive (categories, defined tags, icons, meta-tag links).
+#[derive(Debug, Default, Serialize)]
 pub struct CsvExportSummary {
     pub rows: usize,
+    pub categories: usize,
+    pub tags: usize,
+    pub icons: usize,
+    pub links: usize,
 }
 
-#[derive(Debug, Serialize)]
+/// What a metadata import did. The first four count the `assets.csv` rows (a legacy
+/// single CSV has only those); the rest count the tag definitions of an archive
+/// (zero for a legacy CSV).
+#[derive(Debug, Default, Serialize)]
 pub struct CsvImportSummary {
     pub rows_read: usize,
     pub rows_applied: usize,
     pub assets_matched: usize,
     pub assets_updated: usize,
+    pub categories_created: usize,
+    pub categories_updated: usize,
+    pub tags_created: usize,
+    pub tags_updated: usize,
+    pub icons_set: usize,
+    pub links_added: usize,
+    pub links_skipped: usize,
 }
 
 #[derive(Debug, Serialize)]

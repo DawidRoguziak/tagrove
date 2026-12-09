@@ -239,13 +239,13 @@ The following mutation families bump the revision:
 | Resolve duplicate batch | Exactly once in the transaction containing every CAS rename/delete and cleanup. A pre-commit rollback does not bump. |
 | Remove a scan root | In the same transaction as root/orphan removal, only when orphaned assets were removed. |
 | Non-empty scan/rescan | Inside the first committed changed-file batch, then inside later batches at most once per second, inside a prune that removed assets, and once more after all processed roots. If the scan fails or panics after an unbumped batch, it bumps once on the way out (best effort). An empty root list returns without a bump. |
-| CSV import | Once for the whole file when at least one asset changed, inside the transaction applying every row. |
+| CSV import | A legacy single CSV: once for the whole file when at least one asset changed. A metadata archive: once when at least one asset or tag definition changed (a created or filled category, a created or filled tag, an icon, a link). Either way inside the transaction applying every row. |
 | Clear library | Always after the database deletion sequence. |
 | Tag meta-tags (`set_tag_meta_tags`) | In the same transaction, only when the tag's set of meta-tags changed. |
 | Rename, merge or delete a tag | In the same transaction as the rewrite; a rename to the tag's own name does not bump. |
 | Bundle restore | After installing and initializing the restored database; cached query state is also explicitly cleared. |
 
-Thumbnail-path and thumbnail-failure writes, tag-definition writes other than links, rename and delete (creating a tag, colours, category, icon, categories), adding a scan root without scanning, and other metadata-neutral reads/maintenance do not bump the revision because they do not change filter membership or gallery order. Query-visible changes made directly through low-level `db.rs` helpers also do not bump automatically; the orchestrating use case or service owns that responsibility.
+Thumbnail-path and thumbnail-failure writes, tag-definition writes other than links, rename and delete (creating a tag, colours, category, icon, categories) made directly from the tag editor or the Tags page, adding a scan root without scanning, and other metadata-neutral reads/maintenance do not bump the revision because they do not change filter membership or gallery order. Query-visible changes made directly through low-level `db.rs` helpers also do not bump automatically; the orchestrating use case or service owns that responsibility.
 
 ## Transaction boundaries
 

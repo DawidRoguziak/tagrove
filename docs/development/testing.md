@@ -20,7 +20,7 @@ Despite its filename, `backend_e2e.rs` is a Rust test of the core: one temporary
 | Command | Runs |
 | --- | --- |
 | `cargo xtask test:rust` | `cargo nextest run --manifest-path src-gpui/Cargo.toml --locked --workspace` through mold when installed ([build cost](#build-cost)): every Rust test of the workspace (the three crates and `xtask`) in one run ([test runner](#test-runner)). |
-| `cargo xtask test:backend` | nextest over the core's unit tests and its integration binary `core` (modules `architecture_boundaries`, `backend_e2e`, `backend_integration`, `backend_runtime`, `tag_vocabulary`, `thumbnail_bulk`, `thumbnail_clear`). The measurements (`grid_baseline`, `metadata_scale`, `meta_tag_search`, `tag_save_benchmark`) are the binary `measure`, built only with `--features measure`. `test:backend:integration` and `test:backend:e2e` run one module with `cargo test` (`--test core backend_integration::`). |
+| `cargo xtask test:backend` | nextest over the core's unit tests and its integration binary `core` (modules `architecture_boundaries`, `backend_e2e`, `backend_integration`, `backend_runtime`, `tag_transfer`, `tag_vocabulary`, `thumbnail_bulk`, `thumbnail_clear`). The measurements (`grid_baseline`, `metadata_scale`, `meta_tag_search`, `tag_save_benchmark`) are the binary `measure`, built only with `--features measure`. `test:backend:integration` and `test:backend:e2e` run one module with `cargo test` (`--test core backend_integration::`). |
 | `cargo xtask test:client` | `cargo nextest run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_client`: unit tests and the integration binary `client`. |
 | `cargo xtask test:gpui` | `cargo nextest run --manifest-path src-gpui/Cargo.toml --locked -p media_tagger_gpui`: unit tests and the test binaries `gallery`, `lightbox`, `views`, `process` and `large_picture_memory`. |
 | `cargo xtask test:e2e:gpui` | One session of the window driver (`gpui:control start` of the same binary, with `--exit-with-stdin`) and the specs of `src-gpui/xtask/src/e2e/specs/` (default: the `core` tier, plus `video` when libmpv is found); `--tier core\|video\|scale\|all`, `--spec <name>`, `--list`. Display-bound and serial. |
@@ -50,7 +50,7 @@ Every integration test of a crate is a module of a few test binaries, so a chang
 
 | Crate | Binary | Modules |
 | --- | --- | --- |
-| `media_tagger_core` | `core` | `architecture_boundaries`, `backend_e2e`, `backend_integration`, `backend_runtime`, `tag_vocabulary`, `thumbnail_bulk`, `thumbnail_clear`, `support` |
+| `media_tagger_core` | `core` | `architecture_boundaries`, `backend_e2e`, `backend_integration`, `backend_runtime`, `tag_transfer`, `tag_vocabulary`, `thumbnail_bulk`, `thumbnail_clear`, `support` |
 | `media_tagger_core` | `measure` (feature `measure`) | `grid_baseline`, `metadata_scale`, `meta_tag_search`, `tag_save_benchmark`: ignored measurements |
 | `media_tagger_client` | `client` | every client integration test file, `support` |
 | `media_tagger_gpui` | `gallery` | `gallery_grid`, `gallery_position`, `gallery_position_render`, `gallery_selection`, `bulk_dock_window`, `bulk_dock_ported`, `dock_categories_window`, `tag_list_window`, `support` |

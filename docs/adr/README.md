@@ -121,3 +121,4 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0081](0081-tag-icons-are-32-px.md) | Tag icons are 32 px | Accepted | 2026-12-05 |
 | [0082](0082-developer-tooling-in-rust-cargo-xtask.md) | Developer tooling in Rust (`cargo xtask`), without Bun and Node | Accepted; carried out to the end (plan tooling-in-rust, stage 7: Bun, `package.json`, Biome and the last JavaScript removed) | 2026-12-06 |
 | [0083](0083-a-mutant-killed-for-memory-does-not-end-the-run.md) | A mutant killed for memory does not end the mutation run (`OOMPolicy=continue`, the scratch TMPDIR unlocked before removal) | Accepted | 2026-12-09 |
+| [0084](0084-metadata-export-is-a-zip-of-csv-files.md) | The metadata export is a ZIP of CSV files with the tag definitions | Accepted; supersedes the tags-v2 plan decision "CSV format unchanged" | 2026-12-09 |

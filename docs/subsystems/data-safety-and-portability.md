@@ -62,7 +62,7 @@ A metadata export is one ZIP archive of CSV files ([ADR 0084](../adr/0084-metada
 
 ### Archive format
 
-The client suggests the default file name ([settings operations](settings-operations.md)); the archive is written whatever the extension. Entries:
+The client suggests the default file name `tags-export-YYYY-MM-DD_HH-mm.zip` ([settings operations](settings-operations.md#import-and-export-ui-orchestration)) and filters the import dialog for `.zip` and `.csv` (the pinned GPUI shows no filter, so it is advisory only); the core writes the archive whatever the extension and detects the format of an import by content. Entries:
 
 ```text
 manifest.json        required

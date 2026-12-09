@@ -9,7 +9,7 @@ use media_tagger_core::models::{ScanCompletion, ScanProgress, ScanSummary};
 use super::{
     progress::{progress_message, thumbnail_summary, ThumbnailCounts},
     scan::folder_add_message,
-    transfer::DialogTitle,
+    transfer::{csv_exported_message, csv_imported_message, CsvExported, CsvImported, DialogTitle},
 };
 use crate::i18n::{I18n, Params};
 
@@ -118,6 +118,10 @@ pub enum StatusMessage {
         added: Vec<String>,
         skipped: usize,
     },
+    /// The summary of a tags export: the rows and the definitions it carries.
+    CsvExported(CsvExported),
+    /// The summary of a tags import: the rows and what its definitions did.
+    CsvImported(CsvImported),
     /// `<prefix>: <detail>`. The detail is the backend's text, translated when it
     /// names a locale key (`translateBackendText`), unless `raw`.
     Failed {
@@ -195,6 +199,8 @@ impl StatusMessage {
             Self::FoldersAdded { added, skipped, .. } => {
                 Some(super::scan::folder_add_key(added.len(), *skipped))
             }
+            Self::CsvExported(_) => Some("settings.actions.summary.csvExported"),
+            Self::CsvImported(_) => Some("settings.actions.summary.csvImported"),
             Self::Dialog(title) => Some(match title {
                 DialogTitle::Key(key) => key,
                 DialogTitle::MapRoot(_) => "settings.scan.chooseFolder",
@@ -260,6 +266,8 @@ impl StatusMessage {
                 };
                 format!("{}: {detail}", i18n.t(prefix))
             }
+            Self::CsvExported(exported) => csv_exported_message(exported, i18n),
+            Self::CsvImported(imported) => csv_imported_message(imported, i18n),
             Self::Dialog(title) => title.resolve(i18n),
             Self::FailedKey {
                 prefix,

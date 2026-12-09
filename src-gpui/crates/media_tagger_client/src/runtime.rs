@@ -130,7 +130,7 @@ use crate::{
             run_tags_call, TagOperationOutcome, TagsCall, TagsCommand, TagsEffect, TagsInput,
             TagsPage,
         },
-        transfer::{BundleCounts, BundleInspection, CsvImported},
+        transfer::{BundleCounts, BundleInspection, CsvExported, CsvImported},
         FolderPickerRequest, OperationId, PathDialogRequest, Settings, SettingsCall,
         SettingsCommand, SettingsEffect, SettingsInput, SettingsReply, SettingsSection,
     },
@@ -1585,7 +1585,11 @@ impl RuntimeRunner {
             ),
             SettingsCall::ExportCsv { op, path } => dispatch.call(
                 "export_tags_csv",
-                move || backend.export_tags_csv(path).map(|summary| summary.rows),
+                move || {
+                    backend
+                        .export_tags_csv(path)
+                        .map(|summary| CsvExported::from(&summary))
+                },
                 reply(op, SettingsReply::CsvExported),
             ),
             SettingsCall::RenameTag { op, tag_id, name } => dispatch.call(

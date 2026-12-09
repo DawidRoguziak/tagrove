@@ -59,7 +59,7 @@ use crate::{
         progress::PhaseFilter,
         status::{OperationSection, StatusMessage},
         transfer::{
-            BundleCounts, BundleInspection, CsvImported, DialogTitle, PathDialogKind,
+            BundleCounts, BundleInspection, CsvExported, CsvImported, DialogTitle, PathDialogKind,
             PathDialogRequest, BUNDLE_EXPORT_PREFIX, CSV_EXPORT_PREFIX,
         },
         OperationId,
@@ -68,6 +68,9 @@ use crate::{
 
 const CSV: &str = "csv";
 const ZIP: &str = "zip";
+/// What a tags import accepts: the archive of an export or a legacy single CSV.
+const TAGS_IMPORT_EXTENSIONS: &[&str] = &[ZIP, CSV];
+const ARCHIVE_EXTENSIONS: &[&str] = &[ZIP];
 const DB_IMPORT_PENDING: &str = "settings.actions.pending.prepareDbImport";
 const DB_IMPORT_ERROR: &str = "settings.actions.errorPrefix.importDb";
 const DB_IMPORT_CANCELLED: &str = "settings.actions.summary.dbImportCancelled";
@@ -114,7 +117,7 @@ impl Settings {
             "settings.actions.errorPrefix.exportCsv",
             PathDialogKind::SaveFile {
                 prefix: CSV_EXPORT_PREFIX,
-                extension: CSV,
+                extension: ZIP,
             },
             "settings.actions.dialogs.exportTagsCsv",
         )
@@ -125,7 +128,9 @@ impl Settings {
             Kind::ImportCsv { barrier: None },
             "settings.actions.pending.prepareCsvImport",
             "settings.actions.errorPrefix.importCsv",
-            PathDialogKind::OpenFile { extension: CSV },
+            PathDialogKind::OpenFile {
+                extensions: TAGS_IMPORT_EXTENSIONS,
+            },
             "settings.actions.dialogs.importTagsCsv",
         )
     }
@@ -161,7 +166,9 @@ impl Settings {
             },
             DB_IMPORT_PENDING,
             DB_IMPORT_ERROR,
-            PathDialogKind::OpenFile { extension: ZIP },
+            PathDialogKind::OpenFile {
+                extensions: ARCHIVE_EXTENSIONS,
+            },
             "settings.actions.dialogs.selectDbArchive",
         )
     }
@@ -378,12 +385,12 @@ impl Settings {
         self.finish_keeping_line();
     }
 
-    pub(super) fn csv_exported(&mut self, result: BackendResult<usize>) -> Vec<SettingsEffect> {
+    pub(super) fn csv_exported(
+        &mut self,
+        result: BackendResult<CsvExported>,
+    ) -> Vec<SettingsEffect> {
         match result {
-            Ok(rows) => self.finish(StatusMessage::key_with(
-                "settings.actions.summary.csvExported",
-                counts(&[("rows", rows)]),
-            )),
+            Ok(exported) => self.finish(StatusMessage::CsvExported(exported)),
             Err(error) => self.fail(error.text()),
         }
         Vec::new()
@@ -425,20 +432,7 @@ impl Settings {
             },
         ))];
         effects.extend(match result {
-            Ok(imported) => self.settle(
-                true,
-                false,
-                true,
-                StatusMessage::key_with(
-                    "settings.actions.summary.csvImported",
-                    counts(&[
-                        ("rowsRead", imported.rows_read),
-                        ("rowsApplied", imported.rows_applied),
-                        ("assetsMatched", imported.assets_matched),
-                        ("assetsUpdated", imported.assets_updated),
-                    ]),
-                ),
-            ),
+            Ok(imported) => self.settle(true, false, true, StatusMessage::CsvImported(imported)),
             Err(error) => {
                 let message = self.failure(error.text());
                 self.settle(true, false, false, message)

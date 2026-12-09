@@ -238,13 +238,16 @@ fn a_cancelled_dialog_ends_each_action_without_a_backend_call() {
             SettingsCommand::ExportCsv,
             PathDialogKind::SaveFile {
                 prefix: "tags-export",
-                extension: "csv",
+                extension: "zip",
             },
             "CSV export cancelled.",
         ),
         (
             SettingsCommand::ImportCsv,
-            PathDialogKind::OpenFile { extension: "csv" },
+            // The archive of an export, or a single CSV of an earlier version.
+            PathDialogKind::OpenFile {
+                extensions: &["zip", "csv"],
+            },
             "CSV import cancelled.",
         ),
         (
@@ -257,7 +260,9 @@ fn a_cancelled_dialog_ends_each_action_without_a_backend_call() {
         ),
         (
             SettingsCommand::ImportDbBundle,
-            PathDialogKind::OpenFile { extension: "zip" },
+            PathDialogKind::OpenFile {
+                extensions: &["zip"],
+            },
             "Database backup import cancelled.",
         ),
     ] {
@@ -331,15 +336,23 @@ fn exports_go_to_the_chosen_path_and_refresh_nothing() {
 
     fx.command(SettingsCommand::ExportCsv);
     assert_eq!(fx.line(IMPORT_EXPORT), "Preparing CSV export...");
-    let request = fx.dialog(Ok(Some("/synthetic/out/tags.csv")));
+    let request = fx.dialog(Ok(Some("/synthetic/out/tags.zip")));
     assert_eq!(
         request.title,
         DialogTitle::Key("settings.actions.dialogs.exportTagsCsv")
     );
+    assert_eq!(
+        request.kind,
+        PathDialogKind::SaveFile {
+            prefix: "tags-export",
+            extension: "zip",
+        }
+    );
     assert_eq!(fx.line(IMPORT_EXPORT), "Exporting tags CSV...");
     assert!(fx.locked());
     fx.settle();
-    assert_eq!(fx.line(IMPORT_EXPORT), "CSV exported. Rows: 12");
+    // A legacy-sized summary (no definitions) shows the rows only.
+    assert_eq!(fx.line(IMPORT_EXPORT), "Tags exported. Rows: 12.");
     assert!(!fx.locked());
 
     fx.command(SettingsCommand::ExportDbBundle);
@@ -356,7 +369,7 @@ fn exports_go_to_the_chosen_path_and_refresh_nothing() {
 
     let calls = fx.backend.calls();
     assert!(calls.contains(&Call::ExportTagsCsv {
-        path: "/synthetic/out/tags.csv".into()
+        path: "/synthetic/out/tags.zip".into()
     }));
     assert!(calls.contains(&Call::ExportDbBundle {
         path: "/synthetic/out/backup.zip".into()
@@ -380,6 +393,29 @@ fn a_failed_export_shows_the_backends_error() {
          finishes."
     );
     assert!(!fx.locked());
+}
+
+// An archive export names the definitions it carries, only the kinds there are.
+#[test]
+fn an_export_with_definitions_names_only_the_kinds_it_carries() {
+    let mut fx = Fixture::started(|backend| {
+        backend.on_export_tags_csv(|_| {
+            Ok(CsvExportSummary {
+                rows: 4,
+                categories: 2,
+                tags: 7,
+                icons: 0,
+                links: 3,
+            })
+        });
+    });
+    fx.command(SettingsCommand::ExportCsv);
+    fx.dialog(Ok(Some("/synthetic/out/tags.zip")));
+    fx.settle();
+    assert_eq!(
+        fx.line(IMPORT_EXPORT),
+        "Tags exported. Rows: 4. Definitions: categories: 2, tags: 7, meta-tag links: 3."
+    );
 }
 
 // createSettingsActions.test.tsx, "imports CSV and refreshes library state on success".
@@ -420,7 +456,7 @@ fn a_csv_import_runs_behind_the_mutation_barrier_and_refreshes_the_library() {
     fx.settle();
     assert_eq!(
         fx.line(IMPORT_EXPORT),
-        "CSV imported. Rows read: 5, applied: 4, assets matched by file name: 6, assets updated: \
+        "Tags imported. Rows read: 5, applied: 4, assets matched by file name: 6, assets updated: \
          3. One row can match files with the same name in multiple folders."
     );
     assert!(!fx.locked());
@@ -428,6 +464,50 @@ fn a_csv_import_runs_behind_the_mutation_barrier_and_refreshes_the_library() {
     assert!(fx.backend.calls().contains(&Call::ImportTagsCsv {
         path: "/synthetic/in/tags.csv".into()
     }));
+}
+
+// An archive import adds what its definitions did to the line, the counters that are not
+// zero only; the dialog asked for an archive or a legacy CSV.
+#[test]
+fn an_archive_import_reports_what_its_definitions_did() {
+    let mut fx = Fixture::started(|backend| {
+        backend.on_import_tags_csv(|_| {
+            Ok(CsvImportSummary {
+                rows_read: 2,
+                rows_applied: 2,
+                assets_matched: 2,
+                assets_updated: 1,
+                categories_created: 1,
+                categories_updated: 0,
+                tags_created: 3,
+                tags_updated: 2,
+                icons_set: 1,
+                links_added: 0,
+                links_skipped: 1,
+            })
+        });
+    });
+    fx.command(SettingsCommand::ImportCsv);
+    let request = fx.dialog(Ok(Some("/synthetic/in/tags-export.zip")));
+    assert_eq!(
+        request.kind,
+        PathDialogKind::OpenFile {
+            extensions: &["zip", "csv"],
+        }
+    );
+    assert_eq!(
+        request.title,
+        DialogTitle::Key("settings.actions.dialogs.importTagsCsv")
+    );
+    fx.settle();
+    assert_eq!(
+        fx.line(IMPORT_EXPORT),
+        "Tags imported. Rows read: 2, applied: 2, assets matched by file name: 2, assets updated: \
+         1. One row can match files with the same name in multiple folders. Definitions: \
+         categories added: 1, tags added: 3, tags updated: 2, icons set: 1, meta-tag links \
+         skipped (they would form a cycle): 1."
+    );
+    assert!(!fx.locked());
 }
 
 // createSettingsActions.test.tsx, "invalidates tag caches and refreshes after a
@@ -476,7 +556,7 @@ fn a_refresh_that_fails_after_a_csv_import_is_the_imports_error() {
 
     let line = fx.line(IMPORT_EXPORT);
     assert!(line.starts_with("CSV import error: "), "{line}");
-    assert!(!line.contains("CSV imported"), "{line}");
+    assert!(!line.contains("Tags imported"), "{line}");
     assert!(!fx.locked());
 }
 
@@ -1730,19 +1810,19 @@ fn a_csv_export_imports_back_into_the_library_it_came_from() {
     core.write_image("one.png");
     core.backend().add_scan_root(root.clone()).unwrap();
     core.backend().scan_folder(root).unwrap();
-    let csv = TempCore::text(&core.root().join("tags.csv"));
+    let csv = TempCore::text(&core.root().join("tags.zip"));
 
     let (executor, mut driver) = core_runtime(&core);
     driver.handle(RuntimeInput::settings(SettingsCommand::ExportCsv));
     answer_dialog(&mut driver, Ok(Some(&csv)));
     settle(&executor, &mut driver);
-    assert_eq!(line_of(&driver, IMPORT_EXPORT), "CSV exported. Rows: 1");
+    assert_eq!(line_of(&driver, IMPORT_EXPORT), "Tags exported. Rows: 1.");
 
     driver.handle(RuntimeInput::settings(SettingsCommand::ImportCsv));
     answer_dialog(&mut driver, Ok(Some(&csv)));
     settle(&executor, &mut driver);
     let line = line_of(&driver, IMPORT_EXPORT);
-    assert!(line.starts_with("CSV imported. Rows read: 1, "), "{line}");
+    assert!(line.starts_with("Tags imported. Rows read: 1, "), "{line}");
     assert_eq!(driver.model().query().total(), 1);
     assert!(!driver.model().library().maintenance_active());
     assert!(!driver.model().settings().is_locked());

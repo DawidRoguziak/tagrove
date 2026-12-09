@@ -551,9 +551,9 @@ fn both_exports_ask_for_a_timestamped_file_under_their_own_title() {
     for (command, title, prefix, extension) in [
         (
             SettingsCommand::ExportCsv,
-            "Export tags CSV",
+            "Export tags (ZIP)",
             "tags-export",
-            "csv",
+            "zip",
         ),
         (
             SettingsCommand::ExportDbBundle,

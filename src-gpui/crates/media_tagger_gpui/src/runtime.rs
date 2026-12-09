@@ -726,10 +726,10 @@ mod tests {
         assert!(clock.unix_seconds >= before && clock.unix_seconds <= before + 60);
         let offset = clock.utc_offset_seconds.expect("the present has an offset");
         assert!(offset.abs() < 86_400, "{offset}");
-        let name = export_file_name_at("tags-export", "csv", clock);
+        let name = export_file_name_at("tags-export", "zip", clock);
         assert_eq!(
             name.len(),
-            "tags-export-2026-11-24_12-34.csv".len(),
+            "tags-export-2026-11-24_12-34.zip".len(),
             "{name}"
         );
     }
@@ -750,8 +750,8 @@ mod tests {
             }
         );
         assert_eq!(
-            export_file_name_at("tags-export", "csv", clock),
-            "tags-export-2026-11-24_23-30.csv"
+            export_file_name_at("tags-export", "zip", clock),
+            "tags-export-2026-11-24_23-30.zip"
         );
     }
 
@@ -765,8 +765,8 @@ mod tests {
         });
         assert_eq!(clock.utc_offset_seconds, Some(3_600));
         assert_eq!(
-            export_file_name_at("tags-export", "csv", clock),
-            "tags-export-2026-11-25_00-30.csv"
+            export_file_name_at("tags-export", "zip", clock),
+            "tags-export-2026-11-25_00-30.zip"
         );
         assert_eq!(clock_with(seconds, |_| None).utc_offset_seconds, None);
     }

@@ -52,7 +52,7 @@ use super::{
     scan::{added_paths, normalize_folder_selection},
     status::{OperationSection, ProgressEvent, SectionStatus, StatusMessage},
     tags::TagOperationOutcome,
-    transfer::{BundleCounts, BundleInspection, CsvImported, PathDialogRequest},
+    transfer::{BundleCounts, BundleInspection, CsvExported, CsvImported, PathDialogRequest},
 };
 use crate::{
     backend::BackendResult,
@@ -111,9 +111,9 @@ pub enum SettingsCommand {
     ConfirmClear,
     /// Reads whether ffmpeg and ffprobe were found, once.
     LoadVideoTools,
-    /// "Export tags CSV": a save dialog, then the export.
+    /// "Export tags (ZIP)": a save dialog, then the export.
     ExportCsv,
-    /// "Import tags CSV": a file dialog, then the import behind the mutation barrier.
+    /// "Import tags (ZIP or CSV)": a file dialog, then the import behind the mutation barrier.
     ImportCsv,
     /// "Export DB + thumbnails": a save dialog, then the backup.
     ExportDbBundle,
@@ -183,7 +183,7 @@ pub enum SettingsReply {
     Cleared(BackendResult<ClearedLibrary>),
     RootsListed(BackendResult<Vec<ScanRoot>>),
     /// The rows a CSV export wrote.
-    CsvExported(BackendResult<usize>),
+    CsvExported(BackendResult<CsvExported>),
     CsvImported(BackendResult<CsvImported>),
     BundleExported(BackendResult<BundleCounts>),
     BundleInspected(BackendResult<BundleInspection>),

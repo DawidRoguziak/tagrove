@@ -1484,7 +1484,9 @@ impl TagsPage {
                 let op = OperationId::from_value(TAGS_DIALOG_BASE + self.last_dialog);
                 self.dialog_request = Some(PathDialogRequest {
                     op,
-                    kind: PathDialogKind::OpenFile { extension: "png" },
+                    kind: PathDialogKind::OpenFile {
+                        extensions: &["png"],
+                    },
                     title: DialogTitle::Key(ICON_DIALOG_TITLE),
                 });
                 self.dialog_waiting = Some((op, tag_id));

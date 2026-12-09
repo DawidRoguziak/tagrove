@@ -640,13 +640,13 @@ Destructive: yes.
 
 All files are written through the native save dialog (`native key Control+l`, `native key Control+a`, `native type <path>`, `native key Return`); never outside the scratch root. The tags CSV and DB bundle exports are refused inside an indexed root, so save them under `<scratch>/export/` (the controller creates it, empty, at start), not under `<scratch>/media/`. Before long backup steps run `python3 .claude/skills/audit/scripts/qa_session.py --run <run> maintenance --minutes 60`.
 
-**QA-14.1 CSV export**
-- **Steps:** tag/favorite/group a few assets, Settings, `button=Export tags CSV`, save as `<scratch>/export/tags.csv` (outside the indexed media root, which the app refuses; the directory may not exist: see QA-14.8).
-- **Expected:** a header row with five standard columns and one row per asset; summary "CSV exported. Rows: N" (`docs/subsystems/data-safety-and-portability.md#csv-metadata-transfer`).
-- **Oracle:** `head`, `wc -l` on the file, the summary text via `inspect '[role="status"]'`.
+**QA-14.1 Tags export (ZIP)**
+- **Steps:** tag/favorite/group a few assets, Settings, `button=Export tags (ZIP)`, save as `<scratch>/export/tags.zip` (outside the indexed media root, which the app refuses; the directory may not exist: see QA-14.8).
+- **Expected:** a ZIP archive with `manifest.json`, `assets.csv` (a header row with five standard columns and one row per asset), `categories.csv`, `tags.csv` and `meta_tags.csv`; summary "Tags exported. Rows: N." (`docs/subsystems/data-safety-and-portability.md#csv-metadata-transfer`).
+- **Oracle:** `unzip -l` and `unzip -p <archive> assets.csv | head` on the file, the summary text via `inspect '[role="status"]'`.
 
 **QA-14.2 CSV import: tags merge**
-- **Steps:** change tags in the DB through the UI (add `zz-extra`), then import the exported CSV (`button=Import tags CSV`, no confirmation).
+- **Steps:** change tags in the DB through the UI (add `zz-extra`), then import the exported archive (`button=Import tags (ZIP or CSV)`, no confirmation).
 - **Expected:** the CSV tags are merged additively; `zz-extra` stays; counters match the rules (`rows_read`, `rows_applied`, `assets_matched`, `assets_updated`) (`docs/subsystems/data-safety-and-portability.md#merge-counters-and-transaction-failure`).
 - **Oracle:** `DB 'SELECT t.name FROM asset_tags a JOIN tags t ON t.id=a.tag_id WHERE a.asset_id=<id>'`, the summary text.
 

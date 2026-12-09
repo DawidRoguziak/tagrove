@@ -1,6 +1,6 @@
 # Eksport i import metadanych z definicjami tagów (ZIP z plikami CSV)
 
-Plan samodzielny (po zakończeniu Tagów v2). Stan: **zatwierdzony 2026-12-09, w realizacji** na `main`. Bez końcowej bramki `test:all` i bez sesji E2E na końcu (decyzja użytkownika); każdy etap sprawdzają testy jednostkowe i integracyjne dotkniętych crate’ów. Decyzje użytkownika z 2026-12-09 są w sekcji [Decyzje](#decyzje).
+Plan samodzielny (po zakończeniu Tagów v2). Stan: **zrealizowany** (etapy 1–4; 2026-12-09) na `main`. Bez końcowej bramki `test:all` i bez sesji E2E na końcu (decyzja użytkownika); każdy etap sprawdzają testy jednostkowe i integracyjne dotkniętych crate’ów. Decyzje użytkownika z 2026-12-09 są w sekcji [Decyzje](#decyzje).
 
 ## Cel
 

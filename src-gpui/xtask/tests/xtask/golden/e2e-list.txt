@@ -32,9 +32,10 @@ selection core gallery-default
 settings-ops core gallery-default
   1 removing the scan folder asks first, empties the library and keeps the files
   2 clearing the library asks first and empties it with the typed Yes, files stay
-  3 a CSV export imports back into a library that was cleared and indexed again
-  4 a backup restores the library it was made of after a confirmation
-  5 the duplicates resolver renames and deletes only after the confirmation
+  3 a tags export (ZIP) imports back into a library that was cleared and indexed again
+  4 a CSV of an earlier version still imports
+  5 a backup restores the library it was made of after a confirmation
+  6 the duplicates resolver renames and deletes only after the confirmation
 startup core startup-roots
   1 both roots are indexed and only root-a scans at start-up
   2 a restart scans the marked root only and indexes a new video with ffprobe

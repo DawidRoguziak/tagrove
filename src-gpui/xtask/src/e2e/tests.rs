@@ -686,10 +686,10 @@ fn the_list_of_each_spec_is_the_one_the_javascript_runner_printed() {
     );
 }
 
-/// The plan's table (spec-e2e-runner §6.2): eleven specs, 67 steps, 55 of them in the nine specs
-/// of the core tier, six in video and six in scale (testing.md counts the first two: 61).
+/// The plan's table (spec-e2e-runner §6.2): eleven specs, 68 steps, 56 of them in the nine specs
+/// of the core tier, six in video and six in scale (testing.md counts the first two: 62).
 #[test]
-fn the_registry_holds_eleven_specs_and_sixty_seven_steps_in_three_tiers() {
+fn the_registry_holds_eleven_specs_and_sixty_eight_steps_in_three_tiers() {
     let specs = specs::specs().expect("specs");
     assert_eq!(specs.len(), 11);
     let steps = |tier: Tier| -> (usize, usize) {
@@ -699,7 +699,7 @@ fn the_registry_holds_eleven_specs_and_sixty_seven_steps_in_three_tiers() {
             of_tier.iter().map(|spec| spec.steps.len()).sum(),
         )
     };
-    assert_eq!(steps(Tier::Core), (9, 55));
+    assert_eq!(steps(Tier::Core), (9, 56));
     assert_eq!(steps(Tier::Video), (1, 6));
     assert_eq!(steps(Tier::Scale), (1, 6));
 }

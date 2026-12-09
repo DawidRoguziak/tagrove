@@ -281,14 +281,14 @@ fn the_import_export_section_asks_the_platform_for_a_file_and_exports_to_it(
     click(settings::IMPORT_DB_BUNDLE_ID, &fixture, &mut cx);
     assert!(!cx.did_prompt_for_paths());
 
-    cx.simulate_new_path_selection(|_| Some(PathBuf::from("/synthetic/out/tags.csv")));
+    cx.simulate_new_path_selection(|_| Some(PathBuf::from("/synthetic/out/tags.zip")));
     settle(&fixture, &mut cx);
     assert_eq!(
         line(&window, OperationSection::ImportExport, &cx),
-        "CSV exported. Rows: 4"
+        "Tags exported. Rows: 4."
     );
     assert!(fixture.backend.calls().contains(&Call::ExportTagsCsv {
-        path: "/synthetic/out/tags.csv".into()
+        path: "/synthetic/out/tags.zip".into()
     }));
     assert!(!model(&window, &cx, |settings| settings.is_locked()));
     assert!(!drawn(settings::IMPORT_EXPORT_LOADER_SELECTOR, &mut cx));

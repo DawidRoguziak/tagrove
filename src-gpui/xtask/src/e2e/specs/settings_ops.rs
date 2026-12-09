@@ -1,5 +1,5 @@
 //! The settings-ops spec (port of `e2e/gpui/specs/settings-ops.js`): SCAN-1, MAINT-2, DUP-1,
-//! IMPEX-1 and RESTORE-1, the settings page's destructive and data operations through the real
+//! IMPEX-1 (the tags export as a ZIP and the legacy CSV) and RESTORE-1, the settings page's destructive and data operations through the real
 //! window, each on a fresh library of its own (`scenario`). The file and folder pickers are
 //! answered with `dialog` (ADR 0063), with paths in the session's scratch; the files are
 //! checked on disk. The control seed is seven files; the `duplicates` seed one more.
@@ -38,8 +38,13 @@ pub static SETTINGS_OPS: Spec = Spec {
             run: clearing_the_library_asks_first,
         },
         Step {
-            name: "a CSV export imports back into a library that was cleared and indexed again",
-            run: a_csv_export_imports_back,
+            name:
+                "a tags export (ZIP) imports back into a library that was cleared and indexed again",
+            run: a_tags_export_imports_back,
+        },
+        Step {
+            name: "a CSV of an earlier version still imports",
+            run: a_csv_of_an_earlier_version_still_imports,
         },
         Step {
             name: "a backup restores the library it was made of after a confirmation",
@@ -192,29 +197,92 @@ fn clearing_the_library_asks_first(cx: &mut Cx<'_>) -> Check {
     Ok(())
 }
 
-fn a_csv_export_imports_back(cx: &mut Cx<'_>) -> Check {
+fn a_tags_export_imports_back(cx: &mut Cx<'_>) -> Check {
     cx.cmd("scenario", &["gallery-default"])?;
     tag_one_tile(cx)?;
-    let csv = scratch_file(cx, "exports/tags.csv")?;
+    let archive = scratch_file(cx, "exports/tags.zip")?;
     open_settings_on(cx, "import-export")?;
-    cx.cmd("dialog", &["exports/tags.csv"])?;
+    cx.cmd("dialog", &["exports/tags.zip"])?;
     let exported = press(cx, "settings.importExport.exportCsv")?;
     check_eq!(exported.at("operation.name"), "export-csv");
     check_eq!(exported.at("operation.errorKey"), null);
-    let text = fs::read_to_string(&csv).map_err(|error| fsx::node_message(&error, "open", &csv))?;
-    let prefix = format!("{TAGGED_FILE},{TAG},0,,");
-    check!(
-        text.lines().any(|line| line.starts_with(&prefix)),
-        "no line of the CSV starts with {prefix}: {text}"
+    check_eq!(
+        exported.at("operation.summaryKey"),
+        "settings.actions.summary.csvExported"
     );
+    // The export is a ZIP archive of CSV files (ADR 0084). xtask has no ZIP reader and takes
+    // no dependency for one: the names of the entries are stored as plain bytes in the local
+    // headers and the central directory, so their presence is read from the file, and the
+    // content is proved by the import below.
+    let bytes = fs::read(&archive).map_err(|error| fsx::node_message(&error, "open", &archive))?;
+    check!(
+        bytes.starts_with(b"PK\x03\x04"),
+        "the export is not a ZIP archive: it starts with {:?}",
+        &bytes[..bytes.len().min(8)]
+    );
+    for entry in [
+        "manifest.json",
+        "assets.csv",
+        "categories.csv",
+        "tags.csv",
+        "meta_tags.csv",
+    ] {
+        check!(
+            contains(&bytes, entry.as_bytes()),
+            "the archive has no entry {entry}"
+        );
+    }
 
-    clear_library(cx)?;
-    index_media_folder(cx)?;
-    go_to(cx, "import-export")?;
-    cx.cmd("dialog", &["exports/tags.csv"])?;
+    import_back(cx, "exports/tags.zip")
+}
+
+/// A single CSV written by an earlier version (the five columns, no archive) still imports.
+fn a_csv_of_an_earlier_version_still_imports(cx: &mut Cx<'_>) -> Check {
+    cx.cmd("scenario", &["gallery-default"])?;
+    let legacy = scratch_file(cx, "exports/legacy.csv")?;
+    let text = format!(
+        "file_name,tags,favorite,media_group_key,media_group_order\n{TAGGED_FILE},{TAG},0,,\n"
+    );
+    fs::write(&legacy, text).map_err(|error| fsx::node_message(&error, "write", &legacy))?;
+    open_settings_on(cx, "import-export")?;
+    cx.cmd("dialog", &["exports/legacy.csv"])?;
     let imported = press(cx, "settings.importExport.importCsv")?;
     check_eq!(imported.at("operation.name"), "import-csv");
     check_eq!(imported.at("operation.errorKey"), null);
+    check_eq!(
+        imported.at("operation.summaryKey"),
+        "settings.actions.summary.csvImported"
+    );
+    cx.input("keys", &["Escape"])?;
+    check_eq!(
+        search_tag(cx)?.at("library.results"),
+        1,
+        "the tag of the CSV is on one file"
+    );
+    Ok(())
+}
+
+/// Whether `needle` occurs in `haystack`.
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
+
+/// Clears the library, indexes the media folder again and imports `relative` (a path of the
+/// scratch root): the tag of the export is back on one file.
+fn import_back(cx: &mut Cx<'_>, relative: &str) -> Check {
+    clear_library(cx)?;
+    index_media_folder(cx)?;
+    go_to(cx, "import-export")?;
+    cx.cmd("dialog", &[relative])?;
+    let imported = press(cx, "settings.importExport.importCsv")?;
+    check_eq!(imported.at("operation.name"), "import-csv");
+    check_eq!(imported.at("operation.errorKey"), null);
+    check_eq!(
+        imported.at("operation.summaryKey"),
+        "settings.actions.summary.csvImported"
+    );
     cx.input("keys", &["Escape"])?;
     let found = search_tag(cx)?;
     check_eq!(

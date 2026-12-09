@@ -1815,7 +1815,7 @@ fn export_tags_csv_and_import_tags_csv_carry_tags_between_libraries() {
     backend
         .set_asset_tags(session.items[0].id, vec!["cat".into(), "trip".into()], None)
         .unwrap();
-    let csv = out_file(&core, "tags.csv");
+    let csv = out_file(&core, "tags.zip");
 
     let exported = backend.export_tags_csv(csv.clone()).unwrap();
     assert!(exported.rows >= 1);
@@ -1834,6 +1834,120 @@ fn export_tags_csv_and_import_tags_csv_carry_tags_between_libraries() {
     assert!(backend
         .import_tags_csv(out_file(&core, "missing.csv"))
         .is_err());
+}
+
+// The archive of an export carries the tag definitions: a category with colours, a tag
+// with its category, colours and icon, a link between two tags and a tag without media.
+// A second library gets them, the counters say so, and a repeated import changes nothing.
+#[test]
+fn a_tags_archive_carries_the_definitions_into_another_library() {
+    let source = library(2);
+    let backend = source.backend();
+    let session = everything(backend, "gallery");
+    backend
+        .set_asset_tags(session.items[0].id, vec!["dog".into()], None)
+        .unwrap();
+    let pets = backend
+        .create_tag_category("Pets".into(), Some(0x0000_00ff), Some(0xffcc_0080))
+        .unwrap();
+    let dog = tag_id(backend, "dog");
+    backend.set_tag_category(dog, Some(pets.id)).unwrap();
+    backend
+        .update_tag_style(dog, Some(0x1122_33ff), Some(0x4455_66ff))
+        .unwrap();
+    backend
+        .set_tag_icon(dog, TempCore::text(&source.write_image("icon.png")))
+        .unwrap();
+    backend
+        .set_tag_meta_tags(dog, vec!["animal".into()])
+        .unwrap();
+    backend.create_tag("loose".into(), None).unwrap();
+    let archive = out_file(&source, "tags.zip");
+
+    let exported = backend.export_tags_csv(archive.clone()).unwrap();
+    assert!(exported.rows >= 1);
+    // The archive names its definitions: dog, its meta-tag animal and the tag without media.
+    assert_eq!(
+        (
+            exported.categories,
+            exported.tags,
+            exported.icons,
+            exported.links
+        ),
+        (1, 3, 1, 1)
+    );
+    let bytes = fs::read(&archive).unwrap();
+    assert!(
+        bytes.starts_with(b"PK\x03\x04"),
+        "the export is a ZIP archive"
+    );
+
+    let target = library(2);
+    let other = target.backend();
+    let imported = other.import_tags_csv(archive.clone()).unwrap();
+    assert_eq!(imported.rows_read, exported.rows);
+    assert!(imported.assets_updated >= 1);
+    assert_eq!(
+        (
+            imported.categories_created,
+            imported.categories_updated,
+            imported.tags_created,
+            imported.tags_updated,
+            imported.icons_set,
+            imported.links_added,
+            imported.links_skipped,
+        ),
+        (1, 0, 3, 0, 1, 1, 0)
+    );
+
+    let categories = other.list_tag_categories().unwrap();
+    assert_eq!(categories.len(), 1);
+    assert_eq!(categories[0].name, "Pets");
+    assert_eq!(
+        (categories[0].text_color, categories[0].bg_color),
+        (Some(0x0000_00ff), Some(0xffcc_0080))
+    );
+    let imported_dog = other
+        .get_tag_definition(tag_id(other, "dog"))
+        .unwrap()
+        .expect("the tag came with the archive")
+        .tag;
+    assert_eq!(imported_dog.category_id, Some(categories[0].id));
+    assert_eq!(
+        (imported_dog.text_color, imported_dog.bg_color),
+        (Some(0x1122_33ff), Some(0x4455_66ff))
+    );
+    assert!(imported_dog.icon_version.is_some());
+    let links = other.get_tag_links(imported_dog.id).unwrap();
+    assert_eq!(
+        links
+            .meta_tags
+            .iter()
+            .map(|tag| tag.name.as_str())
+            .collect::<Vec<_>>(),
+        ["animal"]
+    );
+    assert!(other
+        .get_tag_definition(tag_id(other, "loose"))
+        .unwrap()
+        .is_some());
+    let target_session = everything(other, "gallery");
+    assert_eq!(tags_of(other, target_session.items[0].id), ["dog"]);
+
+    // The file only fills gaps: a second import adds nothing.
+    let again = other.import_tags_csv(archive).unwrap();
+    assert_eq!(
+        (
+            again.categories_created,
+            again.categories_updated,
+            again.tags_created,
+            again.tags_updated,
+            again.icons_set,
+            again.links_added,
+            again.links_skipped,
+        ),
+        (0, 0, 0, 0, 0, 0, 0)
+    );
 }
 
 #[test]

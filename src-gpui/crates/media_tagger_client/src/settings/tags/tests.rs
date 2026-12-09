@@ -1926,7 +1926,9 @@ fn the_icon_dialog_waits_to_be_opened_and_each_asks_with_an_id_of_its_own() {
         fx.send(TagsCommand::ChooseIcon);
         let expected = PathDialogRequest {
             op: OperationId::from_value(TAGS_DIALOG_BASE + number),
-            kind: PathDialogKind::OpenFile { extension: "png" },
+            kind: PathDialogKind::OpenFile {
+                extensions: &["png"],
+            },
             title: DialogTitle::Key(ICON_DIALOG_TITLE),
         };
         assert_eq!(fx.page().dialog_request(), Some(&expected));

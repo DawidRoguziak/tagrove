@@ -368,6 +368,19 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K12 | `animation.rs:215` | `replace < with > in Track::advance` | równoważny | Mutant nigdy nie pomija klatki, a pominięcie (klatka nie jest ostatnia, następna jest zdekodowana i przypada w horyzoncie) zostawia ten sam stan co pokazanie jej i przejście dalej: pętla zawsze dochodzi do następnej klatki, a raportowana jest tylko ostatnia zmiana. Różnicę dałoby tylko brakujące opóźnienie zdekodowanej klatki, a tego nie ma: przed końcem pierwszego odtworzenia `push_frame` dopisuje opóźnienie każdej klatce, po nim indeks się zawija. |
+| K12 | `animation.rs:421` | `replace \|\| with && in Schedule::wants_frame` (pierwszy `\|\|`, przy `finished`) | równoważny | Zakończona animacja pokazała ostatnią klatkę ostatniego odtworzenia, więc `available >= count * total` i warunek `within` już zwraca `false`; `drop_cycle` adaptera (`shrink_cycles`) ustawia `available` na `(play + 1) * count`, czyli też na `count * total`. Trzymany cykl (`available == u64::MAX`), który mutant przepuszcza dalej, i tak nie spełnia `wanted`. |
+| K12 | `animation.rs:637` | `replace > with >= in FrameBudget::charge` | równoważny | Przy `bytes == free` mutant liczy jeszcze `idle`, ale `bytes > free + idle` jest wtedy fałszywe, więc wynik ten sam. |
+| K12 | `animation.rs:659` | `replace += with *= in FrameBudget::charge` | równoważny | `used` obciążenia czyta tylko wybór ofiary spośród niezatrzymanych (`!held`), a `charge` zawsze ustawia `held = true`; zanim obciążenie stanie się ofiarą, `hold(id, false)` nadpisuje `used` własnym, rosnącym znacznikiem. |
+| K12 | `theme.rs:97` | `replace \| with ^ in Rgba::to_rgb_u32` (kolumna 33) | równoważny | Kanały po przesunięciu zajmują rozłączne bity, więc OR i XOR dają to samo. |
+| K12 | `theme.rs:97` | `replace \| with ^ in Rgba::to_rgb_u32` (kolumna 58) | równoważny | Jak wyżej. |
+| K12 | `theme.rs:102` | `replace \| with ^ in Rgba::to_rgba_u32` | równoważny | `to_rgb_u32() << 8` ma zerowy najniższy bajt, więc OR i XOR z alfą dają to samo. |
+| K12 | `theme.rs:586` | `replace \|\| with && in CubicBezier::sample` | równoważny | Bez wczesnego powrotu bisekcja dla x = 0 i x = 1 trafia od razu (krzywa daje w f32 dokładnie 0 dla t = 0 i 1 dla t = 1) i zwraca te same końce. |
+| K12 | `theme.rs:599` | `replace < with == in CubicBezier::sample` | szum | Bisekcja nie kończy się przy tolerancji 1e-6, tylko po 32 krokach; wynik różni się poniżej tolerancji, bez widocznej różnicy krzywej przejścia. |
+| K12 | `theme.rs:599` | `replace < with <= in CubicBezier::sample` | szum | Różni się tylko przy odchyleniu równym dokładnie 1e-6, a wtedy wynik zmienia się poniżej tej tolerancji. |
+| K12 | `theme.rs:599` | `replace - with + in CubicBezier::sample` | szum | `\|at + x\|` nigdy nie spada poniżej 1e-6 dla x > 0, więc bisekcja idzie 32 kroki; wynik różni się poniżej tolerancji. |
+| K12 | `theme.rs:599` | `replace - with / in CubicBezier::sample` | szum | Jak wyżej: `\|at / x\|` jest bliskie 1, więc nigdy nie spada poniżej 1e-6, bisekcja idzie 32 kroki, a wynik różni się poniżej tolerancji. |
+| K12 | `theme.rs:602` | `replace < with <= in CubicBezier::sample` | równoważny | Przy `at == x` odchylenie wynosi 0 i pętla kończy się już na sprawdzeniu tolerancji, więc porównanie nigdy nie dostaje równych wartości. |
 
 ## K13. client: i18n, preferencje, skróty, powłoka, sonda E2E
 

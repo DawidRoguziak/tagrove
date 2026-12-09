@@ -516,4 +516,175 @@ mod tests {
         assert!(canvas.draw_rgba_row(rect(0, 1, 2, 3), 2, &RED.repeat(2), Blend::Over));
         assert_eq!(pixels(&canvas), [CLEAR; 4]);
     }
+
+    #[test]
+    fn half_transparent_pixels_blend_over_half_transparent_ones_by_their_alphas() {
+        let mut canvas = CompactCanvas::rgba((2, 1)).unwrap();
+        let below = [0, 120, 180, 128];
+        assert!(canvas.draw_rgba_row(rect(0, 0, 2, 1), 0, &below.repeat(2), Blend::Source));
+        let front = [240, 0, 60, 128];
+        assert!(canvas.draw_rgba_row(rect(0, 0, 1, 1), 0, &front, Blend::Over));
+        // Alpha 128/255 over 128/255 keeps 0.2500 of what is below: the pixel is
+        // 0.7520 opaque (192 of 255), and its colour is the front's and the back's
+        // weighted by 0.5020 and 0.2500, divided by that.
+        assert_eq!(
+            pixels(&canvas),
+            [[160, 40, 100, 192], below],
+            "the pixel beside it is untouched"
+        );
+    }
+
+    #[test]
+    fn a_rectangle_without_width_or_height_saves_nothing() {
+        for mut canvas in [
+            CompactCanvas::indexed((4, 4), &PALETTE).unwrap(),
+            CompactCanvas::rgba((4, 4)).unwrap(),
+        ] {
+            assert!(canvas.save(rect(1, 1, 2, 2)).is_some());
+            assert!(canvas.save(rect(1, 1, 0, 2)).is_none(), "no width");
+            assert!(canvas.save(rect(1, 1, 2, 0)).is_none(), "no height");
+            assert!(canvas.save(rect(0, 0, 4, 0)).is_none());
+            assert!(
+                canvas.save(rect(4, 1, 2, 2)).is_none(),
+                "right of the canvas"
+            );
+            assert!(canvas.save(rect(1, 4, 2, 2)).is_none(), "below the canvas");
+            // Nothing is changed by what is not saved.
+            canvas.restore(canvas.save(rect(0, 0, 4, 4)).unwrap());
+            assert_eq!(pixels(&canvas), [CLEAR; 16]);
+        }
+    }
+
+    /// Eight colours, none alike.
+    const SPECTRUM: [u8; 24] = [
+        255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0, 0, 255, 255, 255, 0, 255, 255, 255, 255, 128,
+        128, 128,
+    ];
+    /// The index no pixel of the pattern has: drawn, it shows nothing.
+    const NOTHING: u8 = 200;
+
+    /// The pattern of a 5 x 4 canvas: a colour for most pixels, and none for those
+    /// with `(x + 2 y) % 4 == 1`, which stay undrawn.
+    fn pattern_index(x: u32, y: u32) -> Option<u8> {
+        ((x + 2 * y) % 4 != 1).then_some(((x * 3 + y * 5) % 8) as u8)
+    }
+
+    fn pattern_pixel(x: u32, y: u32) -> [u8; 4] {
+        pattern_index(x, y).map_or(CLEAR, |index| {
+            let colour = &SPECTRUM[index as usize * 3..index as usize * 3 + 3];
+            [colour[0], colour[1], colour[2], 255]
+        })
+    }
+
+    /// What the pattern shows, row by row.
+    fn pattern() -> Vec<[u8; 4]> {
+        (0..4)
+            .flat_map(|y| (0..5).map(move |x| pattern_pixel(x, y)))
+            .collect()
+    }
+
+    /// A 5 x 4 canvas of `kind` drawn with the pattern, and the palette to draw over it
+    /// with (a canvas of indexes takes none).
+    fn patterned(kind: CanvasKind) -> (CompactCanvas, Option<&'static [u8]>) {
+        let (mut canvas, palette) = match kind {
+            CanvasKind::Indexed => (CompactCanvas::indexed((5, 4), &SPECTRUM).unwrap(), None),
+            CanvasKind::Rgba => (CompactCanvas::rgba((5, 4)).unwrap(), Some(&SPECTRUM[..])),
+        };
+        for y in 0..4 {
+            let row: Vec<u8> = (0..5)
+                .map(|x| pattern_index(x, y).unwrap_or(NOTHING))
+                .collect();
+            assert!(canvas.draw_indexed_row(rect(0, 0, 5, 4), y, &row, palette, Some(NOTHING)));
+        }
+        (canvas, palette)
+    }
+
+    /// `pixels` with those of `cols` and `rows` made transparent.
+    fn blanked(
+        mut pixels: Vec<[u8; 4]>,
+        cols: std::ops::Range<usize>,
+        rows: std::ops::Range<usize>,
+    ) -> Vec<[u8; 4]> {
+        for y in rows {
+            for x in cols.clone() {
+                pixels[y * 5 + x] = CLEAR;
+            }
+        }
+        pixels
+    }
+
+    #[test]
+    fn a_patterned_canvas_shows_every_pixel_it_was_drawn_with_or_none() {
+        for kind in [CanvasKind::Indexed, CanvasKind::Rgba] {
+            let (canvas, _) = patterned(kind);
+            assert_eq!(pixels(&canvas), pattern(), "{kind:?}");
+            assert!(
+                pattern().contains(&CLEAR),
+                "the pattern leaves pixels undrawn"
+            );
+        }
+    }
+
+    #[test]
+    fn clearing_a_rectangle_makes_those_pixels_transparent_and_no_others() {
+        for kind in [CanvasKind::Indexed, CanvasKind::Rgba] {
+            let (mut canvas, _) = patterned(kind);
+            canvas.clear(rect(2, 1, 2, 2));
+            assert_eq!(
+                pixels(&canvas),
+                blanked(pattern(), 2..4, 1..3),
+                "{kind:?}: inside the canvas"
+            );
+            // A rectangle that reaches past the right and bottom edges is cut.
+            canvas.clear(rect(3, 2, 9, 9));
+            assert_eq!(
+                pixels(&canvas),
+                blanked(blanked(pattern(), 2..4, 1..3), 3..5, 2..4),
+                "{kind:?}: cut at the canvas"
+            );
+        }
+    }
+
+    /// What lies under a frame comes back as it was: colours where it was drawn,
+    /// transparency where it was not, row by row.
+    #[test]
+    fn restoring_what_was_saved_puts_every_pixel_back_as_it_was() {
+        for kind in [CanvasKind::Indexed, CanvasKind::Rgba] {
+            let (mut canvas, palette) = patterned(kind);
+            // Cut by the right and the bottom edge: 3 columns and 3 rows of it are
+            // on the canvas, pixels 7 to 9, 12 to 14 and 17 to 19.
+            let frame = rect(2, 1, 6, 6);
+            let saved = canvas.save(frame).unwrap();
+            for row in 0..6 {
+                assert!(canvas.draw_indexed_row(frame, row, &[7; 6], palette, None));
+            }
+            let covered = pixels(&canvas);
+            let grey = [128, 128, 128, 255];
+            for (at, pixel) in covered.iter().enumerate() {
+                let (x, y) = (at % 5, at / 5);
+                let under = (2..5).contains(&x) && (1..4).contains(&y);
+                assert_eq!(
+                    *pixel,
+                    if under { grey } else { pattern()[at] },
+                    "{kind:?} {at}"
+                );
+            }
+            canvas.restore(saved);
+            assert_eq!(pixels(&canvas), pattern(), "{kind:?}");
+        }
+    }
+
+    /// A rectangle cleared since it was saved comes back drawn where it was drawn.
+    #[test]
+    fn restoring_over_a_cleared_rectangle_brings_the_drawn_pixels_back() {
+        for kind in [CanvasKind::Indexed, CanvasKind::Rgba] {
+            let (mut canvas, _) = patterned(kind);
+            let frame = rect(1, 1, 3, 3);
+            let saved = canvas.save(frame).unwrap();
+            canvas.clear(frame);
+            assert_eq!(pixels(&canvas), blanked(pattern(), 1..4, 1..4), "{kind:?}");
+            canvas.restore(saved);
+            assert_eq!(pixels(&canvas), pattern(), "{kind:?}");
+        }
+    }
 }

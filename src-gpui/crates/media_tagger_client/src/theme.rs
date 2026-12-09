@@ -767,6 +767,56 @@ mod tests {
     }
 
     #[test]
+    fn mixing_weighs_both_colours_and_rounds_each_channel() {
+        // 25 % of #204080 and 75 % of #ff8000, a channel at a time:
+        // 32 x .25 + 255 x .75 = 199.25, 64 x .25 + 128 x .75 = 112, 128 x .25 = 32.
+        assert_eq!(
+            Rgba::hex(0x204080).mix_srgb(25, Rgba::hex(0xff8000)),
+            Rgba::hex(0xc77020)
+        );
+        // 85 x .6 + 170 x .4 = 119, 10 x .6 + 3 x .4 = 7.2, 1 x .6 + 0 = 0.6.
+        assert_eq!(
+            Rgba::hex(0x550a01).mix_srgb(60, Rgba::hex(0xaa0300)),
+            Rgba::hex(0x770701)
+        );
+        assert!(Rgba::hex(0x204080)
+            .mix_srgb(25, Rgba::hex(0xff8000))
+            .is_opaque());
+    }
+
+    /// WebKit's `Color::lightened`: the largest channel goes up by 0.33 of the range
+    /// (to the top at most) and the others by the same factor.
+    #[test]
+    fn a_lightened_colour_raises_its_largest_channel_by_a_third_of_the_range() {
+        assert_eq!(Rgba::hex(0x000000).lightened(), Rgba::hex(0x000000));
+        assert_eq!(
+            Rgba::TRANSPARENT.lightened(),
+            Rgba::TRANSPARENT,
+            "black keeps its alpha"
+        );
+
+        // 128 / 255 + 0.33 is 0.832, short of the top: 128 becomes 212 (212.1), and
+        // 64 and 32 follow by the same factor, 1.657: 106 (106.1) and 53 (53.0).
+        let middle = Rgba::hex(0x804020).lightened();
+        assert_eq!(middle, Rgba::hex(0xd46a35));
+        assert!(middle.is_opaque());
+
+        // 192 / 255 + 0.33 is above 1: 192 becomes 255 and the others by 255 / 192:
+        // 128 becomes 170 and 64 becomes 85.
+        assert_eq!(Rgba::hex(0xc08040).lightened(), Rgba::hex(0xffaa55));
+        assert_eq!(Rgba::hex(0xffffff).lightened(), Rgba::hex(0xffffff));
+
+        // The alpha stays.
+        let translucent = Rgba::hex(0x804020).with_alpha_percent(50);
+        assert_eq!(translucent.a, 128);
+        assert_eq!(
+            translucent.lightened(),
+            Rgba::hex(0xd46a35).with_alpha_percent(50)
+        );
+        assert_eq!(translucent.lightened().a, 128);
+    }
+
+    #[test]
     fn theme_names_round_trip_and_dark_is_the_default() {
         for theme in ThemeName::ALL {
             assert_eq!(ThemeName::from_css_name(theme.css_name()), Some(theme));

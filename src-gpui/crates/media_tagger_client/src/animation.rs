@@ -1194,4 +1194,266 @@ mod tests {
             AnimationMemory::FLOOR
         );
     }
+
+    #[test]
+    fn an_animation_whose_decoder_found_no_frames_never_shows_one() {
+        let mut schedule = Schedule::new();
+        schedule.add(A, Plays::Forever, Duration::ZERO);
+        assert_eq!(schedule.end_of_play(A), 0, "no frame came before the end");
+        schedule.hold_cycle(A);
+        assert!(schedule.advance(Duration::ZERO).is_empty());
+        assert!(schedule.advance(MS(500)).is_empty());
+        assert_eq!(schedule.frame(A), None);
+        assert_eq!(schedule.shown(A), None);
+        assert_eq!(schedule.frame_count(A), Some(0));
+        assert!(!schedule.is_finished(A));
+    }
+
+    /// A counted animation shows frames times plays frames in all (3 x 2 here, not 3 + 2).
+    #[test]
+    fn a_counted_animation_shows_every_frame_of_every_play_and_stops_on_the_last() {
+        let mut schedule = Schedule::new();
+        cycle(&mut schedule, A, &[100, 100, 100], Plays::Times(2));
+        let mut shown = Vec::new();
+        for step in 0..10 {
+            for change in schedule.advance(MS(step * 100)) {
+                shown.push(change.frame);
+            }
+        }
+        assert_eq!(shown, [0, 1, 2, 0, 1, 2]);
+        assert!(schedule.is_finished(A));
+        assert_eq!(schedule.frame(A), Some(2), "the last frame stays");
+        assert_eq!(schedule.shown(A), Some(5));
+    }
+
+    /// A clock exactly [`MAX_CATCH_UP`] late still goes on frame by frame from the due
+    /// time; only one that is later than that goes on from the frame that is due.
+    #[test]
+    fn a_clock_exactly_one_second_late_still_goes_on_frame_by_frame() {
+        let mut schedule = Schedule::new();
+        cycle(&mut schedule, A, &[100, 100, 100], Plays::Forever);
+        assert_eq!(
+            schedule.advance(Duration::ZERO),
+            [Change { id: A, frame: 0 }]
+        );
+        // Frame 1 was due at 100 ms: the frames of 100..1100 ms are skipped one by
+        // one, and the one due at 1100 ms (the eleventh, frame 2 of its play) shows.
+        assert_eq!(schedule.advance(MS(1100)), [Change { id: A, frame: 2 }]);
+        assert_eq!(schedule.shown(A), Some(11));
+        assert_eq!(schedule.next_wake(MS(1101)), Some(MS(1200)));
+
+        // One millisecond later it is past the limit: it goes on from frame 1, shown
+        // from the time of the clock.
+        let mut late = Schedule::new();
+        cycle(&mut late, A, &[100, 100, 100], Plays::Forever);
+        late.advance(Duration::ZERO);
+        assert_eq!(late.advance(MS(1101)), [Change { id: A, frame: 1 }]);
+        assert_eq!(late.shown(A), Some(1));
+        assert_eq!(late.next_wake(MS(1102)), Some(MS(1201)));
+    }
+
+    #[test]
+    fn a_frame_due_exactly_at_the_end_of_the_merge_window_shows_with_it() {
+        let mut schedule = Schedule::new();
+        cycle(&mut schedule, A, &[108, 100], Plays::Forever);
+        schedule.advance(Duration::ZERO);
+        // The wake is at 100 ms; the frame is due 8 ms later, the window's edge.
+        assert_eq!(schedule.advance(MS(100)), [Change { id: A, frame: 1 }]);
+
+        let mut beyond = Schedule::new();
+        cycle(&mut beyond, A, &[109, 100], Plays::Forever);
+        beyond.advance(Duration::ZERO);
+        assert!(beyond.advance(MS(100)).is_empty(), "9 ms later is too late");
+        assert_eq!(beyond.frame(A), Some(0));
+    }
+
+    /// The frame that stays is never skipped, however late the clock comes.
+    #[test]
+    fn the_last_frame_of_a_counted_animation_is_never_skipped() {
+        let mut schedule = Schedule::new();
+        cycle(&mut schedule, A, &[20, 20], Plays::Times(1));
+        assert_eq!(
+            schedule.advance(Duration::ZERO),
+            [Change { id: A, frame: 0 }]
+        );
+        assert_eq!(schedule.advance(MS(90)), [Change { id: A, frame: 1 }]);
+        assert_eq!(schedule.frame(A), Some(1));
+        assert_eq!(schedule.shown(A), Some(1));
+        assert!(schedule.is_finished(A));
+        assert!(schedule.advance(MS(500)).is_empty());
+        assert_eq!(schedule.shown(A), Some(1));
+    }
+
+    #[test]
+    fn a_schedule_tells_what_it_holds_and_what_each_animation_shows() {
+        let mut schedule = Schedule::new();
+        assert!(schedule.is_empty());
+        assert_eq!(schedule.len(), 0);
+        assert!(!schedule.contains(A));
+        assert!(!schedule.is_still());
+        assert!(!schedule.is_paused(A), "an unknown animation is not paused");
+        assert_eq!(schedule.shown(A), None);
+        assert_eq!(schedule.frame_count(A), None);
+
+        schedule.add(A, Plays::Forever, Duration::ZERO);
+        schedule.add(B, Plays::Forever, Duration::ZERO);
+        assert!(!schedule.is_empty());
+        assert_eq!(schedule.len(), 2);
+        assert!(schedule.contains(A) && schedule.contains(B));
+        assert!(!schedule.contains(AnimationId(3)));
+
+        schedule.set_still(true);
+        assert!(schedule.is_still());
+        schedule.set_still(false);
+        assert!(!schedule.is_still());
+
+        for _ in 0..3 {
+            schedule.push_frame(A, MS(100));
+        }
+        assert_eq!(schedule.frame_count(A), None, "the end is not found yet");
+        assert_eq!(schedule.end_of_play(A), 3);
+        assert_eq!(schedule.frame_count(A), Some(3));
+        assert_eq!(schedule.frame_count(B), None);
+        schedule.hold_cycle(A);
+
+        assert_eq!(schedule.shown(A), None);
+        schedule.advance(Duration::ZERO);
+        assert_eq!(schedule.shown(A), Some(0));
+        schedule.advance(MS(100));
+        assert_eq!(schedule.shown(A), Some(1));
+        schedule.advance(MS(200));
+        schedule.advance(MS(300));
+        assert_eq!(schedule.shown(A), Some(3), "the sequence counts every play");
+        assert_eq!(schedule.frame(A), Some(0), "the frame is within its play");
+        assert_eq!(schedule.shown(B), None);
+
+        assert!(!schedule.is_paused(A));
+        schedule.pause(A, MS(300));
+        assert!(schedule.is_paused(A));
+        assert!(!schedule.is_paused(B));
+        schedule.resume(A, MS(400));
+        assert!(!schedule.is_paused(A));
+
+        schedule.remove(A);
+        assert!(!schedule.contains(A));
+        assert_eq!(schedule.len(), 1);
+        schedule.remove(B);
+        assert!(schedule.is_empty());
+    }
+
+    /// The end of the first play of a streamed animation that plays twice, found while
+    /// it shows the last frame of that first play: that frame is not the last one.
+    #[test]
+    fn the_end_of_a_first_play_found_on_its_last_frame_does_not_end_a_longer_animation() {
+        let mut schedule = Schedule::new();
+        schedule.add(A, Plays::Times(2), Duration::ZERO);
+        schedule.push_frame(A, MS(100));
+        schedule.push_frame(A, MS(100));
+        schedule.advance(Duration::ZERO);
+        assert_eq!(schedule.advance(MS(100)), [Change { id: A, frame: 1 }]);
+        assert_eq!(schedule.end_of_play(A), 2);
+        assert!(!schedule.is_finished(A), "a second play follows");
+        assert!(schedule.wants_frame(A));
+
+        schedule.push_repeat(A);
+        schedule.push_repeat(A);
+        assert_eq!(schedule.advance(MS(200)), [Change { id: A, frame: 0 }]);
+        assert!(!schedule.is_finished(A));
+        assert_eq!(schedule.advance(MS(300)), [Change { id: A, frame: 1 }]);
+        assert!(schedule.is_finished(A));
+        assert_eq!(schedule.shown(A), Some(3));
+    }
+
+    /// A cycle given back to the budget becomes a stream again, from the frames
+    /// decoded of the play shown now.
+    #[test]
+    fn a_dropped_cycle_streams_again_and_waits_for_a_frame_that_is_not_decoded() {
+        let mut schedule = Schedule::new();
+        cycle(&mut schedule, A, &[100, 100], Plays::Forever);
+        assert!(!schedule.wants_frame(A), "a held cycle wants nothing");
+        assert_eq!(
+            schedule.advance(Duration::ZERO),
+            [Change { id: A, frame: 0 }]
+        );
+
+        // The first play, two frames, is what is decoded.
+        schedule.drop_cycle(A, 2);
+        assert!(schedule.wants_frame(A), "the next play is to be decoded");
+        assert_eq!(schedule.advance(MS(100)), [Change { id: A, frame: 1 }]);
+        assert!(schedule.wants_frame(A));
+        assert!(
+            schedule.advance(MS(200)).is_empty(),
+            "frame 0 of the next play is not decoded"
+        );
+        assert_eq!(schedule.next_wake(MS(200)), None);
+
+        schedule.push_repeat(A);
+        assert_eq!(schedule.next_wake(MS(210)), Some(MS(210)));
+        assert_eq!(schedule.advance(MS(210)), [Change { id: A, frame: 0 }]);
+        assert_eq!(schedule.shown(A), Some(2));
+    }
+
+    #[test]
+    fn a_still_schedule_wants_the_first_frame_of_a_stream_and_no_more() {
+        let mut schedule = Schedule::new();
+        schedule.set_still(true);
+        schedule.add(A, Plays::Forever, Duration::ZERO);
+        assert!(schedule.wants_frame(A), "the first frame is still wanted");
+        schedule.push_frame(A, MS(100));
+        assert!(!schedule.wants_frame(A), "it stays on the first frame");
+        assert_eq!(
+            schedule.advance(Duration::ZERO),
+            [Change { id: A, frame: 0 }]
+        );
+        assert!(!schedule.wants_frame(A), "also once it is shown");
+        schedule.push_repeat(A);
+        assert!(!schedule.wants_frame(A));
+
+        // The same animation on a schedule that plays wants the frames ahead.
+        schedule.set_still(false);
+        assert!(schedule.wants_frame(A));
+    }
+
+    /// A streamed animation that plays twice is decoded frame by frame, two ahead of
+    /// the clock, until the six frames of both plays are decoded, and no further.
+    #[test]
+    fn a_streamed_counted_animation_is_decoded_up_to_the_frames_of_its_last_play() {
+        let mut schedule = Schedule::new();
+        schedule.add(A, Plays::Times(2), Duration::ZERO);
+        for _ in 0..3 {
+            schedule.push_frame(A, MS(100));
+        }
+        assert_eq!(schedule.end_of_play(A), 3);
+        let mut shown = Vec::new();
+        let mut delivered = Vec::new();
+        for step in 0..6u64 {
+            for change in schedule.advance(MS(step * 100)) {
+                shown.push(change.frame);
+            }
+            let mut count = 0;
+            while schedule.wants_frame(A) {
+                schedule.push_repeat(A);
+                count += 1;
+                assert!(count <= 3, "more frames than both plays have");
+            }
+            delivered.push(count);
+        }
+        assert_eq!(shown, [0, 1, 2, 0, 1, 2]);
+        // Frames 3, 4 and 5 of the sequence are asked for while the clock is two
+        // frames before each; nothing is asked for past the sixth.
+        assert_eq!(delivered, [0, 1, 1, 1, 0, 0]);
+        assert!(schedule.is_finished(A));
+        assert!(!schedule.wants_frame(A));
+    }
+
+    #[test]
+    fn a_decoder_composes_compactly_from_one_mebibyte_of_its_canvas_on() {
+        assert_eq!(COMPACT_FROM, 1024 * 1024);
+        assert!(composes_compact((512, 256)), "512 x 256 x 8 is one MiB");
+        assert!(!composes_compact((511, 256)));
+        assert!(composes_compact((256, 512)));
+        assert!(composes_compact((1920, 1080)));
+        assert!(!composes_compact((4, 4)));
+        assert!(!composes_compact((0, 0)));
+    }
 }

@@ -345,6 +345,17 @@ mod tests {
     }
 
     #[test]
+    fn the_track_reports_the_rectangle_the_highlight_ends_at() {
+        let mut track = HighlightTrack::new();
+        assert_eq!(track.target(), None);
+        let bounds = rects(70.0);
+        track.measure(&bounds, &LABELS, Some(0), true);
+        assert_eq!(track.target(), Some(bounds[0]));
+        track.measure(&bounds, &LABELS, Some(2), true);
+        assert_eq!(track.target(), Some(bounds[2]));
+    }
+
+    #[test]
     fn rectangles_interpolate_linearly() {
         let from = Rect {
             x: 0.0,

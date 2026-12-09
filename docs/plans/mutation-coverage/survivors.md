@@ -359,6 +359,10 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K11 | `controls/color_picker.rs:173` | `replace \| with ^ in parse_hex` | równoważny | `value << 8` ma zerowy najniższy bajt, więc OR i XOR z `0xff` dają to samo. |
+| K11 | `controls/scrollbar.rs:291` | `replace < with <= in OverlayScrollbar::opacity` | szum | Różni się tylko przy nieprzezroczystości równej dokładnie progowi `INVISIBLE` (0,004) w f32, a wtedy pasek o niewidocznej nieprzezroczystości jest rysowany albo nie. |
+| K11 | `controls/scrollbar.rs:383` | `replace * with / in overlay_bar_layout` | równoważny | `OVERLAY_BORDER` wynosi 1,0, więc `2.0 * OVERLAY_BORDER` i `2.0 / OVERLAY_BORDER` są równe. |
+| K11 | `controls/scrollbar.rs:393` | `replace * with / in overlay_bar_layout` | równoważny | Jak wyżej dla wąskiego kciuka. |
 
 ## K12. client: animacje i motyw
 

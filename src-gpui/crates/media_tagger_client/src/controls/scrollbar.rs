@@ -451,6 +451,29 @@ mod tests {
     }
 
     #[test]
+    fn a_range_without_span_has_its_thumb_at_the_top_wherever_the_offset_is() {
+        // Nothing to scroll: a stray offset beyond the end does not move the thumb.
+        let flat = ScrollbarMetrics::with_track(100.0, 10.0, 50.0, 5.0, 0.0, 0.0);
+        assert_eq!(flat.fraction, 0.0);
+        assert_eq!(flat.thumb_top(), 0.0);
+        let shifted = ScrollbarMetrics::with_track(100.0, 10.0, 50.0, 90.0, 40.0, 40.0);
+        assert_eq!(shifted.fraction, 0.0);
+        // With a span the same offset is a position in it.
+        let ranged = ScrollbarMetrics::with_track(100.0, 10.0, 50.0, 25.0, 0.0, 100.0);
+        assert_eq!(ranged.fraction, 0.25);
+    }
+
+    #[test]
+    fn a_bar_follows_whether_its_content_scrolls() {
+        let mut bar = OverlayScrollbar::new();
+        assert!(!bar.scrollable());
+        bar.set_scrollable(true);
+        assert!(bar.scrollable());
+        bar.set_scrollable(false);
+        assert!(!bar.scrollable());
+    }
+
+    #[test]
     fn a_bar_is_hidden_until_something_happens_and_costs_nothing_meanwhile() {
         let bar = scrollable();
         assert_eq!(bar.opacity(MS(0)), 0.0);
@@ -481,6 +504,8 @@ mod tests {
         // Shown and at rest: one timer, no frames.
         assert_eq!(bar.deadline(MS(2_000)), Some(OverlayWake::At(MS(3_000))));
         assert_eq!(bar.opacity(MS(3_000)), 1.0);
+        // The rest ends at 3 s: the fade starts there, so a frame is due.
+        assert_eq!(bar.deadline(MS(3_000)), Some(OverlayWake::NextFrame));
         // Fading, as measured: 54% after 0.56 s, 18% after 1.3 s.
         assert_eq!(bar.deadline(MS(3_001)), Some(OverlayWake::NextFrame));
         let fading = bar.opacity(MS(3_560));
@@ -521,6 +546,34 @@ mod tests {
         assert!(bar.opacity(MS(2_700)) > faded);
         assert_eq!(bar.opacity(MS(3_560)), 1.0);
         assert_eq!(bar.deadline(MS(3_560)), Some(OverlayWake::At(MS(4_560))));
+    }
+
+    #[test]
+    fn the_bar_comes_back_along_the_appearing_curve_from_the_opacity_it_had() {
+        let mut bar = scrollable();
+        bar.activity(MS(0));
+        let faded = bar.opacity(MS(2_560));
+        assert!(bar.activity(MS(2_560)));
+        // 200 ms into the 1 s appearance: 48.8% of the way from `faded` to 1.
+        let part = bar.opacity(MS(2_760));
+        let expected = faded + (1.0 - faded) * 0.488;
+        assert!((part - expected).abs() < 0.001, "{part} vs {expected}");
+        assert!(part > faded && part < 1.0, "{part}");
+    }
+
+    #[test]
+    fn a_bar_that_is_fully_shown_again_needs_a_timer_and_no_frames() {
+        let mut bar = scrollable();
+        bar.activity(MS(0));
+        // A nanosecond into the fade the bar is still at full opacity.
+        let again = OVERLAY_HOLD + Duration::from_nanos(1);
+        assert!(bar.activity(again));
+        assert_eq!(bar.opacity(again), 1.0);
+        let later = again + MS(100);
+        assert_eq!(
+            bar.deadline(later),
+            Some(OverlayWake::At(again + OVERLAY_HOLD))
+        );
     }
 
     #[test]
@@ -603,6 +656,39 @@ mod tests {
         // A scroller lower than the two insets still gets a layout that draws nothing odd.
         let tiny = overlay_bar_layout(400.0, 10.0, 0.0, 50.0, false).expect("a bar");
         assert_eq!((tiny.track.height, tiny.thumb.height), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_scroller_without_width_or_height_has_no_bar() {
+        assert_eq!(overlay_bar_layout(0.0, 300.0, 0.0, 50.0, false), None);
+        assert_eq!(overlay_bar_layout(400.0, 0.0, 0.0, 50.0, false), None);
+        assert!(overlay_bar_layout(400.0, 300.0, 0.0, 50.0, false).is_some());
+    }
+
+    #[test]
+    fn a_rectangle_holds_its_left_and_top_edges_and_not_the_right_and_bottom_ones() {
+        let rect = BarRect {
+            x: 10.0,
+            y: 20.0,
+            width: 5.0,
+            height: 8.0,
+        };
+        assert!(rect.contains(12.0, 24.0));
+        assert!(rect.contains(10.0, 20.0), "the top left corner");
+        assert!(rect.contains(14.5, 27.5), "just inside the far corner");
+        assert!(rect.contains(14.5, 24.0));
+        assert!(rect.contains(12.0, 27.5));
+        assert!(!rect.contains(15.0, 24.0), "the right edge");
+        assert!(!rect.contains(12.0, 28.0), "the bottom edge");
+        assert!(!rect.contains(15.0, 28.0));
+        // Outside on one axis only.
+        assert!(!rect.contains(9.5, 24.0), "left of it");
+        assert!(!rect.contains(16.0, 24.0), "right of it");
+        assert!(!rect.contains(12.0, 19.5), "above it");
+        assert!(!rect.contains(12.0, 29.0), "below it");
+        // Far outside on both.
+        assert!(!rect.contains(0.0, 0.0));
+        assert!(!rect.contains(100.0, 100.0));
     }
 
     #[test]

@@ -130,5 +130,28 @@ mod tests {
         let small = spinner_visuals(&DARK, SpinnerSize::ExtraSmall);
         assert_eq!(small.size, 16.0);
         assert_eq!(small.arc, Some(DARK.roles.primary));
+        // The stage's loader is the tile's ring, larger.
+        let stage = spinner_visuals(&DARK, SpinnerSize::Stage);
+        assert_eq!(stage.size, 34.0);
+        assert_eq!(
+            SpinnerVisuals {
+                size: 26.0,
+                ..stage
+            },
+            tile,
+            "same stroke, track, arc and period"
+        );
+    }
+
+    #[test]
+    fn a_reveal_without_a_fade_is_fully_visible_as_its_delay_ends() {
+        let reveal = DelayedReveal {
+            delay: Duration::from_millis(300),
+            fade: Duration::ZERO,
+            easing: CubicBezier::EASE_OUT,
+        };
+        assert_eq!(reveal.opacity(Duration::from_millis(299)), 0.0);
+        assert_eq!(reveal.opacity(Duration::from_millis(300)), 1.0);
+        assert_eq!(reveal.opacity(Duration::from_millis(301)), 1.0);
     }
 }

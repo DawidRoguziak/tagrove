@@ -21,6 +21,11 @@ fn the_size_classes_have_the_planned_heights_and_icons() {
         sizes,
         vec![(18.0, 14.0), (24.0, 16.0), (26.0, 18.0), (36.0, 24.0)]
     );
+    let icons: Vec<f32> = TagChipSize::ALL
+        .iter()
+        .map(|size| size.metrics().icon_size())
+        .collect();
+    assert_eq!(icons, vec![14.0, 16.0, 18.0, 24.0]);
 }
 
 /// The icon takes its room from the padding: a chip of one line is as tall with an

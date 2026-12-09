@@ -178,6 +178,26 @@ mod tests {
     }
 
     #[test]
+    fn a_range_that_does_not_start_at_zero_counts_its_steps_from_the_minimum() {
+        let range = SliderRange::with_step(10.0, 20.0, 1.0);
+        assert_eq!(range.sanitize(25.0), 20.0);
+        assert_eq!(range.sanitize(15.4), 15.0);
+        let coarse = SliderRange::with_step(10.0, 20.0, 3.0);
+        assert_eq!(coarse.sanitize(20.0), 19.0, "the last step below max");
+        assert_eq!(coarse.sanitize(40.0), 19.0);
+    }
+
+    #[test]
+    fn pages_are_a_tenth_of_the_range_wherever_it_starts() {
+        let range = SliderRange::new(10.0, 20.0);
+        assert_eq!(range.key(15.0, SliderKey::PageUp), Some(16.0));
+        assert_eq!(range.key(15.0, SliderKey::PageDown), Some(14.0));
+        let wide = SliderRange::new(100.0, 200.0);
+        assert_eq!(wide.key(150.0, SliderKey::PageUp), Some(160.0));
+        assert_eq!(wide.key(150.0, SliderKey::PageDown), Some(140.0));
+    }
+
+    #[test]
     fn fraction_and_pointer_position_agree() {
         let range = SliderRange::new(10.0, 30.0);
         assert_eq!(range.fraction(20.0), 0.5);

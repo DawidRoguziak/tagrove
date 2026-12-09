@@ -24,7 +24,7 @@
 //! meta-tags. They run **one at a time** in the order asked, so two answers that each
 //! carry the whole canonical tag never land out of order. A write waiting in the queue
 //! is coalesced with a newer one of the same kind and target (colours, meta-tags, a
-//! category's name and colours). State is published only from the backend's answer:
+//! category's name and colours; any icon write of one tag replaces another). State is published only from the backend's answer:
 //!
 //! - every success sends [`TagsEffect::DefinitionsChanged`], which reads the known
 //!   tags again (definition writes bump no revision the vocabulary could see);
@@ -85,14 +85,19 @@
 //! its answer comes back as `SettingsInput::PathPicked` with an operation ID of this
 //! page's range ([`TagsPage::owns_dialog`]), so the dialog, and the E2E driver's
 //! `dialog` answers, are the same as for a CSV import. A cancelled dialog writes
-//! nothing.
+//! nothing. Ctrl+V in the modal is [`TagsCommand::PasteIcon`] with what the clipboard
+//! holds ([`IconSource`]): a picture's bytes or a file's path, written through the
+//! queue; it is ignored while the dialog is open.
 //!
 //! Contract: `docs/subsystems/settings-operations.md` ("Tags page").
 
 mod editor;
 mod list;
+mod paste;
 #[cfg(test)]
 mod tests;
+
+pub use paste::{IconSource, MAX_PASTED_PICTURE_BYTES};
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -133,6 +138,10 @@ pub const COLOR_WRITE_DELAY: Duration = Duration::from_millis(400);
 pub const TAGS_DIALOG_BASE: u64 = 1 << 62;
 /// The title of the icon's file dialog.
 pub const ICON_DIALOG_TITLE: &str = "settings.tags.editor.iconDialogTitle";
+/// The modal's line when Ctrl+V found neither a picture nor a file on the clipboard.
+pub const CLIPBOARD_NO_PICTURE: &str = "settings.tags.editor.clipboardNoPicture";
+/// The modal's line when the clipboard's picture is in a format icons are not made from.
+pub const CLIPBOARD_UNSUPPORTED: &str = "settings.tags.editor.clipboardUnsupported";
 
 /// The error prefixes of the page's lines.
 pub const CATEGORIES_LOAD_ERROR: &str = "settings.tags.categories.loadError";
@@ -314,6 +323,8 @@ pub enum TagsCommand {
     ChooseIcon,
     /// "Remove" of the icon.
     ClearIcon,
+    /// Ctrl+V in the modal: the icon from what the clipboard holds.
+    PasteIcon(IconSource),
     /// A colour picker of the modal changed.
     SetTagColor {
         slot: ColorSlot,
@@ -405,6 +416,11 @@ pub enum TagsCall {
         token: RequestToken,
         tag_id: i64,
         path: String,
+    },
+    SetIconBytes {
+        token: RequestToken,
+        tag_id: i64,
+        bytes: Arc<Vec<u8>>,
     },
     ClearIcon {
         token: RequestToken,
@@ -525,6 +541,11 @@ enum Write {
         tag_id: i64,
         path: String,
     },
+    /// The icon from a picture pasted from the clipboard.
+    TagIconBytes {
+        tag_id: i64,
+        bytes: Arc<Vec<u8>>,
+    },
     ClearIcon {
         tag_id: i64,
     },
@@ -532,6 +553,18 @@ enum Write {
         tag_id: i64,
         names: Vec<String>,
     },
+}
+
+impl Write {
+    /// The tag whose icon the write sets or removes.
+    fn icon_target(&self) -> Option<i64> {
+        match self {
+            Self::TagIcon { tag_id, .. }
+            | Self::TagIconBytes { tag_id, .. }
+            | Self::ClearIcon { tag_id } => Some(*tag_id),
+            _ => None,
+        }
+    }
 }
 
 /// What a request was for.
@@ -889,7 +922,11 @@ impl TagsPage {
                 | (Write::UpdateCategory { id: a, .. }, Write::UpdateCategory { id: b, .. }) => {
                     a == b
                 }
-                _ => false,
+                // An icon chosen, pasted or removed replaces one of the same tag that
+                // waits: repeated pastes send only the last picture.
+                (queued, write) => queued
+                    .icon_target()
+                    .is_some_and(|tag_id| write.icon_target() == Some(tag_id)),
             });
         match (same, write) {
             (
@@ -970,6 +1007,11 @@ impl TagsPage {
                     token,
                     tag_id: *tag_id,
                     path: path.clone(),
+                },
+                Write::TagIconBytes { tag_id, bytes } => TagsCall::SetIconBytes {
+                    token,
+                    tag_id: *tag_id,
+                    bytes: Arc::clone(bytes),
                 },
                 Write::ClearIcon { tag_id } => TagsCall::ClearIcon {
                     token,
@@ -1491,6 +1533,33 @@ impl TagsPage {
                 });
                 self.dialog_waiting = Some((op, tag_id));
             }
+            TagsCommand::PasteIcon(source) => {
+                // The file dialog's answer is the icon the user is choosing now.
+                if self.dialog_waiting.is_some() {
+                    return;
+                }
+                let Some(editor) = self.loaded_editor() else {
+                    return;
+                };
+                let tag_id = editor.tag_id;
+                editor.notice = match &source {
+                    IconSource::Bytes(_) | IconSource::Path(_) => None,
+                    IconSource::TooLarge => Some(StatusMessage::failed(
+                        EDITOR_SAVE_ERROR,
+                        tag_errors::ICON_FILE_TOO_LARGE,
+                    )),
+                    IconSource::Unsupported => Some(StatusMessage::key(CLIPBOARD_UNSUPPORTED)),
+                    IconSource::Empty => Some(StatusMessage::key(CLIPBOARD_NO_PICTURE)),
+                };
+                match source {
+                    IconSource::Bytes(bytes) => self.enqueue(Write::TagIconBytes {
+                        tag_id,
+                        bytes: Arc::new(bytes),
+                    }),
+                    IconSource::Path(path) => self.enqueue(Write::TagIcon { tag_id, path }),
+                    IconSource::TooLarge | IconSource::Unsupported | IconSource::Empty => {}
+                }
+            }
             TagsCommand::ClearIcon => {
                 let Some(editor) = self.loaded_editor() else {
                     return;
@@ -1908,11 +1977,13 @@ impl TagsPage {
             (
                 write @ (Write::TagCategory { .. }
                 | Write::TagIcon { .. }
+                | Write::TagIconBytes { .. }
                 | Write::ClearIcon { .. }),
                 TagsReply::Tag(result),
             ) => {
                 let (Write::TagCategory { tag_id, .. }
                 | Write::TagIcon { tag_id, .. }
+                | Write::TagIconBytes { tag_id, .. }
                 | Write::ClearIcon { tag_id }) = write
                 else {
                     return;
@@ -2119,6 +2190,16 @@ pub fn run_tags_call<I, W>(
         } => dispatch.call(
             "set_tag_icon",
             move || backend.set_tag_icon(tag_id, path),
+            move |result| answer(token, TagsReply::Tag(result)),
+        ),
+        TagsCall::SetIconBytes {
+            token,
+            tag_id,
+            bytes,
+        } => dispatch.call(
+            "set_tag_icon_bytes",
+            // The queue's copy is let go when the write ends; the port takes its own.
+            move || backend.set_tag_icon_bytes(tag_id, Arc::unwrap_or_clone(bytes)),
             move |result| answer(token, TagsReply::Tag(result)),
         ),
         TagsCall::ClearIcon { token, tag_id } => dispatch.call(

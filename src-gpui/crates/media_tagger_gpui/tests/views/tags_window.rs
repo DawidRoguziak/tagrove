@@ -14,8 +14,8 @@ use std::{
 };
 
 use gpui::{
-    point, px, Focusable as _, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext,
-    VisualTestContext, WindowHandle,
+    point, px, ClipboardItem, Focusable as _, Image, ImageFormat, Modifiers, MouseButton,
+    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WindowHandle,
 };
 use media_tagger_client::{
     backend::{fake::Call, BackendError},
@@ -756,6 +756,105 @@ fn choose_image_asks_the_dialog_and_writes_the_answer_and_a_cancel_writes_nothin
         tag_id: 3,
         path: "/synthetic/dana.png".to_owned()
     }));
+}
+
+/// Ctrl+V in the modal: a picture on the clipboard is the icon wherever the focus is; a
+/// text field with text on the clipboard pastes the text; a copied file is its path;
+/// anything else is the modal's line.
+#[gpui::test]
+fn ctrl_v_in_the_modal_pastes_a_picture_as_the_icon_and_a_field_keeps_its_text(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.fixture.backend.on_set_tag_icon_bytes(|id, _| {
+        Ok(TagInfo {
+            icon_version: Some(8),
+            ..info(id)
+        })
+    });
+    tags.open_editor(3);
+    tags.take_calls();
+    // The calls that write an icon (each success reads the known tags again too).
+    let icon_writes = |tags: &Tags| -> Vec<Call> {
+        tags.take_calls()
+            .into_iter()
+            .filter(|call| matches!(call, Call::SetTagIcon { .. } | Call::SetTagIconBytes { .. }))
+            .collect()
+    };
+    let clipboard = |tags: &mut Tags, item: ClipboardItem| {
+        tags.cx.update(|_, cx| cx.write_to_clipboard(item));
+    };
+    let picture = |format: ImageFormat, bytes: &[u8]| {
+        ClipboardItem::new_image(&Image::from_bytes(format, bytes.to_vec()))
+    };
+
+    // The name field has the focus when the modal opens; a picture has no text, so the
+    // field passes the keys on.
+    let name = tags.name_focus();
+    assert_eq!(tags.focused(), Some(name.clone()));
+    clipboard(&mut tags, picture(ImageFormat::Png, b"png"));
+    tags.key("ctrl-v");
+    assert_eq!(
+        icon_writes(&tags),
+        [Call::SetTagIconBytes {
+            tag_id: 3,
+            bytes: b"png".to_vec()
+        }]
+    );
+    let input = tags.name_input();
+    assert_eq!(tags.text(input.clone()), "tag-2", "the name is left alone");
+
+    // Text on the clipboard: the field pastes it, and no icon is written.
+    clipboard(&mut tags, ClipboardItem::new_string("-x".to_owned()));
+    tags.key("ctrl-v");
+    assert!(icon_writes(&tags).is_empty());
+    assert!(tags.text(input).ends_with("-x"));
+
+    // The focus on a control that is no text field: the header's ×.
+    let close = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tag_editor_close_focus().cloned())
+        .expect("the modal is open");
+    tags.focus(&close);
+    assert_ne!(tags.focused(), Some(name));
+    tags.key("shift-insert");
+    assert!(icon_writes(&tags).is_empty(), "text naming no file");
+    assert!(tags.drawn(settings::EDITOR_NOTICE_SELECTOR));
+
+    clipboard(
+        &mut tags,
+        ClipboardItem::new_string("file:///synthetic/dana%20cat.png".to_owned()),
+    );
+    tags.key("ctrl-v");
+    assert_eq!(
+        icon_writes(&tags),
+        [Call::SetTagIcon {
+            tag_id: 3,
+            path: "/synthetic/dana cat.png".to_owned()
+        }]
+    );
+
+    clipboard(&mut tags, picture(ImageFormat::Jpeg, b"jpeg"));
+    tags.key("ctrl-v");
+    assert_eq!(
+        icon_writes(&tags),
+        [Call::SetTagIconBytes {
+            tag_id: 3,
+            bytes: b"jpeg".to_vec()
+        }]
+    );
+
+    // A format icons are not made from: the line, no call.
+    clipboard(&mut tags, picture(ImageFormat::Bmp, b"bmp"));
+    tags.key("ctrl-v");
+    assert!(icon_writes(&tags).is_empty());
+    assert!(tags.drawn(settings::EDITOR_NOTICE_SELECTOR));
+
+    // Closed, the modal takes no paste.
+    tags.close_editor();
+    clipboard(&mut tags, picture(ImageFormat::Png, b"png"));
+    tags.key("ctrl-v");
+    assert!(icon_writes(&tags).is_empty());
 }
 
 #[gpui::test]

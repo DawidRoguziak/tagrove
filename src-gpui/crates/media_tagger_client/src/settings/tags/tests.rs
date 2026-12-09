@@ -14,9 +14,10 @@ use media_tagger_core::models::{
 };
 
 use super::{
-    rows_in_view, run_tags_call, same_names, ColorSlot, ListKey, ListState, MergeConfirm, RowState,
-    TagDeleteConfirm, TagEditor, TagOperationOutcome, TagRows, TagsCommand, TagsEffect, TagsInput,
-    TagsPage, CATEGORIES_LOAD_ERROR, COLOR_WRITE_DELAY, CREATE_TAG_ERROR, DELETE_TAG_ERROR,
+    rows_in_view, run_tags_call, same_names, ColorSlot, IconSource, ListKey, ListState,
+    MergeConfirm, RowState, TagDeleteConfirm, TagEditor, TagOperationOutcome, TagRows, TagsCommand,
+    TagsEffect, TagsInput, TagsPage, CATEGORIES_LOAD_ERROR, CLIPBOARD_NO_PICTURE,
+    CLIPBOARD_UNSUPPORTED, COLOR_WRITE_DELAY, CREATE_TAG_ERROR, DELETE_TAG_ERROR,
     EDITOR_LOAD_ERROR, EDITOR_SAVE_ERROR, EMPTY_NAME, FILTER_DEBOUNCE, ICON_DIALOG_TITLE,
     INVALID_NAME, MAX_CACHED_PAGES, OPERATION_BUSY, RENAME_TAG_ERROR, TAGS_DIALOG_BASE,
     TAG_PAGE_SIZE, TAG_ROW_HEIGHT,
@@ -754,6 +755,162 @@ fn a_meta_tag_refusal_is_shown_translated_and_the_chips_go_back() {
         "The change could not be saved: This meta-tag would make a cycle of meta-tags."
     );
     assert!(fx.asked().is_empty());
+}
+
+#[test]
+fn a_pasted_picture_or_file_sets_the_icon_and_anything_else_says_why_not() {
+    let mut fx = Fixture::new();
+    fx.open_dana();
+    let version = Arc::new(AtomicI64::new(0));
+    let next = {
+        let version = version.clone();
+        move |id: i64| {
+            Ok(TagInfo {
+                icon_version: Some(version.fetch_add(1, Ordering::SeqCst) + 1),
+                ..tag(id, "dana")
+            })
+        }
+    };
+    fx.backend
+        .on_set_tag_icon_bytes({
+            let next = next.clone();
+            move |id, _| next(id)
+        })
+        .on_set_tag_icon(move |id, _| next(id));
+
+    // Nothing to paste: a line in the modal, no call.
+    fx.send(TagsCommand::PasteIcon(IconSource::Empty));
+    fx.settle();
+    assert!(fx.take_calls().is_empty());
+    let notice = fx.page().editor().unwrap().notice().unwrap();
+    assert_eq!(notice.summary_key(), Some(CLIPBOARD_NO_PICTURE));
+    fx.send(TagsCommand::PasteIcon(IconSource::Unsupported));
+    assert_eq!(
+        fx.page().editor().unwrap().notice().unwrap().summary_key(),
+        Some(CLIPBOARD_UNSUPPORTED)
+    );
+    fx.send(TagsCommand::PasteIcon(IconSource::TooLarge));
+    fx.settle();
+    assert!(fx.take_calls().is_empty());
+    assert!(matches!(
+        fx.page().editor().unwrap().notice(),
+        Some(StatusMessage::Failed { prefix, detail, .. })
+            if *prefix == EDITOR_SAVE_ERROR && detail == tag_errors::ICON_FILE_TOO_LARGE
+    ));
+
+    // A picture: its bytes go to the port, the line clears, the answer is published.
+    fx.send(TagsCommand::PasteIcon(IconSource::Bytes(b"png".to_vec())));
+    assert!(fx.page().editor().unwrap().notice().is_none());
+    fx.settle();
+    assert_eq!(
+        fx.take_calls(),
+        [Call::SetTagIconBytes {
+            tag_id: 7,
+            bytes: b"png".to_vec()
+        }]
+    );
+    assert_eq!(
+        fx.page().editor().unwrap().tag().unwrap().icon_version,
+        Some(1)
+    );
+    assert!(fx.asked().contains(&TagsEffect::DefinitionsChanged));
+
+    // A file copied in a file manager: its path, as the file dialog would give it.
+    fx.send(TagsCommand::PasteIcon(IconSource::Path(
+        "/tmp/synthetic/cat.png".into(),
+    )));
+    fx.settle();
+    assert_eq!(
+        fx.take_calls(),
+        [Call::SetTagIcon {
+            tag_id: 7,
+            path: "/tmp/synthetic/cat.png".into()
+        }]
+    );
+    assert_eq!(
+        fx.page().editor().unwrap().tag().unwrap().icon_version,
+        Some(2)
+    );
+}
+
+#[test]
+fn pastes_that_wait_behind_a_running_icon_write_send_only_the_last() {
+    let mut fx = Fixture::new();
+    fx.open_dana();
+    fx.backend.on_set_tag_icon_bytes(|id, _| {
+        Ok(TagInfo {
+            icon_version: Some(1),
+            ..tag(id, "dana")
+        })
+    });
+    for picture in [b"one", b"two", b"six"] {
+        fx.send(TagsCommand::PasteIcon(IconSource::Bytes(picture.to_vec())));
+    }
+    fx.settle();
+    let sent: Vec<Vec<u8>> = fx
+        .take_calls()
+        .into_iter()
+        .map(|call| match call {
+            Call::SetTagIconBytes { bytes, .. } => bytes,
+            other => panic!("unexpected call {other:?}"),
+        })
+        .collect();
+    assert_eq!(sent, [b"one".to_vec(), b"six".to_vec()]);
+}
+
+#[test]
+fn a_refused_paste_is_the_modals_error_and_keeps_the_icon() {
+    let mut fx = Fixture::new();
+    fx.open_dana();
+    fx.backend
+        .on_set_tag_icon_bytes(|_, _| Err(BackendError::rejected(tag_errors::ICON_UNREADABLE)));
+    fx.send(TagsCommand::PasteIcon(IconSource::Bytes(b"junk".to_vec())));
+    fx.settle();
+    assert_eq!(fx.take_calls().len(), 1);
+    let editor = fx.page().editor().unwrap();
+    assert!(matches!(
+        editor.notice(),
+        Some(StatusMessage::Failed { prefix, detail, .. })
+            if *prefix == EDITOR_SAVE_ERROR && detail == tag_errors::ICON_UNREADABLE
+    ));
+    assert_eq!(editor.tag().unwrap().icon_version, None);
+    assert!(!fx.asked().contains(&TagsEffect::DefinitionsChanged));
+}
+
+#[test]
+fn a_paste_is_ignored_while_the_icon_dialog_is_open_or_no_tag_is() {
+    let mut fx = Fixture::new();
+    // No modal: nothing to give an icon.
+    fx.send(TagsCommand::PasteIcon(IconSource::Bytes(b"png".to_vec())));
+    fx.settle();
+    assert!(fx.take_calls().is_empty());
+
+    fx.open_dana();
+    fx.send(TagsCommand::ChooseIcon);
+    let request = fx.driver.model_mut().take_dialog_request().unwrap();
+    fx.send(TagsCommand::PasteIcon(IconSource::Bytes(b"png".to_vec())));
+    fx.send(TagsCommand::PasteIcon(IconSource::Empty));
+    fx.settle();
+    assert!(
+        fx.take_calls().is_empty(),
+        "the dialog's answer is the icon"
+    );
+    assert!(fx.page().editor().unwrap().notice().is_none());
+    assert!(fx.page().dialog_pending());
+
+    fx.driver.handle(TagsInput::IconPicked {
+        op: request.op,
+        result: Ok(None),
+    });
+    fx.backend.on_set_tag_icon_bytes(|id, _| {
+        Ok(TagInfo {
+            icon_version: Some(1),
+            ..tag(id, "dana")
+        })
+    });
+    fx.send(TagsCommand::PasteIcon(IconSource::Bytes(b"png".to_vec())));
+    fx.settle();
+    assert_eq!(fx.take_calls().len(), 1, "after the dialog closed");
 }
 
 #[test]

@@ -299,6 +299,9 @@ pub fn header(
         })
 }
 
+/// Adds a handler of the owner's to the dialog's content.
+type ContentDecorator = Box<dyn FnOnce(gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div>>;
+
 /// The element of a dialog. Render it every frame; it draws nothing while the state is
 /// hidden.
 #[derive(IntoElement)]
@@ -312,6 +315,10 @@ pub struct Modal {
     flush: bool,
     theme: Option<Theme>,
     children: Vec<AnyElement>,
+    /// A key context of the owner's, beside [`KEY_CONTEXT`].
+    context: Option<&'static str>,
+    /// The owner's action handlers, put on the dialog's content.
+    actions: Vec<ContentDecorator>,
 }
 
 impl Modal {
@@ -326,7 +333,39 @@ impl Modal {
             flush: false,
             theme: None,
             children: Vec::new(),
+            context: None,
+            actions: Vec::new(),
         }
+    }
+
+    /// A key context of the owner's on the dialog's content, beside [`KEY_CONTEXT`]: a
+    /// key bound in it reaches [`Modal::on_action`] wherever the focus is in the dialog,
+    /// the content itself included (a press on its blank space focuses it).
+    pub fn key_context(mut self, context: &'static str) -> Self {
+        self.context = Some(context);
+        self
+    }
+
+    /// An action handler on the dialog's content, the element that holds the focus of
+    /// the dialog and is around every control in it.
+    pub fn on_action<A: gpui::Action>(
+        mut self,
+        listener: impl Fn(&A, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.actions
+            .push(Box::new(move |content| content.on_action(listener)));
+        self
+    }
+
+    /// An action handler on the dialog's content in the capture phase: it runs before
+    /// the focused control's own (a text field's paste) and may stop the action there.
+    pub fn capture_action<A: gpui::Action>(
+        mut self,
+        listener: impl Fn(&A, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.actions
+            .push(Box::new(move |content| content.capture_action(listener)));
+        self
     }
 
     /// The accessible name of the dialog (`ariaLabel`).
@@ -402,7 +441,13 @@ impl RenderOnce for Modal {
             .when_some(self.max_height, |content, height| {
                 content.max_h(px(height)).flex().flex_col()
             })
-            .key_context(KEY_CONTEXT)
+            .key_context(
+                match self.context {
+                    Some(context) => format!("{KEY_CONTEXT} {context}"),
+                    None => KEY_CONTEXT.to_owned(),
+                }
+                .as_str(),
+            )
             .track_focus(&focus_handle)
             // A press inside the dialog never reaches the backdrop.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -413,7 +458,11 @@ impl RenderOnce for Modal {
                     None => content,
                 }
             })
-            .children(self.children)
+            .children(self.children);
+        let content = self
+            .actions
+            .into_iter()
+            .fold(content, |content, add| add(content))
             // Fading out: still drawn, no longer interactive (`inert`).
             .when(!open, |content| {
                 content.child(div().id("inert").absolute().inset_0().occlude())

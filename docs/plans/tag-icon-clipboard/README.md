@@ -1,6 +1,6 @@
 # Tag icon from the clipboard (Ctrl+V)
 
-Status: proposed (2026-12-09). Standalone plan, not a port epic.
+Status: implemented (2026-12-09). Standalone plan, not a port epic.
 
 ## Goal
 
@@ -35,7 +35,7 @@ square, scales it to 32 px and stores a new `icon_version`.
      other formats (Bmp, Tiff, Svg, Ico) → notice "unsupported picture";
    - text that is exactly one `file://` URI or an absolute path (a file copied in a file
      manager) → the existing `set_tag_icon(path)`; the core's checks stay the guard;
-   - anything else / empty → notice `settings.tags.editor.clipboardNoImage`, no write.
+   - anything else / empty → notice `settings.tags.editor.clipboardNoPicture`, no write.
    The adapter turns the clipboard into a client value
    `IconSource::{Bytes(Vec<u8>), Path(String), Unsupported, Empty}` so the client stays
    GUI-free and testable.
@@ -121,3 +121,17 @@ come back to the user (options: a GPUI bump that adds it, or path-only support).
   manual check on the dev profile: copy from a browser, from an image viewer, a file
   from the file manager, text only, on X11 and on Wayland.
 - /review-changes after every stage, then a commit per stage.
+
+## As built
+
+- Focus: a press on a part of the dialog that takes no focus does not move it, so in
+  practice Ctrl+V is pressed in the name field. The text field is unchanged (a field
+  never passes its keys on, so no application shortcut fires): the dialog's content
+  takes the field's paste in the capture phase when the clipboard holds a picture and
+  no text. A button or the header's × with
+  the focus also pastes.
+- The dialog's content (`ui::modal::Modal`) got `key_context`, `on_action` and `capture_action` for an
+  owner's keys; the binding is `TagEditorDialog` ctrl-v / shift-insert → `PasteIcon`.
+- Any icon write of one tag replaces a waiting one of the same tag, so a held Ctrl+V
+  sends the first and the last picture only.
+- The spike program was removed; the manual check on X11 and Wayland is in the app.

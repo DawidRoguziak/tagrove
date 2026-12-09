@@ -63,8 +63,9 @@ use media_tagger_client::{
         layout::{self, tags as measures},
         status::StatusMessage,
         tags::{
-            rows_in_view, ColorPair, ColorSlot, ListState as ListShown, MergeConfirm, RowState,
-            TagDeleteConfirm, TagEditor as TagModal, TagsCommand, TagsInput, TAG_ROW_HEIGHT,
+            rows_in_view, ColorPair, ColorSlot, IconSource, ListState as ListShown, MergeConfirm,
+            RowState, TagDeleteConfirm, TagEditor as TagModal, TagsCommand, TagsInput,
+            TAG_ROW_HEIGHT,
         },
         OperationSection,
     },
@@ -127,6 +128,53 @@ pub const CATEGORY_FILTER_SELECTOR: &str = "tags-page:category-filter";
 pub const NEW_TAG_FIELD_ID: &str = "tags-page:new-name";
 pub const NEW_TAG_ID: &str = "tags-page:new";
 pub const LIST_RETRY_ID: &str = "tags-page:retry";
+
+/// The key context of the edit modal's content (beside the modal's own): Ctrl+V and
+/// Shift+Insert there are [`PasteIcon`].
+pub const EDITOR_KEY_CONTEXT: &str = "TagEditorDialog";
+
+gpui::actions!(
+    tags_page,
+    [
+        /// Ctrl+V in the edit modal: the tag's icon from what the clipboard holds. In a
+        /// text field of the modal the keys are the field's paste, which the modal takes
+        /// in the capture phase when the clipboard holds a picture and no text.
+        PasteIcon,
+    ]
+);
+
+/// The keys of the edit modal.
+pub fn key_bindings() -> Vec<gpui::KeyBinding> {
+    let context = Some(EDITOR_KEY_CONTEXT);
+    vec![
+        gpui::KeyBinding::new("ctrl-v", PasteIcon, context),
+        gpui::KeyBinding::new("shift-insert", PasteIcon, context),
+    ]
+}
+
+/// What the clipboard holds as the source of an icon: its first picture, else its text
+/// when that names one local file.
+pub fn icon_source(item: Option<&gpui::ClipboardItem>) -> IconSource {
+    let Some(item) = item else {
+        return IconSource::Empty;
+    };
+    let picture = item.entries().iter().find_map(|entry| match entry {
+        gpui::ClipboardEntry::Image(image) => Some(image),
+        _ => None,
+    });
+    if let Some(image) = picture {
+        let supported = matches!(
+            image.format,
+            gpui::ImageFormat::Png
+                | gpui::ImageFormat::Jpeg
+                | gpui::ImageFormat::Webp
+                | gpui::ImageFormat::Gif
+        );
+        return IconSource::from_picture(supported, &image.bytes);
+    }
+    item.text()
+        .map_or(IconSource::Empty, |text| IconSource::from_text(&text))
+}
 
 /// The edit modal and what it holds.
 pub const EDITOR_DIALOG_ID: &str = "tag-editor";
@@ -3332,6 +3380,24 @@ impl SettingsView {
             .child(scroll.bar_element());
         Modal::new("tag-editor-dialog", &self.tags.modal)
             .label(i18n.t("settings.tags.editor.title"))
+            .key_context(EDITOR_KEY_CONTEXT)
+            .on_action(cx.listener(|view, _: &PasteIcon, _, cx| {
+                let source = icon_source(cx.read_from_clipboard().as_ref());
+                view.tags_command(TagsCommand::PasteIcon(source), cx);
+            }))
+            // A text field's paste, before the field: a picture with no text is the icon;
+            // text stays the field's.
+            .capture_action(cx.listener(|view, _: &field_actions::Paste, _, cx| {
+                let item = cx.read_from_clipboard();
+                let Some(item) = item.filter(|item| item.text().is_none()) else {
+                    return;
+                };
+                let source = icon_source(Some(&item));
+                if source != IconSource::Empty {
+                    cx.stop_propagation();
+                    view.tags_command(TagsCommand::PasteIcon(source), cx);
+                }
+            }))
             .size(ModalSize::Large)
             .flush(true)
             .max_height(height)

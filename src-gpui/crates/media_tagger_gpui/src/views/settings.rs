@@ -214,9 +214,10 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     ]
 }
 
-/// Binds the page's keys. Part of `views::init`.
+/// Binds the page's keys and those of the tags page's edit modal. Part of `views::init`.
 pub fn init(cx: &mut App) {
     cx.bind_keys(key_bindings());
+    cx.bind_keys(tags::key_bindings());
 }
 
 /// The theme cards in page order.

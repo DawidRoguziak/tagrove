@@ -225,7 +225,7 @@ mod tests {
             status::{OperationSection, StatusMessage},
             tags::{TagOperationOutcome, DELETE_TAG_ERROR, RENAME_TAG_ERROR},
             OperationId, Settings, SettingsCall, SettingsCommand, SettingsEffect, SettingsInput,
-            SettingsReply,
+            SettingsReply, SETTINGS_TICKET_BASE,
         },
     };
 
@@ -401,6 +401,46 @@ mod tests {
         assert_eq!(outcome.removed_name(), None);
         refreshed(&mut settings, refresh);
         assert_eq!(settings.status(OperationSection::Tags).message, expected);
+    }
+
+    // The tickets of two tag operations in a row, and of the refresh between them, are
+    // new and rise; an answer for the first barrier is no answer for the second.
+    #[test]
+    fn consecutive_tag_operations_take_rising_tickets_and_ignore_the_grant_of_the_first() {
+        let mut settings = Settings::new();
+        let first = begun(&rename(&mut settings));
+        assert!(first > Ticket(SETTINGS_TICKET_BASE));
+        let (op, _) = granted(&mut settings, first);
+        let (_, refresh) = ended(
+            settings.handle(SettingsInput::Reply {
+                op,
+                reply: SettingsReply::TagRenamed(Err(BackendError::rejected(
+                    "i18n:tags.errors.notFound",
+                ))),
+            }),
+            first,
+        );
+        assert!(refresh > first);
+        refreshed(&mut settings, refresh);
+        assert!(!settings.is_locked());
+
+        let second = begun(
+            &settings.handle(SettingsInput::Command(SettingsCommand::DeleteTag {
+                tag_id: 7,
+                name: "kitty".into(),
+            })),
+        );
+        assert!(second > refresh, "{second:?} after {refresh:?}");
+        assert!(second > first);
+
+        // The grant of the first barrier does not release the second.
+        for stale in [first, refresh] {
+            let effects = settings.handle(SettingsInput::Library(LibraryEvent::MaintenanceReady {
+                ticket: stale,
+            }));
+            assert!(effects.is_empty(), "{effects:?}");
+        }
+        granted(&mut settings, second);
     }
 
     #[test]

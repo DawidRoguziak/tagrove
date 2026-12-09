@@ -276,4 +276,35 @@ mod tests {
         );
         assert_eq!(i18n.t(LINK_ADDRESS_KEY), "Link address");
     }
+
+    // The link buttons and the legal summaries read as their English texts, so each
+    // label key is the one of its own control.
+    #[test]
+    fn the_links_and_legal_texts_are_labelled_with_their_own_keys() {
+        let i18n = crate::i18n::I18n::new(crate::i18n::Language::En);
+        assert_eq!(
+            i18n.t(AboutLink::Source.label_key()),
+            "Source code on GitHub"
+        );
+        assert_eq!(i18n.t(AboutLink::Contact.label_key()), "Contact on GitHub");
+        assert_eq!(
+            i18n.t(LegalText::License.summary_key()),
+            "Full GPL license \u{b7} English"
+        );
+        assert_eq!(
+            i18n.t(LegalText::Privacy.summary_key()),
+            "Privacy notice \u{b7} English"
+        );
+    }
+
+    #[test]
+    fn each_legal_text_is_its_own_bundled_document() {
+        assert_eq!(LegalText::License.text(), LICENSE_TEXT);
+        assert_eq!(LegalText::Privacy.text(), PRIVACY_TEXT);
+        assert_ne!(LegalText::License.text(), LegalText::Privacy.text());
+        assert!(LegalText::License
+            .text()
+            .contains("GNU GENERAL PUBLIC LICENSE"));
+        assert!(LegalText::Privacy.text().len() > 100);
+    }
 }

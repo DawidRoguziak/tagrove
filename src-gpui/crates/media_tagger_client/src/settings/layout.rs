@@ -653,6 +653,38 @@ mod tests {
         assert!(!tags::editor_stacked(ModalSize::Large.width(1280.0)));
     }
 
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-3
+    }
+
+    /// The resolver takes 88 % of a viewport and stops at 900 px.
+    #[test]
+    fn the_resolver_takes_its_share_of_a_small_viewport_and_stops_at_its_maximum() {
+        assert!(close(resolver::height(500.0), 440.0));
+        assert!(close(resolver::height(1000.0), 880.0));
+        assert_eq!(resolver::height(1100.0), 900.0);
+        assert_eq!(resolver::height(4000.0), 900.0);
+    }
+
+    /// The edit modal takes 90 % of a viewport and stops at 860 px.
+    #[test]
+    fn the_edit_modal_takes_its_share_of_a_small_viewport_and_stops_at_its_maximum() {
+        assert!(close(tags::editor_height(600.0), 540.0));
+        assert!(close(tags::editor_height(800.0), 720.0));
+        assert_eq!(tags::editor_height(1000.0), 860.0);
+        assert_eq!(tags::editor_height(4000.0), 860.0);
+    }
+
+    /// The tag list is ten rows high.
+    #[test]
+    fn the_tag_list_is_ten_rows_high() {
+        assert_eq!(
+            tags::LIST_HEIGHT,
+            10.0 * crate::settings::tags::TAG_ROW_HEIGHT
+        );
+        assert_eq!(tags::LIST_HEIGHT, 460.0);
+    }
+
     /// A link is its label's line between the paddings, and the label is `label-lg`.
     #[test]
     fn a_navigation_link_is_as_high_as_its_label_line_and_paddings() {

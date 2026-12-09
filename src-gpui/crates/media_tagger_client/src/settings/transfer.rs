@@ -253,6 +253,33 @@ mod tests {
         assert_eq!(local_export_timestamp(0, -3_600), "1970-01-01_00-00");
     }
 
+    // The civil date follows the century and the 400-year rules of the calendar: 2000 and
+    // 2400 have a 29 February, 2100 and 2200 do not.
+    #[test]
+    fn a_local_timestamp_follows_the_leap_rules_of_the_calendar() {
+        let cases = [
+            (946_684_740, "1999-12-31_23-59"),
+            (951_825_600, "2000-02-29_12-00"),
+            (951_868_800, "2000-03-01_00-00"),
+            (68_173_320, "1972-02-29_01-02"),
+            (1_709_186_820, "2024-02-29_06-07"),
+            (4_107_542_340, "2100-02-28_23-59"),
+            (4_107_542_400, "2100-03-01_00-00"),
+            (7_263_216_000, "2200-03-01_00-00"),
+            (13_574_606_400, "2400-02-29_12-00"),
+            (13_574_649_660, "2400-03-01_00-01"),
+        ];
+        for (seconds, expected) in cases {
+            assert_eq!(local_export_timestamp(seconds, 0), expected, "{seconds}");
+            assert_eq!(utc_export_timestamp(seconds), expected, "{seconds}");
+        }
+        // One day before 2100-03-01 in a zone a day to the west: still no 29 February.
+        assert_eq!(
+            local_export_timestamp(4_107_542_400, -86_400),
+            "2100-02-28_00-00"
+        );
+    }
+
     #[test]
     fn a_clock_names_the_export_in_local_time_and_in_utc_without_an_offset() {
         let utc = ExportClock {

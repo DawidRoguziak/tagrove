@@ -358,6 +358,25 @@ mod tests {
         );
     }
 
+    // Two events are equal only when phase, counts and message all agree.
+    #[test]
+    fn a_progress_event_differs_from_another_in_each_single_field() {
+        let event = |phase: &str, processed: usize, total: usize, message: &str| {
+            ProgressEvent(ScanProgress {
+                phase: phase.to_owned(),
+                processed,
+                total,
+                message: message.to_owned(),
+            })
+        };
+        let base = event("scanning", 3, 9, "message");
+        assert_eq!(base, event("scanning", 3, 9, "message"));
+        assert_ne!(base, event("cleanup", 3, 9, "message"));
+        assert_ne!(base, event("scanning", 4, 9, "message"));
+        assert_ne!(base, event("scanning", 3, 10, "message"));
+        assert_ne!(base, event("scanning", 3, 9, "other"));
+    }
+
     #[test]
     fn every_section_starts_ready_and_its_line_follows_the_language() {
         for section in OperationSection::ALL {

@@ -786,6 +786,113 @@ mod tests {
         assert_eq!(other, form);
     }
 
+    // Each change to what is staged moves the revision forward, never back or in place.
+    #[test]
+    fn the_revision_only_ever_increases() {
+        let groups = pair();
+        let mut form = DuplicateResolver::new();
+        form.reset(&groups);
+        let mut last = form.revision();
+        let mut increased = |form: &DuplicateResolver| {
+            let now = form.revision();
+            let increased = now > last;
+            last = now;
+            increased
+        };
+        form.queue_rename(1);
+        assert!(increased(&form), "queue rename");
+        form.rename(1, "typed.jpg");
+        assert!(increased(&form), "rename of a staged rename");
+        form.toggle_delete(2);
+        assert!(increased(&form), "stage delete");
+        form.toggle_delete(2);
+        assert!(increased(&form), "unmark delete");
+        form.clear(1);
+        assert!(increased(&form), "clear");
+        form.clear(1);
+        assert!(increased(&form), "clear of nothing staged");
+        form.reset(&groups);
+        assert!(increased(&form), "reset");
+    }
+
+    #[test]
+    fn two_forms_are_equal_when_drafts_and_staged_changes_both_agree() {
+        let groups = pair();
+        let form = |draft: &str, delete: bool| {
+            let mut form = DuplicateResolver::new();
+            form.reset(&groups);
+            form.rename(1, draft);
+            if delete {
+                form.toggle_delete(2);
+            }
+            form
+        };
+        assert_eq!(form("a.jpg", true), form("a.jpg", true));
+        // The same drafts, other staged changes.
+        assert_ne!(form("a.jpg", true), form("a.jpg", false));
+        // The same staged changes, other drafts.
+        assert_ne!(form("a.jpg", true), form("b.jpg", true));
+        assert_ne!(form("a.jpg", false), form("b.jpg", false));
+    }
+
+    #[test]
+    fn the_form_reports_what_is_staged_and_whether_it_is_valid() {
+        let groups = pair();
+        let mut form = DuplicateResolver::new();
+        form.reset(&groups);
+        assert_eq!(form.staged(1), None);
+        assert_eq!(form.staged_count(), 0);
+        assert!(!form.is_group_resolved(&groups[0]));
+
+        form.toggle_delete(2);
+        assert_eq!(form.staged(2), Some(&DuplicateAction::Delete));
+        assert_eq!(form.staged(1), None);
+        assert_eq!(form.staged_count(), 1);
+        assert!(form.is_group_resolved(&groups[0]));
+        assert!(form.validation(&groups).valid());
+
+        form.rename(1, "other.jpg");
+        form.queue_rename(1);
+        assert_eq!(
+            form.staged(1),
+            Some(&DuplicateAction::Rename {
+                next_file_name: "other.jpg".to_owned()
+            })
+        );
+        assert_eq!(form.staged_count(), 2);
+
+        // A rename to the name of the other file leaves the group with duplicate names.
+        let mut clash = DuplicateResolver::new();
+        clash.reset(&groups);
+        clash.rename(1, "SAME.JPG");
+        clash.queue_rename(1);
+        assert!(!clash.is_group_resolved(&groups[0]));
+        let validation = clash.validation(&groups);
+        assert!(!validation.valid());
+        assert_eq!(validation.errors.len(), 1);
+    }
+
+    #[test]
+    fn the_files_of_all_groups_are_counted() {
+        let groups = vec![
+            group(
+                "same.jpg",
+                vec![asset(1, "/a/same.jpg"), asset(2, "/b/same.jpg")],
+            ),
+            group(
+                "cover.jpg",
+                vec![
+                    asset(3, "/a/cover.jpg"),
+                    asset(4, "/b/cover.jpg"),
+                    asset(5, "/c/cover.jpg"),
+                ],
+            ),
+        ];
+        assert_eq!(duplicate_asset_count(&groups), 5);
+        assert_eq!(duplicate_asset_count(&groups[..1]), 2);
+        assert_eq!(duplicate_asset_count(&[]), 0);
+    }
+
     #[test]
     fn a_large_group_is_several_rows_and_a_small_one_is_one() {
         let many: Vec<DuplicateAsset> = (1..=20)

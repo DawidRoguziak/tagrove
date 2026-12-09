@@ -5,7 +5,7 @@
 //! destructive flows also run against the real core on a fresh temporary profile and
 //! fresh temporary media, never anything else.
 
-use crate::support::merge;
+use crate::support::{merge, summary};
 use std::sync::Arc;
 
 use media_tagger_client::{
@@ -962,6 +962,28 @@ fn leaving_the_page_gives_up_the_restore_that_waited_for_confirmation() {
     // Leaving a page that asks nothing changes no line.
     fx.driver.handle(RuntimeInput::CloseSettings);
     assert_eq!(fx.line(IMPORT_EXPORT), "Database backup import cancelled.");
+}
+
+// The line of an operation that runs in the section stays that operation's, and one that
+// runs in another section does not keep the cancelled restore from saying so.
+#[test]
+fn leaving_the_page_while_another_section_works_still_gives_up_the_waiting_restore() {
+    let mut fx = Fixture::started(|backend| {
+        backend.on_inspect_db_bundle(|_| Ok(inspection(&[], false)));
+        backend.on_rescan_all_roots(|| Ok(summary(1)));
+    });
+    fx.driver.handle(RuntimeInput::OpenSettings);
+    fx.command(SettingsCommand::ImportDbBundle);
+    fx.dialog(Ok(Some("/synthetic/backup.zip")));
+    fx.settle();
+    assert!(fx.runtime().settings().pending_import_db_source().is_some());
+
+    fx.command(SettingsCommand::RescanAll);
+    assert!(fx.locked());
+    fx.driver.handle(RuntimeInput::CloseSettings);
+    assert!(fx.runtime().settings().pending_import_db_source().is_none());
+    assert_eq!(fx.line(IMPORT_EXPORT), "Database backup import cancelled.");
+    assert_eq!(fx.line(OperationSection::Scan), "Rescanning all folders...");
 }
 
 // Orchestrator audit G2. `Dispatch::call` turns a panic of the backend call into that

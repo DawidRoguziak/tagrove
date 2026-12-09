@@ -334,6 +334,17 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K9 | `settings/duplicates.rs:588` | `replace \| with ^ in uuid_v4_from` | równoważny | Maska `& 0x0f` przed chwilą wyzerowała bity wersji, więc OR i XOR z `0x40` dają to samo. |
+| K9 | `settings/duplicates.rs:589` | `replace \| with ^ in uuid_v4_from` | równoważny | Jak wyżej dla bitów wariantu (`& 0x3f`, potem `0x80`). |
+| K9 | `settings/layout.rs:518` | `replace * with +` (w `tags::LIST_OVERDRAW`) | szum | Zapas wierszy rysowanych poza widocznym fragmentem listy tagów to czysto wizualna stała, którą czyta tylko `ListState` widoku adaptera. |
+| K9 | `settings/layout.rs:518` | `replace * with /` (w `tags::LIST_OVERDRAW`) | szum | Jak wyżej. |
+| K9 | `settings/scan.rs:61` | `replace > with >= in folder_add_message` | równoważny | Warunki różnią się tylko przy `n == 1`, a `(1, 0)` łapie już wcześniejsze ramię. |
+| K9 | `settings/scan.rs:65` | `replace > with >= in folder_add_message` | równoważny | Warunki różnią się tylko przy `n == 1`, a `(1, skipped)` łapie już wcześniejsze ramię. |
+| K9 | `settings/scan.rs:82` | `replace > with >= in folder_add_key` | równoważny | Jak w `folder_add_message`: `(1, 0)` łapie wcześniejsze ramię. |
+| K9 | `settings/scan.rs:83` | `replace > with >= in folder_add_key` | równoważny | Jak wyżej dla `(1, _)`. |
+| K9 | `settings/tags/list.rs:91` | `replace <impl Hash for ListKey>::hash with ()` | równoważny | Stały skrót jest zgodny z `Eq` (równe klucze mają równy skrót); zmienia tylko rozkład w tablicy, nie wynik. |
+| K9 | `settings/tags/list.rs:365` | `replace < with <= in TagRows::evict` | równoważny | Zmienia tylko przypadek `page == wanted.start`, w którym obie gałęzie dają odległość 0 (`wanted.end >= wanted.start`). |
+| K9 | `settings/tags/list.rs:370` | `replace - with / in TagRows::evict` | równoważny | `used` każdej strony to zegar `demand` (co najmniej 1), a `u64::MAX / used` maleje ściśle tak jak `u64::MAX - used` dla tak małych wartości, więc kolejność ofiar się nie zmienia. |
 
 ## K10. client: pole tekstowe i warstwy
 

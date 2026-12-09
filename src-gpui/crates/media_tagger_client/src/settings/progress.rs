@@ -179,6 +179,64 @@ mod tests {
         assert!(!PhaseFilter::Scan.accepts("library-clear"));
     }
 
+    // Every phase of the shared stream names its own line of the settings.
+    #[test]
+    fn every_known_phase_has_its_own_locale_key() {
+        let keys = [
+            ("counting", "settings.progress.counting"),
+            ("scanning", "settings.progress.scanning"),
+            ("cleanup", "settings.progress.cleanup"),
+            ("scan-empty", "settings.progress.scanEmpty"),
+            ("scan-skip", "settings.progress.scanSkip"),
+            ("thumbs-start", "settings.progress.thumbsStart"),
+            ("thumbs", "settings.progress.thumbs"),
+            ("thumbs-done", "settings.progress.thumbsDone"),
+            ("thumbs-failed-start", "settings.progress.thumbsFailedStart"),
+            ("thumbs-failed", "settings.progress.thumbsFailed"),
+            ("thumbs-failed-done", "settings.progress.thumbsFailedDone"),
+            ("library-clear", "settings.progress.libraryClear"),
+            ("library-clear-done", "settings.progress.libraryClearDone"),
+            ("duplicates-scan", "settings.progress.duplicatesScan"),
+            (
+                "duplicates-scan-done",
+                "settings.progress.duplicatesScanDone",
+            ),
+        ];
+        for (phase, key) in keys {
+            assert_eq!(phase_key(phase), Some(key), "{phase}");
+        }
+        assert_eq!(phase_key("unknown"), None);
+    }
+
+    #[test]
+    fn a_known_phase_reads_as_its_english_line() {
+        let i18n = I18n::new(Language::En);
+        let lines = [
+            ("counting", "Counting files 2/7"),
+            ("scanning", "Scanning 2/7"),
+            ("cleanup", "Cleanup 2/7"),
+            ("scan-empty", "No scan folders configured"),
+            ("scan-skip", "Skipping invalid folder"),
+            ("thumbs-start", "Thumbnail render started"),
+            ("thumbs", "Rendering thumbnails 2/7"),
+            ("thumbs-done", "Thumbnail render finished"),
+            ("thumbs-failed-start", "Failed-thumbnail retry started"),
+            ("thumbs-failed", "Retrying failed thumbnails 2/7"),
+            ("thumbs-failed-done", "Failed-thumbnail retry finished"),
+            ("library-clear", "Clearing library 2/7"),
+            ("library-clear-done", "Library clear finished"),
+            ("duplicates-scan", "Scanning duplicates 2/7"),
+            ("duplicates-scan-done", "Duplicate scan finished"),
+        ];
+        for (phase, line) in lines {
+            assert_eq!(
+                progress_message(&progress(phase, 2, 7, "backend text"), &i18n),
+                line,
+                "{phase}"
+            );
+        }
+    }
+
     #[test]
     fn a_known_phase_wins_over_the_message_and_others_read_as_backend_text() {
         let i18n = I18n::new(Language::En);

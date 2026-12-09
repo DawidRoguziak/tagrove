@@ -123,4 +123,27 @@ mod tests {
             assert_eq!(SettingsSection::ALL[section.index()], section);
         }
     }
+
+    // The navigation's label is the heading of the section it opens.
+    #[test]
+    fn a_section_is_labelled_with_its_own_heading() {
+        let i18n = crate::i18n::I18n::new(crate::i18n::Language::En);
+        let labels: Vec<_> = SettingsSection::ALL
+            .iter()
+            .map(|section| i18n.t(section.label_key()))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Scan settings",
+                "Appearance",
+                "Language",
+                "Import / Export",
+                "Duplicate manager",
+                "Tags",
+                "Danger zone",
+                "About"
+            ]
+        );
+    }
 }

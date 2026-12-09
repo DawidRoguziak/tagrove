@@ -195,6 +195,32 @@ mod tests {
         );
     }
 
+    // One folder added: the line names the folder chosen when one was chosen, else the
+    // folder that was added (a chosen folder may be added under another path).
+    #[test]
+    fn the_add_message_names_the_added_folder_when_several_were_chosen() {
+        let i18n = I18n::new(Language::En);
+        assert_eq!(
+            folder_add_message(&i18n, &strings(&["/a", "/b"]), &strings(&["/b"]), 0),
+            "Folder added to scan list: /b"
+        );
+        assert_eq!(
+            folder_add_message(&i18n, &strings(&["/chosen"]), &strings(&["/added"]), 0),
+            "Folder added to scan list: /chosen"
+        );
+        assert_eq!(
+            folder_add_message(&i18n, &strings(&["/x", "/y"]), &strings(&["/y"]), 0),
+            "Folder added to scan list: /y"
+        );
+    }
+
+    #[test]
+    fn the_toggle_reads_show_more_or_show_less() {
+        let i18n = I18n::new(Language::En);
+        assert_eq!(i18n.t(expand_toggle_key(false)), "Show more");
+        assert_eq!(i18n.t(expand_toggle_key(true)), "Show less");
+    }
+
     #[test]
     fn the_list_shows_three_roots_until_it_is_expanded() {
         let four = roots(&["/a", "/b", "/c", "/d"]);

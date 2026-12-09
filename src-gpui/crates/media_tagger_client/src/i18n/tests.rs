@@ -259,6 +259,38 @@ fn backend_text_is_translated_in_the_active_language() {
     assert_eq!(polish.backend_text("disk full"), "disk full");
 }
 
+/// Floats reach `js_number` (neither `as_i64` nor `as_u64` holds): the shortest
+/// round-trip digits padded with zeros, as `String(number)` prints them, not the
+/// exact binary value.
+#[test]
+fn json_floats_stringify_like_javascript_numbers() {
+    let params = Params::from_json(&json!({
+        "two_pow_60": 1_152_921_504_606_846_976.0_f64,
+        "whole": 3.0_f64,
+        "negative_zero": -0.0_f64,
+        "from_1e21_without_exponent": 1e23_f64,
+    }));
+
+    for (name, expected) in [
+        ("two_pow_60", "1152921504606847000"),
+        ("whole", "3"),
+        ("negative_zero", "0"),
+        ("from_1e21_without_exponent", "100000000000000000000000"),
+    ] {
+        assert_eq!(params.value(name), Some(expected), "{name}");
+    }
+}
+
+#[test]
+fn the_translator_reports_the_language_it_was_made_for() {
+    assert_eq!(I18n::new(Language::Pl).language(), Language::Pl);
+    assert_eq!(I18n::new(Language::Ko).language(), Language::Ko);
+    assert_eq!(
+        I18n::with_locales(Language::Cs, embedded()).language(),
+        Language::Cs
+    );
+}
+
 #[test]
 fn params_from_json_stringify_like_javascript() {
     let params = Params::from_json(&json!({

@@ -376,6 +376,26 @@ mod tests {
     }
 
     #[test]
+    fn the_bulk_toggle_says_what_a_click_does() {
+        use super::bulk_toggle_keys;
+        assert_eq!(
+            bulk_toggle_keys(true),
+            ("controls.bulkActions", "controls.disableBulkActions")
+        );
+        assert_eq!(
+            bulk_toggle_keys(false),
+            ("controls.bulkActions", "controls.enableBulkActions")
+        );
+        let english = I18n::new(Language::En);
+        for selection_mode in [true, false] {
+            let (text, name) = bulk_toggle_keys(selection_mode);
+            for key in [text, name] {
+                assert!(english.resolve(key, &Params::new()).is_some(), "{key}");
+            }
+        }
+    }
+
+    #[test]
     fn every_shell_text_exists_in_english() {
         let english = I18n::new(Language::En);
         for key in [

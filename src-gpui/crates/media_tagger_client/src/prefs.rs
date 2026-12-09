@@ -210,6 +210,23 @@ mod tests {
     }
 
     #[test]
+    fn a_prefs_error_names_its_io_error_as_its_source() {
+        use std::error::Error;
+
+        let error = super::PrefsError::new(
+            "save",
+            std::io::Error::new(std::io::ErrorKind::StorageFull, "synthetic failure"),
+        );
+
+        let source = error.source().expect("the I/O error is the source");
+        let io = source
+            .downcast_ref::<std::io::Error>()
+            .expect("the source is an io::Error");
+        assert_eq!(io.kind(), std::io::ErrorKind::StorageFull);
+        assert_eq!(error.io().kind(), io.kind());
+    }
+
+    #[test]
     fn damaged_text_stores_nothing() {
         for text in [
             "",

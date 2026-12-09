@@ -1144,7 +1144,7 @@ mod tests {
         let executor = Arc::new(ManualExecutor::new());
         let mut driver = Driver::new(
             AssetQuery::new(QueryConfig::default()),
-            QueryRunner::new(backend as Arc<dyn Backend>),
+            QueryRunner::new(backend.clone() as Arc<dyn Backend>),
             executor.clone() as Arc<dyn Executor>,
         );
         let clicks = &super::GALLERY_SELECTION_CLICKS;
@@ -1182,6 +1182,37 @@ mod tests {
                 Some((30, 2, false, true))
             ]
         );
+
+        // A refresh whose query failed has no session, however many rows the page
+        // cache still holds, and nothing is pending any more.
+        backend.on_start_asset_query(|_| Err(crate::backend::BackendError::rejected("down")));
+        driver.handle(QueryInput::Refresh);
+        executor.run_all();
+        driver.pump();
+        assert!(driver.model().session_id().is_none());
+        assert!(!driver.model().query_pending());
+        assert!(super::selection_inputs(clicks, driver.model()).is_none());
+    }
+
+    #[test]
+    fn every_seed_has_the_name_of_the_scenario_files() {
+        let names: Vec<_> = [
+            (Seed::Empty, "empty"),
+            (Seed::Control, "control"),
+            (Seed::Duplicates, "duplicates"),
+            (Seed::Timeline, "timeline"),
+            (Seed::StartupRoots, "startup-roots"),
+            (Seed::Broken, "broken"),
+            (Seed::Tags, "tags"),
+        ]
+        .into_iter()
+        .map(|(seed, name)| {
+            assert_eq!(seed.name(), name);
+            name
+        })
+        .collect();
+        let distinct: BTreeSet<_> = names.iter().collect();
+        assert_eq!(distinct.len(), names.len());
     }
 
     #[test]

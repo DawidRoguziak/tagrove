@@ -386,3 +386,6 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K13 | `i18n.rs:279` | `replace <impl std::fmt::Debug for I18n<'_>>::fmt -> std::fmt::Result with Ok(Default::default())` | szum | Tekst `Debug` tłumacza czyta tylko diagnostyka; żadne zachowanie od niego nie zależy. |
+| K13 | `shell.rs:47` | `replace * with /` (w `2.0 * BORDER` stałej `island::ESTIMATED_HEIGHT`) | równoważny | `BORDER` wynosi 1,0, więc `2.0 * BORDER` i `2.0 / BORDER` są równe. |
+| K13 | `shell.rs:166` | `replace * with /` (w `2.0 * BORDER` stałej `settings_header::HEIGHT`) | równoważny | Jak wyżej: `BORDER` nagłówka ustawień wynosi 1,0. |

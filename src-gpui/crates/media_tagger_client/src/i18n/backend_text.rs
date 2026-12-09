@@ -81,6 +81,24 @@ mod tests {
     }
 
     #[test]
+    fn only_one_dotted_token_is_looked_up_as_a_key() {
+        // A translator that translates every key, so only the shape of the text
+        // decides whether it is one.
+        fn shout(key: &str, _params: &Params) -> String {
+            format!("translated {key}")
+        }
+
+        assert_eq!(translate_backend_text("a.b", &shout), "translated a.b");
+        assert_eq!(
+            translate_backend_text("a_b-c.d9", &shout),
+            "translated a_b-c.d9"
+        );
+        for free_text in ["abc", "a b.c", "a.b c", "a.b!", "", "é.b"] {
+            assert_eq!(translate_backend_text(free_text, &shout), free_text);
+        }
+    }
+
+    #[test]
     fn keeps_free_form_unknown_and_malformed_text_unchanged() {
         assert_eq!(translate_backend_text("disk full", &t), "disk full");
         assert_eq!(translate_backend_text("unknown.key", &t), "unknown.key");

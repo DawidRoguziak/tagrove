@@ -434,6 +434,7 @@ mod tests {
     fn only_a_free_floating_window_with_its_own_frame_is_rounded() {
         assert_eq!(WindowShape::of(NORMAL, true, false), WindowShape::ROUNDED);
         assert!(WindowShape::ROUNDED.is_rounded());
+        assert!(!WindowShape::SQUARE.is_rounded());
         for (state, client, tiled) in [
             (MAXIMIZED, true, false),
             (FULLSCREEN, true, false),

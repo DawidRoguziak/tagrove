@@ -1392,7 +1392,7 @@ mod tests {
     };
     use crate::lightbox::{TagBucket, TagField};
     use crate::{
-        backend::FakeBackend,
+        backend::{BackendError, FakeBackend},
         exec::ManualExecutor,
         i18n::Language,
         model::Driver,
@@ -1425,6 +1425,60 @@ mod tests {
                 .map(|request| request.id()),
             Ok(MAX_REQUEST_ID)
         );
+    }
+
+    /// The line limit is on bytes of the whole line: a request padded to exactly
+    /// the limit is read, one byte more is refused before it is parsed.
+    #[test]
+    fn a_request_line_of_exactly_the_limit_is_read() {
+        let request = r#"{"id":1,"request":"probe"}"#;
+        let at_limit = format!("{request}{}", " ".repeat(MAX_REQUEST_BYTES - request.len()));
+        assert_eq!(at_limit.len(), MAX_REQUEST_BYTES);
+        assert_eq!(parse_request(&at_limit), Ok(Request::Probe { id: 1 }));
+
+        let over = format!("{at_limit} ");
+        assert_eq!(
+            refusal(&over),
+            RequestError {
+                id: None,
+                reason: "the request line is too long"
+            }
+        );
+    }
+
+    /// A known request with a member it does not take is told so; only a request
+    /// that is not known is told to be unknown.
+    #[test]
+    fn a_member_a_request_does_not_take_is_named_apart_from_an_unknown_request() {
+        for line in [
+            r#"{"id":3,"request":"probe","timeoutMs":5}"#,
+            r#"{"id":3,"request":"idle","timeoutMs":5,"input":"x"}"#,
+            r#"{"id":3,"request":"dialog","cancel":true,"paths":["/a"]}"#,
+            r#"{"id":3,"request":"locate","name":"tile:0","timeoutMs":5}"#,
+        ] {
+            assert_eq!(
+                refusal(line),
+                RequestError {
+                    id: Some(3),
+                    reason: "the request has a member it does not take"
+                },
+                "{line}"
+            );
+        }
+        for line in [
+            r#"{"id":3,"request":"click"}"#,
+            r#"{"id":3,"request":7}"#,
+            r#"{"id":3}"#,
+        ] {
+            assert_eq!(
+                refusal(line),
+                RequestError {
+                    id: Some(3),
+                    reason: "unknown request; expected probe, idle, dialog or locate"
+                },
+                "{line}"
+            );
+        }
     }
 
     #[test]
@@ -1551,7 +1605,17 @@ mod tests {
                 })
             );
         }
-        let long = format!("button:{}", "a".repeat(super::MAX_TARGET_NAME_BYTES));
+        let at_limit = format!(
+            "button:{}",
+            "a".repeat(super::MAX_TARGET_NAME_BYTES - "button:".len())
+        );
+        assert_eq!(at_limit.len(), super::MAX_TARGET_NAME_BYTES);
+        assert_eq!(
+            Target::parse(&at_limit),
+            Some(Target::Button(&at_limit["button:".len()..]))
+        );
+        let long = format!("{at_limit}a");
+        assert_eq!(long.len(), super::MAX_TARGET_NAME_BYTES + 1);
         for name in [
             "",
             "tile",
@@ -1769,6 +1833,27 @@ mod tests {
     }
 
     #[test]
+    fn a_first_look_at_the_timeout_with_nothing_pending_names_the_drawing() {
+        let mut watch = IdleWatch::new(TIMEOUT);
+
+        assert_eq!(
+            watch.look(TIMEOUT, &look(1, &[])),
+            IdleStep::TimedOut(vec![Busy::Drawing])
+        );
+    }
+
+    #[test]
+    fn a_timeout_after_a_draw_names_the_pending_work_and_the_drawing() {
+        let mut watch = IdleWatch::new(TIMEOUT);
+        assert_eq!(watch.look(FRAME, &look(1, &[])), IdleStep::Wait);
+
+        assert_eq!(
+            watch.look(TIMEOUT, &look(2, &[Busy::Backend])),
+            IdleStep::TimedOut(vec![Busy::Backend, Busy::Drawing])
+        );
+    }
+
+    #[test]
     fn the_timeout_says_what_was_pending() {
         let mut watch = IdleWatch::new(TIMEOUT);
         assert_eq!(
@@ -1867,6 +1952,107 @@ mod tests {
             .expect("the rescan runs");
         assert_eq!((operation.name, operation.running), ("rescan", true));
         assert_eq!(operation.error_key, None);
+    }
+
+    /// A failed lookup of the shown asset's position is an error notice of the
+    /// lightbox, a missing asset a warning; both by the key of the status.
+    #[test]
+    fn a_lightbox_navigation_failure_is_an_error_and_a_missing_asset_a_warning() {
+        use crate::lightbox::LightboxCommand;
+        use media_tagger_core::models::{
+            AssetQueryPositionResult, AssetSummary, StartAssetQueryResult,
+        };
+
+        fn summary(id: i64) -> AssetSummary {
+            AssetSummary {
+                id,
+                file_name: format!("{id}.png"),
+                preview_path: None,
+                kind: "image".into(),
+                modified_at: 1,
+                width: Some(100),
+                height: Some(80),
+                duration_ms: None,
+                thumb_version: "0123456789abcdef".into(),
+                is_favorite: false,
+                media_group_key: None,
+                media_group_order: None,
+            }
+        }
+        fn navigation_notices(driver: &Driver<AppRuntime, RuntimeRunner>) -> Vec<Notice> {
+            ModelFacts::of(driver.model())
+                .notices
+                .into_iter()
+                .filter(|notice| notice.key.starts_with("lightbox.navigation."))
+                .collect()
+        }
+        fn settle(driver: &mut Driver<AppRuntime, RuntimeRunner>, executor: &ManualExecutor) {
+            while executor.run_all() > 0 || driver.pump() > 0 {}
+        }
+
+        let backend = Arc::new(FakeBackend::new());
+        backend
+            .on_start_asset_query(|_| {
+                Ok(StartAssetQueryResult::Ready {
+                    session_id: 1,
+                    revision: 1,
+                    total: 3,
+                    offset: 0,
+                    items: (1..=3).map(summary).collect(),
+                })
+            })
+            .on_get_asset_query_position(|_, _| Ok(AssetQueryPositionResult::Missing));
+        let executor = Arc::new(ManualExecutor::new());
+        let mut driver = Driver::new(
+            AppRuntime::new(RuntimeConfig {
+                theme: ThemeName::Dark,
+                palette: Default::default(),
+                language: Language::En,
+            }),
+            RuntimeRunner::new(backend.clone(), Arc::new(MemoryPrefsStore::default())),
+            executor.clone(),
+        );
+        driver.handle(RuntimeInput::RefreshLibrary);
+        settle(&mut driver, &executor);
+        driver.handle(RuntimeInput::lightbox(LightboxCommand::Select {
+            asset: Box::new(summary(1)),
+            index: None,
+        }));
+        settle(&mut driver, &executor);
+        assert_eq!(navigation_notices(&driver), []);
+
+        // The refreshed result no longer holds the shown asset.
+        backend.on_start_asset_query(|_| {
+            Ok(StartAssetQueryResult::Ready {
+                session_id: 2,
+                revision: 2,
+                total: 0,
+                offset: 0,
+                items: Vec::new(),
+            })
+        });
+        driver.handle(RuntimeInput::RefreshLibrary);
+        settle(&mut driver, &executor);
+        assert_eq!(
+            navigation_notices(&driver),
+            [Notice::new(
+                "lightbox",
+                "warning",
+                "lightbox.navigation.missing"
+            )]
+        );
+
+        backend.on_get_asset_query_position(|_, _| Err(BackendError::rejected("position")));
+        driver.handle(RuntimeInput::lightbox(LightboxCommand::RetryNavigation));
+        settle(&mut driver, &executor);
+        assert_eq!(
+            navigation_notices(&driver),
+            [Notice::new(
+                "lightbox",
+                "error",
+                "lightbox.navigation.failed"
+            )]
+        );
     }
 
     /// The names a test of a session asserts on. A change here is a change of the

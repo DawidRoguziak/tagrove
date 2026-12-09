@@ -252,15 +252,15 @@ fn js_string(value: &Value) -> String {
     }
 }
 
-/// `String(number)` for the numbers a backend sends: whole numbers without a
-/// fraction, others in Rust's shortest round-trip form (JavaScript switches to
-/// exponent notation from 1e21 and below 1e-6; Rust does not).
+/// `String(number)` for the numbers a backend sends: Rust's shortest round-trip
+/// form, which like JavaScript prints a whole number without a fraction and pads
+/// its shortest digits with zeros (2^60 is 1152921504606847000, not its exact
+/// value); JavaScript switches to exponent notation from 1e21 and below 1e-6, Rust
+/// does not.
 fn js_number(value: f64) -> String {
     if value == 0.0 {
         // Also -0, which JavaScript prints as 0.
         "0".to_owned()
-    } else if value.fract() == 0.0 && value.abs() < 1e21 {
-        format!("{value:.0}")
     } else {
         value.to_string()
     }

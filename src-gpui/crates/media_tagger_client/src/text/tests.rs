@@ -454,6 +454,39 @@ fn undo_takes_back_a_typed_word_at_a_time_and_redo_brings_it_back() {
 }
 
 #[test]
+fn selections_know_whether_they_are_a_caret() {
+    assert!(Selection::caret(3).is_empty());
+    assert!(!selection(1, 4).is_empty());
+    assert!(!selection(4, 1).is_empty());
+}
+
+#[test]
+fn a_buffer_reports_whether_it_is_read_only_and_whether_it_is_empty() {
+    let mut editor = editor("x");
+    assert!(!editor.is_read_only());
+    assert!(!editor.is_empty());
+    editor.set_read_only(true);
+    assert!(editor.is_read_only());
+    editor.set_read_only(false);
+    assert!(!editor.is_read_only());
+}
+
+#[test]
+fn undoing_an_edit_that_left_the_text_alone_restores_only_the_selection() {
+    let mut editor = editor("a");
+    assert_eq!(editor.undo(), Change::None, "nothing to undo");
+    editor.apply(Edit::SelectAll);
+    assert_eq!(editor.selection(), selection(0, 1));
+    editor.paste("a");
+    assert_eq!(editor.text(), "a");
+    assert_eq!(editor.selection(), Selection::caret(1));
+
+    assert_eq!(editor.undo(), Change::Selection);
+    assert_eq!(editor.text(), "a");
+    assert_eq!(editor.selection(), selection(0, 1));
+}
+
+#[test]
 fn undo_restores_the_selection_an_edit_replaced() {
     let mut editor = editor("abcdef");
     editor.move_to(5);

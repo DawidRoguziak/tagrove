@@ -221,6 +221,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn layers_get_growing_ids_and_are_listed_bottom_up() {
+        let mut stack = LayerStack::new();
+        assert!(stack.is_empty());
+        assert_eq!(stack.len(), 0);
+        assert_eq!(stack.ids().count(), 0);
+
+        let first = stack.register(true, true);
+        let second = stack.register(false, true);
+
+        assert_eq!(first.value(), 1);
+        assert_eq!(second.value(), 2);
+        assert!(!stack.is_empty());
+        assert_eq!(stack.len(), 2);
+        assert_eq!(stack.ids().collect::<Vec<_>>(), vec![first, second]);
+
+        stack.release(second);
+        assert_eq!(stack.len(), 1);
+        assert_eq!(stack.ids().collect::<Vec<_>>(), vec![first]);
+        stack.release(first);
+        assert!(stack.is_empty());
+        assert_eq!(stack.len(), 0);
+    }
+
+    #[test]
+    fn only_the_newest_layer_is_on_top_and_only_a_registered_modal_is_modal() {
+        let mut stack = LayerStack::new();
+        let modal = stack.register(true, true);
+        let page = stack.register(false, true);
+
+        assert!(stack.is_top(page));
+        assert!(!stack.is_top(modal));
+        assert!(stack.is_modal(modal));
+        assert!(!stack.is_modal(page), "a nonmodal layer");
+
+        stack.release(modal);
+        assert!(!stack.is_modal(modal), "a released modal");
+        assert!(!stack.is_top(modal));
+        assert!(stack.is_top(page));
+        stack.release(page);
+        assert!(!stack.is_top(page), "nothing is on top of an empty stack");
+    }
+
+    #[test]
     fn escape_goes_to_the_top_layer_only() {
         let mut stack = LayerStack::new();
         assert_eq!(stack.escape(), Escape::NoLayer);

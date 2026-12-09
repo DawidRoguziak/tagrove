@@ -298,6 +298,39 @@ mod tests {
         assert_eq!(presence.opacity(MS(500)), 1.0);
     }
 
+    #[test]
+    fn a_presence_reports_whether_it_is_open_and_the_motion_it_was_built_with() {
+        let mut presence = ModalPresence::new(false, false, ModalMotion::LIGHTBOX, MS(0));
+        assert!(!presence.is_open());
+        assert_eq!(presence.motion(), ModalMotion::LIGHTBOX);
+        assert_ne!(presence.motion(), ModalMotion::DEFAULT);
+
+        presence.set_open(true, MS(1));
+        assert!(presence.is_open());
+        presence.set_open(false, MS(2));
+        assert!(!presence.is_open());
+        assert_eq!(presence.motion(), ModalMotion::LIGHTBOX);
+    }
+
+    #[test]
+    fn a_closing_fade_falls_from_full_opacity_to_nothing() {
+        let mut presence = ModalPresence::new(true, false, ModalMotion::DEFAULT, MS(0));
+        presence.finish(presence.generation());
+        presence.set_open(false, MS(1000)).expect("a fade");
+
+        let start = presence.opacity(MS(1000));
+        let middle = presence.opacity(MS(1075));
+        let late = presence.opacity(MS(1120));
+        let end = presence.opacity(MS(1150));
+        assert!((start - 1.0).abs() < 1e-6);
+        assert!(middle < 1.0, "the fade has begun: {middle}");
+        assert!(
+            start >= middle && middle >= late && late >= end,
+            "the opacity never rises while closing: {start} {middle} {late} {end}"
+        );
+        assert!(end.abs() < 1e-3, "the fade ends transparent: {end}");
+    }
+
     /// Port of "retains visible values for 100 ms", with the exit of design v2 (150 ms).
     #[test]
     fn closing_stays_present_for_the_exit_duration() {

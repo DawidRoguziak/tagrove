@@ -350,6 +350,10 @@ Mutanty klas **test** i **błąd** tu nie trafiają: etap je zabija.
 
 | Etap | plik:linia | mutacja | klasa | uzasadnienie |
 | --- | --- | --- | --- | --- |
+| K10 | `overlay/layers.rs:183` | `replace + with * in LayerStack::release` (w `registered_from: self.next_id + 1`) | równoważny | Mutant liczy do „nowszych” też warstwę o id `next_id` z chwili zwolnienia, a ta, jako ostatnio zarejestrowana, leży na szczycie: jeśli jest modalna i nie jest zwalniana, zwolnienie kończy się `Release::Covered` bez `PendingRestore`, a jeśli jest zwalniana, nie ma jej już na stosie. |
+| K10 | `text/blink.rs:51` | `delete ! in CaretBlink::set_active` | równoważny | Mutant zeruje `held` przy włączeniu zamiast przy wyłączeniu; nieaktywne pole i tak nie czyta `held` (`visible` i `deadline` wymagają `since`, `set_held` wraca od razu), a po włączeniu oba warianty mają `held == false`. Różni się tylko pochodne `Eq`, którego kod produkcyjny nie używa. |
+| K10 | `text/editor.rs:592` | `replace && with \|\| in LineEditor::ime_unmark` | równoważny | `composition_base` i `marked` są zawsze oba ustawione albo oba puste (`ime_compose` ustawia je razem, a `finish_composition`, `ime_commit`, `restore` i `set_text` czyszczą `marked` tam, gdzie znika `composition_base`), więc `&&` i `\|\|` dają to samo. |
+| K10 | `text/scroll.rs:24` | `replace > with >= in scroll_to_reveal` | szum | Przy równości `caret_x + caret_width == scroll + viewport_width` nowa pozycja `caret_x + caret_width - viewport_width` jest równa `scroll`; różni się tylko wtedy, gdy suma w f32 zaokrągli się do tej samej wartości, a wtedy o ułamek ulp (poniżej piksela), jak w K8 `board.rs:196`. |
 
 ## K11. client: kontrolki
 

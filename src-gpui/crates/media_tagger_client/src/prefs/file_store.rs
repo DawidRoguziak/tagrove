@@ -212,10 +212,19 @@ mod tests {
         let store = FilePrefsStore::new(profile.path());
         let old = Prefs::default().with_theme(ThemeName::Light);
         store.save(&old).unwrap();
+        // Gives the write permission back also when `save` panics, so that the temporary
+        // directory can still be removed.
+        struct Writable<'a>(&'a std::path::Path);
+        impl Drop for Writable<'_> {
+            fn drop(&mut self) {
+                let _ = fs::set_permissions(self.0, fs::Permissions::from_mode(0o700));
+            }
+        }
         fs::set_permissions(profile.path(), fs::Permissions::from_mode(0o500)).unwrap();
+        let writable = Writable(profile.path());
 
         let result = store.save(&Prefs::default().with_theme(ThemeName::Dark));
-        fs::set_permissions(profile.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        drop(writable);
 
         // Root ignores directory permissions; the failure path is then not reached.
         if let Err(error) = result {

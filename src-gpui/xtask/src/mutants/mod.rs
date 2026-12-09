@@ -457,13 +457,7 @@ fn run(layout: &Layout, argv: &[String]) -> Result<u8, String> {
         base = Some(diff.base);
     }
     let tmp = Path::new(&layout.scratch).join("tmp");
-    match std::fs::remove_dir_all(&tmp) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("cannot remove {}: {error}", tmp.display())),
-    }
-    std::fs::create_dir_all(&tmp)
-        .map_err(|error| format!("cannot create {}: {error}", tmp.display()))?;
+    clear_scratch_tmp(&tmp)?;
     let mut command = cargo_prefix(
         std::env::var_os(cargo_dev::LINKER_VARIABLE).as_deref(),
         on_path("mold"),
@@ -478,6 +472,45 @@ fn run(layout: &Layout, argv: &[String]) -> Result<u8, String> {
 
 /// mold as in `cargo_dev.rs` (ADR 0065), when the sandbox sees it (only /usr is there):
 /// `<mold> -run cargo`, otherwise `cargo`.
+/// Empties the sandbox's TMPDIR (`target-mutants/tmp`) for a new run. A test that takes the
+/// write permission from its temporary directory and gives it back later leaves the directory
+/// behind without it when nextest ends the test in between (`terminate = "immediate"` once
+/// another test caught the mutant); the owner's `rwx` is first given back to every directory
+/// below, without following symbolic links, so that the removal cannot fail on such a leftover.
+fn clear_scratch_tmp(tmp: &Path) -> Result<(), String> {
+    restore_owner_access(tmp);
+    match std::fs::remove_dir_all(tmp) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("cannot remove {}: {error}", tmp.display())),
+    }
+    std::fs::create_dir_all(tmp)
+        .map_err(|error| format!("cannot create {}: {error}", tmp.display()))
+}
+
+/// Adds `u+rwx` to `dir` and every directory below it; never follows a symbolic link and
+/// leaves files as they are (removing a file needs only its directory's permission). Errors
+/// are left to the removal that follows, which names the path.
+fn restore_owner_access(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(metadata) = std::fs::symlink_metadata(dir) else {
+        return;
+    };
+    if !metadata.file_type().is_dir() {
+        return;
+    }
+    let mode = metadata.permissions().mode();
+    if mode & 0o700 != 0o700 {
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode | 0o700));
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        restore_owner_access(&entry.path());
+    }
+}
+
 fn cargo_prefix(linker: Option<&std::ffi::OsStr>, mold: Option<std::path::PathBuf>) -> Vec<String> {
     let mold = mold
         .filter(|_| linker != Some(std::ffi::OsStr::new("default")))
@@ -494,6 +527,36 @@ mod tests {
     use std::{collections::BTreeSet, ffi::OsStr, path::PathBuf};
 
     use super::*;
+
+    #[test]
+    fn the_scratch_tmp_is_cleared_also_with_a_directory_left_without_write_permission() {
+        use std::os::unix::fs::PermissionsExt;
+        let scratch = tempfile::tempdir().unwrap();
+        let tmp = scratch.path().join("tmp");
+        let locked = tmp.join(".tmpAbCd12");
+        std::fs::create_dir_all(locked.join("inner")).unwrap();
+        std::fs::write(locked.join("ui-preferences.json"), "{}").unwrap();
+        std::fs::write(locked.join("inner/file"), "x").unwrap();
+        std::fs::set_permissions(locked.join("inner"), std::fs::Permissions::from_mode(0o000))
+            .unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+        // A link out of the tmp directory is removed, never followed.
+        let outside = scratch.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o500)).unwrap();
+        std::os::unix::fs::symlink(&outside, tmp.join("link")).unwrap();
+
+        clear_scratch_tmp(&tmp).unwrap();
+
+        assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+        let mode = std::fs::metadata(&outside).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o500);
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // A missing tmp directory is created.
+        std::fs::remove_dir(&tmp).unwrap();
+        clear_scratch_tmp(&tmp).unwrap();
+        assert!(tmp.is_dir());
+    }
 
     #[test]
     fn the_free_space_is_given_in_gib_with_ties_rounded_up() {

@@ -240,9 +240,12 @@ fn resolver_dir(describe: &dyn Fn(&str) -> Option<Kind>) -> Option<String> {
     (describe(&dir) == Some(Kind::Dir)).then_some(dir)
 }
 
-/// The systemd scope around the sandbox: out of memory ends this run, not the desktop (the
-/// in-memory /tmp and HOME count against MemoryMax), and the desktop keeps priority for CPU
-/// and I/O. `--collect` removes the unit after a failure.
+/// The systemd scope around the sandbox: out of memory stays inside this run, not the desktop
+/// (the in-memory /tmp and HOME count against MemoryMax), and the desktop keeps priority for CPU
+/// and I/O. `OOMPolicy=continue` (ADR 0083): when the kernel's OOM killer ends a process of the
+/// scope (a test that a mutant makes allocate without bound), systemd leaves the rest of the run
+/// alone instead of stopping the scope; the killed test fails and its mutant counts as caught.
+/// `--collect` removes the unit after a failure.
 pub fn scope_args(unit: &str) -> Vec<String> {
     [
         "--user".to_owned(),
@@ -255,6 +258,8 @@ pub fn scope_args(unit: &str) -> Vec<String> {
         format!("MemoryMax={}", LIMITS.memory_max),
         "-p".to_owned(),
         "MemorySwapMax=0".to_owned(),
+        "-p".to_owned(),
+        "OOMPolicy=continue".to_owned(),
         "-p".to_owned(),
         format!("TasksMax={}", LIMITS.tasks_max),
         "-p".to_owned(),
@@ -406,7 +411,7 @@ mod tests {
     const GOLDEN_RUN: &str = "--unshare-all --die-with-parent --new-session --cap-drop ALL --clearenv --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/bin /sbin --symlink usr/lib /lib --symlink usr/lib /lib64 --ro-bind /etc /etc --proc /proc --dev /dev --size 4294967296 --tmpfs /tmp --dir /work --size 4294967296 --tmpfs /work/home --ro-bind <root>/src-gpui /work/src --bind <root>/src-gpui/target-mutants /work/out --ro-bind <root>/src-gpui/target-mutants/tools /work/out/tools --ro-bind <root>/LICENSE /work/out/tmp/LICENSE --ro-bind <root>/PRIVACY.md /work/out/tmp/PRIVACY.md --ro-bind <root>/packaging/flatpak/publisher.json /work/out/tmp/packaging/flatpak/publisher.json --ro-bind <root>/docs/design /work/out/tmp/docs/design --ro-bind /srv/someone/.cargo /work/cargo --ro-bind /srv/someone/.rustup /work/rustup --setenv PATH /work/out/tools/bin:/work/cargo/bin:/usr/local/bin:/usr/bin --setenv HOME /work/home --setenv XDG_DATA_HOME /work/home/.local/share --setenv XDG_CONFIG_HOME /work/home/.config --setenv XDG_CACHE_HOME /work/home/.cache --setenv XDG_STATE_HOME /work/home/.local/state --setenv XDG_RUNTIME_DIR /work/home/run --setenv TMPDIR /work/out/tmp --setenv LANG C.UTF-8 --setenv TERM dumb --setenv CARGO_HOME /work/cargo --setenv CARGO_BUILD_JOBS 8 --setenv CARGO_NET_OFFLINE true --setenv NEXTEST_PROFILE mutants --setenv RUSTUP_HOME /work/rustup --setenv RUSTUP_TOOLCHAIN 1.98.0 --chdir /work/src";
     const GOLDEN_INSTALL: &str = "--unshare-all --share-net --die-with-parent --new-session --cap-drop ALL --clearenv --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/bin /sbin --symlink usr/lib /lib --symlink usr/lib /lib64 --ro-bind /etc /etc --ro-bind /run/systemd/resolve /run/systemd/resolve --proc /proc --dev /dev --size 4294967296 --tmpfs /tmp --dir /work --size 4294967296 --tmpfs /work/home --ro-bind <root>/src-gpui /work/src --tmpfs /work/src/target --tmpfs /work/src/target-mutants --bind <root>/src-gpui/target-mutants /work/out --ro-bind /srv/someone/.cargo /work/cargo --ro-bind /srv/someone/.rustup /work/rustup --setenv PATH /work/out/tools/bin:/work/cargo/bin:/usr/local/bin:/usr/bin --setenv HOME /work/home --setenv XDG_DATA_HOME /work/home/.local/share --setenv XDG_CONFIG_HOME /work/home/.config --setenv XDG_CACHE_HOME /work/home/.cache --setenv XDG_STATE_HOME /work/home/.local/state --setenv XDG_RUNTIME_DIR /work/home/run --setenv TMPDIR /work/out/tmp --setenv LANG C.UTF-8 --setenv TERM xterm-256color --setenv CARGO_HOME /work/out/install-cargo-home --setenv CARGO_BUILD_JOBS 8 --setenv RUSTUP_HOME /work/rustup --setenv RUSTUP_TOOLCHAIN 1.98.0 --chdir /work/src";
     const GOLDEN_BARE: &str = "--unshare-all --die-with-parent --new-session --cap-drop ALL --clearenv --ro-bind /usr /usr --ro-bind /etc /etc --proc /proc --dev /dev --size 4294967296 --tmpfs /tmp --dir /work --size 4294967296 --tmpfs /work/home --ro-bind <root>/src-gpui /work/src --bind <root>/src-gpui/target-mutants /work/out --ro-bind <root>/src-gpui/target-mutants/tools /work/out/tools --setenv PATH /work/out/tools/bin:/usr/local/bin:/usr/bin --setenv HOME /work/home --setenv XDG_DATA_HOME /work/home/.local/share --setenv XDG_CONFIG_HOME /work/home/.config --setenv XDG_CACHE_HOME /work/home/.cache --setenv XDG_STATE_HOME /work/home/.local/state --setenv XDG_RUNTIME_DIR /work/home/run --setenv TMPDIR /work/out/tmp --setenv LANG C.UTF-8 --setenv TERM dumb --setenv CARGO_HOME /work/cargo --setenv CARGO_BUILD_JOBS 8 --setenv CARGO_NET_OFFLINE true --setenv NEXTEST_PROFILE mutants --chdir /work/src";
-    const GOLDEN_SCOPE: &str = "--user --scope --quiet --collect --unit tagrove-mutants-run-1 -p MemoryMax=16G -p MemorySwapMax=0 -p TasksMax=4096 -p CPUWeight=20 -p IOWeight=20 --";
+    const GOLDEN_SCOPE: &str = "--user --scope --quiet --collect --unit tagrove-mutants-run-1 -p MemoryMax=16G -p MemorySwapMax=0 -p OOMPolicy=continue -p TasksMax=4096 -p CPUWeight=20 -p IOWeight=20 --";
 
     #[test]
     fn the_arguments_are_those_of_the_javascript_runner_in_the_same_order() {
@@ -629,12 +634,13 @@ mod tests {
     }
 
     #[test]
-    fn the_systemd_scope_carries_the_memory_task_cpu_and_io_limits() {
+    fn the_systemd_scope_carries_the_memory_task_cpu_and_io_limits_and_survives_an_oom_kill() {
         let args = scope_args("tagrove-mutants-run-1");
         assert_eq!(&args[..2], ["--user", "--scope"]);
         for property in [
             "MemoryMax=16G",
             "MemorySwapMax=0",
+            "OOMPolicy=continue",
             "TasksMax=4096",
             "CPUWeight=20",
             "IOWeight=20",

@@ -91,7 +91,7 @@ cargo xtask gpui:fonts            # rebuild the static font instances in assets/
 cargo xtask gpui:fonts:check      # instances match instances.json and the sources
 cargo xtask rust:fmt && cargo xtask rust:clippy   # the whole workspace; clippy runs with -D warnings
 cargo xtask lock:sources          # every package of src-gpui/Cargo.lock comes from a reviewed source
-cargo xtask quality               # locales, rustfmt, clippy, lock sources, audit, tool/driver/packaging/privacy tests (no Rust tests besides xtask's, through test:tools)
+cargo xtask quality               # locales, rustfmt, clippy, lock sources, tool/driver/packaging/privacy tests (no Rust tests besides xtask's, through test:tools)
 cargo xtask test:all              # quality, then test:rust and test:e2e:gpui (display-bound)
 
 # Rust tests (nextest; test:*, rust:check and gpui:dev link with mold when it is on PATH, TAGROVE_LINKER=default opts out)

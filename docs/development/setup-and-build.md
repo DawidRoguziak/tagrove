@@ -109,11 +109,11 @@ What each `cargo xtask` command runs ([cargo xtask](#cargo-xtask)):
 | `cargo xtask test:rust` | `cargo nextest run --locked --workspace` through mold when installed: every Rust test of the workspace ([test runner](testing.md#test-runner)). |
 | `cargo xtask test:backend` / `test:client` / `test:gpui` | `cargo nextest run --locked` of `media_tagger_core` (unit tests and the integration binary `core`), `media_tagger_client` and `media_tagger_gpui`; `test:backend:integration` and `test:backend:e2e` run one module of `core` with `cargo test` ([test binaries](testing.md#test-binaries)). All go through mold when installed. |
 | `cargo xtask lock:sources` | `python3 scripts/lock-sources.py`: every package of `src-gpui/Cargo.lock` comes from a reviewed source. |
-| `cargo xtask audit:rust` | `cargo audit --file src-gpui/Cargo.lock`. Needs the network. |
+| `cargo xtask audit:rust` | `cargo audit --file src-gpui/Cargo.lock`. Needs the network. Run on demand; `quality` and `test:all` leave it out, so a newly published advisory does not block them. |
 | `cargo xtask locale:check` / `locale:generate` | `src-gpui/xtask/src/locale/` (`locale:generate [--overwrite]`): the locale contract, offline, and the machine-translation draft, which needs the network through `curl` ([localization](localization.md)). The tests are in `cargo xtask test:tools` (xtask) and `test:client`. |
 | `cargo xtask test:packaging` / `test:privacy` | The tests of the packaging; of the privacy gate. |
 | `cargo xtask test:tools` | The Python tests of the font and lock scripts and `cargo nextest run --locked -p xtask` (through mold when installed): the tests of the developer tools that are Rust or Python, among them the fake-`cargo` tests of `build:release` and `gpui:build:e2e`, the tests of the mold wrapper, those of the mutation runner's sandbox and those of the libraries of the window driver (the seeds, the fixtures, the display guard, the session files, the scenario catalogue; the ffmpeg-made files need `ffmpeg` and `ffprobe`), of the window driver and the session runner, and of `measure`. |
-| `cargo xtask quality` | `locale:check`, `rust:fmt`, `rust:clippy`, `lock:sources`, `audit:rust`, `test:tools` (with the tests of the window driver), `test:packaging`, `test:privacy`. |
+| `cargo xtask quality` | `locale:check`, `rust:fmt`, `rust:clippy`, `lock:sources`, `test:tools` (with the tests of the window driver), `test:packaging`, `test:privacy`. |
 | `cargo xtask test:all` | `quality`, then `test:rust` and `test:e2e:gpui` (display-bound and serial). |
 | `cargo xtask privacy:check` | The repository privacy gate (Gitleaks and the history scanner). |
 | `cargo xtask build:linux:docker` | `bash ./scripts/build-linux-docker.sh`: the Docker packages above. |

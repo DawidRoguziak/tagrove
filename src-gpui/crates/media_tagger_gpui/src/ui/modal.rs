@@ -36,7 +36,7 @@ use super::{
     fonts,
     icon::Icon,
     layers::{self, LayerOptions},
-    theme::{self, box_shadows, color, weight},
+    theme::{self, color, shadows_beneath, weight},
 };
 use crate::control::hooks::{self, Target};
 
@@ -136,6 +136,11 @@ impl ModalState {
         self.presence.opacity(self.now(cx))
     }
 
+    /// Vertical settle offset in pixels (`6px -> 0` while opening, `0` otherwise).
+    pub fn translate_y(&self, cx: &App) -> f32 {
+        self.presence.translate_y(self.now(cx))
+    }
+
     pub fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.presence.is_open() == open {
             return;
@@ -210,8 +215,14 @@ impl ModalState {
 }
 
 /// The dialog surface of `UiModal` (`media_tagger_client::controls::dialog_visuals`):
-/// a 24 px card with a hairline edge, padded as the viewport allows.
+/// a 12 px card with a 1px `border_default` edge, padded as the viewport allows.
 pub fn modal_surface(theme: Theme, viewport_width: f32) -> gpui::Div {
+    modal_surface_at(theme, viewport_width, 1.0)
+}
+
+/// [`modal_surface`] drawn at `opacity`: strips outer drop shadows while `opacity < 1.0`
+/// so GPUI's `fs_shadow` never darkens the fading surface (`shadows_beneath`).
+pub fn modal_surface_at(theme: Theme, viewport_width: f32, opacity: f32) -> gpui::Div {
     let visuals = dialog_visuals(theme.tokens());
     div()
         .rounded(px(visuals.radius))
@@ -219,7 +230,11 @@ pub fn modal_surface(theme: Theme, viewport_width: f32) -> gpui::Div {
         .border_color(color(visuals.border))
         .bg(color(visuals.background))
         .p(px(ModalSize::content_padding(viewport_width)))
-        .shadow(box_shadows(visuals.shadows))
+        .shadow(shadows_beneath(
+            visuals.shadows,
+            visuals.background,
+            opacity,
+        ))
 }
 
 /// The backdrop colour: the theme's scrim.
@@ -243,8 +258,8 @@ pub fn title(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
 
 /// The side of the icon that leads a dialog's header, in pixels.
 pub const HEADER_ICON_SIZE: f32 = 18.0;
-/// The side of the header's close button.
-pub const HEADER_CLOSE_SIZE: f32 = 32.0;
+/// The side of the header's close button (`28×28` per Precision Studio).
+pub const HEADER_CLOSE_SIZE: f32 = 28.0;
 /// The debug selector of the header's close button.
 pub const HEADER_CLOSE_SELECTOR: &str = "modal-close";
 
@@ -303,6 +318,42 @@ pub fn header(
         .when_some(close, |header, close| {
             header.child(hooks::target(Target::Button("common.close"), close))
         })
+}
+
+/// Padded Precision Studio modal header band (`14px 18px`, bottom `border_subtle` hairline)
+/// for flush modals (`Modal::flush(true)`).
+pub fn header_band(
+    theme: Theme,
+    icon: Option<IconName>,
+    text: impl Into<SharedString>,
+    badge: Option<AnyElement>,
+    close: Option<Button>,
+) -> gpui::Div {
+    let visuals = dialog_visuals(theme.tokens());
+    div()
+        .px(px(visuals.header_padding_x))
+        .py(px(visuals.header_padding_y))
+        .border_b_1()
+        .border_color(color(visuals.header_border))
+        .child(header(theme, icon, text, badge, close))
+}
+
+/// Padded Precision Studio modal footer band (`12px 18px` on `bg_sidebar`, top
+/// `border_subtle` hairline, rounded bottom corners matching `RADII.lg` so `overflow_hidden`
+/// never clips corners square).
+pub fn footer_band(theme: Theme) -> gpui::Div {
+    let visuals = dialog_visuals(theme.tokens());
+    div()
+        .flex()
+        .items_center()
+        .justify_end()
+        .gap(px(8.))
+        .px(px(visuals.footer_padding_x))
+        .py(px(visuals.footer_padding_y))
+        .bg(color(visuals.footer_background))
+        .border_t_1()
+        .border_color(color(visuals.footer_border))
+        .rounded_b(px(visuals.radius))
 }
 
 /// Adds a handler of the owner's to the dialog's content.
@@ -428,6 +479,7 @@ impl RenderOnce for Modal {
         let theme = self.theme.unwrap_or_else(|| theme::active(cx));
         let open = state.is_open();
         let opacity = state.opacity(cx);
+        let slide_y = state.translate_y(cx);
         if !state.presence.is_settled(state.now(cx)) {
             window.request_animation_frame();
         }
@@ -438,9 +490,10 @@ impl RenderOnce for Modal {
         let viewport = window_box.size;
         let width = f32::from(viewport.width);
 
-        let content = modal_surface(theme, width)
+        let content = modal_surface_at(theme, width, opacity)
             .id((self.id.clone(), "dialog"))
             .relative()
+            .when(slide_y != 0.0, |content| content.top(px(slide_y)))
             .w(px(self.size.width(width)))
             .when(self.flush, |content| content.p_0())
             .when_some(self.height, |content, height| content.h(px(height)))
@@ -492,7 +545,7 @@ impl RenderOnce for Modal {
             })
             .child(content);
         deferred(anchored().position(window_box.origin).child(overlay))
-            .with_priority(1)
+            .with_priority(layers::priority::MODAL)
             .into_any_element()
     }
 }

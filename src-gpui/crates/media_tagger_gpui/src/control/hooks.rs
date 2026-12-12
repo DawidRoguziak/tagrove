@@ -196,3 +196,13 @@ pub fn busy_for(reason: Busy, duration: Duration) {
     #[cfg(not(any(e2e_profile, test)))]
     let _ = (reason, duration);
 }
+
+#[cfg(test)]
+pub(crate) fn pending_busy(now: std::time::Instant) -> Vec<Busy> {
+    super::state::pending(now)
+}
+
+#[cfg(test)]
+pub(crate) fn clear_busy(reason: Busy) {
+    super::state::clear(reason);
+}

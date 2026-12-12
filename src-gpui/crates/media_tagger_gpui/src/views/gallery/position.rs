@@ -157,6 +157,7 @@ fn rail_layer(
                     .children(children),
             ),
     )
+    .with_priority(crate::ui::layers::priority::SCROLLBAR)
 }
 
 impl GalleryView {
@@ -376,11 +377,14 @@ impl GalleryView {
                     .bg(color(visuals.thumb)),
             )
             .when(focus_visible, |bar| {
-                bar.child(deferred(focus_ring(
-                    visuals.focus_ring,
-                    SCROLLBAR_WIDTH / 2.0,
-                    RingBorder::NONE,
-                )))
+                bar.child(
+                    deferred(focus_ring(
+                        visuals.focus_ring,
+                        SCROLLBAR_WIDTH / 2.0,
+                        RingBorder::NONE,
+                    ))
+                    .with_priority(crate::ui::layers::priority::SCROLLBAR),
+                )
             })
             .child(drag_listeners(
                 cx.entity().downgrade(),

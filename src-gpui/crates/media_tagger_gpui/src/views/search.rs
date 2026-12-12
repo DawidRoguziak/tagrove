@@ -646,7 +646,7 @@ impl SearchBar {
                 .mt(px(list::GAP))
                 .max_h(px(max_height)),
         )
-        .with_priority(1)
+        .with_priority(crate::ui::layers::priority::POPOVER)
         .into_any_element()
     }
 }
@@ -698,6 +698,7 @@ fn chip_element(
             }
         });
     let target = chip_remove_target(index);
+    let border = chip_layout::border(theme.tokens(), chip.kind, colors.custom_background);
     TagChip::new(
         ("search-chip", index),
         chip.label.clone(),
@@ -706,6 +707,7 @@ fn chip_element(
         theme,
     )
     .mono(chip.kind == ChipKind::Operator)
+    .border_color(Some(border))
     .icon(icon_of(look, icons))
     .icon_selector(chip_icon_selector(index))
     .remove(Some(

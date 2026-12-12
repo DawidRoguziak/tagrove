@@ -1232,10 +1232,11 @@ fn the_page_and_an_unfolded_text_have_overlay_scrollbars(cx: &mut TestAppContext
     assert_eq!(shown.opacity, 1.0);
     assert!(shown.thumb.top() > shown.track.top());
 
-    // A press at the end of its track goes to the end of the page, and the thumb is
-    // then dragged back to the top; the page stays the one shown.
-    let x = shown.zone.center().x;
-    let end = point(x, shown.track.bottom() - px(1.0));
+    // A press at the end of its track (clear of the 4px East / 8px SouthEast window
+    // resize grips) goes to the end of the page, and the thumb is then dragged back
+    // to the top; the page stays the one shown.
+    let x = shown.zone.left() + px(2.0);
+    let end = point(x, shown.track.bottom() - px(3.0));
     cx.simulate_mouse_move(end, None, Modifiers::none());
     cx.simulate_mouse_down(end, gpui::MouseButton::Left, Modifiers::none());
     settle(&fixture, &mut cx);

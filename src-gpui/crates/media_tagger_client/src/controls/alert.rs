@@ -1,4 +1,6 @@
-//! `UiAlert`: an inline message with an optional title, tinted by its tone (design v2).
+//! `UiAlert`: an inline message with an optional title in Design System v3.1 — Precision Studio
+//! (`docs/design-v3/components.md` §12): opaque `bg_elevated`, `1px border_default`, `3px` left
+//! semantic accent bar (`accent` / `success` / `warning` / `danger`), `RADII.md` (8 px).
 
 use crate::theme::{Rgba, ThemeTokens, RADII, TYPOGRAPHY};
 
@@ -6,59 +8,58 @@ use crate::theme::{Rgba, ThemeTokens, RADII, TYPOGRAPHY};
 pub enum AlertTone {
     #[default]
     Info,
+    Success,
     Warning,
     Error,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AlertVisuals {
-    /// An error takes `error_container`. Info and warning are a tint of their colour
-    /// over the surface (`primary` at 12 %, `warning` at 16 %): a full container would
-    /// shout for a message that only informs.
+    /// Opaque `bg_elevated`.
     pub background: Rgba,
-    /// The 1px edge: the fill's colour for an error, the tint's colour at 40 % (info)
-    /// or 50 % (warning).
+    /// `1px border_default`.
     pub border: Rgba,
-    /// The title: `on_error_container` for an error, `on_surface` otherwise.
+    /// `3px` left semantic accent bar (`accent` / `success` / `warning` / `danger`).
+    pub accent_bar: Rgba,
+    pub accent_bar_width: f32,
+    /// The title: `text_primary`.
     pub title: Rgba,
-    /// The message, in the title's colour.
+    /// The message: `text_secondary`.
     pub body: Rgba,
-    /// `rounded-md` (12).
+    /// `RADII.md` (8 px).
     pub radius: f32,
-    /// `px-3.5`
+    /// `14px` horizontal padding.
     pub padding_x: f32,
-    /// `py-3`
+    /// `10px` vertical padding.
     pub padding_y: f32,
-    /// `label-md`'s size.
+    /// `body-sm`: `12/17`.
     pub font_size: f32,
-    /// `leading-5`
     pub line_height: f32,
     pub title_weight: f32,
-    /// `mt-0.5` of the message below a title.
+    /// Gap below a title (`2px`).
     pub title_gap: f32,
 }
 
 pub fn alert_visuals(tokens: &ThemeTokens, tone: AlertTone) -> AlertVisuals {
     let roles = &tokens.roles;
-    let (background, border, text) = match tone {
-        AlertTone::Info => (roles.accent_subtle, roles.accent_border, roles.text_primary),
-        AlertTone::Error => (roles.danger_subtle, roles.danger_border, roles.danger),
-        AlertTone::Warning => (
-            roles.warning_subtle,
-            roles.warning.with_alpha_percent(50),
-            roles.text_primary,
-        ),
+    let accent_bar = match tone {
+        AlertTone::Info => roles.accent,
+        AlertTone::Success => roles.success,
+        AlertTone::Warning => roles.warning,
+        AlertTone::Error => roles.danger,
     };
     AlertVisuals {
-        background,
-        border,
-        title: text,
-        body: text,
+        background: roles.bg_elevated,
+        border: roles.border_default,
+        accent_bar,
+        accent_bar_width: 3.0,
+        title: roles.text_primary,
+        body: roles.text_secondary,
         radius: RADII.md,
         padding_x: 14.0,
-        padding_y: 12.0,
-        font_size: TYPOGRAPHY.label_sm.size,
-        line_height: 20.0,
+        padding_y: 10.0,
+        font_size: TYPOGRAPHY.body_sm.size,
+        line_height: TYPOGRAPHY.body_sm.line_height_px(),
         title_weight: TYPOGRAPHY.weight_semibold,
         title_gap: 2.0,
     }
@@ -70,31 +71,37 @@ mod tests {
     use crate::theme::Theme;
 
     #[test]
-    fn an_error_takes_its_container_and_info_and_warning_a_tint() {
+    fn alerts_use_elevated_surface_with_semantic_left_accent_bar() {
         for theme in Theme::ALL {
             let tokens = theme.tokens();
             let roles = &tokens.roles;
-            let error = alert_visuals(tokens, AlertTone::Error);
-            assert_eq!(
-                (error.background, error.border),
-                (roles.danger_subtle, roles.danger_border)
-            );
-            assert_eq!((error.title, error.body), (roles.danger, roles.danger));
-            let info = alert_visuals(tokens, AlertTone::Info);
-            assert_eq!(info.background, roles.accent_subtle);
-            assert_eq!(info.border, roles.accent_border);
-            assert_eq!(
-                (info.title, info.body),
-                (roles.text_primary, roles.text_primary)
-            );
-            let warning = alert_visuals(tokens, AlertTone::Warning);
-            assert_eq!(warning.background, roles.warning_subtle);
-            assert_eq!(warning.border, roles.warning.with_alpha_percent(50));
-            assert_eq!(
-                (warning.title, warning.body),
-                (roles.text_primary, roles.text_primary)
-            );
-            assert_eq!(warning.radius, RADII.md);
+            for (tone, expected_bar) in [
+                (AlertTone::Info, roles.accent),
+                (AlertTone::Success, roles.success),
+                (AlertTone::Warning, roles.warning),
+                (AlertTone::Error, roles.danger),
+            ] {
+                let visuals = alert_visuals(tokens, tone);
+                assert_eq!(visuals.background, roles.bg_elevated);
+                assert!(visuals.background.is_opaque());
+                assert_eq!(visuals.border, roles.border_default);
+                assert_eq!(visuals.accent_bar, expected_bar);
+                assert_eq!(visuals.accent_bar_width, 3.0);
+                assert_eq!(
+                    (visuals.title, visuals.body),
+                    (roles.text_primary, roles.text_secondary)
+                );
+                assert_eq!(
+                    (
+                        visuals.radius,
+                        visuals.padding_x,
+                        visuals.padding_y,
+                        visuals.font_size,
+                        visuals.line_height,
+                    ),
+                    (RADII.md, 14.0, 10.0, 12.0, 17.0)
+                );
+            }
         }
         assert_eq!(AlertTone::default(), AlertTone::Info);
     }

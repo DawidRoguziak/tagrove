@@ -1,0 +1,560 @@
+//! `Disclosure`: shared progressive collapsible section (`docs/design-v3/components.md` §4 &
+//! `docs/design-v3/motion.md`):
+//!
+//! - Trigger: `34px`, `RADII.sm` (6 px) on `bg_sidebar` + `1px border_subtle` (or transparent
+//!   [`DisclosureStyle::Flush`] for Lightbox Information), `14px` [`IconName::ChevronRight`]
+//!   rotated `0° → 90°` (`110ms ease-out`), `label_sm` title, optional right `summary`
+//!   (`mono_sm` in `accent_text` or `text_muted`).
+//! - Content: conditionally mounted while present, animated `opacity 0 → 1` +
+//!   `translateY(-4px → 0)` in `150ms ease-out` / `110ms ease-in` (`0ms` with zero frames
+//!   under [`super::motion::effective_reduce_motion`]), registering
+//!   `hooks::busy_for(Busy::UiTransition, duration)` on toggle (never `Busy::Animation`).
+
+use std::{rc::Rc, time::Duration};
+
+use gpui::{
+    div, prelude::*, px, AnyElement, App, Context, ElementId, Entity, EventEmitter, FocusHandle,
+    Focusable, Role, SharedString, Task, Toggled, Window,
+};
+use media_tagger_client::{
+    controls::{disclosure_visuals, DisclosurePresence, DisclosureStyle},
+    icons::IconName,
+    overlay::Phase,
+    probe::Busy,
+    theme::Theme,
+};
+
+use super::{
+    focus_visible, fonts,
+    icon::Icon,
+    motion,
+    theme::{self, color, focus_ring, weight, RingBorder},
+};
+use crate::control::hooks;
+
+/// Emitted by [`DisclosureState`] when toggled through [`DisclosureState::toggle`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisclosureEvent {
+    Toggle(bool),
+}
+
+/// View-local entity owning a disclosure's expand/collapse transition and focus handle.
+pub struct DisclosureState {
+    presence: DisclosurePresence,
+    focus_handle: FocusHandle,
+    origin: std::time::Instant,
+    timer: Option<Task<()>>,
+}
+
+impl EventEmitter<DisclosureEvent> for DisclosureState {}
+
+impl Focusable for DisclosureState {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl DisclosureState {
+    /// Creates a disclosure settled in `open` (`Open` if true, `Hidden` if false).
+    pub fn new(open: bool, cx: &mut Context<Self>) -> Self {
+        let origin = cx.background_executor().now();
+        Self {
+            presence: DisclosurePresence::new(
+                open,
+                motion::effective_reduce_motion(cx),
+                Duration::ZERO,
+            ),
+            focus_handle: cx.focus_handle().tab_stop(true),
+            origin,
+            timer: None,
+        }
+    }
+
+    fn now(&self, cx: &App) -> Duration {
+        cx.background_executor()
+            .now()
+            .saturating_duration_since(self.origin)
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.presence.is_open()
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.presence.phase()
+    }
+
+    /// Expanded, or still fading out.
+    pub fn is_present(&self) -> bool {
+        self.presence.is_present()
+    }
+
+    pub fn is_animating(&self, cx: &App) -> bool {
+        !self.presence.is_settled(self.now(cx))
+    }
+
+    pub fn opacity(&self, cx: &App) -> f32 {
+        self.presence.opacity(self.now(cx))
+    }
+
+    pub fn offset_y(&self, cx: &App) -> f32 {
+        self.presence.offset_y(self.now(cx))
+    }
+
+    pub fn chevron_turn(&self, cx: &App) -> f32 {
+        self.presence.chevron_turn(self.now(cx))
+    }
+
+    /// Expands or collapses the disclosure. Registers `hooks::busy_for(Busy::UiTransition, ..)`
+    /// when animated; snaps immediately with zero timers under `effective_reduce_motion(cx)`.
+    pub fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.presence.is_open() == open {
+            return;
+        }
+        self.presence
+            .set_reduced_motion(motion::effective_reduce_motion(cx));
+        let now = self.now(cx);
+        let timer = self.presence.set_open(open, now);
+        self.timer = timer.map(|(generation, duration)| {
+            hooks::busy_for(Busy::UiTransition, duration);
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(duration).await;
+                this.update_in(cx, |state, window, cx| {
+                    if state.presence.finish(generation) {
+                        cx.notify();
+                        window.refresh();
+                    }
+                })
+                .ok();
+            })
+        });
+        cx.notify();
+        window.refresh();
+    }
+
+    /// Flips open state and emits [`DisclosureEvent::Toggle`].
+    pub fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = !self.is_open();
+        self.set_open(next, window, cx);
+        cx.emit(DisclosureEvent::Toggle(next));
+    }
+}
+
+type ToggleHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
+#[derive(IntoElement)]
+pub struct Disclosure {
+    id: ElementId,
+    state: Entity<DisclosureState>,
+    title: SharedString,
+    summary: Option<(SharedString, bool)>,
+    style: DisclosureStyle,
+    theme: Option<Theme>,
+    trigger_selector: Option<SharedString>,
+    panel_selector: Option<SharedString>,
+    on_toggle: Option<ToggleHandler>,
+    children: Vec<AnyElement>,
+}
+
+impl Disclosure {
+    pub fn new(
+        id: impl Into<ElementId>,
+        state: &Entity<DisclosureState>,
+        title: impl Into<SharedString>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            state: state.clone(),
+            title: title.into(),
+            summary: None,
+            style: DisclosureStyle::default(),
+            theme: None,
+            trigger_selector: None,
+            panel_selector: None,
+            on_toggle: None,
+            children: Vec::new(),
+        }
+    }
+
+    /// Visual surface of the trigger (`Surface` default, `Flush` for transparent Lightbox Info).
+    pub fn style(mut self, style: DisclosureStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Optional right-aligned `mono_sm` summary badge (`active`: `accent_text`, else `text_muted`).
+    pub fn summary(mut self, text: impl Into<SharedString>, active: bool) -> Self {
+        self.summary = Some((text.into(), active));
+        self
+    }
+
+    pub fn theme(mut self, theme: impl Into<Theme>) -> Self {
+        self.theme = Some(theme.into());
+        self
+    }
+
+    pub fn trigger_selector(mut self, selector: impl Into<SharedString>) -> Self {
+        self.trigger_selector = Some(selector.into());
+        self
+    }
+
+    pub fn panel_selector(mut self, selector: impl Into<SharedString>) -> Self {
+        self.panel_selector = Some(selector.into());
+        self
+    }
+
+    /// Custom toggle handler (receives the requested `next_open` state). When omitted,
+    /// clicking the trigger calls [`DisclosureState::toggle`] directly.
+    pub fn on_toggle(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_toggle = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl ParentElement for Disclosure {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.children.extend(elements);
+    }
+}
+
+impl RenderOnce for Disclosure {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = self.theme.unwrap_or_else(|| theme::active(cx));
+        let visuals = disclosure_visuals(theme.tokens(), self.style);
+        let state = self.state.read(cx);
+        let open = state.is_open();
+        let present = state.is_present();
+        let opacity = state.opacity(cx);
+        let offset_y = state.offset_y(cx);
+        let chevron_turn = state.chevron_turn(cx);
+        let focus_handle = state.focus_handle.clone();
+        if state.is_animating(cx) {
+            window.request_animation_frame();
+        }
+        let focus_visible = focus_visible::ring_shows(&focus_handle, window, cx);
+        let chevron_color = if open {
+            visuals.chevron_open
+        } else {
+            visuals.chevron
+        };
+        let state_entity = self.state.clone();
+        let on_toggle = self.on_toggle;
+
+        let trigger = div()
+            .id((self.id.clone(), "trigger"))
+            .role(Role::Button)
+            .aria_label(self.title.clone())
+            .aria_toggled(if open { Toggled::True } else { Toggled::False })
+            .track_focus(&focus_handle)
+            .relative()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(visuals.trigger_gap))
+            .w_full()
+            .h(px(visuals.trigger_height))
+            .px(px(visuals.trigger_padding_x))
+            .rounded(px(visuals.trigger_radius))
+            .border_1()
+            .border_color(color(visuals.border))
+            .bg(color(visuals.background))
+            .cursor_pointer()
+            .hover(move |style| {
+                style
+                    .bg(color(visuals.hover_background))
+                    .border_color(color(visuals.hover_border))
+            })
+            .when_some(self.trigger_selector, |trigger, selector| {
+                trigger.debug_selector(move || selector.to_string())
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .min_w_0()
+                    .gap(px(visuals.left_gap))
+                    .child(
+                        Icon::new(IconName::ChevronRight)
+                            .size(visuals.chevron_size)
+                            .rotate_turns(chevron_turn)
+                            .color(color(chevron_color)),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .font_family(fonts::SANS)
+                            .text_size(px(visuals.title_size))
+                            .line_height(px(visuals.title_line_height))
+                            .font_weight(weight(visuals.title_weight))
+                            .text_color(color(visuals.title))
+                            .whitespace_nowrap()
+                            .child(self.title),
+                    ),
+            )
+            .when_some(self.summary, |trigger, (summary, active)| {
+                trigger.child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .font_family(fonts::MONO)
+                        .text_size(px(visuals.summary_size))
+                        .line_height(px(visuals.summary_line_height))
+                        .font_weight(weight(visuals.summary_weight))
+                        .text_color(color(if active {
+                            visuals.summary_active
+                        } else {
+                            visuals.summary
+                        }))
+                        .whitespace_nowrap()
+                        .child(summary),
+                )
+            })
+            .when(focus_visible, |trigger| {
+                trigger.child(focus_ring(
+                    visuals.focus_ring,
+                    visuals.trigger_radius,
+                    RingBorder::all(1.0),
+                ))
+            })
+            .on_click(move |_, window, cx| match &on_toggle {
+                Some(handler) => handler(!open, window, cx),
+                None => state_entity.update(cx, |state, cx| state.toggle(window, cx)),
+            });
+
+        div()
+            .id(self.id)
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(trigger)
+            .when(present, |container| {
+                let panel = div()
+                    .relative()
+                    .when(offset_y != 0.0, |panel| panel.top(px(offset_y)))
+                    .opacity(opacity)
+                    .when_some(self.panel_selector, |panel, selector| {
+                        panel.debug_selector(move || selector.to_string())
+                    })
+                    .children(self.children)
+                    .when(!open, |panel| {
+                        panel.child(div().id("disclosure-inert").absolute().inset_0().occlude())
+                    });
+                container.child(panel)
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use gpui::{
+        div, prelude::*, px, Context, Entity, Modifiers, TestAppContext, VisualTestContext, Window,
+    };
+    use media_tagger_client::{
+        controls::{DisclosureStyle, CHEVRON_OPEN_TURN},
+        overlay::Phase,
+        prefs::MotionPreference,
+        probe::Busy,
+        theme::ThemeName,
+    };
+
+    use super::{Disclosure, DisclosureState};
+    use crate::{
+        control::hooks,
+        ui::{self, layers, motion, theme::app_root},
+    };
+
+    struct Board {
+        surface: Entity<DisclosureState>,
+        flush: Entity<DisclosureState>,
+    }
+
+    impl Board {
+        fn new(cx: &mut Context<Self>) -> Self {
+            Self {
+                surface: cx.new(|cx| DisclosureState::new(false, cx)),
+                flush: cx.new(|cx| DisclosureState::new(true, cx)),
+            }
+        }
+    }
+
+    impl Render for Board {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            app_root(layers::root(cx), ThemeName::Dark)
+                .flex()
+                .flex_col()
+                .gap_3()
+                .p_4()
+                .child(
+                    Disclosure::new("advanced", &self.surface, "Advanced")
+                        .summary("2 meta-tags", true)
+                        .trigger_selector("adv-trigger")
+                        .panel_selector("adv-panel")
+                        .child(div().h(px(40.)).child("Advanced body")),
+                )
+                .child(
+                    Disclosure::new("info", &self.flush, "Information")
+                        .style(DisclosureStyle::Flush)
+                        .trigger_selector("info-trigger")
+                        .panel_selector("info-panel")
+                        .child(div().h(px(24.)).child("File info")),
+                )
+        }
+    }
+
+    fn open(cx: &mut TestAppContext) -> (Entity<Board>, VisualTestContext) {
+        cx.update(|cx| {
+            ui::init(cx);
+            motion::set_active(MotionPreference::Full, cx);
+        });
+        let window = cx.add_window(|_, cx| Board::new(cx));
+        let board = window.root(cx).expect("board");
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| {
+            window.activate_window();
+            layers::focus_root(window, cx);
+        });
+        cx.run_until_parked();
+        (board, cx)
+    }
+
+    #[gpui::test]
+    fn disclosure_animates_open_and_close_and_signals_ui_transition(cx: &mut TestAppContext) {
+        hooks::clear_busy(Busy::UiTransition);
+        hooks::clear_busy(Busy::Animation);
+        let (board, mut cx) = open(cx);
+        let state = board.read_with(&cx, |b, _| b.surface.clone());
+
+        let trigger = cx.debug_bounds("adv-trigger").expect("trigger drawn");
+        assert_eq!(f32::from(trigger.size.height), 34.0);
+        assert!(cx.debug_bounds("adv-panel").is_none(), "starts collapsed");
+        assert!(cx.debug_bounds("info-panel").is_some(), "flush starts open");
+
+        // Click trigger to expand.
+        cx.simulate_click(trigger.center(), Modifiers::none());
+        cx.run_until_parked();
+
+        let pending = hooks::pending_busy(Instant::now());
+        assert!(
+            pending.contains(&Busy::UiTransition),
+            "must register Busy::UiTransition: {pending:?}"
+        );
+        assert!(
+            !pending.contains(&Busy::Animation),
+            "must never register Busy::Animation"
+        );
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Opening);
+        assert!(cx.debug_bounds("adv-panel").is_some());
+
+        // Mid-transition: opacity rising, offset approaching 0, chevron rotating.
+        cx.executor().advance_clock(Duration::from_millis(75));
+        cx.run_until_parked();
+        let (opacity, offset, turn) = state.read_with(&cx, |s, cx| {
+            (s.opacity(cx), s.offset_y(cx), s.chevron_turn(cx))
+        });
+        assert!(opacity > 0.7 && opacity < 1.0, "opacity={opacity}");
+        assert!(offset < 0.0 && offset > -4.0, "offset={offset}");
+        assert!(turn > 0.0 && turn <= CHEVRON_OPEN_TURN, "turn={turn}");
+
+        // Settle after 150ms.
+        cx.executor().advance_clock(Duration::from_millis(80));
+        cx.run_until_parked();
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Open);
+        assert_eq!(state.read_with(&cx, |s, cx| s.opacity(cx)), 1.0);
+        assert_eq!(state.read_with(&cx, |s, cx| s.offset_y(cx)), 0.0);
+        assert_eq!(
+            state.read_with(&cx, |s, cx| s.chevron_turn(cx)),
+            CHEVRON_OPEN_TURN
+        );
+
+        // Collapse over 110ms.
+        hooks::clear_busy(Busy::UiTransition);
+        cx.simulate_click(trigger.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert!(hooks::pending_busy(Instant::now()).contains(&Busy::UiTransition));
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Closing);
+        assert!(
+            cx.debug_bounds("adv-panel").is_some(),
+            "panel stays mounted while fading out"
+        );
+
+        cx.executor().advance_clock(Duration::from_millis(120));
+        cx.run_until_parked();
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Hidden);
+        assert!(cx.debug_bounds("adv-panel").is_none());
+    }
+
+    #[gpui::test]
+    fn disclosure_snaps_instantly_under_reduced_motion(cx: &mut TestAppContext) {
+        hooks::clear_busy(Busy::UiTransition);
+        let (board, mut cx) = open(cx);
+        cx.update(|_, cx| motion::set_active(MotionPreference::Reduce, cx));
+        cx.run_until_parked();
+
+        let state = board.read_with(&cx, |b, _| b.surface.clone());
+        let trigger = cx.debug_bounds("adv-trigger").expect("trigger");
+
+        cx.simulate_click(trigger.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Open);
+        assert!(!state.read_with(&cx, |s, cx| s.is_animating(cx)));
+        assert_eq!(
+            state.read_with(&cx, |s, cx| s.chevron_turn(cx)),
+            CHEVRON_OPEN_TURN
+        );
+        assert!(
+            !hooks::pending_busy(Instant::now()).contains(&Busy::UiTransition),
+            "reduced motion schedules no busy timer"
+        );
+
+        cx.simulate_click(trigger.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Hidden);
+        assert!(cx.debug_bounds("adv-panel").is_none());
+    }
+
+    #[gpui::test]
+    fn programmatic_set_open_and_timer_settled_collapse_refresh_window_without_observe(
+        cx: &mut TestAppContext,
+    ) {
+        let (board, mut cx) = open(cx);
+        let state = board.read_with(&cx, |b, _| b.surface.clone());
+        assert!(cx.debug_bounds("adv-panel").is_none(), "starts collapsed");
+
+        // Programmatic open without any view observing `DisclosureState`:
+        // `window.refresh()` must mount the panel on the next draw.
+        cx.update(|window, cx| {
+            state.update(cx, |s, cx| s.set_open(true, window, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Opening);
+        assert!(
+            cx.debug_bounds("adv-panel").is_some(),
+            "programmatic set_open(true) must refresh the window and mount the panel"
+        );
+
+        // Settle the open transition (150ms).
+        cx.executor().advance_clock(Duration::from_millis(160));
+        cx.run_until_parked();
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Open);
+
+        // Programmatic collapse: panel stays mounted while closing, then unmounts once
+        // the 110ms timer settles and calls `window.refresh()` — even if a frame lands
+        // right at the end of the fade before the timer fires.
+        cx.update(|window, cx| {
+            state.update(cx, |s, cx| s.set_open(false, window, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Closing);
+        assert!(cx.debug_bounds("adv-panel").is_some());
+
+        cx.executor().advance_clock(Duration::from_millis(110));
+        cx.run_until_parked();
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Hidden);
+        assert!(
+            cx.debug_bounds("adv-panel").is_none(),
+            "timer-settled collapse must refresh the window and unmount the panel"
+        );
+    }
+}

@@ -1,6 +1,8 @@
 //! `UiAlert`: a message with an optional title, announced as an alert.
 
-use gpui::{div, prelude::*, px, AnyElement, App, ElementId, Role, SharedString, Window};
+use gpui::{
+    div, point, prelude::*, px, AnyElement, App, BoxShadow, ElementId, Role, SharedString, Window,
+};
 use media_tagger_client::{
     controls::{alert_visuals, AlertTone},
     theme::Theme,
@@ -80,6 +82,14 @@ impl RenderOnce for Alert {
             .border_1()
             .border_color(color(visuals.border))
             .bg(color(visuals.background))
+            .shadow(vec![BoxShadow {
+                color: color(visuals.accent_bar),
+                // Add 1px so a full `accent_bar_width` (3px) bar remains visible inside the 1px border.
+                offset: point(px(visuals.accent_bar_width + 1.0), px(0.)),
+                blur_radius: px(0.),
+                spread_radius: px(0.),
+                inset: true,
+            }])
             .px(px(visuals.padding_x))
             .py(px(visuals.padding_y))
             .text_size(px(visuals.font_size))

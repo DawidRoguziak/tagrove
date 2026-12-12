@@ -274,7 +274,8 @@ impl SegmentedControl {
             .map(|option| option.label.as_ref())
             .collect();
         let selected = self.selected();
-        let animate = std::mem::take(&mut self.changed);
+        let animate =
+            std::mem::take(&mut self.changed) && !super::motion::effective_reduce_motion(cx);
         let next = match self.track.measure(&rects, &labels, selected, animate) {
             Measure::Unchanged => return,
             Measure::Hidden => Highlight::Hidden,
@@ -318,15 +319,21 @@ impl Render for SegmentedControl {
         }
         let keyboard = focus_visible::is_visible(window, cx);
 
+        let reduce_motion = super::motion::effective_reduce_motion(cx);
         let highlight_base = div()
             .debug_selector(|| "segmented-highlight".into())
             .absolute()
             .rounded(px(visuals.label_radius))
+            .border_1()
+            .border_color(color(visuals.highlight_border))
             .bg(color(visuals.highlight))
             .shadow(box_shadows(visuals.highlight_shadows));
         let highlight = match self.highlight {
             Highlight::Hidden => div().absolute().size_0().into_any_element(),
             Highlight::At(rect) => place(highlight_base, rect).into_any_element(),
+            Highlight::Sliding { to, .. } if reduce_motion => {
+                place(highlight_base, to).into_any_element()
+            }
             Highlight::Sliding {
                 from,
                 to,
@@ -358,7 +365,11 @@ impl Render for SegmentedControl {
                 .aria_size_of_set(self.options.len())
                 .track_focus(handle)
                 .relative()
+                .flex()
                 .flex_none()
+                .items_center()
+                .justify_center()
+                .h(px(visuals.segment_height))
                 .px(px(visuals.label_padding_x))
                 .py(px(visuals.label_padding_y))
                 .rounded(px(visuals.label_radius))
@@ -366,10 +377,19 @@ impl Render for SegmentedControl {
                 .text_size(px(visuals.font_size))
                 .line_height(px(visuals.line_height))
                 .font_weight(weight(visuals.selected_weight))
+                .text_color(color(if checked {
+                    visuals.selected_text
+                } else {
+                    visuals.text
+                }))
                 .when(!checked, |segment| {
-                    segment.hover(|style| style.bg(color(visuals.hover_background)))
+                    segment.hover(|style| {
+                        style
+                            .bg(color(visuals.hover_background))
+                            .text_color(color(visuals.hover_text))
+                    })
                 })
-                // The hidden copy gives the segment the width of its dot and label.
+                // The hidden copy reserves the bold width of its dot and label.
                 .child(segment_content(option, theme, index, false).invisible())
                 .child(
                     div()
@@ -378,10 +398,10 @@ impl Render for SegmentedControl {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_color(color(if checked {
-                            visuals.selected_text
+                        .font_weight(weight(if checked {
+                            visuals.selected_weight
                         } else {
-                            visuals.text
+                            visuals.label_weight
                         }))
                         .child(segment_content(option, theme, index, true)),
                 )
@@ -416,16 +436,15 @@ impl Render for SegmentedControl {
             .relative()
             .flex()
             .flex_wrap()
+            .items_center()
             .min_w_0()
+            .min_h(px(visuals.height))
             .gap(px(visuals.gap))
             .p(px(visuals.padding))
             .rounded(px(visuals.radius))
+            .border_1()
+            .border_color(color(visuals.ring))
             .bg(color(visuals.background))
-            .shadow(box_shadows(&[media_tagger_client::theme::Shadow::ring(
-                true,
-                1.0,
-                visuals.ring,
-            )]))
             .on_action(
                 cx.listener(|this, _: &Next, window, cx| {
                     this.arrow(SegmentedKey::Next, window, cx)

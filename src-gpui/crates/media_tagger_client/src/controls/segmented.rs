@@ -131,60 +131,72 @@ impl HighlightTrack {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SegmentedVisuals {
-    /// The container: `surface_container_low` in the light mode,
-    /// `surface_container_lowest` in the dark one.
+    /// The shell height (`28px`).
+    pub height: f32,
+    /// Each segment's height (`22px`).
+    pub segment_height: f32,
+    /// The container: `bg_input`.
     pub background: Rgba,
-    /// Its 1px edge, drawn inside: `outline_variant` at 70 % (light) or 60 % (dark).
+    /// Its 1px edge: `border_subtle`.
     pub ring: Rgba,
-    /// `rounded-md` (12) of the container.
+    /// `RADII.md` (8) of the container.
     pub radius: f32,
-    /// The 1px edge and `p-0.5` inside it.
+    /// `padding: 2px` inside the 1px border (`28 - 2*1 - 2*2 = 22`).
     pub padding: f32,
     /// `gap-0.5`
     pub gap: f32,
-    /// A segment: `px-3 py-0.5`.
+    /// A segment: `padding: 0 10px`.
     pub label_padding_x: f32,
     pub label_padding_y: f32,
-    /// `rounded-sm` (6) of a segment and of the highlight.
+    /// `RADII.sm` (6) of a segment and of the highlight.
     pub label_radius: f32,
-    /// `label-md`: 12/16 at semibold, for every segment.
+    /// `label-sm`: 12/16 (`500` rest, `600` active).
     pub font_size: f32,
     pub line_height: f32,
-    /// An unselected segment: `on_surface`.
+    /// An unselected segment: `text_secondary`.
     pub text: Rgba,
-    /// The selected segment: `on_primary`.
+    /// An unselected segment under the pointer: `text_primary`.
+    pub hover_text: Rgba,
+    /// The selected segment: `text_primary`.
     pub selected_text: Rgba,
-    /// The weight of every label (and of the hidden reserve copy, so the width never
-    /// changes).
+    /// Rest label weight (`500`).
+    pub label_weight: f32,
+    /// Active label weight (`600`, also used by the hidden reserve copy so width never shifts).
     pub selected_weight: f32,
-    /// An unselected segment under the pointer: `surface_container_high`.
+    /// An unselected segment under the pointer: `bg_hover`.
     pub hover_background: Rgba,
-    /// The highlight behind the selected segment: `primary` with a small shadow.
+    /// The highlight behind the selected segment: `bg_elevated` with `1px border_default`
+    /// and `shadows.sm`.
     pub highlight: Rgba,
+    pub highlight_border: Rgba,
     pub highlight_shadows: &'static [Shadow],
-    /// A 2px `primary` outline at 2px.
+    /// A 2px `accent` outline at 2px.
     pub focus_ring: FocusRing,
 }
 
 pub fn segmented_visuals(tokens: &ThemeTokens) -> SegmentedVisuals {
     let roles = &tokens.roles;
     SegmentedVisuals {
+        height: 28.0,
+        segment_height: 22.0,
         background: roles.bg_input,
         ring: roles.border_subtle,
         radius: RADII.md,
-        // The edge is an inset ring, so the padding holds it: 1 + 2.
-        padding: 3.0,
+        padding: 2.0,
         gap: 2.0,
-        label_padding_x: 12.0,
-        label_padding_y: 2.0,
+        label_padding_x: 10.0,
+        label_padding_y: 0.0,
         label_radius: RADII.sm,
         font_size: TYPOGRAPHY.label_sm.size,
         line_height: TYPOGRAPHY.label_sm.line_height_px(),
         text: roles.text_secondary,
+        hover_text: roles.text_primary,
         selected_text: roles.text_primary,
+        label_weight: TYPOGRAPHY.weight_medium,
         selected_weight: TYPOGRAPHY.weight_semibold,
         hover_background: roles.bg_hover,
         highlight: roles.bg_elevated,
+        highlight_border: roles.border_default,
         highlight_shadows: tokens.shadows.sm,
         focus_ring: FocusRing {
             color: roles.accent,
@@ -222,13 +234,16 @@ mod tests {
             let roles = &tokens.roles;
             let visuals = segmented_visuals(tokens);
             assert_eq!(visuals.highlight, roles.bg_elevated);
+            assert_eq!(visuals.highlight_border, roles.border_default);
             assert_eq!(visuals.selected_text, roles.text_primary);
             assert_eq!(visuals.text, roles.text_secondary);
+            assert_eq!(visuals.hover_text, roles.text_primary);
             assert_eq!(visuals.hover_background, roles.bg_hover);
             assert_eq!(visuals.highlight_shadows, tokens.shadows.sm);
             assert_eq!(visuals.focus_ring.color, roles.accent);
             assert_eq!(visuals.background, roles.bg_input);
             assert_eq!(visuals.ring, roles.border_subtle);
+            assert_eq!((visuals.height, visuals.segment_height), (28.0, 22.0));
             assert_eq!(
                 (
                     visuals.radius,
@@ -236,15 +251,18 @@ mod tests {
                     visuals.padding,
                     visuals.gap
                 ),
-                (RADII.md, RADII.sm, 3.0, 2.0)
+                (RADII.md, RADII.sm, 2.0, 2.0)
             );
             assert_eq!(
                 (
                     visuals.font_size,
                     visuals.line_height,
-                    visuals.label_padding_y
+                    visuals.label_padding_x,
+                    visuals.label_padding_y,
+                    visuals.label_weight,
+                    visuals.selected_weight,
                 ),
-                (12.0, 16.0, 2.0)
+                (12.0, 16.0, 10.0, 0.0, 500.0, 600.0)
             );
         }
     }

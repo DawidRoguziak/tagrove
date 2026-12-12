@@ -76,6 +76,13 @@ pub const CHECKER_DARK: Rgba = Rgba::hex(0xcccccc);
 /// The edge of a checker square, in pixels.
 pub const CHECKER_CELL: f32 = 6.0;
 
+/// Precision Studio colour picker layout metrics (`docs/design-v3/components.md` §5).
+pub const FIELD_HEIGHT: f32 = 112.0;
+pub const TRACK_HEIGHT: f32 = 10.0;
+pub const SWATCH_SIZE: f32 = 22.0;
+pub const SWATCH_GAP: f32 = 5.0;
+pub const SWATCHES_PER_ROW: usize = 8;
+
 /// Hue 0..=360, saturation and brightness 0..=1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hsv {

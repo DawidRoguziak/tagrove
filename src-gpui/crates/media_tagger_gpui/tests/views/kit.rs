@@ -300,7 +300,7 @@ fn a_translucent_button_shows_the_background_and_not_its_shadow() {
     };
     // Inside the left border, clear of the icon and of the label.
     close(
-        at(25., 38.),
+        at(24., 34.),
         over(
             roles.accent_subtle,
             f32::from(roles.accent_subtle.a) / 255.0,
@@ -309,7 +309,10 @@ fn a_translucent_button_shows_the_background_and_not_its_shadow() {
     );
     close(
         at(25., 96.),
-        over(roles.accent, 0.5),
+        over(
+            roles.accent,
+            media_tagger_client::controls::BUTTON_DISABLED_OPACITY,
+        ),
         "the disabled primary button",
     );
 }

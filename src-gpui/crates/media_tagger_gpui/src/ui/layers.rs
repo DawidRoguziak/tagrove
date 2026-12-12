@@ -39,6 +39,23 @@ use media_tagger_client::overlay::{Escape, LayerId, LayerStack, Release, Restore
 /// The key context of a window's root element.
 pub const KEY_CONTEXT: &str = "UiLayers";
 
+/// Centralized `deferred().with_priority(...)` draw priorities (Design v3.1, D7).
+///
+/// Mirrors the `layers` ladder in `docs/design/tokens.yaml` as dense GPUI integer
+/// priorities so scrollbars, docks, popovers, lightbox, modals, toasts and tooltips
+/// always stack in one deterministic order.
+pub mod priority {
+    pub const SCROLLBAR: usize = 0;
+    pub const FLOATING_DOCK: usize = 1;
+    pub const POPOVER: usize = 2;
+    pub const LIGHTBOX: usize = 3;
+    pub const LIGHTBOX_POPOVER: usize = 4;
+    pub const MODAL: usize = 5;
+    pub const MODAL_POPOVER: usize = 6;
+    pub const TOAST: usize = 7;
+    pub const TOOLTIP: usize = 8;
+}
+
 actions!(
     ui_layers,
     [

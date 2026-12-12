@@ -13,17 +13,17 @@ use gpui::{
 };
 use media_tagger_client::{
     controls::{
-        button_visuals, icon_button_visuals, ButtonState, ButtonVariant, ButtonVisuals,
-        IconButtonKind, ICON_BUTTON_ICON_SIZE, ICON_BUTTON_SIZE,
+        button_visuals_for, icon_button_visuals_for, ButtonSize, ButtonState, ButtonVariant,
+        ButtonVisuals, IconButtonKind,
     },
     icons::IconName,
-    theme::{Rgba, Theme},
+    theme::{Rgba, Shadow, Theme},
 };
 
 use super::focus_visible;
 use super::{
     icon::Icon,
-    theme::{self, color, focus_ring, shadows_beneath, weight, RingBorder},
+    theme::{self, box_shadow, color, focus_ring, shadows_beneath, weight, RingBorder},
     tooltip::TooltipExt,
 };
 
@@ -42,6 +42,7 @@ pub struct Button {
     id: ElementId,
     content: Content,
     variant: ButtonVariant,
+    button_size: Option<ButtonSize>,
     disabled: bool,
     theme: Option<Theme>,
     focus_handle: Option<FocusHandle>,
@@ -77,6 +78,7 @@ impl Button {
             id: id.into(),
             content: Content::Label(label.into()),
             variant: ButtonVariant::default(),
+            button_size: None,
             disabled: false,
             theme: None,
             focus_handle: None,
@@ -212,8 +214,15 @@ impl Button {
         }
     }
 
-    /// The side of a round icon button in place of the default 36 px
-    /// (`ICON_BUTTON_SIZE_MEDIUM` 32, `ICON_BUTTON_SIZE_SMALL` 28).
+    /// Typed Precision Studio size class (`Xs`, `Sm`, `Md`, `Lg`).
+    /// Text buttons default to `Md` (32 px); icon buttons default to `Sm` (28 px).
+    pub fn button_size(mut self, size: ButtonSize) -> Self {
+        self.button_size = Some(size);
+        self
+    }
+
+    /// The side of a square icon button in place of the default 28 px
+    /// (`ICON_BUTTON_SIZE_SMALL` 28, `ICON_BUTTON_SIZE_MEDIUM` 32).
     pub fn size(mut self, size: f32) -> Self {
         self.size = Some(size);
         self
@@ -330,14 +339,25 @@ impl Button {
         self
     }
 
-    fn visuals(&self, theme: Theme, hovered: bool) -> ButtonVisuals {
+    fn resolved_size(&self) -> ButtonSize {
+        self.button_size.unwrap_or(match self.content {
+            Content::Label(_) => ButtonSize::Md,
+            Content::Icon { .. } => ButtonSize::Sm,
+        })
+    }
+
+    fn visuals(&self, theme: Theme, hovered: bool, pressed: bool) -> ButtonVisuals {
         let state = ButtonState {
             hovered,
+            pressed,
             disabled: self.disabled,
         };
+        let size = self.resolved_size();
         let mut visuals = match self.content {
-            Content::Label(_) => button_visuals(theme.tokens(), self.variant, state),
-            Content::Icon { kind, .. } => icon_button_visuals(theme.tokens(), kind, state),
+            Content::Label(_) => button_visuals_for(theme.tokens(), self.variant, size, state),
+            Content::Icon { kind, .. } => {
+                icon_button_visuals_for(theme.tokens(), kind, size, state)
+            }
         };
         // An icon button with both is `size` wide and `height` tall (`h-[50px]! w-10!`).
         if let Some(height) = self.height.or(self.size) {
@@ -351,6 +371,7 @@ impl Button {
         }
         if self.borderless {
             visuals.border = Rgba::TRANSPARENT;
+            visuals.inset_shine = None;
             visuals.shadows = &[];
             let plain = matches!(
                 self.content,
@@ -359,12 +380,12 @@ impl Button {
                     ..
                 }
             );
-            if plain && !hovered {
+            if plain && !hovered && !pressed {
                 visuals.background = Rgba::TRANSPARENT;
             }
         }
         if let Some((rest, hover)) = self.fill {
-            visuals.background = if hovered { hover } else { rest };
+            visuals.background = if hovered || pressed { hover } else { rest };
         }
         if let Some(ink) = self.tint {
             visuals.text = ink;
@@ -374,15 +395,17 @@ impl Button {
         if let Some(radius) = self.radius {
             visuals.radius = radius;
         }
-        // A pill or a circle: no radius is larger than half the shorter side.
+        // No corner radius exceeds half the shorter side.
+        let icon_width = self.size.unwrap_or(size.height());
         let shorter = match self.content {
-            Content::Icon { .. } => visuals.height.min(self.size.unwrap_or(ICON_BUTTON_SIZE)),
+            Content::Icon { .. } => visuals.height.min(icon_width),
             Content::Label(_) => visuals.height,
         };
         visuals.radius = visuals.radius.min(shorter / 2.0);
         if self.transparent {
             visuals.border = Rgba::TRANSPARENT;
             visuals.background = Rgba::TRANSPARENT;
+            visuals.inset_shine = None;
             visuals.shadows = &[];
         }
         visuals
@@ -400,16 +423,36 @@ pub(crate) fn keyed_focus_handle(id: &ElementId, window: &mut Window, cx: &mut A
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme.unwrap_or_else(|| theme::active(cx));
-        let rest = self.visuals(theme, false);
-        let hover = self.visuals(theme, true);
+        let size = self.resolved_size();
+        let rest = self.visuals(theme, false, false);
+        let hover = self.visuals(theme, true, false);
+        let active = self.visuals(theme, true, true);
         let focus_handle = self
             .focus_handle
             .clone()
             .unwrap_or_else(|| keyed_focus_handle(&self.id, window, cx));
         let focus_visible = !self.disabled && focus_visible::ring_shows(&focus_handle, window, cx);
+        let mut shadows = shadows_beneath(rest.shadows, rest.background, rest.opacity);
+        if let Some(shine) = rest.inset_shine {
+            shadows.insert(
+                0,
+                box_shadow(&Shadow {
+                    offset_x: 0.0,
+                    offset_y: 1.0,
+                    blur: 0.0,
+                    spread: 0.0,
+                    color: shine,
+                    inset: true,
+                }),
+            );
+        }
+
+        let hover_group = (!self.disabled && !self.inert && hover.text != rest.text)
+            .then(|| SharedString::from(format!("button-hover-{:?}", self.id)));
 
         let button = div()
             .id(self.id.clone())
+            .when_some(hover_group.clone(), |button, group| button.group(group))
             .role(Role::Button)
             .relative()
             .flex()
@@ -427,7 +470,7 @@ impl RenderOnce for Button {
             .text_size(px(rest.font_size))
             .font_weight(weight(rest.font_weight))
             .whitespace_nowrap()
-            .shadow(shadows_beneath(rest.shadows, rest.background, rest.opacity))
+            .shadow(shadows)
             .opacity(rest.opacity)
             .when(self.full_width, |button| button.w_full())
             .when_some(self.aria_label.clone(), |button, label| {
@@ -457,23 +500,26 @@ impl RenderOnce for Button {
                         Icon::new(icon)
                             .size(size)
                             .filled(self.leading_icon_filled)
-                            .color(color(rest.text)),
+                            .color(color(rest.text))
+                            .when_some(hover_group.clone(), |icon, group| {
+                                icon.group_hover_color(group, color(hover.text))
+                            }),
                     )
                 })
                 .child(label),
-            Content::Icon { icon, kind } => {
-                button.w(px(self.size.unwrap_or(ICON_BUTTON_SIZE))).child(
-                    Icon::new(icon)
-                        .size(self.icon_size.unwrap_or(ICON_BUTTON_ICON_SIZE))
-                        .filled(
-                            icon == IconName::Heart
-                                && matches!(kind, IconButtonKind::Active { .. }),
-                        )
-                        .half_turn(self.icon_half_turn)
-                        .heavy(self.icon_heavy)
-                        .color(color(rest.text)),
-                )
-            }
+            Content::Icon { icon, kind } => button.w(px(self.size.unwrap_or(size.height()))).child(
+                Icon::new(icon)
+                    .size(self.icon_size.unwrap_or(rest.icon_size))
+                    .filled(
+                        icon == IconName::Heart && matches!(kind, IconButtonKind::Active { .. }),
+                    )
+                    .half_turn(self.icon_half_turn)
+                    .heavy(self.icon_heavy)
+                    .color(color(rest.text))
+                    .when_some(hover_group, |icon, group| {
+                        icon.group_hover_color(group, color(hover.text))
+                    }),
+            ),
         };
         // An inert control is not hit by the pointer, so it shows no tooltip.
         let tooltip = self.tooltip.filter(|_| !self.inert);
@@ -497,6 +543,12 @@ impl RenderOnce for Button {
                     .bg(color(hover.background))
                     .border_color(color(hover.border))
                     .text_color(color(hover.text))
+            })
+            .active(move |style| {
+                style
+                    .bg(color(active.background))
+                    .border_color(color(active.border))
+                    .text_color(color(active.text))
             })
             .when_some(on_click, |button, on_click| {
                 button.on_click(move |event, window, cx| on_click(event, window, cx))

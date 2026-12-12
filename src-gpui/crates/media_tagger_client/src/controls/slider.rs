@@ -5,7 +5,7 @@
 //! owner sets another (`UiSlider` puts the committed value back after every input).
 
 use super::FocusRing;
-use crate::theme::{Rgba, ThemeTokens};
+use crate::theme::{Rgba, Shadow, ThemeName, ThemeTokens};
 
 /// `min`, `max` and `step` of a range input. `step` 1 is the HTML default.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -99,37 +99,45 @@ impl SliderRange {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SliderVisuals {
-    /// The track: `surface_container_highest`.
+    /// The track: `bg_active`.
     pub track: Rgba,
-    /// The track up to the value: `primary`.
+    /// The track up to the value: `accent`.
     pub fill: Rgba,
     /// A 4px pill.
     pub track_height: f32,
-    /// The thumb: a 12px `primary` circle.
+    /// The thumb: 12px at rest, 14px on hover/drag.
     pub thumb_size: f32,
+    pub thumb_hover_size: f32,
+    /// Light: `bg_elevated`; Dark: `#F4F5F8`.
     pub thumb: Rgba,
-    /// A 1px edge of the lowest container, which sets the thumb off the fill.
+    /// A 2px `accent` border around the thumb.
     pub thumb_border: Rgba,
     pub thumb_border_width: f32,
-    /// A 2px halo of `primary` at 24 %.
-    pub thumb_ring: Rgba,
-    pub thumb_ring_width: f32,
+    /// `shadows.sm` beneath the thumb.
+    pub thumb_shadows: &'static [Shadow],
+    /// Disabled opacity (`0.45`).
+    pub disabled_opacity: f32,
     /// The base layer's `:focus-visible` outline around the input.
     pub focus_ring: FocusRing,
 }
 
 pub fn slider_visuals(tokens: &ThemeTokens) -> SliderVisuals {
     let roles = &tokens.roles;
+    let thumb = match tokens.name {
+        ThemeName::Light => roles.bg_elevated,
+        ThemeName::Dark => Rgba::hex(0xf4f5f8),
+    };
     SliderVisuals {
         track: roles.bg_active,
         fill: roles.accent,
         track_height: 4.0,
         thumb_size: 12.0,
-        thumb: roles.accent,
-        thumb_border: roles.bg_elevated,
-        thumb_border_width: 1.0,
-        thumb_ring: roles.accent.with_alpha_percent(24),
-        thumb_ring_width: 2.0,
+        thumb_hover_size: 14.0,
+        thumb,
+        thumb_border: roles.accent,
+        thumb_border_width: 2.0,
+        thumb_shadows: tokens.shadows.sm,
+        disabled_opacity: 0.45,
         focus_ring: FocusRing::base(tokens),
     }
 }
@@ -210,13 +218,22 @@ mod tests {
     }
 
     #[test]
-    fn the_thumb_is_primary_on_the_highest_container_track() {
-        let visuals = slider_visuals(&LIGHT);
-        let roles = &LIGHT.roles;
-        assert_eq!(visuals.track, roles.bg_active);
-        assert_eq!((visuals.fill, visuals.thumb), (roles.accent, roles.accent));
-        assert_eq!(visuals.thumb_border, roles.bg_elevated);
-        assert_eq!(visuals.thumb_ring, roles.accent.with_alpha_percent(24));
-        assert_eq!((visuals.track_height, visuals.thumb_size), (4.0, 12.0));
+    fn the_thumb_is_rimmed_in_accent_over_the_active_track() {
+        let light = slider_visuals(&LIGHT);
+        assert_eq!(light.track, LIGHT.roles.bg_active);
+        assert_eq!(light.fill, LIGHT.roles.accent);
+        assert_eq!(light.thumb, LIGHT.roles.bg_elevated);
+        assert_eq!(light.thumb_border, LIGHT.roles.accent);
+        assert_eq!(light.thumb_border_width, 2.0);
+        assert_eq!(light.thumb_shadows, LIGHT.shadows.sm);
+        assert_eq!(light.disabled_opacity, 0.45);
+        assert_eq!(
+            (light.track_height, light.thumb_size, light.thumb_hover_size),
+            (4.0, 12.0, 14.0)
+        );
+
+        let dark = slider_visuals(&crate::theme::DARK);
+        assert_eq!(dark.thumb, Rgba::hex(0xf4f5f8));
+        assert_eq!(dark.thumb_border, crate::theme::DARK.roles.accent);
     }
 }

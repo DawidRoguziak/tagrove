@@ -584,7 +584,7 @@ impl RenderOnce for RetryButton {
             ButtonVariant::Secondary,
             ButtonState {
                 hovered: true,
-                disabled: false,
+                ..ButtonState::default()
             },
         );
         let id = ElementId::from(LOAD_RETRY_ID);

@@ -299,9 +299,9 @@ mod tests {
             assert_eq!(lightbox.background, roles.bg_input);
         }
         let chip = crate::controls::TagChipSize::Editor.metrics();
-        assert_eq!(chip.radius, crate::theme::RADII.full);
+        assert_eq!(chip.radius, 5.0);
         assert_eq!((chip.font_size, chip.line_height), (12.0, 16.0));
-        assert_eq!(chip.remove_size, 16.0);
+        assert_eq!(chip.remove_size, 14.0);
         assert_eq!(layout::RADIUS, crate::theme::RADII.md);
     }
 

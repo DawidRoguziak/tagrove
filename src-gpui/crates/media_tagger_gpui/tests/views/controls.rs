@@ -1241,3 +1241,241 @@ mod button_sizes {
         assert_eq!(f32::from(size("text").height), 28.);
     }
 }
+
+/// Precision Studio v3.1 primitives: typed `ButtonSize` & new variants (`DangerSubtle`,
+/// `DangerSolid`, `GhostActive`, `GhostFavorite`), `Badge` with semantic dot, `EmptyState`,
+/// `Switch` geometry & reduced-motion snap, `ProgressBar` tones & reduced-motion pause,
+/// and `TextInput` heights & invalid state.
+mod v3_primitives {
+    use gpui::{
+        div, prelude::*, px, Context, Entity, Modifiers, TestAppContext, VisualTestContext, Window,
+    };
+    use media_tagger_client::{
+        controls::{BadgeTone, ButtonSize, ButtonVariant, ProgressTone, ProgressValue},
+        icons::IconName,
+        prefs::MotionPreference,
+        text::FieldSize,
+        theme::ThemeName,
+    };
+    use media_tagger_gpui::ui::{
+        self,
+        badge::Badge,
+        button::Button,
+        empty_state::{self, EmptyState},
+        layers, motion,
+        progress::ProgressBar,
+        switch::Switch,
+        text_input::TextInput,
+        theme::app_root,
+    };
+
+    struct Showcase {
+        checked: bool,
+        sm_input: Entity<TextInput>,
+        md_input: Entity<TextInput>,
+    }
+
+    impl Showcase {
+        fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+            let sm_input = cx.new(|cx| {
+                let mut input = TextInput::themed(window, cx);
+                input.set_size(FieldSize::Sm, cx);
+                input.set_invalid(true, cx);
+                input
+            });
+            let md_input = cx.new(|cx| {
+                let mut input = TextInput::themed(window, cx);
+                input.set_size(FieldSize::Md, cx);
+                input
+            });
+            Self {
+                checked: false,
+                sm_input,
+                md_input,
+            }
+        }
+    }
+
+    impl Render for Showcase {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let entity = cx.entity().downgrade();
+            app_root(layers::root(cx), ThemeName::Dark)
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap_3()
+                .p_4()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Button::new("btn-xs", "Xs")
+                                .button_size(ButtonSize::Xs)
+                                .variant(ButtonVariant::DangerSubtle)
+                                .debug_selector("btn-xs"),
+                        )
+                        .child(
+                            Button::new("btn-sm", "Sm")
+                                .button_size(ButtonSize::Sm)
+                                .variant(ButtonVariant::GhostActive)
+                                .debug_selector("btn-sm"),
+                        )
+                        .child(
+                            Button::new("btn-md", "Md")
+                                .button_size(ButtonSize::Md)
+                                .variant(ButtonVariant::DangerSolid)
+                                .debug_selector("btn-md"),
+                        )
+                        .child(
+                            Button::new("btn-lg", "Lg")
+                                .button_size(ButtonSize::Lg)
+                                .variant(ButtonVariant::GhostFavorite)
+                                .debug_selector("btn-lg"),
+                        )
+                        .child(
+                            Button::icon("icon-sm", IconName::Settings, "Sm icon")
+                                .button_size(ButtonSize::Sm)
+                                .debug_selector("icon-sm"),
+                        )
+                        .child(
+                            Button::icon("icon-md", IconName::Settings, "Md icon")
+                                .button_size(ButtonSize::Md)
+                                .debug_selector("icon-md"),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Badge::new("ffmpeg")
+                                .dot(BadgeTone::Success)
+                                .debug_selector("badge-dot"),
+                        )
+                        .child(
+                            Badge::new("12 total")
+                                .icon(IconName::Tag)
+                                .debug_selector("badge-icon"),
+                        )
+                        .child(
+                            Switch::new("v3-switch", self.checked, "Toggle")
+                                .debug_selector("v3-switch")
+                                .on_change(move |next, _, cx| {
+                                    entity
+                                        .update(cx, |this, cx| {
+                                            this.checked = next;
+                                            cx.notify();
+                                        })
+                                        .ok();
+                                }),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(240.))
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            ProgressBar::new(
+                                "prog-ok",
+                                ProgressValue::Determinate {
+                                    value: 50.0,
+                                    max: 100.0,
+                                },
+                            )
+                            .tone(ProgressTone::Success),
+                        )
+                        .child(
+                            ProgressBar::new("prog-ind", ProgressValue::Indeterminate)
+                                .tone(ProgressTone::Danger),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "input-sm".into())
+                                .child(self.sm_input.clone()),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "input-md".into())
+                                .child(self.md_input.clone()),
+                        ),
+                )
+                .child(
+                    EmptyState::new(
+                        IconName::Folder,
+                        "No folders attached",
+                        "Add a folder in Settings to index your media.",
+                    )
+                    .action(
+                        Button::new("empty-cta", "Add folder")
+                            .variant(ButtonVariant::Primary)
+                            .debug_selector("empty-cta"),
+                    )
+                    .debug_selector("empty-state"),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn button_sizes_badge_switch_inputs_and_empty_state_render_at_v3_metrics(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            ui::init(cx);
+            motion::set_active(MotionPreference::Reduce, cx);
+        });
+        let window = cx.add_window(Showcase::new);
+        let root = window.root(cx).expect("showcase");
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+
+        let h = |selector: &'static str, cx: &mut VisualTestContext| {
+            f32::from(
+                cx.debug_bounds(selector)
+                    .unwrap_or_else(|| panic!("missing {selector}"))
+                    .size
+                    .height,
+            )
+        };
+        assert_eq!(h("btn-xs", &mut cx), 24.0);
+        assert_eq!(h("btn-sm", &mut cx), 28.0);
+        assert_eq!(h("btn-md", &mut cx), 32.0);
+        assert_eq!(h("btn-lg", &mut cx), 36.0);
+
+        let icon_sm = cx.debug_bounds("icon-sm").expect("icon-sm").size;
+        assert_eq!(
+            (f32::from(icon_sm.width), f32::from(icon_sm.height)),
+            (28.0, 28.0)
+        );
+        let icon_md = cx.debug_bounds("icon-md").expect("icon-md").size;
+        assert_eq!(
+            (f32::from(icon_md.width), f32::from(icon_md.height)),
+            (32.0, 32.0)
+        );
+
+        assert_eq!(h("badge-dot", &mut cx), 22.0);
+        assert_eq!(h("badge-icon", &mut cx), 22.0);
+
+        let sw = cx.debug_bounds("v3-switch").expect("switch");
+        assert_eq!(
+            (f32::from(sw.size.width), f32::from(sw.size.height)),
+            (34.0, 18.0)
+        );
+        cx.simulate_click(sw.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert!(root.read_with(&cx, |s, _| s.checked));
+
+        assert_eq!(h("input-sm", &mut cx), 30.0);
+        assert_eq!(h("input-md", &mut cx), 32.0);
+        assert!(root.read_with(&cx, |s, cx| s.sm_input.read(cx).is_invalid()));
+        assert!(!root.read_with(&cx, |s, cx| s.md_input.read(cx).is_invalid()));
+
+        let empty = cx.debug_bounds("empty-state").expect("empty state");
+        assert!(f32::from(empty.size.width) <= empty_state::MAX_WIDTH + 0.01);
+        assert!(cx.debug_bounds("empty-cta").is_some());
+    }
+}

@@ -1,22 +1,36 @@
-//! The switch of the settings page (a 36 × 20 pill with a round knob, design v2): a tab
-//! stop that Space toggles; a click on it or on its text toggles too.
+//! The switch of the settings page in Design System v3.1 — Precision Studio:
+//! a 34 × 18 pill track with a 14 × 14 `#FFFFFF` thumb that glides smoothly from `1px` to `17px`
+//! in `110ms ease-out` (snapping immediately with zero animation frames under reduced motion).
+//!
 //! It is controlled: it asks the owner with `on_change` and shows `checked` as given.
 
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, App, ElementId, Role, SharedString, Toggled, Window};
+use gpui::{
+    div, prelude::*, px, Animation, AnimationExt as _, App, ElementId, Role, SharedString, Toggled,
+    Window,
+};
 use media_tagger_client::{
     controls::{switch_visuals, SwitchState},
-    theme::Theme,
+    theme::{Theme, MOTION},
 };
 
 use super::focus_visible;
 use super::{
     button::keyed_focus_handle,
-    theme::{self, box_shadows, color, focus_ring, RingBorder},
+    motion,
+    theme::{self, color, focus_ring, shadows_beneath, RingBorder},
 };
 
 type ChangeHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
+#[derive(Clone, Copy)]
+struct SwitchAnim {
+    checked: bool,
+    from_x: f32,
+    to_x: f32,
+    generation: u64,
+}
 
 #[derive(IntoElement)]
 pub struct Switch {
@@ -82,34 +96,103 @@ impl RenderOnce for Switch {
             theme.tokens(),
             SwitchState {
                 checked: self.checked,
+                hovered: false,
+                disabled: self.disabled,
+            },
+        );
+        let hover = switch_visuals(
+            theme.tokens(),
+            SwitchState {
+                checked: self.checked,
+                hovered: true,
                 disabled: self.disabled,
             },
         );
         let focus_handle = keyed_focus_handle(&self.id, window, cx);
         let focus_visible = !self.disabled && focus_visible::ring_shows(&focus_handle, window, cx);
-        let knob = div()
+
+        let target_x = visuals.knob_x;
+        let anim_state =
+            window.use_keyed_state((self.id.clone(), "switch-anim"), cx, |_, _| SwitchAnim {
+                checked: self.checked,
+                from_x: target_x,
+                to_x: target_x,
+                generation: 0,
+            });
+        let anim = anim_state.update(cx, |anim, _| {
+            if anim.checked != self.checked {
+                anim.from_x = if anim.checked {
+                    visuals.knob_offset_on
+                } else {
+                    visuals.knob_offset_off
+                };
+                anim.to_x = target_x;
+                anim.checked = self.checked;
+                anim.generation += 1;
+            }
+            *anim
+        });
+
+        let reduce_motion = motion::effective_reduce_motion(cx);
+        let knob_base = div()
+            .absolute()
+            .top(px(visuals.knob_y))
             .size(px(visuals.knob_size))
             .rounded(px(visuals.knob_radius))
             .bg(color(visuals.knob))
-            .shadow(box_shadows(theme.tokens().shadows.sm));
+            .shadow(shadows_beneath(
+                visuals.knob_shadows,
+                visuals.knob,
+                visuals.opacity,
+            ));
+        let knob = if reduce_motion
+            || anim.generation == 0
+            || (anim.from_x - anim.to_x).abs() < f32::EPSILON
+        {
+            knob_base.left(px(target_x)).into_any_element()
+        } else {
+            let (from_x, to_x) = (anim.from_x, anim.to_x);
+            knob_base
+                .left(px(to_x))
+                .with_animation(
+                    (
+                        self.id.clone(),
+                        SharedString::from(format!("switch-knob-{}", anim.generation)),
+                    ),
+                    Animation::new(MOTION.durations.snappy)
+                        .with_easing(|t| MOTION.easings.out.sample(t)),
+                    move |knob, progress| {
+                        let x = from_x + (to_x - from_x) * progress;
+                        knob.left(px(x))
+                    },
+                )
+                .into_any_element()
+        };
+
+        let track_radius = visuals.radius.min(visuals.height / 2.0);
         let track = div()
             .relative()
-            .flex()
             .flex_none()
-            .items_center()
-            .when(visuals.knob_at_end, |track| track.justify_end())
             .w(px(visuals.width))
             .h(px(visuals.height))
-            .p(px(visuals.padding))
             .rounded(px(visuals.radius))
+            .border_1()
+            .border_color(color(visuals.border))
             .bg(color(visuals.track))
             .opacity(visuals.opacity)
+            .when(!self.disabled, |track| {
+                track.hover(move |style| {
+                    style
+                        .bg(color(hover.track))
+                        .border_color(color(hover.border))
+                })
+            })
             .child(knob)
             .when(focus_visible, |track| {
                 track.child(focus_ring(
                     visuals.focus_ring,
-                    visuals.radius,
-                    RingBorder::NONE,
+                    track_radius,
+                    RingBorder::all(visuals.border_width),
                 ))
             });
         let checked = self.checked;

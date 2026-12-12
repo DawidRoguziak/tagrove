@@ -1,22 +1,28 @@
-//! `UiProgressBar`: a thin bar with its label beside it.
+//! `UiProgressBar`: a thin `4px` pill bar with semantic tone (`accent` / `success` /
+//! `danger_solid`) and its label beside it. Pauses the indeterminate sweep when
+//! `still` is set or `ui::motion::effective_reduce_motion(cx)` is `true`.
 
 use std::time::Duration;
 
 use gpui::{
-    div, ease_in_out, prelude::*, px, relative, Animation, AnimationExt as _, App, ElementId, Role,
+    div, linear, prelude::*, px, relative, Animation, AnimationExt as _, App, ElementId, Role,
     SharedString, Window,
 };
 use media_tagger_client::{
-    controls::{progress_visuals, ProgressValue},
+    controls::{progress_visuals_for, ProgressTone, ProgressValue},
     theme::Theme,
 };
 
-use super::theme::{self, color};
+use super::{
+    motion,
+    theme::{self, color},
+};
 
 #[derive(IntoElement)]
 pub struct ProgressBar {
     id: ElementId,
     value: ProgressValue,
+    tone: ProgressTone,
     label: Option<SharedString>,
     theme: Option<Theme>,
     still: bool,
@@ -27,10 +33,17 @@ impl ProgressBar {
         Self {
             id: id.into(),
             value,
+            tone: ProgressTone::default(),
             label: None,
             theme: None,
             still: false,
         }
+    }
+
+    /// Semantic fill tone (`Accent`, `Success`, or `Danger`).
+    pub fn tone(mut self, tone: ProgressTone) -> Self {
+        self.tone = tone;
+        self
     }
 
     /// Draws the stripe of an indeterminate bar at rest, half way along, instead of
@@ -55,8 +68,9 @@ impl ProgressBar {
 impl RenderOnce for ProgressBar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme.unwrap_or_else(|| theme::active(cx));
-        let visuals = progress_visuals(theme.tokens());
+        let visuals = progress_visuals_for(theme.tokens(), self.tone);
         let fill = color(visuals.fill);
+        let pause_indeterminate = self.still || motion::effective_reduce_motion(cx);
         let track = div()
             .id(self.id.clone())
             .role(Role::ProgressIndicator)
@@ -91,8 +105,9 @@ impl RenderOnce for ProgressBar {
                     .top_0()
                     .bottom_0()
                     .w(relative(width))
+                    .rounded(px(visuals.radius))
                     .bg(fill);
-                if self.still {
+                if pause_indeterminate {
                     track.child(stripe.left(at(0.5)))
                 } else {
                     track.child(
@@ -100,7 +115,7 @@ impl RenderOnce for ProgressBar {
                             (self.id, "stripe"),
                             Animation::new(Duration::from_millis(visuals.stripe_period_ms))
                                 .repeat()
-                                .with_easing(ease_in_out),
+                                .with_easing(linear),
                             move |stripe, progress| stripe.left(at(progress)),
                         ),
                     )

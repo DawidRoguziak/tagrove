@@ -44,10 +44,12 @@ use media_tagger_client::{
     controls::{
         color_picker::{
             self as model, alpha_range, hue_range, hue_stops, ColorPickerTexts, FieldKey,
-            HEX_PLACEHOLDER, PRESETS,
+            FIELD_HEIGHT, HEX_PLACEHOLDER, PRESETS, SWATCHES_PER_ROW, SWATCH_GAP, SWATCH_SIZE,
+            TRACK_HEIGHT,
         },
         rgba_of, ButtonVariant, FocusRing,
     },
+    text::FieldSize,
     theme::{Rgba, Theme, RADII, TYPOGRAPHY},
 };
 
@@ -65,19 +67,10 @@ pub const FIELD_CONTEXT: &str = "UiColorField";
 /// The key context of the swatches.
 pub const SWATCH_CONTEXT: &str = "UiColorSwatches";
 
-/// The height of the field, in pixels.
-const FIELD_HEIGHT: f32 = 128.0;
 /// The point of the field: its diameter.
 const POINT_SIZE: f32 = 14.0;
-/// The height of the hue and opacity tracks.
-const TRACK_HEIGHT: f32 = 12.0;
-/// A swatch's edge.
-const SWATCH_SIZE: f32 = 24.0;
-/// The gap between swatches, and how many fit a row.
-const SWATCH_GAP: f32 = 6.0;
-const SWATCHES_PER_ROW: usize = 8;
-/// The preview's width and height.
-const PREVIEW_SIZE: (f32, f32) = (44.0, 32.0);
+/// The preview's width and height (`28 × 30` per `components.md` §5).
+const PREVIEW_SIZE: (f32, f32) = (28.0, 30.0);
 
 actions!(
     ui_color_picker,
@@ -256,6 +249,7 @@ impl ColorPicker {
         });
         let hex = cx.new(|cx| {
             let mut input = TextInput::themed(window, cx);
+            input.set_size(FieldSize::Sm, cx);
             input.set_label(texts.hex.clone(), cx);
             input.set_placeholder(HEX_PLACEHOLDER, cx);
             input.set_text(&state.hex_text(), cx);
@@ -276,6 +270,8 @@ impl ColorPicker {
             cx.subscribe(&hex, |this, _, event, cx| {
                 if *event == TextInputEvent::Changed && this.hex_invalid {
                     this.hex_invalid = false;
+                    this.hex
+                        .update(cx, |input, cx| input.set_invalid(false, cx));
                     cx.notify();
                 }
             }),
@@ -312,6 +308,8 @@ impl ColorPicker {
     pub fn set_value(&mut self, value: Option<u32>, cx: &mut Context<Self>) {
         self.state.set_value(value);
         self.hex_invalid = false;
+        self.hex
+            .update(cx, |input, cx| input.set_invalid(false, cx));
         self.show(cx);
     }
 
@@ -404,6 +402,8 @@ impl ColorPicker {
     /// changed.
     fn edited(&mut self, changed: bool, cx: &mut Context<Self>) {
         self.hex_invalid = false;
+        self.hex
+            .update(cx, |input, cx| input.set_invalid(false, cx));
         self.show(cx);
         if changed {
             cx.emit(ColorPickerEvent::Change(self.state.value()));
@@ -497,6 +497,7 @@ impl ColorPicker {
             }
             Err(_) => {
                 self.hex_invalid = true;
+                self.hex.update(cx, |input, cx| input.set_invalid(true, cx));
                 cx.notify();
             }
         }
@@ -511,7 +512,10 @@ impl ColorPicker {
             return false;
         }
         self.hex_invalid = false;
-        self.hex.update(cx, |input, cx| input.set_text(&text, cx));
+        self.hex.update(cx, |input, cx| {
+            input.set_invalid(false, cx);
+            input.set_text(&text, cx);
+        });
         cx.notify();
         true
     }
@@ -536,7 +540,7 @@ impl ColorPicker {
 
     fn field(&self, theme: Theme, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = theme.tokens();
-        let radius = RADII.md;
+        let radius = RADII.sm;
         let (saturation, brightness) = (
             self.state.saturation() as f32,
             self.state.brightness() as f32,
@@ -566,6 +570,8 @@ impl ColorPicker {
             .w_full()
             .h(px(FIELD_HEIGHT))
             .rounded(px(radius))
+            .border_1()
+            .border_color(color(tokens.roles.border_default))
             .bg(color(self.state.hue_color()))
             .cursor_crosshair()
             .child(canvas(move |bounds, _, _| span.set(Some(bounds)), |_, _, _, _| {}).size_full())
@@ -715,81 +721,233 @@ impl ColorPicker {
     }
 
     fn swatches(&self, theme: Theme, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tokens = theme.tokens();
-        let roles = &tokens.roles;
         let chosen = self.state.preset();
-        let stop = self
-            .swatch_handles
-            .iter()
-            .position(|handle| handle.is_focused(window))
-            .or(chosen)
-            .unwrap_or(0);
-        let keyboard = focus_visible::is_visible(window, cx);
-        let ring = FocusRing::base(tokens);
-        let radius = RADII.sm;
+        render_swatch_grid(
+            theme,
+            &self.texts,
+            &self.swatch_handles,
+            chosen,
+            window,
+            cx,
+            |this, forward, window, cx| this.move_swatch(forward, window, cx),
+            |this, index, window, cx| {
+                window.focus(&this.swatch_handles[index], cx);
+                this.choose_preset(index, cx);
+            },
+        )
+    }
+}
 
-        div()
-            .id("color-swatches")
-            .role(Role::RadioGroup)
-            .aria_label(self.texts.swatches.clone())
-            .key_context(SWATCH_CONTEXT)
-            // Rows of eight, as wide as eight swatches and their gaps.
-            .max_w(px(
-                SWATCHES_PER_ROW as f32 * (SWATCH_SIZE + SWATCH_GAP) - SWATCH_GAP
-            ))
-            .flex()
-            .flex_wrap()
-            .gap(px(SWATCH_GAP))
-            .on_action(
-                cx.listener(|this, _: &SwatchNext, window, cx| this.move_swatch(true, window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &SwatchPrevious, window, cx| {
-                this.move_swatch(false, window, cx)
-            }))
-            .children(PRESETS.iter().enumerate().map(|(index, preset)| {
-                let handle = self.swatch_handles[index].clone().tab_stop(index == stop);
-                let selected = chosen == Some(index);
-                let focused = keyboard && handle.is_focused(window);
-                let selector: SharedString = format!("color-swatch-{index}").into();
-                div()
-                    .id(("color-swatch", index))
-                    .debug_selector(move || selector.to_string())
-                    .role(Role::RadioButton)
-                    .aria_label(self.texts.swatch[index].clone())
-                    .aria_toggled(if selected {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
-                    .aria_position_in_set(index + 1)
-                    .aria_size_of_set(PRESETS.len())
-                    .track_focus(&handle)
-                    .relative()
-                    .flex_none()
-                    .size(px(SWATCH_SIZE))
-                    .rounded(px(radius))
-                    .bg(color(rgba_of(*preset)))
-                    .border_1()
-                    .border_color(color(roles.border_default))
-                    .cursor_pointer()
-                    .when(selected, |swatch| {
-                        // The choice: a ring of the accent colour just outside.
-                        swatch.shadow(vec![gpui::BoxShadow {
+/// Shared 2×8 preset swatch rail renderer (`SWATCH_SIZE = 22px`, `SWATCH_GAP = 5px`,
+/// `RADII.xs = 4px`), used by both [`ColorPicker`] and [`QuickSwatches`].
+#[allow(clippy::too_many_arguments)]
+fn render_swatch_grid<V: 'static>(
+    theme: Theme,
+    texts: &ColorPickerTexts,
+    handles: &[FocusHandle],
+    chosen: Option<usize>,
+    window: &Window,
+    cx: &mut Context<V>,
+    on_move: fn(&mut V, bool, &mut Window, &mut Context<V>),
+    on_choose: fn(&mut V, usize, &mut Window, &mut Context<V>),
+) -> gpui::Stateful<gpui::Div> {
+    let tokens = theme.tokens();
+    let roles = &tokens.roles;
+    let stop = handles
+        .iter()
+        .position(|handle| handle.is_focused(window))
+        .or(chosen)
+        .unwrap_or(0);
+    let keyboard = focus_visible::is_visible(window, cx);
+    let ring = FocusRing::base(tokens);
+    let radius = RADII.xs;
+
+    div()
+        .id("color-swatches")
+        .role(Role::RadioGroup)
+        .aria_label(texts.swatches.clone())
+        .key_context(SWATCH_CONTEXT)
+        // Rows of eight, as wide as eight swatches and their gaps.
+        .max_w(px(
+            SWATCHES_PER_ROW as f32 * (SWATCH_SIZE + SWATCH_GAP) - SWATCH_GAP
+        ))
+        .flex()
+        .flex_wrap()
+        .gap(px(SWATCH_GAP))
+        .on_action(cx.listener(move |this, _: &SwatchNext, window, cx| {
+            on_move(this, true, window, cx);
+        }))
+        .on_action(cx.listener(move |this, _: &SwatchPrevious, window, cx| {
+            on_move(this, false, window, cx);
+        }))
+        .children(PRESETS.iter().enumerate().map(|(index, preset)| {
+            let handle = handles[index].clone().tab_stop(index == stop);
+            let selected = chosen == Some(index);
+            let focused = keyboard && handle.is_focused(window);
+            let selector: SharedString = format!("color-swatch-{index}").into();
+            div()
+                .id(("color-swatch", index))
+                .debug_selector(move || selector.to_string())
+                .role(Role::RadioButton)
+                .aria_label(texts.swatch[index].clone())
+                .aria_toggled(if selected {
+                    gpui::Toggled::True
+                } else {
+                    gpui::Toggled::False
+                })
+                .aria_position_in_set(index + 1)
+                .aria_size_of_set(PRESETS.len())
+                .track_focus(&handle)
+                .relative()
+                .flex_none()
+                .size(px(SWATCH_SIZE))
+                .rounded(px(radius))
+                .bg(color(rgba_of(*preset)))
+                .border_1()
+                .border_color(color(roles.border_default))
+                .cursor_pointer()
+                .when(selected, |swatch| {
+                    // Active swatch: GPUI paints shadows in ascending order, so paint the
+                    // outer 2px accent ring first and the 1px inner surface hairline on top.
+                    swatch.shadow(vec![
+                        gpui::BoxShadow {
                             color: color(roles.accent),
                             offset: gpui::point(px(0.), px(0.)),
                             blur_radius: px(0.),
-                            spread_radius: px(2.),
+                            spread_radius: px(3.),
                             inset: false,
-                        }])
-                    })
-                    .when(focused, |swatch| {
-                        swatch.child(focus_ring(ring, radius, RingBorder::all(1.0)))
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        window.focus(&this.swatch_handles[index], cx);
-                        this.choose_preset(index, cx);
-                    }))
-            }))
+                        },
+                        gpui::BoxShadow {
+                            color: color(roles.bg_surface),
+                            offset: gpui::point(px(0.), px(0.)),
+                            blur_radius: px(0.),
+                            spread_radius: px(1.),
+                            inset: false,
+                        },
+                    ])
+                })
+                .when(focused, |swatch| {
+                    swatch.child(focus_ring(ring, radius, RingBorder::all(1.0)))
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    on_choose(this, index, window, cx);
+                }))
+        }))
+}
+
+/// Compact swatch-only preset rail (Tier 1 of Precision Studio colour picking,
+/// `docs/design-v3/components.md` §5): renders the 16 curated `PRESETS` in 2 rows of 8
+/// (`22px` squares, `5px` gap, `RADII.xs`) without the 2D SV field, sliders, or hex input.
+///
+/// Emits [`ColorPickerEvent::Change`] and [`ColorPickerCommit`] just like [`ColorPicker`],
+/// ready for the Basic mode of the simplified Tag Editor (Stage 6).
+pub struct QuickSwatches {
+    state: model::ColorPicker,
+    texts: ColorPickerTexts,
+    theme: Option<Theme>,
+    swatch_handles: Vec<FocusHandle>,
+}
+
+impl EventEmitter<ColorPickerEvent> for QuickSwatches {}
+impl EventEmitter<ColorPickerCommit> for QuickSwatches {}
+
+impl Focusable for QuickSwatches {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        let index = self.state.preset().unwrap_or(0);
+        self.swatch_handles[index].clone()
+    }
+}
+
+impl QuickSwatches {
+    pub fn new(texts: ColorPickerTexts, value: Option<u32>, cx: &mut Context<Self>) -> Self {
+        Self {
+            state: model::ColorPicker::new(value),
+            texts,
+            theme: None,
+            swatch_handles: PRESETS.iter().map(|_| cx.focus_handle()).collect(),
+        }
+    }
+
+    pub fn value(&self) -> Option<u32> {
+        self.state.value()
+    }
+
+    pub fn is_default(&self) -> bool {
+        self.state.is_default()
+    }
+
+    /// Shows an external colour value without emitting events.
+    pub fn set_value(&mut self, value: Option<u32>, cx: &mut Context<Self>) {
+        self.state.set_value(value);
+        cx.notify();
+    }
+
+    pub fn set_texts(&mut self, texts: ColorPickerTexts, cx: &mut Context<Self>) {
+        self.texts = texts;
+        cx.notify();
+    }
+
+    pub fn set_theme(&mut self, theme: Option<Theme>, cx: &mut Context<Self>) {
+        self.theme = theme;
+        cx.notify();
+    }
+
+    pub fn swatch_focus_handle(&self, index: usize) -> Option<&FocusHandle> {
+        self.swatch_handles.get(index)
+    }
+
+    pub fn choose_default(&mut self, cx: &mut Context<Self>) {
+        let changed = self.state.choose_default();
+        cx.notify();
+        if changed {
+            cx.emit(ColorPickerEvent::Change(None));
+        }
+        cx.emit(ColorPickerCommit);
+    }
+
+    fn choose_preset(&mut self, index: usize, cx: &mut Context<Self>) {
+        let changed = self.state.choose_preset(index);
+        cx.notify();
+        if changed {
+            cx.emit(ColorPickerEvent::Change(self.state.value()));
+        }
+        cx.emit(ColorPickerCommit);
+    }
+
+    fn move_swatch(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.swatch_handles.len();
+        let from = self
+            .swatch_handles
+            .iter()
+            .position(|handle| handle.is_focused(window))
+            .or_else(|| self.state.preset())
+            .unwrap_or(0);
+        let target = if forward {
+            (from + 1) % count
+        } else {
+            (from + count - 1) % count
+        };
+        window.focus(&self.swatch_handles[target], cx);
+        cx.notify();
+    }
+}
+
+impl Render for QuickSwatches {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme.unwrap_or_else(|| theme::active(cx));
+        render_swatch_grid(
+            theme,
+            &self.texts,
+            &self.swatch_handles,
+            self.state.preset(),
+            window,
+            cx,
+            |this, forward, window, cx| this.move_swatch(forward, window, cx),
+            |this, index, window, cx| {
+                window.focus(&this.swatch_handles[index], cx);
+                this.choose_preset(index, cx);
+            },
+        )
     }
 }
 

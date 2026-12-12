@@ -1952,7 +1952,7 @@ impl SettingsView {
                         .children(options),
                 ),
             )
-            .with_priority(1)
+            .with_priority(crate::ui::layers::priority::POPOVER)
         });
         card(theme)
             .child(

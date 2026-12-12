@@ -895,7 +895,10 @@ fn a_grip_is_kept_while_its_asset_is_ordered_and_goes_when_the_asset_leaves_the_
     // The third asset leaves the selection, and so the order the board shows once a
     // key is typed again: its grip goes, the others are the ones they were.
     let tile = bounds(gallery::tile_selector(2), &mut cx).expect("the tile is drawn");
-    cx.simulate_click(tile.center(), ctrl());
+    cx.simulate_click(
+        gpui::point(tile.center().x, tile.top() + gpui::px(20.0)),
+        ctrl(),
+    );
     settle(&fixture, &mut cx);
     assert_eq!(selected(&window, &cx), [1, 2]);
     let key = shown(bulk_dock::GROUP_KEY_SELECTOR, &mut cx);

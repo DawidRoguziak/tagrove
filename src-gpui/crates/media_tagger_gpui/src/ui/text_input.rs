@@ -128,13 +128,13 @@ use media_tagger_client::{
         a11y::{FieldAccessibility, RunPosition},
         boundary::common_prefix_len,
         field_visuals, outside_horizontally, scroll_to_reveal, style_runs, CaretBlink, Change,
-        Command, DragAutoscroll, Edit, FieldChrome, FieldState, FieldVisuals, FocusCause,
-        LineEditor, Selection, CARET_WIDTH, KEYMAP,
+        Command, DragAutoscroll, Edit, FieldChrome, FieldSize, FieldState, FieldVisuals,
+        FocusCause, LineEditor, Selection, CARET_WIDTH, KEYMAP,
     },
     theme::{Rgba, Shadow, Theme},
 };
 
-use crate::ui::{icon::Icon, layers::TabArrival};
+use crate::ui::{icon::Icon, layers::TabArrival, theme::shadows_beneath};
 
 /// The key context of a focused text field.
 pub const KEY_CONTEXT: &str = "TextInput";
@@ -251,6 +251,7 @@ pub struct TextInput {
     placeholder: SharedString,
     label: Option<SharedString>,
     disabled: bool,
+    invalid: bool,
     theme: Theme,
     chrome: FieldChrome,
     height: Option<f32>,
@@ -308,6 +309,7 @@ impl TextInput {
             placeholder: SharedString::default(),
             label: None,
             disabled: false,
+            invalid: false,
             theme,
             chrome: FieldChrome::default(),
             height: None,
@@ -368,6 +370,10 @@ impl TextInput {
 
     pub fn is_disabled(&self) -> bool {
         self.disabled
+    }
+
+    pub fn is_invalid(&self) -> bool {
+        self.invalid
     }
 
     pub fn is_read_only(&self) -> bool {
@@ -507,6 +513,19 @@ impl TextInput {
         cx.notify();
     }
 
+    /// Sets a canonical Precision Studio height (`32px` Md / `30px` Sm).
+    pub fn set_size(&mut self, size: FieldSize, cx: &mut Context<Self>) {
+        self.set_height(Some(size.height()), cx);
+    }
+
+    /// Marks the field invalid (`danger` border + `danger_subtle` ring).
+    pub fn set_invalid(&mut self, invalid: bool, cx: &mut Context<Self>) {
+        if self.invalid != invalid {
+            self.invalid = invalid;
+            cx.notify();
+        }
+    }
+
     /// An icon drawn inside the frame before the text (the chain in the meta-tag field of
     /// the tag dialog), in the colour of the placeholder.
     pub fn set_leading_icon(&mut self, icon: Option<IconName>, cx: &mut Context<Self>) {
@@ -552,11 +571,17 @@ impl TextInput {
     }
 
     fn visuals(&self, focused: bool) -> FieldVisuals {
+        self.visuals_for(focused, false)
+    }
+
+    fn visuals_for(&self, focused: bool, hovered: bool) -> FieldVisuals {
         field_visuals(
             self.theme.tokens(),
             self.chrome,
             FieldState {
                 focused,
+                hovered,
+                invalid: self.invalid,
                 disabled: self.disabled,
             },
         )
@@ -1280,7 +1305,9 @@ fn shadows(shadows: &[Shadow], inset: bool) -> Vec<BoxShadow> {
 
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let visuals = self.visuals(self.focus_handle.is_focused(window));
+        let focused = self.focus_handle.is_focused(window);
+        let visuals = self.visuals_for(focused, false);
+        let hover_visuals = self.visuals_for(focused, true);
         let line = TextLine { input: cx.entity() };
         // With an icon the line shares the frame with it and takes what is left.
         let line = match self.leading_icon {
@@ -1319,36 +1346,61 @@ impl Render for TextInput {
                 None => field,
             })
             .when_some(self.label.clone(), |field, label| field.aria_label(label));
+        let outer_ring = visuals.ring.map_or_else(Vec::new, |ring| {
+            shadows_beneath(&[ring], visuals.background, visuals.opacity)
+        });
         let field_shadows = visuals.shadow.as_slice();
+        let can_hover_edge = !self.disabled && !focused && !self.invalid;
         let field = match visuals.border {
             // GPUI draws inset shadows from the element's bounds and its border over
             // them; CSS draws them inside the border. The padding box is therefore an
             // element of its own that carries the inset shadows.
-            Some(border) => field
-                .border_1()
-                .border_color(color(border))
-                .shadow(shadows(field_shadows, false))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .size_full()
-                        .min_w_0()
-                        .px(px(visuals.padding_x))
-                        .when(self.height.is_none(), |inner| {
-                            inner.py(px(visuals.padding_y))
-                        })
-                        .rounded(px((visuals.radius - 1.0).max(0.0)))
-                        .shadow(shadows(field_shadows, true))
-                        .child(line),
-                ),
-            None => field
-                .px(px(visuals.padding_x))
-                .when(self.height.is_none(), |field| {
-                    field.py(px(visuals.padding_y))
-                })
-                .shadow(field_shadows.iter().map(box_shadow).collect())
-                .child(line),
+            Some(border) => {
+                let mut outer = shadows(field_shadows, false);
+                outer.extend(outer_ring);
+                field
+                    .border_1()
+                    .border_color(color(border))
+                    .shadow(outer)
+                    .when(can_hover_edge, |field| {
+                        let hover_border = hover_visuals.border.unwrap_or(border);
+                        field.hover(move |style| style.border_color(color(hover_border)))
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .size_full()
+                            .min_w_0()
+                            .px(px(visuals.padding_x))
+                            .when(self.height.is_none(), |inner| {
+                                inner.py(px(visuals.padding_y))
+                            })
+                            .rounded(px((visuals.radius - 1.0).max(0.0)))
+                            .shadow(shadows(field_shadows, true))
+                            .child(line),
+                    )
+            }
+            None => {
+                let mut combined: Vec<BoxShadow> = field_shadows.iter().map(box_shadow).collect();
+                combined.extend(outer_ring);
+                let hover_shadows: Vec<BoxShadow> = hover_visuals
+                    .shadow
+                    .as_slice()
+                    .iter()
+                    .map(box_shadow)
+                    .collect();
+                field
+                    .px(px(visuals.padding_x))
+                    .when(self.height.is_none(), |field| {
+                        field.py(px(visuals.padding_y))
+                    })
+                    .shadow(combined)
+                    .when(can_hover_edge && !hover_shadows.is_empty(), |field| {
+                        field.hover(move |style| style.shadow(hover_shadows.clone()))
+                    })
+                    .child(line)
+            }
         };
         // Built only while assistive technology is connected; GPUI draws a frame
         // when that changes.

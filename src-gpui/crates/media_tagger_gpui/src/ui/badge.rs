@@ -1,11 +1,13 @@
-//! A badge: a small pill with a mono label and, optionally, a leading icon ("Media with
-//! this tag: 1" in the header of the tag dialog, "12 total" on the tags page). Drawn
-//! on `surface_container` with an `outline_variant` edge in the `label-sm` size.
+//! A status badge (`docs/design-v3/components.md` §12): `22px` height, `RADII.xs` (4 px),
+//! `mono_sm` (`11/15 500`), `bg_elevated`, `1px border_subtle`, `text_secondary`, with an
+//! optional `6px` semantic dot or `12px` leading icon. Visuals live in
+//! `media_tagger_client::controls::badge_visuals`.
 
 use gpui::{div, prelude::*, px, App, SharedString, Window};
 use media_tagger_client::{
+    controls::{badge_visuals, BadgeTone},
     icons::IconName,
-    theme::{Theme, RADII, TYPOGRAPHY},
+    theme::Theme,
 };
 
 use super::{
@@ -14,13 +16,14 @@ use super::{
     theme::{self, color, weight},
 };
 
-/// The icon's side, in pixels.
-pub const ICON_SIZE: f32 = 14.0;
+/// The icon's side, in pixels (`12px`).
+pub const ICON_SIZE: f32 = 12.0;
 
 #[derive(IntoElement)]
 pub struct Badge {
     label: SharedString,
     icon: Option<IconName>,
+    dot: Option<BadgeTone>,
     theme: Option<Theme>,
     debug_selector: Option<SharedString>,
 }
@@ -30,14 +33,22 @@ impl Badge {
         Self {
             label: label.into(),
             icon: None,
+            dot: None,
             theme: None,
             debug_selector: None,
         }
     }
 
-    /// An icon before the label.
+    /// A `12px` icon before the label.
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// An optional `6px` circular semantic dot before the label (`success` / `warning` /
+    /// `danger` / `accent`).
+    pub fn dot(mut self, tone: BadgeTone) -> Self {
+        self.dot = Some(tone);
         self
     }
 
@@ -56,30 +67,39 @@ impl Badge {
 impl RenderOnce for Badge {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme.unwrap_or_else(|| theme::active(cx));
-        let roles = &theme.tokens().roles;
-        let ink = color(roles.text_secondary);
+        let visuals = badge_visuals(theme.tokens(), self.dot);
+        let ink = color(visuals.text);
         div()
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(6.))
-            .px(px(10.))
-            .py(px(3.))
-            .rounded(px(RADII.full))
+            .h(px(visuals.height))
+            .gap(px(visuals.gap))
+            .px(px(visuals.padding_x))
+            .rounded(px(visuals.radius))
             .border_1()
-            .border_color(color(roles.border_default))
-            .bg(color(roles.bg_surface))
+            .border_color(color(visuals.border))
+            .bg(color(visuals.background))
             .text_color(ink)
             .font_family(fonts::MONO)
-            .text_size(px(TYPOGRAPHY.label_xs.size))
-            .line_height(px(TYPOGRAPHY.label_xs.line_height_px()))
-            .font_weight(weight(TYPOGRAPHY.weight_medium))
+            .text_size(px(visuals.font_size))
+            .line_height(px(visuals.line_height))
+            .font_weight(weight(visuals.font_weight))
             .whitespace_nowrap()
             .when_some(self.debug_selector, |badge, selector| {
                 badge.debug_selector(move || selector.to_string())
             })
+            .when_some(visuals.dot, |badge, dot| {
+                badge.child(
+                    div()
+                        .flex_none()
+                        .size(px(visuals.dot_size))
+                        .rounded_full()
+                        .bg(color(dot)),
+                )
+            })
             .when_some(self.icon, |badge, icon| {
-                badge.child(Icon::new(icon).size(ICON_SIZE).color(ink))
+                badge.child(Icon::new(icon).size(visuals.icon_size).color(ink))
             })
             .child(self.label)
     }

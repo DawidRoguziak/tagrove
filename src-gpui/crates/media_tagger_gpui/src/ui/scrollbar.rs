@@ -43,7 +43,7 @@ use gpui::{
 };
 use media_tagger_client::controls::{
     overlay_bar_layout, overlay_scrollbar_visuals,
-    scrollbar::{ScrollbarDrag, OVERLAY_BORDER, OVERLAY_TRACK_RADIUS},
+    scrollbar::{ScrollbarDrag, OVERLAY_BORDER, OVERLAY_THUMB_RADIUS, OVERLAY_TRACK_RADIUS},
     BarRect, OverlayBarLayout, OverlayScrollbar as BarModel, OverlayWake,
 };
 
@@ -510,34 +510,41 @@ impl<S: ScrollSource> Element for ScrollbarElement<S> {
         };
 
         if opacity > 0.0 {
-            let border = frame.border.opacity(opacity);
-            if wide {
-                window.paint_quad(quad(
-                    track,
-                    px(OVERLAY_TRACK_RADIUS),
-                    gpui::transparent_black(),
-                    px(OVERLAY_BORDER),
-                    border,
-                    BorderStyle::Solid,
-                ));
-            }
-            window.paint_quad(quad(
-                thumb,
-                px(0.),
-                gpui::transparent_black(),
-                px(OVERLAY_BORDER),
-                border,
-                BorderStyle::Solid,
-            ));
             let fill = if active {
                 frame.thumb_active
             } else {
                 frame.thumb
             };
-            window.paint_quad(gpui::fill(
-                thumb.inset(px(OVERLAY_BORDER)),
-                fill.opacity(opacity),
-            ));
+            if OVERLAY_BORDER > 0.0 {
+                let border = frame.border.opacity(opacity);
+                if wide {
+                    window.paint_quad(quad(
+                        track,
+                        px(OVERLAY_TRACK_RADIUS),
+                        gpui::transparent_black(),
+                        px(OVERLAY_BORDER),
+                        border,
+                        BorderStyle::Solid,
+                    ));
+                }
+                window.paint_quad(quad(
+                    thumb,
+                    px(OVERLAY_THUMB_RADIUS),
+                    fill.opacity(opacity),
+                    px(OVERLAY_BORDER),
+                    border,
+                    BorderStyle::Solid,
+                ));
+            } else {
+                window.paint_quad(quad(
+                    thumb,
+                    px(OVERLAY_THUMB_RADIUS),
+                    fill.opacity(opacity),
+                    px(0.),
+                    gpui::transparent_black(),
+                    BorderStyle::Solid,
+                ));
+            }
         }
 
         match wake {

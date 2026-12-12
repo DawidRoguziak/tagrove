@@ -2189,7 +2189,8 @@ impl Render for LightboxView {
             .child(dialog);
         div()
             .child(
-                deferred(anchored().position(frame.window_origin).child(overlay)).with_priority(1),
+                deferred(anchored().position(frame.window_origin).child(overlay))
+                    .with_priority(crate::ui::layers::priority::LIGHTBOX),
             )
             .child(notice)
             .into_any_element()

@@ -10,22 +10,27 @@ fn themes() -> [Theme; 2] {
 
 #[test]
 fn the_size_classes_have_the_planned_heights_and_icons() {
-    let sizes: Vec<(f32, f32)> = TagChipSize::ALL
+    let sizes: Vec<(f32, f32, f32)> = TagChipSize::ALL
         .iter()
         .map(|size| {
             let metrics = size.metrics();
-            (metrics.height, metrics.icon)
+            (metrics.height, metrics.radius, metrics.icon)
         })
         .collect();
     assert_eq!(
         sizes,
-        vec![(18.0, 14.0), (24.0, 16.0), (26.0, 18.0), (36.0, 24.0)]
+        vec![
+            (20.0, 4.0, 12.0),
+            (24.0, 5.0, 14.0),
+            (27.0, 6.0, 16.0),
+            (32.0, 6.0, 18.0),
+        ]
     );
     let icons: Vec<f32> = TagChipSize::ALL
         .iter()
         .map(|size| size.metrics().icon_size())
         .collect();
-    assert_eq!(icons, vec![14.0, 16.0, 18.0, 24.0]);
+    assert_eq!(icons, vec![12.0, 14.0, 16.0, 18.0]);
 }
 
 /// The icon takes its room from the padding: a chip of one line is as tall with an
@@ -58,8 +63,9 @@ fn an_icon_never_makes_a_chip_taller() {
 #[test]
 fn a_wrapped_label_makes_a_taller_chip() {
     let metrics = TagChipSize::List.metrics();
-    assert_eq!(metrics.chip_height(2.0 * metrics.line_height, false), 42.0);
-    assert_eq!(metrics.chip_height(2.0 * metrics.line_height, true), 40.0);
+    // 2 lines (32) + 2 * padding_y (9) + 2 * border (2) = 43.
+    assert_eq!(metrics.chip_height(2.0 * metrics.line_height, false), 43.0);
+    assert_eq!(metrics.chip_height(2.0 * metrics.line_height, true), 43.0);
 }
 
 #[test]
@@ -80,9 +86,41 @@ fn the_icon_and_the_remove_button_widen_a_chip() {
                 - metrics.padding_right
         );
     }
-    // The list chip of the Solid interface: the text, `px-3` and the border.
+    // The list chip: the text, `px=9` on each side and the 1px border on each side.
     let list = TagChipSize::List.metrics();
-    assert_eq!(list.chip_width(40.0, false, false), 40.0 + 24.0 + 2.0);
+    assert_eq!(list.chip_width(40.0, false, false), 40.0 + 18.0 + 2.0);
+}
+
+#[test]
+fn chip_borders_and_negated_colours_follow_precision_studio() {
+    for theme in Theme::ALL {
+        let tokens = theme.tokens();
+        let roles = &tokens.roles;
+        let (default_colors, default_border) = default_tag_chip_colors(roles);
+        assert_eq!(
+            (
+                default_colors.background,
+                default_colors.text,
+                default_border
+            ),
+            (roles.bg_elevated, roles.text_primary, roles.border_default)
+        );
+        let (negated_colors, negated_border) = negated_tag_chip_colors(roles);
+        assert_eq!(
+            (
+                negated_colors.background,
+                negated_colors.text,
+                negated_border
+            ),
+            (roles.danger_subtle, roles.danger, roles.danger_border)
+        );
+        assert_eq!(tag_chip_border(tokens, false), roles.border_default);
+        let custom_border = tag_chip_border(tokens, true);
+        match tokens.name {
+            ThemeName::Dark => assert_eq!(custom_border, CUSTOM_CHIP_BORDER_DARK),
+            ThemeName::Light => assert_eq!(custom_border, CUSTOM_CHIP_BORDER_LIGHT),
+        }
+    }
 }
 
 #[test]

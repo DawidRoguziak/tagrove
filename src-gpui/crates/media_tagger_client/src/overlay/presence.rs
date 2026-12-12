@@ -19,8 +19,7 @@ pub enum Phase {
     Hidden,
 }
 
-/// The durations and curves of the fade: the lightbox backdrop's own timings, else the
-/// design system's entrance and exit (`MOTION`).
+/// The durations, curves and enter slide of the modal transition (`MOTION`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModalMotion {
     pub entrance: Duration,
@@ -29,22 +28,26 @@ pub struct ModalMotion {
     pub ease: CubicBezier,
     /// The curve of fading out.
     pub exit_ease: CubicBezier,
+    /// Vertical settle distance on enter (`6px -> 0` for dialogs, `0` for lightbox).
+    pub enter_slide_y: f32,
 }
 
 impl ModalMotion {
-    /// Every modal except the lightbox.
+    /// Every modal except the lightbox (`150ms out / 110ms in`, `+6px -> 0` enter slide).
     pub const DEFAULT: Self = Self {
         entrance: MOTION.durations.panel,
         exit: MOTION.durations.snappy,
         ease: MOTION.easings.out,
         exit_ease: MOTION.easings.ease_in,
+        enter_slide_y: MOTION.distances.modal_slide_y,
     };
-    /// `[data-lightbox-backdrop]`.
+    /// `[data-lightbox-backdrop]` (`90ms out / 70ms in`, opacity only).
     pub const LIGHTBOX: Self = Self {
         entrance: MOTION.durations.lightbox_enter,
         exit: MOTION.durations.lightbox_exit,
         ease: MOTION.easings.out,
         exit_ease: MOTION.easings.ease_in,
+        enter_slide_y: 0.0,
     };
 }
 
@@ -198,6 +201,15 @@ impl ModalPresence {
         current.from + (target - current.from) * eased
     }
 
+    /// Vertical offset of the dialog in CSS pixels (`enter_slide_y -> 0` while opening,
+    /// `0` once open, while closing, or under reduced motion).
+    pub fn translate_y(&self, now: Duration) -> f32 {
+        if self.phase() != Phase::Opening || self.motion.enter_slide_y == 0.0 {
+            return 0.0;
+        }
+        (1.0 - self.opacity(now).clamp(0.0, 1.0)) * self.motion.enter_slide_y
+    }
+
     /// The fade has run its time at `now` (the timer may still be pending).
     pub fn is_settled(&self, now: Duration) -> bool {
         self.duration()
@@ -291,10 +303,13 @@ mod tests {
         assert_eq!(timer, Some((2, MS(150))));
         assert_eq!(presence.phase(), Phase::Opening);
         assert_eq!(presence.opacity(MS(10)), 0.0);
+        assert_eq!(presence.translate_y(MS(10)), 6.0);
         assert!(presence.opacity(MS(85)) > 0.8, "the entrance decelerates");
+        assert!(presence.translate_y(MS(85)) > 0.0 && presence.translate_y(MS(85)) < 1.5);
         assert!(presence.finish(2));
         assert_eq!(presence.phase(), Phase::Open);
         assert_eq!(presence.opacity(MS(500)), 1.0);
+        assert_eq!(presence.translate_y(MS(500)), 0.0);
     }
 
     #[test]

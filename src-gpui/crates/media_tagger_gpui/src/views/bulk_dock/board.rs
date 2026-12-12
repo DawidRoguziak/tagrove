@@ -703,7 +703,7 @@ impl BulkDock {
                             )),
                     ),
             )
-            .with_priority(3)
+            .with_priority(crate::ui::layers::priority::MODAL_POPOVER)
         });
 
         let state = self.board_state(kind);

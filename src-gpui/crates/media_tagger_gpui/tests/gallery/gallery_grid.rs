@@ -281,8 +281,9 @@ fn tiles_fill_the_width_in_square_rows_below_the_header(cx: &mut TestAppContext)
     assert_eq!(viewport.1, 0.0);
     let cover = gallery_view(&window, &cx).read_with(&cx, |gallery, _| gallery.cover());
     // 10 px from the top, then the island: its borders and padding, the 38 px search
-    // row, the line between the rows with a 4 px gap on each side, the 26 px tools row.
-    assert_eq!(cover, 10.0 + 2.0 + 16.0 + 38.0 + 4.0 + 1.0 + 4.0 + 26.0);
+    // row, the line between the rows with a 4 px gap on each side, the 28 px tools row
+    // (driven by the 28 px segmented control).
+    assert_eq!(cover, 10.0 + 2.0 + 16.0 + 38.0 + 4.0 + 1.0 + 4.0 + 28.0);
     // 1392 px of tiles (design v2, D13): six columns of 218 px with 16 px gaps, 24 px
     // from the left and 24 px below the header.
     let first = rect(tile(0, &mut cx).expect("the first tile"));

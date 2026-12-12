@@ -838,7 +838,7 @@ impl BulkDock {
                                 .child(self.category_scroll.bar_element()),
                         ),
                 )
-                .with_priority(2),
+                .with_priority(crate::ui::layers::priority::POPOVER),
             )
         });
         Some(

@@ -520,7 +520,7 @@ fn a_press_in_the_strip_keeps_the_focus_and_presses_nothing_under_it(cx: &mut Te
     let wide = bounds("wide", &mut cx);
 
     // In the strip, over the wide row: the bar takes the press, also while it is hidden.
-    let in_strip = point(wide.right() - px(10.0), wide.center().y);
+    let in_strip = point(wide.right() - px(OVERLAY_ZONE / 2.0), wide.center().y);
     cx.simulate_click(in_strip, Modifiers::none());
     cx.run_until_parked();
     assert!(board.read_with(&cx, |board, _| board.presses.is_empty()));
@@ -563,7 +563,7 @@ fn a_press_in_the_strip_keeps_the_focus_ring_and_one_beside_it_takes_it_away(
     assert!(visible(&mut cx));
 
     let wide = bounds("wide", &mut cx);
-    let in_strip = point(wide.right() - px(10.0), wide.center().y);
+    let in_strip = point(wide.right() - px(OVERLAY_ZONE / 2.0), wide.center().y);
     cx.simulate_click(in_strip, Modifiers::none());
     cx.run_until_parked();
     cx.update(|window, _| assert!(field.is_focused(window)));

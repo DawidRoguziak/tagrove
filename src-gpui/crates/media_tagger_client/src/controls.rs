@@ -13,10 +13,12 @@
 //! still that of the Solid controls the interface was ported from.
 
 mod alert;
+mod badge;
 mod button;
 mod chip;
 pub mod color_picker;
 mod dialog;
+mod disclosure;
 mod focus_visible;
 mod progress;
 pub mod scrollbar;
@@ -28,14 +30,22 @@ mod tag_chip;
 mod tooltip;
 
 pub use alert::{alert_visuals, AlertTone, AlertVisuals};
+pub use badge::{badge_visuals, BadgeTone, BadgeVisuals};
 pub use button::{
-    button_visuals, icon_button_visuals, ButtonState, ButtonVariant, ButtonVisuals, IconButtonKind,
+    button_visuals, button_visuals_for, icon_button_visuals, icon_button_visuals_for, ButtonSize,
+    ButtonState, ButtonVariant, ButtonVisuals, IconButtonKind, BUTTON_DISABLED_OPACITY,
     ICON_BUTTON_ICON_SIZE, ICON_BUTTON_SIZE, ICON_BUTTON_SIZE_MEDIUM, ICON_BUTTON_SIZE_SMALL,
 };
 pub use chip::{chip_visuals, ChipTone, ChipVisuals};
 pub use dialog::{dialog_visuals, DialogVisuals, SCRIM_PERCENT};
+pub use disclosure::{
+    disclosure_visuals, DisclosureMotion, DisclosurePresence, DisclosureStyle, DisclosureVisuals,
+    CHEVRON_OPEN_TURN,
+};
 pub use focus_visible::{FocusKey, FocusVisible};
-pub use progress::{progress_visuals, ProgressValue, ProgressVisuals};
+pub use progress::{
+    progress_visuals, progress_visuals_for, ProgressTone, ProgressValue, ProgressVisuals,
+};
 pub use scrollbar::{
     overlay_bar_layout, overlay_scrollbar_visuals, BarRect, OverlayBarLayout, OverlayScrollbar,
     OverlayScrollbarVisuals, OverlayWake,
@@ -47,8 +57,9 @@ pub use slider::{slider_visuals, SliderKey, SliderRange, SliderVisuals};
 pub use spinner::{spinner_visuals, DelayedReveal, SpinnerSize, SpinnerVisuals, THUMBNAIL_LOADER};
 pub use switch::{switch_visuals, SwitchState, SwitchVisuals};
 pub use tag_chip::{
-    category_badge_colors, rgba_of, tag_chip_colors, text_candidates, TagChipColors,
-    TagChipMetrics, TagChipSize, CATEGORY_BADGE_TINT_PERCENT,
+    category_badge_colors, default_tag_chip_colors, negated_tag_chip_colors, rgba_of,
+    tag_chip_border, tag_chip_colors, text_candidates, TagChipColors, TagChipMetrics, TagChipSize,
+    CATEGORY_BADGE_TINT_PERCENT, CUSTOM_CHIP_BORDER_DARK, CUSTOM_CHIP_BORDER_LIGHT,
 };
 pub use tooltip::{
     tooltip_text, tooltip_visuals, TooltipMark, TooltipPresses, TooltipSite, TooltipText,

@@ -15,7 +15,8 @@ pub struct Icon {
     color: Option<Hsla>,
     /// The colour while the pointer is over the named group.
     group_hover: Option<(SharedString, Hsla)>,
-    half_turn: bool,
+    /// Clockwise rotation in full turns (`0.25` = 90°, `0.5` = 180°).
+    rotation: f32,
 }
 
 impl Icon {
@@ -27,7 +28,7 @@ impl Icon {
             size: ICON_SIZE,
             color: None,
             group_hover: None,
-            half_turn: false,
+            rotation: 0.0,
         }
     }
 
@@ -65,7 +66,13 @@ impl Icon {
 
     /// Draws the icon turned by half a turn (`rotate-180`): the left arrow points right.
     pub fn half_turn(mut self, half_turn: bool) -> Self {
-        self.half_turn = half_turn;
+        self.rotation = if half_turn { 0.5 } else { 0.0 };
+        self
+    }
+
+    /// Draws the icon rotated clockwise by `turns` (e.g. `0.25` for 90°).
+    pub fn rotate_turns(mut self, turns: f32) -> Self {
+        self.rotation = turns;
         self
     }
 
@@ -92,8 +99,8 @@ impl RenderOnce for Icon {
             .when_some(self.group_hover, |icon, (group, hover)| {
                 icon.group_hover(group, move |style| style.text_color(hover))
             })
-            .when(self.half_turn, |icon| {
-                icon.with_transformation(Transformation::rotate(percentage(0.5)))
+            .when(self.rotation != 0.0, |icon| {
+                icon.with_transformation(Transformation::rotate(percentage(self.rotation)))
             })
     }
 }

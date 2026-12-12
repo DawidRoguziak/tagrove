@@ -1,6 +1,17 @@
-//! `UiProgressBar`: DaisyUI `progress progress-primary` with a label beside it.
+//! `UiProgressBar` in Design System v3.1 — Precision Studio (`docs/design-v3/components.md` §9):
+//! `4px` `RADII.full` track on `bg_active`, fill in `accent` / `success` / `danger_solid`,
+//! indeterminate sweep paused under reduced motion.
 
-use crate::theme::{Rgba, ThemeTokens, TYPOGRAPHY};
+use crate::theme::{Rgba, ThemeTokens, RADII, TYPOGRAPHY};
+
+/// Semantic fill colour of a progress bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ProgressTone {
+    #[default]
+    Accent,
+    Success,
+    Danger,
+}
 
 /// What the bar shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,54 +43,59 @@ impl ProgressValue {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProgressVisuals {
-    /// The track: `surface_container_highest`.
+    /// The track: `bg_active`.
     pub track: Rgba,
-    /// The filled part.
+    /// The filled part: `accent`, `success`, or `danger_solid`.
     pub fill: Rgba,
     pub label: Rgba,
-    /// `h-1.5`
+    /// `4px` height.
     pub height: f32,
-    /// A pill.
+    /// `RADII.full` pill.
     pub radius: f32,
     /// `max-w-[420px]` of the row.
     pub max_width: f32,
     /// `gap-3` between bar and label.
     pub gap: f32,
-    /// `text-xs`
+    /// `label-sm` (`12/16`).
     pub label_size: f32,
     pub label_line_height: f32,
-    /// The indeterminate stripe covers this share of the track (`currentColor -1% 10%`).
+    /// The indeterminate stripe covers this share of the track (`36%`).
     pub stripe_width: f32,
-    /// One sweep of the indeterminate stripe (`5s ease-in-out infinite`).
+    /// One sweep of the indeterminate stripe (`1100ms` linear infinite).
     pub stripe_period_ms: u64,
 }
 
 pub fn progress_visuals(tokens: &ThemeTokens) -> ProgressVisuals {
+    progress_visuals_for(tokens, ProgressTone::Accent)
+}
+
+pub fn progress_visuals_for(tokens: &ThemeTokens, tone: ProgressTone) -> ProgressVisuals {
     let roles = &tokens.roles;
+    let fill = match tone {
+        ProgressTone::Accent => roles.accent,
+        ProgressTone::Success => roles.success,
+        ProgressTone::Danger => roles.danger_solid,
+    };
     ProgressVisuals {
         track: roles.bg_active,
-        fill: roles.accent,
+        fill,
         label: roles.text_primary,
-        height: 6.0,
-        radius: 3.0,
+        height: 4.0,
+        radius: RADII.full,
         max_width: 420.0,
         gap: 12.0,
         label_size: TYPOGRAPHY.label_sm.size,
         label_line_height: TYPOGRAPHY.label_sm.line_height_px(),
-        stripe_width: 0.11,
-        stripe_period_ms: 5000,
+        stripe_width: 0.36,
+        stripe_period_ms: 1100,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::DARK;
+    use crate::theme::{Theme, DARK};
 
-    /// The classes of the Solid `UiProgressBar.tsx` this control copies, as they stood at the cutover (E22):
-    /// - `flex w-full max-w-[420px] items-center gap-3`
-    /// - `progress progress-primary h-1.5 min-w-0 flex-1 rounded-[2px]`
-    /// - `text-xs text-base-content`
     #[test]
     fn the_fraction_is_clamped_like_a_progress_element() {
         let at = |value, max| ProgressValue::Determinate { value, max }.fraction();
@@ -92,14 +108,29 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_is_a_primary_pill_on_the_highest_container() {
+    fn the_bar_uses_precision_studio_tones_and_4px_track() {
         let visuals = progress_visuals(&DARK);
         assert_eq!(visuals.fill, DARK.roles.accent);
         assert_eq!(visuals.track, DARK.roles.bg_active);
         assert_eq!(visuals.label, DARK.roles.text_primary);
         assert_eq!(
             (visuals.height, visuals.radius, visuals.max_width),
-            (6.0, 3.0, 420.0)
+            (4.0, RADII.full, 420.0)
         );
+        for theme in Theme::ALL {
+            let tokens = theme.tokens();
+            assert_eq!(
+                progress_visuals_for(tokens, ProgressTone::Accent).fill,
+                tokens.roles.accent
+            );
+            assert_eq!(
+                progress_visuals_for(tokens, ProgressTone::Success).fill,
+                tokens.roles.success
+            );
+            assert_eq!(
+                progress_visuals_for(tokens, ProgressTone::Danger).fill,
+                tokens.roles.danger_solid
+            );
+        }
     }
 }

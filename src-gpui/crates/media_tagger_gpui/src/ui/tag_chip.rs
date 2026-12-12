@@ -21,7 +21,7 @@ use gpui::{
     SharedString, Stateful, Window,
 };
 use media_tagger_client::{
-    controls::{rgba_of, TagChipColors, TagChipSize},
+    controls::{rgba_of, tag_chip_border, TagChipColors, TagChipSize},
     library::{KnownTags, TagStyle},
     theme::{Rgba, Theme},
 };
@@ -237,8 +237,10 @@ impl TagChip {
             .line_height(px(metrics.line_height))
             .font_weight(weight(metrics.font_weight));
         let chip = if metrics.border > 0.0 {
-            chip.border_1()
-                .border_color(self.border.map_or_else(gpui::transparent_black, color))
+            let border = self
+                .border
+                .unwrap_or_else(|| tag_chip_border(theme.tokens(), self.colors.custom_background));
+            chip.border_1().border_color(color(border))
         } else {
             chip
         };

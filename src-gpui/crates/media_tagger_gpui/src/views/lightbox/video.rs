@@ -1286,7 +1286,7 @@ impl LightboxView {
                         .child(menu),
                 ),
         )
-        .with_priority(3)
+        .with_priority(crate::ui::layers::priority::LIGHTBOX_POPOVER)
         .into_any_element()
     }
 }

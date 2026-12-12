@@ -16,7 +16,7 @@ use media_tagger_client::{
 };
 
 use super::focus_visible;
-use super::theme::{self, color, focus_ring, RingBorder};
+use super::theme::{self, color, focus_ring, shadows_beneath, RingBorder};
 
 /// The key context of a focused slider.
 pub const KEY_CONTEXT: &str = "UiSlider";
@@ -80,6 +80,7 @@ pub struct Slider {
     focus_handle: FocusHandle,
     /// Where the thumb's centre can go, as the last frame drew the track.
     thumb_span: Rc<Cell<Option<Bounds<Pixels>>>>,
+    hovered: bool,
     dragging: bool,
 }
 
@@ -108,6 +109,7 @@ impl Slider {
             track: None,
             focus_handle: cx.focus_handle().tab_stop(true),
             thumb_span: Rc::default(),
+            hovered: false,
             dragging: false,
         }
     }
@@ -147,7 +149,10 @@ impl Slider {
 
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         self.disabled = disabled;
-        self.dragging &= !disabled;
+        if disabled {
+            self.dragging = false;
+            self.hovered = false;
+        }
         cx.notify();
     }
 
@@ -221,41 +226,50 @@ impl Render for Slider {
         let fraction = self.range.fraction(self.value) as f32;
         let focus_visible =
             !self.disabled && focus_visible::ring_shows(&self.focus_handle, window, cx);
-        let thumb = px(visuals.thumb_size);
-        let ring = visuals.thumb_ring_width;
+        let opacity = if self.disabled {
+            visuals.disabled_opacity
+        } else {
+            1.0
+        };
+        let rest_thumb = px(visuals.thumb_size);
+        let active_thumb = px(if !self.disabled && (self.hovered || self.dragging) {
+            visuals.thumb_hover_size
+        } else {
+            visuals.thumb_size
+        });
+        let hit_height = px(visuals.thumb_hover_size);
         let track_px = self
             .track
             .as_ref()
             .map_or(visuals.track_height, |track| track.height);
         let track_height = px(track_px);
 
-        // The thumb's centre runs from half a thumb in from each end.
+        // The thumb's centre runs from half a rest thumb in from each end.
         let span = self.thumb_span.clone();
         let thumb_lane = div()
             .absolute()
             .top_0()
             .bottom_0()
-            .left(thumb / 2.)
-            .right(thumb / 2.)
+            .left(rest_thumb / 2.)
+            .right(rest_thumb / 2.)
             .child(canvas(move |bounds, _, _| span.set(Some(bounds)), |_, _, _, _| {}).size_full())
             .child(
                 div()
+                    .debug_selector(|| "slider-thumb".into())
                     .absolute()
                     .left(relative(fraction))
-                    .top((track_height - thumb) / 2.)
-                    .ml(-thumb / 2.)
-                    .size(thumb)
+                    .top((track_height - active_thumb) / 2.)
+                    .ml(-active_thumb / 2.)
+                    .size(active_thumb)
                     .rounded_full()
-                    .border_1()
+                    .border(px(visuals.thumb_border_width))
                     .border_color(color(visuals.thumb_border))
                     .bg(color(visuals.thumb))
-                    .shadow(vec![gpui::BoxShadow {
-                        color: color(visuals.thumb_ring),
-                        offset: gpui::point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(ring),
-                        inset: false,
-                    }]),
+                    .shadow(shadows_beneath(
+                        visuals.thumb_shadows,
+                        visuals.thumb,
+                        opacity,
+                    )),
             );
 
         let entity = cx.entity();
@@ -275,7 +289,7 @@ impl Render for Slider {
             .when(self.track.is_none(), |slider| {
                 slider.bg(color(visuals.track))
             })
-            .opacity(if self.disabled { 0.5 } else { 1.0 })
+            .opacity(opacity)
             .map(|slider| match &self.track {
                 Some(track) => slider.child(div().absolute().inset_0().child((track.paint)())),
                 None => slider.child(
@@ -298,15 +312,21 @@ impl Render for Slider {
                 ))
             })
             // The track is 4px high; the thumb and a little around the track take
-            // presses too.
+            // presses and hover too.
             .child(
                 div()
                     .id("slider-hit")
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top((track_height - thumb) / 2.)
-                    .h(thumb)
+                    .top((track_height - hit_height) / 2.)
+                    .h(hit_height)
+                    .on_hover(cx.listener(|this, hovered, _, cx| {
+                        if !this.disabled && this.hovered != *hovered {
+                            this.hovered = *hovered;
+                            cx.notify();
+                        }
+                    }))
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down)),
             );
         if self.disabled {

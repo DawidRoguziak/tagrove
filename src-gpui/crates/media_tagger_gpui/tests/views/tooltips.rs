@@ -779,8 +779,12 @@ fn a_title_takes_no_room_in_its_element(cx: &mut TestAppContext) {
     let (_board, mut cx) = open(cx);
     let field = bounds("field", &mut cx);
     let clear = bounds("clear", &mut cx);
-    // The field's padding, and no gap before its first child.
-    assert_eq!(clear.origin, field.origin + point(px(8.0), px(8.0)));
+    let submit = bounds("submit", &mut cx);
+    // The field's 8px padding and no gap before its first child (`clear` is 28px tall,
+    // vertically centred beside the 32px `submit` button).
+    assert_eq!(clear.origin.x, field.origin.x + px(8.0));
+    assert_eq!(submit.origin.y, field.origin.y + px(8.0));
+    assert_eq!(clear.center().y, submit.center().y);
 }
 
 #[gpui::test]

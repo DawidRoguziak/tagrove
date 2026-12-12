@@ -720,7 +720,7 @@ impl Render for Holder {
 /// the bottom, the hue track runs through the pure hues, the opacity track ends in the
 /// colour over a checkerboard at its start, and the preview is the colour over the
 /// checkerboard. The window is 340 wide with 20 px around a 300 px column; the field is
-/// 128 high, the tracks 12, and a gap of 12 lies between the parts.
+/// 112 high, the tracks 10, and a gap of 12 lies between the parts.
 #[test]
 fn the_parts_are_drawn_with_their_gradients_and_the_checkerboard() {
     if !renderer_available() {
@@ -767,7 +767,7 @@ fn the_parts_are_drawn_with_their_gradients_and_the_checkerboard() {
         }
     };
 
-    // The field: 20..320 across, 20..148 down.
+    // The field: 20..320 across, 20..132 down.
     let top_right = at(308., 30.);
     assert!(
         top_right[0] > 215 && top_right[1] < 45 && top_right[2] < 45,
@@ -778,50 +778,50 @@ fn the_parts_are_drawn_with_their_gradients_and_the_checkerboard() {
         top_left.iter().all(|channel| *channel > 215),
         "white at the top left: {top_left:?}"
     );
-    for (what, pixel) in [("left", at(30., 138.)), ("right", at(308., 138.))] {
+    for (what, pixel) in [("left", at(30., 122.)), ("right", at(308., 122.))] {
         assert!(
             pixel.iter().all(|channel| *channel < 45),
             "black at the bottom {what}: {pixel:?}"
         );
     }
-    let middle = at(20. + 150., 20. + 64.);
+    let middle = at(20. + 150., 20. + 56.);
     assert!(
         middle[0] > middle[1] && middle[0] > middle[2],
         "red leans: {middle:?}"
     );
 
-    // The hue track: 160..172; a third in is green, two thirds blue.
+    // The hue track: 144..154; a third in is green, two thirds blue.
     near(
-        at(20. + 100., 166.),
+        at(20. + 100., 149.),
         [0, 255, 0],
         "the hue track at 120 degrees",
     );
     near(
-        at(20. + 200., 166.),
+        at(20. + 200., 149.),
         [0, 0, 255],
         "the hue track at 240 degrees",
     );
     near(
-        at(20. + 50., 166.),
+        at(20. + 50., 149.),
         [255, 255, 0],
         "the hue track at 60 degrees",
     );
 
-    // The opacity track: 184..196. The thumb sits half way; look at the ends.
-    let start = at(20. + 9., 190.);
+    // The opacity track: 166..176. The thumb sits half way; look at the ends.
+    let start = at(20. + 9., 171.);
     assert!(
         start.iter().all(|channel| (190..=255).contains(channel))
             && (start[1] - start[2]).abs() <= 6,
         "the checkerboard shows at the start: {start:?}"
     );
-    let end = at(20. + 296., 190.);
+    let end = at(20. + 296., 171.);
     assert!(
         end[0] > 235 && end[1] < 40 && end[2] < 40,
         "opaque at the end: {end:?}"
     );
 
-    // The preview: 20..64 across from y 208; red at half over the grey squares.
-    let preview = at(20. + 22., 208. + 16.);
+    // The preview: 20..48 across from y 188..218; red at half over the grey squares.
+    let preview = at(20. + 14., 188. + 15.);
     assert!(preview[0] >= 225, "{preview:?}");
     assert!((85..=135).contains(&preview[1]), "{preview:?}");
     assert!((preview[1] - preview[2]).abs() <= 3, "{preview:?}");
@@ -847,8 +847,8 @@ fn the_parts_are_drawn_with_their_gradients_and_the_checkerboard() {
             i32::from(pixel[2]),
         ]
     };
-    // Saturation one half, brightness one half: 20 + 150 across, 20 + 64 down.
-    let centre = pixel_at(20. + 150., 20. + 64.);
+    // Saturation one half, brightness one half: 20 + 150 across, 20 + 56 down.
+    let centre = pixel_at(20. + 150., 20. + 56.);
     near(centre, [128, 64, 64], "the centre of the field's point");
 }
 
@@ -901,4 +901,125 @@ fn a_commit_follows_the_end_of_a_drag_enter_in_the_hex_field_a_swatch_and_the_de
     f.click("color-default");
     assert_eq!(f.commits(), 5);
     assert_eq!(f.value(), None);
+}
+
+#[gpui::test]
+fn invalid_hex_sets_and_clears_text_input_invalid_state(cx: &mut TestAppContext) {
+    let mut f = Fixture::open(Some(0x3366_ccff), cx);
+    let hex_input = f.picker.read_with(&f.cx, |p, _| p.hex_input().clone());
+    assert!(!hex_input.read_with(&f.cx, |input, _| input.is_invalid()));
+
+    let handle = f.hex_handle();
+    f.focus(&handle);
+    f.set_hex_text("not-a-color");
+    f.cx.simulate_keystrokes("enter");
+    assert!(f.picker.read_with(&f.cx, |p, _| p.hex_invalid()));
+    assert!(hex_input.read_with(&f.cx, |input, _| input.is_invalid()));
+
+    f.cx.simulate_input("a");
+    assert!(!f.picker.read_with(&f.cx, |p, _| p.hex_invalid()));
+    assert!(!hex_input.read_with(&f.cx, |input, _| input.is_invalid()));
+}
+
+#[gpui::test]
+fn quick_swatches_renders_two_rows_of_eight_and_emits_change_and_commit(cx: &mut TestAppContext) {
+    use media_tagger_client::controls::color_picker::{SWATCH_GAP, SWATCH_SIZE};
+    use media_tagger_gpui::ui::color_picker::QuickSwatches;
+
+    struct SwatchHost {
+        swatches: Entity<QuickSwatches>,
+        changes: Vec<Option<u32>>,
+        commits: usize,
+        _subscriptions: Vec<gpui::Subscription>,
+    }
+
+    impl Render for SwatchHost {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            layers::root(cx)
+                .size_full()
+                .p(px(16.))
+                .child(self.swatches.clone())
+        }
+    }
+
+    cx.update(ui::init);
+    let window = cx.add_window(|_, cx| {
+        let swatches = cx.new(|cx| QuickSwatches::new(texts(), None, cx));
+        let subscriptions = vec![
+            cx.subscribe(
+                &swatches,
+                |host: &mut SwatchHost, _, event: &ColorPickerEvent, _| {
+                    let ColorPickerEvent::Change(value) = *event;
+                    host.changes.push(value);
+                },
+            ),
+            cx.subscribe(
+                &swatches,
+                |host: &mut SwatchHost, _, _: &ColorPickerCommit, _| {
+                    host.commits += 1;
+                },
+            ),
+        ];
+        SwatchHost {
+            swatches,
+            changes: Vec::new(),
+            commits: 0,
+            _subscriptions: subscriptions,
+        }
+    });
+    let host = window.root(cx).expect("host");
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.update(|window, cx| {
+        window.activate_window();
+        layers::focus_root(window, cx);
+    });
+    cx.run_until_parked();
+
+    // All 16 presets in 2 rows of 8 at SWATCH_SIZE (22px) with SWATCH_GAP (5px).
+    let first = cx.debug_bounds("color-swatch-0").expect("swatch 0");
+    let second = cx.debug_bounds("color-swatch-1").expect("swatch 1");
+    let ninth = cx.debug_bounds("color-swatch-8").expect("swatch 8");
+    assert_eq!(f32::from(first.size.width), SWATCH_SIZE);
+    assert_eq!(f32::from(first.size.height), SWATCH_SIZE);
+    assert_eq!(f32::from(second.left() - first.right()), SWATCH_GAP);
+    assert_eq!(first.top(), second.top());
+    assert_eq!(ninth.left(), first.left());
+    assert_eq!(f32::from(ninth.top() - first.bottom()), SWATCH_GAP);
+
+    // Click preset 3: emits Change + Commit and updates value.
+    let target = cx.debug_bounds("color-swatch-3").expect("swatch 3");
+    cx.simulate_click(target.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        host.read_with(&cx, |h, cx| h.swatches.read(cx).value()),
+        Some(PRESETS[3])
+    );
+    assert_eq!(
+        host.read_with(&cx, |h, _| h.changes.clone()),
+        vec![Some(PRESETS[3])]
+    );
+    assert_eq!(host.read_with(&cx, |h, _| h.commits), 1);
+
+    // Arrow right moves focus to preset 4, Space selects it (GPUI fires keyboard click on KeyUp).
+    cx.simulate_keystrokes("right");
+    cx.simulate_keystrokes("space");
+    cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("space").expect("space"),
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        host.read_with(&cx, |h, cx| h.swatches.read(cx).value()),
+        Some(PRESETS[4])
+    );
+    assert_eq!(host.read_with(&cx, |h, _| h.commits), 2);
+
+    // choose_default resets to None.
+    host.update(&mut cx, |h, cx| {
+        h.swatches.update(cx, |s, cx| s.choose_default(cx));
+    });
+    assert_eq!(
+        host.read_with(&cx, |h, cx| h.swatches.read(cx).value()),
+        None
+    );
+    assert_eq!(host.read_with(&cx, |h, _| h.commits), 3);
 }

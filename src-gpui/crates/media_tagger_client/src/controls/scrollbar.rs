@@ -18,7 +18,7 @@
 
 use std::time::Duration;
 
-use crate::theme::{Rgba, Theme, ThemeName};
+use crate::theme::{Rgba, Theme, ThemeName, RADII};
 
 /// The track and the thumb for one scroll position.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -121,29 +121,28 @@ impl ScrollbarDrag {
     }
 }
 
-/// The strip at the scroller's right edge that belongs to the bar: a press there goes
-/// to the bar and to nothing under it, and the bar is drawn wide while the pointer is
-/// there. Seen: the bar widened with the pointer 18 px from the edge and not 22 px
-/// from it; `GalleryGrid.tsx` measured 21 px for the gallery's scroller.
-pub const OVERLAY_ZONE: f32 = 21.0;
-/// The track ends this far from the top and the bottom of the scroller. Seen: the
-/// track's outline from 6 px below the top to 6 px above the bottom of a 900 px scroller.
+/// The strip at the scroller's right edge that belongs to the bar (`8px` hit lane):
+/// a press there goes to the bar and to nothing under it, and the thumb widens from
+/// `4px` to `6px` while the pointer is there (`components.md` §12).
+pub const OVERLAY_ZONE: f32 = 8.0;
+/// The track ends this far from the top and the bottom of the scroller.
 pub const OVERLAY_TRACK_INSET: f32 = 6.0;
-/// The shortest thumb, its border included. Seen: 28 px on the licence text, whose
-/// share of the content is under 3% of its 320 px.
+/// The shortest thumb, in CSS pixels.
 pub const OVERLAY_MIN_THUMB: f32 = 28.0;
-/// The thumb's width while the pointer is elsewhere, without its border.
-pub const OVERLAY_THUMB_WIDTH: f32 = 3.0;
-/// The thumb's width while the pointer is in the strip, without its border.
-pub const OVERLAY_THUMB_WIDTH_WIDE: f32 = 8.0;
-/// From the scroller's right edge to the narrow thumb's right edge, border included.
+/// The thumb's width while the pointer is elsewhere (`4px`).
+pub const OVERLAY_THUMB_WIDTH: f32 = 4.0;
+/// The thumb's width while the pointer is in the hit lane or dragging (`6px`).
+pub const OVERLAY_THUMB_WIDTH_WIDE: f32 = 6.0;
+/// From the scroller's right edge to the narrow thumb's right edge (centered in `8px`).
 pub const OVERLAY_RIGHT: f32 = 2.0;
-/// The same for the wide thumb and the track's outline.
-pub const OVERLAY_RIGHT_WIDE: f32 = 5.0;
-/// The line around the thumb, and the track's outline.
-pub const OVERLAY_BORDER: f32 = 1.0;
-/// The corner radius of the track's outline.
-pub const OVERLAY_TRACK_RADIUS: f32 = 3.0;
+/// From the scroller's right edge to the wide thumb's right edge (centered in `8px`).
+pub const OVERLAY_RIGHT_WIDE: f32 = 1.0;
+/// Precision Studio overlay scrollbars have no outer border around the thumb.
+pub const OVERLAY_BORDER: f32 = 0.0;
+/// The corner radius of the thumb and track (`RADII.xs` = 4 px).
+pub const OVERLAY_TRACK_RADIUS: f32 = RADII.xs;
+/// The corner radius of the thumb (`RADII.xs` = 4 px).
+pub const OVERLAY_THUMB_RADIUS: f32 = RADII.xs;
 
 /// How long the bar takes to appear.
 pub const OVERLAY_APPEAR: Duration = Duration::from_secs(1);
@@ -617,16 +616,16 @@ mod tests {
         assert_eq!(bar.track.height, 888.0);
         assert!((bar.thumb.height - 368.0).abs() < 1.0, "{:?}", bar.thumb);
         assert!((bar.thumb.y - 124.0).abs() < 1.0, "{:?}", bar.thumb);
-        // Narrow: 3 px and its border, 2 px from the edge. Wide: 8 px, 5 px from it.
-        assert_eq!((bar.thumb.x, bar.thumb.width), (1433.0, 5.0));
+        // Narrow: 4 px wide, 2 px from the edge. Wide: 6 px wide, 1 px from the edge.
+        assert_eq!((bar.thumb.x, bar.thumb.width), (1434.0, 4.0));
         let wide = overlay_bar_layout(1440.0, 900.0, 289.0, 1272.0, true).expect("a bar");
-        assert_eq!((wide.thumb.x, wide.thumb.width), (1425.0, 10.0));
+        assert_eq!((wide.thumb.x, wide.thumb.width), (1433.0, 6.0));
         assert_eq!(
             wide.track,
             BarRect {
-                x: 1425.0,
+                x: 1433.0,
                 y: 6.0,
-                width: 10.0,
+                width: 6.0,
                 height: 888.0
             }
         );
@@ -634,9 +633,9 @@ mod tests {
         assert_eq!(
             bar.zone,
             BarRect {
-                x: 1419.0,
+                x: 1432.0,
                 y: 0.0,
-                width: 21.0,
+                width: 8.0,
                 height: 900.0
             }
         );

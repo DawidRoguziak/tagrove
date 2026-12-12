@@ -537,7 +537,7 @@ impl TagEditor {
                     .snap_to_window()
                     .child(body),
             )
-            .with_priority(2)
+            .with_priority(crate::ui::layers::priority::MODAL_POPOVER)
             .into_any_element(),
         )
     }

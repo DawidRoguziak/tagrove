@@ -6,12 +6,12 @@
 //!
 //! # Size classes
 //!
-//! | class | height | icon | where |
-//! | --- | --- | --- | --- |
-//! | [`TagChipSize::Search`] | 18 | 14 | the chips of the search field |
-//! | [`TagChipSize::Editor`] | 24 | 16 | the tag editor (lightbox, bulk dock) |
-//! | [`TagChipSize::List`] | 26 | 18 | the buttons of the tag list window and the rows of the settings tags page |
-//! | [`TagChipSize::Row`] | 36 | 24 | no page draws it since the tags page took the List class (kept, pinned by the tests) |
+//! | class | height | radius | icon | where |
+//! | --- | --- | --- | --- | --- |
+//! | [`TagChipSize::Search`] | 20 | 4 | 12 | the chips of the search field |
+//! | [`TagChipSize::Editor`] | 24 | 5 | 14 | the tag editor (lightbox, bulk dock) |
+//! | [`TagChipSize::List`] | 27 | 6 | 16 | the tag list modal, settings tags rows, live Tag Editor header |
+//! | [`TagChipSize::Row`] | 32 | 6 | 18 | search autocomplete rows & large pickers |
 //!
 //! The height is the border box of a chip of one line. An icon never makes a chip
 //! taller: [`TagChipMetrics::padding_y`] takes the room the icon needs from the
@@ -27,7 +27,7 @@
 
 use crate::{
     library::TagStyle,
-    theme::{ColorRoles, Rgba, RADII, TYPOGRAPHY},
+    theme::{ColorRoles, Rgba, ThemeName, ThemeTokens, RADII, TAG_CHIP_HEIGHTS, TYPOGRAPHY},
 };
 
 /// How big a tag chip is drawn; see the module's table.
@@ -70,69 +70,69 @@ impl TagChipSize {
 
     pub fn metrics(self) -> TagChipMetrics {
         match self {
-            // `pl-2 pr-1 py-0.5`, `label-sm`; no edge.
+            // `sz-search`: 20px, r=4, icon=12, px=6, label-xs (11/14).
             Self::Search => TagChipMetrics {
-                height: 18.0,
-                icon: 14.0,
-                border: 0.0,
-                padding_left: 8.0,
-                padding_right: 8.0,
+                height: TAG_CHIP_HEIGHTS.search,
+                icon: 12.0,
+                border: 1.0,
+                padding_left: 6.0,
+                padding_right: 6.0,
                 padding_right_removable: 4.0,
                 gap: 4.0,
                 font_size: TYPOGRAPHY.label_xs.size,
                 line_height: TYPOGRAPHY.label_xs.line_height_px(),
-                font_weight: TYPOGRAPHY.weight_semibold,
-                radius: RADII.full,
+                font_weight: TYPOGRAPHY.weight_medium,
+                radius: RADII.xs,
+                remove_size: 14.0,
+                remove_icon_size: 10.0,
+            },
+            // `sz-editor`: 24px, r=5, icon=14, px=8, label-sm (12/16).
+            Self::Editor => TagChipMetrics {
+                height: TAG_CHIP_HEIGHTS.editor,
+                icon: 14.0,
+                border: 1.0,
+                padding_left: 8.0,
+                padding_right: 8.0,
+                padding_right_removable: 5.0,
+                gap: 5.0,
+                font_size: TYPOGRAPHY.label_sm.size,
+                line_height: TYPOGRAPHY.label_sm.line_height_px(),
+                font_weight: TYPOGRAPHY.weight_medium,
+                radius: 5.0,
                 remove_size: 14.0,
                 remove_icon_size: 12.0,
             },
-            // `pl-2.5 pr-1.5 py-1`, `label-sm`.
-            Self::Editor => TagChipMetrics {
-                height: 24.0,
+            // `sz-list`: 27px, r=6, icon=16, px=9, label-sm (12/16).
+            Self::List => TagChipMetrics {
+                height: TAG_CHIP_HEIGHTS.list,
                 icon: 16.0,
-                border: 0.0,
-                padding_left: 10.0,
-                padding_right: 10.0,
+                border: 1.0,
+                padding_left: 9.0,
+                padding_right: 9.0,
                 padding_right_removable: 6.0,
-                gap: 4.0,
+                gap: 5.0,
                 font_size: TYPOGRAPHY.label_sm.size,
                 line_height: TYPOGRAPHY.label_sm.line_height_px(),
-                font_weight: TYPOGRAPHY.weight_semibold,
-                radius: RADII.full,
+                font_weight: TYPOGRAPHY.weight_medium,
+                radius: RADII.sm,
                 remove_size: 16.0,
                 remove_icon_size: 12.0,
             },
-            // `rounded-md border px-3 py-1`, `label-sm` at medium.
-            Self::List => TagChipMetrics {
-                height: 26.0,
+            // `sz-row`: 32px, r=6, icon=18, px=10, label-md (13/18).
+            Self::Row => TagChipMetrics {
+                height: TAG_CHIP_HEIGHTS.row,
                 icon: 18.0,
                 border: 1.0,
-                padding_left: 12.0,
-                padding_right: 12.0,
+                padding_left: 10.0,
+                padding_right: 10.0,
                 padding_right_removable: 6.0,
                 gap: 6.0,
-                font_size: TYPOGRAPHY.label_sm.size,
-                line_height: TYPOGRAPHY.label_sm.line_height_px(),
+                font_size: TYPOGRAPHY.label_md.size,
+                line_height: TYPOGRAPHY.label_md.line_height_px(),
                 font_weight: TYPOGRAPHY.weight_medium,
-                radius: RADII.md,
+                radius: RADII.sm,
                 remove_size: 18.0,
                 remove_icon_size: 14.0,
-            },
-            // A row of the settings lists (36 px, as the folder list's rows).
-            Self::Row => TagChipMetrics {
-                height: 36.0,
-                icon: 24.0,
-                border: 1.0,
-                padding_left: 14.0,
-                padding_right: 14.0,
-                padding_right_removable: 8.0,
-                gap: 8.0,
-                font_size: TYPOGRAPHY.label_sm.size,
-                line_height: TYPOGRAPHY.label_sm.line_height_px(),
-                font_weight: TYPOGRAPHY.weight_medium,
-                radius: RADII.md,
-                remove_size: 24.0,
-                remove_icon_size: 16.0,
             },
         }
     }
@@ -240,6 +240,52 @@ pub fn text_candidates(roles: &ColorRoles) -> (Rgba, Rgba) {
     } else {
         (b, a)
     }
+}
+
+/// Subtle 1px edge for custom-coloured chips (`rgba(255,255,255,0.16)` Dark /
+/// `rgba(0,0,0,0.12)` Light) so they never bleed into matching surfaces.
+pub const CUSTOM_CHIP_BORDER_DARK: Rgba = Rgba::rgba(0xffff_ff29);
+pub const CUSTOM_CHIP_BORDER_LIGHT: Rgba = Rgba::rgba(0x0000_001f);
+
+/// The 1px border of a chip: `border_default` for default chips, or the subtle translucent
+/// edge for custom-coloured chips (`components.md` §3).
+pub fn tag_chip_border(tokens: &ThemeTokens, custom_background: bool) -> Rgba {
+    if custom_background {
+        match tokens.name {
+            ThemeName::Dark => CUSTOM_CHIP_BORDER_DARK,
+            ThemeName::Light => CUSTOM_CHIP_BORDER_LIGHT,
+        }
+    } else {
+        tokens.roles.border_default
+    }
+}
+
+/// The colours and 1px border of a default (uncoloured) tag chip:
+/// `bg_elevated` + `1px border_default` + `text_primary`.
+pub fn default_tag_chip_colors(roles: &ColorRoles) -> (TagChipColors, Rgba) {
+    (
+        TagChipColors {
+            background: roles.bg_elevated,
+            text: roles.text_primary,
+            custom_background: false,
+            custom_text: false,
+        },
+        roles.border_default,
+    )
+}
+
+/// The colours and 1px border of a negated search tag chip (`-tag`):
+/// `danger_subtle` + `1px danger_border` + `danger`.
+pub fn negated_tag_chip_colors(roles: &ColorRoles) -> (TagChipColors, Rgba) {
+    (
+        TagChipColors {
+            background: roles.danger_subtle,
+            text: roles.danger,
+            custom_background: false,
+            custom_text: false,
+        },
+        roles.danger_border,
+    )
 }
 
 /// The colours of a chip of a tag with `style`. `themed` is the look of a chip without

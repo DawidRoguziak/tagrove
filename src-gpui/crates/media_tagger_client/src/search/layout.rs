@@ -40,10 +40,10 @@ pub mod field {
 /// never wraps.
 pub mod chip {
     use crate::{
-        controls::{tag_chip_colors, TagChipColors, TagChipSize},
+        controls::{tag_chip_border, tag_chip_colors, TagChipColors, TagChipSize},
         library::TagStyle,
         search::ChipKind,
-        theme::{ColorRoles, Rgba},
+        theme::{ColorRoles, Rgba, ThemeTokens},
     };
 
     /// Between two chips, and between the last chip and the input (`gap-1`).
@@ -52,13 +52,23 @@ pub mod chip {
     /// and show their end.
     pub const INPUT_MIN_WIDTH: f32 = 80.0;
 
-    /// The fill and the ink of a chip: a tag on `surface_container_high`, an excluded
-    /// tag on `error_container`, an operator on `surface_variant` (in mono).
+    /// The fill and the ink of a chip: a tag on `bg_elevated`, an excluded
+    /// tag on `danger_subtle`, an operator on `bg_active` (in mono).
     pub fn colors(roles: &ColorRoles, kind: ChipKind) -> (Rgba, Rgba) {
         match kind {
             ChipKind::Tag => (roles.bg_elevated, roles.text_primary),
             ChipKind::NegatedTag => (roles.danger_subtle, roles.danger),
             ChipKind::Operator => (roles.bg_active, roles.text_secondary),
+        }
+    }
+
+    /// The 1px border of a search chip (`danger_border` for negated tags,
+    /// subtle translucent edge for custom-coloured tags, `border_default` otherwise).
+    pub fn border(tokens: &ThemeTokens, kind: ChipKind, custom_background: bool) -> Rgba {
+        match kind {
+            ChipKind::NegatedTag => tokens.roles.danger_border,
+            ChipKind::Tag => tag_chip_border(tokens, custom_background),
+            ChipKind::Operator => tokens.roles.border_default,
         }
     }
 
@@ -188,13 +198,16 @@ mod tests {
     }
 
     #[test]
-    fn a_chip_is_an_18_pixel_pill_with_a_14_pixel_remove_button() {
+    fn a_chip_is_a_20_pixel_chip_with_a_14_pixel_remove_button() {
         use super::chip;
         use crate::{search::ChipKind, theme::Theme};
         let metrics = crate::controls::TagChipSize::Search.metrics();
-        assert_eq!(chip::height(), 18.0);
+        assert_eq!(chip::height(), 20.0);
         assert_eq!(metrics.font_size, 11.0);
-        assert_eq!(metrics.line_height + 2.0 * metrics.padding_y(false), 18.0);
+        assert_eq!(
+            metrics.line_height + 2.0 * metrics.padding_y(false) + 2.0 * metrics.border,
+            20.0
+        );
         assert!(metrics.remove_size <= chip::height());
         // The chip fits the input's line.
         assert!(chip::height() <= field::INPUT_HEIGHT);

@@ -847,12 +847,12 @@ fn completed_tokens_become_chips_and_the_rest_stays_in_the_input(cx: &mut TestAp
     type_text(&fixture, "bi", &mut cx);
     assert_eq!(input_state(&window, &mut cx), ("bi".to_owned(), 2));
     assert_eq!(text(&window, &mut cx), "cat -dog bi");
-    // One line: the chips in order, then the input; each chip an 18 pixel pill.
+    // One line: the chips in order, then the input; each chip a 20 pixel chip.
     let first = cx.debug_bounds(selector(search::chip_selector(0))).unwrap();
     let second = cx.debug_bounds(selector(search::chip_selector(1))).unwrap();
     let input = cx.debug_bounds(search::INPUT_SELECTOR).unwrap();
     assert!(first.right() <= second.left() && second.right() <= input.left());
-    assert_eq!(f32::from(first.size.height), 18.0);
+    assert_eq!(f32::from(first.size.height), 20.0);
     assert_eq!(first.center().y, input.center().y);
     let remove = cx
         .debug_bounds(selector(search::chip_remove_selector(0)))

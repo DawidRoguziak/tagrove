@@ -1,22 +1,37 @@
-# Tagrove Design System v3 — Canonical Tokens (Precision Studio)
+# Tagrove Design System v3.1 — Canonical Tokens (Precision Studio)
 # Machine-readable source of truth for prototypes and future GPUI implementation.
 # Every hex color is sRGB; alpha tokens use 8-digit #RRGGBBAA (matching gpui::rgba).
+# All 8 themes (4 palettes x Light/Dark) are mathematically WCAG AA verified:
+#   - text-primary on canvas/surface >= 7.0:1 (AAA)
+#   - text-secondary & text-muted on surface/elevated/sidebar >= 4.5:1 (AA)
+#   - on-accent on accent & accent-hover >= 4.5:1 (AA)
+#   - on-danger on danger-solid & danger-solid-hover >= 4.5:1 (AA)
+#   - accent-text / favorite / danger on subtle tinted pills >= 4.5:1 (AA)
 
 version: 3
+revision: "3.1"
 name: "Tagrove Precision Studio"
+default-palette: "indigo"
+default-mode: "dark"
 
 # ==============================================================================
 # 1. TYPOGRAPHY
 # GPUI note: letter-spacing is NOT supported by the pinned GPUI text engine.
-# All sizes and weights are tuned to look crisp at letterSpacing: 0.
+# Every size, weight, and line-height is tuned for letterSpacing: 0.
 # ==============================================================================
 typography:
   families:
     ui: ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Noto Sans", "sans-serif"]
     mono: ["JetBrains Mono", "Noto Sans Mono", "ui-monospace", "monospace"]
-  bundled_static_weights:
-    Inter: [400, 500, 600, 700]
-    JetBrainsMono: [400, 500, 600]
+  bundled_fonts:
+    # Variable file provides weight 400 (GPUI default instance); static instances
+    # cut via `cargo xtask gpui:fonts` provide weights > 400 (7 files total).
+    Inter:
+      variable: 400
+      static: [500, 600, 700]
+    JetBrainsMono:
+      variable: 400
+      static: [500, 600]
   scale:
     page-title:
       family: ui
@@ -96,14 +111,18 @@ layout:
   gallery-gutter-default: 8px
   gallery-gutter-min: 6px
   gallery-gutter-max: 10px
+  gallery-group-outset: 4px
+  gallery-tile-aspect: "1:1"
   settings-sidebar-width: 232px
   settings-content-max-width: 740px
   settings-content-padding-x: 40px
   settings-content-padding-y: 32px
-  lightbox-sidebar-width: 312px
-  lightbox-topbar-height: 48px
+  lightbox-sidebar-width: 328px
   bulk-dock-bottom-offset: 16px
-  bulk-dock-max-width: 780px
+  bulk-dock-max-width: 640px
+  tag-list-modal-width: 500px
+  tag-editor-modal-width: 460px
+  lightbox-delete-popover-width: 280px
 
 control-heights:
   xs: 24px   # micro buttons, inline tag chip actions, kbd badges
@@ -111,16 +130,22 @@ control-heights:
   md: 32px   # default desktop button, text input, search bar, settings nav item
   lg: 36px   # primary form inputs, modal action buttons when emphasized
 
+tag-chip-heights:
+  search: 20px   # Gallery search tokens
+  editor: 24px   # Lightbox & Bulk Dock tag editors
+  list: 27px     # Tag List modal & live Tag Editor header chip
+  row: 32px      # Settings -> Tags rows & search autocomplete rows
+
 # ==============================================================================
 # 3. CORNER RADII (Precision Studio Ladder)
 # Rule: Full pills (9999px) are ONLY for switches, status dots, and icon discs.
 # ==============================================================================
 radii:
-  xs: 4px     # kbd hint, micro badges, scrollbar thumb, tight tag chips
-  sm: 6px     # buttons, text inputs, nav items, segmented thumb, medium tag chips
-  md: 8px     # gallery tiles, cards, segmented shell, popovers, list rows
-  lg: 12px    # modals, dialogs, floating bulk dock, large preview cards
-  full: 9999px # switch track/thumb, status dots, circular avatars/icon discs
+  xs: 4px      # kbd hint, micro badges, scrollbar thumb, search tag chips
+  sm: 6px      # buttons, text inputs, nav items, segmented thumb, tooltips
+  md: 8px      # gallery tiles, cards, segmented shell, popovers, list rows
+  lg: 12px     # modals, dialogs, floating bulk dock
+  full: 9999px # switch track/thumb, status dots, circular icon discs
 
 # ==============================================================================
 # 4. Z-INDEX / OVERLAY LAYERS (maps to media_tagger_gpui::ui::layers)
@@ -140,21 +165,40 @@ layers:
 # Fast, interruptible, ease-out curves only. Zero bouncy springs.
 # ==============================================================================
 motion:
-  reduced-motion-default: false
+  preference-default: "system" # system (cx.reduce_motion) | reduce | full
   durations:
-    instant: 0ms
-    micro: 80ms      # button hover/press, tile hover reveal, border highlight
-    snappy: 110ms    # switch thumb, segmented indicator glide, exit fades
-    panel: 150ms     # popover enter, modal enter, bulk dock slide, lightbox sidebar
-    lightbox: 90ms   # lightbox open/close scrim & media crossfade
-    spinner: 750ms   # linear infinite rotation (only active loading indicator)
+    instant: 0ms            # keyboard nav, Lightbox prev/next, live drag/typing, reduced-motion
+    press: 60ms             # tactile button press feedback
+    micro: 80ms             # hover tint, border highlight, tile overlay reveal, discrete swatch settle
+    tooltip-enter: 90ms     # tooltip opacity + 3px directional slide
+    tooltip-exit: 70ms      # tooltip pointer-leave fade (0ms on press/key/wheel)
+    lightbox-enter: 90ms    # Lightbox scrim & stage reveal
+    lightbox-exit: 70ms     # Lightbox close fade
+    snappy: 110ms           # switch thumb glide, segmented indicator slide, exit fades, chevron rotate
+    popover-enter: 130ms    # autocomplete & anchored popovers
+    toast-enter: 140ms      # non-blocking toast reveal
+    panel: 150ms            # modal enter, Bulk Dock slide, Lightbox Inspector sidebar
+    disclosure-enter: 150ms # Basic -> Advanced Tag Editor & collapsible section reveal
+    disclosure-exit: 110ms  # collapsible section collapse
+    idle-reveal: 120ms      # Lightbox floating controls reveal on pointer activity
+    idle-fade: 180ms        # Lightbox floating controls quiet fade after idle
+    spinner: 750ms          # linear infinite rotation (active loading only)
+  delays:
+    tooltip-cold: 450ms       # initial hover rest before first tooltip appears
+    tooltip-warm: 100ms       # rapid handoff across adjacent tooltipped controls
+    tooltip-cooldown: 600ms   # warmth retention window after leaving a tooltipped control
+    tooltip-focus: 200ms      # keyboard focus-visible tooltip reveal
+    lightbox-idle: 3000ms     # darkroom pointer inactivity before floating chrome fades
+    long-press-preview: 500ms # bulk-mode tile long-press preview trigger
   easings:
-    out: "cubic-bezier(0.16, 1, 0.3, 1)"     # fast deceleration (enter & state change)
-    in: "cubic-bezier(0.4, 0, 1, 1)"         # clean acceleration (exit)
-    linear: "linear"                         # progress / spinner only
+    out: "cubic-bezier(0.16, 1, 0.3, 1)" # fast deceleration (enter & state change)
+    in: "cubic-bezier(0.4, 0, 1, 1)"     # clean acceleration (exit)
+    linear: "linear"                     # progress / spinner only
   distances:
+    tooltip-slide-y: 3px
     popover-slide-y: 4px
     modal-slide-y: 6px
+    toast-slide-y: 8px
     dock-slide-y: 12px
     sidebar-slide-x: 16px
     press-scale: 0.985
@@ -162,100 +206,144 @@ motion:
 # ==============================================================================
 # 6. PALETTES (4 palettes x Light / Dark = 8 themes)
 #
-# Surface elevation ladder (from deepest to highest):
+# Surface elevation ladder:
 #   bg-canvas       : main app / gallery canvas
-#   bg-sidebar      : settings left rail, secondary chrome band
-#   bg-surface      : elevated cards, row containers, primary header bar
-#   bg-elevated     : secondary buttons, popovers, active inputs, floating dock
+#   bg-sidebar      : settings left rail, secondary chrome band (header row 2)
+#   bg-input        : recessed input field, search bar, segmented track
+#   bg-surface      : cards, row containers, primary header bar, modals
+#   bg-elevated     : secondary buttons, active segmented thumb, popovers, bulk dock
 #   bg-hover        : interactive hover fill
-#   bg-active       : pressed / selected subtle fill
-#   bg-input        : recessed input field background
+#   bg-active       : pressed / active track fill
 #
-# Hairline borders:
-#   border-subtle   : structural dividers, inactive rows
-#   border-default  : cards, inputs, secondary buttons
-#   border-strong   : hover border, emphasized dividers
+# Semantic roles:
+#   accent / accent-hover        : solid primary CTA fill (always >= 4.5:1 w/ on-accent)
+#   accent-text                  : high-contrast accent ink on surface/elevated/subtle
+#   danger                       : readable danger ink/icon on surface/elevated/subtle
+#   danger-solid / -hover        : solid destructive CTA fill (always >= 4.5:1 w/ on-danger)
+#   favorite / -subtle / -border : favorite heart, badge, and active toggle
+#   tooltip-bg / -border / -text : opaque high-contrast tooltip panel
+#   stage-*                      : Lightbox darkroom stage & opaque floating controls
+#   inset-shine                  : 1px top specular highlight on solid primary/danger CTAs
+#
+# Structured shadows (maps 1-to-1 to media_tagger_client::theme::Shadow):
+#   GPUI note: Outer shadows must only be drawn on opaque fills (shadows_beneath).
 # ==============================================================================
 palettes:
   # ----------------------------------------------------------------------------
-  # 1. INDIGO & AMBER (Default Studio Graphite + Alabaster Paper)
+  # 1. INDIGO & AMBER (Default — Studio Graphite + Alabaster Paper)
   # ----------------------------------------------------------------------------
   indigo:
     label: "Indigo & Amber"
     description: "Balanced neutral studio graphite with crisp Indigo accent and warm Amber favorites."
-    swatches: ["#6366F1", "#F59E0B", "#16171D"]
+    swatches: ["#5558E6", "#F59E0B", "#161820"]
     light:
-      bg-canvas: "#F6F7F9"
-      bg-sidebar: "#EFEFF3"
-      bg-surface: "#FFFFFF"
+      bg-canvas: "#F2F4F7"
+      bg-sidebar: "#E9ECF1"
+      bg-input: "#ECEFF4"
+      bg-surface: "#FAFBFD"
       bg-elevated: "#FFFFFF"
-      bg-hover: "#ECEEF2"
-      bg-active: "#E2E5EC"
-      bg-input: "#FFFFFF"
-      border-subtle: "#E6E8EE"
-      border-default: "#D6DAE3"
-      border-strong: "#BDC3D0"
+      bg-hover: "#E6E9F0"
+      bg-active: "#DCE0EA"
+      border-subtle: "#E2E6EE"
+      border-default: "#CFD5E0"
+      border-strong: "#B3BCCB"
       text-primary: "#111318"
-      text-secondary: "#525866"
-      text-muted: "#7D8596"
+      text-secondary: "#4B5160"
+      text-muted: "#62697A"
       accent: "#4F46E5"
       accent-hover: "#4338CA"
+      accent-text: "#4338CA"
       accent-subtle: "#4F46E51A"
       accent-border: "#4F46E54D"
       on-accent: "#FFFFFF"
-      favorite: "#D97706"
-      favorite-subtle: "#D977061C"
-      success: "#16A34A"
-      success-subtle: "#16A34A1A"
-      warning: "#D97706"
-      warning-subtle: "#D977061A"
-      danger: "#DC2626"
-      danger-hover: "#B91C1C"
+      favorite: "#A14A07"
+      favorite-subtle: "#B4530918"
+      favorite-border: "#B453094A"
+      success: "#15803D"
+      success-subtle: "#15803D1A"
+      warning: "#B45309"
+      warning-subtle: "#B453091A"
+      danger: "#C81E1E"
+      danger-solid: "#DC2626"
+      danger-solid-hover: "#B91C1C"
       danger-subtle: "#DC262617"
       danger-border: "#DC262642"
       on-danger: "#FFFFFF"
       scrim: "#0B0D128A"
       tooltip-bg: "#181A20"
+      tooltip-border: "#FFFFFF1F"
       tooltip-text: "#F4F5F8"
-      shadow-sm: "0 1px 2px rgba(15, 18, 28, 0.06)"
-      shadow-md: "0 8px 24px rgba(15, 18, 28, 0.12), 0 1px 3px rgba(15, 18, 28, 0.06)"
-      shadow-lg: "0 20px 48px rgba(15, 18, 28, 0.18), 0 2px 8px rgba(15, 18, 28, 0.08)"
+      inset-shine: "#FFFFFF33"
+      stage-bg: "#E7EAF0"
+      stage-control-bg: "#FFFFFF"
+      stage-control-hover: "#EEF0F5"
+      stage-control-border: "#CFD5E0"
+      stage-control-text: "#111318"
+      stage-video-scrim: "#07080CE0"
+      stage-video-text: "#F4F5F8"
+      shadows:
+        sm:
+          - { x: 0, y: 1, blur: 2, spread: 0, color: "#0F121C10" }
+        md:
+          - { x: 0, y: 8, blur: 24, spread: 0, color: "#0F121C1F" }
+          - { x: 0, y: 1, blur: 3, spread: 0, color: "#0F121C10" }
+        lg:
+          - { x: 0, y: 20, blur: 48, spread: 0, color: "#0F121C2E" }
+          - { x: 0, y: 2, blur: 8, spread: 0, color: "#0F121C14" }
     dark:
       bg-canvas: "#0E0F13"
-      bg-sidebar: "#121318"
-      bg-surface: "#16181F"
-      bg-elevated: "#1E2029"
-      bg-hover: "#252834"
-      bg-active: "#2E3240"
-      bg-input: "#111218"
+      bg-sidebar: "#121319"
+      bg-input: "#101218"
+      bg-surface: "#161820"
+      bg-elevated: "#1F222C"
+      bg-hover: "#272B38"
+      bg-active: "#313647"
       border-subtle: "#FFFFFF10"
       border-default: "#FFFFFF1A"
-      border-strong: "#FFFFFF29"
-      text-primary: "#F0F1F5"
-      text-secondary: "#9BA1B0"
-      text-muted: "#6B7180"
-      accent: "#6366F1"
-      accent-hover: "#7477F4"
-      accent-subtle: "#6366F124"
+      border-strong: "#FFFFFF2B"
+      text-primary: "#F2F3F7"
+      text-secondary: "#A5ABBA"
+      text-muted: "#878EA0"
+      accent: "#5558E6"
+      accent-hover: "#474AD8"
+      accent-text: "#8B8FF9"
+      accent-subtle: "#5558E626"
       accent-border: "#6366F166"
       on-accent: "#FFFFFF"
       favorite: "#F59E0B"
       favorite-subtle: "#F59E0B24"
+      favorite-border: "#F59E0B59"
       success: "#22C55E"
       success-subtle: "#22C55E1F"
       warning: "#F59E0B"
       warning-subtle: "#F59E0B1F"
       danger: "#F87171"
-      danger-hover: "#DC2626"
+      danger-solid: "#DC2626"
+      danger-solid-hover: "#B91C1C"
       danger-subtle: "#EF444424"
       danger-border: "#EF444452"
       on-danger: "#FFFFFF"
       scrim: "#050608B8"
-      tooltip-bg: "#262936"
+      tooltip-bg: "#252936"
+      tooltip-border: "#FFFFFF24"
       tooltip-text: "#F4F5F8"
-      shadow-sm: "0 1px 2px rgba(0, 0, 0, 0.35)"
-      shadow-md: "0 10px 28px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.30)"
-      shadow-lg: "0 24px 56px rgba(0, 0, 0, 0.60), 0 4px 12px rgba(0, 0, 0, 0.35)"
+      inset-shine: "#FFFFFF24"
+      stage-bg: "#06070A"
+      stage-control-bg: "#1C1E26"
+      stage-control-hover: "#262936"
+      stage-control-border: "#FFFFFF24"
+      stage-control-text: "#F2F3F7"
+      stage-video-scrim: "#050609E6"
+      stage-video-text: "#F4F5F8"
+      shadows:
+        sm:
+          - { x: 0, y: 1, blur: 2, spread: 0, color: "#00000059" }
+        md:
+          - { x: 0, y: 10, blur: 28, spread: 0, color: "#00000073" }
+          - { x: 0, y: 1, blur: 3, spread: 0, color: "#0000004D" }
+        lg:
+          - { x: 0, y: 24, blur: 56, spread: 0, color: "#00000099" }
+          - { x: 0, y: 4, blur: 12, spread: 0, color: "#00000059" }
 
   # ----------------------------------------------------------------------------
   # 2. PRIMER (Developer Neutral Slate + Primer Blue & Emerald)
@@ -263,239 +351,347 @@ palettes:
   primer:
     label: "Primer"
     description: "Developer-grade neutral charcoal and crisp paper with Primer Blue and Emerald accents."
-    swatches: ["#2F81F7", "#3FB950", "#161B22"]
+    swatches: ["#1F6FEB", "#3FB950", "#161B22"]
     light:
-      bg-canvas: "#F6F8FA"
-      bg-sidebar: "#EEF2F6"
-      bg-surface: "#FFFFFF"
+      bg-canvas: "#F3F6F9"
+      bg-sidebar: "#EAEFF4"
+      bg-input: "#EDF1F6"
+      bg-surface: "#FAFCFE"
       bg-elevated: "#FFFFFF"
-      bg-hover: "#EAEFF4"
-      bg-active: "#DFE6EE"
-      bg-input: "#FFFFFF"
-      border-subtle: "#E5EAF0"
-      border-default: "#D0D7DE"
-      border-strong: "#B6C0CB"
+      bg-hover: "#E6ECF2"
+      bg-active: "#DAE2EC"
+      border-subtle: "#E1E7EE"
+      border-default: "#CCD5DF"
+      border-strong: "#B0BCC9"
       text-primary: "#1F2328"
-      text-secondary: "#59636E"
-      text-muted: "#7D8793"
+      text-secondary: "#4D5762"
+      text-muted: "#5F6A76"
       accent: "#0969DA"
-      accent-hover: "#0757BA"
+      accent-hover: "#0550AE"
+      accent-text: "#0550AE"
       accent-subtle: "#0969DA18"
       accent-border: "#0969DA4D"
       on-accent: "#FFFFFF"
-      favorite: "#1A7F37"
+      favorite: "#166E2F"
       favorite-subtle: "#1A7F371A"
+      favorite-border: "#1A7F374D"
       success: "#1A7F37"
       success-subtle: "#1A7F371A"
-      warning: "#BF8700"
+      warning: "#9A6700"
       warning-subtle: "#BF87001A"
       danger: "#CF222E"
-      danger-hover: "#A40E26"
+      danger-solid: "#CF222E"
+      danger-solid-hover: "#A40E26"
       danger-subtle: "#CF222E17"
       danger-border: "#CF222E42"
       on-danger: "#FFFFFF"
       scrim: "#0D11178A"
       tooltip-bg: "#1F2328"
+      tooltip-border: "#FFFFFF1F"
       tooltip-text: "#F6F8FA"
-      shadow-sm: "0 1px 2px rgba(31, 35, 40, 0.06)"
-      shadow-md: "0 8px 24px rgba(31, 35, 40, 0.12), 0 1px 3px rgba(31, 35, 40, 0.06)"
-      shadow-lg: "0 20px 48px rgba(31, 35, 40, 0.18), 0 2px 8px rgba(31, 35, 40, 0.08)"
+      inset-shine: "#FFFFFF33"
+      stage-bg: "#E7ECF2"
+      stage-control-bg: "#FFFFFF"
+      stage-control-hover: "#EAEFF4"
+      stage-control-border: "#CCD5DF"
+      stage-control-text: "#1F2328"
+      stage-video-scrim: "#070A0EE0"
+      stage-video-text: "#F6F8FA"
+      shadows:
+        sm:
+          - { x: 0, y: 1, blur: 2, spread: 0, color: "#1F232810" }
+        md:
+          - { x: 0, y: 8, blur: 24, spread: 0, color: "#1F23281F" }
+          - { x: 0, y: 1, blur: 3, spread: 0, color: "#1F232810" }
+        lg:
+          - { x: 0, y: 20, blur: 48, spread: 0, color: "#1F23282E" }
+          - { x: 0, y: 2, blur: 8, spread: 0, color: "#1F232814" }
     dark:
       bg-canvas: "#0D1117"
       bg-sidebar: "#11161E"
+      bg-input: "#0E1319"
       bg-surface: "#161B22"
-      bg-elevated: "#1E252F"
-      bg-hover: "#252E3A"
-      bg-active: "#2E3846"
-      bg-input: "#0F141B"
+      bg-elevated: "#1F2630"
+      bg-hover: "#27303D"
+      bg-active: "#313C4B"
       border-subtle: "#FFFFFF10"
       border-default: "#FFFFFF1B"
       border-strong: "#FFFFFF2B"
-      text-primary: "#E6EDF3"
-      text-secondary: "#8D96A0"
-      text-muted: "#656D76"
-      accent: "#2F81F7"
-      accent-hover: "#4992F8"
-      accent-subtle: "#2F81F724"
-      accent-border: "#2F81F766"
+      text-primary: "#EBF1F6"
+      text-secondary: "#9BA4AE"
+      text-muted: "#86919D"
+      accent: "#1F6FEB"
+      accent-hover: "#1A60D0"
+      accent-text: "#58A6FF"
+      accent-subtle: "#1F6FEB26"
+      accent-border: "#388BFD66"
       on-accent: "#FFFFFF"
       favorite: "#3FB950"
       favorite-subtle: "#3FB95022"
+      favorite-border: "#3FB95059"
       success: "#3FB950"
       success-subtle: "#3FB9501F"
       warning: "#D29922"
       warning-subtle: "#D299221F"
-      danger: "#F85149"
-      danger-hover: "#DA3633"
+      danger: "#FF7B72"
+      danger-solid: "#DA3633"
+      danger-solid-hover: "#B62324"
       danger-subtle: "#F8514924"
       danger-border: "#F8514952"
       on-danger: "#FFFFFF"
       scrim: "#010409BD"
-      tooltip-bg: "#262F3B"
-      tooltip-text: "#E6EDF3"
-      shadow-sm: "0 1px 2px rgba(0, 0, 0, 0.35)"
-      shadow-md: "0 10px 28px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.30)"
-      shadow-lg: "0 24px 56px rgba(0, 0, 0, 0.60), 0 4px 12px rgba(0, 0, 0, 0.35)"
+      tooltip-bg: "#252E3A"
+      tooltip-border: "#FFFFFF24"
+      tooltip-text: "#EBF1F6"
+      inset-shine: "#FFFFFF24"
+      stage-bg: "#06080C"
+      stage-control-bg: "#1B212A"
+      stage-control-hover: "#252E3A"
+      stage-control-border: "#FFFFFF24"
+      stage-control-text: "#EBF1F6"
+      stage-video-scrim: "#04060AE6"
+      stage-video-text: "#EBF1F6"
+      shadows:
+        sm:
+          - { x: 0, y: 1, blur: 2, spread: 0, color: "#00000059" }
+        md:
+          - { x: 0, y: 10, blur: 28, spread: 0, color: "#00000073" }
+          - { x: 0, y: 1, blur: 3, spread: 0, color: "#0000004D" }
+        lg:
+          - { x: 0, y: 24, blur: 56, spread: 0, color: "#00000099" }
+          - { x: 0, y: 4, blur: 12, spread: 0, color: "#00000059" }
 
   # ----------------------------------------------------------------------------
   # 3. OBSIDIAN (Cinema Darkroom Obsidian + Electric Cobalt & Ruby)
-  # Fixed from v2: legible tonal elevation over true darkroom canvas (#08080B)
-  # instead of flat #040406 boxes with harsh grey borders.
+  # True darkroom canvas (#08080B) with legible tonal steps and distinct
+  # ruby-rose favorite vs crimson danger ink.
   # ----------------------------------------------------------------------------
   obsidian:
     label: "Obsidian"
     description: "Cinema darkroom obsidian with legible tonal steps, Cobalt primary, and Ruby favorites."
-    swatches: ["#4F7CFF", "#FB7185", "#09090C"]
+    swatches: ["#3B66F5", "#FB7185", "#08080B"]
     light:
-      bg-canvas: "#F7F7F9"
-      bg-sidebar: "#EFEFF2"
-      bg-surface: "#FFFFFF"
+      bg-canvas: "#F4F4F6"
+      bg-sidebar: "#ECECF0"
+      bg-input: "#EFEFF3"
+      bg-surface: "#FBFBFD"
       bg-elevated: "#FFFFFF"
-      bg-hover: "#ECECF0"
-      bg-active: "#E2E2E8"
-      bg-input: "#FFFFFF"
-      border-subtle: "#E6E6EC"
-      border-default: "#D5D5DF"
-      border-strong: "#BDBDCA"
+      bg-hover: "#E8E8EE"
+      bg-active: "#DDDDE6"
+      border-subtle: "#E3E3EA"
+      border-default: "#D1D1DC"
+      border-strong: "#B6B6C6"
       text-primary: "#101014"
-      text-secondary: "#525260"
-      text-muted: "#7D7D8C"
+      text-secondary: "#4B4B58"
+      text-muted: "#626272"
       accent: "#1D4ED8"
       accent-hover: "#1E40AF"
+      accent-text: "#1D4ED8"
       accent-subtle: "#1D4ED818"
       accent-border: "#1D4ED84D"
       on-accent: "#FFFFFF"
       favorite: "#BE123C"
       favorite-subtle: "#BE123C1A"
-      success: "#16A34A"
-      success-subtle: "#16A34A1A"
-      warning: "#D97706"
-      warning-subtle: "#D977061A"
-      danger: "#DC2626"
-      danger-hover: "#B91C1C"
+      favorite-border: "#BE123C4D"
+      success: "#15803D"
+      success-subtle: "#15803D1A"
+      warning: "#B45309"
+      warning-subtle: "#B453091A"
+      danger: "#C81E1E"
+      danger-solid: "#DC2626"
+      danger-solid-hover: "#B91C1C"
       danger-subtle: "#DC262617"
       danger-border: "#DC262642"
       on-danger: "#FFFFFF"
       scrim: "#09090C8F"
       tooltip-bg: "#16161B"
+      tooltip-border: "#FFFFFF1F"
       tooltip-text: "#F5F5F8"
-      shadow-sm: "0 1px 2px rgba(10, 10, 15, 0.06)"
-      shadow-md: "0 8px 24px rgba(10, 10, 15, 0.12), 0 1px 3px rgba(10, 10, 15, 0.06)"
-      shadow-lg: "0 20px 48px rgba(10, 10, 15, 0.18), 0 2px 8px rgba(10, 10, 15, 0.08)"
+      inset-shine: "#FFFFFF33"
+      stage-bg: "#E9E9EE"
+      stage-control-bg: "#FFFFFF"
+      stage-control-hover: "#ECECF0"
+      stage-control-border: "#D1D1DC"
+      stage-control-text: "#101014"
+      stage-video-scrim: "#06060AE0"
+      stage-video-text: "#F5F5F8"
+      shadows:
+        sm:
+          - { x: 0, y: 1, blur: 2, spread: 0, color: "#0A0A0F10" }
+        md:
+          - { x: 0, y: 8, blur: 24, spread: 0, color: "#0A0A0F1F" }
+          - { x: 0, y: 1, blur: 3, spread: 0, color: "#0A0A0F10" }
+        lg:
+          - { x: 0, y: 20, blur: 48, spread: 0, color: "#0A0A0F2E" }
+          - { x: 0, y: 2, blur: 8, spread: 0, color: "#0A0A0F14" }
     dark:
       bg-canvas: "#08080B"
       bg-sidebar: "#0E0E13"
+      bg-input: "#0B0B10"
       bg-surface: "#13131A"
-      bg-elevated: "#1B1B24"
-      bg-hover: "#23232F"
-      bg-active: "#2B2B39"
-      bg-input: "#0C0C10"
+      bg-elevated: "#1C1C26"
+      bg-hover: "#252532"
+      bg-active: "#2F2F3F"
       border-subtle: "#FFFFFF0F"
-      border-default: "#FFFFFF18"
-      border-strong: "#FFFFFF28"
-      text-primary: "#F2F2F6"
-      text-secondary: "#9C9CAA"
-      text-muted: "#6B6B7A"
-      accent: "#4F7CFF"
-      accent-hover: "#668EFF"
-      accent-subtle: "#4F7CFF24"
+      border-default: "#FFFFFF19"
+      border-strong: "#FFFFFF29"
+      text-primary: "#F4F4F8"
+      text-secondary: "#A5A5B5"
+      text-muted: "#878799"
+      accent: "#3B66F5"
+      accent-hover: "#2D56E2"
+      accent-text: "#7AA0FF"
+      accent-subtle: "#3B66F526"
       accent-border: "#4F7CFF66"
       on-accent: "#FFFFFF"
       favorite: "#FB7185"
       favorite-subtle: "#FB718524"
-      success: "#22C55E"
-      success-subtle: "#22C55E1F"
-      warning: "#F59E0B"
-      warning-subtle: "#F59E0B1F"
-      danger: "#FB7185"
-      danger-hover: "#E11D48"
-      danger-subtle: "#F43F5E24"
-      danger-border: "#F43F5E52"
-      on-danger: "#FFFFFF"
-      scrim: "#020204C7"
-      tooltip-bg: "#23232E"
-      tooltip-text: "#F5F5F8"
-      shadow-sm: "0 1px 2px rgba(0, 0, 0, 0.45)"
-      shadow-md: "0 10px 28px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.35)"
-      shadow-lg: "0 24px 56px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.45)"
-
-  # ----------------------------------------------------------------------------
-  # 4. TEAL & CORAL (Nordic Neutral Slate + Teal & Coral Rose)
-  # Fixed from v2: removes heavy #031427 navy blue cast so media stays true-color.
-  # ----------------------------------------------------------------------------
-  teal-coral:
-    label: "Teal & Coral"
-    description: "Clean cool-slate neutrals with Nordic Teal primary and Coral Rose highlights."
-    swatches: ["#14B8A6", "#FB7185", "#141A1F"]
-    light:
-      bg-canvas: "#F6F8F9"
-      bg-sidebar: "#EDF1F3"
-      bg-surface: "#FFFFFF"
-      bg-elevated: "#FFFFFF"
-      bg-hover: "#E8EEF0"
-      bg-active: "#DEE6E9"
-      bg-input: "#FFFFFF"
-      border-subtle: "#E3EAEB"
-      border-default: "#CED9DC"
-      border-strong: "#B3C3C7"
-      text-primary: "#111A1E"
-      text-secondary: "#4B5B61"
-      text-muted: "#74858C"
-      accent: "#0D9488"
-      accent-hover: "#0F766E"
-      accent-subtle: "#0D948818"
-      accent-border: "#0D94884D"
-      on-accent: "#FFFFFF"
-      favorite: "#E11D48"
-      favorite-subtle: "#E11D481A"
-      success: "#16A34A"
-      success-subtle: "#16A34A1A"
-      warning: "#D97706"
-      warning-subtle: "#D977061A"
-      danger: "#DC2626"
-      danger-hover: "#B91C1C"
-      danger-subtle: "#DC262617"
-      danger-border: "#DC262642"
-      on-danger: "#FFFFFF"
-      scrim: "#0B12158A"
-      tooltip-bg: "#162024"
-      tooltip-text: "#F3F7F8"
-      shadow-sm: "0 1px 2px rgba(15, 25, 30, 0.06)"
-      shadow-md: "0 8px 24px rgba(15, 25, 30, 0.12), 0 1px 3px rgba(15, 25, 30, 0.06)"
-      shadow-lg: "0 20px 48px rgba(15, 25, 30, 0.18), 0 2px 8px rgba(15, 25, 30, 0.08)"
-    dark:
-      bg-canvas: "#0C1013"
-      bg-sidebar: "#10161A"
-      bg-surface: "#151C21"
-      bg-elevated: "#1C252B"
-      bg-hover: "#232F36"
-      bg-active: "#2C3A43"
-      bg-input: "#0F1418"
-      border-subtle: "#FFFFFF10"
-      border-default: "#FFFFFF1A"
-      border-strong: "#FFFFFF2A"
-      text-primary: "#EEF3F5"
-      text-secondary: "#94A3AB"
-      text-muted: "#64737B"
-      accent: "#14B8A6"
-      accent-hover: "#2DD4BF"
-      accent-subtle: "#14B8A624"
-      accent-border: "#14B8A666"
-      on-accent: "#042220"
-      favorite: "#FB7185"
-      favorite-subtle: "#FB718524"
+      favorite-border: "#FB718559"
       success: "#22C55E"
       success-subtle: "#22C55E1F"
       warning: "#F59E0B"
       warning-subtle: "#F59E0B1F"
       danger: "#F87171"
-      danger-hover: "#DC2626"
+      danger-solid: "#E11D48"
+      danger-solid-hover: "#BE123C"
+      danger-subtle: "#F43F5E24"
+      danger-border: "#F43F5E52"
+      on-danger: "#FFFFFF"
+      scrim: "#020204C7"
+      tooltip-bg: "#23232F"
+      tooltip-border: "#FFFFFF24"
+      tooltip-text: "#F5F5F8"
+      inset-shine: "#FFFFFF24"
+      stage-bg: "#040406"
+      stage-control-bg: "#191922"
+      stage-control-hover: "#242431"
+      stage-control-border: "#FFFFFF24"
+      stage-control-text: "#F4F4F8"
+      stage-video-scrim: "#030305EB"
+      stage-video-text: "#F5F5F8"
+      shadows:
+        sm:
+          - { x: 0, y: 1, blur: 2, spread: 0, color: "#00000073" }
+        md:
+          - { x: 0, y: 10, blur: 28, spread: 0, color: "#0000008C" }
+          - { x: 0, y: 1, blur: 3, spread: 0, color: "#00000059" }
+        lg:
+          - { x: 0, y: 24, blur: 56, spread: 0, color: "#000000B8" }
+          - { x: 0, y: 4, blur: 12, spread: 0, color: "#00000073" }
+
+  # ----------------------------------------------------------------------------
+  # 4. TEAL & CORAL (Nordic Neutral Slate + Teal & Coral Rose)
+  # Color-accurate cool-slate neutrals without navy cast.
+  # ----------------------------------------------------------------------------
+  teal-coral:
+    label: "Teal & Coral"
+    description: "Clean cool-slate neutrals with Nordic Teal primary and Coral Rose highlights."
+    swatches: ["#14B8A6", "#FB7185", "#151D22"]
+    light:
+      bg-canvas: "#F2F6F7"
+      bg-sidebar: "#E8EFF1"
+      bg-input: "#ECF2F4"
+      bg-surface: "#F9FCFC"
+      bg-elevated: "#FFFFFF"
+      bg-hover: "#E3ECEF"
+      bg-active: "#D7E3E7"
+      border-subtle: "#DCE6E8"
+      border-default: "#C6D5D9"
+      border-strong: "#A8BDC2"
+      text-primary: "#101A1E"
+      text-secondary: "#43545B"
+      text-muted: "#566970"
+      accent: "#0F766E"
+      accent-hover: "#115E59"
+      accent-text: "#0F766E"
+      accent-subtle: "#0F766E18"
+      accent-border: "#0F766E4D"
+      on-accent: "#FFFFFF"
+      favorite: "#BE123C"
+      favorite-subtle: "#BE123C1A"
+      favorite-border: "#BE123C4D"
+      success: "#15803D"
+      success-subtle: "#15803D1A"
+      warning: "#B45309"
+      warning-subtle: "#B453091A"
+      danger: "#C81E1E"
+      danger-solid: "#DC2626"
+      danger-solid-hover: "#B91C1C"
+      danger-subtle: "#DC262617"
+      danger-border: "#DC262642"
+      on-danger: "#FFFFFF"
+      scrim: "#0B12158A"
+      tooltip-bg: "#152024"
+      tooltip-border: "#FFFFFF1F"
+      tooltip-text: "#F3F7F8"
+      inset-shine: "#FFFFFF33"
+      stage-bg: "#E6EEF0"
+      stage-control-bg: "#FFFFFF"
+      stage-control-hover: "#E8EFF1"
+      stage-control-border: "#C6D5D9"
+      stage-control-text: "#101A1E"
+      stage-video-scrim: "#060B0DE0"
+      stage-video-text: "#F3F7F8"
+      shadows:
+        sm:
+          - { x: 0, y: 1, blur: 2, spread: 0, color: "#0F191E10" }
+        md:
+          - { x: 0, y: 8, blur: 24, spread: 0, color: "#0F191E1F" }
+          - { x: 0, y: 1, blur: 3, spread: 0, color: "#0F191E10" }
+        lg:
+          - { x: 0, y: 20, blur: 48, spread: 0, color: "#0F191E2E" }
+          - { x: 0, y: 2, blur: 8, spread: 0, color: "#0F191E14" }
+    dark:
+      bg-canvas: "#0C1013"
+      bg-sidebar: "#10161B"
+      bg-input: "#0E1418"
+      bg-surface: "#151D22"
+      bg-elevated: "#1D272E"
+      bg-hover: "#25323B"
+      bg-active: "#2F3E49"
+      border-subtle: "#FFFFFF10"
+      border-default: "#FFFFFF1A"
+      border-strong: "#FFFFFF2B"
+      text-primary: "#F0F5F7"
+      text-secondary: "#9BAEB8"
+      text-muted: "#8396A0"
+      accent: "#14B8A6"
+      accent-hover: "#2DD4BF"
+      accent-text: "#2DD4BF"
+      accent-subtle: "#14B8A624"
+      accent-border: "#14B8A666"
+      on-accent: "#042220"
+      favorite: "#FB7185"
+      favorite-subtle: "#FB718524"
+      favorite-border: "#FB718559"
+      success: "#22C55E"
+      success-subtle: "#22C55E1F"
+      warning: "#F59E0B"
+      warning-subtle: "#F59E0B1F"
+      danger: "#F87171"
+      danger-solid: "#DC2626"
+      danger-solid-hover: "#B91C1C"
       danger-subtle: "#EF444424"
       danger-border: "#EF444452"
       on-danger: "#FFFFFF"
       scrim: "#04080ABF"
-      tooltip-bg: "#212D34"
-      tooltip-text: "#EEF3F5"
-      shadow-sm: "0 1px 2px rgba(0, 0, 0, 0.35)"
-      shadow-md: "0 10px 28px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.30)"
-      shadow-lg: "0 24px 56px rgba(0, 0, 0, 0.60), 0 4px 12px rgba(0, 0, 0, 0.35)"
+      tooltip-bg: "#212D35"
+      tooltip-border: "#FFFFFF24"
+      tooltip-text: "#F0F5F7"
+      inset-shine: "#FFFFFF29"
+      stage-bg: "#06090B"
+      stage-control-bg: "#192228"
+      stage-control-hover: "#233038"
+      stage-control-border: "#FFFFFF24"
+      stage-control-text: "#F0F5F7"
+      stage-video-scrim: "#04080AE6"
+      stage-video-text: "#F0F5F7"
+      shadows:
+        sm:
+          - { x: 0, y: 1, blur: 2, spread: 0, color: "#00000059" }
+        md:
+          - { x: 0, y: 10, blur: 28, spread: 0, color: "#00000073" }
+          - { x: 0, y: 1, blur: 3, spread: 0, color: "#0000004D" }
+        lg:
+          - { x: 0, y: 24, blur: 56, spread: 0, color: "#00000099" }
+          - { x: 0, y: 4, blur: 12, spread: 0, color: "#00000059" }

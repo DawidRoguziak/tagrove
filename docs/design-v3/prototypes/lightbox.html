@@ -1,22 +1,18 @@
 <!doctype html>
-<html lang="en" data-palette="obsidian" data-mode="dark" data-reduced-motion="false">
+<html lang="en" data-palette="indigo" data-mode="dark" data-reduced-motion="false">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Tagrove v3 — Lightbox</title>
   <link rel="stylesheet" href="shared.css" />
   <style>
-    /* Full-screen overlay visually; in GPUI stays mounted over GalleryView
-       inside ShellView so Gallery scroll, filters, and selection are preserved. */
+    /* Visually full-screen darkroom; architecturally layered above GalleryView in GPUI */
     .lb-shell {
       display: flex;
       height: 100vh;
       overflow: hidden;
-      background: #06070A;
-      animation: lb-enter var(--dur-lightbox) var(--ease-out);
-    }
-    [data-mode="light"] .lb-shell {
-      background: #E8EBF0;
+      background: var(--stage-bg);
+      animation: lb-enter var(--dur-lightbox-enter) var(--ease-out);
     }
     @keyframes lb-enter {
       from { opacity: 0.45; }
@@ -32,9 +28,26 @@
       align-items: center;
       justify-content: center;
       overflow: hidden;
+      padding: 18px 20px 72px;
+      user-select: none;
+    }
+    .lb-shell.is-video-fullscreen .lb-stage {
+      padding: 0;
     }
 
-    /* Floating reopen/close buttons (visible when sidebar is collapsed) */
+    /* Auto-fade idle chrome class (Activity 3s timeout) */
+    .lb-auto-chrome {
+      transition:
+        opacity var(--dur-idle-reveal) var(--ease-out),
+        transform var(--dur-snappy) var(--ease-out);
+    }
+    .lb-shell.chrome-idle .lb-auto-chrome {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transition: opacity var(--dur-idle-fade) var(--ease-in);
+    }
+
+    /* Floating reopen/close pills (visible when sidebar is collapsed) */
     .lb-stage-top-right {
       position: absolute;
       top: 14px;
@@ -50,7 +63,7 @@
         opacity var(--dur-snappy) var(--ease-out),
         transform var(--dur-snappy) var(--ease-out);
     }
-    .lb-shell.sidebar-collapsed .lb-stage-top-right {
+    .lb-shell.sidebar-collapsed:not(.is-video-fullscreen) .lb-stage-top-right {
       opacity: 1;
       pointer-events: auto;
       transform: translateX(0);
@@ -59,9 +72,9 @@
       width: 32px;
       height: 32px;
       border-radius: var(--radius-sm);
-      border: 1px solid var(--border-default);
-      background: var(--bg-elevated);
-      color: var(--text-primary);
+      border: 1px solid var(--stage-control-border);
+      background: var(--stage-control-bg);
+      color: var(--stage-control-text);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -70,81 +83,173 @@
       text-decoration: none;
       transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
     }
-    .stage-pill-btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
-
-    /* Keep prototype switcher bar at top-left on Lightbox so the bottom Action Rail is 100% unobstructed */
-    .proto-bar {
-      top: 12px;
-      bottom: auto;
-      left: 12px;
+    .stage-pill-btn:hover {
+      background: var(--stage-control-hover);
+      border-color: var(--border-strong);
     }
 
-    /* Subtle demo switcher in top-left beside proto bar (only for testing video vs image bar) */
-    .lb-mode-chip {
-      position: absolute;
-      top: 56px;
-      left: 12px;
-      z-index: 12;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      opacity: 0.72;
-      transition: opacity var(--dur-micro) var(--ease-out);
-    }
-    .lb-mode-chip:hover { opacity: 1; }
-
+    /* Stage Media Frame (reclaims full horizontal darkroom width — zero side-arrow gutters) */
     .lb-media-frame {
-      width: min(92%, 1060px);
+      position: relative;
+      width: min(100%, 1200px);
+      max-height: 100%;
       aspect-ratio: 16 / 9;
       border-radius: var(--radius-xs);
       overflow: hidden;
       box-shadow: var(--shadow-lg);
+      background: var(--bg-surface);
       transition: transform var(--dur-micro) var(--ease-out);
-      cursor: zoom-in;
+      cursor: pointer;
     }
     .lb-media-frame.is-zoomed { cursor: grab; }
+    .lb-media-frame.is-video { cursor: pointer; }
+    .lb-shell.is-video-fullscreen .lb-media-frame {
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      aspect-ratio: auto;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .lb-media-canvas {
+      width: 100%;
+      height: 100%;
+    }
 
-    .lb-nav-arrow {
+    /* Integrated Video Playback Overlay (bottom 88px of video frame, NEVER fades, always dark ink) */
+    .vid-overlay {
       position: absolute;
-      top: 50%;
-      transform: translateY(-50%);
-      width: 36px;
-      height: 36px;
-      border-radius: var(--radius-full);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(16, 18, 24, 0.68);
-      color: #F4F5F8;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      min-height: 84px;
+      padding: 20px 14px 10px;
+      display: none;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 6px;
+      background: linear-gradient(180deg, rgba(6, 7, 10, 0) 0%, var(--stage-video-scrim) 100%);
+      color: var(--stage-video-text);
+      z-index: 12;
+    }
+    .lb-media-frame.is-video .vid-overlay {
       display: flex;
+    }
+    .vid-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .vid-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .vid-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-full);
+      border: none;
+      background: transparent;
+      color: var(--stage-video-text);
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      z-index: 10;
-      opacity: 0.65;
-      transition:
-        opacity var(--dur-micro) var(--ease-out),
-        background-color var(--dur-micro) var(--ease-out),
-        border-color var(--dur-micro) var(--ease-out);
+      padding: 0;
+      transition: background-color var(--dur-micro) var(--ease-out);
     }
-    .lb-nav-arrow:hover {
+    .vid-btn:hover { background: rgba(255, 255, 255, 0.14); }
+    .vid-btn svg { width: 15px; height: 15px; }
+    .vid-speed-wrap { position: relative; }
+    .vid-speed-btn {
+      height: 26px;
+      padding: 0 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(15, 17, 23, 0.55);
+      color: var(--stage-video-text);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color var(--dur-micro) var(--ease-out);
+    }
+    .vid-speed-btn:hover { background: rgba(255, 255, 255, 0.16); }
+    .vid-speed-menu {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 8px);
+      min-width: 96px;
+      z-index: 40;
+      opacity: 0;
+      transform: translateY(4px);
+      pointer-events: none;
+      transition: opacity var(--dur-snappy) var(--ease-in), transform var(--dur-snappy) var(--ease-in);
+    }
+    .vid-speed-menu.is-open {
       opacity: 1;
-      background: rgba(24, 27, 36, 0.92);
-      border-color: rgba(255, 255, 255, 0.25);
+      transform: translateY(0);
+      pointer-events: auto;
+      transition: opacity var(--dur-popover) var(--ease-out), transform var(--dur-popover) var(--ease-out);
     }
-    .lb-nav-arrow.prev { left: 16px; }
-    .lb-nav-arrow.next { right: 16px; }
+
+    /* Decode Error Stage */
+    .lb-media-error {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      text-align: center;
+      padding: 24px;
+    }
+
+    /* Bottom-rail centered Prev / Counter / Next cluster */
+    .lb-nav-cluster {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .lb-rail-pos {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 52px;
+      height: 26px;
+      padding: 0 6px;
+      border-radius: var(--radius-xs);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      cursor: default;
+      transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+    }
+    .lb-rail-pos:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
 
     /* ======================== BOTTOM ACTION RAIL ======================== */
     .lb-rail-wrap {
       position: absolute;
-      bottom: 18px;
+      bottom: 16px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 20;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 8px;
     }
+    .lb-shell.is-video-fullscreen .lb-rail-wrap { display: none; }
 
     .lb-rail {
       position: relative;
@@ -158,77 +263,34 @@
       border: 1px solid var(--border-default);
       box-shadow: var(--shadow-lg);
     }
-    .lb-summary {
-      display: inline-flex;
+    .zoom-badge {
+      display: none;
       align-items: center;
-      gap: 8px;
-      padding: 0 8px;
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      font-variant-numeric: tabular-nums;
-      color: var(--text-secondary);
-      white-space: nowrap;
-    }
-    .lb-kind-pill {
-      display: inline-flex;
-      align-items: center;
-      height: 18px;
-      padding: 0 5px;
+      height: 20px;
+      padding: 0 6px;
       border-radius: var(--radius-xs);
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      color: var(--text-primary);
-      font-size: 10px;
+      background: var(--accent-subtle);
+      border: 1px solid var(--accent-border);
+      color: var(--accent-text);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
       font-weight: 600;
     }
+    .zoom-badge.is-visible { display: inline-flex; }
 
-    /* Anchored Delete Confirmation Popover (right above Delete button!) */
+    /* Anchored Delete Confirmation Popover (280px, mandatory typed "Yes") */
     .delete-anchor {
       position: relative;
       display: inline-flex;
     }
-    .delete-popover {
-      position: absolute;
+    .delete-anchor .confirm-popover {
       right: -4px;
       bottom: calc(100% + 10px);
-      width: 248px;
-      padding: 12px;
-      border-radius: var(--radius-md);
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-strong);
-      box-shadow: var(--shadow-lg);
-      z-index: 35;
-      opacity: 0;
-      transform: translateY(4px);
-      pointer-events: none;
-      transition:
-        opacity var(--dur-snappy) var(--ease-in),
-        transform var(--dur-snappy) var(--ease-in);
-    }
-    .delete-popover.is-open {
-      opacity: 1;
-      transform: translateY(0);
-      pointer-events: auto;
-      transition:
-        opacity var(--dur-panel) var(--ease-out),
-        transform var(--dur-panel) var(--ease-out);
-    }
-    .delete-popover::after {
-      content: "";
-      position: absolute;
-      right: 12px;
-      bottom: -5px;
-      width: 9px;
-      height: 9px;
-      background: var(--bg-elevated);
-      border-right: 1px solid var(--border-strong);
-      border-bottom: 1px solid var(--border-strong);
-      transform: rotate(45deg);
     }
 
-    /* ======================== RIGHT INSPECTOR SIDEBAR ======================== */
+    /* ======================== RIGHT INSPECTOR SIDEBAR (328px) ======================== */
     .lb-sidebar {
-      width: 328px;
+      width: var(--lightbox-sidebar-w);
       flex-shrink: 0;
       display: flex;
       flex-direction: column;
@@ -240,7 +302,8 @@
         opacity var(--dur-panel) var(--ease-out),
         border-color var(--dur-panel) var(--ease-out);
     }
-    .lb-shell.sidebar-collapsed .lb-sidebar {
+    .lb-shell.sidebar-collapsed .lb-sidebar,
+    .lb-shell.is-video-fullscreen .lb-sidebar {
       width: 0;
       opacity: 0;
       border-left-color: transparent;
@@ -250,20 +313,19 @@
         border-color var(--dur-snappy) var(--ease-in);
     }
     .lb-sidebar-inner {
-      width: 328px;
+      width: var(--lightbox-sidebar-w);
       height: 100%;
       display: flex;
       flex-direction: column;
     }
 
-    /* Sidebar Header: Filename + Collapse + Close */
     .lb-side-head {
       height: 46px;
       padding: 0 12px 0 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
       border-bottom: 1px solid var(--border-subtle);
       flex-shrink: 0;
     }
@@ -278,15 +340,14 @@
       flex: 1;
     }
 
-    /* Scrollable Middle Area (Media Group + Many Tag Categories) */
     .lb-side-scroll {
       flex: 1;
       min-height: 0;
       overflow-y: auto;
-      padding: 14px 16px 20px;
+      padding: 12px 14px 20px;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 14px;
     }
 
     .side-section-head {
@@ -299,13 +360,13 @@
       font-size: 11px;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
       color: var(--text-muted);
       margin: 0;
     }
 
-    /* Compact Media Group Block */
-    .group-grid {
+    /* Compact Media Group Disclosure */
+    .group-body-pad {
+      padding: 8px 0 2px;
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -315,13 +376,8 @@
       align-items: center;
       gap: 6px;
     }
-    .group-row-inline .input {
-      height: 30px;
-      font-size: 12px;
-      min-width: 0;
-    }
 
-    /* Tagging Area Optimized for Many Large Categories */
+    /* Tagging Buckets */
     .cat-filter-input {
       width: 100%;
       height: 28px;
@@ -332,7 +388,7 @@
     .cat-list {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
     .cat-bucket {
       border: 1px solid var(--border-subtle);
@@ -381,7 +437,6 @@
     }
     .cat-bucket.is-collapsed .cat-bucket-body { display: none; }
 
-    /* Unified compact chip + inline input box (keeps large categories tight!) */
     .chip-editor-box {
       display: flex;
       flex-wrap: wrap;
@@ -392,7 +447,7 @@
     .chip-editor-box input {
       flex: 1;
       min-width: 96px;
-      height: 22px;
+      height: 24px;
       border: none;
       background: transparent;
       outline: none;
@@ -402,51 +457,17 @@
     }
     .chip-editor-box input::placeholder { color: var(--text-muted); }
 
-    /* Pinned Bottom Information Accordion (COLLAPSED BY DEFAULT) */
+    /* Pinned Bottom Information Disclosure (collapsed by default) */
     .lb-info-footer {
       flex-shrink: 0;
       border-top: 1px solid var(--border-subtle);
       background: var(--bg-sidebar);
+      padding: 4px 10px;
     }
-    .info-toggle-btn {
-      width: 100%;
-      height: 40px;
-      padding: 0 16px;
-      border: none;
-      background: transparent;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      cursor: pointer;
-      color: var(--text-primary);
-      font-size: 12.5px;
-      font-weight: 600;
-      transition: background-color var(--dur-micro) var(--ease-out);
-    }
-    .info-toggle-btn:hover { background: var(--bg-hover); }
-    .info-chevron {
-      width: 14px;
-      height: 14px;
-      color: var(--text-secondary);
-      transition: transform var(--dur-snappy) var(--ease-out);
-    }
-    .lb-info-footer.is-open .info-chevron { transform: rotate(180deg); }
-
-    .info-drawer {
-      display: grid;
-      grid-template-rows: 0fr;
-      transition: grid-template-rows var(--dur-panel) var(--ease-out);
-    }
-    .lb-info-footer.is-open .info-drawer {
-      grid-template-rows: 1fr;
-    }
-    .info-drawer-inner {
-      overflow: hidden;
-    }
-    .info-drawer-content {
-      padding: 0 16px 14px;
+    .lb-info-content {
+      padding: 8px 6px 10px;
       border-top: 1px solid var(--border-subtle);
-      padding-top: 10px;
+      margin-top: 4px;
     }
     .lb-info-grid {
       display: grid;
@@ -465,92 +486,108 @@
 </head>
 <body>
   <div class="lb-shell" id="lb-shell">
-    <!-- ==================== FULL-BLEED MEDIA STAGE ==================== -->
-    <section class="lb-stage">
-      <!-- Subtle prototype helper (switch Image vs Video rail) -->
-      <div class="lb-mode-chip">
-        <a class="btn btn-secondary btn-xs" href="gallery.html" style="text-decoration:none;" title="Returns to preserved Gallery state (Esc)">← Gallery</a>
-        <button class="btn btn-secondary btn-xs" id="lb-media-mode" type="button">Video rail preview</button>
-      </div>
-
-      <!-- Floating Reopen Sidebar + Close (appears smoothly when sidebar is collapsed) -->
-      <div class="lb-stage-top-right">
-        <button class="stage-pill-btn" id="reopen-sidebar-btn" title="Open panel (I)" type="button">
+    <!-- ==================== FULL-BLEED DARKROOM STAGE ==================== -->
+    <section class="lb-stage" id="lb-stage">
+      <!-- Floating Reopen Sidebar + Close (visible when sidebar is collapsed) -->
+      <div class="lb-stage-top-right lb-auto-chrome">
+        <button class="stage-pill-btn" id="reopen-sidebar-btn" type="button" aria-label="Show inspector" data-tip="Show inspector" data-tip-pos="bottom">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
         </button>
-        <a class="stage-pill-btn" href="gallery.html" title="Close preview (Esc)">
+        <a class="stage-pill-btn" href="gallery.html" aria-label="Close preview" data-tip="Close preview" data-tip-kbd="Esc" data-tip-pos="bottom">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4l8 8M12 4l-8 8"/></svg>
         </a>
       </div>
 
-      <button class="lb-nav-arrow prev" id="lb-prev" type="button" title="Previous (←)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
-      </button>
+      <!-- Media Frame (100% unobstructed darkroom stage — zero side arrows) -->
+      <div class="lb-media-frame" id="lb-media-frame">
+        <div class="lb-media-canvas" id="lb-media-canvas"></div>
 
-      <div class="lb-media-frame" id="lb-media-frame" title="Click to toggle zoom"></div>
-
-      <button class="lb-nav-arrow next" id="lb-next" type="button" title="Next (→)">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
-      </button>
-
-      <!-- Bottom Floating Action Rail (matching real Tagrove Lightbox) -->
-      <div class="lb-rail-wrap">
-        <!-- Optional Video Playback Bar (matches real app: scrubber, play, volume slider, time, speed 1x, fullscreen) -->
-        <div class="lb-rail" id="rail-video" style="display:none;min-width:460px;height:auto;padding:6px 10px;flex-direction:column;gap:4px;">
-          <input class="slider" id="vid-scrubber" type="range" min="0" max="42" value="14" style="width:100%;" aria-label="Video position" />
-          <div style="display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px;">
-            <div style="display:flex;align-items:center;gap:6px;">
-              <button class="icon-btn" id="vid-play" type="button" title="Play / Pause" style="width:24px;height:24px;">▶</button>
-              <button class="icon-btn" id="vid-mute" type="button" title="Mute" style="width:24px;height:24px;">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+        <!-- Integrated Video Overlay Bar (always dark tokens, NEVER fades, upward Speed Menu) -->
+        <div class="vid-overlay" id="vid-overlay">
+          <input class="slider" id="vid-scrubber" type="range" min="0" max="42" value="14" data-slider-label="Seek" data-slider-unit="s" style="width:100%;" aria-label="Seek video" />
+          <div class="vid-row">
+            <div class="vid-group">
+              <button class="vid-btn" id="vid-play" type="button" aria-label="Play" data-tip="Play" data-tip-kbd="Space" data-tip-pos="top">
+                <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
               </button>
-              <input class="slider" id="vid-vol" type="range" min="0" max="100" value="80" style="width:64px;" aria-label="Volume" />
-              <span class="mono text-secondary" id="vid-time" style="font-size:11px;margin-left:4px;">0:14 / 0:42</span>
+              <button class="vid-btn" id="vid-mute" type="button" aria-label="Mute" data-tip="Mute" data-tip-pos="top">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+              </button>
+              <input class="slider" id="vid-vol" type="range" min="0" max="100" value="80" data-slider-label="Volume" data-slider-unit="%" style="width:68px;" aria-label="Volume" />
+              <span class="mono" id="vid-time" style="font-size:11px;margin-left:4px;opacity:0.88;">0:14 / 0:42</span>
             </div>
-            <div style="display:flex;align-items:center;gap:4px;">
-              <button class="btn btn-ghost btn-xs mono" id="vid-speed" type="button" title="Playback speed">1x</button>
-              <button class="icon-btn" id="vid-fs" type="button" title="Video fullscreen" style="width:24px;height:24px;">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+
+            <div class="vid-group">
+              <div class="vid-speed-wrap" id="vid-speed-wrap">
+                <button class="vid-speed-btn" id="vid-speed-btn" type="button" data-tip="Playback speed" data-tip-desc="Choose 0.5× to 2× speed" data-tip-pos="top">1x</button>
+                <div class="menu vid-speed-menu" id="vid-speed-menu" role="menu" aria-label="Playback speed">
+                  <button class="menu-item mono" data-speed="0.5x" type="button">0.5×</button>
+                  <button class="menu-item mono" data-speed="0.75x" type="button">0.75×</button>
+                  <button class="menu-item mono is-selected" data-speed="1x" type="button"><span>1×</span><span>✓</span></button>
+                  <button class="menu-item mono" data-speed="1.25x" type="button">1.25×</button>
+                  <button class="menu-item mono" data-speed="1.5x" type="button">1.5×</button>
+                  <button class="menu-item mono" data-speed="2x" type="button">2×</button>
+                </div>
+              </div>
+              <button class="vid-btn" id="vid-fs" type="button" aria-label="Video fullscreen" data-tip="Video fullscreen" data-tip-kbd="F" data-tip-pos="top">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
               </button>
             </div>
           </div>
         </div>
+      </div>
 
-        <!-- Primary Action Rail -->
-        <div class="lb-rail">
-          <button class="icon-btn" id="lb-fav-btn" title="Favorite (F)" type="button">
+      <!-- Bottom Floating Action Rail (auto-fades after 3s idle; pauses on hover/popover) -->
+      <div class="lb-rail-wrap lb-auto-chrome" id="lb-rail-wrap">
+        <div class="lb-rail" id="lb-rail">
+          <button class="icon-btn" id="lb-fav-btn" type="button" aria-label="Add to favorites" data-tip="Add to favorites" data-tip-pos="top">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
           </button>
-          <button class="icon-btn" id="zoom-reset" title="Reset zoom (0)" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-          </button>
 
-          <div class="lb-summary">
-            <span id="rail-dims">1456×816</span>
-            <span id="rail-size" style="color:var(--text-muted);">1.8 MB</span>
-            <span class="lb-kind-pill" id="rail-kind">IMAGE</span>
+          <!-- Distinct Fit-to-Stage (1:1 Frame) glyph for Reset Zoom (NOT circular refresh!) -->
+          <button class="icon-btn" id="zoom-reset" type="button" aria-label="Reset zoom" aria-disabled="true" data-tip="At 100% fit" data-tip-desc="Click media, scroll, or use + / − to zoom" data-tip-kbd="0" data-tip-pos="top">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+          </button>
+          <span class="zoom-badge" id="zoom-badge">160%</span>
+
+          <span class="v-divider" style="height:16px;margin:0 2px;"></span>
+
+          <!-- Centered Navigation Cluster: [ <  1 / 12  > ] with on-hover metadata tooltip -->
+          <div class="lb-nav-cluster">
+            <button class="icon-btn" id="lb-prev" type="button" aria-label="Previous" data-tip="Previous" data-tip-kbd="←" data-tip-pos="top">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <span class="lb-rail-pos" id="lb-rail-pos" data-tip="1456×816 · 1.8 MB · IMAGE" data-tip-desc="Expand Information in inspector for full details" data-tip-pos="top">1 / 12</span>
+            <button class="icon-btn" id="lb-next" type="button" aria-label="Next" data-tip="Next" data-tip-kbd="→" data-tip-pos="top">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
           </div>
 
           <span class="v-divider" style="height:16px;margin:0 2px;"></span>
 
-          <button class="icon-btn" id="lb-fullscreen" title="Fullscreen (F11)" type="button">
+          <!-- Hidden in Video mode so two Fullscreen buttons never stack! -->
+          <button class="icon-btn" id="lb-fullscreen" type="button" aria-label="Fullscreen" data-tip="Fullscreen" data-tip-kbd="F" data-tip-pos="top">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
           </button>
 
-          <!-- Delete Button with Anchored Confirmation Popover -->
+          <!-- Anchored 280px Delete Confirmation Popover with Mandatory Typed "Yes" -->
           <div class="delete-anchor" id="delete-anchor">
-            <button class="icon-btn" id="lb-delete-trigger" title="Delete file" type="button" style="color:var(--text-secondary);">
+            <button class="icon-btn is-danger" id="lb-delete-trigger" type="button" aria-label="Delete media" data-tip="Delete file" data-tip-desc="Permanently removes file from disk and library" data-tip-pos="top">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
             </button>
 
-            <div class="delete-popover" id="delete-popover" role="dialog" aria-label="Confirm delete">
-              <div style="font-size:12.5px;font-weight:600;color:var(--text-primary);margin-bottom:4px;">Delete this file?</div>
-              <div style="font-size:11.5px;color:var(--text-secondary);line-height:16px;margin-bottom:10px;">
-                Permanently removes <span class="mono" id="del-pop-name" style="color:var(--text-primary);">winter_night_01.jpg</span> from disk and library.
+            <div class="confirm-popover" id="delete-popover" role="dialog" aria-label="Confirm permanent delete">
+              <h4 class="confirm-popover-title">Delete this file?</h4>
+              <p class="confirm-popover-desc">
+                Permanently deletes <span class="mono" id="del-pop-name" style="color:var(--text-primary);">alpine_moonrise_01.jpg</span> from disk, thumbnails, and library.
+              </p>
+              <div style="margin-bottom:10px;">
+                <label for="del-confirm-input" style="display:block;font-size:11.5px;font-weight:600;color:var(--text-secondary);margin-bottom:4px;">Type "Yes" to confirm</label>
+                <input class="input input-sm" id="del-confirm-input" type="text" placeholder='Type "Yes"' autocomplete="off" style="width:100%;" />
               </div>
-              <div style="display:flex;justify-content:flex-end;gap:6px;">
+              <div class="confirm-popover-actions">
                 <button class="btn btn-secondary btn-xs" id="del-pop-cancel" type="button">Cancel</button>
-                <button class="btn btn-danger-solid btn-xs" id="del-pop-confirm" type="button">Delete</button>
+                <button class="btn btn-danger-solid btn-xs" id="del-pop-confirm" type="button" disabled>Confirm</button>
               </div>
             </div>
           </div>
@@ -558,81 +595,95 @@
       </div>
     </section>
 
-    <!-- ==================== RIGHT INSPECTOR SIDEBAR ==================== -->
+    <!-- ==================== RIGHT INSPECTOR SIDEBAR (328px) ==================== -->
     <aside class="lb-sidebar" id="lb-sidebar">
       <div class="lb-sidebar-inner">
-        <!-- Header: Filename + Collapse [→] + Close [×] -->
         <header class="lb-side-head">
-          <div class="lb-filename" id="lb-filename" title="winter_night_landscape_01.jpg">winter_night_landscape_01.jpg</div>
-          <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
-            <button class="icon-btn" id="collapse-sidebar-btn" title="Collapse panel (I)" type="button">
+          <div class="lb-filename" id="lb-filename" data-tip="alpine_moonrise_01.jpg" data-tip-mono="true" data-tip-pos="bottom">alpine_moonrise_01.jpg</div>
+          <div style="display:flex;align-items:center;gap:2px;flex-shrink:0;">
+            <button class="icon-btn" id="collapse-sidebar-btn" type="button" aria-label="Hide inspector" data-tip="Hide inspector" data-tip-pos="bottom">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m9 18 6-6-6-6"/></svg>
             </button>
-            <a class="icon-btn" href="gallery.html" title="Close preview (Esc)">
+            <a class="icon-btn" href="gallery.html" aria-label="Close preview" data-tip="Close preview" data-tip-kbd="Esc" data-tip-pos="bottom">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4l8 8M12 4l-8 8"/></svg>
             </a>
           </div>
         </header>
 
-        <!-- Scrollable Body: Media Group + Tagging (Many Large Categories) -->
         <div class="lb-side-scroll">
-          <!-- Media Group (compact 2-row Precision Studio layout) -->
+          <!-- Smart Compact Media Group Disclosure (1 row at rest when unassigned -> gives Tagging top priority!) -->
           <section>
-            <div class="side-section-head">
-              <h2 class="side-section-title">Media group</h2>
-              <span class="mono text-muted" id="group-status" style="font-size:10.5px;">Unassigned</span>
-            </div>
-            <div class="group-grid">
-              <div class="group-row-inline">
-                <input class="input mono" id="group-key-input" type="text" placeholder="Group key (uuid or custom)" style="flex:1;" />
-                <button class="icon-btn" id="group-copy-btn" title="Copy group key" type="button" style="border:1px solid var(--border-default);background:var(--bg-elevated);">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                </button>
-                <button class="icon-btn" id="group-gen-btn" title="Generate UUID" type="button" style="border:1px solid var(--border-default);background:var(--bg-elevated);">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-                </button>
-              </div>
-              <div class="group-row-inline">
-                <input class="input mono" id="group-order-input" type="text" placeholder="Order" style="flex:1;" />
-                <button class="btn btn-primary btn-sm" id="group-apply-btn" type="button" style="height:30px;padding:0 14px;">Apply</button>
+            <div class="disclosure" id="group-disclosure" data-disclosure>
+              <button class="disclosure-trigger" type="button" data-tip="Media group" data-tip-desc="Link related shots together so they stay adjacent in the gallery" data-tip-pos="left">
+                <span class="disclosure-trigger-left">
+                  <svg class="disclosure-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg>
+                  <span>Media group</span>
+                </span>
+                <span class="disclosure-summary" id="group-status">Unassigned</span>
+              </button>
+              <div class="disclosure-panel">
+                <div class="disclosure-inner">
+                  <div class="group-body-pad">
+                    <div class="group-row-inline">
+                      <input class="input input-sm mono" id="group-key-input" type="text" placeholder="Group key (uuid or custom)" style="flex:1;min-width:0;" />
+                      <button class="icon-btn" id="group-copy-btn" type="button" style="border:1px solid var(--border-default);background:var(--bg-elevated);" aria-label="Copy group key" aria-disabled="true" data-tip="No group key to copy" data-tip-pos="top">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      </button>
+                      <!-- Distinct Sparkles/Wand glyph for Generate UUID -->
+                      <button class="icon-btn" id="group-gen-btn" type="button" style="border:1px solid var(--border-default);background:var(--bg-elevated);" aria-label="Generate UUID" data-tip="Generate UUID" data-tip-desc="Insert a unique random group key" data-tip-pos="top">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M5 19h4M7 17v4M18 4v3M16.5 5.5h3"/></svg>
+                      </button>
+                    </div>
+                    <div class="group-row-inline">
+                      <input class="input input-sm mono" id="group-order-input" type="text" placeholder="Order (1, 2, 3…)" style="flex:1;min-width:0;" data-tip="Position inside group" data-tip-desc="Positive whole number (optional)" data-tip-pos="left" />
+                      <button class="btn btn-primary btn-sm" id="group-apply-btn" type="button" style="height:30px;padding:0 14px;">Apply</button>
+                    </div>
+                    <div class="field-error" id="group-order-error" style="display:none;">Order must be a positive whole number.</div>
+                  </div>
+                </div>
               </div>
             </div>
           </section>
 
-          <!-- Tagging: General + Many Large Collapsible Categories -->
+          <!-- Tagging Hero Section (Real Tags v2 Colors & Circular Icons + Collapsible Buckets) -->
           <section>
             <div class="side-section-head">
               <h2 class="side-section-title">Tagging</h2>
               <div style="display:flex;align-items:center;gap:6px;">
                 <span class="mono text-muted" id="total-tags-badge" style="font-size:10.5px;">26 tags</span>
-                <button class="btn btn-ghost btn-xs" id="toggle-all-cats" type="button" style="height:20px;padding:0 5px;">Collapse all</button>
+                <button class="btn btn-ghost btn-xs" id="toggle-all-cats" type="button" style="height:20px;padding:0 6px;" data-tip="Collapse all categories" data-tip-pos="left">Collapse all</button>
               </div>
             </div>
 
             <input class="input cat-filter-input" id="cat-filter" type="text" placeholder="Filter categories or tags…" />
-
+            <div id="tag-elsewhere-slot" style="margin-bottom:8px;display:none;"></div>
             <div class="cat-list" id="cat-list"></div>
           </section>
         </div>
 
-        <!-- Pinned Bottom Information Accordion (COLLAPSED BY DEFAULT!) -->
-        <footer class="lb-info-footer" id="lb-info-footer">
-          <button class="info-toggle-btn" id="info-toggle-btn" type="button" aria-expanded="false">
-            <span>Information</span>
-            <svg class="info-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
-          </button>
-          <div class="info-drawer">
-            <div class="info-drawer-inner">
-              <div class="info-drawer-content">
-                <div class="lb-info-grid">
-                  <span class="lb-info-key">Format</span><span class="lb-info-val mono" id="info-fmt">JPEG</span>
-                  <span class="lb-info-key">Dimensions</span><span class="lb-info-val mono">1456 × 816</span>
-                  <span class="lb-info-key">File size</span><span class="lb-info-val mono" id="info-size">1.8 MB</span>
-                  <span class="lb-info-key">Modified</span><span class="lb-info-val mono">2026-12-08 19:42</span>
-                  <span class="lb-info-key">Path</span><span class="lb-info-val mono" title="/media/photos/2026/winter_night_landscape_01.jpg">/media/photos/2026</span>
-                </div>
-                <div style="margin-top:10px;display:flex;justify-content:flex-end;">
-                  <button class="btn btn-secondary btn-xs" id="info-copy-path" type="button">Copy full path</button>
+        <!-- Pinned Bottom Information Disclosure (collapsed by default via [data-disclosure]) -->
+        <footer class="lb-info-footer">
+          <div class="disclosure is-flush" id="info-disclosure" data-disclosure>
+            <button class="disclosure-trigger" type="button">
+              <span class="disclosure-trigger-left">
+                <svg class="disclosure-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg>
+                <span>Information</span>
+              </span>
+              <span class="disclosure-summary" id="info-summary">JPEG · 1.8 MB</span>
+            </button>
+            <div class="disclosure-panel">
+              <div class="disclosure-inner">
+                <div class="lb-info-content">
+                  <div class="lb-info-grid">
+                    <span class="lb-info-key">Type</span><span class="lb-info-val mono" id="info-fmt">JPEG</span>
+                    <span class="lb-info-key">Dimensions</span><span class="lb-info-val mono">1456 × 816</span>
+                    <span class="lb-info-key" id="info-dur-key" style="display:none;">Duration</span><span class="lb-info-val mono" id="info-dur-val" style="display:none;">0:42</span>
+                    <span class="lb-info-key">Size</span><span class="lb-info-val mono" id="info-size">1.8 MB</span>
+                    <span class="lb-info-key">Path</span><span class="lb-info-val mono" id="info-path" data-tip="/media/photos/2026/alpine_moonrise_01.jpg" data-tip-mono="true" data-tip-pos="left">/media/photos/2026</span>
+                  </div>
+                  <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+                    <button class="btn btn-secondary btn-xs" id="info-copy-path" type="button" data-tip="Copy full file path to clipboard" data-tip-pos="top">Copy full path</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -646,16 +697,46 @@
   <script>
     TagroveV3.mountProtoBar('lightbox');
     TagroveV3.applyState({});
+    TagroveV3.initDisclosures();
+    TagroveV3.initSliders();
+
+    // Add quiet Lightbox stage mode selector inside docked proto-bar (zero fake buttons over the photo!)
+    const protoBar = document.querySelector('.proto-bar');
+    if (protoBar) {
+      const modeSel = document.createElement('select');
+      modeSel.className = 'proto-select';
+      modeSel.setAttribute('aria-label', 'Preview stage mode');
+      modeSel.innerHTML = `
+        <option value="image">Stage: Image</option>
+        <option value="video">Stage: Video</option>
+        <option value="error">Stage: Decode error</option>`;
+      modeSel.addEventListener('change', () => {
+        stageMode = modeSel.value;
+        isVideo = stageMode === 'video';
+        zoom = 100;
+        if (!isVideo && videoFullscreen) setVideoFullscreen(false);
+        renderMedia();
+      });
+      const rightGroup = protoBar.querySelector('#proto-palette-select')?.parentElement;
+      if (rightGroup) rightGroup.insertBefore(modeSel, rightGroup.firstChild);
+      else protoBar.appendChild(modeSel);
+    }
+
+    function miniIconSvg(bg, fg, glyph) {
+      return `<svg viewBox="0 0 24 24" style="background:${bg};"><circle cx="12" cy="12" r="12" fill="${bg}"/><text x="12" y="16" text-anchor="middle" fill="${fg}" font-size="11" font-weight="700" font-family="Inter,sans-serif">${glyph}</text></svg>`;
+    }
 
     const params = new URLSearchParams(window.location.search);
     let idx = Math.max(0, (Number(params.get('item')) || 1) - 1) % 12;
     let zoom = 100;
     let favorite = false;
+    let stageMode = 'image'; // 'image' | 'video' | 'error'
     let isVideo = false;
+    let videoFullscreen = false;
     let playing = false;
+    let muted = false;
     let vidTimer = null;
 
-    // Realistic dataset showing Tagging + MANY LARGE CATEGORIES
     const CATEGORIES = [
       {
         id: 'general',
@@ -663,8 +744,8 @@
         placeholder: 'Type to add tag…',
         collapsed: false,
         tags: [
-          { name: 'wallpaper', color: '#60A5FA' },
-          { name: 'featured', color: '#818CF8' }
+          { name: 'wallpaper', bg: null, dot: '#818CF8', icon: null },
+          { name: 'featured', bg: '#4F46E5', dot: '#4F46E5', icon: miniIconSvg('#4F46E5', '#FFF', '★') }
         ]
       },
       {
@@ -673,12 +754,12 @@
         placeholder: 'Add to Locations…',
         collapsed: false,
         tags: [
-          { name: 'alpine-valley', color: '#38BDF8' },
-          { name: 'northern-ridge', color: '#38BDF8' },
-          { name: 'frozen-river', color: '#38BDF8' },
-          { name: 'pine-forest', color: '#34D399' },
-          { name: 'mountain-pass', color: '#38BDF8' },
-          { name: 'highlands', color: '#38BDF8' }
+          { name: 'alpine-valley', bg: '#0284C7', dot: '#38BDF8', icon: miniIconSvg('#0369A1', '#E0F2FE', '▲') },
+          { name: 'northern-ridge', bg: null, dot: '#38BDF8', icon: null },
+          { name: 'frozen-river', bg: null, dot: '#38BDF8', icon: null },
+          { name: 'pine-forest', bg: '#15803D', dot: '#4ADE80', icon: miniIconSvg('#166534', '#DCFCE7', '♣') },
+          { name: 'mountain-pass', bg: null, dot: '#38BDF8', icon: null },
+          { name: 'highlands', bg: null, dot: '#38BDF8', icon: null }
         ]
       },
       {
@@ -687,12 +768,12 @@
         placeholder: 'Add to Lighting…',
         collapsed: false,
         tags: [
-          { name: 'full-moon', color: '#F59E0B' },
-          { name: 'blue-hour', color: '#60A5FA' },
-          { name: 'winter-snow', color: '#94A3B8' },
-          { name: 'clear-sky', color: '#38BDF8' },
-          { name: 'rim-light', color: '#F59E0B' },
-          { name: 'low-mist', color: '#94A3B8' }
+          { name: 'full-moon', bg: '#B45309', dot: '#F59E0B', icon: miniIconSvg('#92400E', '#FEF3C7', '◐') },
+          { name: 'blue-hour', bg: null, dot: '#60A5FA', icon: null },
+          { name: 'winter-snow', bg: null, dot: '#94A3B8', icon: null },
+          { name: 'clear-sky', bg: null, dot: '#38BDF8', icon: null },
+          { name: 'rim-light', bg: null, dot: '#F59E0B', icon: null },
+          { name: 'low-mist', bg: null, dot: '#94A3B8', icon: null }
         ]
       },
       {
@@ -701,11 +782,11 @@
         placeholder: 'Add to Art Style…',
         collapsed: false,
         tags: [
-          { name: 'painterly', color: '#C084FC' },
-          { name: 'cool-tones', color: '#60A5FA' },
-          { name: 'atmospheric', color: '#C084FC' },
-          { name: 'cinematic-16x9', color: '#818CF8' },
-          { name: 'concept-art', color: '#C084FC' }
+          { name: 'painterly', bg: '#7E22CE', dot: '#C084FC', icon: null },
+          { name: 'cool-tones', bg: null, dot: '#60A5FA', icon: null },
+          { name: 'atmospheric', bg: null, dot: '#C084FC', icon: null },
+          { name: 'cinematic-16x9', bg: null, dot: '#818CF8', icon: null },
+          { name: 'concept-art', bg: null, dot: '#C084FC', icon: null }
         ]
       },
       {
@@ -714,10 +795,10 @@
         placeholder: 'Add to Subjects…',
         collapsed: true,
         tags: [
-          { name: 'evergreen-trees', color: '#34D399' },
-          { name: 'snowy-path', color: '#94A3B8' },
-          { name: 'distant-peaks', color: '#60A5FA' },
-          { name: 'starry-night', color: '#818CF8' }
+          { name: 'evergreen-trees', bg: null, dot: '#34D399', icon: null },
+          { name: 'snowy-path', bg: null, dot: '#94A3B8', icon: null },
+          { name: 'distant-peaks', bg: null, dot: '#60A5FA', icon: null },
+          { name: 'starry-night', bg: null, dot: '#818CF8', icon: null }
         ]
       },
       {
@@ -726,38 +807,104 @@
         placeholder: 'Add to Collections…',
         collapsed: true,
         tags: [
-          { name: 'winter-2026', color: '#FB7185' },
-          { name: 'desktop-rotation', color: '#2DD4BF' },
-          { name: 'darkroom-picks', color: '#F59E0B' }
+          { name: 'winter-2026', bg: '#BE123C', dot: '#FB7185', icon: null },
+          { name: 'desktop-rotation', bg: null, dot: '#2DD4BF', icon: null },
+          { name: 'darkroom-picks', bg: null, dot: '#F59E0B', icon: null }
         ]
       }
     ];
 
     const shell = document.getElementById('lb-shell');
+    const stage = document.getElementById('lb-stage');
     const frame = document.getElementById('lb-media-frame');
+    const canvas = document.getElementById('lb-media-canvas');
     const filenameEl = document.getElementById('lb-filename');
+    const railPosEl = document.getElementById('lb-rail-pos');
     const favBtn = document.getElementById('lb-fav-btn');
+    const zoomResetBtn = document.getElementById('zoom-reset');
+    const zoomBadge = document.getElementById('zoom-badge');
+    const fsBtn = document.getElementById('lb-fullscreen');
     const delPop = document.getElementById('delete-popover');
     const delTrigger = document.getElementById('lb-delete-trigger');
+    const delInput = document.getElementById('del-confirm-input');
+    const delConfirmBtn = document.getElementById('del-pop-confirm');
+    const railWrap = document.getElementById('lb-rail-wrap');
     const catList = document.getElementById('cat-list');
     const catFilter = document.getElementById('cat-filter');
+    const speedBtn = document.getElementById('vid-speed-btn');
+    const speedMenu = document.getElementById('vid-speed-menu');
+
+    // ==================== 3s IDLE AUTO-FADE (Activity State Machine) ====================
+    let idleTimer = null;
+    let railHovered = false;
+    function wakeChrome() {
+      shell.classList.remove('chrome-idle');
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        const blocked = railHovered || delPop.classList.contains('is-open') || speedMenu.classList.contains('is-open');
+        if (!blocked) {
+          shell.classList.add('chrome-idle');
+          TagroveV3.hideTooltip(true);
+        }
+      }, 3000);
+    }
+    ['pointermove', 'pointerdown', 'wheel', 'keydown'].forEach((ev) => {
+      document.addEventListener(ev, wakeChrome, { passive: true });
+    });
+    railWrap.addEventListener('pointerenter', () => { railHovered = true; wakeChrome(); });
+    railWrap.addEventListener('pointerleave', () => { railHovered = false; wakeChrome(); });
+    wakeChrome();
 
     function renderMedia() {
       const preset = TagroveV3.ART_PRESETS[idx];
       const ext = isVideo ? 'mp4' : 'jpg';
-      const name = `${preset.name.toLowerCase().replace(/\s+/g, '_')}_0${idx + 1}.${ext}`;
+      const name = `${preset.name.toLowerCase().replace(/\s+/g, '_')}_${String(idx + 1).padStart(2, '0')}.${ext}`;
+      const fullPath = `/media/photos/2026/${name}`;
+
       filenameEl.textContent = name;
-      filenameEl.title = name;
+      filenameEl.setAttribute('data-tip', name);
+      railPosEl.textContent = `${idx + 1} / 12`;
+      railPosEl.setAttribute('data-tip', isVideo ? '1920×1080 · 18.4 MB · VIDEO' : '1456×816 · 1.8 MB · IMAGE');
       document.getElementById('del-pop-name').textContent = name;
-      document.getElementById('rail-kind').textContent = isVideo ? 'VIDEO' : 'IMAGE';
-      document.getElementById('rail-size').textContent = isVideo ? '18.4 MB' : '1.8 MB';
       document.getElementById('info-fmt').textContent = isVideo ? 'MP4 (H.264)' : 'JPEG';
       document.getElementById('info-size').textContent = isVideo ? '18.4 MB' : '1.8 MB';
-      frame.innerHTML = TagroveV3.artworkSvg(idx);
-      frame.style.transform = `scale(${zoom / 100})`;
-      frame.classList.toggle('is-zoomed', zoom > 100);
-      favBtn.style.color = favorite ? 'var(--favorite)' : '';
+      document.getElementById('info-summary').textContent = isVideo ? 'MP4 · 18.4 MB' : 'JPEG · 1.8 MB';
+      document.getElementById('info-dur-key').style.display = isVideo ? 'block' : 'none';
+      document.getElementById('info-dur-val').style.display = isVideo ? 'block' : 'none';
+      document.getElementById('info-path').setAttribute('data-tip', fullPath);
+
+      // Hide rail fullscreen button in video mode so two fullscreen buttons NEVER stack
+      fsBtn.style.display = isVideo ? 'none' : 'inline-flex';
+      frame.classList.toggle('is-video', isVideo);
+
+      if (stageMode === 'error') {
+        canvas.innerHTML = `
+          <div class="lb-media-error">
+            <div class="empty-icon" style="margin-bottom:4px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 8v4m0 4h.01"/></svg>
+            </div>
+            <div style="font-size:14px;font-weight:600;color:var(--text-primary);">Could not display image</div>
+            <div style="font-size:12px;max-width:300px;">The source file may have been moved or uses an unsupported encoding.</div>
+          </div>`;
+      } else {
+        canvas.innerHTML = TagroveV3.artworkSvg(idx);
+      }
+
+      const canZoom = !isVideo && stageMode === 'image';
+      frame.style.transform = canZoom ? `scale(${zoom / 100})` : 'none';
+      frame.classList.toggle('is-zoomed', canZoom && zoom > 100);
+
+      // Reset zoom button + transient zoom readout pill
+      const resetDisabled = !canZoom || zoom === 100;
+      zoomResetBtn.setAttribute('aria-disabled', String(resetDisabled));
+      zoomResetBtn.setAttribute('data-tip', !canZoom ? 'Zoom unavailable for videos' : (zoom === 100 ? 'At 100% fit' : 'Reset zoom'));
+      zoomBadge.textContent = `${zoom}%`;
+      zoomBadge.classList.toggle('is-visible', canZoom && zoom > 100);
+
+      // Favorite state
+      favBtn.classList.toggle('is-favorite', favorite);
       favBtn.querySelector('svg').setAttribute('fill', favorite ? 'currentColor' : 'none');
+      favBtn.setAttribute('data-tip', favorite ? 'Remove from favorites' : 'Add to favorites');
     }
 
     function renderCategories() {
@@ -772,6 +919,18 @@
 
       catList.innerHTML = filtered.map((cat) => {
         const collapsed = !q && cat.collapsed;
+        const chipsHtml = cat.tags.map((t) => {
+          const isCustom = Boolean(t.bg);
+          const style = isCustom ? `background:${t.bg};color:${TagroveV3.contrastText(t.bg)};` : '';
+          const leading = t.icon
+            ? `<span class="tag-icon-slot">${t.icon}</span>`
+            : (!isCustom ? `<span class="tag-dot" style="background:${t.dot};"></span>` : '');
+          return `
+            <span class="tag-chip sz-editor ${isCustom ? 'is-custom' : ''}" style="${style}">
+              ${leading}<span>${t.name}</span>
+              <button class="chip-x" data-rem-cat="${cat.id}" data-rem-tag="${t.name}" type="button" aria-label="Remove ${t.name}" data-tip="Remove ${t.name}" data-tip-pos="top">×</button>
+            </span>`;
+        }).join('');
         return `
           <div class="cat-bucket ${collapsed ? 'is-collapsed' : ''}" data-cat="${cat.id}">
             <button class="cat-bucket-head" data-toggle-cat="${cat.id}" type="button">
@@ -783,11 +942,7 @@
             </button>
             <div class="cat-bucket-body">
               <div class="chip-editor-box">
-                ${cat.tags.map((t) => `
-                  <span class="tag-chip size-editor" style="height:22px;padding:0 6px;font-size:11.5px;">
-                    <span class="tag-dot" style="background:${t.color}"></span>${t.name}
-                    <button class="chip-x" data-rem-cat="${cat.id}" data-rem-tag="${t.name}" type="button">×</button>
-                  </span>`).join('')}
+                ${chipsHtml}
                 <input type="text" data-add-cat="${cat.id}" placeholder="${cat.placeholder}" />
               </div>
             </div>
@@ -795,6 +950,7 @@
       }).join('');
     }
 
+    const elsewhereSlot = document.getElementById('tag-elsewhere-slot');
     catList.addEventListener('click', (e) => {
       const toggle = e.target.closest('[data-toggle-cat]');
       if (toggle) {
@@ -806,139 +962,279 @@
         const cat = CATEGORIES.find((c) => c.id === e.target.dataset.remCat);
         if (cat) {
           cat.tags = cat.tags.filter((t) => t.name !== e.target.dataset.remTag);
+          elsewhereSlot.style.display = 'none';
           renderCategories();
         }
       }
     });
-
     catList.addEventListener('keydown', (e) => {
       const catId = e.target.dataset?.addCat;
       if (catId && e.key === 'Enter' && e.target.value.trim()) {
+        const raw = e.target.value.trim().toLowerCase();
+        if (/\s|,|;/.test(raw)) {
+          elsewhereSlot.style.display = 'block';
+          elsewhereSlot.innerHTML = `<div class="alert is-danger" style="padding:7px 10px;font-size:11.5px;">Tags cannot contain spaces, commas, or semicolons.</div>`;
+          return;
+        }
+        const otherCat = CATEGORIES.find((c) => c.id !== catId && c.tags.some((t) => t.name === raw));
+        if (otherCat && catId !== 'general') {
+          elsewhereSlot.style.display = 'block';
+          elsewhereSlot.innerHTML = `<div class="alert is-warning" style="padding:7px 10px;font-size:11.5px;">“${raw}” belongs to ${otherCat.name}. Add it in that field.</div>`;
+          return;
+        }
+        elsewhereSlot.style.display = 'none';
         const cat = CATEGORIES.find((c) => c.id === catId);
-        if (cat) {
-          cat.tags.push({ name: e.target.value.trim().toLowerCase(), color: '#2DD4BF' });
+        if (cat && !cat.tags.some((t) => t.name === raw)) {
+          cat.tags.push({ name: raw, bg: null, dot: '#2DD4BF', icon: null });
           renderCategories();
           catList.querySelector(`[data-add-cat="${catId}"]`)?.focus();
         }
       }
     });
-
     catFilter.addEventListener('input', renderCategories);
 
     let allCollapsed = false;
-    document.getElementById('toggle-all-cats').addEventListener('click', (e) => {
+    const toggleAllBtn = document.getElementById('toggle-all-cats');
+    toggleAllBtn.addEventListener('click', () => {
       allCollapsed = !allCollapsed;
       CATEGORIES.forEach((c) => { c.collapsed = allCollapsed; });
-      e.currentTarget.textContent = allCollapsed ? 'Expand all' : 'Collapse all';
+      toggleAllBtn.textContent = allCollapsed ? 'Expand all' : 'Collapse all';
+      toggleAllBtn.setAttribute('data-tip', allCollapsed ? 'Expand all categories' : 'Collapse all categories');
+      TagroveV3.refreshTooltip(toggleAllBtn);
       renderCategories();
     });
 
-    // Media group controls
+    // Media group controls with order validation + 1600ms Copy confirmation
     const gkInput = document.getElementById('group-key-input');
     const goInput = document.getElementById('group-order-input');
+    const goErr = document.getElementById('group-order-error');
+    const gCopyBtn = document.getElementById('group-copy-btn');
+    const gApplyBtn = document.getElementById('group-apply-btn');
+    const gStatus = document.getElementById('group-status');
+
+    function syncGroupControls() {
+      const hasKey = gkInput.value.trim().length > 0;
+      gCopyBtn.setAttribute('aria-disabled', String(!hasKey));
+      gCopyBtn.setAttribute('data-tip', hasKey ? 'Copy group key' : 'No group key to copy');
+
+      const ord = goInput.value.trim();
+      const validOrd = !ord || (/^\d+$/.test(ord) && Number(ord) > 0);
+      goInput.classList.toggle('is-invalid', !validOrd);
+      goErr.style.display = validOrd ? 'none' : 'block';
+      gApplyBtn.disabled = !validOrd;
+    }
+    gkInput.addEventListener('input', syncGroupControls);
+    goInput.addEventListener('input', syncGroupControls);
+
     document.getElementById('group-gen-btn').addEventListener('click', () => {
-      gkInput.value = 'grp-4f9a-8c21-winter';
-      TagroveV3.toast('Generated new group key');
+      gkInput.value = `grp-${Math.random().toString(16).slice(2, 6)}-${Math.random().toString(16).slice(2, 6)}`;
+      syncGroupControls();
+      TagroveV3.toast('Generated new group key', 'info');
     });
-    document.getElementById('group-copy-btn').addEventListener('click', () => {
-      TagroveV3.toast(gkInput.value ? 'Copied group key' : 'No group key to copy');
+    gCopyBtn.addEventListener('click', () => {
+      if (gCopyBtn.getAttribute('aria-disabled') === 'true') return;
+      gCopyBtn.classList.add('is-active');
+      gCopyBtn.setAttribute('data-tip', 'Group key copied');
+      TagroveV3.refreshTooltip(gCopyBtn);
+      TagroveV3.toast('Copied group key', 'success');
+      setTimeout(() => {
+        gCopyBtn.classList.remove('is-active');
+        syncGroupControls();
+      }, 1600);
     });
-    document.getElementById('group-apply-btn').addEventListener('click', () => {
+    gApplyBtn.addEventListener('click', () => {
       const k = gkInput.value.trim();
-      document.getElementById('group-status').textContent = k ? `${k.slice(0, 14)}${goInput.value ? ` #${goInput.value}` : ''}` : 'Unassigned';
+      const ord = goInput.value.trim();
+      gStatus.textContent = k ? `${k.slice(0, 14)}${ord ? ` #${ord}` : ''}` : 'Unassigned';
+      gStatus.classList.toggle('has-active', Boolean(k));
       TagroveV3.toast(k ? 'Media group saved' : 'Media group cleared', 'success');
     });
+    syncGroupControls();
 
-    // Pinned Information Accordion (collapsed by default)
-    const infoFooter = document.getElementById('lb-info-footer');
-    const infoBtn = document.getElementById('info-toggle-btn');
-    infoBtn.addEventListener('click', () => {
-      const open = infoFooter.classList.toggle('is-open');
-      infoBtn.setAttribute('aria-expanded', String(open));
+    // Information Copy full path (1600ms confirmation)
+    const copyPathBtn = document.getElementById('info-copy-path');
+    copyPathBtn.addEventListener('click', () => {
+      copyPathBtn.textContent = 'Copied ✓';
+      TagroveV3.toast('Full path copied', 'success');
+      setTimeout(() => { copyPathBtn.textContent = 'Copy full path'; }, 1600);
     });
-    document.getElementById('info-copy-path').addEventListener('click', () => TagroveV3.toast('Full path copied'));
 
     // Sidebar collapse / reopen
     const toggleSidebar = () => shell.classList.toggle('sidebar-collapsed');
     document.getElementById('collapse-sidebar-btn').addEventListener('click', toggleSidebar);
     document.getElementById('reopen-sidebar-btn').addEventListener('click', toggleSidebar);
 
-    // Stage interactions: Prev / Next (0ms), click zoom, reset zoom, favorite
-    const prev = () => { idx = (idx + 11) % 12; zoom = 100; delPop.classList.remove('is-open'); renderMedia(); };
-    const next = () => { idx = (idx + 1) % 12; zoom = 100; delPop.classList.remove('is-open'); renderMedia(); };
+    // Stage Navigation (0ms instant), Zoom, Favorite, Fullscreen
+    const prev = () => { idx = (idx + 11) % 12; zoom = 100; closeDelPop(); renderMedia(); };
+    const next = () => { idx = (idx + 1) % 12; zoom = 100; closeDelPop(); renderMedia(); };
     document.getElementById('lb-prev').addEventListener('click', prev);
     document.getElementById('lb-next').addEventListener('click', next);
-    frame.addEventListener('click', () => { zoom = zoom === 100 ? 155 : 100; renderMedia(); });
-    document.getElementById('zoom-reset').addEventListener('click', () => { zoom = 100; renderMedia(); });
-    favBtn.addEventListener('click', () => { favorite = !favorite; renderMedia(); });
-    document.getElementById('lb-fullscreen').addEventListener('click', () => TagroveV3.toast('Toggled fullscreen'));
 
-    // Anchored Delete Popover right above the trash button!
+    canvas.addEventListener('click', () => {
+      if (isVideo) { togglePlay(); return; }
+      if (stageMode !== 'image') return;
+      zoom = zoom === 100 ? 160 : 100;
+      renderMedia();
+    });
+    stage.addEventListener('wheel', (e) => {
+      if (isVideo || stageMode !== 'image') return;
+      e.preventDefault();
+      zoom = Math.max(100, Math.min(400, zoom + (e.deltaY < 0 ? 20 : -20)));
+      renderMedia();
+    }, { passive: false });
+    zoomResetBtn.addEventListener('click', () => {
+      if (zoomResetBtn.getAttribute('aria-disabled') === 'true') return;
+      zoom = 100;
+      renderMedia();
+    });
+    favBtn.addEventListener('click', () => {
+      favorite = !favorite;
+      renderMedia();
+      TagroveV3.refreshTooltip(favBtn);
+    });
+
+    function setVideoFullscreen(nextVal) {
+      videoFullscreen = nextVal;
+      shell.classList.toggle('is-video-fullscreen', videoFullscreen);
+      document.getElementById('vid-fs').setAttribute('data-tip', videoFullscreen ? 'Exit fullscreen' : 'Video fullscreen');
+      TagroveV3.toast(videoFullscreen ? 'Entered video fullscreen (F / Esc to exit)' : 'Exited fullscreen', 'info');
+    }
+    let imgFullscreen = false;
+    function toggleFullscreen() {
+      if (isVideo) {
+        setVideoFullscreen(!videoFullscreen);
+      } else {
+        imgFullscreen = !imgFullscreen;
+        fsBtn.classList.toggle('is-active', imgFullscreen);
+        fsBtn.setAttribute('data-tip', imgFullscreen ? 'Exit fullscreen' : 'Fullscreen');
+        TagroveV3.refreshTooltip(fsBtn);
+        TagroveV3.toast(imgFullscreen ? 'Entered fullscreen (F / Esc to exit)' : 'Exited fullscreen', 'info');
+      }
+    }
+    fsBtn.addEventListener('click', toggleFullscreen);
+    document.getElementById('vid-fs').addEventListener('click', toggleFullscreen);
+
+    // Anchored 280px Delete Confirmation Popover with Mandatory Typed "Yes"
+    function openDelPop() {
+      delInput.value = '';
+      delConfirmBtn.disabled = true;
+      delPop.classList.add('is-open');
+      delTrigger.style.color = 'var(--danger)';
+      delTrigger.style.background = 'var(--danger-subtle)';
+      TagroveV3.registerLayer('delete-popover', closeDelPop);
+      setTimeout(() => delInput.focus(), 40);
+    }
+    function closeDelPop() {
+      if (!delPop.classList.contains('is-open')) return;
+      delPop.classList.remove('is-open');
+      delTrigger.style.color = '';
+      delTrigger.style.background = '';
+      TagroveV3.unregisterLayer('delete-popover');
+    }
     delTrigger.addEventListener('click', (e) => {
       e.stopPropagation();
-      const open = delPop.classList.toggle('is-open');
-      delTrigger.style.color = open ? 'var(--danger)' : 'var(--text-secondary)';
-      delTrigger.style.background = open ? 'var(--danger-subtle)' : '';
+      if (delPop.classList.contains('is-open')) closeDelPop();
+      else openDelPop();
     });
-    function closeDelPop() {
-      delPop.classList.remove('is-open');
-      delTrigger.style.color = 'var(--text-secondary)';
-      delTrigger.style.background = '';
-    }
+    delInput.addEventListener('input', () => {
+      delConfirmBtn.disabled = delInput.value.trim().toLowerCase() !== 'yes';
+    });
+    delInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !delConfirmBtn.disabled) delConfirmBtn.click();
+    });
     document.getElementById('del-pop-cancel').addEventListener('click', closeDelPop);
-    document.getElementById('del-pop-confirm').addEventListener('click', () => {
+    delConfirmBtn.addEventListener('click', () => {
       closeDelPop();
       next();
-      TagroveV3.toast('File deleted from library', 'danger');
+      TagroveV3.toast('File permanently deleted from disk & library', 'danger');
     });
     document.addEventListener('click', (e) => {
       if (!e.target.closest('#delete-anchor')) closeDelPop();
+      if (!e.target.closest('#vid-speed-wrap')) closeSpeedMenu();
     });
 
-    // Video rail toggle preview
-    const modeBtn = document.getElementById('lb-media-mode');
-    const vidRail = document.getElementById('rail-video');
-    modeBtn.addEventListener('click', () => {
-      isVideo = !isVideo;
-      modeBtn.textContent = isVideo ? 'Image rail preview' : 'Video rail preview';
-      vidRail.style.display = isVideo ? 'flex' : 'none';
-      renderMedia();
-    });
+    // Integrated Video Bar: Play/Pause, Mute, Volume, Scrubber, Upward Speed Menu
     const scrubber = document.getElementById('vid-scrubber');
     const vidTime = document.getElementById('vid-time');
     const vidPlay = document.getElementById('vid-play');
-    const SPEEDS = ['0.5x', '1x', '1.5x', '2x'];
-    let speedIdx = 1;
-    document.getElementById('vid-speed').addEventListener('click', (e) => {
-      speedIdx = (speedIdx + 1) % SPEEDS.length;
-      e.currentTarget.textContent = SPEEDS[speedIdx];
-    });
+    const vidMute = document.getElementById('vid-mute');
+    const vidVol = document.getElementById('vid-vol');
+
     const syncTime = () => { vidTime.textContent = `0:${String(scrubber.value).padStart(2, '0')} / 0:42`; };
     scrubber.addEventListener('input', syncTime);
-    vidPlay.addEventListener('click', () => {
+
+    function togglePlay() {
       playing = !playing;
-      vidPlay.textContent = playing ? '❚❚' : '▶';
+      vidPlay.innerHTML = playing
+        ? `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`
+        : `<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
+      vidPlay.setAttribute('data-tip', playing ? 'Pause' : 'Play');
+      TagroveV3.refreshTooltip(vidPlay);
       clearInterval(vidTimer);
       if (playing) {
         vidTimer = setInterval(() => {
-          scrubber.value = (Number(scrubber.value) + 1) % 43;
-          syncTime();
+          scrubber.value = String((Number(scrubber.value) + 1) % 43);
+          scrubber.dispatchEvent(new Event('input', { bubbles: true }));
         }, 1000);
       }
+    }
+    vidPlay.addEventListener('click', togglePlay);
+    vidMute.addEventListener('click', () => {
+      muted = !muted;
+      vidMute.setAttribute('data-tip', muted ? 'Unmute' : 'Mute');
+      vidMute.innerHTML = muted
+        ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`
+        : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
+      TagroveV3.refreshTooltip(vidMute);
+    });
+    vidVol.addEventListener('input', () => { if (muted && Number(vidVol.value) > 0) vidMute.click(); });
+
+    function closeSpeedMenu() {
+      if (!speedMenu.classList.contains('is-open')) return;
+      speedMenu.classList.remove('is-open');
+      TagroveV3.unregisterLayer('vid-speed-menu');
+    }
+    speedBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (speedMenu.classList.contains('is-open')) {
+        closeSpeedMenu();
+      } else {
+        speedMenu.classList.add('is-open');
+        TagroveV3.registerLayer('vid-speed-menu', closeSpeedMenu);
+      }
+    });
+    speedMenu.addEventListener('click', (e) => {
+      const item = e.target.closest('[data-speed]');
+      if (!item) return;
+      const spd = item.dataset.speed;
+      speedBtn.textContent = spd;
+      speedMenu.querySelectorAll('.menu-item').forEach((btn) => {
+        const active = btn === item;
+        btn.classList.toggle('is-selected', active);
+        btn.innerHTML = active ? `<span>${btn.dataset.speed.replace('x', '×')}</span><span>✓</span>` : btn.dataset.speed.replace('x', '×');
+      });
+      closeSpeedMenu();
     });
 
-    // Keyboard shortcuts
+    // 100% Real Lightbox Keyboard Shortcuts (media_tagger_client::shortcuts)
     document.addEventListener('keydown', (e) => {
-      if (document.activeElement.tagName === 'INPUT') return;
+      const inInput = document.activeElement && document.activeElement.tagName === 'INPUT';
+      if (e.key === 'Escape') {
+        if (speedMenu.classList.contains('is-open') || delPop.classList.contains('is-open')) return; // handled by TagroveV3 layer stack
+        if (videoFullscreen) { setVideoFullscreen(false); return; }
+        if (imgFullscreen) { toggleFullscreen(); return; }
+        if (inInput) { document.activeElement.blur(); return; }
+        window.location.href = 'gallery.html';
+        return;
+      }
+      if (inInput || delPop.classList.contains('is-open')) return;
       if (e.key === 'ArrowLeft') prev();
       if (e.key === 'ArrowRight') next();
-      if (e.key.toLowerCase() === 'i') toggleSidebar();
-      if (e.key.toLowerCase() === 'f') { favorite = !favorite; renderMedia(); }
-      if (e.key === '0') { zoom = 100; renderMedia(); }
-      if (e.key === 'Escape') {
-        if (delPop.classList.contains('is-open')) closeDelPop();
-        else window.location.href = 'gallery.html';
-      }
+      if (e.key.toLowerCase() === 'f') toggleFullscreen();
+      if (e.key === '0' && !isVideo) { zoom = 100; renderMedia(); }
+      if ((e.key === '+' || e.key === '=') && !isVideo) { zoom = Math.min(400, zoom + 25); renderMedia(); }
+      if (e.key === '-' && !isVideo) { zoom = Math.max(100, zoom - 25); renderMedia(); }
+      if (e.key === ' ' && isVideo) { e.preventDefault(); togglePlay(); }
     });
 
     renderMedia();

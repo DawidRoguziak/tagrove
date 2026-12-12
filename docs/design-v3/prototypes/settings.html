@@ -1,12 +1,15 @@
 <!doctype html>
-<html lang="en" data-palette="obsidian" data-mode="dark" data-reduced-motion="false">
+<html lang="en" data-palette="indigo" data-mode="dark" data-reduced-motion="false">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Tagrove v3 — Settings</title>
+  <title>Tagrove v3.1 — Settings</title>
   <link rel="stylesheet" href="shared.css" />
   <style>
-    /* Full-Height Split-Pane (Zero Floating Boxes in a Void!) */
+    /* ========================================================================
+       SETTINGS SPLIT-PANE SHELL (Full-height 232px rail + 740px fluid canvas)
+       GPUI-faithful surfaces, typography, and controls
+       ======================================================================== */
     .settings-shell {
       display: flex;
       height: 100vh;
@@ -14,9 +17,9 @@
       background: var(--bg-canvas);
     }
 
-    /* Left Navigation Sidebar (232px, full height) */
+    /* Left Navigation Sidebar (232px) */
     .settings-sidebar {
-      width: 232px;
+      width: var(--settings-sidebar-w);
       flex-shrink: 0;
       display: flex;
       flex-direction: column;
@@ -25,7 +28,7 @@
       user-select: none;
     }
     .sidebar-top {
-      height: 44px;
+      height: var(--header-primary-h);
       padding: 0 10px;
       display: flex;
       align-items: center;
@@ -34,17 +37,17 @@
     .sidebar-nav {
       flex: 1;
       overflow-y: auto;
-      padding: 12px 10px 64px;
+      padding: 12px 10px 24px;
     }
     .nav-group-label {
-      padding: 10px 10px 5px;
+      padding: 12px 10px 5px;
       font-size: 11px;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
       color: var(--text-muted);
     }
     .nav-group-label:first-child { padding-top: 2px; }
+
     .nav-item {
       position: relative;
       width: 100%;
@@ -67,7 +70,11 @@
         color var(--dur-micro) var(--ease-out),
         border-color var(--dur-micro) var(--ease-out);
     }
-    .nav-item svg { width: 15px; height: 15px; opacity: 0.8; flex-shrink: 0; }
+    .nav-item:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+    .nav-item svg { width: 15px; height: 15px; opacity: 0.82; flex-shrink: 0; }
     .nav-item:hover { background: var(--bg-hover); color: var(--text-primary); }
     .nav-item.is-active {
       background: var(--bg-elevated);
@@ -85,8 +92,11 @@
       border-radius: 2px;
       background: var(--accent);
     }
-    .nav-item.is-danger-nav svg { color: var(--danger); opacity: 0.85; }
-    .nav-item.is-danger-nav.is-active::before { background: var(--danger); }
+    .nav-item.is-danger-nav svg { color: var(--danger); opacity: 0.88; }
+    .nav-item.is-danger-nav.is-active::before { background: var(--danger-solid); }
+    .nav-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .nav-busy-slot { display: none; align-items: center; }
+    .nav-item.is-busy:not(.is-active) .nav-busy-slot { display: inline-flex; }
 
     /* Right Fluid Scrollable Canvas */
     .settings-main {
@@ -97,7 +107,7 @@
       overflow: hidden;
     }
     .canvas-topbar {
-      height: 44px;
+      height: var(--header-primary-h);
       padding: 0 12px;
       display: flex;
       align-items: center;
@@ -107,14 +117,14 @@
     .settings-scroll {
       flex: 1;
       overflow-y: auto;
-      padding: 4px 40px 84px;
+      padding: 4px 40px 64px;
     }
     .settings-col {
-      max-width: 780px;
+      max-width: var(--settings-max-w);
       margin: 0 auto;
     }
 
-    /* Page Switching Reveal (110ms subtle settle) */
+    /* Page Switching Reveal (110ms) */
     .settings-page { display: none; }
     .settings-page.is-active {
       display: block;
@@ -145,15 +155,46 @@
       flex-wrap: wrap;
     }
     .sec-title {
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
       color: var(--text-muted);
       margin: 0;
     }
+    .sec-sub {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
 
-    /* Scan Path Row */
+    /* Operation Status Block inside Settings Pages */
+    .op-status-wrap {
+      display: none;
+      margin-top: 10px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      flex-direction: column;
+      gap: 8px;
+    }
+    .op-status-wrap.is-shown { display: flex; }
+    .op-status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .op-status-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    /* ==================== 1. SCAN SETTINGS ==================== */
     .folder-icon-box {
       width: 30px;
       height: 30px;
@@ -176,8 +217,15 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .roots-expand-bar {
+      display: flex;
+      justify-content: center;
+      padding: 6px 12px;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-sidebar);
+    }
 
-    /* Appearance Theme & Palette Cards */
+    /* ==================== 2. APPEARANCE ==================== */
     .theme-cards {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -195,22 +243,32 @@
         background-color var(--dur-micro) var(--ease-out),
         box-shadow var(--dur-micro) var(--ease-out);
     }
+    .choice-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .choice-card:hover { border-color: var(--border-strong); background: var(--bg-elevated); }
     .choice-card.is-selected {
       border-color: var(--accent);
       box-shadow: 0 0 0 1px var(--accent);
     }
+    .choice-check {
+      width: 15px;
+      height: 15px;
+      color: var(--accent-text);
+      opacity: 0;
+      flex-shrink: 0;
+      transition: opacity var(--dur-micro) var(--ease-out);
+    }
+    .choice-card.is-selected .choice-check { opacity: 1; }
     .mini-window {
       height: 82px;
       border-radius: var(--radius-sm);
       padding: 8px;
       margin-bottom: 10px;
-      border: 1px solid rgba(128,128,128,0.2);
+      border: 1px solid transparent;
       display: flex;
       flex-direction: column;
       gap: 6px;
     }
-    .mini-bar { height: 10px; width: 42%; border-radius: 3px; }
+    .mini-bar { height: 9px; width: 42%; border-radius: 3px; }
     .mini-grid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
     .mini-cell { border-radius: 3px; }
 
@@ -224,10 +282,49 @@
       width: 10px;
       height: 10px;
       border-radius: var(--radius-full);
-      border: 1px solid rgba(255,255,255,0.18);
+      border: 1px solid var(--border-strong);
     }
 
-    /* ==================== TAGS & CATEGORIES PAGE ==================== */
+    /* ==================== 3. LANGUAGE (11-Language 2-Column Grid) ==================== */
+    .lang-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+    .lang-cell {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      min-height: 46px;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid var(--border-subtle);
+      border-right: 1px solid var(--border-subtle);
+      cursor: pointer;
+      text-align: left;
+      transition: background-color var(--dur-micro) var(--ease-out);
+    }
+    .lang-cell:nth-child(2n) { border-right: none; }
+    .lang-cell:nth-last-child(1),
+    .lang-cell:nth-last-child(2):nth-child(odd) { border-bottom: none; }
+    .lang-cell:hover { background: var(--bg-hover); }
+    .lang-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .lang-cell.is-selected { background: var(--accent-subtle); }
+    .lang-cell .lang-check {
+      width: 15px;
+      height: 15px;
+      color: var(--accent-text);
+      opacity: 0;
+      flex-shrink: 0;
+    }
+    .lang-cell.is-selected .lang-check { opacity: 1; }
+
+    /* ==================== 4. TAGS & CATEGORIES ==================== */
     .inline-add-bar {
       display: flex;
       align-items: center;
@@ -236,15 +333,16 @@
     .inline-add-bar .input {
       height: 28px;
       font-size: 12px;
-      width: 185px;
+      width: 180px;
     }
 
     .cat-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 9px 14px;
+      gap: 10px;
+      padding: 8px 14px;
+      min-height: 44px;
       border-bottom: 1px solid var(--border-subtle);
       transition: background-color var(--dur-micro) var(--ease-out);
     }
@@ -254,12 +352,24 @@
       width: 10px;
       height: 10px;
       border-radius: var(--radius-full);
-      border: 1px solid rgba(255,255,255,0.22);
+      border: 1px solid var(--border-strong);
       flex-shrink: 0;
     }
     .cat-color-dot.is-default {
       background: transparent;
       border: 1.5px dashed var(--text-muted);
+    }
+    .cat-drawer {
+      padding: 12px 14px;
+      background: var(--bg-sidebar);
+      border-top: 1px solid var(--border-subtle);
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .cat-drawer.is-open {
+      display: flex;
+      animation: page-in var(--dur-panel) var(--ease-out);
     }
 
     /* Filter strip for All Tags */
@@ -272,6 +382,43 @@
       background: var(--bg-sidebar);
       flex-wrap: wrap;
     }
+    .search-mini-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 204px;
+    }
+    .search-mini-wrap svg.lead-ico {
+      position: absolute;
+      left: 8px;
+      width: 13px;
+      height: 13px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+    .search-mini-wrap .input {
+      width: 100%;
+      height: 28px;
+      font-size: 12px;
+      padding: 0 24px 0 26px;
+    }
+    .search-mini-clear {
+      position: absolute;
+      right: 4px;
+      width: 20px;
+      height: 20px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      border-radius: var(--radius-xs);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .search-mini-clear.is-shown { display: inline-flex; }
+    .search-mini-clear:hover { background: var(--bg-hover); color: var(--text-primary); }
+
     .cat-filter-pills {
       display: flex;
       align-items: center;
@@ -297,11 +444,12 @@
         border-color var(--dur-micro) var(--ease-out),
         color var(--dur-micro) var(--ease-out);
     }
+    .filter-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .filter-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
     .filter-pill.is-active {
       background: var(--accent-subtle);
       border-color: var(--accent-border);
-      color: var(--accent);
+      color: var(--accent-text);
       font-weight: 600;
     }
 
@@ -309,7 +457,7 @@
     .tag-table-head,
     .tag-table-row {
       display: grid;
-      grid-template-columns: minmax(180px, 1.8fr) minmax(110px, 1fr) 68px 78px 80px;
+      grid-template-columns: minmax(170px, 1.8fr) minmax(110px, 1fr) 64px 74px 72px;
       align-items: center;
       gap: 10px;
       padding: 0 14px;
@@ -319,55 +467,20 @@
       font-size: 11px;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.03em;
       color: var(--text-muted);
       border-bottom: 1px solid var(--border-subtle);
       background: var(--bg-surface);
     }
     .tag-table-row {
-      min-height: 44px;
+      min-height: 46px;
       padding-top: 6px;
       padding-bottom: 6px;
       border-bottom: 1px solid var(--border-subtle);
+      cursor: pointer;
       transition: background-color var(--dur-micro) var(--ease-out);
     }
     .tag-table-row:last-child { border-bottom: none; }
     .tag-table-row:hover { background: var(--bg-hover); }
-
-    /* Rich Tag Chip with FULL custom background, custom text colour, AND circular image icon */
-    .rich-tag-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      max-width: 100%;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border-default);
-      background: var(--bg-elevated);
-      color: var(--text-primary);
-      font-weight: 500;
-      line-height: 1;
-      vertical-align: middle;
-    }
-    .rich-tag-chip .chip-img {
-      border-radius: var(--radius-full);
-      overflow: hidden;
-      flex-shrink: 0;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      border: 1px solid rgba(255,255,255,0.18);
-    }
-    .rich-tag-chip.sz-search { height: 20px; padding: 0 6px; font-size: 11px; border-radius: 4px; gap: 4px; }
-    .rich-tag-chip.sz-search .chip-img { width: 13px; height: 13px; margin-left: -2px; }
-    .rich-tag-chip.sz-editor { height: 24px; padding: 0 8px; font-size: 12px; border-radius: 5px; gap: 5px; }
-    .rich-tag-chip.sz-editor .chip-img { width: 16px; height: 16px; margin-left: -3px; }
-    .rich-tag-chip.sz-list { height: 27px; padding: 0 9px; font-size: 12.5px; border-radius: 6px; gap: 6px; }
-    .rich-tag-chip.sz-list .chip-img { width: 18px; height: 18px; margin-left: -3px; }
-    .rich-tag-chip span.chip-lbl {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
 
     .cat-pill-badge {
       display: inline-flex;
@@ -382,89 +495,128 @@
       background: var(--bg-elevated);
       color: var(--text-secondary);
       max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
-    /* ==================== TWO-COLUMN EDIT TAG MODAL ==================== */
-    .tag-modal-dialog {
-      max-width: 820px;
+    /* ==================== COMPACT 460PX TAG EDITOR MODAL ==================== */
+    .tm-dialog {
+      display: flex;
+      flex-direction: column;
+      max-height: min(82vh, 680px);
     }
-    .tag-modal-grid {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      gap: 24px;
-      align-items: start;
+    .tm-header-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+    .tm-live-pulse {
+      animation: chip-pulse 260ms var(--ease-out);
+    }
+    @keyframes chip-pulse {
+      0% { box-shadow: 0 0 0 0 var(--accent); }
+      50% { box-shadow: 0 0 0 3px var(--accent-subtle); }
+      100% { box-shadow: 0 0 0 0 transparent; }
+    }
+    .tm-status-strip {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 18px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      background: var(--bg-sidebar);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .tm-status-strip.is-shown { display: flex; }
+    .tm-status-strip.is-error { color: var(--danger); background: var(--danger-subtle); }
+
+    .tm-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
     .tm-sec {
-      margin-bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
     }
-    .tm-sec:last-child { margin-bottom: 0; }
     .tm-label-row {
       display: flex;
-      align-items: baseline;
+      align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-bottom: 6px;
     }
     .tm-label {
       font-size: 12px;
       font-weight: 600;
       color: var(--text-primary);
     }
-    .tm-hint {
-      font-size: 11.5px;
-      color: var(--text-muted);
-      line-height: 16px;
-    }
-
     .tm-cat-chips {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
-      max-height: 76px;
+      gap: 5px;
+      max-height: 62px;
       overflow-y: auto;
-      padding: 2px 0;
+      padding: 1px 0;
     }
 
-    /* Icon Box with 3 Live Size Previews */
-    .icon-studio-row {
+    /* Compact 1-Row Icon Well */
+    .tm-icon-well {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 10px 12px;
+      padding: 7px 10px;
       border-radius: var(--radius-md);
       background: var(--bg-sidebar);
       border: 1px solid var(--border-subtle);
-      flex-wrap: wrap;
     }
-    .icon-previews {
-      display: flex;
+    .tm-icon-thumb {
+      width: 28px;
+      height: 28px;
+      border-radius: var(--radius-full);
+      overflow: hidden;
+      flex-shrink: 0;
+      display: inline-flex;
       align-items: center;
-      gap: 8px;
+      justify-content: center;
+      border: 1.5px dashed var(--border-strong);
+      color: var(--text-muted);
+      background: var(--bg-surface);
+    }
+    .tm-icon-thumb.has-icon {
+      border-style: solid;
+      border-color: var(--border-default);
+    }
+    .tm-icon-thumb svg { width: 14px; height: 14px; }
+    .tm-icon-thumb.has-icon svg { width: 100%; height: 100%; }
+
+    /* Advanced Section Inside Disclosure */
+    .tm-adv-content {
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .tm-adv-divider {
+      height: 1px;
+      background: var(--border-subtle);
     }
 
-    /* Belongs here box */
-    .belongs-box {
-      padding: 10px 12px;
-      border-radius: var(--radius-md);
-      background: var(--bg-sidebar);
-      border: 1px solid var(--border-subtle);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    /* Full Interactive RGBA Color Picker */
+    /* Precision RGBA Controls (inside Advanced) */
     .cp-sv-field {
       position: relative;
-      height: 136px;
-      border-radius: var(--radius-md);
+      height: 112px;
+      border-radius: var(--radius-sm);
       overflow: hidden;
       cursor: crosshair;
       border: 1px solid var(--border-default);
-      margin-bottom: 10px;
       user-select: none;
     }
     .cp-sv-white {
@@ -483,18 +635,17 @@
       height: 14px;
       border-radius: var(--radius-full);
       border: 2px solid #FFFFFF;
-      box-shadow: 0 0 0 1px rgba(0,0,0,0.6), 0 2px 4px rgba(0,0,0,0.4);
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65), 0 2px 4px rgba(0, 0, 0, 0.4);
       transform: translate(-50%, -50%);
       pointer-events: none;
     }
-
     .cp-slider-track {
       height: 10px;
       border-radius: var(--radius-full);
-      margin-bottom: 8px;
       position: relative;
       display: flex;
       align-items: center;
+      border: 1px solid var(--border-subtle);
     }
     .cp-hue-range,
     .cp-alpha-range {
@@ -511,15 +662,6 @@
     .cp-hue-range {
       background: linear-gradient(90deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
     }
-    .cp-checker {
-      background-image:
-        linear-gradient(45deg, rgba(140,148,164,0.35) 25%, transparent 25%),
-        linear-gradient(-45deg, rgba(140,148,164,0.35) 25%, transparent 25%),
-        linear-gradient(45deg, transparent 75%, rgba(140,148,164,0.35) 75%),
-        linear-gradient(-45deg, transparent 75%, rgba(140,148,164,0.35) 75%);
-      background-size: 8px 8px;
-      background-position: 0 0, 0 4px, 4px -4px, -4px 0;
-    }
     .cp-hue-range::-webkit-slider-thumb,
     .cp-alpha-range::-webkit-slider-thumb {
       -webkit-appearance: none;
@@ -528,14 +670,12 @@
       border-radius: 9999px;
       background: #FFFFFF;
       border: 2px solid #14161D;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.45);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
     }
-
     .cp-hex-row {
       display: flex;
       align-items: center;
       gap: 8px;
-      margin-bottom: 10px;
     }
     .cp-swatch-well {
       width: 30px;
@@ -548,47 +688,17 @@
     }
     .cp-swatch-fill { position: absolute; inset: 0; }
 
-    .cp-swatches {
-      display: grid;
-      grid-template-columns: repeat(8, 1fr);
-      gap: 6px;
-      margin-bottom: 14px;
-    }
-    .cp-swatch-btn {
-      height: 22px;
-      border-radius: var(--radius-xs);
-      border: 1px solid rgba(255,255,255,0.16);
-      cursor: pointer;
-      transition: transform 60ms var(--ease-out), border-color var(--dur-micro) var(--ease-out);
-    }
-    .cp-swatch-btn:hover { transform: scale(1.1); border-color: #FFFFFF; }
-
-    /* Dual Light & Dark Live Preview */
-    .live-preview-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-    }
-    .preview-surface {
-      padding: 10px 12px;
-      border-radius: var(--radius-md);
+    /* Belongs Here Compact Box */
+    .belongs-row {
       display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .preview-surface.is-light {
-      background: #F6F7F9;
-      border: 1px solid #D6DAE3;
-      color: #525866;
-    }
-    .preview-surface.is-dark {
-      background: #0E0F13;
-      border: 1px solid rgba(255,255,255,0.12);
-      color: #9BA1B0;
-    }
-    .preview-surface-lbl {
-      font-size: 10.5px;
-      font-weight: 600;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-sidebar);
+      border: 1px solid var(--border-subtle);
+      flex-wrap: wrap;
     }
 
     /* Anchored Delete Popover inside Modal Footer */
@@ -596,41 +706,82 @@
       position: relative;
       display: inline-flex;
     }
-    .tm-delete-popover {
-      position: absolute;
+    .tm-delete-anchor .confirm-popover {
       left: 0;
       bottom: calc(100% + 10px);
-      width: 244px;
-      padding: 12px;
-      border-radius: var(--radius-md);
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-strong);
-      box-shadow: var(--shadow-lg);
-      z-index: 60;
-      opacity: 0;
-      transform: translateY(4px);
-      pointer-events: none;
-      transition: opacity var(--dur-snappy) var(--ease-in), transform var(--dur-snappy) var(--ease-in);
+      width: 260px;
     }
-    .tm-delete-popover.is-open {
-      opacity: 1;
-      transform: translateY(0);
-      pointer-events: auto;
-      transition: opacity var(--dur-panel) var(--ease-out), transform var(--dur-panel) var(--ease-out);
+
+    /* Duplicate Resolver Group Card */
+    .dup-group-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      margin-bottom: 12px;
+      transition: border-color var(--dur-micro) var(--ease-out);
+    }
+    .dup-group-card:last-child { margin-bottom: 0; }
+    .dup-group-card.is-ready {
+      border-color: var(--accent-border);
+    }
+    .dup-group-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 14px;
+      background: var(--bg-sidebar);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .ready-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 20px;
+      padding: 0 7px;
+      border-radius: var(--radius-xs);
+      background: var(--accent-subtle);
+      border: 1px solid var(--accent-border);
+      color: var(--accent-text);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+
+    /* About Legal Preformatted Text */
+    .legal-scroll-box {
+      margin-top: 8px;
+      max-height: 180px;
+      overflow-y: auto;
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-sidebar);
+      border: 1px solid var(--border-subtle);
+      font-size: 12px;
+      line-height: 18px;
+      color: var(--text-secondary);
+      white-space: pre-wrap;
     }
 
     @media (max-width: 860px) {
       .palette-cards { grid-template-columns: repeat(2, 1fr); }
-      .tag-modal-grid { grid-template-columns: 1fr; }
+      .lang-grid { grid-template-columns: 1fr; }
+      .lang-cell { border-right: none; }
     }
   </style>
 </head>
 <body>
   <div class="settings-shell">
-    <!-- Full-Height Left Navigation Sidebar -->
+    <!-- ==================== LEFT NAVIGATION RAIL (232px) ==================== -->
     <aside class="settings-sidebar">
       <div class="sidebar-top">
-        <a class="btn btn-ghost btn-sm" href="gallery.html" style="text-decoration:none;width:100%;justify-content:flex-start;">
+        <a class="btn btn-ghost btn-sm"
+           href="gallery.html"
+           data-tip="Back to library"
+           data-tip-kbd="Esc"
+           data-tip-pos="right"
+           style="width:100%;justify-content:flex-start;">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
           <span>Back to library</span>
           <span class="kbd" style="margin-left:auto;height:18px;font-size:10px;">Esc</span>
@@ -639,64 +790,69 @@
 
       <nav class="sidebar-nav" aria-label="Settings sections">
         <div class="nav-group-label">General</div>
-        <button class="nav-item" data-page="scan" type="button">
+        <button class="nav-item is-active" data-page="scan" id="nav-scan" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-          <span>Scan settings</span>
+          <span class="nav-item-label">Scan settings</span>
+          <span class="nav-busy-slot" data-tip="Operation running" data-tip-desc="Background task active in this section" data-tip-pos="right"><span class="spinner spinner-sm"></span></span>
         </button>
-        <button class="nav-item" data-page="appearance" type="button">
+        <button class="nav-item" data-page="appearance" id="nav-appearance" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18V3z"/></svg>
-          <span>Appearance</span>
+          <span class="nav-item-label">Appearance</span>
         </button>
-        <button class="nav-item" data-page="language" type="button">
+        <button class="nav-item" data-page="language" id="nav-language" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/></svg>
-          <span>Language</span>
+          <span class="nav-item-label">Language</span>
         </button>
 
         <div class="nav-group-label">Library</div>
-        <button class="nav-item is-active" data-page="tags" type="button">
+        <button class="nav-item" data-page="tags" id="nav-tags" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1.5"/></svg>
-          <span>Tags</span>
+          <span class="nav-item-label">Tags</span>
+          <span class="nav-busy-slot" data-tip="Operation running" data-tip-desc="Background task active in this section" data-tip-pos="right"><span class="spinner spinner-sm"></span></span>
         </button>
-        <button class="nav-item" data-page="duplicates" type="button">
+        <button class="nav-item" data-page="duplicates" id="nav-duplicates" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
-          <span>Duplicate manager</span>
+          <span class="nav-item-label">Duplicate manager</span>
+          <span class="nav-busy-slot" data-tip="Operation running" data-tip-desc="Background task active in this section" data-tip-pos="right"><span class="spinner spinner-sm"></span></span>
         </button>
-        <button class="nav-item" data-page="transfer" type="button">
+        <button class="nav-item" data-page="transfer" id="nav-transfer" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 16V4m0 0-4 4m4-4 4 4M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
-          <span>Import / Export</span>
+          <span class="nav-item-label">Import / Export</span>
+          <span class="nav-busy-slot" data-tip="Operation running" data-tip-desc="Background task active in this section" data-tip-pos="right"><span class="spinner spinner-sm"></span></span>
         </button>
 
         <div class="nav-group-label">System</div>
-        <button class="nav-item is-danger-nav" data-page="danger" type="button">
+        <button class="nav-item is-danger-nav" data-page="danger" id="nav-danger" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-          <span>Danger zone</span>
+          <span class="nav-item-label">Danger zone</span>
+          <span class="nav-busy-slot" data-tip="Operation running" data-tip-desc="Background task active in this section" data-tip-pos="right"><span class="spinner spinner-sm"></span></span>
         </button>
-        <button class="nav-item" data-page="about" type="button">
+        <button class="nav-item" data-page="about" id="nav-about" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-          <span>About</span>
+          <span class="nav-item-label">About</span>
         </button>
       </nav>
     </aside>
 
-    <!-- Right Full-Height Content Canvas -->
+    <!-- ==================== RIGHT FULL-HEIGHT CANVAS (740px column) ==================== -->
     <div class="settings-main">
       <div class="canvas-topbar">
         <div class="window-controls">
-          <button class="icon-btn" title="Minimize" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10"/></svg></button>
-          <button class="icon-btn" title="Maximize" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2"/></svg></button>
-          <button class="icon-btn is-close" title="Close" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+          <button class="icon-btn" data-tip="Minimize" data-tip-pos="bottom" aria-label="Minimize" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10"/></svg></button>
+          <button class="icon-btn" data-tip="Maximize" data-tip-pos="bottom" aria-label="Maximize" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2"/></svg></button>
+          <button class="icon-btn is-close" data-tip="Close window" data-tip-pos="bottom" aria-label="Close window" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
         </div>
       </div>
 
       <div class="settings-scroll" id="settings-scroll">
         <div class="settings-col">
 
-          <!-- ========== 1. SCAN SETTINGS ========== -->
-          <section class="settings-page" id="page-scan">
+          <!-- ========== 1. SCAN SETTINGS (Default) ========== -->
+          <section class="settings-page is-active" id="page-scan">
             <div class="page-head">
               <div>
                 <h1>Scan settings</h1>
-                <p>Attach media folders, control startup scanning, and manage thumbnail previews.</p>
+                <p>Attach media folders, control startup scanning, and manage cached thumbnails.</p>
               </div>
               <button class="btn btn-primary btn-sm" id="add-folder-btn" type="button">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
@@ -707,60 +863,27 @@
             <div class="sec-block">
               <div class="sec-head">
                 <h2 class="sec-title">Attached folders</h2>
-                <span class="mono text-muted" style="font-size:11px;">3 roots · 14,820 indexed files</span>
+                <span class="mono text-muted" id="roots-count-meta" style="font-size:11px;">4 roots · 14,820 indexed files</span>
               </div>
-              <div class="group-card">
-                <div class="group-row">
-                  <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;">
-                    <div class="folder-icon-box"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>
-                    <div class="path-text" title="/media/photos/2026">/media/photos/2026</div>
-                  </div>
-                  <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
-                    <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text-secondary);cursor:pointer;">
-                      <button class="switch" role="switch" aria-checked="true" type="button"></button>
-                      <span>On startup</span>
-                    </label>
-                    <button class="btn btn-ghost btn-sm" data-toast="Rescanning /media/photos/2026…" type="button">Rescan</button>
-                    <button class="btn btn-danger-subtle btn-sm" data-toast="Confirm unlink /media/photos/2026" type="button">Remove</button>
-                  </div>
-                </div>
-                <div class="group-row">
-                  <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;">
-                    <div class="folder-icon-box"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>
-                    <div class="path-text" title="/media/animations/gifs">/media/animations/gifs</div>
-                  </div>
-                  <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
-                    <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text-secondary);cursor:pointer;">
-                      <button class="switch" role="switch" aria-checked="false" type="button"></button>
-                      <span>On startup</span>
-                    </label>
-                    <button class="btn btn-ghost btn-sm" data-toast="Rescanning /media/animations/gifs…" type="button">Rescan</button>
-                    <button class="btn btn-danger-subtle btn-sm" data-toast="Confirm unlink /media/animations/gifs" type="button">Remove</button>
-                  </div>
-                </div>
-                <div class="group-row">
-                  <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;">
-                    <div class="folder-icon-box"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>
-                    <div class="path-text" title="/media/videos/clips">/media/videos/clips</div>
-                  </div>
-                  <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
-                    <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text-secondary);cursor:pointer;">
-                      <button class="switch" role="switch" aria-checked="false" type="button"></button>
-                      <span>On startup</span>
-                    </label>
-                    <button class="btn btn-ghost btn-sm" data-toast="Rescanning /media/videos/clips…" type="button">Rescan</button>
-                    <button class="btn btn-danger-subtle btn-sm" data-toast="Confirm unlink /media/videos/clips" type="button">Remove</button>
-                  </div>
-                </div>
-              </div>
+              <div class="group-card" id="roots-card"></div>
             </div>
 
             <div class="sec-block">
               <div class="sec-head">
                 <h2 class="sec-title">Indexing &amp; Thumbnails</h2>
-                <div style="display:flex;gap:6px;">
-                  <span class="status-badge"><span class="status-dot"></span>ffmpeg: available</span>
-                  <span class="status-badge"><span class="status-dot"></span>ffprobe: available</span>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button class="status-badge" id="badge-ffmpeg" type="button" style="cursor:pointer;"
+                          data-tip="Video thumbnail support"
+                          data-tip-desc="Used for video previews and duration info"
+                          data-tip-pos="top">
+                    <span class="status-dot"></span><span>ffmpeg: available</span>
+                  </button>
+                  <button class="status-badge" id="badge-ffprobe" type="button" style="cursor:pointer;"
+                          data-tip="Video thumbnail support"
+                          data-tip-desc="Used for video previews and duration info"
+                          data-tip-pos="top">
+                    <span class="status-dot"></span><span>ffprobe: available</span>
+                  </button>
                 </div>
               </div>
               <div class="group-card">
@@ -769,21 +892,38 @@
                     <div style="font-weight:500;">Rescan all folders</div>
                     <div class="text-secondary" style="font-size:12px;">Refresh the library index from all attached folders.</div>
                   </div>
-                  <button class="btn btn-secondary btn-sm" data-toast="Library rescan started" type="button">Rescan all</button>
+                  <button class="btn btn-secondary btn-sm" id="btn-rescan-all" type="button">Rescan all</button>
                 </div>
                 <div class="group-row">
                   <div>
                     <div style="font-weight:500;">Render thumbnails for indexed assets</div>
                     <div class="text-secondary" style="font-size:12px;">Pre-generate cached previews for faster grid scrolling.</div>
                   </div>
-                  <button class="btn btn-secondary btn-sm" data-toast="Thumbnail render queued" type="button">Render thumbnails</button>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <button class="btn btn-danger-subtle btn-sm" id="btn-stop-render" type="button" style="display:none;">Stop render</button>
+                    <button class="btn btn-secondary btn-sm" id="btn-render-all" type="button">Render thumbnails</button>
+                  </div>
                 </div>
                 <div class="group-row">
                   <div>
                     <div style="font-weight:500;">Retry failed thumbnails</div>
                     <div class="text-secondary" style="font-size:12px;">Re-attempt preview generation only for assets that previously failed.</div>
                   </div>
-                  <button class="btn btn-ghost btn-sm" data-toast="Retrying failed thumbnails…" type="button">Retry failed</button>
+                  <button class="btn btn-ghost btn-sm" id="btn-retry-failed" type="button">Retry failed</button>
+                </div>
+              </div>
+
+              <!-- Live Scan / Thumbnail Operation Status + Progress Bar -->
+              <div class="op-status-wrap" id="scan-op-status">
+                <div class="op-status-row">
+                  <div class="op-status-left">
+                    <span class="spinner spinner-sm" id="scan-op-spinner"></span>
+                    <span id="scan-op-text">Ready</span>
+                  </div>
+                  <span class="mono text-muted" id="scan-op-count" style="font-size:11px;"></span>
+                </div>
+                <div class="progress-bar" id="scan-op-bar">
+                  <div class="progress-fill" id="scan-op-fill" style="width:0%;"></div>
                 </div>
               </div>
             </div>
@@ -802,34 +942,34 @@
               <div class="sec-head"><h2 class="sec-title">Theme mode</h2></div>
               <div class="theme-cards">
                 <button class="choice-card" id="mode-card-light" type="button">
-                  <div class="mini-window" style="background:#F6F7F9;">
-                    <div class="mini-bar" style="background:#4F46E5;"></div>
+                  <div class="mini-window" id="mini-win-light">
+                    <div class="mini-bar" id="mini-bar-light"></div>
                     <div class="mini-grid">
-                      <div class="mini-cell" style="background:#E2E5EC;"></div>
-                      <div class="mini-cell" style="background:#E2E5EC;"></div>
-                      <div class="mini-cell" style="background:#E2E5EC;"></div>
-                      <div class="mini-cell" style="background:#E2E5EC;"></div>
+                      <div class="mini-cell"></div>
+                      <div class="mini-cell"></div>
+                      <div class="mini-cell"></div>
+                      <div class="mini-cell"></div>
                     </div>
                   </div>
                   <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;">
                     <span>Light</span>
-                    <span class="text-muted" id="check-light" style="font-size:12px;"></span>
+                    <svg class="choice-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
                   </div>
                 </button>
 
                 <button class="choice-card" id="mode-card-dark" type="button">
-                  <div class="mini-window" style="background:#0E0F13;">
-                    <div class="mini-bar" style="background:#6366F1;"></div>
+                  <div class="mini-window" id="mini-win-dark">
+                    <div class="mini-bar" id="mini-bar-dark"></div>
                     <div class="mini-grid">
-                      <div class="mini-cell" style="background:#1E2029;"></div>
-                      <div class="mini-cell" style="background:#1E2029;"></div>
-                      <div class="mini-cell" style="background:#1E2029;"></div>
-                      <div class="mini-cell" style="background:#1E2029;"></div>
+                      <div class="mini-cell"></div>
+                      <div class="mini-cell"></div>
+                      <div class="mini-cell"></div>
+                      <div class="mini-cell"></div>
                     </div>
                   </div>
                   <div style="display:flex;align-items:center;justify-content:space-between;font-weight:600;">
                     <span>Dark</span>
-                    <span class="text-muted" id="check-dark" style="font-size:12px;"></span>
+                    <svg class="choice-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
                   </div>
                 </button>
               </div>
@@ -846,15 +986,15 @@
                 <div class="group-row">
                   <div>
                     <div style="font-weight:500;">Reduce motion</div>
-                    <div class="text-secondary" style="font-size:12px;">Replace 80–150 ms transitions with instant state changes.</div>
+                    <div class="text-secondary" style="font-size:12px;">Replace panel and control transitions with instant state changes.</div>
                   </div>
-                  <button class="switch" id="appearance-rm-switch" role="switch" aria-checked="false" type="button"></button>
+                  <button class="switch" id="appearance-rm-switch" role="switch" aria-checked="false" aria-label="Reduce motion" type="button"></button>
                 </div>
               </div>
             </div>
           </section>
 
-          <!-- ========== 3. LANGUAGE ========== -->
+          <!-- ========== 3. LANGUAGE (All 11 Languages, 2-Column Grid) ========== -->
           <section class="settings-page" id="page-language">
             <div class="page-head">
               <div>
@@ -862,41 +1002,52 @@
                 <p>Choose the display language for interface labels and date formatting.</p>
               </div>
             </div>
-            <div class="group-card" id="lang-list">
-              <div class="group-row is-interactive" style="cursor:pointer;" data-lang="en"><div><div style="font-weight:500;">English</div><div class="text-secondary" style="font-size:12px;">Default</div></div><span class="mono" style="color:var(--accent);font-weight:600;">Active</span></div>
-              <div class="group-row is-interactive" style="cursor:pointer;" data-lang="pl"><div><div style="font-weight:500;">Polski</div><div class="text-secondary" style="font-size:12px;">Polish</div></div><span class="mono text-muted"></span></div>
-              <div class="group-row is-interactive" style="cursor:pointer;" data-lang="de"><div><div style="font-weight:500;">Deutsch</div><div class="text-secondary" style="font-size:12px;">German</div></div><span class="mono text-muted"></span></div>
-              <div class="group-row is-interactive" style="cursor:pointer;" data-lang="ja"><div><div style="font-weight:500;">日本語</div><div class="text-secondary" style="font-size:12px;">Japanese</div></div><span class="mono text-muted"></span></div>
-            </div>
+            <div class="lang-grid" id="lang-grid" role="radiogroup" aria-label="Interface language"></div>
           </section>
 
-          <!-- ========== 4. TAGS & CATEGORIES (FULL FEATURE PARITY) ========== -->
-          <section class="settings-page is-active" id="page-tags">
+          <!-- ========== 4. TAGS & CATEGORIES ========== -->
+          <section class="settings-page" id="page-tags">
             <div class="page-head">
               <div>
                 <h1>Tags</h1>
-                <p>Manage categories, lightbox field order, custom tag colours, icons, and meta-tags.</p>
+                <p>Organize tag categories, customize colors and icons, and manage meta-tag links.</p>
               </div>
             </div>
 
-            <!-- Categories Section -->
+            <!-- Categories Section (Secondary CTA so + New tag stays sole Primary CTA) -->
             <div class="sec-block">
               <div class="sec-head">
                 <div>
                   <h2 class="sec-title">Categories</h2>
-                  <div class="text-secondary" style="font-size:12px;margin-top:2px;">
-                    A tag belongs to at most one category. Lightbox displays one field per category in this exact order.
-                  </div>
+                  <div class="sec-sub">Order sets how category buckets appear in the Lightbox sidebar.</div>
                 </div>
                 <div class="inline-add-bar">
                   <input class="input" id="new-cat-input" type="text" placeholder="New category…" />
-                  <button class="btn btn-primary btn-sm" id="add-cat-btn" type="button">+ Add category</button>
+                  <button class="btn btn-secondary btn-sm" id="add-cat-btn" type="button">+ Add category</button>
                 </div>
               </div>
-              <div class="group-card" id="categories-list"></div>
+              <div class="group-card">
+                <div id="categories-list"></div>
+                <!-- Expandable Category Default Colour Drawer -->
+                <div class="cat-drawer" id="cat-color-drawer">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                    <span style="font-size:12px;font-weight:600;" id="cat-drawer-title">Category colours</span>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <button class="btn btn-ghost btn-xs" id="cat-drawer-reset" type="button"
+                              data-tip="Default theme colour"
+                              data-tip-desc="Clear default category colour"
+                              data-tip-pos="top">Reset</button>
+                      <button class="icon-btn" id="cat-drawer-close" type="button" aria-label="Close colour drawer" style="width:24px;height:24px;">
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="swatch-grid" id="cat-drawer-swatches"></div>
+                </div>
+              </div>
             </div>
 
-            <!-- All Tags Section -->
+            <!-- All Tags Section (Sole Primary CTA: + New tag) -->
             <div class="sec-block">
               <div class="sec-head">
                 <div style="display:flex;align-items:center;gap:8px;">
@@ -911,7 +1062,13 @@
 
               <div class="group-card">
                 <div class="tags-filter-bar">
-                  <input class="input" id="tags-filter-input" type="text" placeholder="Filter by name…" style="height:28px;font-size:12px;width:200px;" />
+                  <div class="search-mini-wrap">
+                    <svg class="lead-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                    <input class="input" id="tags-filter-input" type="text" placeholder="Filter by name…" />
+                    <button class="search-mini-clear" id="tags-filter-clear" type="button" aria-label="Clear filter" data-tip="Clear filter" data-tip-pos="top">
+                      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                    </button>
+                  </div>
                   <div class="cat-filter-pills" id="cat-filter-pills"></div>
                 </div>
 
@@ -932,31 +1089,30 @@
             <div class="page-head">
               <div>
                 <h1>Duplicate manager</h1>
-                <p>Scan exact and visually similar files, then queue Keep / Rename / Delete actions before saving.</p>
+                <p>Find duplicate filenames across scan roots and queue safe rename or delete batches.</p>
               </div>
-              <button class="btn btn-primary btn-sm" data-toast="Scanning library for duplicates…" type="button">Find duplicates</button>
+              <button class="btn btn-primary btn-sm" id="btn-find-dups" type="button">Find duplicates</button>
             </div>
+
             <div class="group-card">
               <div class="group-row">
-                <div style="display:flex;align-items:center;gap:12px;">
-                  <div style="width:52px;height:38px;border-radius:var(--radius-sm);overflow:hidden;" id="dup-thumb-1"></div>
-                  <div>
-                    <div style="font-weight:500;">Exact match · 2 files</div>
-                    <div class="mono text-secondary" style="font-size:11px;">3840×2160 · 4.2 MB · /media/photos/2026</div>
-                  </div>
+                <div>
+                  <div style="font-weight:500;">Last duplicate scan</div>
+                  <div class="mono text-secondary" id="dup-summary-text" style="font-size:12px;margin-top:2px;">2 groups · 5 files matching duplicate filenames</div>
                 </div>
-                <button class="btn btn-secondary btn-sm" data-open-resolver="1" type="button">Resolve</button>
+                <button class="btn btn-secondary btn-sm" id="btn-open-resolver" type="button">Open resolver</button>
               </div>
-              <div class="group-row">
-                <div style="display:flex;align-items:center;gap:12px;">
-                  <div style="width:52px;height:38px;border-radius:var(--radius-sm);overflow:hidden;" id="dup-thumb-2"></div>
-                  <div>
-                    <div style="font-weight:500;">Exact match · 3 files</div>
-                    <div class="mono text-secondary" style="font-size:11px;">2560×1440 · 2.1 MB · /media/videos/clips</div>
-                  </div>
+            </div>
+
+            <div class="op-status-wrap" id="dup-op-status">
+              <div class="op-status-row">
+                <div class="op-status-left">
+                  <span class="spinner spinner-sm" id="dup-op-spinner"></span>
+                  <span id="dup-op-text">Scanning library for duplicates…</span>
                 </div>
-                <button class="btn btn-secondary btn-sm" data-open-resolver="1" type="button">Resolve</button>
+                <span class="mono text-muted" id="dup-op-count" style="font-size:11px;"></span>
               </div>
+              <div class="progress-bar"><div class="progress-fill" id="dup-op-fill" style="width:0%;"></div></div>
             </div>
           </section>
 
@@ -975,16 +1131,22 @@
                 <div class="group-row">
                   <div>
                     <div style="font-weight:500;">Export metadata archive</div>
-                    <div class="text-secondary" style="font-size:12px;">ZIP of CSVs including tags, categories, RGBA colours, meta-tags, and PNG icons.</div>
+                    <div class="text-secondary" style="font-size:12px;">Portable ZIP of CSVs with tag definitions, colors, meta-tags, and icons.</div>
                   </div>
-                  <button class="btn btn-primary btn-sm" data-toast="Exported metadata archive (.zip)" type="button">Export ZIP</button>
+                  <button class="btn btn-primary btn-sm" id="btn-export-zip" type="button"
+                          data-tip="Export portable ZIP"
+                          data-tip-desc="CSVs, tag colours, and PNG icons"
+                          data-tip-pos="top">Export ZIP</button>
                 </div>
                 <div class="group-row">
                   <div>
                     <div style="font-weight:500;">Import metadata archive</div>
-                    <div class="text-secondary" style="font-size:12px;">Merge tags, definitions, and icons from a Tagrove ZIP or CSV file.</div>
+                    <div class="text-secondary" style="font-size:12px;">Merge tags, definitions, and icons from a Tagrove ZIP or legacy CSV.</div>
                   </div>
-                  <button class="btn btn-secondary btn-sm" data-toast="Choose ZIP or CSV to import" type="button">Import file</button>
+                  <button class="btn btn-secondary btn-sm" id="btn-import-zip" type="button"
+                          data-tip="Import tags & definitions"
+                          data-tip-desc="Merges Tagrove ZIP or CSV into library"
+                          data-tip-pos="top">Import file</button>
                 </div>
               </div>
             </div>
@@ -995,16 +1157,28 @@
                 <div class="group-row">
                   <div>
                     <div style="font-weight:500;">Export database bundle</div>
-                    <div class="text-secondary" style="font-size:12px;">Full snapshot of the library database and scan roots for disaster recovery.</div>
+                    <div class="text-secondary" style="font-size:12px;">Complete snapshot of the SQLite database and scan roots for recovery.</div>
                   </div>
-                  <button class="btn btn-secondary btn-sm" data-toast="Exported full DB backup bundle" type="button">Export backup</button>
+                  <button class="btn btn-secondary btn-sm" id="btn-export-db" type="button"
+                          data-tip="Full database backup"
+                          data-tip-desc="Snapshot of SQLite library and roots"
+                          data-tip-pos="top">Export backup</button>
                 </div>
                 <div class="group-row">
                   <div>
                     <div style="font-weight:500;">Restore database bundle</div>
-                    <div class="text-secondary" style="font-size:12px;">Overwrites the current library database after explicit confirmation.</div>
+                    <div class="text-secondary" style="font-size:12px;">Replaces the current library database after explicit confirmation.</div>
                   </div>
-                  <button class="btn btn-danger-subtle btn-sm" data-toast="Confirmation required before overwriting DB" type="button">Restore backup</button>
+                  <button class="btn btn-danger-subtle btn-sm" id="btn-restore-db" type="button"
+                          data-tip="Restore database backup"
+                          data-tip-desc="Replaces library — asks confirmation first"
+                          data-tip-pos="top">Restore backup</button>
+                </div>
+              </div>
+
+              <div class="op-status-wrap" id="transfer-op-status">
+                <div class="op-status-row">
+                  <span id="transfer-op-text"></span>
                 </div>
               </div>
             </div>
@@ -1018,14 +1192,25 @@
                 <p>Irreversible maintenance operations. Destructive actions always require confirmation.</p>
               </div>
             </div>
+
             <div class="group-card is-danger">
               <div class="group-row">
                 <div>
                   <div style="font-weight:500;">Clear library database</div>
                   <div class="text-secondary" style="font-size:12px;">Clears all indexed paths, tags, groups, and favorites from Tagrove. Files on disk remain untouched.</div>
                 </div>
-                <button class="btn btn-danger-solid btn-sm" data-toast="Confirmation modal required for Clear library" type="button">Clear library</button>
+                <button class="btn btn-danger-solid btn-sm" id="btn-clear-library" type="button">Clear library</button>
               </div>
+            </div>
+
+            <div class="op-status-wrap" id="danger-op-status">
+              <div class="op-status-row">
+                <div class="op-status-left">
+                  <span class="spinner spinner-sm" id="danger-op-spinner"></span>
+                  <span id="danger-op-text">Clearing library…</span>
+                </div>
+              </div>
+              <div class="progress-bar"><div class="progress-fill is-danger" id="danger-op-fill" style="width:0%;"></div></div>
             </div>
           </section>
 
@@ -1036,13 +1221,76 @@
                 <span data-brand-logo="32"></span>
                 <div>
                   <h1>Tagrove</h1>
-                  <p class="mono" style="font-size:12px;">Native GPUI Desktop · Design System v3 (Precision Studio)</p>
+                  <p class="mono" style="font-size:12px;">Native GPUI Desktop · Design System v3.1</p>
                 </div>
               </div>
             </div>
-            <div class="group-card">
-              <div class="group-row"><div><div style="font-weight:500;">Engine</div><div class="text-secondary" style="font-size:12px;">Rust core + SQLite + GPUI hardware-accelerated UI</div></div><span class="mono text-muted">src-gpui</span></div>
-              <div class="group-row"><div><div style="font-weight:500;">Privacy</div><div class="text-secondary" style="font-size:12px;">100% local-first. Zero telemetry or cloud uploads.</div></div><span class="status-badge"><span class="status-dot"></span>Offline</span></div>
+
+            <div class="sec-block">
+              <div class="sec-head"><h2 class="sec-title">Application</h2></div>
+              <div class="group-card">
+                <div class="group-row"><div><div style="font-weight:500;">Version</div></div><span class="mono text-secondary">0.1.0</span></div>
+                <div class="group-row"><div><div style="font-weight:500;">Publisher</div></div><span class="text-secondary">Tagrove Contributors</span></div>
+                <div class="group-row"><div><div style="font-weight:500;">License</div></div><span class="mono text-secondary">GPL-3.0-or-later</span></div>
+                <div class="group-row">
+                  <div>
+                    <div style="font-weight:500;">Privacy &amp; File Safety</div>
+                    <div class="text-secondary" style="font-size:12px;">100% local-first. Zero telemetry, zero cloud uploads; media files are never modified without explicit action.</div>
+                  </div>
+                  <span class="status-badge"><span class="status-dot"></span>Offline</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="sec-block">
+              <div class="sec-head"><h2 class="sec-title">Links</h2></div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm" id="about-source-btn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                  <span>Source code</span>
+                </button>
+                <button class="btn btn-secondary btn-sm" id="about-contact-btn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                  <span>Report an issue</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="sec-block">
+              <div class="sec-head"><h2 class="sec-title">Legal</h2></div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <div class="disclosure" data-disclosure id="about-license-disc">
+                  <button class="disclosure-trigger" type="button">
+                    <span class="disclosure-trigger-left">
+                      <svg class="disclosure-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 4 4 4-4 4"/></svg>
+                      <span>License (GNU GPL v3)</span>
+                    </span>
+                    <span class="disclosure-summary">GPL-3.0-or-later</span>
+                  </button>
+                  <div class="disclosure-panel">
+                    <div class="disclosure-inner">
+                      <div class="legal-scroll-box">Tagrove is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="disclosure" data-disclosure id="about-privacy-disc">
+                  <button class="disclosure-trigger" type="button">
+                    <span class="disclosure-trigger-left">
+                      <svg class="disclosure-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 4 4 4-4 4"/></svg>
+                      <span>Privacy notice</span>
+                    </span>
+                    <span class="disclosure-summary">Local-only</span>
+                  </button>
+                  <div class="disclosure-panel">
+                    <div class="disclosure-inner">
+                      <div class="legal-scroll-box">Tagrove runs entirely on your local machine. Indexed file paths, tags, categories, custom tag icons, favorites, and thumbnails are stored strictly in your local application data directory. No analytics, crash dumps, or media metadata ever leave your device.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </section>
 
@@ -1051,143 +1299,203 @@
     </div>
   </div>
 
-  <!-- ==================== FULL TWO-COLUMN EDIT TAG MODAL ==================== -->
+  <!-- ========================================================================
+       COMPACT 460PX PROGRESSIVE-DISCLOSURE TAG EDITOR MODAL
+       ZERO Light/Dark preview cards · ZERO 3-size icon preview strips
+       Single live tag chip updates in place inside the pinned header!
+       ======================================================================== -->
   <div class="modal-backdrop" id="tag-modal">
-    <div class="modal-dialog tag-modal-dialog">
+    <div class="modal-dialog modal-tag-editor tm-dialog" role="dialog" aria-modal="true" aria-labelledby="tm-live-header">
+      <!-- Pinned Live Tag Identity Header -->
       <div class="modal-header">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" style="color:var(--accent);"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-          <h3 class="modal-title" id="tm-heading">Edit tag</h3>
-          <span class="status-badge" id="tm-media-badge">Media with this tag: 142</span>
+        <div class="tm-header-left" id="tm-live-header">
+          <div id="tm-live-chip-slot"></div>
+          <span class="status-badge" id="tm-media-badge"
+                data-tip="142 media items"
+                data-tip-desc="Items currently tagged with this tag"
+                data-tip-pos="bottom">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            <span id="tm-media-count">142</span>
+          </span>
         </div>
-        <button class="icon-btn" id="tm-close-x" type="button" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        <button class="icon-btn" id="tm-close-x" type="button" aria-label="Close"
+                data-tip="Close" data-tip-kbd="Esc" data-tip-pos="bottom">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
       </div>
 
-      <div class="modal-body">
-        <div class="tag-modal-grid">
-          <!-- LEFT COLUMN: Name, Category, Icon (3 sizes + Ctrl+V), Meta-tags, Belongs here -->
-          <div>
-            <!-- Name + Rename -->
-            <div class="tm-sec">
-              <div class="tm-label-row"><span class="tm-label">Name</span></div>
-              <div style="display:flex;gap:6px;margin-bottom:5px;">
-                <input class="input" id="tm-name" type="text" style="flex:1;" />
-                <button class="btn btn-secondary btn-sm" id="tm-rename-btn" type="button" style="height:32px;">Rename</button>
-              </div>
-              <div class="tm-hint">Enter or Rename applies the new name. Matching an existing tag merges them after confirmation.</div>
-            </div>
+      <!-- Conditional Inline Status Strip (0px when idle) -->
+      <div class="tm-status-strip" id="tm-status-strip"></div>
 
-            <!-- Category -->
-            <div class="tm-sec">
-              <div class="tm-label-row"><span class="tm-label">Category</span></div>
-              <div class="tm-cat-chips" id="tm-cat-chips"></div>
-            </div>
+      <!-- Scrollable Body: Basic Mode (default) + Advanced Disclosure -->
+      <div class="tm-body" id="tm-body">
 
-            <!-- Icon (3 real chip sizes + photo icon + Ctrl+V) -->
-            <div class="tm-sec">
-              <div class="tm-label-row">
-                <span class="tm-label">Icon</span>
-                <span class="tm-hint">PNG, JPEG, WebP or GIF · Ctrl+V pastes</span>
-              </div>
-              <div class="icon-studio-row">
-                <div class="icon-previews" id="tm-icon-previews"></div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <button class="btn btn-secondary btn-xs" id="tm-choose-img" type="button">Choose image…</button>
-                  <button class="btn btn-danger-subtle btn-xs" id="tm-remove-img" type="button">Remove</button>
+        <!-- TIER 1: BASIC MODE -->
+        <!-- 1. Name -->
+        <div class="tm-sec">
+          <div class="tm-label-row"><span class="tm-label">Name</span></div>
+          <div style="display:flex;gap:6px;">
+            <input class="input" id="tm-name" type="text" style="flex:1;" autocomplete="off" />
+            <button class="btn btn-secondary btn-sm" id="tm-rename-btn" type="button" style="height:32px;"
+                    data-tip="Rename tag"
+                    data-tip-desc="Matching an existing tag merges them"
+                    data-tip-kbd="Enter"
+                    data-tip-pos="top">Rename</button>
+          </div>
+        </div>
+
+        <!-- 2. Category -->
+        <div class="tm-sec">
+          <div class="tm-label-row"><span class="tm-label">Category</span></div>
+          <div class="tm-cat-chips" id="tm-cat-chips"></div>
+        </div>
+
+        <!-- 3. Quick Color Swatches (16 GPUI PRESETS) -->
+        <div class="tm-sec">
+          <div class="tm-label-row">
+            <span class="tm-label">Color</span>
+            <button class="btn btn-ghost btn-xs" id="tm-basic-reset-color" type="button"
+                    data-tip="Default theme colour"
+                    data-tip-desc="Clear custom colour and use theme/category"
+                    data-tip-pos="top">Reset</button>
+          </div>
+          <div class="swatch-grid" id="tm-swatches"></div>
+        </div>
+
+        <!-- 4. Compact 1-Row Icon Control -->
+        <div class="tm-sec">
+          <div class="tm-label-row">
+            <span class="tm-label">Icon</span>
+            <span class="kbd"
+                  data-tip="Paste icon from clipboard"
+                  data-tip-desc="Press Ctrl+V anywhere in this dialog"
+                  data-tip-kbd="Ctrl V"
+                  data-tip-pos="top">Ctrl V</span>
+          </div>
+          <div class="tm-icon-well">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              <span class="tm-icon-thumb" id="tm-icon-thumb"></span>
+              <span class="text-secondary" id="tm-icon-state" style="font-size:12px;">No icon set</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <button class="btn btn-secondary btn-xs" id="tm-choose-img" type="button"
+                      data-tip="Pick icon image"
+                      data-tip-desc="PNG, JPEG, WebP, or GIF — center-cropped"
+                      data-tip-pos="top">Choose image…</button>
+              <button class="btn btn-danger-subtle btn-xs" id="tm-remove-img" type="button"
+                      data-tip="Remove icon"
+                      data-tip-pos="top">Remove</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- PROGRESSIVE DISCLOSURE: BASIC -> ADVANCED (Collapsed by default) -->
+        <div class="disclosure" data-disclosure id="tm-adv-disclosure">
+          <button class="disclosure-trigger" type="button"
+                  data-tip="Advanced options"
+                  data-tip-desc="Custom RGBA, opacity, and meta-tag links"
+                  data-tip-pos="top">
+            <span class="disclosure-trigger-left">
+              <svg class="disclosure-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m6 4 4 4-4 4"/></svg>
+              <span>Advanced</span>
+            </span>
+            <span class="disclosure-summary" id="tm-adv-summary">RGBA · Meta-tags</span>
+          </button>
+
+          <div class="disclosure-panel">
+            <div class="disclosure-inner">
+              <div class="tm-adv-content">
+
+                <!-- TIER 2A: Precision RGBA Studio (Background | Text colour) -->
+                <div class="tm-sec" style="gap:8px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                    <div class="segmented" id="tm-slot-seg">
+                      <div class="segmented-indicator"></div>
+                      <button class="segmented-btn is-active" data-value="bg" type="button">
+                        <span class="seg-dot" id="tm-dot-bg"></span>
+                        <span>Background</span>
+                      </button>
+                      <button class="segmented-btn" data-value="text" type="button">
+                        <span class="seg-dot" id="tm-dot-text"></span>
+                        <span>Text colour</span>
+                      </button>
+                    </div>
+                    <button class="btn btn-secondary btn-xs" id="tm-adv-reset-slot" type="button"
+                            data-tip="Default theme colour"
+                            data-tip-desc="Reset selected slot to theme default"
+                            data-tip-pos="top">Default (theme)</button>
+                  </div>
+
+                  <!-- Compact 112px 2D Saturation / Brightness Field -->
+                  <div class="cp-sv-field" id="cp-sv-field">
+                    <div class="cp-sv-white"></div>
+                    <div class="cp-sv-black"></div>
+                    <div class="cp-reticle" id="cp-reticle"></div>
+                  </div>
+
+                  <!-- Hue & Alpha Sliders -->
+                  <div class="cp-slider-track">
+                    <input class="cp-hue-range" id="cp-hue" type="range" min="0" max="360" value="165" aria-label="Hue" />
+                  </div>
+                  <div class="cp-slider-track cp-checker">
+                    <input class="cp-alpha-range" id="cp-alpha" type="range" min="0" max="100" value="100" aria-label="Opacity" />
+                  </div>
+
+                  <!-- Swatch Well + #RRGGBBAA Hex Input -->
+                  <div class="cp-hex-row">
+                    <div class="cp-swatch-well cp-checker"><div class="cp-swatch-fill" id="cp-swatch-fill"></div></div>
+                    <input class="input input-sm mono" id="cp-hex" type="text" placeholder="#rrggbbaa" style="flex:1;" autocomplete="off" />
+                  </div>
+                  <div class="field-error" id="cp-hex-error" style="display:none;margin-top:0;">Enter 6 or 8 hex digits (e.g. #10b981ff).</div>
                 </div>
-              </div>
-            </div>
 
-            <!-- Meta-tags -->
-            <div class="tm-sec">
-              <div class="tm-label-row">
-                <span class="tm-label">Meta-tags</span>
-                <span class="mono tm-hint" id="tm-meta-count">1 meta-tag</span>
-              </div>
-              <div id="tm-meta-chips" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;"></div>
-              <input class="input" id="tm-meta-input" type="text" placeholder="Add a meta-tag and press Enter…" style="width:100%;height:30px;font-size:12px;" />
-              <div class="tm-hint" style="margin-top:4px;">Searching for a meta-tag also finds media with this tag.</div>
-            </div>
+                <div class="tm-adv-divider"></div>
 
-            <!-- Belongs here (reverse meta-tags) -->
-            <div class="tm-sec">
-              <div class="belongs-box">
-                <span class="tm-label" style="font-size:11.5px;">Belongs here</span>
-                <div id="tm-belongs-list" class="tm-hint">No tag has this tag as a meta-tag.</div>
-              </div>
-            </div>
-          </div>
+                <!-- TIER 2B: Meta-tags -->
+                <div class="tm-sec">
+                  <div class="tm-label-row">
+                    <span class="tm-label"
+                          data-tip="Meta-tags"
+                          data-tip-desc="Searching a meta-tag also matches this tag"
+                          data-tip-pos="top"
+                          style="cursor:default;">Meta-tags</span>
+                    <span class="mono text-muted" id="tm-meta-count" style="font-size:11px;">None</span>
+                  </div>
+                  <div id="tm-meta-chips" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
+                  <input class="input input-sm" id="tm-meta-input" type="text" placeholder="Add meta-tag and press Enter…" style="width:100%;" autocomplete="off" />
+                  <div class="field-error" id="tm-meta-error" style="display:none;margin-top:0;"></div>
+                </div>
 
-          <!-- RIGHT COLUMN: Full Text colour + Background RGBA Picker + Dual Light/Dark Live Preview -->
-          <div>
-            <!-- Slot switcher: Text colour | Background + Default (theme) -->
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-              <div class="segmented" id="tm-slot-seg">
-                <div class="segmented-indicator"></div>
-                <button class="segmented-btn" data-value="text" type="button">Text colour</button>
-                <button class="segmented-btn is-active" data-value="bg" type="button">Background</button>
-              </div>
-              <button class="btn btn-secondary btn-xs" id="tm-reset-color" type="button">Default (theme)</button>
-            </div>
+                <!-- TIER 2C: Belongs Here (Reverse Membership) -->
+                <div class="belongs-row">
+                  <span class="tm-label"
+                        data-tip="Belongs here"
+                        data-tip-desc="Tags that imply this tag — click to edit"
+                        data-tip-pos="top"
+                        style="font-size:11.5px;cursor:default;">Belongs here</span>
+                  <div id="tm-belongs-list" style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;font-size:12px;color:var(--text-muted);">None</div>
+                </div>
 
-            <!-- 2D Saturation / Brightness Field -->
-            <div class="cp-sv-field" id="cp-sv-field">
-              <div class="cp-sv-white"></div>
-              <div class="cp-sv-black"></div>
-              <div class="cp-reticle" id="cp-reticle"></div>
-            </div>
-
-            <!-- Hue Slider -->
-            <div class="cp-slider-track">
-              <input class="cp-hue-range" id="cp-hue" type="range" min="0" max="360" value="165" aria-label="Hue" />
-            </div>
-
-            <!-- Alpha Slider on Checkerboard -->
-            <div class="cp-slider-track cp-checker">
-              <input class="cp-alpha-range" id="cp-alpha" type="range" min="0" max="100" value="100" aria-label="Opacity" />
-            </div>
-
-            <!-- Swatch Well + #RRGGBBAA Hex Input -->
-            <div class="cp-hex-row">
-              <div class="cp-swatch-well cp-checker"><div class="cp-swatch-fill" id="cp-swatch-fill"></div></div>
-              <input class="input mono" id="cp-hex" type="text" placeholder="#RRGGBBAA" style="flex:1;height:30px;font-size:12px;" />
-            </div>
-
-            <!-- 16 Quick Swatches -->
-            <div class="cp-swatches" id="cp-swatches"></div>
-
-            <!-- Live Preview on BOTH Light & Dark Backgrounds -->
-            <div class="tm-label-row" style="margin-bottom:6px;">
-              <span class="sec-title">Live preview</span>
-              <span class="mono tm-hint" id="tm-contrast-hint">Light &amp; Dark check</span>
-            </div>
-            <div class="live-preview-grid">
-              <div class="preview-surface is-light">
-                <span class="preview-surface-lbl">Light background</span>
-                <div id="tm-preview-light"></div>
-              </div>
-              <div class="preview-surface is-dark">
-                <span class="preview-surface-lbl">Dark background</span>
-                <div id="tm-preview-dark"></div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
+      <!-- Pinned Footer -->
       <div class="modal-footer" style="justify-content:space-between;">
-        <!-- Calm Ghost-Danger Delete Tag with Anchored Confirmation Popover -->
         <div class="tm-delete-anchor" id="tm-delete-anchor">
-          <button class="btn btn-danger-subtle btn-sm" id="tm-delete-trigger" type="button">
+          <button class="btn btn-danger-subtle btn-sm" id="tm-delete-trigger" type="button"
+                  data-tip="Delete tag"
+                  data-tip-desc="Removes tag links — media files stay safe"
+                  data-tip-pos="top">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
             <span>Delete tag</span>
           </button>
-          <div class="tm-delete-popover" id="tm-delete-popover">
-            <div style="font-size:12.5px;font-weight:600;margin-bottom:4px;">Delete this tag?</div>
-            <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px;">
-              Removes tag from all media and meta-tag links. Media files are never deleted.
-            </div>
-            <div style="display:flex;justify-content:flex-end;gap:6px;">
+          <div class="confirm-popover" id="tm-delete-popover">
+            <div class="confirm-popover-title" id="tm-del-title">Delete this tag?</div>
+            <div class="confirm-popover-desc" id="tm-del-desc">Removes this tag from all media and meta-tag links. Files on disk are never deleted.</div>
+            <div class="confirm-popover-actions">
               <button class="btn btn-secondary btn-xs" id="tm-del-cancel" type="button">Cancel</button>
               <button class="btn btn-danger-solid btn-xs" id="tm-del-confirm" type="button">Delete</button>
             </div>
@@ -1196,34 +1504,69 @@
 
         <div style="display:flex;align-items:center;gap:8px;">
           <button class="btn btn-secondary btn-sm" id="tm-close-btn" type="button">Close</button>
-          <a class="btn btn-primary btn-sm" href="gallery.html" style="text-decoration:none;">Show in gallery</a>
+          <a class="btn btn-primary btn-sm" href="gallery.html"
+             data-tip="Show in gallery"
+             data-tip-desc="Close settings and filter by this tag"
+             data-tip-pos="top">Show in gallery</a>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- ==================== DUPLICATE RESOLVER MODAL ==================== -->
-  <div class="modal-backdrop" id="resolver-modal">
-    <div class="modal-dialog" style="max-width:780px;">
+  <!-- ==================== TAG MERGE CONFIRMATION MODAL ==================== -->
+  <div class="modal-backdrop" id="merge-modal" style="z-index:58;">
+    <div class="modal-dialog" style="max-width:420px;" role="dialog" aria-modal="true">
       <div class="modal-header">
-        <div style="display:flex;align-items:center;gap:10px;">
+        <h3 class="modal-title">Merge tags?</h3>
+        <button class="icon-btn" id="merge-close-x" type="button" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="modal-body" style="font-size:13px;color:var(--text-secondary);" id="merge-message"></div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-sm" id="merge-cancel" type="button">Cancel</button>
+        <button class="btn btn-danger-solid btn-sm" id="merge-confirm" type="button">Merge</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SHARED CONFIRMATION MODAL (Root / Category / Restore / Clear / Dup Delete) ==================== -->
+  <div class="modal-backdrop" id="confirm-modal" style="z-index:62;">
+    <div class="modal-dialog" style="max-width:430px;" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 class="modal-title" id="cf-title">Confirm</h3>
+        <button class="icon-btn" id="cf-close-x" type="button" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+        <div id="cf-desc" style="font-size:13px;color:var(--text-secondary);"></div>
+        <div id="cf-code" class="mono" style="display:none;padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg-sidebar);border:1px solid var(--border-subtle);font-size:12px;word-break:break-all;"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-sm" id="cf-cancel" type="button">Cancel</button>
+        <button class="btn btn-danger-solid btn-sm" id="cf-ok" type="button">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== DUPLICATE RESOLVER MODAL (780px) ==================== -->
+  <div class="modal-backdrop" id="resolver-modal">
+    <div class="modal-dialog modal-lg" style="display:flex;flex-direction:column;max-height:84vh;" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
           <h3 class="modal-title">Duplicate resolver</h3>
-          <span class="status-badge">1 group · 2 assets</span>
+          <span class="status-badge" id="res-summary-badge">2 groups · 5 assets</span>
         </div>
-        <div style="display:flex;align-items:center;gap:6px;">
-          <button class="btn btn-primary btn-xs" id="res-save-all" type="button">Save all</button>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-xs" id="res-save-all" type="button" aria-disabled="true">Save all</button>
           <button class="btn btn-secondary btn-xs" id="res-discard" type="button">Discard changes</button>
-          <button class="btn btn-ghost btn-xs" data-toast="Rescanning duplicates…" type="button">Rescan</button>
-          <button class="icon-btn" id="res-close" type="button" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+          <button class="btn btn-ghost btn-xs" id="res-rescan" type="button">Rescan</button>
+          <button class="icon-btn" id="res-close" type="button" aria-label="Close" data-tip="Close" data-tip-kbd="Esc" data-tip-pos="bottom">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+          </button>
         </div>
       </div>
-      <div class="modal-body" style="padding:16px 18px;">
-        <div class="sec-head" style="margin-bottom:8px;">
-          <span class="mono" style="font-size:12px;font-weight:600;">alpine_moonrise_01.jpg</span>
-          <span class="text-muted" style="font-size:11.5px;">Queue rename or delete actions, then click Save all.</span>
-        </div>
-        <div class="group-card" id="resolver-rows"></div>
+      <div style="padding:10px 18px;background:var(--bg-sidebar);border-bottom:1px solid var(--border-subtle);font-size:12px;" id="res-hint-bar" class="text-secondary">
+        Queue rename or delete actions so no two files in a group keep the same name, then click Save all.
       </div>
+      <div class="modal-body" style="padding:14px 18px;overflow-y:auto;" id="resolver-groups"></div>
     </div>
   </div>
 
@@ -1232,38 +1575,271 @@
     TagroveV3.mountProtoBar('settings');
     TagroveV3.applyState({});
     TagroveV3.initSwitches();
+    TagroveV3.initDisclosures();
 
-    document.getElementById('dup-thumb-1').innerHTML = TagroveV3.artworkSvg(0);
-    document.getElementById('dup-thumb-2').innerHTML = TagroveV3.artworkSvg(3);
+    /* ==================== SHARED CONFIRMATION MODAL HELPER ==================== */
+    const cfModal = document.getElementById('confirm-modal');
+    let cfAction = null;
 
-    // Navigation switching
+    function closeConfirmModal() {
+      cfModal.classList.remove('is-open');
+      TagroveV3.unregisterLayer('confirm-modal');
+      cfAction = null;
+    }
+
+    function openConfirmModal({ title, desc, code, okLabel, onConfirm }) {
+      document.getElementById('cf-title').textContent = title;
+      document.getElementById('cf-desc').textContent = desc;
+      const codeEl = document.getElementById('cf-code');
+      if (code) {
+        codeEl.style.display = 'block';
+        codeEl.textContent = code;
+      } else {
+        codeEl.style.display = 'none';
+      }
+      document.getElementById('cf-ok').textContent = okLabel || 'Confirm';
+      cfAction = onConfirm;
+      cfModal.classList.add('is-open');
+      TagroveV3.registerLayer('confirm-modal', closeConfirmModal);
+    }
+
+    document.getElementById('cf-close-x').addEventListener('click', closeConfirmModal);
+    document.getElementById('cf-cancel').addEventListener('click', closeConfirmModal);
+    document.getElementById('cf-ok').addEventListener('click', () => {
+      const fn = cfAction;
+      closeConfirmModal();
+      if (fn) fn();
+    });
+    cfModal.addEventListener('click', (e) => { if (e.target === cfModal) closeConfirmModal(); });
+
+    /* ==================== NAVIGATION SWITCHING ==================== */
     const navButtons = Array.from(document.querySelectorAll('.nav-item[data-page]'));
     const pages = Array.from(document.querySelectorAll('.settings-page'));
+
     function showPage(key) {
+      if (!document.getElementById(`page-${key}`)) return;
       navButtons.forEach((b) => b.classList.toggle('is-active', b.dataset.page === key));
       pages.forEach((p) => p.classList.toggle('is-active', p.id === `page-${key}`));
       document.getElementById('settings-scroll').scrollTop = 0;
     }
+
     navButtons.forEach((btn) => btn.addEventListener('click', () => showPage(btn.dataset.page)));
-    if (window.location.hash === '#scan') showPage('scan');
-    if (window.location.hash === '#appearance') showPage('appearance');
 
-    // Toast helper for generic buttons
-    document.addEventListener('click', (e) => {
-      const msg = e.target.closest('[data-toast]')?.dataset.toast;
-      if (msg) TagroveV3.toast(msg);
+    /* ==================== 1. SCAN SETTINGS ==================== */
+    const COLLAPSED_ROOTS = 3;
+    const ROOTS = [
+      { path: '/media/photos/2026/alpine-expedition', startup: true },
+      { path: '/media/animations/gifs', startup: false },
+      { path: '/media/videos/clips', startup: false },
+      { path: '/media/archive/wallpapers', startup: true }
+    ];
+    let rootsExpanded = false;
+    let scanTimer = null;
+    let renderRunning = false;
+
+    const rootsCard = document.getElementById('roots-card');
+    const rootsCountMeta = document.getElementById('roots-count-meta');
+
+    function renderRoots() {
+      rootsCountMeta.textContent = `${ROOTS.length} ${ROOTS.length === 1 ? 'root' : 'roots'} · ${ROOTS.length ? '14,820' : '0'} indexed files`;
+      if (ROOTS.length === 0) {
+        rootsCard.innerHTML = `
+          <div class="empty-state" style="padding:32px 20px;">
+            <div class="empty-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            </div>
+            <h3 class="empty-title">No folders attached</h3>
+            <p class="empty-desc">Choose a local folder to index images, GIFs, and videos into your library.</p>
+            <button class="btn btn-primary btn-sm" id="empty-add-folder" type="button">+ Choose folder</button>
+          </div>`;
+        document.getElementById('empty-add-folder').addEventListener('click', addSyntheticRoot);
+        return;
+      }
+
+      const shown = rootsExpanded ? ROOTS : ROOTS.slice(0, COLLAPSED_ROOTS);
+      const rowsHtml = shown.map((r, i) => `
+        <div class="group-row">
+          <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;">
+            <div class="folder-icon-box">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            </div>
+            <div class="path-text" data-tip="${r.path}" data-tip-mono="true" data-tip-pos="top">${r.path}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+            <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text-secondary);cursor:pointer;"
+                   data-tip="Scan on startup"
+                   data-tip-desc="Automatically check this folder at launch"
+                   data-tip-pos="top">
+              <button class="switch" data-root-startup="${i}" role="switch" aria-checked="${r.startup}" aria-label="Scan on startup" type="button"></button>
+              <span>On startup</span>
+            </label>
+            <button class="btn btn-ghost btn-sm" data-root-rescan="${i}" type="button"
+                    data-tip="Rescan folder"
+                    data-tip-desc="Index new, changed, or removed files"
+                    data-tip-pos="top">Rescan</button>
+            <button class="btn btn-danger-subtle btn-sm" data-root-remove="${i}" type="button"
+                    data-tip="Remove folder"
+                    data-tip-desc="Unlinks from Tagrove — files stay on disk"
+                    data-tip-pos="top">Remove</button>
+          </div>
+        </div>`).join('');
+
+      const expandHtml = ROOTS.length > COLLAPSED_ROOTS
+        ? `<div class="roots-expand-bar">
+             <button class="btn btn-ghost btn-xs" id="roots-expand-btn" type="button">
+               ${rootsExpanded ? 'Show less' : `Show more (${ROOTS.length - COLLAPSED_ROOTS})`}
+             </button>
+           </div>`
+        : '';
+
+      rootsCard.innerHTML = rowsHtml + expandHtml;
+      TagroveV3.initSwitches(rootsCard);
+
+      rootsCard.querySelectorAll('[data-root-startup]').forEach((sw) => {
+        sw.addEventListener('switch:change', (e) => {
+          ROOTS[Number(sw.dataset.rootStartup)].startup = e.detail;
+        });
+      });
+      const expBtn = document.getElementById('roots-expand-btn');
+      if (expBtn) {
+        expBtn.addEventListener('click', () => { rootsExpanded = !rootsExpanded; renderRoots(); });
+      }
+    }
+
+    function addSyntheticRoot() {
+      const nextIdx = ROOTS.length + 1;
+      const path = `/media/collections/folder-${nextIdx}`;
+      ROOTS.push({ path, startup: false });
+      rootsExpanded = true;
+      renderRoots();
+      TagroveV3.toast(`Attached folder ${path}`, 'success');
+    }
+
+    rootsCard.addEventListener('click', (e) => {
+      const rescan = e.target.closest('[data-root-rescan]');
+      if (rescan) {
+        const r = ROOTS[Number(rescan.dataset.rootRescan)];
+        runScanOperation(`Scanning ${r.path}…`, 480, false);
+        return;
+      }
+      const rem = e.target.closest('[data-root-remove]');
+      if (rem) {
+        const idx = Number(rem.dataset.rootRemove);
+        const r = ROOTS[idx];
+        openConfirmModal({
+          title: 'Remove folder?',
+          desc: 'Removes this folder and its indexed entries from Tagrove. Original files on disk remain untouched.',
+          code: r.path,
+          okLabel: 'Remove',
+          onConfirm: () => {
+            ROOTS.splice(idx, 1);
+            renderRoots();
+            TagroveV3.toast(`Unlinked ${r.path}`, 'info');
+          }
+        });
+      }
     });
-    document.getElementById('add-folder-btn').addEventListener('click', () => TagroveV3.toast('Opened native folder picker'));
 
-    // Appearance interactive cards
+    function runScanOperation(label, total, isThumbRender) {
+      if (scanTimer) clearInterval(scanTimer);
+      renderRunning = isThumbRender;
+      const wrap = document.getElementById('scan-op-status');
+      const spin = document.getElementById('scan-op-spinner');
+      const text = document.getElementById('scan-op-text');
+      const count = document.getElementById('scan-op-count');
+      const fill = document.getElementById('scan-op-fill');
+      const stopBtn = document.getElementById('btn-stop-render');
+      const navScan = document.getElementById('nav-scan');
+
+      wrap.classList.add('is-shown');
+      spin.style.display = 'inline-block';
+      stopBtn.style.display = isThumbRender ? 'inline-flex' : 'none';
+      navScan.classList.add('is-busy');
+
+      let cur = 0;
+      const step = Math.max(12, Math.round(total / 24));
+      text.textContent = label;
+      count.textContent = `0 / ${total}`;
+      fill.style.width = '0%';
+
+      scanTimer = setInterval(() => {
+        cur = Math.min(total, cur + step);
+        const pct = Math.round((cur / total) * 100);
+        fill.style.width = `${pct}%`;
+        count.textContent = `${cur.toLocaleString()} / ${total.toLocaleString()}`;
+        if (cur >= total) {
+          clearInterval(scanTimer);
+          scanTimer = null;
+          renderRunning = false;
+          spin.style.display = 'none';
+          stopBtn.style.display = 'none';
+          navScan.classList.remove('is-busy');
+          text.textContent = isThumbRender
+            ? `Thumbnails complete · ${total.toLocaleString()} generated, 0 failed.`
+            : `Scan complete · ${total.toLocaleString()} indexed files checked.`;
+          TagroveV3.toast(text.textContent, 'success');
+        }
+      }, 140);
+    }
+
+    document.getElementById('add-folder-btn').addEventListener('click', addSyntheticRoot);
+    document.getElementById('btn-rescan-all').addEventListener('click', () => runScanOperation('Rescanning all attached folders…', 1482, false));
+    document.getElementById('btn-render-all').addEventListener('click', () => runScanOperation('Rendering thumbnails…', 1200, true));
+    document.getElementById('btn-retry-failed').addEventListener('click', () => runScanOperation('Retrying failed thumbnails…', 48, true));
+    document.getElementById('btn-stop-render').addEventListener('click', () => {
+      if (!renderRunning || !scanTimer) return;
+      clearInterval(scanTimer);
+      scanTimer = null;
+      renderRunning = false;
+      document.getElementById('scan-op-spinner').style.display = 'none';
+      document.getElementById('btn-stop-render').style.display = 'none';
+      document.getElementById('nav-scan').classList.remove('is-busy');
+      document.getElementById('scan-op-text').textContent = 'Thumbnail render cancelled by user.';
+      TagroveV3.toast('Thumbnail render stopped', 'warning');
+    });
+
+    // Interactive toggle on ffmpeg/ffprobe badges to inspect warning state
+    ['badge-ffmpeg', 'badge-ffprobe'].forEach((id) => {
+      const btn = document.getElementById(id);
+      const tool = id.replace('badge-', '');
+      let available = true;
+      btn.addEventListener('click', () => {
+        available = !available;
+        btn.innerHTML = available
+          ? `<span class="status-dot"></span><span>${tool}: available</span>`
+          : `<span class="status-dot warn"></span><span>${tool}: missing</span>`;
+        btn.setAttribute('data-tip-desc', available
+          ? 'Used for video previews and duration info'
+          : `Install ${tool} on PATH for video thumbnails and duration`);
+        TagroveV3.refreshTooltip(btn);
+      });
+    });
+
+    /* ==================== 2. APPEARANCE (Palette-Aware Mini-Windows) ==================== */
+    const PALETTE_PREVIEW_COLORS = {
+      indigo:       { light: { bg: '#F2F4F7', bar: '#4F46E5', cell: '#DDE2EC', border: '#CFD5E0' }, dark: { bg: '#0E0F13', bar: '#5558E6', cell: '#1F222C', border: '#FFFFFF1A' } },
+      primer:       { light: { bg: '#F3F6F9', bar: '#0969DA', cell: '#DCE4EE', border: '#CCD5DF' }, dark: { bg: '#0D1117', bar: '#1F6FEB', cell: '#1F2630', border: '#FFFFFF1B' } },
+      obsidian:     { light: { bg: '#F4F4F6', bar: '#1D4ED8', cell: '#DFDFE7', border: '#D1D1DC' }, dark: { bg: '#08080B', bar: '#3B66F5', cell: '#1C1C26', border: '#FFFFFF19' } },
+      'teal-coral': { light: { bg: '#F2F6F7', bar: '#0F766E', cell: '#D8E5E8', border: '#C6D5D9' }, dark: { bg: '#0C1013', bar: '#14B8A6', cell: '#1D272E', border: '#FFFFFF1A' } }
+    };
+
     const palGrid = document.getElementById('palette-grid');
     function renderAppearance(state) {
       const isDark = state.mode === 'dark';
       document.getElementById('mode-card-dark').classList.toggle('is-selected', isDark);
       document.getElementById('mode-card-light').classList.toggle('is-selected', !isDark);
-      document.getElementById('check-dark').textContent = isDark ? 'Active' : '';
-      document.getElementById('check-light').textContent = !isDark ? 'Active' : '';
       document.getElementById('appearance-rm-switch').setAttribute('aria-checked', String(state.reducedMotion));
+
+      // Dynamic palette colors for Light & Dark mini-windows
+      const pv = PALETTE_PREVIEW_COLORS[state.palette] || PALETTE_PREVIEW_COLORS.indigo;
+      ['light', 'dark'].forEach((m) => {
+        const win = document.getElementById(`mini-win-${m}`);
+        const bar = document.getElementById(`mini-bar-${m}`);
+        win.style.background = pv[m].bg;
+        win.style.borderColor = pv[m].border;
+        bar.style.background = pv[m].bar;
+        win.querySelectorAll('.mini-cell').forEach((c) => { c.style.background = pv[m].cell; });
+      });
 
       palGrid.innerHTML = Object.entries(TagroveV3.PALETTES).map(([key, pal]) => `
         <button class="choice-card ${state.palette === key ? 'is-selected' : ''}" data-pal="${key}" type="button" style="padding:10px 12px;">
@@ -1271,7 +1847,10 @@
             ${TagroveV3.logoSvg(key, 18)}
             <div class="palette-dots">${pal.swatches.map((hex) => `<span class="palette-dot" style="background:${hex}"></span>`).join('')}</div>
           </div>
-          <div style="font-size:12.5px;font-weight:600;">${pal.name}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12.5px;font-weight:600;">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${pal.name}</span>
+            <svg class="choice-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
         </button>`).join('');
     }
     document.getElementById('mode-card-light').addEventListener('click', () => TagroveV3.applyState({ mode: 'light' }));
@@ -1284,46 +1863,69 @@
     renderAppearance(TagroveV3.getState());
     window.addEventListener('tagrove:theme', (e) => renderAppearance(e.detail));
 
-    // Language list interaction
-    document.getElementById('lang-list').addEventListener('click', (e) => {
-      const row = e.target.closest('[data-lang]');
-      if (!row) return;
-      document.querySelectorAll('#lang-list [data-lang] span.mono').forEach((s) => { s.textContent = ''; s.style.color = ''; });
-      const badge = row.querySelector('span.mono');
-      badge.textContent = 'Active';
-      badge.style.color = 'var(--accent)';
-      TagroveV3.toast(`Language switched to ${row.querySelector('div > div').textContent}`);
+    /* ==================== 3. LANGUAGE (All 11 Languages) ==================== */
+    const LANGUAGES = [
+      { code: 'en', native: 'English', sub: 'Default' },
+      { code: 'pl', native: 'Polski', sub: 'Polish' },
+      { code: 'fr', native: 'Français', sub: 'French' },
+      { code: 'de', native: 'Deutsch', sub: 'German' },
+      { code: 'it', native: 'Italiano', sub: 'Italian' },
+      { code: 'es', native: 'Español', sub: 'Spanish' },
+      { code: 'ru', native: 'Русский', sub: 'Russian' },
+      { code: 'zh', native: '中文', sub: 'Chinese' },
+      { code: 'ja', native: '日本語', sub: 'Japanese' },
+      { code: 'ko', native: '한국어', sub: 'Korean' },
+      { code: 'cs', native: 'Čeština', sub: 'Czech' }
+    ];
+    let activeLang = 'en';
+    const langGrid = document.getElementById('lang-grid');
+
+    function renderLanguages() {
+      langGrid.innerHTML = LANGUAGES.map((l) => `
+        <button class="lang-cell ${activeLang === l.code ? 'is-selected' : ''}" data-lang="${l.code}" role="radio" aria-checked="${activeLang === l.code}" type="button">
+          <div>
+            <div style="font-size:13px;font-weight:500;">${l.native}</div>
+            <div class="text-secondary" style="font-size:11.5px;">${l.sub}</div>
+          </div>
+          <svg class="lang-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+        </button>`).join('');
+    }
+    langGrid.addEventListener('click', (e) => {
+      const cell = e.target.closest('[data-lang]');
+      if (!cell) return;
+      activeLang = cell.dataset.lang;
+      renderLanguages();
+      const found = LANGUAGES.find((l) => l.code === activeLang);
+      TagroveV3.toast(`Language switched to ${found.native}`, 'info');
     });
 
-    /* ==================== TAGS & CATEGORIES ENGINE ==================== */
+    /* ==================== 4. TAGS & CATEGORIES ENGINE ==================== */
     const CATEGORIES = [
-      { id: 'c1', name: 'Locations', color: '#38BDF8' },
-      { id: 'c2', name: 'Lighting & Weather', color: '#F59E0B' },
-      { id: 'c3', name: 'Art Style', color: '#C084FC' },
-      { id: 'c4', name: 'Collections', color: '#14B8A6' }
+      { id: 'c1', name: 'Locations', bg: '#0EA5E9FF', fg: null },
+      { id: 'c2', name: 'Lighting & Weather', bg: '#F59E0BFF', fg: null },
+      { id: 'c3', name: 'Art Style', bg: '#A855F7FF', fg: null },
+      { id: 'c4', name: 'Collections', bg: '#14B8A6FF', fg: null }
     ];
 
     const TAGS = [
       { id: 1, name: 'alpine-valley', catId: 'c1', media: 142, bg: '#10B981FF', fg: '#042F2EFF', iconPreset: 0, metaTags: ['nature', 'winter'], belongsHere: [] },
       { id: 2, name: 'cobalt-night', catId: 'c2', media: 89, bg: '#2563EBFF', fg: '#FFFFFFFF', iconPreset: 9, metaTags: ['night'], belongsHere: [] },
-      { id: 3, name: 'golden-hour', catId: 'c2', media: 214, bg: '#F59E0BFF', fg: '#271400FF', iconPreset: 3, metaTags: ['lighting'], belongsHere: ['sunset-ridge'] },
-      { id: 4, name: 'neon-rain', catId: 'c3', media: 64, bg: '#E11D48FF', fg: '#FFFFFFFF', iconPreset: 5, metaTags: ['urban'], belongsHere: [] },
-      { id: 5, name: 'nature', catId: null, media: 512, bg: null, fg: null, iconPreset: null, metaTags: [], belongsHere: ['alpine-valley', 'fjord-mist', 'pine-forest'] },
-      { id: 6, name: 'fjord-mist', catId: 'c1', media: 38, bg: '#0D9488FF', fg: '#F0FDFAFF', iconPreset: 2, metaTags: ['nature'], belongsHere: [] },
-      { id: 7, name: 'desktop-2026', catId: 'c4', media: 27, bg: '#4F46E5FF', fg: '#EEF2FFFF', iconPreset: null, metaTags: [], belongsHere: [] },
+      { id: 3, name: 'golden-hour', catId: 'c2', media: 214, bg: '#F59E0BFF', fg: null, iconPreset: 3, metaTags: ['lighting'], belongsHere: ['sunset-ridge'] },
+      { id: 4, name: 'neon-rain', catId: 'c3', media: 64, bg: '#EC4899FF', fg: null, iconPreset: 5, metaTags: ['urban'], belongsHere: [] },
+      { id: 5, name: 'nature', catId: null, media: 512, bg: null, fg: null, iconPreset: null, metaTags: [], belongsHere: ['alpine-valley', 'fjord-mist'] },
+      { id: 6, name: 'fjord-mist', catId: 'c1', media: 38, bg: null, fg: null, iconPreset: 2, metaTags: ['nature'], belongsHere: [] },
+      { id: 7, name: 'desktop-2026', catId: 'c4', media: 27, bg: '#6366F1FF', fg: null, iconPreset: null, metaTags: [], belongsHere: [] },
       { id: 8, name: 'minimal-study', catId: null, media: 19, bg: null, fg: null, iconPreset: null, metaTags: [], belongsHere: [] }
     ];
 
-    const SWATCHES_16 = [
-      '#EF4444', '#F97316', '#FACC15', '#84CC16', '#10B981', '#14B8A6', '#06B6D4', '#3B82F6',
-      '#6366F1', '#A855F7', '#EC4899', '#92400E', '#FFFFFF', '#D1D5DB', '#6B7280', '#111827'
-    ];
-
     let activeCatFilter = 'all';
-    let editingTagIdx = 0;
+    let renamingCatId = null;
+    let colorDrawerCatId = null;
+    let editingTagId = 1;
     let colorSlot = 'bg'; // 'bg' | 'text'
+    let hsv = { h: 160, s: 0.9, v: 0.72, a: 1 };
 
-    function hexToRgbaCss(hex8) {
+    function hex8ToRgbaCss(hex8) {
       if (!hex8) return null;
       const h = hex8.replace('#', '');
       if (h.length !== 8) return null;
@@ -1334,99 +1936,208 @@
       return `rgba(${r}, ${g}, ${b}, ${a})`;
     }
 
-    function renderRichChipHtml(tag, sizeClass = 'sz-editor') {
-      const bgCss = hexToRgbaCss(tag.bg);
-      const fgCss = hexToRgbaCss(tag.fg);
-      const styleParts = [];
-      if (bgCss) {
-        styleParts.push(`background:${bgCss}`);
-        styleParts.push(`border-color:rgba(255,255,255,0.16)`);
-      }
-      if (fgCss) styleParts.push(`color:${fgCss}`);
-      const iconHtml = tag.iconPreset !== null && tag.iconPreset !== undefined
-        ? `<span class="chip-img">${TagroveV3.artworkSvg(tag.iconPreset)}</span>`
-        : '';
-      return `<span class="rich-tag-chip ${sizeClass}" style="${styleParts.join(';')}">${iconHtml}<span class="chip-lbl">${tag.name || 'tag'}</span></span>`;
+    function effectiveTagColors(tag) {
+      const cat = CATEGORIES.find((c) => c.id === tag.catId);
+      const bg = tag.bg || (cat ? cat.bg : null);
+      const fg = tag.fg || (bg ? `${TagroveV3.contrastText(bg)}FF` : (cat && cat.fg ? cat.fg : null));
+      return { bg, fg, isCustom: Boolean(bg || tag.fg) };
     }
 
-    // Render Categories Section
+    function renderTagChipHtml(tag, sizeClass = 'sz-list', extraClass = '') {
+      const eff = effectiveTagColors(tag);
+      const styleParts = [];
+      if (eff.bg) styleParts.push(`background:${hex8ToRgbaCss(eff.bg)}`);
+      if (eff.fg) styleParts.push(`color:${hex8ToRgbaCss(eff.fg)}`);
+      const iconHtml = tag.iconPreset !== null && tag.iconPreset !== undefined
+        ? `<span class="tag-icon-slot">${TagroveV3.artworkSvg(tag.iconPreset)}</span>`
+        : '';
+      return `<span class="tag-chip ${sizeClass} ${eff.isCustom ? 'is-custom' : ''} ${extraClass}" style="${styleParts.join(';')}">${iconHtml}<span style="overflow:hidden;text-overflow:ellipsis;">${tag.name || 'tag'}</span></span>`;
+    }
+
+    /* ----- Categories List (Inline Rename + Color Drawer + Confirm Delete) ----- */
     const catListEl = document.getElementById('categories-list');
+    const catDrawerEl = document.getElementById('cat-color-drawer');
+    const catDrawerSwatches = document.getElementById('cat-drawer-swatches');
+
+    function renderCategoryDrawer() {
+      const cat = CATEGORIES.find((c) => c.id === colorDrawerCatId);
+      if (!cat) {
+        catDrawerEl.classList.remove('is-open');
+        return;
+      }
+      catDrawerEl.classList.add('is-open');
+      document.getElementById('cat-drawer-title').textContent = `Default colour · ${cat.name}`;
+      const activeHex6 = cat.bg ? cat.bg.slice(0, 7).toUpperCase() : null;
+      catDrawerSwatches.innerHTML = TagroveV3.COLOR_PRESETS.map((hex) => `
+        <button class="swatch-btn ${activeHex6 === hex ? 'is-active' : ''}" data-cat-sw="${hex}FF" style="background:${hex}" type="button" aria-label="${hex}"></button>`).join('');
+    }
+
+    catDrawerSwatches.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cat-sw]');
+      const cat = CATEGORIES.find((c) => c.id === colorDrawerCatId);
+      if (!btn || !cat) return;
+      cat.bg = btn.dataset.catSw;
+      renderCategories();
+      renderCategoryDrawer();
+      renderTagsTable();
+    });
+    document.getElementById('cat-drawer-reset').addEventListener('click', () => {
+      const cat = CATEGORIES.find((c) => c.id === colorDrawerCatId);
+      if (!cat) return;
+      cat.bg = null;
+      renderCategories();
+      renderCategoryDrawer();
+      renderTagsTable();
+    });
+    document.getElementById('cat-drawer-close').addEventListener('click', () => {
+      colorDrawerCatId = null;
+      renderCategories();
+      renderCategoryDrawer();
+    });
+
     function renderCategories() {
-      catListEl.innerHTML = CATEGORIES.map((c, idx) => `
-        <div class="cat-row">
-          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-            <span class="cat-color-dot ${c.color ? '' : 'is-default'}" style="${c.color ? `background:${c.color}` : ''}"></span>
-            <span style="font-size:13px;font-weight:500;">${c.name}</span>
-          </div>
-          <div style="display:flex;align-items:center;gap:2px;">
-            <button class="icon-btn" data-cat-act="rename" data-idx="${idx}" title="Rename category" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            </button>
-            <button class="icon-btn" data-cat-act="color" data-idx="${idx}" title="Cycle category colour" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9Z"/></svg>
-            </button>
-            <button class="icon-btn" data-cat-act="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} title="Move up" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m18 15-6-6-6 6"/></svg>
-            </button>
-            <button class="icon-btn" data-cat-act="down" data-idx="${idx}" ${idx === CATEGORIES.length - 1 ? 'disabled' : ''} title="Move down" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m6 9 6 6 6-6"/></svg>
-            </button>
-            <button class="icon-btn" data-cat-act="delete" data-idx="${idx}" title="Delete category" type="button" style="color:var(--text-muted);">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-            </button>
-          </div>
-        </div>`).join('');
+      if (CATEGORIES.length === 0) {
+        catListEl.innerHTML = `<div style="padding:16px 14px;font-size:12.5px;color:var(--text-muted);">No categories yet. Add one above to group tags in Lightbox.</div>`;
+        renderCategoryFilterPills();
+        return;
+      }
+      catListEl.innerHTML = CATEGORIES.map((c, idx) => {
+        const isRenaming = renamingCatId === c.id;
+        const isColorOpen = colorDrawerCatId === c.id;
+        const namePart = isRenaming
+          ? `<input class="input input-sm" id="cat-rename-inp" value="${c.name}" style="flex:1;max-width:260px;" />`
+          : `<span style="font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c.name}</span>`;
+        const dotBg = c.bg ? hex8ToRgbaCss(c.bg) : null;
+        return `
+          <div class="cat-row">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+              <span class="cat-color-dot ${dotBg ? '' : 'is-default'}" style="${dotBg ? `background:${dotBg}` : ''}"></span>
+              ${namePart}
+            </div>
+            <div style="display:flex;align-items:center;gap:2px;flex-shrink:0;">
+              <button class="icon-btn ${isRenaming ? 'is-active' : ''}" data-cat-act="rename" data-id="${c.id}" type="button"
+                      data-tip="Rename category" data-tip-pos="top" aria-label="Rename category">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              </button>
+              <button class="icon-btn ${isColorOpen ? 'is-active' : ''}" data-cat-act="color" data-id="${c.id}" type="button"
+                      data-tip="Category colours" data-tip-desc="Default colours inherited by tags inside" data-tip-pos="top" aria-label="Category colours">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9Z"/></svg>
+              </button>
+              <button class="icon-btn" data-cat-act="up" data-id="${c.id}" ${idx === 0 ? 'aria-disabled="true"' : ''} type="button"
+                      data-tip="Move category up" data-tip-desc="Sets bucket order in Lightbox sidebar" data-tip-pos="top" aria-label="Move category up">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m18 15-6-6-6 6"/></svg>
+              </button>
+              <button class="icon-btn" data-cat-act="down" data-id="${c.id}" ${idx === CATEGORIES.length - 1 ? 'aria-disabled="true"' : ''} type="button"
+                      data-tip="Move category down" data-tip-desc="Sets bucket order in Lightbox sidebar" data-tip-pos="top" aria-label="Move category down">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <button class="icon-btn is-danger" data-cat-act="delete" data-id="${c.id}" type="button"
+                      data-tip="Delete category" data-tip-desc="Tags inside move to Uncategorized" data-tip-pos="top" aria-label="Delete category">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+
+      if (renamingCatId) {
+        const inp = document.getElementById('cat-rename-inp');
+        if (inp) {
+          inp.focus();
+          inp.select();
+          const commit = () => {
+            const val = inp.value.trim();
+            const cat = CATEGORIES.find((c) => c.id === renamingCatId);
+            if (cat && val && val !== cat.name) {
+              cat.name = val;
+              TagroveV3.toast(`Renamed category to "${val}"`, 'success');
+            }
+            renamingCatId = null;
+            renderCategories();
+            renderCategoryDrawer();
+            renderTagsTable();
+          };
+          inp.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); commit(); }
+            if (e.key === 'Escape') { e.preventDefault(); renamingCatId = null; renderCategories(); }
+          });
+          inp.addEventListener('blur', () => {
+            if (renamingCatId) { renamingCatId = null; renderCategories(); }
+          });
+        }
+      }
       renderCategoryFilterPills();
     }
 
     catListEl.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-cat-act]');
-      if (!btn) return;
-      const idx = Number(btn.dataset.idx);
+      if (!btn || btn.getAttribute('aria-disabled') === 'true') return;
+      const id = btn.dataset.id;
+      const idx = CATEGORIES.findIndex((c) => c.id === id);
+      if (idx === -1) return;
       const act = btn.dataset.catAct;
+
       if (act === 'up' && idx > 0) {
         [CATEGORIES[idx - 1], CATEGORIES[idx]] = [CATEGORIES[idx], CATEGORIES[idx - 1]];
         renderCategories();
       } else if (act === 'down' && idx < CATEGORIES.length - 1) {
         [CATEGORIES[idx + 1], CATEGORIES[idx]] = [CATEGORIES[idx], CATEGORIES[idx + 1]];
         renderCategories();
-      } else if (act === 'color') {
-        const cur = SWATCHES_16.indexOf(CATEGORIES[idx].color);
-        CATEGORIES[idx].color = SWATCHES_16[(cur + 1) % 10];
-        renderCategories();
-        renderTagsTable();
       } else if (act === 'rename') {
-        TagroveV3.toast(`Inline rename opened for "${CATEGORIES[idx].name}"`);
-      } else if (act === 'delete') {
-        const removed = CATEGORIES.splice(idx, 1)[0];
-        TAGS.forEach((t) => { if (t.catId === removed.id) t.catId = null; });
+        renamingCatId = renamingCatId === id ? null : id;
         renderCategories();
-        renderTagsTable();
-        TagroveV3.toast(`Category "${removed.name}" deleted`, 'info');
+      } else if (act === 'color') {
+        colorDrawerCatId = colorDrawerCatId === id ? null : id;
+        renderCategories();
+        renderCategoryDrawer();
+      } else if (act === 'delete') {
+        const target = CATEGORIES[idx];
+        openConfirmModal({
+          title: `Delete "${target.name}"?`,
+          desc: 'Tags in this category are kept and moved to Uncategorized.',
+          okLabel: 'Delete category',
+          onConfirm: () => {
+            CATEGORIES.splice(idx, 1);
+            if (colorDrawerCatId === target.id) colorDrawerCatId = null;
+            if (activeCatFilter === target.id) activeCatFilter = 'all';
+            TAGS.forEach((t) => { if (t.catId === target.id) t.catId = null; });
+            renderCategories();
+            renderCategoryDrawer();
+            renderTagsTable();
+            TagroveV3.toast(`Deleted category "${target.name}"`, 'info');
+          }
+        });
       }
     });
 
-    document.getElementById('add-cat-btn').addEventListener('click', () => {
+    function addCategoryFromInput() {
       const inp = document.getElementById('new-cat-input');
       const name = inp.value.trim();
       if (!name) return;
-      CATEGORIES.push({ id: `c${Date.now()}`, name, color: SWATCHES_16[CATEGORIES.length % 10] });
+      CATEGORIES.push({ id: `c${Date.now()}`, name, bg: `${TagroveV3.COLOR_PRESETS[CATEGORIES.length % 10]}FF`, fg: null });
       inp.value = '';
       renderCategories();
       TagroveV3.toast(`Category "${name}" added`, 'success');
+    }
+    document.getElementById('add-cat-btn').addEventListener('click', addCategoryFromInput);
+    document.getElementById('new-cat-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') addCategoryFromInput();
     });
 
-    // Category filter pills
+    /* ----- Category Filter Pills & Tags Table ----- */
     const catFilterEl = document.getElementById('cat-filter-pills');
+    const tagsTableEl = document.getElementById('tags-table');
+    const tagsFilterInp = document.getElementById('tags-filter-input');
+    const tagsFilterClear = document.getElementById('tags-filter-clear');
+
     function renderCategoryFilterPills() {
       const items = [
-        { id: 'all', name: 'All categories', color: null },
-        { id: 'none', name: 'Uncategorized', color: null },
+        { id: 'all', name: 'All categories', bg: null },
+        { id: 'none', name: 'Uncategorized', bg: null },
         ...CATEGORIES
       ];
       catFilterEl.innerHTML = items.map((c) => `
         <button class="filter-pill ${activeCatFilter === c.id ? 'is-active' : ''}" data-cf="${c.id}" type="button">
-          ${c.color ? `<span class="tag-dot" style="background:${c.color}"></span>` : ''}${c.name}
+          ${c.bg ? `<span class="tag-dot" style="background:${hex8ToRgbaCss(c.bg)}"></span>` : ''}${c.name}
         </button>`).join('');
     }
     catFilterEl.addEventListener('click', (e) => {
@@ -1437,67 +2148,119 @@
       renderTagsTable();
     });
 
-    // Tags Table
-    const tagsTableEl = document.getElementById('tags-table');
-    const tagsFilterInp = document.getElementById('tags-filter-input');
     function renderTagsTable() {
       const q = tagsFilterInp.value.trim().toLowerCase();
-      document.getElementById('tags-total-badge').textContent = `${TAGS.length} total`;
-      const filtered = TAGS.map((t, i) => ({ t, i })).filter(({ t }) => {
+      tagsFilterClear.classList.toggle('is-shown', q.length > 0);
+      const filtered = TAGS.filter((t) => {
         if (q && !t.name.toLowerCase().includes(q)) return false;
         if (activeCatFilter === 'none' && t.catId !== null) return false;
         if (activeCatFilter !== 'all' && activeCatFilter !== 'none' && t.catId !== activeCatFilter) return false;
         return true;
       });
-      tagsTableEl.innerHTML = filtered.map(({ t, i }) => {
+      document.getElementById('tags-total-badge').textContent = `${filtered.length} total`;
+
+      if (TAGS.length === 0) {
+        tagsTableEl.innerHTML = `<div style="padding:28px 16px;text-align:center;color:var(--text-muted);font-size:12.5px;">No tags yet. Create your first tag above.</div>`;
+        return;
+      }
+      if (filtered.length === 0) {
+        tagsTableEl.innerHTML = `
+          <div style="padding:28px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;">
+            <span class="text-muted" style="font-size:12.5px;">No tags match your filter.</span>
+            <button class="btn btn-secondary btn-xs" id="clear-tag-filters" type="button">Clear filters</button>
+          </div>`;
+        document.getElementById('clear-tag-filters').addEventListener('click', () => {
+          tagsFilterInp.value = '';
+          activeCatFilter = 'all';
+          renderCategoryFilterPills();
+          renderTagsTable();
+        });
+        return;
+      }
+
+      tagsTableEl.innerHTML = filtered.map((t) => {
         const cat = CATEGORIES.find((c) => c.id === t.catId);
-        const catCell = cat
-          ? `<span class="cat-pill-badge"><span class="tag-dot" style="background:${cat.color}"></span>${cat.name}</span>`
-          : `<span class="text-muted" style="font-size:12px;">Uncategorized</span>`;
+        let catCell = `<span class="text-muted" style="font-size:12px;">Uncategorized</span>`;
+        if (cat) {
+          const tint = cat.bg ? `${cat.bg.slice(0, 7)}24` : 'var(--accent-subtle)';
+          const bdr = cat.bg ? `${cat.bg.slice(0, 7)}55` : 'var(--accent-border)';
+          catCell = `<span class="cat-pill-badge" style="background:${tint};border-color:${bdr};color:var(--text-primary);">${cat.bg ? `<span class="tag-dot" style="background:${hex8ToRgbaCss(cat.bg)}"></span>` : ''}${cat.name}</span>`;
+        }
         return `
-          <div class="tag-table-row">
-            <div style="min-width:0;">${renderRichChipHtml(t, 'sz-list')}</div>
+          <div class="tag-table-row" data-row-edit="${t.id}">
+            <div style="min-width:0;">${renderTagChipHtml(t, 'sz-list')}</div>
             <div style="min-width:0;">${catCell}</div>
-            <div class="mono text-secondary" style="text-align:right;font-size:12px;">${t.media}</div>
+            <div class="mono text-secondary" style="text-align:right;font-size:12px;">${t.media.toLocaleString()}</div>
             <div class="mono text-secondary" style="text-align:right;font-size:12px;">${t.metaTags.length}</div>
             <div style="display:flex;justify-content:flex-end;gap:2px;">
-              <button class="icon-btn" data-edit-tag="${i}" title="Edit tag" type="button">
+              <button class="icon-btn" data-edit-tag="${t.id}" type="button"
+                      data-tip="Edit tag" data-tip-pos="top" aria-label="Edit tag">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
               </button>
-              <a class="icon-btn" href="gallery.html" title="Show in gallery">
+              <a class="icon-btn" href="gallery.html" data-stop-row="1"
+                 data-tip="Show in gallery" data-tip-desc="Close settings and search for this tag" data-tip-pos="top" aria-label="Show in gallery">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
               </a>
             </div>
           </div>`;
-      }).join('') || `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12.5px;">No matching tags.</div>`;
+      }).join('');
     }
-    tagsFilterInp.addEventListener('input', renderTagsTable);
 
-    document.getElementById('new-tag-btn').addEventListener('click', () => {
-      const inp = document.getElementById('new-tag-input');
-      const name = inp.value.trim() || `new-tag-${TAGS.length + 1}`;
-      TAGS.unshift({ id: Date.now(), name, catId: null, media: 0, bg: null, fg: null, iconPreset: null, metaTags: [], belongsHere: [] });
-      inp.value = '';
+    tagsFilterInp.addEventListener('input', renderTagsTable);
+    tagsFilterClear.addEventListener('click', () => {
+      tagsFilterInp.value = '';
+      tagsFilterInp.focus();
       renderTagsTable();
-      openTagModal(0);
     });
 
-    /* ==================== FULL TWO-COLUMN EDIT TAG MODAL ==================== */
+    function createNewTag() {
+      const inp = document.getElementById('new-tag-input');
+      const name = (inp.value.trim() || `new-tag-${TAGS.length + 1}`).toLowerCase().replace(/\s+/g, '-');
+      const catId = (activeCatFilter !== 'all' && activeCatFilter !== 'none') ? activeCatFilter : null;
+      const fresh = { id: Date.now(), name, catId, media: 0, bg: null, fg: null, iconPreset: null, metaTags: [], belongsHere: [] };
+      TAGS.unshift(fresh);
+      inp.value = '';
+      renderTagsTable();
+      openTagModal(fresh.id);
+    }
+    document.getElementById('new-tag-btn').addEventListener('click', createNewTag);
+    document.getElementById('new-tag-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') createNewTag(); });
+
+    tagsTableEl.addEventListener('click', (e) => {
+      if (e.target.closest('[data-stop-row]')) return;
+      const editBtn = e.target.closest('[data-edit-tag]');
+      if (editBtn) { openTagModal(Number(editBtn.dataset.editTag)); return; }
+      const row = e.target.closest('[data-row-edit]');
+      if (row) openTagModal(Number(row.dataset.rowEdit));
+    });
+
+    /* ==================== COMPACT 460PX TAG EDITOR MODAL ==================== */
     const tagModal = document.getElementById('tag-modal');
+    const mergeModal = document.getElementById('merge-modal');
     const tmName = document.getElementById('tm-name');
+    const tmRenameBtn = document.getElementById('tm-rename-btn');
     const tmCatChips = document.getElementById('tm-cat-chips');
-    const tmIconPreviews = document.getElementById('tm-icon-previews');
+    const tmSwatches = document.getElementById('tm-swatches');
+    const tmBasicReset = document.getElementById('tm-basic-reset-color');
+    const tmIconThumb = document.getElementById('tm-icon-thumb');
+    const tmIconState = document.getElementById('tm-icon-state');
+    const tmRemoveImg = document.getElementById('tm-remove-img');
+    const tmAdvDisclosure = document.getElementById('tm-adv-disclosure');
+    const tmAdvSummary = document.getElementById('tm-adv-summary');
     const tmMetaChips = document.getElementById('tm-meta-chips');
     const tmMetaCount = document.getElementById('tm-meta-count');
+    const tmMetaInput = document.getElementById('tm-meta-input');
+    const tmMetaError = document.getElementById('tm-meta-error');
     const tmBelongs = document.getElementById('tm-belongs-list');
     const cpSv = document.getElementById('cp-sv-field');
     const cpReticle = document.getElementById('cp-reticle');
     const cpHue = document.getElementById('cp-hue');
     const cpAlpha = document.getElementById('cp-alpha');
     const cpHex = document.getElementById('cp-hex');
+    const cpHexError = document.getElementById('cp-hex-error');
     const cpFill = document.getElementById('cp-swatch-fill');
 
-    let hsv = { h: 160, s: 0.9, v: 0.72, a: 1 };
+    function currentTag() { return TAGS.find((t) => t.id === editingTagId); }
 
     function hsvToHex8(h, s, v, a) {
       const c = v * s;
@@ -1515,12 +2278,12 @@
     }
 
     function hex8ToHsv(hex8) {
-      if (!hex8) return { h: 220, s: 0.85, v: 0.92, a: 1 };
+      if (!hex8) return { h: 230, s: 0.72, v: 0.90, a: 1 };
       const h = hex8.replace('#', '');
       const r = parseInt(h.slice(0, 2), 16) / 255;
       const g = parseInt(h.slice(2, 4), 16) / 255;
       const b = parseInt(h.slice(4, 6), 16) / 255;
-      const a = parseInt(h.slice(6, 8), 16) / 255;
+      const a = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
       const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
       let hue = 0;
       if (d !== 0) {
@@ -1532,267 +2295,684 @@
       return { h: Math.round(hue), s: max === 0 ? 0 : d / max, v: max, a };
     }
 
-    function currentTag() { return TAGS[editingTagIdx]; }
-
-    function syncModalUI() {
+    function syncLiveHeader(dragging = false) {
       const tag = currentTag();
       if (!tag) return;
-      document.getElementById('tm-media-badge').textContent = `Media with this tag: ${tag.media}`;
-      tmName.value = tag.name;
+      const previewTag = { ...tag, name: tmName.value.trim() || tag.name };
+      document.getElementById('tm-live-chip-slot').innerHTML = renderTagChipHtml(
+        previewTag,
+        'sz-list',
+        `is-live${dragging ? ' is-dragging' : ''}`
+      );
+      document.getElementById('tm-media-count').textContent = tag.media.toLocaleString();
+      const badge = document.getElementById('tm-media-badge');
+      badge.setAttribute('data-tip', `${tag.media.toLocaleString()} media ${tag.media === 1 ? 'item' : 'items'}`);
+    }
+
+    function pulseLiveHeader() {
+      const chip = document.querySelector('#tm-live-chip-slot .tag-chip');
+      if (!chip) return;
+      chip.classList.remove('tm-live-pulse');
+      void chip.offsetWidth;
+      chip.classList.add('tm-live-pulse');
+    }
+
+    function syncRenameBtnState() {
+      const tag = currentTag();
+      if (!tag) return;
+      const next = tmName.value.trim();
+      const changed = Boolean(next) && next !== tag.name;
+      tmRenameBtn.setAttribute('aria-disabled', String(!changed));
+    }
+
+    function syncAdvancedSummary(tag) {
+      const parts = [];
+      if (tag.metaTags.length) parts.push(`${tag.metaTags.length} meta-tag${tag.metaTags.length === 1 ? '' : 's'}`);
+      if (tag.belongsHere.length) parts.push(`${tag.belongsHere.length} member${tag.belongsHere.length === 1 ? '' : 's'}`);
+      if (tag.fg) parts.push('Custom text');
+      if (tag.bg && tag.bg.slice(7, 9) !== 'FF') parts.push('Alpha');
+
+      if (parts.length) {
+        tmAdvSummary.textContent = parts.join(' · ');
+        tmAdvSummary.classList.add('has-active');
+      } else {
+        tmAdvSummary.textContent = 'RGBA · Meta-tags';
+        tmAdvSummary.classList.remove('has-active');
+      }
+    }
+
+    function syncModalUI(preserveInput = false) {
+      const tag = currentTag();
+      if (!tag) return;
+      if (!preserveInput) tmName.value = tag.name;
+      syncRenameBtnState();
+      syncLiveHeader(false);
 
       // Category chips
-      const catChoices = [{ id: null, name: 'No category', color: null }, ...CATEGORIES];
+      const catChoices = [{ id: null, name: 'No category', bg: null }, ...CATEGORIES];
       tmCatChips.innerHTML = catChoices.map((c) => `
         <button class="filter-pill ${tag.catId === c.id ? 'is-active' : ''}" data-pick-cat="${c.id === null ? 'null' : c.id}" type="button">
-          ${c.color ? `<span class="tag-dot" style="background:${c.color}"></span>` : ''}${c.name}
+          ${c.bg ? `<span class="tag-dot" style="background:${hex8ToRgbaCss(c.bg)}"></span>` : ''}${c.name}
         </button>`).join('');
 
-      // 3 live icon size previews
-      tmIconPreviews.innerHTML =
-        renderRichChipHtml(tag, 'sz-search') +
-        renderRichChipHtml(tag, 'sz-editor') +
-        renderRichChipHtml(tag, 'sz-list');
+      // Quick Swatches (16 GPUI PRESETS)
+      const activeBg6 = tag.bg ? tag.bg.slice(0, 7).toUpperCase() : null;
+      const hasAnyCustomColor = Boolean(tag.bg || tag.fg);
+      tmBasicReset.setAttribute('aria-disabled', String(!hasAnyCustomColor));
+      tmSwatches.innerHTML = TagroveV3.COLOR_PRESETS.map((hex) => `
+        <button class="swatch-btn ${activeBg6 === hex ? 'is-active' : ''}" data-sw="${hex}FF" style="background:${hex}" type="button" aria-label="${hex}"></button>`).join('');
 
-      // Meta-tags & Belongs here
-      tmMetaCount.textContent = tag.metaTags.length ? `${tag.metaTags.length} meta-tag(s)` : 'No meta-tags';
-      tmMetaChips.innerHTML = tag.metaTags.map((m) => `
-        <span class="tag-chip size-editor">${m}<button class="chip-x" data-rem-meta="${m}" type="button">×</button></span>`).join('');
-      tmBelongs.innerHTML = tag.belongsHere.length
-        ? tag.belongsHere.map((b) => `<span class="tag-chip size-search" style="margin-right:4px;">${b}</span>`).join('')
-        : 'No tag has this tag as a meta-tag.';
+      // Compact 1-Row Icon Control
+      if (tag.iconPreset !== null && tag.iconPreset !== undefined) {
+        tmIconThumb.classList.add('has-icon');
+        tmIconThumb.innerHTML = TagroveV3.artworkSvg(tag.iconPreset);
+        tmIconState.textContent = '32×32 PNG icon active';
+        tmRemoveImg.setAttribute('aria-disabled', 'false');
+        tmRemoveImg.setAttribute('data-tip', 'Remove icon');
+      } else {
+        tmIconThumb.classList.remove('has-icon');
+        tmIconThumb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>';
+        tmIconState.textContent = 'No custom icon';
+        tmRemoveImg.setAttribute('aria-disabled', 'true');
+        tmRemoveImg.setAttribute('data-tip', 'No custom icon set');
+      }
 
-      // Color Picker visual sync
-      const activeHex = colorSlot === 'bg' ? tag.bg : tag.fg;
-      cpSv.style.backgroundColor = `hsl(${hsv.h}, 100%, 50%)`;
+      // Precision RGBA dots & sliders
+      const bgDot = document.getElementById('tm-dot-bg');
+      const textDot = document.getElementById('tm-dot-text');
+      bgDot.style.background = tag.bg ? hex8ToRgbaCss(tag.bg) : 'transparent';
+      textDot.style.background = tag.fg ? hex8ToRgbaCss(tag.fg) : 'transparent';
+
+      const slotHex = colorSlot === 'bg' ? tag.bg : tag.fg;
+      const pureHue = hsvToHex8(hsv.h, 1, 1, 1).slice(0, 7);
+      cpSv.style.background = pureHue;
       cpReticle.style.left = `${hsv.s * 100}%`;
       cpReticle.style.top = `${(1 - hsv.v) * 100}%`;
-      cpHue.value = hsv.h;
-      cpAlpha.value = Math.round(hsv.a * 100);
-      const pureRgb = hsvToHex8(hsv.h, hsv.s, hsv.v, 1).slice(0, 7);
-      cpAlpha.style.background = `linear-gradient(90deg, transparent, ${pureRgb})`;
-      cpHex.value = activeHex || '';
-      cpFill.style.background = activeHex ? hexToRgbaCss(activeHex) : 'transparent';
+      cpHue.value = String(Math.round(hsv.h));
+      cpAlpha.value = String(Math.round(hsv.a * 100));
+      const opaqueRgb = hsvToHex8(hsv.h, hsv.s, hsv.v, 1).slice(0, 7);
+      cpAlpha.style.background = `linear-gradient(90deg, transparent, ${opaqueRgb})`;
+      cpHex.value = slotHex ? slotHex.toLowerCase() : '';
+      cpHex.classList.remove('is-invalid');
+      cpHexError.style.display = 'none';
+      cpFill.style.background = slotHex ? hex8ToRgbaCss(slotHex) : 'transparent';
 
-      // Dual Light & Dark live preview
-      document.getElementById('tm-preview-light').innerHTML = renderRichChipHtml(tag, 'sz-list');
-      document.getElementById('tm-preview-dark').innerHTML = renderRichChipHtml(tag, 'sz-list');
+      // Meta-tags & Belongs here
+      tmMetaCount.textContent = tag.metaTags.length ? `${tag.metaTags.length}` : 'None';
+      tmMetaChips.innerHTML = tag.metaTags.map((m) => `
+        <span class="tag-chip sz-editor">${m}<button class="chip-x" data-rem-meta="${m}" type="button" aria-label="Remove ${m}">×</button></span>`).join('');
+      tmBelongs.innerHTML = tag.belongsHere.length
+        ? tag.belongsHere.map((name) => {
+            const member = TAGS.find((x) => x.name === name);
+            if (member) {
+              return `<button type="button" data-jump-tag="${member.id}" style="border:none;background:none;padding:0;cursor:pointer;">${renderTagChipHtml(member, 'sz-editor', 'is-interactive')}</button>`;
+            }
+            return `<span class="tag-chip sz-editor">${name}</span>`;
+          }).join('')
+        : 'None';
+
+      // Delete popover copy
+      document.getElementById('tm-del-title').textContent = `Delete "${tag.name}"?`;
+      document.getElementById('tm-del-desc').textContent = `Removes tag from ${tag.media.toLocaleString()} media ${tag.media === 1 ? 'item' : 'items'} and meta-tag links. Files on disk are never deleted.`;
+
+      syncAdvancedSummary(tag);
       renderTagsTable();
     }
 
-    function applyHsvToTag() {
-      const tag = currentTag();
-      const hex8 = hsvToHex8(hsv.h, hsv.s, hsv.v, hsv.a);
-      if (colorSlot === 'bg') tag.bg = hex8;
-      else tag.fg = hex8;
-      syncModalUI();
-    }
-
-    function openTagModal(idx) {
-      editingTagIdx = idx;
-      const tag = currentTag();
-      hsv = hex8ToHsv(colorSlot === 'bg' ? tag.bg : tag.fg);
-      tagModal.classList.add('is-open');
-      syncModalUI();
-      requestAnimationFrame(() => {
-        const seg = document.getElementById('tm-slot-seg');
-        const active = seg.querySelector('.segmented-btn.is-active');
-        const ind = seg.querySelector('.segmented-indicator');
-        if (active && ind) {
-          ind.style.width = `${active.offsetWidth}px`;
-          ind.style.transform = `translateX(${active.offsetLeft - 2}px)`;
-        }
-      });
-    }
-
-    const closeTagModal = () => {
-      tagModal.classList.remove('is-open');
-      document.getElementById('tm-delete-popover').classList.remove('is-open');
-    };
-
-    // Segmented control: Text colour vs Background
-    TagroveV3.initSegmented(document.getElementById('tm-slot-seg'), (val) => {
+    const tmSlotSeg = TagroveV3.initSegmented(document.getElementById('tm-slot-seg'), (val) => {
       colorSlot = val;
       const tag = currentTag();
+      if (!tag) return;
       hsv = hex8ToHsv(colorSlot === 'bg' ? tag.bg : tag.fg);
-      syncModalUI();
+      syncModalUI(true);
     });
 
-    // 2D SV Picker drag
-    let draggingSv = false;
-    function pickSv(e) {
-      const rect = cpSv.getBoundingClientRect();
-      hsv.s = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-      hsv.v = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
-      applyHsvToTag();
-    }
-    cpSv.addEventListener('pointerdown', (e) => { draggingSv = true; cpSv.setPointerCapture(e.pointerId); pickSv(e); });
-    cpSv.addEventListener('pointermove', (e) => { if (draggingSv) pickSv(e); });
-    cpSv.addEventListener('pointerup', () => { draggingSv = false; });
-
-    cpHue.addEventListener('input', () => { hsv.h = Number(cpHue.value); applyHsvToTag(); });
-    cpAlpha.addEventListener('input', () => { hsv.a = Number(cpAlpha.value) / 100; applyHsvToTag(); });
-    cpHex.addEventListener('change', () => {
-      const val = cpHex.value.trim().toUpperCase();
-      if (/^#[0-9A-F]{8}$/.test(val)) {
-        hsv = hex8ToHsv(val);
-        applyHsvToTag();
+    tmAdvDisclosure.addEventListener('disclosure:change', (e) => {
+      if (e.detail.open && tmSlotSeg) {
+        requestAnimationFrame(() => tmSlotSeg.reposition());
       }
     });
 
-    document.getElementById('tm-reset-color').addEventListener('click', () => {
+    const tmDelPopover = TagroveV3.initPopover(
+      document.getElementById('tm-delete-trigger'),
+      document.getElementById('tm-delete-popover'),
+      { id: 'tm-delete-popover' }
+    );
+
+    function openTagModal(tagId) {
+      editingTagId = tagId;
       const tag = currentTag();
-      if (colorSlot === 'bg') tag.bg = null;
-      else tag.fg = null;
-      syncModalUI();
-      TagroveV3.toast(`Reset ${colorSlot === 'bg' ? 'background' : 'text'} colour to theme default`);
+      if (!tag) return;
+      colorSlot = 'bg';
+      hsv = hex8ToHsv(tag.bg);
+      TagroveV3.setDisclosure(tmAdvDisclosure, false); // Always opens calm in Basic mode
+      if (tmSlotSeg) tmSlotSeg.setValue('bg', false);
+      if (tmDelPopover) tmDelPopover.close();
+      tmMetaError.style.display = 'none';
+      tmMetaInput.classList.remove('is-invalid');
+      syncModalUI(false);
+      tagModal.classList.add('is-open');
+      TagroveV3.registerLayer('tag-modal', closeTagModal);
+      setTimeout(() => { tmName.focus(); tmName.select(); }, 60);
+    }
+
+    function closeTagModal() {
+      if (tmDelPopover) tmDelPopover.close();
+      tagModal.classList.remove('is-open');
+      TagroveV3.unregisterLayer('tag-modal');
+    }
+
+    // Live name typing updates live header chip immediately
+    tmName.addEventListener('input', () => {
+      syncRenameBtnState();
+      syncLiveHeader(true);
     });
 
-    // 16 Swatches
-    const cpSwatchesEl = document.getElementById('cp-swatches');
-    cpSwatchesEl.innerHTML = SWATCHES_16.map((hex) => `
-      <button class="cp-swatch-btn" data-sw="${hex}FF" style="background:${hex}" type="button" title="${hex}"></button>`).join('');
-    cpSwatchesEl.addEventListener('click', (e) => {
-      const sw = e.target.dataset.sw;
-      if (sw) { hsv = hex8ToHsv(sw); applyHsvToTag(); }
-    });
+    let pendingMergeTarget = null;
+    function closeMergeModal() {
+      mergeModal.classList.remove('is-open');
+      TagroveV3.unregisterLayer('merge-modal');
+      pendingMergeTarget = null;
+    }
 
-    // Left column interactions
-    document.getElementById('tm-rename-btn').addEventListener('click', () => {
-      const n = tmName.value.trim();
-      if (!n) return;
-      currentTag().name = n;
-      syncModalUI();
-      TagroveV3.toast(`Renamed tag to "${n}"`, 'success');
-    });
-    tmName.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') document.getElementById('tm-rename-btn').click();
-    });
+    function applyTagRename() {
+      const tag = currentTag();
+      if (!tag) return;
+      const next = tmName.value.trim().toLowerCase().replace(/\s+/g, '-');
+      if (!next || next === tag.name) return;
+      const collision = TAGS.find((t) => t.id !== tag.id && t.name.toLowerCase() === next);
+      if (collision) {
+        pendingMergeTarget = collision;
+        document.getElementById('merge-message').textContent =
+          `Tag "${collision.name}" already exists (${collision.media.toLocaleString()} items). Merging moves all ${tag.media.toLocaleString()} items from "${tag.name}" into "${collision.name}". "${collision.name}" keeps its own colour, icon, and category.`;
+        mergeModal.classList.add('is-open');
+        TagroveV3.registerLayer('merge-modal', closeMergeModal);
+        return;
+      }
+      tag.name = next;
+      syncModalUI(false);
+      pulseLiveHeader();
+      TagroveV3.toast(`Renamed tag to "${next}"`, 'success');
+    }
 
+    document.getElementById('merge-close-x').addEventListener('click', closeMergeModal);
+    document.getElementById('merge-cancel').addEventListener('click', closeMergeModal);
+    document.getElementById('merge-confirm').addEventListener('click', () => {
+      const src = currentTag();
+      const dst = pendingMergeTarget;
+      if (src && dst) {
+        dst.media += src.media;
+        const idx = TAGS.findIndex((t) => t.id === src.id);
+        if (idx !== -1) TAGS.splice(idx, 1);
+        editingTagId = dst.id;
+        closeMergeModal();
+        syncModalUI(false);
+        pulseLiveHeader();
+        TagroveV3.toast(`Merged "${src.name}" into "${dst.name}"`, 'success');
+      } else {
+        closeMergeModal();
+      }
+    });
+    mergeModal.addEventListener('click', (e) => { if (e.target === mergeModal) closeMergeModal(); });
+
+    tmRenameBtn.addEventListener('click', () => {
+      if (tmRenameBtn.getAttribute('aria-disabled') === 'true') return;
+      applyTagRename();
+    });
+    tmName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyTagRename(); } });
+
+    // Category pick in Tag Editor
     tmCatChips.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-pick-cat]');
       if (!btn) return;
       currentTag().catId = btn.dataset.pickCat === 'null' ? null : btn.dataset.pickCat;
-      syncModalUI();
+      syncModalUI(true);
     });
 
-    document.getElementById('tm-choose-img').addEventListener('click', () => {
+    // Basic Quick Swatches (sets Background with automatic readable text contrast)
+    tmSwatches.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-sw]');
+      if (!btn) return;
       const tag = currentTag();
-      tag.iconPreset = tag.iconPreset === null ? 0 : (tag.iconPreset + 1) % TagroveV3.ART_PRESETS.length;
-      syncModalUI();
-      TagroveV3.toast('Tag icon updated (supports PNG/JPEG/WebP/GIF & Ctrl+V)', 'success');
-    });
-    document.getElementById('tm-remove-img').addEventListener('click', () => {
-      currentTag().iconPreset = null;
-      syncModalUI();
-      TagroveV3.toast('Tag icon removed');
+      tag.bg = btn.dataset.sw;
+      if (colorSlot === 'bg') hsv = hex8ToHsv(tag.bg);
+      syncModalUI(true);
     });
 
-    document.getElementById('tm-meta-input').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target.value.trim()) {
-        const m = e.target.value.trim().toLowerCase();
-        if (!currentTag().metaTags.includes(m)) currentTag().metaTags.push(m);
-        e.target.value = '';
-        syncModalUI();
+    tmBasicReset.addEventListener('click', () => {
+      if (tmBasicReset.getAttribute('aria-disabled') === 'true') return;
+      const tag = currentTag();
+      tag.bg = null;
+      tag.fg = null;
+      syncModalUI(true);
+      TagroveV3.toast('Reset tag colour to default', 'info');
+    });
+
+    // Icon Choose / Remove / Ctrl+V Paste
+    function cycleIcon(viaPaste = false) {
+      const tag = currentTag();
+      if (!tag) return;
+      tag.iconPreset = tag.iconPreset === null ? 0 : (tag.iconPreset + 1) % TagroveV3.ART_PRESETS.length;
+      syncModalUI(true);
+      pulseLiveHeader();
+      TagroveV3.toast(viaPaste ? 'Pasted tag icon from clipboard (Ctrl+V)' : 'Updated tag icon (32×32 center-square)', 'success');
+    }
+    document.getElementById('tm-choose-img').addEventListener('click', () => cycleIcon(false));
+    tmRemoveImg.addEventListener('click', () => {
+      if (tmRemoveImg.getAttribute('aria-disabled') === 'true') return;
+      currentTag().iconPreset = null;
+      syncModalUI(true);
+      TagroveV3.toast('Tag icon removed', 'info');
+    });
+
+    // Capture Ctrl+V inside open Tag Editor (mirrors GPUI TagEditorDialog PasteIcon)
+    document.addEventListener('keydown', (e) => {
+      if (!tagModal.classList.contains('is-open')) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        const active = document.activeElement;
+        const inTextField = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
+        if (!inTextField) {
+          e.preventDefault();
+          cycleIcon(true);
+        }
       }
+    });
+
+    // Precision RGBA Picker (Advanced)
+    function applyHsvToTag(dragging = false) {
+      const tag = currentTag();
+      if (!tag) return;
+      const hex8 = hsvToHex8(hsv.h, hsv.s, hsv.v, hsv.a);
+      if (colorSlot === 'bg') tag.bg = hex8;
+      else tag.fg = hex8;
+      syncLiveHeader(dragging);
+      cpSv.style.background = hsvToHex8(hsv.h, 1, 1, 1).slice(0, 7);
+      cpReticle.style.left = `${hsv.s * 100}%`;
+      cpReticle.style.top = `${(1 - hsv.v) * 100}%`;
+      cpHue.value = String(Math.round(hsv.h));
+      cpAlpha.value = String(Math.round(hsv.a * 100));
+      const opaqueRgb = hsvToHex8(hsv.h, hsv.s, hsv.v, 1).slice(0, 7);
+      cpAlpha.style.background = `linear-gradient(90deg, transparent, ${opaqueRgb})`;
+      cpHex.value = hex8.toLowerCase();
+      cpFill.style.background = hex8ToRgbaCss(hex8);
+      document.getElementById('tm-dot-bg').style.background = tag.bg ? hex8ToRgbaCss(tag.bg) : 'transparent';
+      document.getElementById('tm-dot-text').style.background = tag.fg ? hex8ToRgbaCss(tag.fg) : 'transparent';
+      if (!dragging) syncModalUI(true);
+    }
+
+    let draggingSv = false;
+    function pickSv(e, dragging = true) {
+      const rect = cpSv.getBoundingClientRect();
+      hsv.s = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      hsv.v = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
+      applyHsvToTag(dragging);
+    }
+    cpSv.addEventListener('pointerdown', (e) => { draggingSv = true; cpSv.setPointerCapture(e.pointerId); pickSv(e, true); });
+    cpSv.addEventListener('pointermove', (e) => { if (draggingSv) pickSv(e, true); });
+    cpSv.addEventListener('pointerup', () => { if (draggingSv) { draggingSv = false; syncModalUI(true); } });
+
+    cpHue.addEventListener('input', () => { hsv.h = Number(cpHue.value); applyHsvToTag(true); });
+    cpHue.addEventListener('change', () => syncModalUI(true));
+    cpAlpha.addEventListener('input', () => { hsv.a = Number(cpAlpha.value) / 100; applyHsvToTag(true); });
+    cpAlpha.addEventListener('change', () => syncModalUI(true));
+
+    cpHex.addEventListener('change', () => {
+      const raw = cpHex.value.trim().replace(/^#/, '').toUpperCase();
+      if (!raw) {
+        if (colorSlot === 'bg') currentTag().bg = null;
+        else currentTag().fg = null;
+        syncModalUI(true);
+        return;
+      }
+      if (/^[0-9A-F]{6}$/.test(raw) || /^[0-9A-F]{8}$/.test(raw)) {
+        const hex8 = `#${raw.length === 6 ? `${raw}FF` : raw}`;
+        hsv = hex8ToHsv(hex8);
+        applyHsvToTag(false);
+      } else {
+        cpHex.classList.add('is-invalid');
+        cpHexError.style.display = 'block';
+      }
+    });
+
+    document.getElementById('tm-adv-reset-slot').addEventListener('click', () => {
+      const tag = currentTag();
+      if (colorSlot === 'bg') tag.bg = null;
+      else tag.fg = null;
+      syncModalUI(true);
+      TagroveV3.toast(`Reset ${colorSlot === 'bg' ? 'background' : 'text'} colour to theme default`, 'info');
+    });
+
+    // Meta-tags & Belongs Here
+    tmMetaInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const val = tmMetaInput.value.trim().toLowerCase().replace(/\s+/g, '-');
+      const tag = currentTag();
+      if (!val) return;
+      if (val === tag.name) {
+        tmMetaInput.classList.add('is-invalid');
+        tmMetaError.textContent = 'A tag cannot be its own meta-tag.';
+        tmMetaError.style.display = 'block';
+        return;
+      }
+      tmMetaInput.classList.remove('is-invalid');
+      tmMetaError.style.display = 'none';
+      if (!tag.metaTags.includes(val)) tag.metaTags.push(val);
+      tmMetaInput.value = '';
+      syncModalUI(true);
     });
     tmMetaChips.addEventListener('click', (e) => {
-      if (e.target.dataset.remMeta) {
-        currentTag().metaTags = currentTag().metaTags.filter((x) => x !== e.target.dataset.remMeta);
-        syncModalUI();
-      }
+      const rem = e.target.dataset.remMeta;
+      if (!rem) return;
+      const tag = currentTag();
+      tag.metaTags = tag.metaTags.filter((x) => x !== rem);
+      syncModalUI(true);
+    });
+    tmBelongs.addEventListener('click', (e) => {
+      const jump = e.target.closest('[data-jump-tag]');
+      if (jump) openTagModal(Number(jump.dataset.jumpTag));
     });
 
-    // Anchored Delete Tag Popover
-    const tmDelPop = document.getElementById('tm-delete-popover');
-    document.getElementById('tm-delete-trigger').addEventListener('click', (e) => {
-      e.stopPropagation();
-      tmDelPop.classList.toggle('is-open');
-    });
-    document.getElementById('tm-del-cancel').addEventListener('click', () => tmDelPop.classList.remove('is-open'));
+    // Anchored Delete Confirmation Popover inside Footer
+    document.getElementById('tm-del-cancel').addEventListener('click', () => tmDelPopover && tmDelPopover.close());
     document.getElementById('tm-del-confirm').addEventListener('click', () => {
-      const removed = TAGS.splice(editingTagIdx, 1)[0];
+      const tag = currentTag();
+      if (!tag) return;
+      const idx = TAGS.findIndex((t) => t.id === tag.id);
+      if (idx !== -1) TAGS.splice(idx, 1);
       closeTagModal();
       renderTagsTable();
-      TagroveV3.toast(`Deleted tag "${removed.name}"`, 'danger');
+      TagroveV3.toast(`Deleted tag "${tag.name}"`, 'danger');
     });
 
-    tagsTableEl.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-edit-tag]');
-      if (btn) openTagModal(Number(btn.dataset.editTag));
-    });
     document.getElementById('tm-close-x').addEventListener('click', closeTagModal);
     document.getElementById('tm-close-btn').addEventListener('click', closeTagModal);
-    tagModal.addEventListener('click', (e) => {
-      if (e.target === tagModal) closeTagModal();
-      if (!e.target.closest('#tm-delete-anchor')) tmDelPop.classList.remove('is-open');
+    tagModal.addEventListener('click', (e) => { if (e.target === tagModal) closeTagModal(); });
+
+    /* ==================== 5. DUPLICATE MANAGER & RESOLVER MODAL ==================== */
+    const resModal = document.getElementById('resolver-modal');
+    const resGroupsEl = document.getElementById('resolver-groups');
+    const resSaveBtn = document.getElementById('res-save-all');
+    const resHintBar = document.getElementById('res-hint-bar');
+
+    const DUP_GROUPS = [
+      {
+        fileName: 'alpine_moonrise_01.jpg',
+        assets: [
+          { id: 101, path: '/media/photos/2026/alpine_moonrise_01.jpg', current: 'alpine_moonrise_01.jpg', draft: 'alpine_moonrise_01.jpg', staged: null, preset: 0 },
+          { id: 102, path: '/media/archive/copy/alpine_moonrise_01.jpg', current: 'alpine_moonrise_01.jpg', draft: 'alpine_moonrise_01.jpg', staged: null, preset: 0 }
+        ]
+      },
+      {
+        fileName: 'neon_rain_loop.mp4',
+        assets: [
+          { id: 201, path: '/media/videos/clips/neon_rain_loop.mp4', current: 'neon_rain_loop.mp4', draft: 'neon_rain_loop.mp4', staged: null, preset: 5 },
+          { id: 202, path: '/media/videos/exports/neon_rain_loop.mp4', current: 'neon_rain_loop.mp4', draft: 'neon_rain_loop.mp4', staged: null, preset: 5 },
+          { id: 203, path: '/media/archive/raw/neon_rain_loop.mp4', current: 'neon_rain_loop.mp4', draft: 'neon_rain_loop.mp4', staged: null, preset: 5 }
+        ]
+      }
+    ];
+
+    function groupValidation(group) {
+      const keptNames = [];
+      for (const a of group.assets) {
+        if (a.staged === 'delete') continue;
+        const name = (a.staged === 'rename' ? a.draft.trim() : a.current).toLowerCase();
+        keptNames.push(name);
+      }
+      const unique = new Set(keptNames);
+      const hasCollision = unique.size !== keptNames.length;
+      const anyStaged = group.assets.some((a) => a.staged !== null);
+      return { resolved: !hasCollision, hasCollision, anyStaged };
+    }
+
+    function renderResolver() {
+      let stagedCount = 0;
+      let deleteCount = 0;
+      let touchedCollision = false;
+      const totalAssets = DUP_GROUPS.reduce((s, g) => s + g.assets.length, 0);
+      document.getElementById('res-summary-badge').textContent = `${DUP_GROUPS.length} groups · ${totalAssets} assets`;
+      document.getElementById('dup-summary-text').textContent = `${DUP_GROUPS.length} groups · ${totalAssets} files matching duplicate filenames`;
+
+      resGroupsEl.innerHTML = DUP_GROUPS.map((g, gi) => {
+        const val = groupValidation(g);
+        if (val.anyStaged && val.hasCollision) touchedCollision = true;
+        const rows = g.assets.map((a, ai) => {
+          if (a.staged) stagedCount++;
+          if (a.staged === 'delete') deleteCount++;
+          const statusStyle = a.staged === 'delete'
+            ? 'background:var(--danger-subtle);border-color:var(--danger-border);color:var(--danger);'
+            : (a.staged === 'rename' ? 'background:var(--accent-subtle);border-color:var(--accent-border);color:var(--accent-text);' : '');
+          const statusText = a.staged === 'delete' ? 'Pending: delete' : (a.staged === 'rename' ? `Pending: ${a.draft}` : 'Pending: none');
+          const deleting = a.staged === 'delete';
+          return `
+            <div class="group-row" style="align-items:flex-start;">
+              <div style="width:72px;height:54px;border-radius:var(--radius-sm);overflow:hidden;flex-shrink:0;border:1px solid var(--border-subtle);">${TagroveV3.artworkSvg(a.preset)}</div>
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <span class="mono" data-tip="${a.path}" data-tip-mono="true" data-tip-pos="top" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${a.path}</span>
+                  <span class="status-badge" style="${statusStyle}">${statusText}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <input class="input input-sm mono" data-res-draft="${gi}:${ai}" value="${a.draft}" ${deleting ? 'disabled' : ''} style="flex:1;min-width:170px;" />
+                  <button class="btn btn-secondary btn-xs" data-res-act="uuid" data-g="${gi}" data-a="${ai}" type="button"
+                          data-tip="Generate UUID name" data-tip-desc="Unique filename keeping original extension" data-tip-pos="top">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/></svg>
+                    <span>UUID</span>
+                  </button>
+                  <button class="btn btn-secondary btn-xs" data-res-act="rename" data-g="${gi}" data-a="${ai}" type="button">Queue rename</button>
+                  <button class="btn ${deleting ? 'btn-danger-solid' : 'btn-danger-subtle'} btn-xs" data-res-act="delete" data-g="${gi}" data-a="${ai}" type="button">
+                    ${deleting ? 'Unmark delete' : 'Queue delete'}
+                  </button>
+                  ${a.staged ? `<button class="btn btn-ghost btn-xs" data-res-act="clear" data-g="${gi}" data-a="${ai}" type="button">Clear action</button>` : ''}
+                </div>
+              </div>
+            </div>`;
+        }).join('');
+
+        return `
+          <div class="dup-group-card ${val.resolved ? 'is-ready' : ''}">
+            <div class="dup-group-head">
+              <span class="mono" style="font-size:12px;font-weight:600;">${g.fileName}</span>
+              ${val.resolved ? '<span class="ready-pill">READY</span>' : `<span class="mono text-muted" style="font-size:11px;">${g.assets.length} copies</span>`}
+            </div>
+            ${rows}
+          </div>`;
+      }).join('');
+
+      const canSave = stagedCount > 0 && !touchedCollision;
+      resSaveBtn.setAttribute('aria-disabled', String(!canSave));
+      if (stagedCount === 0) {
+        resHintBar.style.color = 'var(--text-secondary)';
+        resHintBar.textContent = 'Queue rename or delete actions so no two files in a group keep the same name, then click Save all.';
+      } else if (touchedCollision) {
+        resHintBar.style.color = 'var(--danger)';
+        resHintBar.textContent = 'Two remaining files in a modified group still share the same filename. Rename or delete one to continue.';
+      } else {
+        resHintBar.style.color = 'var(--accent-text)';
+        resHintBar.textContent = `${stagedCount} staged ${stagedCount === 1 ? 'change' : 'changes'} ready to save${deleteCount ? ` (${deleteCount} file ${deleteCount === 1 ? 'deletion' : 'deletions'})` : ''}.`;
+      }
+    }
+
+    resGroupsEl.addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-res-draft]');
+      if (!inp) return;
+      const [gi, ai] = inp.dataset.resDraft.split(':').map(Number);
+      DUP_GROUPS[gi].assets[ai].draft = inp.value;
     });
 
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (tmDelPop.classList.contains('is-open')) tmDelPop.classList.remove('is-open');
-        else if (tagModal.classList.contains('is-open')) closeTagModal();
-        else if (resModal.classList.contains('is-open')) resModal.classList.remove('is-open');
-        else window.location.href = 'gallery.html';
+    resGroupsEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-res-act]');
+      if (!btn) return;
+      const g = DUP_GROUPS[Number(btn.dataset.g)];
+      const a = g.assets[Number(btn.dataset.a)];
+      const act = btn.dataset.resAct;
+      const ext = a.current.includes('.') ? a.current.slice(a.current.lastIndexOf('.')) : '';
+      if (act === 'uuid') {
+        a.draft = `${Math.random().toString(16).slice(2, 10)}-${a.id}${ext}`;
+        a.staged = 'rename';
+      } else if (act === 'rename') {
+        if (!a.draft.trim()) return;
+        a.staged = 'rename';
+      } else if (act === 'delete') {
+        a.staged = a.staged === 'delete' ? null : 'delete';
+      } else if (act === 'clear') {
+        a.staged = null;
+        a.draft = a.current;
+      }
+      renderResolver();
+    });
+
+    function openResolver() {
+      renderResolver();
+      resModal.classList.add('is-open');
+      TagroveV3.registerLayer('resolver-modal', closeResolver);
+    }
+    function closeResolver() {
+      resModal.classList.remove('is-open');
+      TagroveV3.unregisterLayer('resolver-modal');
+    }
+
+    document.getElementById('btn-open-resolver').addEventListener('click', openResolver);
+    document.getElementById('res-close').addEventListener('click', closeResolver);
+    resModal.addEventListener('click', (e) => { if (e.target === resModal) closeResolver(); });
+
+    document.getElementById('res-discard').addEventListener('click', () => {
+      DUP_GROUPS.forEach((g) => g.assets.forEach((a) => { a.staged = null; a.draft = a.current; }));
+      renderResolver();
+      TagroveV3.toast('Discarded staged changes', 'info');
+    });
+    document.getElementById('res-rescan').addEventListener('click', () => {
+      TagroveV3.toast('Rescanned duplicate groups', 'info');
+    });
+    resSaveBtn.addEventListener('click', () => {
+      if (resSaveBtn.getAttribute('aria-disabled') === 'true') return;
+      const allStaged = DUP_GROUPS.flatMap((g) => g.assets.filter((a) => a.staged));
+      const deletes = allStaged.filter((a) => a.staged === 'delete').length;
+      const commitBatch = () => {
+        DUP_GROUPS.forEach((g) => g.assets.forEach((a) => {
+          if (a.staged === 'rename') a.current = a.draft;
+          a.staged = null;
+        }));
+        closeResolver();
+        TagroveV3.toast(`Committed ${allStaged.length} duplicate resolution ${allStaged.length === 1 ? 'change' : 'changes'}`, 'success');
+      };
+      if (deletes > 0) {
+        openConfirmModal({
+          title: 'Confirm file deletions',
+          desc: `Apply ${allStaged.length} queued changes including permanently deleting ${deletes} ${deletes === 1 ? 'file' : 'files'} from disk?`,
+          okLabel: 'Confirm',
+          onConfirm: commitBatch
+        });
+      } else {
+        commitBatch();
       }
     });
 
-    /* ==================== DUPLICATE RESOLVER MODAL ==================== */
-    const resModal = document.getElementById('resolver-modal');
-    const resRows = document.getElementById('resolver-rows');
-    const DUP_ITEMS = [
-      { path: '/media/photos/2026/alpine_moonrise_01.jpg', draft: 'alpine_moonrise_01.jpg', pending: 'none', preset: 0 },
-      { path: '/media/photos/copy/alpine_moonrise_01.jpg', draft: 'alpine_moonrise_01.jpg', pending: 'none', preset: 0 }
-    ];
-    function renderResolver() {
-      resRows.innerHTML = DUP_ITEMS.map((item, i) => {
-        const statusTone = item.pending === 'delete'
-          ? 'background:var(--danger-subtle);border-color:var(--danger-border);color:var(--danger);'
-          : (item.pending === 'rename' ? 'background:var(--accent-subtle);border-color:var(--accent-border);color:var(--accent);' : '');
-        return `
-          <div class="group-row" style="align-items:flex-start;">
-            <div style="width:76px;height:56px;border-radius:var(--radius-sm);overflow:hidden;flex-shrink:0;">${TagroveV3.artworkSvg(item.preset)}</div>
-            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                <span class="mono" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${item.path}</span>
-                <span class="status-badge" style="${statusTone}">Pending: ${item.pending}</span>
-              </div>
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <input class="input mono" data-res-draft="${i}" value="${item.draft}" style="flex:1;min-width:180px;height:28px;font-size:12px;" />
-                <button class="btn btn-secondary btn-xs" data-res-act="uuid" data-i="${i}" type="button">Generate UUID</button>
-                <button class="btn btn-secondary btn-xs" data-res-act="rename" data-i="${i}" type="button">Queue rename</button>
-                <button class="btn ${item.pending === 'delete' ? 'btn-danger-solid' : 'btn-danger-subtle'} btn-xs" data-res-act="delete" data-i="${i}" type="button">${item.pending === 'delete' ? 'Queued delete' : 'Queue delete'}</button>
-              </div>
-            </div>
-          </div>`;
-      }).join('');
-    }
-    resRows.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-res-act]');
-      if (!btn) return;
-      const i = Number(btn.dataset.i);
-      const act = btn.dataset.resAct;
-      if (act === 'uuid') DUP_ITEMS[i].draft = `7f3c9a12-alpine-${i + 1}.jpg`;
-      if (act === 'rename') DUP_ITEMS[i].pending = DUP_ITEMS[i].pending === 'rename' ? 'none' : 'rename';
-      if (act === 'delete') DUP_ITEMS[i].pending = DUP_ITEMS[i].pending === 'delete' ? 'none' : 'delete';
-      renderResolver();
+    document.getElementById('btn-find-dups').addEventListener('click', () => {
+      const wrap = document.getElementById('dup-op-status');
+      const fill = document.getElementById('dup-op-fill');
+      const text = document.getElementById('dup-op-text');
+      const spin = document.getElementById('dup-op-spinner');
+      const navDup = document.getElementById('nav-duplicates');
+      wrap.classList.add('is-shown');
+      spin.style.display = 'inline-block';
+      navDup.classList.add('is-busy');
+      fill.style.width = '20%';
+      text.textContent = 'Scanning library for duplicate filenames…';
+      setTimeout(() => { fill.style.width = '100%'; }, 160);
+      setTimeout(() => {
+        spin.style.display = 'none';
+        navDup.classList.remove('is-busy');
+        text.textContent = 'Scan complete · Found 2 groups (5 files).';
+        openResolver();
+      }, 420);
     });
-    document.addEventListener('click', (e) => {
-      if (e.target.closest('[data-open-resolver]')) { renderResolver(); resModal.classList.add('is-open'); }
-    });
-    document.getElementById('res-close').addEventListener('click', () => resModal.classList.remove('is-open'));
-    document.getElementById('res-discard').addEventListener('click', () => {
-      DUP_ITEMS.forEach((d) => { d.pending = 'none'; d.draft = 'alpine_moonrise_01.jpg'; });
-      renderResolver();
-      TagroveV3.toast('Discarded queued changes');
-    });
-    document.getElementById('res-save-all').addEventListener('click', () => {
-      resModal.classList.remove('is-open');
-      TagroveV3.toast('Saved queued duplicate actions', 'success');
-    });
-    resModal.addEventListener('click', (e) => { if (e.target === resModal) resModal.classList.remove('is-open'); });
 
+    /* ==================== 6. IMPORT / EXPORT ==================== */
+    function showTransferStatus(msg) {
+      const wrap = document.getElementById('transfer-op-status');
+      wrap.classList.add('is-shown');
+      document.getElementById('transfer-op-text').textContent = msg;
+    }
+    document.getElementById('btn-export-zip').addEventListener('click', () => {
+      const msg = 'Tags exported. Rows: 14,820. Definitions: categories: 4, tags: 8, meta-tag links: 6.';
+      showTransferStatus(msg);
+      TagroveV3.toast('Exported tags-export.zip', 'success');
+    });
+    document.getElementById('btn-import-zip').addEventListener('click', () => {
+      const msg = 'Metadata imported · Matched 14,820 assets, updated 12 tag definitions.';
+      showTransferStatus(msg);
+      TagroveV3.toast('Imported metadata archive', 'success');
+    });
+    document.getElementById('btn-export-db').addEventListener('click', () => {
+      const msg = 'Database bundle exported · Copied library DB and 4 scan root records.';
+      showTransferStatus(msg);
+      TagroveV3.toast('Exported media-backup.zip', 'success');
+    });
+    document.getElementById('btn-restore-db').addEventListener('click', () => {
+      openConfirmModal({
+        title: 'Overwrite current library?',
+        desc: 'Restoring a backup replaces your entire current Tagrove database and scan roots. Original media files on disk are not modified.',
+        okLabel: 'Restore database',
+        onConfirm: () => {
+          showTransferStatus('Database restored from backup bundle.');
+          TagroveV3.toast('Library database restored', 'success');
+        }
+      });
+    });
+
+    /* ==================== 7. DANGER ZONE ==================== */
+    document.getElementById('btn-clear-library').addEventListener('click', () => {
+      openConfirmModal({
+        title: 'Clear entire library?',
+        desc: 'Removes all indexed paths, tags, categories, groups, and favorites from Tagrove. Your media files on disk are never deleted.',
+        okLabel: 'Clear library',
+        onConfirm: () => {
+          const wrap = document.getElementById('danger-op-status');
+          const fill = document.getElementById('danger-op-fill');
+          const text = document.getElementById('danger-op-text');
+          const spin = document.getElementById('danger-op-spinner');
+          wrap.classList.add('is-shown');
+          spin.style.display = 'inline-block';
+          fill.style.width = '30%';
+          text.textContent = 'Clearing library database…';
+          setTimeout(() => { fill.style.width = '100%'; }, 150);
+          setTimeout(() => {
+            spin.style.display = 'none';
+            text.textContent = 'Library cleared · 14,820 indexed rows removed. Files on disk untouched.';
+            TagroveV3.toast('Library database cleared', 'danger');
+          }, 420);
+        }
+      });
+    });
+
+    /* ==================== 8. ABOUT ==================== */
+    document.getElementById('about-source-btn').addEventListener('click', () => TagroveV3.toast('Opened source repository link', 'info'));
+    document.getElementById('about-contact-btn').addEventListener('click', () => TagroveV3.toast('Opened issue tracker link', 'info'));
+
+    /* ==================== GLOBAL ESCAPE FALLBACK (When no overlay open) ==================== */
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (!document.querySelector('.modal-backdrop.is-open') && !document.querySelector('.confirm-popover.is-open')) {
+          window.location.href = 'gallery.html';
+        }
+      }
+    });
+
+    /* ==================== INITIAL RENDER & HASH ROUTING ==================== */
+    renderRoots();
+    renderLanguages();
     renderCategories();
     renderTagsTable();
+
+    const hash = window.location.hash.replace('#', '');
+    if (hash === 'tags-editor') {
+      showPage('tags');
+      setTimeout(() => openTagModal(1), 80);
+    } else if (hash) {
+      showPage(hash);
+    }
   </script>
 </body>
 </html>

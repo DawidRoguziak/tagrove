@@ -120,12 +120,19 @@ impl<V> PictureCache<V> {
         if self.bytes <= self.budget {
             return;
         }
-        let victims: Vec<ThumbnailKey> = self
-            .order
-            .values()
-            .filter(|key| !self.pinned.contains(*key))
-            .cloned()
-            .collect();
+        let mut excess = self.bytes - self.budget;
+        let mut victims = Vec::new();
+        for key in self.order.values() {
+            if excess == 0 {
+                break;
+            }
+            if !self.pinned.contains(key) {
+                if let Some(entry) = self.entries.get(key) {
+                    excess = excess.saturating_sub(entry.bytes);
+                    victims.push(key.clone());
+                }
+            }
+        }
         for key in victims {
             if self.bytes <= self.budget {
                 break;
@@ -166,27 +173,22 @@ impl<V> PictureCache<V> {
     /// `keep: false` that are no longer pinned, and whatever is over the budget now.
     pub fn pin(&mut self, keys: impl IntoIterator<Item = ThumbnailKey>) -> Vec<V> {
         let pinned: HashSet<ThumbnailKey> = keys.into_iter().collect();
-        let released: Vec<ThumbnailKey> = self
-            .pinned
-            .iter()
-            .filter(|key| !pinned.contains(*key))
-            .cloned()
-            .collect();
-        self.pinned = pinned;
+        let previous = std::mem::replace(&mut self.pinned, pinned);
         let mut dropped = Vec::new();
-        for key in released {
-            if self.entries.get(&key).is_some_and(|entry| !entry.keep) {
+        for key in previous {
+            if !self.pinned.contains(&key)
+                && self.entries.get(&key).is_some_and(|entry| !entry.keep)
+            {
                 dropped.extend(self.remove(&key));
             }
         }
-        let used: Vec<ThumbnailKey> = self
-            .pinned
-            .iter()
-            .filter(|key| self.entries.contains_key(*key))
-            .cloned()
-            .collect();
-        for key in used {
-            self.touch(&key);
+        for key in &self.pinned {
+            if let Some(entry) = self.entries.get_mut(key) {
+                self.order.remove(&entry.tick);
+                self.tick += 1;
+                entry.tick = self.tick;
+                self.order.insert(self.tick, key.clone());
+            }
         }
         self.trim(&mut dropped);
         dropped

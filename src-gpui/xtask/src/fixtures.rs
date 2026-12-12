@@ -77,43 +77,62 @@ pub fn run_ffmpeg(args: &[&str]) -> Result<(), String> {
 pub fn encode_playable_fixtures(root: &Path, prefix: &str) -> Result<Playable, String> {
     let gif = root.join(format!("{prefix}.gif"));
     let videos = [1, 2].map(|index| root.join(format!("{prefix}-{index}.mp4")));
-    run_ffmpeg(&[
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-f",
-        "lavfi",
-        "-i",
-        "testsrc=size=96x64:rate=8",
-        "-t",
-        "1",
-        "-y",
-        &gif.to_string_lossy(),
-    ])?;
-    for (index, video) in videos.iter().enumerate() {
-        let video = video.to_string_lossy();
-        let mut args = vec![
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=size=160x90:rate=24",
-            "-t",
-            "8",
-            "-c:v",
-            "mpeg4",
-            "-q:v",
-            "5",
-            "-an",
-        ];
-        if index == 1 {
-            args.extend(["-movflags", "+faststart"]);
+    std::thread::scope(|scope| {
+        let gif_path = &gif;
+        let gif_job = scope.spawn(move || {
+            run_ffmpeg(&[
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=96x64:rate=8",
+                "-t",
+                "1",
+                "-y",
+                &gif_path.to_string_lossy(),
+            ])
+        });
+        let video_jobs: Vec<_> = videos
+            .iter()
+            .enumerate()
+            .map(|(index, video)| {
+                scope.spawn(move || {
+                    let video = video.to_string_lossy();
+                    let mut args = vec![
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "testsrc2=size=160x90:rate=24",
+                        "-t",
+                        "8",
+                        "-c:v",
+                        "mpeg4",
+                        "-q:v",
+                        "5",
+                        "-an",
+                    ];
+                    if index == 1 {
+                        args.extend(["-movflags", "+faststart"]);
+                    }
+                    args.extend(["-y", &video]);
+                    run_ffmpeg(&args)
+                })
+            })
+            .collect();
+        gif_job
+            .join()
+            .map_err(|_| "gif fixture encoder thread panicked".to_owned())??;
+        for job in video_jobs {
+            job.join()
+                .map_err(|_| "video fixture encoder thread panicked".to_owned())??;
         }
-        args.extend(["-y", &video]);
-        run_ffmpeg(&args)?;
-    }
+        Ok::<(), String>(())
+    })?;
     Ok(Playable { gif, videos })
 }
 

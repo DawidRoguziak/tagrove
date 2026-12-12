@@ -706,7 +706,11 @@ pub(crate) mod test_support {
                     .unwrap();
             }
             image::ImageFormat::Png => {
-                let mut encoder = image::codecs::png::PngEncoder::new(&mut bytes);
+                let mut encoder = image::codecs::png::PngEncoder::new_with_quality(
+                    &mut bytes,
+                    image::codecs::png::CompressionType::Fast,
+                    image::codecs::png::FilterType::NoFilter,
+                );
                 encoder.set_exif_metadata(exif).unwrap();
                 encoder
                     .write_image(
@@ -858,6 +862,8 @@ mod tests {
                 "lavfi",
                 "-i",
                 "color=c=blue:s=64x64:d=0.5",
+                "-c:v",
+                "mpeg4",
                 "-pix_fmt",
                 "yuv420p",
                 "-y",
@@ -928,10 +934,16 @@ mod tests {
 
     #[test]
     fn scaled_jpeg_decode_keeps_thumbnail_geometry() {
-        let wide =
-            image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(2_000, 1_000, |x, y| {
-                image::Rgb([(x % 256) as u8, (y % 256) as u8, 90])
-            }));
+        let mut wide_raw = Vec::with_capacity(2_000 * 1_000 * 3);
+        for y in 0..1_000_usize {
+            let gy = (y % 256) as u8;
+            for x in 0..2_000_usize {
+                wide_raw.extend_from_slice(&[(x % 256) as u8, gy, 90]);
+            }
+        }
+        let wide = image::DynamicImage::ImageRgb8(
+            image::RgbImage::from_raw(2_000, 1_000, wide_raw).unwrap(),
+        );
         assert_eq!(thumb_dimensions(wide, image::ImageFormat::Jpeg), (390, 195));
         // Tall images keep the top-biased square crop at full thumbnail size.
         let tall = image::DynamicImage::ImageRgb8(image::RgbImage::new(800, 2_000));
@@ -965,14 +977,32 @@ mod tests {
     /// Stored pixels: red top-left, green top-right, blue bottom-left, white
     /// bottom-right, so every orientation gives a distinct corner order.
     fn quadrants(width: u32, height: u32) -> image::DynamicImage {
-        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(width, height, |x, y| {
-            image::Rgb(match (x < width / 2, y < height / 2) {
-                (true, true) => RED,
-                (false, true) => GREEN,
-                (true, false) => BLUE,
-                (false, false) => WHITE,
-            })
-        }))
+        let w = width as usize;
+        let h = height as usize;
+        let half_w = w / 2;
+        let half_h = h / 2;
+        let mut top_row = Vec::with_capacity(w * 3);
+        for _ in 0..half_w {
+            top_row.extend_from_slice(&RED);
+        }
+        for _ in half_w..w {
+            top_row.extend_from_slice(&GREEN);
+        }
+        let mut bottom_row = Vec::with_capacity(w * 3);
+        for _ in 0..half_w {
+            bottom_row.extend_from_slice(&BLUE);
+        }
+        for _ in half_w..w {
+            bottom_row.extend_from_slice(&WHITE);
+        }
+        let mut raw = Vec::with_capacity(w * h * 3);
+        for _ in 0..half_h {
+            raw.extend_from_slice(&top_row);
+        }
+        for _ in half_h..h {
+            raw.extend_from_slice(&bottom_row);
+        }
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_raw(width, height, raw).unwrap())
     }
 
     /// Colors at the centers of the four quadrants: TL, TR, BL, BR.
@@ -1013,14 +1043,10 @@ mod tests {
     #[test]
     fn exif_orientation_is_applied_on_the_scaled_jpeg_path() {
         let dir = tempfile::tempdir().unwrap();
+        let picture = quadrants(1_040, 780);
         for (orientation, landscape, corners) in ORIENTATION_CASES {
             let source = dir.path().join("source.jpg");
-            write_oriented(
-                &source,
-                &quadrants(1_200, 900),
-                image::ImageFormat::Jpeg,
-                orientation,
-            );
+            write_oriented(&source, &picture, image::ImageFormat::Jpeg, orientation);
             let context = format!("jpeg orientation {orientation:?}");
             let expected = orientation
                 .and_then(|value| Orientation::from_exif(value as u8))
@@ -1049,27 +1075,18 @@ mod tests {
     #[test]
     fn exif_orientation_is_applied_on_the_general_decoder_path() {
         let dir = tempfile::tempdir().unwrap();
+        let picture = quadrants(800, 600);
         for (orientation, landscape, corners) in ORIENTATION_CASES {
             let context = format!("orientation {orientation:?}");
             // A JPEG through `image` itself, as CMYK and 16-bit JPEGs go.
             let jpeg = dir.path().join("source.jpg");
-            write_oriented(
-                &jpeg,
-                &quadrants(1_200, 900),
-                image::ImageFormat::Jpeg,
-                orientation,
-            );
+            write_oriented(&jpeg, &picture, image::ImageFormat::Jpeg, orientation);
             let decoded = super::decode_full(&jpeg).unwrap();
             assert_eq!(decoded.width() > decoded.height(), landscape, "{context}");
             assert_corners(corner_colors(&decoded), corners, &context);
 
             let png = dir.path().join("source.png");
-            write_oriented(
-                &png,
-                &quadrants(1_200, 900),
-                image::ImageFormat::Png,
-                orientation,
-            );
+            write_oriented(&png, &picture, image::ImageFormat::Png, orientation);
             let target = dir.path().join(format!("thumbs/png-{orientation:?}.jpg"));
             super::create_image_thumb(&png, &target).unwrap();
             let thumb = image::open(&target).unwrap();
@@ -1082,6 +1099,7 @@ mod tests {
     #[test]
     fn tall_image_crop_is_decided_on_the_displayed_size() {
         let dir = tempfile::tempdir().unwrap();
+        let picture = quadrants(1_560, 780);
         // Stored landscape 2:1. Rotated by 90 degrees it is a 1:2 portrait,
         // which gets the top-biased square crop.
         for (format, name) in [
@@ -1095,7 +1113,7 @@ mod tests {
                 (Some(6), (390, 390)),
                 (Some(8), (390, 390)),
             ] {
-                write_oriented(&source, &quadrants(1_600, 800), format, orientation);
+                write_oriented(&source, &picture, format, orientation);
                 let target = dir
                     .path()
                     .join(format!("thumbs/{name}-{orientation:?}.jpg"));
@@ -1110,12 +1128,7 @@ mod tests {
         // The crop keeps the displayed top: for orientation 6 that is the
         // stored left edge (red over blue becomes blue left of red).
         let source = dir.path().join("portrait.jpg");
-        write_oriented(
-            &source,
-            &quadrants(1_600, 800),
-            image::ImageFormat::Jpeg,
-            Some(6),
-        );
+        write_oriented(&source, &picture, image::ImageFormat::Jpeg, Some(6));
         let target = dir.path().join("thumbs/portrait.jpg");
         super::create_image_thumb(&source, &target).unwrap();
         let thumb = image::open(&target).unwrap();
@@ -1185,11 +1198,13 @@ mod tests {
                 "-f",
                 "lavfi",
                 "-i",
-                "testsrc2=size=320x240:rate=25",
+                "testsrc2=size=160x120:rate=10",
                 "-t",
-                "6",
+                "5",
                 "-g",
-                "50",
+                "20",
+                "-c:v",
+                "mpeg4",
                 "-pix_fmt",
                 "yuv420p",
                 "-y",
@@ -1218,19 +1233,16 @@ mod tests {
         let outside = tmp.path().join("outside");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
-        let clip = |path: &std::path::Path| {
-            let status = std::process::Command::new(ffmpeg)
-                .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"])
-                .args(["testsrc2=size=160x90:rate=10", "-t", "2", "-c:v", "mpeg4"])
-                .arg(path)
-                .status()
-                .expect("generate video fixture");
-            assert!(status.success());
-        };
         let secret = outside.join("secret.mp4");
         let sibling = root.join("sibling.mp4");
-        clip(&secret);
-        clip(&sibling);
+        let status = std::process::Command::new(ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"])
+            .args(["testsrc2=size=64x36:rate=5", "-t", "2", "-c:v", "mpeg4"])
+            .arg(&secret)
+            .status()
+            .expect("generate video fixture");
+        assert!(status.success());
+        std::fs::copy(&secret, &sibling).unwrap();
         let (listener, url) = loopback_listener();
         let fixtures = reference_fixtures(&url, secret.to_str().unwrap(), "sibling.mp4");
         for (name, content) in &fixtures {
@@ -1238,43 +1250,74 @@ mod tests {
         }
         let watch = OpenWatch::new(&[&secret, &sibling]);
 
-        for (name, _) in &fixtures {
-            let source = root.join(name);
-            assert_eq!(probe_video_duration_ms(ffmpeg, &source), None, "{name}");
-            let thumb = tmp.path().join(format!("{name}.jpg"));
-            for seek in [
-                super::VideoFrameSeek::Keyframe,
-                super::VideoFrameSeek::Exact,
-            ] {
-                assert!(
-                    create_video_thumb(ffmpeg, &source, &thumb, 0.0, seek).is_err(),
-                    "{name}"
-                );
+        // Run the independent reference fixture checks across a small bounded worker pool.
+        let next_fixture = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..6 {
+                scope.spawn(|| loop {
+                    let index = next_fixture.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some((name, _)) = fixtures.get(index) else {
+                        break;
+                    };
+                    let source = root.join(name);
+                    assert_eq!(probe_video_duration_ms(ffmpeg, &source), None, "{name}");
+                    let thumb = tmp.path().join(format!("{name}.jpg"));
+                    for seek in [
+                        super::VideoFrameSeek::Keyframe,
+                        super::VideoFrameSeek::Exact,
+                    ] {
+                        assert!(
+                            create_video_thumb(ffmpeg, &source, &thumb, 0.0, seek).is_err(),
+                            "{name}"
+                        );
+                    }
+                    assert!(!thumb.exists(), "{name} produced a thumbnail");
+                });
             }
-            assert!(!thumb.exists(), "{name} produced a thumbnail");
-            assert!(!connection_arrived(&listener), "{name} reached the network");
-            assert!(!watch.opened(), "{name} opened a file it names");
-        }
+        });
+        assert!(
+            !connection_arrived(&listener),
+            "a fixture reached the network"
+        );
+        assert!(!watch.opened(), "a fixture opened a file it names");
 
         // WebM uses the Matroska demuxer; it is not generated here because it
         // needs an encoder that not every ffmpeg build has.
-        for extension in ["mp4", "mkv", "mov", "avi"] {
-            let source = root.join(format!("real.{extension}"));
-            clip(&source);
-            let duration = probe_video_duration_ms(ffmpeg, &source);
-            assert!(
-                duration.is_some_and(|ms| ms > 1_500),
-                "{extension}: {duration:?}"
-            );
-            let thumb = tmp.path().join(format!("real-{extension}.jpg"));
-            create_video_thumb(ffmpeg, &source, &thumb, 1.0, super::VideoFrameSeek::Exact)
-                .expect("render video thumbnail");
-            assert_eq!(
-                image::image_dimensions(&thumb).unwrap().0,
-                390,
-                "{extension}"
-            );
-        }
+        let real_mp4 = root.join("real.mp4");
+        std::fs::copy(&secret, &real_mp4).unwrap();
+        let root_ref = root.as_path();
+        let real_mp4_ref = real_mp4.as_path();
+        let tmp_ref = tmp.path();
+        std::thread::scope(|scope| {
+            for extension in ["mp4", "mkv", "mov", "avi"] {
+                scope.spawn(move || {
+                    let source = root_ref.join(format!("real.{extension}"));
+                    if extension != "mp4" {
+                        let status = std::process::Command::new(ffmpeg)
+                            .args(["-hide_banner", "-loglevel", "error", "-i"])
+                            .arg(real_mp4_ref)
+                            .args(["-c", "copy", "-y"])
+                            .arg(&source)
+                            .status()
+                            .expect("remux video fixture");
+                        assert!(status.success(), "remux {extension}");
+                    }
+                    let duration = probe_video_duration_ms(ffmpeg, &source);
+                    assert!(
+                        duration.is_some_and(|ms| ms > 1_500),
+                        "{extension}: {duration:?}"
+                    );
+                    let thumb = tmp_ref.join(format!("real-{extension}.jpg"));
+                    create_video_thumb(ffmpeg, &source, &thumb, 1.0, super::VideoFrameSeek::Exact)
+                        .expect("render video thumbnail");
+                    assert_eq!(
+                        image::image_dimensions(&thumb).unwrap().0,
+                        390,
+                        "{extension}"
+                    );
+                });
+            }
+        });
     }
 
     /// An executable shell script standing in for ffmpeg or ffprobe.

@@ -7,7 +7,8 @@ use std::{
 };
 
 use crate::{
-    build_e2e, cargo_dev, e2e, gpui_control, locale, measure, mutants, process, release, USAGE,
+    build_e2e, cargo_dev, e2e, gpui_control, integration, locale, measure, mutants, process,
+    release, unit, USAGE,
 };
 
 /// One command of `cargo xtask`.
@@ -118,6 +119,18 @@ pub const TASKS: &[Task] = &[
             "--all-features",
             "--locked",
         ]),
+    },
+    Task {
+        name: "test:unit",
+        about:
+            "every Rust unit test of the workspace in parallel under a RAM budget (mold when installed)",
+        plan: Plan::Own(unit::main),
+    },
+    Task {
+        name: "test:integration",
+        about:
+            "every Rust integration test of the workspace in parallel under a RAM budget with isolation (mold when installed)",
+        plan: Plan::Own(integration::main),
     },
     Task {
         name: "test:rust",

@@ -1454,6 +1454,7 @@ mod tests {
         let db_path = dir.path().join("media.db");
         let conn = db::open_connection(&db_path).unwrap();
         db::init_schema(&conn).unwrap();
+        conn.execute_batch("BEGIN").unwrap();
         for id in 0..60 {
             let source = dir.path().join(format!("source-{id}.png"));
             fs::write(&source, b"controlled processor fixture").unwrap();
@@ -1464,6 +1465,7 @@ mod tests {
                 db::record_thumbnail_failure(&conn, id, 1, Some("retry fixture")).unwrap();
             }
         }
+        conn.execute_batch("COMMIT").unwrap();
         let mut state = app_state_at(&db_path, &dir.path().join("thumbs"), 1);
         let (scheduler, started) =
             crate::services::thumb_scheduler::test_support::controlled_scheduler(16);
@@ -1661,10 +1663,20 @@ mod tests {
     #[test]
     fn bulk_enqueue_error_restores_limits_while_shared_jobs_are_running() {
         use crate::services::thumb_scheduler::{
-            test_support::{wait_for_pending, WAIT},
+            test_support::{controlled_scheduler_drainable, wait_for_pending, WAIT},
             ThumbnailPriority, MAX_PENDING_JOBS,
         };
-        let (_dir, state, started) = controlled_bulk_state(false);
+        let (_dir, mut state_owned, _) = {
+            let (dir, state, started) = controlled_bulk_state(false);
+            (
+                dir,
+                Arc::try_unwrap(state).unwrap_or_else(|_| panic!("sole owner")),
+                started,
+            )
+        };
+        let (scheduler, started, drain) = controlled_scheduler_drainable(16);
+        state_owned.thumb_scheduler = scheduler;
+        let state = Arc::new(state_owned);
         for id in 0..MAX_PENDING_JOBS {
             state
                 .thumb_scheduler
@@ -1713,17 +1725,19 @@ mod tests {
         assert!(started
             .recv_timeout(std::time::Duration::from_millis(50))
             .is_err());
+        // Let the remaining queued shared jobs drain directly so cleanup does not
+        // serialize thousands of channel round-trips.
+        drain.release_all();
         next.release.send(()).unwrap();
         running.pop().unwrap().release.send(()).unwrap();
-        for _ in 17..MAX_PENDING_JOBS {
-            started
-                .recv_timeout(WAIT)
-                .unwrap()
-                .release
-                .send(())
-                .unwrap();
+        while let Ok(job) = started.try_recv() {
+            let _ = job.release.send(());
         }
         wait_for_pending(&state.thumb_scheduler, 0);
+        while let Ok(job) = started.try_recv() {
+            let _ = job.release.send(());
+        }
+        drain.reset();
         assert_browsing_admission(&state, &started);
     }
 

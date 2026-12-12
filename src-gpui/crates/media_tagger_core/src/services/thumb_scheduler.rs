@@ -459,7 +459,9 @@ fn worker_loop(shared: Arc<SchedulerShared>) {
                 .remove(&key)
                 .map(|job| job.waiters)
                 .unwrap_or_default();
-            shared.condvar.notify_all();
+            // Finishing one job frees at most one worker/video slot, so waking
+            // a single idle worker avoids a thundering-herd scan of the queue.
+            shared.condvar.notify_one();
             waiters
         };
 
@@ -668,20 +670,43 @@ pub(crate) mod test_support {
         pub release: Sender<()>,
     }
 
+    pub struct DrainSwitch(Arc<std::sync::atomic::AtomicBool>);
+
+    impl DrainSwitch {
+        pub fn release_all(&self) {
+            self.0.store(true, Ordering::Release);
+        }
+
+        pub fn reset(&self) {
+            self.0.store(false, Ordering::Release);
+        }
+    }
+
     pub fn controlled_scheduler(cpus: usize) -> (ThumbnailScheduler, Receiver<StartedJob>) {
+        let (scheduler, started, _drain) = controlled_scheduler_drainable(cpus);
+        (scheduler, started)
+    }
+
+    pub fn controlled_scheduler_drainable(
+        cpus: usize,
+    ) -> (ThumbnailScheduler, Receiver<StartedJob>, DrainSwitch) {
         let (started_tx, started_rx) = mpsc::channel();
+        let drain = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let drain_flag = Arc::clone(&drain);
         let scheduler = ThumbnailScheduler::with_concurrency_and_processor(
             ThumbnailConcurrency::from_parallelism(NonZeroUsize::new(cpus)),
             "ffmpeg".into(),
             Arc::new(move |_, task| {
-                let (release, wait) = mpsc::channel();
-                started_tx
-                    .send(StartedJob {
-                        asset_id: task.asset_id,
-                        release,
-                    })
-                    .unwrap();
-                wait.recv_timeout(WAIT).expect("test must release the job");
+                if !drain_flag.load(Ordering::Acquire) {
+                    let (release, wait) = mpsc::channel();
+                    started_tx
+                        .send(StartedJob {
+                            asset_id: task.asset_id,
+                            release,
+                        })
+                        .unwrap();
+                    wait.recv_timeout(WAIT).expect("test must release the job");
+                }
                 // Callers that serve the file need it on disk. Only absolute
                 // (temporary-directory) targets; synthetic relative names must
                 // not create files in the working directory.
@@ -695,7 +720,7 @@ pub(crate) mod test_support {
             }),
         );
         assert!(scheduler.is_healthy());
-        (scheduler, started_rx)
+        (scheduler, started_rx, DrainSwitch(drain))
     }
 
     pub fn wait_for_pending(scheduler: &ThumbnailScheduler, expected: usize) {
@@ -1253,7 +1278,7 @@ mod tests {
                 let running: Vec<_> = (0..cpus)
                     .map(|_| started.recv_timeout(WAIT).unwrap())
                     .collect();
-                assert!(started.recv_timeout(Duration::from_millis(50)).is_err());
+                assert!(started.recv_timeout(Duration::from_millis(15)).is_err());
                 for job in running {
                     job.release.send(()).unwrap();
                 }

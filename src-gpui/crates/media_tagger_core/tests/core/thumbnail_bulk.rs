@@ -33,10 +33,17 @@ fn bulk_render_and_retry_publish_decodable_jpegs_for_temporary_media() {
     let conn = db::open_connection(&db_path).unwrap();
     db::init_schema(&conn).unwrap();
     let image = image::RgbImage::from_pixel(32, 24, image::Rgb([20, 160, 230]));
+    let mut png_bytes = Vec::new();
+    image
+        .write_to(
+            &mut std::io::Cursor::new(&mut png_bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
     let mut prefailed = 0;
     for id in 0..36 {
         let source = dir.path().join(format!("image-{id}.png"));
-        image.save(&source).unwrap();
+        fs::write(&source, &png_bytes).unwrap();
         prefailed = index_fixture(&conn, &source, "image");
     }
     db::record_thumbnail_failure(&conn, prefailed, 1, Some("retry fixture")).unwrap();
@@ -53,7 +60,7 @@ fn bulk_render_and_retry_publish_decodable_jpegs_for_temporary_media() {
             "-f",
             "lavfi",
             "-i",
-            "color=c=blue:s=32x24:d=0.5",
+            "color=c=blue:s=32x24:d=0.1:r=5",
             "-c:v",
             "mpeg4",
             "-threads",
@@ -102,7 +109,7 @@ fn bulk_render_and_retry_publish_decodable_jpegs_for_temporary_media() {
     );
     // Repair the decoder input without re-indexing, so Retry failed exercises
     // the same source-version failure markers as the failed first pass.
-    image.save(&corrupt).unwrap();
+    fs::write(&corrupt, &png_bytes).unwrap();
     let retry = thumb_service::render_failed_thumbnails(&state, &permit, &|_| Ok(())).unwrap();
     assert_eq!(
         (retry.total, retry.processed, retry.generated, retry.failed),

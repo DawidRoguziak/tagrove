@@ -983,7 +983,7 @@ mod tests {
         let tools = fixture.dir.path().join("tools");
         fs::create_dir_all(&tools).unwrap();
         let probe = tools.join("ffprobe");
-        fs::write(&probe, b"#!/bin/sh\nsleep 0.3\n").unwrap();
+        fs::write(&probe, b"#!/bin/sh\nsleep 0.1\n").unwrap();
         fs::set_permissions(&probe, fs::Permissions::from_mode(0o755)).unwrap();
         fixture.state.ffmpeg_path = tools.join("ffmpeg");
 

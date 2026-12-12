@@ -457,7 +457,7 @@ mod tests {
         let executor = ThreadExecutor::new();
         let (sender, receiver) = mpsc::channel();
 
-        for (label, delay) in [("soon", 20_u64), ("later", 400)] {
+        for (label, delay) in [("later", 120_u64), ("soon", 20)] {
             let sender = sender.clone();
             executor.spawn_after(
                 Duration::from_millis(delay),

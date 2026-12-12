@@ -226,7 +226,7 @@ fn every_child_that_starts_is_in_the_list_the_cleanup_takes() {
             "children started after the cleanup took the list: {late:?}"
         );
         for pid in &started {
-            stop_owned_group(*pid).expect("stop");
+            stop_group(Path::new("/proc"), *pid, 100, Duration::from_millis(10)).expect("stop");
         }
         for child in children.begin_stopping() {
             child.wait().expect("collect");

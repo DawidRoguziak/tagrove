@@ -1881,6 +1881,7 @@ fn a_tags_archive_carries_the_definitions_into_another_library() {
     let source = library(2);
     let backend = source.backend();
     let session = everything(backend, "gallery");
+    let tagged_name = session.items[0].file_name.clone();
     backend
         .set_asset_tags(session.items[0].id, vec!["dog".into()], None)
         .unwrap();
@@ -1969,7 +1970,12 @@ fn a_tags_archive_carries_the_definitions_into_another_library() {
         .unwrap()
         .is_some());
     let target_session = everything(other, "gallery");
-    assert_eq!(tags_of(other, target_session.items[0].id), ["dog"]);
+    let imported_asset = target_session
+        .items
+        .iter()
+        .find(|item| item.file_name == tagged_name)
+        .expect("matching asset in target library");
+    assert_eq!(tags_of(other, imported_asset.id), ["dog"]);
 
     // The file only fills gaps: a second import adds nothing.
     let again = other.import_tags_csv(archive).unwrap();

@@ -1637,7 +1637,7 @@ mod selection_spec {
         let dir = tempdir().unwrap();
         let (path, reference_path) = (dir.path().join("media.db"), dir.path().join("ref.db"));
         group_library(&path, ROWS);
-        group_library(&reference_path, ROWS);
+        std::fs::copy(&path, &reference_path).unwrap();
         let mut reference = db::open_connection(&reference_path).unwrap();
         let runtime = DatabaseRuntime::new(path);
         for (generation, key) in [(1, Some("Everything")), (2, None)] {

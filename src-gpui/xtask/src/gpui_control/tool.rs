@@ -34,6 +34,17 @@ pub fn exec(
     timeout_ms: Option<u64>,
     cwd: Option<&std::path::Path>,
 ) -> Result<ToolOutput, ToolError> {
+    exec_with_kill_grace(program, args, env, timeout_ms, cwd, KILL_GRACE)
+}
+
+fn exec_with_kill_grace(
+    program: &str,
+    args: &[String],
+    env: Option<&Env>,
+    timeout_ms: Option<u64>,
+    cwd: Option<&std::path::Path>,
+    kill_grace: Duration,
+) -> Result<ToolOutput, ToolError> {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -53,7 +64,7 @@ pub fn exec(
     })?;
     let stdout = reader(child.stdout.take());
     let stderr = reader(child.stderr.take());
-    let (status, timed_out) = wait_with_timeout(&mut child, timeout_ms);
+    let (status, timed_out) = wait_with_timeout(&mut child, timeout_ms, kill_grace);
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
     let line = std::iter::once(program)
@@ -121,7 +132,11 @@ fn reader<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Strin
 /// Waits for `child`; past `timeout_ms` it is sent SIGTERM, and SIGKILL when it does not end
 /// within [`KILL_GRACE`]. The child is always collected. Returns its status and whether it
 /// ran out of time.
-fn wait_with_timeout(child: &mut Child, timeout_ms: Option<u64>) -> (Option<ExitStatus>, bool) {
+fn wait_with_timeout(
+    child: &mut Child,
+    timeout_ms: Option<u64>,
+    kill_grace: Duration,
+) -> (Option<ExitStatus>, bool) {
     let Some(timeout_ms) = timeout_ms else {
         return (child.wait().ok(), false);
     };
@@ -139,7 +154,7 @@ fn wait_with_timeout(child: &mut Child, timeout_ms: Option<u64>) -> (Option<Exit
     unsafe {
         libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
     }
-    let grace = Instant::now() + KILL_GRACE;
+    let grace = Instant::now() + kill_grace;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return (Some(status), true),
@@ -213,19 +228,21 @@ mod tests {
 
     #[test]
     fn a_program_past_its_timeout_is_ended_and_collected() {
+        assert_eq!(KILL_GRACE, Duration::from_millis(2_000));
         let started = Instant::now();
         // The shell ignores SIGTERM, so the runner has to follow with SIGKILL.
-        let error = exec(
+        let error = exec_with_kill_grace(
             "sh",
-            &strings(&["-c", "trap '' TERM; while :; do sleep 0.05; done"]),
+            &strings(&["-c", "trap '' TERM; while :; do sleep 0.02; done"]),
             None,
-            Some(200),
+            Some(100),
             None,
+            Duration::from_millis(100),
         )
         .expect_err("timed out");
         assert_eq!(error.exit_code, None);
         assert!(
-            error.message.contains("timed out after 200 ms"),
+            error.message.contains("timed out after 100 ms"),
             "{}",
             error.message
         );

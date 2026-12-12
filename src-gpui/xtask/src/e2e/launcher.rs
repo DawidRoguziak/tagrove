@@ -34,7 +34,7 @@ use crate::{
 pub const READY_TIMEOUT_MS: u64 = 45 * 60_000;
 pub const STOP_TIMEOUT_MS: u64 = 90_000;
 /// How long a session that has served READY gets to stop by itself after `stop`.
-const STOP_GRACE_MS: u64 = 5_000;
+pub(super) const STOP_GRACE_MS: u64 = 5_000;
 const POLL: Duration = Duration::from_millis(50);
 /// The prefix of the lines of the session's own output.
 const LABEL: &str = "gpui";
@@ -147,6 +147,7 @@ pub struct Controller {
     ready: AtomicBool,
     /// The outcome of the one stop; held while a stop runs, so a second caller waits for it.
     stopped: Mutex<Option<Result<(), String>>>,
+    stop_grace_ms: u64,
 }
 
 impl Controller {
@@ -162,7 +163,14 @@ impl Controller {
             id: Arc::new(Mutex::new(None)),
             ready: AtomicBool::new(false),
             stopped: Mutex::new(None),
+            stop_grace_ms: STOP_GRACE_MS,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_stop_grace_ms(mut self, ms: u64) -> Self {
+        self.stop_grace_ms = ms;
+        self
     }
 
     /// Whether the daemon has ended (and is collected); a daemon never started counts as ended.
@@ -322,7 +330,7 @@ impl Controller {
                 say(&format!("[{LABEL}] {error}"));
             }
         }
-        let grace = if ready { STOP_GRACE_MS } else { 0 };
+        let grace = if ready { self.stop_grace_ms } else { 0 };
         if !self.gone()? && !settles_within(&mut || self.gone(), grace)? {
             self.terminate();
         }

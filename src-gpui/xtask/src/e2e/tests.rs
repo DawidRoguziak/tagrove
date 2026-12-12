@@ -1424,13 +1424,15 @@ fn ready_daemon() -> (tempfile::TempDir, std::path::PathBuf) {
 
 #[test]
 fn a_ready_daemon_keeps_its_standard_input_and_is_terminated_alone_when_stop_is_not_served() {
+    assert_eq!(super::launcher::STOP_GRACE_MS, 5_000);
     let (directory, binary) = ready_daemon();
-    let controller = super::launcher::Controller::new(directory.path(), &binary, Vec::new());
+    let controller = super::launcher::Controller::new(directory.path(), &binary, Vec::new())
+        .with_stop_grace_ms(150);
 
     let ready = controller.start().expect("READY");
 
     assert_eq!(ready, json!({"id": ID, "evidence": "/synthetic"}));
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    std::thread::sleep(std::time::Duration::from_millis(60));
     assert!(
         !directory.path().join("eof").exists(),
         "the daemon's standard input ended"
@@ -1439,7 +1441,7 @@ fn a_ready_daemon_keeps_its_standard_input_and_is_terminated_alone_when_stop_is_
     let started = std::time::Instant::now();
     assert_eq!(controller.stop(), Ok(()));
     assert!(
-        started.elapsed() >= std::time::Duration::from_secs(4),
+        started.elapsed() >= std::time::Duration::from_millis(120),
         "{:?}",
         started.elapsed()
     );
@@ -1488,6 +1490,9 @@ fn disposition(signal: libc::c_int) -> libc::sighandler_t {
 // a second one (Ctrl-C again while that stop hangs) ends the runner with the default action.
 #[test]
 fn the_first_signal_is_handled_once_and_restores_the_default_action_of_all_three() {
+    let _guard = crate::SIGNAL_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (sender, receiver) = std::sync::mpsc::channel();
     on_signals(move |name, code| {
         let _ = sender.send((name, code));

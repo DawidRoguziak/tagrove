@@ -17,7 +17,7 @@ use media_tagger_client::{
     runtime::{AppRuntime, RuntimeConfig, RuntimeInput, RuntimeRunner},
     theme::ThemeName,
 };
-use media_tagger_core::models::SelectionMutationResult;
+use media_tagger_core::models::{AssetQueryPageResult, SelectionMutationResult};
 
 /// One more than `MATERIALIZE_LIMIT`: a select-all stays a range.
 const COUNT: usize = MATERIALIZE_LIMIT + 1;
@@ -33,14 +33,7 @@ impl Fixture {
     /// selection mode on.
     fn library() -> Self {
         let core = TempCore::start();
-        for index in 0..COUNT {
-            core.write_image(&format!("image-{index:05}.png"));
-        }
-        let summary = core
-            .backend()
-            .scan_folder(TempCore::text(&core.media_dir()))
-            .expect("scan the media directory");
-        assert_eq!(summary.indexed, COUNT);
+        core.seed_synthetic_images(COUNT as i64);
         let executor = Arc::new(ManualExecutor::new());
         let driver = Driver::new(
             AppRuntime::new(RuntimeConfig {
@@ -182,9 +175,31 @@ fn a_range_selection_writes_favorites_through_its_spec_on_the_real_core() {
         "{:?}",
         settled.1
     );
-    for (index, id) in ids.iter().enumerate() {
-        assert_eq!(fx.favorite(*id), index != 3, "asset at {index}");
+    // Verify every single asset through the real query session pages, plus spot-check
+    // `get_asset_details` on both an included and the excluded asset.
+    let mut checked = 0usize;
+    while checked < COUNT {
+        let limit = (COUNT - checked).min(500);
+        match fx
+            .core
+            .backend()
+            .get_asset_query_page(spec.session_id, checked, limit)
+            .expect("read query page")
+        {
+            AssetQueryPageResult::Ready { items, .. } => {
+                assert!(!items.is_empty(), "expected page items at offset {checked}");
+                for (offset, item) in items.iter().enumerate() {
+                    let index = checked + offset;
+                    assert_eq!(item.id, ids[index], "asset id at {index}");
+                    assert_eq!(item.is_favorite, index != 3, "asset at {index}");
+                }
+                checked += items.len();
+            }
+            AssetQueryPageResult::Stale => panic!("session stayed current"),
+        }
     }
+    assert!(!fx.favorite(ids[3]));
+    assert!(fx.favorite(ids[0]));
     // Favorites change neither the members nor the order of the unfiltered result:
     // the session stays and so does the selection.
     assert_eq!(fx.runtime().query().session_id(), Some(spec.session_id));
@@ -219,7 +234,7 @@ fn a_range_selection_survives_a_refresh_of_the_same_session_and_not_a_changed_re
         .backend()
         .scan_folder(TempCore::text(&fx.core.media_dir()))
         .expect("scan the media directory again");
-    assert_eq!(summary.indexed, COUNT + 1);
+    assert_eq!(summary.indexed, 1);
     fx.send(RuntimeInput::RefreshLibrary);
     fx.settle();
     assert_ne!(fx.runtime().query().session_id(), before);

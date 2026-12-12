@@ -5,6 +5,7 @@ mod build_e2e;
 mod cargo_dev;
 mod e2e;
 mod gpui_control;
+mod integration;
 mod locale;
 mod measure;
 mod mutants;
@@ -12,6 +13,7 @@ mod process;
 mod release;
 mod root;
 mod tasks;
+mod unit;
 
 // The libraries of the window driver and of the session runner. A few of their items are used
 // only by their own tests (helpers of the seeds and of the display guard), hence the allowance.
@@ -32,6 +34,11 @@ use std::{ffi::OsString, process::ExitCode};
 
 /// The exit code of a command used the wrong way (sysexits `EX_USAGE`).
 const USAGE: u8 = 64;
+
+/// Serializes unit tests that mutate process-global signal dispositions so they remain
+/// deterministic under in-process test runners (`cargo test`, `cargo xtask test:unit`).
+#[cfg(test)]
+pub(crate) static SIGNAL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn main() -> ExitCode {
     ExitCode::from(run(std::env::args_os().skip(1).collect()))

@@ -332,10 +332,10 @@ fn frame_index(x: usize, y: usize) -> u8 {
 }
 
 /// A GIF of one frame whose descriptor is held to nothing: its screen is
-/// `screen`, the frame's data are `data.1` rows of `data.0` pixels, and its descriptor
-/// says left, top, width and height as given. The encoder writes a frame that fits
-/// its screen; the screen and the descriptor are then written over.
-fn gif_with_frame(screen: (u16, u16), data: (u16, u16), descriptor: [u16; 4]) -> Vec<u8> {
+/// Encodes the base GIF for `screen` and `data` once and returns `(bytes, descriptor_offset)`
+/// so callers varying only the 8-byte image descriptor can patch it in place without repeating
+/// LZW encoding.
+fn gif_template(screen: (u16, u16), data: (u16, u16)) -> (Vec<u8>, usize) {
     let mut bytes = Vec::new();
     {
         let mut encoder =
@@ -365,9 +365,21 @@ fn gif_with_frame(screen: (u16, u16), data: (u16, u16), descriptor: [u16; 4]) ->
         at += 1;
     }
     assert_eq!(bytes[at], 0x2c, "the frame's descriptor");
+    (bytes, at)
+}
+
+fn patch_gif_descriptor(bytes: &mut [u8], at: usize, descriptor: [u16; 4]) {
     for (field, value) in descriptor.iter().enumerate() {
         bytes[at + 1 + 2 * field..][..2].copy_from_slice(&value.to_le_bytes());
     }
+}
+
+/// `screen`, the frame's data are `data.1` rows of `data.0` pixels, and its descriptor
+/// says left, top, width and height as given. The encoder writes a frame that fits
+/// its screen; the screen and the descriptor are then written over.
+fn gif_with_frame(screen: (u16, u16), data: (u16, u16), descriptor: [u16; 4]) -> Vec<u8> {
+    let (mut bytes, at) = gif_template(screen, data);
+    patch_gif_descriptor(&mut bytes, at, descriptor);
     bytes
 }
 
@@ -377,7 +389,7 @@ fn gif_with_frame(screen: (u16, u16), data: (u16, u16), descriptor: [u16; 4]) ->
 fn screen_of(screen: (u16, u16), data: (u16, u16), descriptor: [u16; 4]) -> Vec<u8> {
     let [left, top, width, height] = descriptor.map(usize::from);
     let data_width = usize::from(data.0);
-    let mut pixels = Vec::new();
+    let mut pixels = Vec::with_capacity(usize::from(screen.0) * usize::from(screen.1) * 4);
     for y in 0..usize::from(screen.1) {
         for x in 0..usize::from(screen.0) {
             if x >= left && x - left < width && y >= top && y - top < height {
@@ -978,12 +990,13 @@ fn no_descriptor_of_a_gif_frame_panics_the_decode() {
     let data = (16u16, 12u16);
     let held = u32::from(data.0) * u32::from(data.1);
     let sides = [0u16, 1, 12, 16, 48, 64, 192, 193, 65535];
+    let (mut bytes, at) = gif_template(SCREEN, data);
     for left in [0u16, 1, 63, 64, 65, 65535] {
         for top in [0u16, 1, 47, 48, 49, 65535] {
             for width in sides {
                 for height in sides {
                     let descriptor = [left, top, width, height];
-                    let bytes = gif_with_frame(SCREEN, data, descriptor);
+                    patch_gif_descriptor(&mut bytes, at, descriptor);
                     let pixels = u32::from(width) * u32::from(height);
                     let shown = pixels > 0 && pixels <= held;
 

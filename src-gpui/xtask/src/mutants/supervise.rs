@@ -77,8 +77,18 @@ impl Drop for Signals {
 pub fn supervise(
     command: &mut Command,
     interrupted: impl Fn() -> bool,
+    check: impl FnMut() -> Option<&'static str>,
+    stop: impl FnOnce(&Child),
+) -> u8 {
+    supervise_with_tick(command, interrupted, check, stop, TICK)
+}
+
+fn supervise_with_tick(
+    command: &mut Command,
+    interrupted: impl Fn() -> bool,
     mut check: impl FnMut() -> Option<&'static str>,
     stop: impl FnOnce(&Child),
+    tick: Duration,
 ) -> u8 {
     let Ok(mut child) = command.spawn() else {
         return NOT_STARTED;
@@ -107,7 +117,7 @@ pub fn supervise(
                 }
             }
         }
-        std::thread::sleep(TICK);
+        std::thread::sleep(tick);
     }
 }
 
@@ -142,20 +152,27 @@ mod tests {
         command
     }
 
+    const FAST_TICK: Duration = Duration::from_millis(20);
+
     #[test]
     fn the_childs_code_passes_through_a_signal_maps_to_128_plus_it_a_spawn_error_to_127() {
+        assert_eq!(TICK, Duration::from_millis(200));
         let calm = || false;
-        assert_eq!(supervise(&mut sh("exit 2"), calm, || None, |_| {}), 2);
         assert_eq!(
-            supervise(&mut sh("kill -TERM $$"), calm, || None, |_| {}),
+            supervise_with_tick(&mut sh("exit 2"), calm, || None, |_| {}, FAST_TICK),
+            2
+        );
+        assert_eq!(
+            supervise_with_tick(&mut sh("kill -TERM $$"), calm, || None, |_| {}, FAST_TICK),
             143
         );
         assert_eq!(
-            supervise(
+            supervise_with_tick(
                 &mut Command::new("/nonexistent/program"),
                 calm,
                 || None,
-                |_| {}
+                |_| {},
+                FAST_TICK
             ),
             127
         );
@@ -166,7 +183,7 @@ mod tests {
         let checks = Cell::new(0);
         let stops = Cell::new(0);
         let started = Instant::now();
-        let code = supervise(
+        let code = supervise_with_tick(
             &mut sh("exec sleep 30"),
             || false,
             || {
@@ -177,6 +194,7 @@ mod tests {
                 stops.set(stops.get() + 1);
                 terminate(child);
             },
+            FAST_TICK,
         );
         assert_eq!(code, STOPPED);
         assert_eq!(stops.get(), 1);
@@ -186,11 +204,12 @@ mod tests {
 
     #[test]
     fn a_child_that_ends_by_itself_after_a_stop_still_counts_as_stopped() {
-        let code = supervise(
-            &mut sh("sleep 0.5; exit 0"),
+        let code = supervise_with_tick(
+            &mut sh("sleep 0.08; exit 0"),
             || false,
             || Some("target-mutants passed 80 GiB"),
             |_| {},
+            FAST_TICK,
         );
         assert_eq!(code, STOPPED);
     }
@@ -200,11 +219,12 @@ mod tests {
         // The terminal's SIGINT reaches the child's group as well: the child dies of it while
         // the flag is set, before `check` ran in that tick.
         let stops = Cell::new(0);
-        let code = supervise(
+        let code = supervise_with_tick(
             &mut sh("kill -INT $$"),
             || true,
             || None,
             |_| stops.set(stops.get() + 1),
+            FAST_TICK,
         );
         assert_eq!(code, STOPPED);
         assert_eq!(stops.get(), 0, "the child is gone; nothing to stop");
@@ -212,6 +232,9 @@ mod tests {
 
     #[test]
     fn a_signal_sets_the_flag_while_the_handler_is_installed() {
+        let _guard = crate::SIGNAL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let signals = Signals::install();
         assert!(!signals.interrupted());
         // SAFETY: raise delivers SIGTERM to this thread; the handler only sets the flag.

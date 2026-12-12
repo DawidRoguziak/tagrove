@@ -1068,6 +1068,40 @@ pub mod test_support {
             started.elapsed()
         }
 
+        /// Seeds `rows` plain, un-favorited image assets in one SQLite transaction under
+        /// `/synthetic/library` (no files on disk). Useful when a test needs more than
+        /// `MATERIALIZE_LIMIT` assets in SQLite without writing and scanning thousands of
+        /// PNG files.
+        pub fn seed_synthetic_images(&self, rows: i64) {
+            let conn = media_tagger_core::db::open_connection(&self.data_dir().join("media.db"))
+                .expect("open the profile's database");
+            let tx = conn.unchecked_transaction().expect("begin the seed");
+            tx.execute_batch(&format!(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows})
+                 INSERT INTO assets(
+                   path, file_name, file_name_key, kind, size_bytes, modified_at, width, height,
+                   fingerprint_mtime_ns, is_favorite
+                 )
+                 SELECT
+                   '/synthetic/library/image-' || printf('%05d', i) || '.png',
+                   'image-' || printf('%05d', i) || '.png',
+                   'image-' || printf('%05d', i) || '.png',
+                   'image', 68, 1700000000 + i, 1, 1, (1700000000 + i) * 1000000000, 0
+                 FROM n;
+                 INSERT OR IGNORE INTO scan_roots(path) VALUES ('/synthetic/library');
+                 INSERT INTO asset_scan_roots(asset_id, root_path, last_seen_generation)
+                   SELECT id, '/synthetic/library', 1 FROM assets;"
+            ))
+            .expect("seed synthetic images");
+            tx.commit().expect("commit synthetic images");
+            media_tagger_core::db::bump_library_revision(&conn).expect("bump the revision");
+            assert_eq!(
+                media_tagger_core::db::count_inconsistent_sort_keys(&conn)
+                    .expect("count sort keys"),
+                0
+            );
+        }
+
         /// Holds the core's scan lock as a running scan does, until the returned
         /// value is dropped: on a thread of its own, through the helper a scan
         /// takes it with. Returns once the lock is held. Calls that must not wait

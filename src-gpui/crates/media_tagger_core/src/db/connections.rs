@@ -3,6 +3,19 @@ use super::*;
 /// Total time an ordinary connection waits for a busy SQLite lock.
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
+#[cfg(test)]
+thread_local! {
+    static TEST_BUSY_TIMEOUT: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+fn current_busy_timeout() -> Duration {
+    #[cfg(test)]
+    if let Some(override_timeout) = TEST_BUSY_TIMEOUT.with(std::cell::Cell::get) {
+        return override_timeout;
+    }
+    BUSY_TIMEOUT
+}
+
 /// Busy handler for short user metadata writes. SQLite's default handler
 /// backs off to 100 ms sleeps, so a waiting writer can keep missing the short
 /// gaps between back-to-back scan batches. This one retries every millisecond
@@ -18,7 +31,7 @@ pub(crate) fn poll_busy_lock_quickly(attempt: i32) -> bool {
         }
         started.get().unwrap_or_else(std::time::Instant::now)
     });
-    if started.elapsed() >= BUSY_TIMEOUT {
+    if started.elapsed() >= current_busy_timeout() {
         return false;
     }
     thread::sleep(Duration::from_millis(1));
@@ -63,14 +76,33 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
+    struct BusyTimeoutGuard(Option<Duration>);
+
+    impl BusyTimeoutGuard {
+        fn set(timeout: Duration) -> Self {
+            let previous = TEST_BUSY_TIMEOUT.with(|slot| slot.replace(Some(timeout)));
+            Self(previous)
+        }
+    }
+
+    impl Drop for BusyTimeoutGuard {
+        fn drop(&mut self) {
+            TEST_BUSY_TIMEOUT.with(|slot| slot.set(self.0));
+        }
+    }
+
     #[test]
     fn the_busy_handler_retries_until_the_timeout_and_every_new_wait_gets_a_fresh_budget() {
+        assert_eq!(BUSY_TIMEOUT, Duration::from_secs(5));
+        let budget = Duration::from_millis(60);
+        let _guard = BusyTimeoutGuard::set(budget);
+
         // A wait starts with attempt 0 and retries at once.
         assert!(poll_busy_lock_quickly(0));
 
-        // It keeps retrying and gives up only after BUSY_TIMEOUT has passed.
+        // It keeps retrying and gives up only after the busy timeout has passed.
         let started = Instant::now();
-        let hard_limit = BUSY_TIMEOUT + Duration::from_secs(3);
+        let hard_limit = budget + Duration::from_secs(2);
         let mut attempt = 1;
         while poll_busy_lock_quickly(attempt) {
             assert!(
@@ -80,7 +112,7 @@ mod tests {
             attempt += 1;
         }
         assert!(
-            started.elapsed() >= BUSY_TIMEOUT - Duration::from_millis(100),
+            started.elapsed() >= budget - Duration::from_millis(10),
             "gave up after {:?}, before the busy timeout",
             started.elapsed()
         );
@@ -108,7 +140,7 @@ mod tests {
             .expect("hold the write lock");
 
         let release = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(100));
+            thread::sleep(Duration::from_millis(25));
             holder.execute_batch("COMMIT").expect("release");
         });
         waiter

@@ -82,3 +82,58 @@ opt-level = 2
 
 [profile.dev.package.libsqlite3-sys]
 opt-level = 2
+
+# SVG rasterization and ZIP/deflate run hot in logo, backup, and transfer tests.
+[profile.dev.package.resvg]
+opt-level = 2
+
+[profile.dev.package.usvg]
+opt-level = 2
+
+[profile.dev.package.tiny-skia]
+opt-level = 2
+
+[profile.dev.package.tiny-skia-path]
+opt-level = 2
+
+[profile.dev.package.kurbo]
+opt-level = 2
+
+[profile.dev.package.flate2]
+opt-level = 2
+
+[profile.dev.package.zip]
+opt-level = 2
+
+# GPUI layout, geometry, and text shaping run hot across every window integration test.
+# debug-assertions and overflow-checks stay inherited from [profile.dev] (true), so GPUI's
+# debug_assert! checks remain active while layout/paint frames run several times faster.
+[profile.dev.package.taffy]
+opt-level = 2
+
+[profile.dev.package.gpui]
+opt-level = 2
+
+[profile.dev.package.gpui_platform]
+opt-level = 2
+
+[profile.dev.package.gpui_wgpu]
+opt-level = 2
+
+[profile.dev.package.naga]
+opt-level = 2
+
+[profile.dev.package.smallvec]
+opt-level = 2
+
+[profile.dev.package.cosmic-text]
+opt-level = 2
+
+[profile.dev.package.swash]
+opt-level = 2
+
+[profile.dev.package.etagere]
+opt-level = 2
+
+[profile.dev.package.euclid]
+opt-level = 2

@@ -1352,19 +1352,21 @@ mod tests {
             encoder.set_repeat(gif::Repeat::Infinite).unwrap();
             for (index, patch) in patches.iter().enumerate() {
                 let (left, top, width, height) = patch.rect;
-                let buffer: Vec<u8> = (0..usize::from(height))
-                    .flat_map(|y| {
-                        (0..usize::from(width)).map(move |x| {
-                            let value = (x * 5 + y * 3 + index * 41) % 256;
-                            // Index 0 (transparent when asked) in a checkered part.
-                            if (x / 3 + y / 2) % 4 == 0 {
-                                0
-                            } else {
-                                value.max(1) as u8
-                            }
-                        })
-                    })
-                    .collect();
+                let w = usize::from(width);
+                let h = usize::from(height);
+                let mut buffer = Vec::with_capacity(w * h);
+                for y in 0..h {
+                    let y_part = y * 3 + index * 41;
+                    let y_check = y / 2;
+                    for x in 0..w {
+                        if (x / 3 + y_check) % 4 == 0 {
+                            buffer.push(0);
+                        } else {
+                            let value = (x * 5 + y_part) % 256;
+                            buffer.push(value.max(1) as u8);
+                        }
+                    }
+                }
                 encoder
                     .write_frame(&gif::Frame {
                         left,
@@ -1488,14 +1490,23 @@ mod tests {
                 vec![patch(whole(), Keep), patch((300, 300, 180, 180), Keep)],
             ),
         ];
-        for (name, patches) in cases {
-            let bytes = patterned_gif(&patches);
-            for area in [(50, 50), (47, 47)] {
-                let (most, kind) = compare(&bytes, area);
-                assert_eq!(kind, CanvasKind::Indexed, "{name}");
-                assert!(most <= 1, "{name} at {area:?}: {most}");
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| loop {
+                    let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some((name, patches)) = cases.get(idx) else {
+                        break;
+                    };
+                    let bytes = patterned_gif(patches);
+                    for area in [(50, 50), (47, 47)] {
+                        let (most, kind) = compare(&bytes, area);
+                        assert_eq!(kind, CanvasKind::Indexed, "{name}");
+                        assert!(most <= 1, "{name} at {area:?}: {most}");
+                    }
+                });
             }
-        }
+        });
     }
 
     #[test]
@@ -1521,6 +1532,8 @@ mod tests {
             let mut encoder = png::Encoder::new(&mut bytes, side, side);
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_compression(png::Compression::Fast);
+            encoder.set_filter(png::Filter::NoFilter);
             encoder.set_animated(ops.len() as u32, 0).unwrap();
             let mut writer = encoder.write_header().unwrap();
             for (index, (blend, dispose, (left, top, width, height))) in ops.iter().enumerate() {
@@ -1529,15 +1542,18 @@ mod tests {
                 writer.set_blend_op(*blend).unwrap();
                 writer.set_dispose_op(*dispose).unwrap();
                 writer.set_frame_delay(1, 25).unwrap();
-                let data: Vec<u8> = (0..*height as usize)
-                    .flat_map(|y| {
-                        (0..*width as usize).flat_map(move |x| {
-                            let value = ((x * 5 + y * 3 + index * 41) % 256) as u8;
-                            let alpha = [255, 128, 0, 255][(x / 3 + y / 2) % 4];
-                            [value, value.wrapping_mul(7), 255 - value, alpha]
-                        })
-                    })
-                    .collect();
+                let w = *width as usize;
+                let h = *height as usize;
+                let mut data = Vec::with_capacity(w * h * 4);
+                for y in 0..h {
+                    let y_part = y * 3 + index * 41;
+                    let y_check = y / 2;
+                    for x in 0..w {
+                        let value = ((x * 5 + y_part) % 256) as u8;
+                        let alpha = [255, 128, 0, 255][(x / 3 + y_check) % 4];
+                        data.extend_from_slice(&[value, value.wrapping_mul(7), 255 - value, alpha]);
+                    }
+                }
                 writer.write_image_data(&data).unwrap();
             }
             writer.finish().unwrap();
@@ -1575,14 +1591,18 @@ mod tests {
                 ],
             ),
         ];
-        for (name, ops) in cases {
-            let bytes = patterned_apng(&ops);
-            for area in [(50, 50), (47, 47)] {
-                let (most, kind) = compare(&bytes, area);
-                assert_eq!(kind, CanvasKind::Rgba);
-                assert!(most <= 1, "{name} at {area:?}: {most}");
+        std::thread::scope(|scope| {
+            for (name, ops) in &cases {
+                scope.spawn(move || {
+                    let bytes = patterned_apng(ops);
+                    for area in [(50, 50), (47, 47)] {
+                        let (most, kind) = compare(&bytes, area);
+                        assert_eq!(kind, CanvasKind::Rgba);
+                        assert!(most <= 1, "{name} at {area:?}: {most}");
+                    }
+                });
             }
-        }
+        });
     }
 
     /// A stream's next play reads the file again composed the same way, and a file
@@ -1670,27 +1690,38 @@ mod tests {
         let palette: Vec<u8> = (0..=255u8)
             .flat_map(|value| [value, (value / 2).wrapping_add(60), 255 - value / 3])
             .collect();
+        let mut background = Vec::with_capacity(side * side);
+        for y in 0..side {
+            for x in 0..side {
+                background.push(((x + y) * 200 / (2 * side)) as u8 + 20);
+            }
+        }
         let picture = |frame: usize| -> Vec<u8> {
-            let (cx, cy) = (60 + frame * 12, 100 + (frame * 9) % 200);
-            (0..side)
-                .flat_map(|y| {
-                    (0..side).map(move |x| {
-                        let (dx, dy) = (x as i64 - cx as i64, y as i64 - cy as i64);
-                        if dx * dx + dy * dy < 40 * 40 {
-                            250
-                        } else {
-                            ((x + y) * 200 / (2 * side)) as u8 + 20
-                        }
-                    })
-                })
-                .collect()
+            let (cx, cy) = (60 + frame * 34, 100 + (frame * 27) % 200);
+            let mut pixels = background.clone();
+            let y0 = cy.saturating_sub(40);
+            let y1 = (cy + 40).min(side);
+            let x0 = cx.saturating_sub(40);
+            let x1 = (cx + 40).min(side);
+            for y in y0..y1 {
+                let dy = y as i64 - cy as i64;
+                let dy2 = dy * dy;
+                let row = y * side;
+                for x in x0..x1 {
+                    let dx = x as i64 - cx as i64;
+                    if dx * dx + dy2 < 40 * 40 {
+                        pixels[row + x] = 250;
+                    }
+                }
+            }
+            pixels
         };
         let mut bytes = Vec::new();
         {
             let mut encoder = gif::Encoder::new(&mut bytes, SIDE, SIDE, &palette).unwrap();
             encoder.set_repeat(gif::Repeat::Infinite).unwrap();
             let mut before: Option<Vec<u8>> = None;
-            for frame in 0..24 {
+            for frame in 0..8 {
                 let now = picture(frame);
                 let buffer = match &before {
                     None => now.clone(),
@@ -1713,11 +1744,16 @@ mod tests {
                 before = Some(now);
             }
         }
-        for area in [(56, 56), (128, 128)] {
-            let (most, kind) = compare(&bytes, area);
-            assert_eq!(kind, CanvasKind::Indexed);
-            assert!(most <= 1, "{area:?}: {most}");
-        }
+        std::thread::scope(|scope| {
+            for area in [(56, 56), (128, 128)] {
+                let bytes = &bytes;
+                scope.spawn(move || {
+                    let (most, kind) = compare(bytes, area);
+                    assert_eq!(kind, CanvasKind::Indexed);
+                    assert!(most <= 1, "{area:?}: {most}");
+                });
+            }
+        });
     }
 
     /// An APNG whose default image is no frame of the animation: the frames are

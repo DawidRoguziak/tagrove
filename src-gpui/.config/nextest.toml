@@ -25,19 +25,51 @@ final-status-level = "none"
 slow-timeout = { period = "5s", terminate-after = 2, grace-period = "1s" }
 
 [[profile.mutants.overrides]]
-# The core tests that wait on the clock or on ffmpeg (the busy handler's full 5 s budget, the bulk
-# thumbnail jobs): one 15 s period, still inside cargo-mutants' test timeout.
-filter = 'test(/the_busy_handler_retries_until_the_timeout|bulk_enqueue_error_restores_limits|thumbs::tests::.*(system|video_tools|keyframe)|thumbnail_bulk::/)'
+# The core tests that wait on ffmpeg or bulk thumbnail jobs: one 15 s period, still inside
+# cargo-mutants' test timeout.
+filter = 'test(/bulk_enqueue_error_restores_limits|thumbs::tests::.*(system|video_tools|keyframe)|thumbnail_bulk::/)'
 slow-timeout = { period = "15s", terminate-after = 1, grace-period = "1s" }
 
 [test-groups]
 # wgpu's headless renderer (llvmpipe without a GPU) starts a thread per core for every test.
 renderer = { max-threads = 2 }
+# Cap concurrent media_tagger_gpui lib test processes (~186 MB binary each) so peak RAM stays
+# bounded even on high-core hosts.
+gpui-unit = { max-threads = 4 }
+# Cap concurrent media_tagger_gpui integration test processes (~186 MB binary each) so peak RAM
+# stays bounded even on high-core hosts.
+gpui-integration = { max-threads = 8 }
+# Run large_picture_memory one test at a time so its large-decode allocations never overlap.
+gpui-memory = { max-threads = 1 }
+# Cap concurrent xtask fixture/seed tests that spawn multiple ffmpeg encoders in parallel so
+# peak RAM stays bounded (was >1.4 GB when all 8 ran simultaneously).
+xtask-ffmpeg = { max-threads = 2 }
 
 [[profile.default.overrides]]
 # The headless-renderer tests and the font re-exec test.
-filter = 'test(/^(settings_render|lightbox_render|gallery_position_render|kit|fonts|color_picker)::/) | test(/(the_empty_shell_renders_through_the_headless_renderer|the_suggestion_list_renders_below_the_field|the_tools_divider_is_drawn|the_field_draws_its_states_with_the_theme_tokens)$/)'
+filter = 'test(/^(settings_render|lightbox_render|gallery_position_render|kit|fonts)::/) | test(/(the_parts_are_drawn_with_their_gradients_and_the_checkerboard|the_empty_shell_renders_through_the_headless_renderer|the_suggestion_list_renders_below_the_field|the_tools_divider_is_drawn|the_field_draws_its_states_with_the_theme_tokens)$/)'
 test-group = "renderer"
+
+[[profile.default.overrides]]
+# Isolate large_picture_memory tests so peak RSS stays predictable.
+filter = 'package(media_tagger_gpui) & binary(large_picture_memory)'
+test-group = "gpui-memory"
+
+[[profile.default.overrides]]
+# Bound RAM of media_tagger_gpui unit tests when run under nextest.
+filter = 'package(media_tagger_gpui) & kind(lib)'
+test-group = "gpui-unit"
+
+[[profile.default.overrides]]
+# Bound RAM of media_tagger_gpui integration tests when run under nextest.
+# Placed after `renderer` and `gpui-memory` so those narrower overrides keep precedence.
+filter = 'package(media_tagger_gpui) & kind(test)'
+test-group = "gpui-integration"
+
+[[profile.default.overrides]]
+# Bound RAM of xtask fixture/seed unit tests that invoke parallel ffmpeg encoders.
+filter = 'package(xtask) & test(/^(fixtures|seed)::tests::/)'
+test-group = "xtask-ffmpeg"
 
 [[profile.default.overrides]]
 # Wall-clock properties: give them headroom under a full parallel load.

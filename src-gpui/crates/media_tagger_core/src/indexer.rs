@@ -535,6 +535,8 @@ mod tests {
                 "lavfi",
                 "-i",
                 "color=c=blue:s=64x64:d=0.5",
+                "-c:v",
+                "mpeg4",
                 "-pix_fmt",
                 "yuv420p",
                 "-y",

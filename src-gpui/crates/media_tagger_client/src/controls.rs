@@ -62,8 +62,12 @@ pub use tag_chip::{
     CATEGORY_BADGE_TINT_PERCENT, CUSTOM_CHIP_BORDER_DARK, CUSTOM_CHIP_BORDER_LIGHT,
 };
 pub use tooltip::{
-    tooltip_text, tooltip_visuals, TooltipMark, TooltipPresses, TooltipSite, TooltipText,
-    TooltipVisuals, TITLE_PROPERTIES_THAT_ARE_NOT_TOOLTIPS, TOOLTIP_SHOW_DELAY, TOOLTIP_SITES,
+    place_tooltip, tooltip_text, tooltip_visuals, PlacedTooltip, TooltipContent, TooltipMark,
+    TooltipPlacement, TooltipPresses, TooltipRect, TooltipSite, TooltipSize, TooltipText,
+    TooltipVisuals, TooltipWarmup, TooltipWarmupState, TOOLTIP_ANCHOR_GAP, TOOLTIP_COLD_DELAY,
+    TOOLTIP_COOLDOWN, TOOLTIP_ENTER_DURATION, TOOLTIP_EXIT_DURATION, TOOLTIP_FOCUS_DELAY,
+    TOOLTIP_MAX_WIDTH, TOOLTIP_MONO_MAX_WIDTH, TOOLTIP_SHOW_DELAY, TOOLTIP_SITES,
+    TOOLTIP_SLIDE_DISTANCE, TOOLTIP_VIEWPORT_MARGIN, TOOLTIP_WARM_DELAY,
 };
 
 use crate::theme::{Rgba, ThemeTokens};

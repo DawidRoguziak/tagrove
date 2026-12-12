@@ -48,6 +48,7 @@ pub fn init(cx: &mut App) {
     motion::init(cx);
     layers::init(cx);
     focus_visible::init(cx);
+    tooltip::init(cx);
     text_input::init(cx);
     slider::init(cx);
     color_picker::init(cx);

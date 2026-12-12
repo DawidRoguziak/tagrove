@@ -10,18 +10,26 @@ use std::time::Duration;
 
 use gpui::{
     div, point, prelude::*, px, Bounds, Context, Entity, FocusHandle, Modifiers, MouseButton,
-    Pixels, Point, TestAppContext, VisualTestContext, Window,
+    MouseExitEvent, Pixels, Point, TestAppContext, VisualTestContext, Window,
 };
 use media_tagger_client::{
-    controls::{tooltip_visuals, TOOLTIP_SHOW_DELAY},
+    controls::{
+        tooltip_visuals, TooltipContent, TooltipPlacement, TOOLTIP_COOLDOWN,
+        TOOLTIP_ENTER_DURATION, TOOLTIP_EXIT_DURATION, TOOLTIP_FOCUS_DELAY, TOOLTIP_SHOW_DELAY,
+        TOOLTIP_WARM_DELAY,
+    },
     icons::IconName,
+    prefs::MotionPreference,
     theme::ThemeName,
 };
 use media_tagger_gpui::ui::{
     self,
     button::Button,
-    layers, theme,
-    tooltip::{tooltip_selector, TooltipExt, TOOLTIP_SELECTOR},
+    layers, motion, theme,
+    tooltip::{
+        debug_last_opacity, tooltip_selector, TooltipExt, TooltipOptions, TOOLTIP_CLOSING_SELECTOR,
+        TOOLTIP_HINT_SELECTOR, TOOLTIP_SELECTOR, TOOLTIP_SHORTCUT_SELECTOR,
+    },
 };
 
 const SETTINGS: &str = "Open settings";
@@ -38,6 +46,15 @@ const STATUS: &str = "Copy";
 const STATUS_CHANGED: &str = "Copied to the clipboard";
 const ROWS: [&str; 2] = ["first.png", "second.png"];
 const LONG: &str = "/media/synthetic/holiday pictures/2019/a folder with a rather long name/and another one below it/IMG_20190704_184512_edited_final.jpeg";
+const NEIGHBOR: &str = "Open tag list";
+const TIER1_KBD_LABEL: &str = "Fullscreen";
+const TIER1_KBD: &str = "F";
+const TIER2_LABEL: &str = "Search by tags";
+const TIER2_HINT: &str = "Prefix - to exclude; use tags:0 for untagged";
+const TIER2_KBD: &str = "Ctrl K";
+const TOP_EDGE: &str = "Top edge";
+const LEFT_EDGE: &str = "Left edge";
+const RIGHT_EDGE: &str = "Right edge";
 
 /// A window with the elements the cases hover.
 struct Board {
@@ -52,6 +69,9 @@ struct Board {
     like_pending: bool,
     /// The title of an element that is no button.
     status: &'static str,
+    /// Simulated Tier 3 live slider drag state.
+    slider_dragging: bool,
+    tile_size: u32,
 }
 
 impl Board {
@@ -65,6 +85,8 @@ impl Board {
             liked: false,
             like_pending: false,
             status: STATUS,
+            slider_dragging: false,
+            tile_size: 180,
         }
     }
 
@@ -246,6 +268,85 @@ impl Render for Board {
                     .top(px(40.0))
                     .size(px(20.0)),
             )
+            // Adjacent button for testing cold -> warm -> cooldown handoff.
+            .child(
+                div().absolute().left(px(100.0)).top(px(40.0)).child(
+                    Button::icon("neighbor", IconName::Tag, "Tag list")
+                        .tooltip(NEIGHBOR)
+                        .debug_selector("neighbor"),
+                ),
+            )
+            // Tier 1 + shortcut, Tier 2 + hint + shortcut, Tier 3 mono overflow & live drag.
+            .child(
+                div().absolute().left(px(500.0)).top(px(140.0)).child(
+                    Button::icon("tier1-kbd", IconName::Fullscreen, TIER1_KBD_LABEL)
+                        .tooltip_content(TooltipContent::with_shortcut(TIER1_KBD_LABEL, TIER1_KBD))
+                        .debug_selector("tier1-kbd"),
+                ),
+            )
+            .child(
+                div().absolute().left(px(560.0)).top(px(140.0)).child(
+                    Button::icon("tier2", IconName::Search, TIER2_LABEL)
+                        .tooltip_content(TooltipContent::tier2_with_shortcut(
+                            TIER2_LABEL,
+                            TIER2_HINT,
+                            TIER2_KBD,
+                        ))
+                        .debug_selector("tier2"),
+                ),
+            )
+            .child(
+                div()
+                    .id("tier3-mono")
+                    .debug_selector(|| "tier3-mono".to_owned())
+                    .absolute()
+                    .left(px(500.0))
+                    .top(px(200.0))
+                    .w(px(120.0))
+                    .h(px(20.0))
+                    .tooltip_content(TooltipContent::mono(LONG), TooltipPlacement::Bottom, cx),
+            )
+            .child(
+                div()
+                    .id("live-slider")
+                    .debug_selector(|| "live-slider".to_owned())
+                    .absolute()
+                    .left(px(500.0))
+                    .top(px(260.0))
+                    .w(px(120.0))
+                    .h(px(24.0))
+                    .tooltip_with_options(
+                        TooltipContent::live(format!("Tile size · {} px", self.tile_size), None),
+                        TooltipOptions::new(TooltipPlacement::Bottom)
+                            .live_drag(self.slider_dragging),
+                        cx,
+                    ),
+            )
+            // Edge buttons for auto-flip & viewport safety clamping tests.
+            .child(
+                div().absolute().left(px(360.0)).top(px(4.0)).child(
+                    Button::icon("top-edge", IconName::Settings, TOP_EDGE)
+                        .tooltip(TOP_EDGE)
+                        .tooltip_placement(TooltipPlacement::Top)
+                        .debug_selector("top-edge"),
+                ),
+            )
+            .child(
+                div().absolute().left(px(4.0)).top(px(240.0)).child(
+                    Button::icon("left-edge", IconName::Settings, LEFT_EDGE)
+                        .tooltip(LEFT_EDGE)
+                        .tooltip_placement(TooltipPlacement::Left)
+                        .debug_selector("left-edge"),
+                ),
+            )
+            .child(
+                div().absolute().right(px(4.0)).top(px(240.0)).child(
+                    Button::icon("right-edge", IconName::Settings, RIGHT_EDGE)
+                        .tooltip(RIGHT_EDGE)
+                        .tooltip_placement(TooltipPlacement::Right)
+                        .debug_selector("right-edge"),
+                ),
+            )
     }
 }
 
@@ -302,10 +403,13 @@ fn a_tooltip_shows_once_the_pointer_has_rested_for_the_delay(cx: &mut TestAppCon
 
     let panel = tooltip(SETTINGS, &mut cx).expect("the tooltip of the button");
     let visuals = tooltip_visuals(media_tagger_client::theme::Theme::default().tokens());
-    // Right of the pointer and below it, clear of the arrow.
-    assert_eq!(
-        panel.origin,
-        button.center() + point(px(1.0 + visuals.offset_x), px(1.0 + visuals.offset_y))
+    // Settle the 90ms enter animation and check element-anchored placement below `button`.
+    wait(TOOLTIP_ENTER_DURATION, &mut cx);
+    let settled = tooltip(SETTINGS, &mut cx).expect("settled tooltip");
+    assert_eq!(settled.origin.y, button.bottom() + px(visuals.anchor_gap));
+    assert!(
+        settled.origin.x >= px(visuals.viewport_margin),
+        "clamped inside left viewport margin: {settled:?}"
     );
     // One line of small text inside the padding and the border.
     assert_eq!(
@@ -416,17 +520,14 @@ fn a_press_with_the_pointer_over_the_tooltip_takes_it_away(cx: &mut TestAppConte
 
     let at = rested + point(px(3.0), px(3.0));
     hover(at, &mut cx);
-    let area = bounds(TOOLTIP_SELECTOR, &mut cx);
-    assert!(
-        area.contains(&at) && field.contains(&at),
-        "the pointer is on the field and over its tooltip: {area:?} {field:?}"
-    );
     assert!(tooltip(FIELD, &mut cx).is_some(), "a move keeps it");
 
-    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    // Clicking either inside the trigger or directly over the tooltip panel takes it away.
+    let area = bounds(TOOLTIP_SELECTOR, &mut cx);
+    cx.simulate_mouse_down(area.center(), MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
     assert!(!any_tooltip(&mut cx));
-    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(area.center(), MouseButton::Left, Modifiers::none());
     wait(TOOLTIP_SHOW_DELAY * 2, &mut cx);
     assert!(!any_tooltip(&mut cx));
 
@@ -614,7 +715,10 @@ fn the_tooltip_of_a_toggle_takes_the_new_title_when_the_reply_comes_late(cx: &mu
     like_answered(&board, &mut cx);
     assert!(tooltip(LIKE_OFF, &mut cx).is_none());
     let after = tooltip(LIKE_ON, &mut cx).expect("the title after the reply");
-    assert_eq!(after.origin, before.origin, "it stays where it appeared");
+    assert_eq!(
+        after.origin.y, before.origin.y,
+        "stays anchored on the same side"
+    );
     assert_ne!(after.size.width, before.size.width, "as wide as its text");
 }
 
@@ -691,12 +795,16 @@ fn a_tooltip_that_shows_follows_the_title_of_its_element(cx: &mut TestAppContext
         cx.run_until_parked();
     };
     rest_on("status", &mut cx);
+    wait(TOOLTIP_ENTER_DURATION, &mut cx);
     let before = tooltip(STATUS, &mut cx).expect("the title");
 
     set(STATUS_CHANGED, &mut cx);
     assert!(tooltip(STATUS, &mut cx).is_none(), "the old title");
     let after = tooltip(STATUS_CHANGED, &mut cx).expect("the new title");
-    assert_eq!(after.origin, before.origin, "it stays where it appeared");
+    assert_eq!(
+        after.origin.y, before.origin.y,
+        "stays anchored on the same side"
+    );
     assert!(after.size.width > before.size.width, "as wide as its text");
     set(STATUS, &mut cx);
     assert_eq!(tooltip(STATUS, &mut cx), Some(before));
@@ -899,17 +1007,19 @@ fn a_tooltip_stays_inside_the_window(cx: &mut TestAppContext) {
     );
     let button = bounds("corner", &mut cx);
     rest_on("corner", &mut cx);
+    wait(TOOLTIP_ENTER_DURATION, &mut cx);
 
+    let visuals = tooltip_visuals(media_tagger_client::theme::Theme::default().tokens());
     let panel = tooltip(CORNER, &mut cx).expect("the tooltip in the corner");
     assert!(
-        panel.left() >= viewport.left()
-            && panel.top() >= viewport.top()
-            && panel.right() <= viewport.right()
-            && panel.bottom() <= viewport.bottom(),
-        "{panel:?} leaves {viewport:?}"
+        panel.left() >= viewport.left() + px(visuals.viewport_margin)
+            && panel.top() >= viewport.top() + px(visuals.viewport_margin)
+            && panel.right() <= viewport.right() - px(visuals.viewport_margin)
+            && panel.bottom() <= viewport.bottom() - px(visuals.viewport_margin),
+        "{panel:?} violates 8px safety margin of {viewport:?}"
     );
-    // It is drawn on the other side of the pointer instead.
-    assert!(panel.right() < button.center().x && panel.bottom() < button.center().y);
+    // Flipped above the bottom-corner trigger instead of overflowing below it.
+    assert!(panel.bottom() <= button.top() - px(visuals.anchor_gap));
 }
 
 #[gpui::test]
@@ -949,16 +1059,18 @@ fn an_element_inside_another_shows_its_own_tooltip(cx: &mut TestAppContext) {
     assert!(tooltip(FIELD, &mut cx).is_none());
 
     // From the parent's shown tooltip to the child: the child's replaces it after the
-    // delay, and the parent's is back when the pointer returns to the parent.
+    // warm handoff delay, and returning to the parent warms back to the parent's tooltip.
     hover(point(px(500.0), px(500.0)), &mut cx);
+    wait(TOOLTIP_COOLDOWN, &mut cx);
     rest_on("submit", &mut cx);
     assert!(tooltip(FIELD, &mut cx).is_some());
     hover(clear, &mut cx);
-    wait(TOOLTIP_SHOW_DELAY, &mut cx);
+    wait(TOOLTIP_WARM_DELAY, &mut cx);
     assert!(tooltip(CLEAR, &mut cx).is_some());
     assert!(tooltip(FIELD, &mut cx).is_none());
     let submit = bounds("submit", &mut cx).center();
     hover(submit, &mut cx);
+    wait(TOOLTIP_WARM_DELAY, &mut cx);
     assert!(tooltip(CLEAR, &mut cx).is_none());
     assert!(tooltip(FIELD, &mut cx).is_some());
 }
@@ -992,4 +1104,350 @@ fn a_tooltip_shows_in_both_themes(cx: &mut TestAppContext) {
     }
     // The measures are the same; the colours are the theme's (client crate).
     assert_eq!(sizes[0], sizes[1]);
+}
+
+#[gpui::test]
+fn warmup_cold_450ms_then_warm_100ms_then_cooldown_600ms_resets_to_cold(cx: &mut TestAppContext) {
+    let (_board, mut cx) = open(cx);
+
+    // 1. Cold hover on settings: 450ms.
+    hover(bounds("settings", &mut cx).center(), &mut cx);
+    wait(TOOLTIP_SHOW_DELAY - Duration::from_millis(1), &mut cx);
+    assert!(!any_tooltip(&mut cx), "cold hover 1ms early");
+    wait(Duration::from_millis(1), &mut cx);
+    assert!(tooltip(SETTINGS, &mut cx).is_some());
+
+    // 2. Direct move onto neighbor: warm 100ms handoff.
+    hover(bounds("neighbor", &mut cx).center(), &mut cx);
+    wait(TOOLTIP_WARM_DELAY - Duration::from_millis(1), &mut cx);
+    assert!(
+        tooltip(NEIGHBOR, &mut cx).is_none(),
+        "warm handoff 1ms early"
+    );
+    wait(Duration::from_millis(1), &mut cx);
+    assert!(tooltip(NEIGHBOR, &mut cx).is_some());
+
+    // 3. Leave and return within 600ms cooldown: still warm (100ms).
+    hover(point(px(500.0), px(500.0)), &mut cx);
+    wait(TOOLTIP_COOLDOWN - Duration::from_millis(50), &mut cx);
+    hover(bounds("settings", &mut cx).center(), &mut cx);
+    wait(TOOLTIP_WARM_DELAY, &mut cx);
+    assert!(
+        tooltip(SETTINGS, &mut cx).is_some(),
+        "inside cooldown stays warm"
+    );
+
+    // 4. Leave and let full 600ms cooldown expire: next hover is cold (450ms).
+    hover(point(px(500.0), px(500.0)), &mut cx);
+    wait(TOOLTIP_COOLDOWN, &mut cx);
+    hover(bounds("neighbor", &mut cx).center(), &mut cx);
+    wait(TOOLTIP_WARM_DELAY, &mut cx);
+    assert!(
+        tooltip(NEIGHBOR, &mut cx).is_none(),
+        "after cooldown 100ms is too early"
+    );
+    wait(TOOLTIP_SHOW_DELAY - TOOLTIP_WARM_DELAY, &mut cx);
+    assert!(tooltip(NEIGHBOR, &mut cx).is_some());
+}
+
+#[gpui::test]
+fn three_tier_tooltips_render_shortcut_hint_and_mono_overflow_widths(cx: &mut TestAppContext) {
+    let (_board, mut cx) = open(cx);
+    let visuals = tooltip_visuals(media_tagger_client::theme::Theme::default().tokens());
+
+    // Tier 1 + shortcut keycap.
+    rest_on("tier1-kbd", &mut cx);
+    wait(TOOLTIP_ENTER_DURATION, &mut cx);
+    let t1 = tooltip(TIER1_KBD_LABEL, &mut cx).expect("tier 1 + shortcut");
+    assert!(cx.debug_bounds(TOOLTIP_SHORTCUT_SELECTOR).is_some());
+    assert!(cx.debug_bounds(TOOLTIP_HINT_SELECTOR).is_none());
+    assert!(t1.size.width <= px(visuals.max_width));
+
+    // Tier 2 + behavior hint + shortcut keycap.
+    hover(bounds("tier2", &mut cx).center(), &mut cx);
+    wait(TOOLTIP_WARM_DELAY, &mut cx);
+    let t2 = tooltip(TIER2_LABEL, &mut cx).expect("tier 2 tooltip");
+    assert!(cx.debug_bounds(TOOLTIP_SHORTCUT_SELECTOR).is_some());
+    assert!(cx.debug_bounds(TOOLTIP_HINT_SELECTOR).is_some());
+    assert!(t2.size.width <= px(visuals.max_width));
+    assert!(
+        t2.size.height > t1.size.height,
+        "tier 2 with hint is taller than tier 1: {t2:?} vs {t1:?}"
+    );
+
+    // Tier 3 mono overflow expands up to 320px (`mono_max_width`).
+    hover(bounds("tier3-mono", &mut cx).center(), &mut cx);
+    wait(TOOLTIP_WARM_DELAY, &mut cx);
+    let t3 = tooltip(LONG, &mut cx).expect("tier 3 mono tooltip");
+    assert_eq!(t3.size.width, px(visuals.mono_max_width));
+    assert!(cx.debug_bounds(TOOLTIP_HINT_SELECTOR).is_none());
+}
+
+#[gpui::test]
+fn keyboard_focus_visible_shows_tooltip_after_200ms_and_dismisses_on_key_or_blur(
+    cx: &mut TestAppContext,
+) {
+    let (_board, mut cx) = open(cx);
+    assert!(!any_tooltip(&mut cx));
+
+    // Tab moves keyboard focus onto the first tab stop ("settings" button).
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert!(!any_tooltip(&mut cx), "focus tooltip waits 200ms");
+
+    wait(TOOLTIP_FOCUS_DELAY - Duration::from_millis(1), &mut cx);
+    assert!(!any_tooltip(&mut cx), "1ms early");
+    wait(Duration::from_millis(1), &mut cx);
+    assert!(
+        tooltip(SETTINGS, &mut cx).is_some(),
+        "keyboard focus-visible reveals tooltip after 200ms"
+    );
+
+    // Pressing any key dismisses the focus tooltip immediately (0ms).
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!any_tooltip(&mut cx));
+
+    // Tabbing again moves focus to another control and reveals its tooltip after 200ms
+    // (or cycles through buttons); clicking clears focus-visible so mouse click never opens one.
+    let settings_center = bounds("settings", &mut cx).center();
+    cx.simulate_click(settings_center, Modifiers::none());
+    cx.run_until_parked();
+    wait(TOOLTIP_FOCUS_DELAY * 2, &mut cx);
+    assert!(
+        !any_tooltip(&mut cx),
+        "mouse click focus must never trigger focus-visible tooltip"
+    );
+}
+
+#[gpui::test]
+fn auto_flip_and_viewport_clamping_work_on_all_four_edges(cx: &mut TestAppContext) {
+    let (_board, mut cx) = open(cx);
+    let visuals = tooltip_visuals(media_tagger_client::theme::Theme::default().tokens());
+    let viewport = Bounds::new(
+        Point::default(),
+        cx.update(|window, _| window.viewport_size()),
+    );
+
+    // Top edge prefers Top -> flips to Bottom.
+    let top_btn = bounds("top-edge", &mut cx);
+    rest_on("top-edge", &mut cx);
+    wait(TOOLTIP_ENTER_DURATION, &mut cx);
+    let p = tooltip(TOP_EDGE, &mut cx).expect("top-edge tooltip");
+    assert!(p.top() >= top_btn.bottom() + px(visuals.anchor_gap));
+
+    // Left edge prefers Left -> flips to Right.
+    let left_btn = bounds("left-edge", &mut cx);
+    hover(left_btn.center(), &mut cx);
+    wait(TOOLTIP_WARM_DELAY + TOOLTIP_ENTER_DURATION, &mut cx);
+    let p = tooltip(LEFT_EDGE, &mut cx).expect("left-edge tooltip");
+    assert!(p.left() >= left_btn.right() + px(visuals.anchor_gap));
+
+    // Right edge prefers Right -> flips to Left.
+    let right_btn = bounds("right-edge", &mut cx);
+    hover(right_btn.center(), &mut cx);
+    wait(TOOLTIP_WARM_DELAY + TOOLTIP_ENTER_DURATION, &mut cx);
+    let p = tooltip(RIGHT_EDGE, &mut cx).expect("right-edge tooltip");
+    assert!(p.right() <= right_btn.left() - px(visuals.anchor_gap));
+    assert!(p.right() <= viewport.right() - px(visuals.viewport_margin));
+}
+
+#[gpui::test]
+fn reduced_motion_collapses_enter_and_exit_animations_to_0ms_while_preserving_warmup(
+    cx: &mut TestAppContext,
+) {
+    let (_board, mut cx) = open(cx);
+
+    // Full motion: normal leave enters 70ms closing fade (`TOOLTIP_CLOSING_SELECTOR`).
+    cx.update(|_, cx| motion::set_active(MotionPreference::Full, cx));
+    cx.run_until_parked();
+    rest_on("settings", &mut cx);
+    wait(TOOLTIP_ENTER_DURATION, &mut cx);
+    let settled_opacity = cx.update(|window, cx| debug_last_opacity(window, cx));
+    assert_eq!(settled_opacity, 1.0);
+
+    hover(point(px(500.0), px(500.0)), &mut cx);
+    assert!(!any_tooltip(&mut cx));
+    assert!(
+        cx.debug_bounds(TOOLTIP_CLOSING_SELECTOR).is_some(),
+        "normal leave fades out over 70ms under full motion"
+    );
+    wait(TOOLTIP_EXIT_DURATION, &mut cx);
+    assert!(cx.debug_bounds(TOOLTIP_CLOSING_SELECTOR).is_none());
+
+    // Reduced motion: warmup delay stays 450ms, enter & exit collapse to 0ms.
+    wait(TOOLTIP_COOLDOWN, &mut cx);
+    cx.update(|_, cx| motion::set_active(MotionPreference::Reduce, cx));
+    cx.run_until_parked();
+
+    hover(bounds("settings", &mut cx).center(), &mut cx);
+    wait(TOOLTIP_SHOW_DELAY - Duration::from_millis(1), &mut cx);
+    assert!(!any_tooltip(&mut cx), "warmup delay still 450ms");
+    wait(Duration::from_millis(1), &mut cx);
+    assert!(tooltip(SETTINGS, &mut cx).is_some());
+    let instant_opacity = cx.update(|window, cx| debug_last_opacity(window, cx));
+    assert_eq!(instant_opacity, 1.0, "enter snaps immediately to opacity 1");
+
+    hover(point(px(500.0), px(500.0)), &mut cx);
+    assert!(!any_tooltip(&mut cx));
+    assert!(
+        cx.debug_bounds(TOOLTIP_CLOSING_SELECTOR).is_none(),
+        "exit snaps immediately without 70ms closing layer"
+    );
+}
+
+#[gpui::test]
+fn live_drag_tier3_updates_in_place_while_pointer_button_is_held(cx: &mut TestAppContext) {
+    let (board, mut cx) = open(cx);
+    let slider = bounds("live-slider", &mut cx).center();
+
+    // Start active drag with pointer button held: explicit live_drag opt-in shows immediately
+    // and updates in place without being suppressed by TooltipPresses.
+    hover(slider, &mut cx);
+    cx.simulate_mouse_down(slider, MouseButton::Left, Modifiers::none());
+    board.update(&mut cx, |board, cx| {
+        board.slider_dragging = true;
+        board.tile_size = 180;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(tooltip("Tile size · 180 px", &mut cx).is_some());
+
+    // Drag to a new value while button remains held: TitleKeeper updates in place.
+    cx.simulate_mouse_move(
+        slider + point(px(12.0), px(0.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    board.update(&mut cx, |board, cx| {
+        board.tile_size = 240;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(tooltip("Tile size · 180 px", &mut cx).is_none());
+    assert!(tooltip("Tile size · 240 px", &mut cx).is_some());
+
+    // Drag outside the slider bounds while button remains held: live_drag stays open
+    // without triggering pointer_leave or a closing fade.
+    cx.simulate_mouse_move(
+        point(px(500.0), px(500.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    assert!(tooltip("Tile size · 240 px", &mut cx).is_some());
+    assert!(cx.debug_bounds(TOOLTIP_CLOSING_SELECTOR).is_none());
+
+    // Release drag: live_drag turns off and tooltip dismisses cleanly.
+    cx.simulate_mouse_up(
+        slider + point(px(12.0), px(0.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    board.update(&mut cx, |board, cx| {
+        board.slider_dragging = false;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(!any_tooltip(&mut cx));
+}
+
+#[gpui::test]
+fn mouse_exit_cancels_pending_hover_and_closes_open_tooltip(cx: &mut TestAppContext) {
+    let (_board, mut cx) = open(cx);
+    let edge = bounds("top-edge", &mut cx).center();
+
+    // Pointer leaves the window directly off an edge control while cold delay is pending.
+    hover(edge, &mut cx);
+    wait(TOOLTIP_SHOW_DELAY / 2, &mut cx);
+    cx.simulate_event(MouseExitEvent {
+        position: point(px(-1.0), px(-1.0)),
+        pressed_button: None,
+        modifiers: Modifiers::none(),
+    });
+    cx.run_until_parked();
+    wait(TOOLTIP_SHOW_DELAY * 2, &mut cx);
+    assert!(
+        !any_tooltip(&mut cx),
+        "MouseExitEvent must cancel a pending hover tooltip"
+    );
+
+    // Pointer leaves the window directly while a tooltip is open.
+    rest_on("top-edge", &mut cx);
+    assert!(tooltip(TOP_EDGE, &mut cx).is_some());
+    cx.simulate_event(MouseExitEvent {
+        position: point(px(-1.0), px(-1.0)),
+        pressed_button: None,
+        modifiers: Modifiers::none(),
+    });
+    cx.run_until_parked();
+    assert!(
+        !any_tooltip(&mut cx),
+        "MouseExitEvent must close an open tooltip"
+    );
+    wait(TOOLTIP_SHOW_DELAY * 2, &mut cx);
+    assert!(!any_tooltip(&mut cx));
+}
+
+#[gpui::test]
+fn pointer_move_over_empty_space_during_waiting_focus_keeps_focus_tooltip_alive(
+    cx: &mut TestAppContext,
+) {
+    let (_board, mut cx) = open(cx);
+    assert!(!any_tooltip(&mut cx));
+
+    // Tab focuses "settings" and starts the 200ms WaitingFocus timer.
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    wait(TOOLTIP_FOCUS_DELAY / 2, &mut cx);
+    assert!(!any_tooltip(&mut cx));
+
+    // Moving the pointer over empty space (or exiting the window) must NOT cancel the
+    // pending keyboard :focus-visible tooltip timer.
+    hover(point(px(500.0), px(500.0)), &mut cx);
+    wait(TOOLTIP_FOCUS_DELAY / 2, &mut cx);
+    assert!(
+        tooltip(SETTINGS, &mut cx).is_some(),
+        "WaitingFocus must still open after 200ms despite empty-space pointer moves"
+    );
+}
+
+#[gpui::test]
+fn tooltip_host_takes_no_flex_gap_inside_a_flex_root(cx: &mut TestAppContext) {
+    struct FlexRootBoard;
+    impl Render for FlexRootBoard {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            layers::root(cx)
+                .size_full()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(
+                    div()
+                        .debug_selector(|| "flex-first".to_owned())
+                        .h(px(24.0))
+                        .w(px(80.0)),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "flex-second".to_owned())
+                        .h(px(24.0))
+                        .w(px(80.0)),
+                )
+        }
+    }
+
+    cx.update(ui::init);
+    let window = cx.add_window(|_, _| FlexRootBoard);
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.run_until_parked();
+
+    let first = bounds("flex-first", &mut cx);
+    let second = bounds("flex-second", &mut cx);
+    assert_eq!(
+        first.origin.y,
+        px(0.0),
+        "TooltipHost and TooltipFrameStart must not inject a phantom flex gap before the first child"
+    );
+    assert_eq!(second.origin.y, px(24.0 + 16.0));
 }

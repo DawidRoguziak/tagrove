@@ -14,7 +14,7 @@ use gpui::{
 use media_tagger_client::{
     controls::{
         button_visuals_for, icon_button_visuals_for, ButtonSize, ButtonState, ButtonVariant,
-        ButtonVisuals, IconButtonKind,
+        ButtonVisuals, IconButtonKind, TooltipContent, TooltipPlacement,
     },
     icons::IconName,
     theme::{Rgba, Shadow, Theme},
@@ -24,7 +24,7 @@ use super::focus_visible;
 use super::{
     icon::Icon,
     theme::{self, box_shadow, color, focus_ring, shadows_beneath, weight, RingBorder},
-    tooltip::TooltipExt,
+    tooltip::{TooltipExt, TooltipOptions},
 };
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -59,7 +59,8 @@ pub struct Button {
     icon_heavy: bool,
     full_width: bool,
     inert: bool,
-    tooltip: Option<SharedString>,
+    tooltip: Option<TooltipContent>,
+    tooltip_placement: TooltipPlacement,
     owns_pointer: bool,
     radius: Option<f32>,
     borderless: bool,
@@ -96,6 +97,7 @@ impl Button {
             full_width: false,
             inert: false,
             tooltip: None,
+            tooltip_placement: TooltipPlacement::Bottom,
             owns_pointer: false,
             radius: None,
             borderless: false,
@@ -159,10 +161,24 @@ impl Button {
         self
     }
 
-    /// The text the button shows while the pointer rests on it (`title`), also when
-    /// it is disabled. It is not the accessible name: an icon button's is its label.
+    /// Tier 1 tooltip text shown while the pointer rests on the button (or keyboard
+    /// `:focus-visible` arrives), also when disabled. Not the accessible name: an icon
+    /// button's is its label.
     pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
-        self.tooltip = Some(text.into());
+        let text = text.into();
+        self.tooltip = Some(TooltipContent::tier1(text.to_string()));
+        self
+    }
+
+    /// Structured Precision Studio tooltip (Tier 1, 2, or 3) anchored to this button.
+    pub fn tooltip_content(mut self, content: impl Into<TooltipContent>) -> Self {
+        self.tooltip = Some(content.into());
+        self
+    }
+
+    /// Preferred side where this button's tooltip anchors (`Bottom` by default).
+    pub fn tooltip_placement(mut self, placement: TooltipPlacement) -> Self {
+        self.tooltip_placement = placement;
         self
     }
 
@@ -523,8 +539,16 @@ impl RenderOnce for Button {
         };
         // An inert control is not hit by the pointer, so it shows no tooltip.
         let tooltip = self.tooltip.filter(|_| !self.inert);
+        let tooltip_placement = self.tooltip_placement;
+        let tooltip_focus = (!self.disabled && !self.inert).then_some(focus_handle.clone());
         let button = button
-            .when_some(tooltip, |button, text| button.text_tooltip(text, cx))
+            .when_some(tooltip, |button, content| {
+                let mut options = TooltipOptions::new(tooltip_placement);
+                if let Some(handle) = tooltip_focus {
+                    options = options.focus_handle(handle);
+                }
+                button.tooltip_with_options(content, options, cx)
+            })
             .when(self.owns_pointer && !self.inert, |button| {
                 button.block_mouse_except_scroll()
             });

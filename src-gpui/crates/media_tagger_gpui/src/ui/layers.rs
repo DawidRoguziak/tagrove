@@ -178,9 +178,11 @@ fn layers(cx: &App) -> &UiLayers {
         .expect("ui::init sets up the layer stack before a window opens")
 }
 
-/// The root element of a window: the key context and handlers of the layer stack and
-/// the root focus handle. Every window's content goes inside it.
+/// The root element of a window: the key context and handlers of the layer stack,
+/// the root focus handle, and the global zero-hitbox `TooltipHost` overlay. Every
+/// window's content goes inside it.
 pub fn root(cx: &App) -> Div {
+    let (tooltip_start, tooltip_host) = super::tooltip::host_elements();
     div()
         .track_focus(&layers(cx).root)
         .key_context(KEY_CONTEXT)
@@ -192,6 +194,8 @@ pub fn root(cx: &App) -> Div {
         .on_action(|_: &FocusNext, window, cx| move_focus(true, window, cx))
         .on_action(|_: &FocusPrevious, window, cx| move_focus(false, window, cx))
         .child(super::focus_visible::press_listener())
+        .child(tooltip_start)
+        .child(tooltip_host)
 }
 
 /// The focus handle of the root element.

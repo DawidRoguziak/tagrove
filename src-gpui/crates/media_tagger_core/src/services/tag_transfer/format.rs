@@ -399,7 +399,9 @@ mod tests {
         assert!(parse("a,b\n1,xxxxx\n", 10, 4)
             .unwrap_err()
             .contains("row 2"));
-        assert!(parse("a,b\n1,\"open\n", 10, 64).is_err());
+        assert!(parse("a,b\n\"open,2\n", 10, 64)
+            .unwrap_err()
+            .contains("invalid CSV record at row 2"));
     }
 
     #[test]

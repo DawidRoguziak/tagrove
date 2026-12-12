@@ -444,11 +444,35 @@ mod tests {
 
     #[test]
     fn a_failed_export_keeps_an_existing_target_and_leaves_no_temporary_file() {
-        let env = populated();
-        let existing = env.path("exports/keep.zip");
+        let invalid = Env::new();
+        invalid.add_asset("/media/a.jpg");
+        invalid.with(|conn| {
+            conn.execute("INSERT INTO tags(name) VALUES ('new york')", [])
+                .unwrap();
+            conn.execute("INSERT INTO asset_tags(asset_id, tag_id) VALUES (1, 1)", [])
+                .unwrap();
+        });
+        let existing = invalid.path("exports/keep.zip");
         fs::write(&existing, "keep me").unwrap();
-        assert!(export(&env, "keep.zip", &Limits::DEFAULT).1.is_err());
+        assert!(export(&invalid, "keep.zip", &Limits::DEFAULT).1.is_err());
         assert_eq!(fs::read_to_string(&existing).unwrap(), "keep me");
+        assert_eq!(leftovers(&invalid), 0);
+
+        let env = populated();
+        let existing_limited = env.path("exports/keep-limited.zip");
+        fs::write(&existing_limited, "keep me").unwrap();
+        assert!(export(
+            &env,
+            "keep-limited.zip",
+            &Limits {
+                max_archive_bytes: 1,
+                ..Limits::DEFAULT
+            },
+        )
+        .1
+        .is_err());
+        assert_eq!(fs::read_to_string(&existing_limited).unwrap(), "keep me");
+        assert_eq!(leftovers(&env), 0);
 
         for limits in [
             Limits {

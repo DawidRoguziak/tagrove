@@ -460,7 +460,7 @@ impl GalleryView {
                 .py(px(timeline_visuals::LABEL_PADDING_Y))
                 .font_family(fonts::SANS)
                 .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                .text_size(px(TYPOGRAPHY.label_md.size))
+                .text_size(px(TYPOGRAPHY.label_sm.size))
                 .line_height(px(timeline_visuals::label_line_height()))
                 .shadow(box_shadows(visuals.label_shadow))
                 .child(text)

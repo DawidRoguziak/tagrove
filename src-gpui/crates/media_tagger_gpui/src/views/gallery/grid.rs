@@ -175,7 +175,7 @@ fn selection_ring(theme: Theme) -> Shadow {
     Shadow::ring(
         false,
         tile_layout::SELECTION_RING_WIDTH,
-        theme.tokens().roles.primary,
+        theme.tokens().roles.accent,
     )
 }
 
@@ -217,7 +217,7 @@ pub fn tile(
     let tokens = theme.tokens();
     let roles = &tokens.roles;
     let inner_radius = (RADII.lg - 1.0).max(0.0);
-    let hover_edge = color(roles.primary);
+    let hover_edge = color(roles.accent);
     let tile = div()
         .id(("gallery-tile", index))
         .debug_selector(|| tile_selector(index))
@@ -235,8 +235,8 @@ pub fn tile(
         .size(px(size))
         .rounded(px(RADII.lg))
         .border_1()
-        .border_color(color(roles.outline_variant))
-        .bg(color(roles.surface_container))
+        .border_color(color(roles.border_subtle))
+        .bg(color(roles.bg_surface))
         .overflow_hidden()
         .on_click(on_click);
     // A selected tile has the primary edge and the ring around it; the hover edge
@@ -285,7 +285,7 @@ pub fn tile(
                     .rounded(px(inner_radius))
                     .bg(color(
                         roles
-                            .surface_container_lowest
+                            .bg_input
                             .with_alpha_percent(tile_layout::LOADER_VEIL_PERCENT),
                     ))
                     .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme))
@@ -345,11 +345,11 @@ pub fn tile(
                 .items_center()
                 .justify_center()
                 .rounded_full()
-                .bg(color(roles.primary))
+                .bg(color(roles.accent))
                 .child(
                     Icon::new(IconName::CheckCircle)
                         .size(tile_layout::SELECTION_MARK_ICON_SIZE)
-                        .color(color(roles.on_primary)),
+                        .color(color(roles.on_accent)),
                 ),
         )
     } else {
@@ -388,13 +388,13 @@ pub fn placeholder(
         .absolute()
         .size(px(size))
         .rounded(px(RADII.lg))
-        .bg(color(roles.surface_container_high))
+        .bg(color(roles.bg_elevated))
         // A ring around the slot, not a shadow: GPUI draws a shadow beneath the whole
         // element, and the slot's fill lets it through.
         .when(selected, |slot| {
             slot.child(focus_ring(
                 FocusRing {
-                    color: roles.primary,
+                    color: roles.accent,
                     width: tile_layout::SELECTION_RING_WIDTH,
                     offset: 0.0,
                 },
@@ -425,13 +425,9 @@ pub fn group_plate(lanes: usize, size: f32, gap: f32, theme: Theme) -> Div {
         .w(px(width))
         .h(px(size + 2.0 * outset))
         .rounded(px(RADII.lg + outset))
-        .bg(color(
-            roles
-                .primary
-                .with_alpha_percent(tile_layout::GROUP_PLATE_FILL_PERCENT),
-        ))
+        .bg(color(roles.accent_subtle))
         .border_1()
-        .border_color(color(roles.outline))
+        .border_color(color(roles.accent_border))
 }
 
 /// The end of the result with its count.
@@ -442,7 +438,7 @@ pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
             .h(px(1.0))
             .flex_1()
             .min_w_0()
-            .bg(color(roles.outline_variant))
+            .bg(color(roles.border_subtle))
     };
     div()
         .debug_selector(|| FOOTER_SELECTOR.to_owned())
@@ -473,7 +469,7 @@ pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
                         .justify_center()
                         .size(px(footer::MARK_SIZE))
                         .rounded_full()
-                        .bg(color(roles.surface_container_high))
+                        .bg(color(roles.bg_elevated))
                         .child(
                             Icon::new(IconName::CheckCircle)
                                 .size(footer::MARK_ICON_SIZE)
@@ -488,7 +484,7 @@ pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
                 .line_height(px(footer::TITLE.line_height_px()))
                 .font_family(fonts::DISPLAY)
                 .font_weight(weight(TYPOGRAPHY.heading_weight))
-                .text_color(color(roles.on_surface))
+                .text_color(color(roles.text_primary))
                 .child(i18n.t("gallery.endOfResults")),
         )
         .child(
@@ -501,7 +497,7 @@ pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
                 .text_size(px(footer::COUNT.size))
                 .line_height(px(footer::COUNT.line_height_px()))
                 .font_weight(weight(TYPOGRAPHY.weight_medium))
-                .text_color(color(roles.on_surface_variant))
+                .text_color(color(roles.text_secondary))
                 .child(
                     div()
                         .size(px(footer::DOT_SIZE))
@@ -516,15 +512,15 @@ pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
 /// The rectangle of a drag selection, `width` by `height`: a `primary` edge on
 /// `primary` at 20 %. It takes no input.
 pub fn selection_rectangle(width: f32, height: f32, theme: Theme) -> Div {
-    let primary = theme.tokens().roles.primary;
+    let accent = theme.tokens().roles.accent;
     div()
         .debug_selector(|| SELECTION_RECTANGLE_SELECTOR.to_owned())
         .absolute()
         .w(px(width))
         .h(px(height))
         .border_1()
-        .border_color(color(primary))
-        .bg(color(primary.with_alpha_percent(
+        .border_color(color(accent))
+        .bg(color(accent.with_alpha_percent(
             tile_layout::SELECTION_RECTANGLE_FILL_PERCENT,
         )))
 }
@@ -552,9 +548,9 @@ pub fn load_error_banner(
         .px(px(error_banner::PADDING_X))
         .rounded(px(RADII.md))
         .border_1()
-        .border_color(color(roles.error_container))
-        .bg(color(roles.error_container))
-        .text_color(color(roles.on_error_container))
+        .border_color(color(roles.danger_border))
+        .bg(color(roles.danger_subtle))
+        .text_color(color(roles.danger))
         .text_size(px(TYPOGRAPHY.body_sm.size))
         .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
         .child(i18n.t("gallery.loadError"))

@@ -1319,6 +1319,7 @@ impl Render for TextInput {
                 None => field,
             })
             .when_some(self.label.clone(), |field, label| field.aria_label(label));
+        let field_shadows = visuals.shadow.as_slice();
         let field = match visuals.border {
             // GPUI draws inset shadows from the element's bounds and its border over
             // them; CSS draws them inside the border. The padding box is therefore an
@@ -1326,7 +1327,7 @@ impl Render for TextInput {
             Some(border) => field
                 .border_1()
                 .border_color(color(border))
-                .shadow(shadows(visuals.shadows, false))
+                .shadow(shadows(field_shadows, false))
                 .child(
                     div()
                         .flex()
@@ -1338,7 +1339,7 @@ impl Render for TextInput {
                             inner.py(px(visuals.padding_y))
                         })
                         .rounded(px((visuals.radius - 1.0).max(0.0)))
-                        .shadow(shadows(visuals.shadows, true))
+                        .shadow(shadows(field_shadows, true))
                         .child(line),
                 ),
             None => field
@@ -1346,7 +1347,7 @@ impl Render for TextInput {
                 .when(self.height.is_none(), |field| {
                     field.py(px(visuals.padding_y))
                 })
-                .shadow(visuals.shadows.iter().map(box_shadow).collect())
+                .shadow(field_shadows.iter().map(box_shadow).collect())
                 .child(line),
         };
         // Built only while assistive technology is connected; GPUI draws a frame

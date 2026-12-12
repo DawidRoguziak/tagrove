@@ -91,7 +91,7 @@ impl RenderOnce for Switch {
             .size(px(visuals.knob_size))
             .rounded(px(visuals.knob_radius))
             .bg(color(visuals.knob))
-            .shadow(box_shadows(theme.tokens().shadows.control));
+            .shadow(box_shadows(theme.tokens().shadows.sm));
         let track = div()
             .relative()
             .flex()

@@ -28,7 +28,7 @@ use media_tagger_client::{
         Rect, SuggestionPlacement, TagEditorVariant, TAG_EDITOR_COMBOBOX,
     },
     text::FieldChrome,
-    theme::TYPOGRAPHY,
+    theme::{Shadow, TYPOGRAPHY},
 };
 use media_tagger_core::models::TagCategoryFilter;
 
@@ -558,8 +558,8 @@ impl Render for TagEditor {
         let status = |text: SharedString| {
             div()
                 .px(px(visuals.status_padding_x))
-                .text_size(px(TYPOGRAPHY.xs.size))
-                .line_height(px(TYPOGRAPHY.xs.line_height_px()))
+                .text_size(px(TYPOGRAPHY.label_sm.size))
+                .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
                 .text_color(color(visuals.status_text))
                 .child(text)
                 .into_any_element()
@@ -642,7 +642,7 @@ impl Render for TagEditor {
                     .max_w_full()
             })
             // The input inherits the font of its surroundings (`font: inherit`).
-            .text_size(px(TYPOGRAPHY.base.size))
+            .text_size(px(TYPOGRAPHY.body_md.size))
             .on_action(cx.listener(|this, _: &field_actions::Confirm, window, cx| {
                 if !this.key(ComboboxKey::Enter, window, cx) {
                     cx.propagate();
@@ -746,13 +746,13 @@ impl Render for TagEditor {
             .rounded(px(layout::RADIUS))
             .border_1()
             .border_color(color(if focused {
-                tokens.roles.primary
+                tokens.roles.accent
             } else {
                 visuals.border
             }))
             .bg(color(visuals.background))
             .when(focused, |frame| {
-                frame.shadow(box_shadows(tokens.shadows.field_focus))
+                frame.shadow(box_shadows(&[Shadow::ring(true, 2.0, tokens.roles.accent)]))
             })
             // A press on the frame's blank space focuses the field; one on the field
             // or a button focused that already (`prevent_default`).

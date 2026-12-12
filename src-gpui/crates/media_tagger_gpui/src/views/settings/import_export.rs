@@ -103,7 +103,7 @@ impl SettingsView {
             ))
             .child(
                 text_step(layout::data::HINT)
-                    .text_color(color(roles.error))
+                    .text_color(color(roles.danger))
                     .child(i18n.t("settings.importExport.hint")),
             )
             .into_any_element()

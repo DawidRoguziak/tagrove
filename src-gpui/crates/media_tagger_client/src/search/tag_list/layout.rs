@@ -30,8 +30,8 @@ pub mod dialog {
     pub const FOOTER_GAP: f32 = 8.0;
     /// The filter: `border px-3 py-2.5 text-sm`: one `text-sm` line (`body-sm`, 13 px
     /// on 18 px), 10 px above and below it, and the border.
-    pub const INPUT_HEIGHT: f32 = crate::theme::TYPOGRAPHY.body_sm.size
-        * crate::theme::TYPOGRAPHY.body_sm.line_height
+    pub const INPUT_HEIGHT: f32 = crate::theme::TYPOGRAPHY.body_md.size
+        * crate::theme::TYPOGRAPHY.body_md.line_height
         + 2.0 * 10.0
         + 2.0;
 }
@@ -72,7 +72,7 @@ pub mod section {
 
     /// The height of a header's row: one `label-md` line and its padding.
     pub fn header_height() -> f32 {
-        TYPOGRAPHY.label_md.line_height_px() + HEADER_PADDING_BOTTOM
+        TYPOGRAPHY.label_sm.line_height_px() + HEADER_PADDING_BOTTOM
     }
 }
 
@@ -91,33 +91,30 @@ pub struct ChipVisuals {
 /// neither on `surface_container` with an `outline_variant` edge.
 pub fn chip_visuals(tokens: &ThemeTokens, mode: Option<TagSelectionMode>) -> ChipVisuals {
     let roles = &tokens.roles;
-    let focus_ring = roles.primary.with_alpha_percent(chip::FOCUS_RING_PERCENT);
+    let focus_ring = roles.accent.with_alpha_percent(chip::FOCUS_RING_PERCENT);
     match mode {
-        Some(TagSelectionMode::Include) => {
-            let border = roles.primary.with_alpha_percent(40);
-            ChipVisuals {
-                border,
-                background: roles.primary.with_alpha_percent(12),
-                text: roles.primary,
-                hover_border: border,
-                hover_background: roles.primary.with_alpha_percent(20),
-                focus_ring,
-            }
-        }
+        Some(TagSelectionMode::Include) => ChipVisuals {
+            border: roles.accent_border,
+            background: roles.accent_subtle,
+            text: roles.accent_text,
+            hover_border: roles.accent_border,
+            hover_background: roles.accent.with_alpha_percent(20),
+            focus_ring,
+        },
         Some(TagSelectionMode::Exclude) => ChipVisuals {
-            border: roles.error.with_alpha_percent(40),
-            background: roles.error.with_alpha_percent(12),
-            text: roles.error,
-            hover_border: roles.error.with_alpha_percent(60),
-            hover_background: roles.error.with_alpha_percent(18),
+            border: roles.danger_border,
+            background: roles.danger_subtle,
+            text: roles.danger,
+            hover_border: roles.danger.with_alpha_percent(60),
+            hover_background: roles.danger.with_alpha_percent(18),
             focus_ring,
         },
         None => ChipVisuals {
-            border: roles.outline_variant,
-            background: roles.surface_container,
-            text: roles.on_surface,
-            hover_border: roles.outline,
-            hover_background: roles.surface_container_high,
+            border: roles.border_default,
+            background: roles.bg_elevated,
+            text: roles.text_primary,
+            hover_border: roles.border_strong,
+            hover_background: roles.bg_hover,
             focus_ring,
         },
     }
@@ -193,18 +190,14 @@ mod tests {
             let tokens = theme.tokens();
             let roles = &tokens.roles;
             let include = chip_visuals(tokens, Some(TagSelectionMode::Include));
-            assert_eq!(include.text, roles.primary);
-            assert_eq!(include.background, roles.primary.with_alpha_percent(12));
+            assert_eq!(include.text, roles.accent_text);
+            assert_eq!(include.background, roles.accent_subtle);
             let exclude = chip_visuals(tokens, Some(TagSelectionMode::Exclude));
-            assert_eq!(exclude.text, roles.error);
+            assert_eq!(exclude.text, roles.danger);
             let inactive = chip_visuals(tokens, None);
             assert_eq!(
                 (inactive.background, inactive.border, inactive.text),
-                (
-                    roles.surface_container,
-                    roles.outline_variant,
-                    roles.on_surface
-                )
+                (roles.bg_elevated, roles.border_default, roles.text_primary)
             );
         }
         assert_eq!(state_key(None), "tagList.states.inactive");

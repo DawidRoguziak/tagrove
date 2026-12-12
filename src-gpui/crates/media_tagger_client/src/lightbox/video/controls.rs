@@ -77,9 +77,9 @@ pub mod style {
         theme.palette.tokens(ThemeName::Dark)
     }
 
-    /// The glyphs and the speed's text: `on_surface`.
+    /// The glyphs and the speed's text: `stage_video_text`.
     pub const fn foreground(theme: Theme) -> Rgba {
-        tokens(theme).roles.on_surface
+        tokens(theme).roles.stage_video_text
     }
 
     /// A button under the pointer.
@@ -87,19 +87,29 @@ pub mod style {
         foreground(theme).with_alpha_percent(HOVER_PERCENT)
     }
 
-    /// The time: `on_surface_variant`.
+    /// The time: `text_secondary` of the dark palette.
     pub const fn time(theme: Theme) -> Rgba {
-        tokens(theme).roles.on_surface_variant
+        tokens(theme).roles.text_secondary
     }
 
-    /// The end of the gradient behind the bar: the scrim at 82 %.
+    /// The end of the gradient behind the bar: `stage_video_scrim`.
     pub const fn gradient_end(theme: Theme) -> Rgba {
-        tokens(theme).scrim().with_alpha_percent(GRADIENT_PERCENT)
+        tokens(theme).roles.stage_video_scrim
     }
 
-    /// The focus rings and the current speed: `primary`.
+    /// The focus rings: `accent`.
     pub const fn highlight(theme: Theme) -> Rgba {
-        tokens(theme).roles.primary
+        tokens(theme).roles.accent
+    }
+
+    /// The current speed option's label in the dark menu: `accent_text`.
+    pub const fn menu_active_text(theme: Theme) -> Rgba {
+        tokens(theme).roles.accent_text
+    }
+
+    /// The current speed option's fill in the dark menu: `accent_subtle`.
+    pub const fn menu_active_background(theme: Theme) -> Rgba {
+        tokens(theme).roles.accent_subtle
     }
 
     /// The sliders: the shared slider's track, fill and thumb.
@@ -107,17 +117,17 @@ pub mod style {
         slider_visuals(tokens(theme))
     }
 
-    /// The speed menu's fill and edge (the suggestion list's of the dark mode).
+    /// The speed menu's fill and edge (`bg_elevated` / `border_default`).
     pub const fn menu_background(theme: Theme) -> Rgba {
-        tokens(theme).roles.surface_container_low
+        tokens(theme).roles.bg_elevated
     }
 
     pub const fn menu_border(theme: Theme) -> Rgba {
-        tokens(theme).roles.outline_variant
+        tokens(theme).roles.border_default
     }
 
     pub const fn menu_shadow(theme: Theme) -> &'static [Shadow] {
-        tokens(theme).shadows.popover
+        tokens(theme).shadows.md
     }
 }
 
@@ -573,18 +583,12 @@ mod tests {
 
         for theme in Theme::ALL {
             let dark = theme.palette.tokens(ThemeName::Dark);
-            assert_eq!(style::foreground(theme), dark.roles.on_surface);
-            assert_eq!(style::time(theme), dark.roles.on_surface_variant);
-            assert_eq!(style::highlight(theme), dark.roles.primary);
-            assert_eq!(style::slider(theme).fill, dark.roles.primary);
-            assert_eq!(
-                style::menu_background(theme),
-                dark.roles.surface_container_low
-            );
-            assert_eq!(
-                style::gradient_end(theme),
-                dark.scrim().with_alpha_percent(82)
-            );
+            assert_eq!(style::foreground(theme), dark.roles.stage_video_text);
+            assert_eq!(style::time(theme), dark.roles.text_secondary);
+            assert_eq!(style::highlight(theme), dark.roles.accent);
+            assert_eq!(style::slider(theme).fill, dark.roles.accent);
+            assert_eq!(style::menu_background(theme), dark.roles.bg_elevated);
+            assert_eq!(style::gradient_end(theme), dark.roles.stage_video_scrim);
         }
         assert_eq!(style::BUTTON_OUTER, 42.0);
         assert_eq!(style::BUTTON_RADIUS, crate::theme::RADII.full, "a circle");
@@ -726,5 +730,20 @@ mod tests {
     fn the_player_is_named_for_the_asset_it_shows() {
         let i18n = I18n::new(crate::i18n::Language::En);
         assert_eq!(player_label(&i18n, "clip.mp4"), "Preview clip.mp4");
+    }
+
+    #[test]
+    fn speed_menu_active_option_uses_dark_accent_text_and_subtle_fill() {
+        use crate::theme::{Theme, ThemeName};
+
+        for theme in Theme::ALL {
+            let dark_roles = &Theme::new(theme.palette, ThemeName::Dark).tokens().roles;
+            assert_eq!(style::highlight(theme), dark_roles.accent);
+            assert_eq!(style::menu_active_text(theme), dark_roles.accent_text);
+            assert_eq!(
+                style::menu_active_background(theme),
+                dark_roles.accent_subtle
+            );
+        }
     }
 }

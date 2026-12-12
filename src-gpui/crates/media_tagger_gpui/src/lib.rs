@@ -31,7 +31,7 @@ use media_tagger_client::{
     backend::CoreBackend,
     exec::{Executor, ThreadExecutor},
     i18n::{Language, LocaleEnvironment},
-    prefs::{FilePrefsStore, PrefsStore},
+    prefs::{FilePrefsStore, MotionPreference, PrefsStore},
     runtime::RuntimeConfig,
     theme::{Palette, Theme},
 };
@@ -134,6 +134,7 @@ pub fn run_started_with(
                     theme: start.theme,
                     palette: Palette::default(),
                     language: Language::En,
+                    motion: MotionPreference::default(),
                 }
             } else {
                 let stored = prefs.load();
@@ -141,6 +142,7 @@ pub fn run_started_with(
                     theme: stored.theme_or_default(),
                     palette: stored.palette_or_default(),
                     language: stored.language_or_system(&LocaleEnvironment::read(env)),
+                    motion: stored.motion_or_default(),
                 }
             };
             let backend = CoreBackend::new(

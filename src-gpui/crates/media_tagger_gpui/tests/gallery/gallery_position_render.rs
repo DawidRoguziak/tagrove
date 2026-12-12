@@ -121,6 +121,7 @@ fn parts(
             theme,
             palette: Default::default(),
             language: Language::En,
+            motion: Default::default(),
         },
         backend,
         prefs: Arc::new(MemoryPrefsStore::default()),
@@ -298,7 +299,7 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
     for theme in [ThemeName::Dark, ThemeName::Light] {
         let name = |state: &str| format!("gallery-position-{state}-{theme:?}.png").to_lowercase();
         let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
-        let background = tokens.roles.surface;
+        let background = tokens.roles.bg_canvas;
         let bar_visuals = scrollbar_visuals(tokens);
         let rail_visuals = rail::timeline_visuals(tokens);
         // The thumb is translucent: drawn over the track, which lies over the gallery.
@@ -385,14 +386,15 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
         // Clear of the rounded ends (a pill: the radius is half the label's height) for
         // the borders, inside the right padding for the fill.
         let label_x = label_right - (rail::label_height() / 2.0 + 6.0);
+        let label_border = over(rail_visuals.label_border, rail_visuals.label_fill);
         close(
             at(&hover, label_x, label_top),
-            rgb(rail_visuals.label_border),
+            label_border,
             "the label's top border",
         );
         close(
             at(&hover, label_x, label_top + rail::label_height() - 1.0),
-            rgb(rail_visuals.label_border),
+            label_border,
             "the label's bottom border",
         );
         for y in [
@@ -489,7 +491,7 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
         );
         close(
             at(&first, label_x, top + rail::label_height() / 2.0 - 1.0),
-            rgb(rail_visuals.label_border),
+            label_border,
             "the label's bottom border at the first month",
         );
         close(

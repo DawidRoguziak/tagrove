@@ -176,6 +176,7 @@ impl Runtime {
             }
         });
         ui::theme::set_active(Theme::new(parts.config.palette, parts.config.theme), cx);
+        ui::motion::set_active(parts.config.motion, cx);
         Self {
             driver,
             backend,
@@ -639,6 +640,7 @@ impl Runtime {
                 .update(cx, |icons, cx| icons.fetch_failed(&failed, cx));
         }
         ui::theme::set_active(self.model().active_theme(), cx);
+        ui::motion::set_active(self.model().motion(), cx);
         cx.notify();
     }
 }

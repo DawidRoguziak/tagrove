@@ -707,10 +707,10 @@ impl ColorPicker {
                         .inset_0()
                         .rounded(px(radius))
                         .border_1()
-                        .border_color(color(roles.outline_variant)),
+                        .border_color(color(roles.border_default)),
                 ),
             // The theme's look has no colour of its own to show: an empty frame.
-            None => base.border_1().border_color(color(roles.outline_variant)),
+            None => base.border_1().border_color(color(roles.border_default)),
         }
     }
 
@@ -770,12 +770,12 @@ impl ColorPicker {
                     .rounded(px(radius))
                     .bg(color(rgba_of(*preset)))
                     .border_1()
-                    .border_color(color(roles.outline_variant))
+                    .border_color(color(roles.border_default))
                     .cursor_pointer()
                     .when(selected, |swatch| {
-                        // The choice: a ring of the primary colour just outside.
+                        // The choice: a ring of the accent colour just outside.
                         swatch.shadow(vec![gpui::BoxShadow {
-                            color: color(roles.primary),
+                            color: color(roles.accent),
                             offset: gpui::point(px(0.), px(0.)),
                             blur_radius: px(0.),
                             spread_radius: px(2.),
@@ -834,9 +834,9 @@ impl Render for ColorPicker {
                             div()
                                 .id("color-hex-invalid")
                                 .role(Role::Alert)
-                                .text_size(px(TYPOGRAPHY.label_sm.size))
-                                .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
-                                .text_color(color(roles.error))
+                                .text_size(px(TYPOGRAPHY.label_xs.size))
+                                .line_height(px(TYPOGRAPHY.label_xs.line_height_px()))
+                                .text_color(color(roles.danger))
                                 .child(self.texts.hex_invalid.clone()),
                         )
                     }),

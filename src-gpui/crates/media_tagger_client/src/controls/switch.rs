@@ -43,9 +43,9 @@ pub fn switch_visuals(tokens: &ThemeTokens, state: SwitchState) -> SwitchVisuals
     let roles = &tokens.roles;
     let knob_size = HEIGHT - 2.0 * PADDING;
     let (track, knob) = if state.checked {
-        (roles.primary, roles.on_primary)
+        (roles.accent, roles.on_accent)
     } else {
-        (roles.surface_variant, roles.outline)
+        (roles.bg_active, roles.text_muted)
     };
     SwitchVisuals {
         height: HEIGHT,
@@ -59,7 +59,7 @@ pub fn switch_visuals(tokens: &ThemeTokens, state: SwitchState) -> SwitchVisuals
         knob_at_end: state.checked,
         opacity: if state.disabled { 0.38 } else { 1.0 },
         focus_ring: super::FocusRing {
-            color: roles.primary,
+            color: roles.accent,
             width: 2.0,
             offset: 2.0,
         },
@@ -100,15 +100,12 @@ mod tests {
                     disabled: false,
                 },
             );
-            assert_eq!((on.track, on.knob), (roles.primary, roles.on_primary));
+            assert_eq!((on.track, on.knob), (roles.accent, roles.on_accent));
             assert!(on.knob_at_end);
-            assert_eq!(on.focus_ring.color, roles.primary);
+            assert_eq!(on.focus_ring.color, roles.accent);
 
             let off = switch_visuals(tokens, SwitchState::default());
-            assert_eq!(
-                (off.track, off.knob),
-                (roles.surface_variant, roles.outline)
-            );
+            assert_eq!((off.track, off.knob), (roles.bg_active, roles.text_muted));
             assert!(!off.knob_at_end);
             assert_eq!(off.opacity, 1.0);
 
@@ -120,7 +117,7 @@ mod tests {
                 },
             );
             assert_eq!(disabled.opacity, 0.38);
-            assert_eq!(disabled.track, roles.primary);
+            assert_eq!(disabled.track, roles.accent);
         }
     }
 }

@@ -71,7 +71,7 @@ impl FocusRing {
     /// of the stylesheet's base layer.
     pub fn base(tokens: &ThemeTokens) -> Self {
         Self {
-            color: tokens.roles.primary,
+            color: tokens.roles.accent,
             width: 2.0,
             offset: 3.0,
         }
@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn the_base_focus_ring_is_the_stylesheet_outline() {
         let ring = FocusRing::base(&DARK);
-        assert_eq!(ring.color, DARK.roles.primary);
+        assert_eq!(ring.color, DARK.roles.accent);
         assert_eq!((ring.width, ring.offset, ring.outset()), (2.0, 3.0, 5.0));
     }
 }

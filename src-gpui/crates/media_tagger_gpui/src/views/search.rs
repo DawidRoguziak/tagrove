@@ -40,7 +40,7 @@ use media_tagger_client::{
     shell::{search_row, tools_row},
     shortcuts::{ShortcutCommand, SHORTCUTS},
     text::{Edit, FieldChrome},
-    theme::{Theme, ThemeName, RADII, TYPOGRAPHY},
+    theme::{Theme, RADII, TYPOGRAPHY},
 };
 
 use super::tag_list::TagListModal;
@@ -545,7 +545,7 @@ impl SearchBar {
             .leading_icon_filled(favorites)
             .gap(tools_row::QUIET_PILL_GAP)
             // On: the favourite's colour, as a standalone icon and text (D22).
-            .tint(favorites.then(|| theme.tokens().favorite_ink()))
+            .tint(favorites.then(|| theme.tokens().roles.favorite))
             .aria_label(i18n.t(label))
             .tooltip(i18n.t(title))
             .pressed(favorites)
@@ -725,7 +725,7 @@ pub fn tools_divider(theme: Theme) -> Div {
         .flex_none()
         .w(px(tools_row::DIVIDER_WIDTH))
         .h(px(tools_row::DIVIDER_HEIGHT))
-        .bg(color(theme.tokens().roles.outline_variant))
+        .bg(color(theme.tokens().roles.border_subtle))
 }
 
 /// What a press on the option at an index does.
@@ -758,7 +758,7 @@ pub(crate) fn suggestion_list_body(
     let tokens = theme.tokens();
     let roles = &tokens.roles;
     let highlight = HighlightStyle {
-        color: Some(color(roles.primary)),
+        color: Some(color(roles.accent_text)),
         font_weight: Some(FontWeight::BOLD),
         ..HighlightStyle::default()
     };
@@ -788,18 +788,16 @@ pub(crate) fn suggestion_list_body(
             .px(px(list::OPTION_PADDING_X))
             .py(px(list::OPTION_PADDING_Y))
             .rounded(px(RADII.sm))
-            .text_color(color(roles.on_surface))
+            .text_color(color(roles.text_primary))
             .cursor_pointer()
             .map(|option| {
                 if is_active {
-                    option.bg(color(
-                        roles.primary.with_alpha_percent(list::ACTIVE_FILL_PERCENT),
-                    ))
+                    option.bg(color(roles.accent_subtle))
                 } else {
                     option.hover(|style| {
                         style.bg(color(
                             roles
-                                .on_surface
+                                .text_primary
                                 .with_alpha_percent(list::HOVER_FILL_PERCENT),
                         ))
                     })
@@ -848,12 +846,9 @@ pub(crate) fn suggestion_list_body(
         .p(px(list::PADDING))
         .rounded(px(RADII.md))
         .border_1()
-        .border_color(color(roles.outline_variant))
-        .bg(color(match tokens.name {
-            ThemeName::Light => roles.surface_container_lowest,
-            ThemeName::Dark => roles.surface_container_low,
-        }))
-        .shadow(theme::box_shadows(tokens.shadows.popover))
+        .border_color(color(roles.border_default))
+        .bg(color(roles.bg_elevated))
+        .shadow(theme::box_shadows(tokens.shadows.md))
         .children(options)
         .child(scroll.bar_element())
 }
@@ -989,8 +984,8 @@ impl Render for SearchBar {
             .rounded(px(RADII.full))
             .px(px(shortcut_hint::PADDING_X))
             .py(px(shortcut_hint::PADDING_Y))
-            .bg(color(roles.surface_container_high))
-            .text_color(color(roles.on_surface_variant))
+            .bg(color(roles.bg_elevated))
+            .text_color(color(roles.text_secondary))
             .font_family(fonts::MONO)
             .text_size(px(shortcut_hint::FONT_SIZE))
             .line_height(px(shortcut_hint::LINE_HEIGHT))
@@ -1055,15 +1050,15 @@ impl Render for SearchBar {
             .rounded(px(RADII.full))
             .border_1()
             .border_color(color(if focused {
-                roles.primary
+                roles.accent
             } else {
-                roles.outline_variant
+                roles.border_default
             }))
-            .bg(color(roles.surface_container_low))
+            .bg(color(roles.bg_input))
             .child(
                 Icon::new(IconName::Search)
                     .size(field::ICON_SIZE)
-                    .color(color(roles.on_surface_variant)),
+                    .color(color(roles.text_secondary)),
             )
             .child(tokens)
             .children(retry)

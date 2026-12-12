@@ -22,6 +22,7 @@ pub mod icon;
 pub mod layers;
 pub mod logo;
 pub mod modal;
+pub mod motion;
 pub mod progress;
 pub mod scrollbar;
 pub mod segmented;
@@ -42,6 +43,7 @@ use gpui::App;
 /// every control's deeper.
 pub fn init(cx: &mut App) {
     theme::init(cx);
+    motion::init(cx);
     layers::init(cx);
     focus_visible::init(cx);
     text_input::init(cx);

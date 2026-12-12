@@ -198,8 +198,8 @@ fn count(value: usize) -> i64 {
 fn small_muted(theme: Theme) -> gpui::Div {
     div()
         .text_size(px(measures::SMALL_SIZE))
-        .line_height(px(TYPOGRAPHY.xs.line_height_px()))
-        .text_color(color(theme.tokens().roles.on_surface_variant))
+        .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
+        .text_color(color(theme.tokens().roles.text_secondary))
 }
 
 /// The preview of an asset, covering its box, or the delayed loader while it is on
@@ -227,7 +227,7 @@ fn preview(asset_id: i64, picture: TilePicture, theme: Theme) -> AnyElement {
                 .justify_center()
                 .bg(color(
                     roles
-                        .surface_container
+                        .bg_surface
                         .with_alpha_percent(measures::LOADER_VEIL_PERCENT),
                 ))
                 .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme))
@@ -451,7 +451,7 @@ impl SettingsView {
             .h(px(measures::INPUT_HEIGHT))
             .rounded(px(measures::RADIUS))
             .border_1()
-            .border_color(color(tokens.roles.outline_variant))
+            .border_color(color(tokens.roles.border_subtle))
             .bg(color(measures::input_fill(tokens)))
             // The field brings its own padding: together they are the frame's.
             .px(px(measures::INPUT_PADDING_X
@@ -463,7 +463,7 @@ impl SettingsView {
                 )
                 .padding_x))
             .text_size(px(measures::INPUT_FONT_SIZE))
-            .line_height(px(TYPOGRAPHY.xs.line_height_px()))
+            .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
             .when(disabled, |frame| {
                 // `input:disabled` dims the whole element once, the frame and the
                 // text; the field inside only takes the text colour of daisyUI's
@@ -486,7 +486,7 @@ impl SettingsView {
                 frame.child(
                     focus_ring(
                         FocusRing {
-                            color: tokens.roles.primary,
+                            color: tokens.roles.accent,
                             width: measures::INPUT_OUTLINE_WIDTH,
                             offset: measures::INPUT_OUTLINE_OFFSET,
                         },
@@ -520,7 +520,7 @@ impl SettingsView {
         let last_result = (groups > 0).then(|| {
             text_step(layout::data::RESULT)
                 .debug_selector(|| DUPLICATES_LAST_RESULT_SELECTOR.to_owned())
-                .text_color(color(theme.tokens().roles.on_surface_variant))
+                .text_color(color(theme.tokens().roles.text_secondary))
                 .child(
                     i18n.t_with(
                         "settings.duplicates.lastResult",
@@ -639,7 +639,7 @@ impl SettingsView {
                 div()
                     .min_w_0()
                     .text_size(px(measures::GROUP_NAME_SIZE))
-                    .line_height(px(TYPOGRAPHY.sm.line_height_px()))
+                    .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
                     .child(file_name),
             )
             .when(resolved, |header| {
@@ -649,36 +649,21 @@ impl SettingsView {
                         .flex_none()
                         .rounded(px(RADII.full))
                         .border_1()
-                        .border_color(color(
-                            roles
-                                .primary
-                                .with_alpha_percent(measures::RESOLVED_BORDER_PERCENT),
-                        ))
-                        .bg(color(
-                            roles
-                                .primary
-                                .with_alpha_percent(measures::BADGE_FILL_PERCENT),
-                        ))
+                        .border_color(color(roles.accent_border))
+                        .bg(color(roles.accent_subtle))
                         .px(px(measures::BADGE_PADDING_X))
                         .py(px(measures::BADGE_PADDING_Y))
                         .text_size(px(measures::BADGE_SIZE))
                         .line_height(relative(measures::BADGE_LINE_HEIGHT))
                         .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                        .text_color(color(roles.primary))
+                        .text_color(color(roles.accent_text))
                         .child(i18n.t("settings.duplicates.readyBadge").to_uppercase()),
                 )
             });
         let (border, fill) = if resolved {
-            (
-                roles
-                    .primary
-                    .with_alpha_percent(measures::RESOLVED_BORDER_PERCENT),
-                roles
-                    .primary
-                    .with_alpha_percent(measures::RESOLVED_FILL_PERCENT),
-            )
+            (roles.accent_border, roles.accent_subtle)
         } else {
-            (roles.outline_variant, layout::row_fill(tokens))
+            (roles.border_subtle, layout::row_fill(tokens))
         };
         // The card's border, corners and padding, each on the rows that have that edge
         // of the card; a group in one row has all of them. Between two rows of a group
@@ -828,8 +813,8 @@ impl SettingsView {
             .overflow_hidden()
             .rounded(px(measures::RADIUS))
             .border_1()
-            .border_color(color(roles.outline_variant))
-            .bg(color(roles.surface_container_high))
+            .border_color(color(roles.border_subtle))
+            .bg(color(roles.bg_hover))
             .child(preview(asset_id, picture, theme));
         let details = div()
             .min_w_0()
@@ -862,7 +847,7 @@ impl SettingsView {
             .gap(px(measures::ASSET_GAP))
             .rounded(px(measures::RADIUS))
             .border_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             .bg(color(measures::asset_fill(tokens)))
             .p(px(measures::ASSET_PADDING))
             .child(preview_box)
@@ -1002,9 +987,9 @@ impl SettingsView {
                         .debug_selector(|| RESOLVER_EMPTY_SELECTOR.to_owned())
                         .flex_none()
                         .p(px(measures::EMPTY_PADDING))
-                        .text_size(px(TYPOGRAPHY.body_sm.size))
-                        .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
-                        .text_color(color(roles.on_surface_variant))
+                        .text_size(px(TYPOGRAPHY.body_md.size))
+                        .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
+                        .text_color(color(roles.text_secondary))
                         .child(i18n.t("settings.duplicates.noGroups")),
                 )
             })

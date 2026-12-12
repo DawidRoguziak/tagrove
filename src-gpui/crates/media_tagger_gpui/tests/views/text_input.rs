@@ -2082,7 +2082,7 @@ impl Render for Fields {
             .flex_col()
             .gap(px(16.))
             .p(px(24.))
-            .bg(rgba(DARK.roles.surface.to_rgba_u32()))
+            .bg(rgba(DARK.roles.bg_canvas.to_rgba_u32()))
             .text_size(px(13.))
             .children(
                 [&self.empty, &self.edited, &self.disabled]
@@ -2108,7 +2108,7 @@ fn the_field_draws_its_states_with_the_theme_tokens() {
     });
     let roles = DARK.roles;
     // A dark field's fill (`text::field_visuals`).
-    let fill = roles.surface_container;
+    let fill = roles.bg_input;
     let rgb = |color: Rgba| [color.r, color.g, color.b, 0xff];
 
     let window = cx
@@ -2180,26 +2180,39 @@ fn the_field_draws_its_states_with_the_theme_tokens() {
         pixel(empty_frame.left() + px(4.), empty_frame.center().y),
         rgb(fill)
     );
-    assert_eq!(
-        pixel(empty_frame.center().x, empty_frame.top()),
-        rgb(roles.outline_variant),
-        "the border of an unfocused field"
+    let border_alpha = f32::from(roles.border_default.a) / 255.0;
+    let blend = |top: u8, under: u8| {
+        (f32::from(top) * border_alpha + f32::from(under) * (1.0 - border_alpha)).round() as u8
+    };
+    let expected_border = [
+        blend(roles.border_default.r, fill.r),
+        blend(roles.border_default.g, fill.g),
+        blend(roles.border_default.b, fill.b),
+        0xff,
+    ];
+    let border_pixel = pixel(empty_frame.center().x, empty_frame.top());
+    assert!(
+        border_pixel
+            .iter()
+            .zip(expected_border)
+            .all(|(a, b)| (i32::from(*a) - i32::from(b)).abs() <= 2),
+        "the border of an unfocused field: {border_pixel:?}, expected {expected_border:?}"
     );
     assert!(
         count(empty_area, rgb(fill)) < count(empty_frame, rgb(fill)),
         "the placeholder is drawn"
     );
-    assert_eq!(count(empty_frame, rgb(roles.primary)), 0);
+    assert_eq!(count(empty_frame, rgb(roles.accent)), 0);
 
-    // The focused field: primary border, the selection in primary with text on it.
+    // The focused field: accent border, the selection in accent with text on it.
     let edited_area = text_area(&mut cx, &edited);
     let edited_frame = frame(edited_area);
     assert_eq!(
         pixel(edited_frame.center().x, edited_frame.top()),
-        rgb(roles.primary),
+        rgb(roles.accent),
         "the border of the focused field"
     );
-    let selected = count(edited_area, rgb(roles.primary));
+    let selected = count(edited_area, rgb(roles.accent));
     assert!(
         selected > 100,
         "the selection is filled ({selected} pixels)"
@@ -2214,7 +2227,7 @@ fn the_field_draws_its_states_with_the_theme_tokens() {
     let disabled_frame = frame(text_area(&mut cx, &disabled));
     let dimmed = pixel(disabled_frame.left() + px(4.), disabled_frame.center().y);
     assert_ne!(dimmed, rgb(fill));
-    assert_ne!(dimmed, rgb(roles.surface));
+    assert_ne!(dimmed, rgb(roles.bg_canvas));
 
     // A long line with the caret at its end: the caret is drawn at the right edge of
     // the text area and nothing is drawn outside the frame.
@@ -2263,14 +2276,14 @@ fn the_field_draws_its_states_with_the_theme_tokens() {
     let pixel = |x: Pixels, y: Pixels| capture.get_pixel(device(x), device(y)).0;
     assert_eq!(
         pixel(caret_x, edited_area.center().y),
-        rgb(roles.on_surface),
+        rgb(roles.text_primary),
         "the caret"
     );
     for x in [edited_frame.left() - px(3.), edited_frame.right() + px(3.)] {
         for y in device(edited_frame.top())..device(edited_frame.bottom()) {
             assert_eq!(
                 capture.get_pixel(device(x), y).0,
-                rgb(roles.surface),
+                rgb(roles.bg_canvas),
                 "the text is clipped to the field"
             );
         }

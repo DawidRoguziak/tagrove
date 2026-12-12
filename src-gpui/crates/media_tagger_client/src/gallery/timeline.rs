@@ -532,7 +532,7 @@ pub mod visuals {
     ///
     /// [`TextStep::line_height`]: crate::theme::TextStep::line_height
     pub fn label_line_height() -> f32 {
-        TYPOGRAPHY.label_md.line_height_px()
+        TYPOGRAPHY.label_sm.line_height_px()
     }
 
     /// The month label's height (26 px): its line, `py-1` and the border. The label is
@@ -592,16 +592,16 @@ pub mod visuals {
     pub fn timeline_visuals(tokens: &ThemeTokens) -> TimelineVisuals {
         let roles = &tokens.roles;
         TimelineVisuals {
-            rail_hover: roles.on_surface.with_alpha_percent(5),
-            marker: roles.primary,
-            tick: roles.on_surface_variant.with_alpha_percent(40),
-            tick_label: roles.on_surface_variant,
-            label_border: roles.outline_variant,
-            label_fill: roles.surface_container_high,
-            label_text: roles.on_surface,
-            label_shadow: tokens.shadows.popover,
+            rail_hover: roles.text_primary.with_alpha_percent(5),
+            marker: roles.accent,
+            tick: roles.text_secondary.with_alpha_percent(40),
+            tick_label: roles.text_secondary,
+            label_border: roles.border_default,
+            label_fill: roles.bg_elevated,
+            label_text: roles.text_primary,
+            label_shadow: tokens.shadows.md,
             focus_ring: FocusRing {
-                color: roles.primary,
+                color: roles.accent,
                 width: 2.0,
                 offset: 2.0,
             },

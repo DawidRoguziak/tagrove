@@ -108,7 +108,7 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0068](0068-gpui-animation-budgets-from-the-memory-the-machine-has.md) | The animations' budgets come from the memory the machine has | Accepted | 2026-12-01 |
 | [0069](0069-gpui-lightbox-pointer-leaves-the-arrows-to-the-results.md) | In the lightbox a pointer leaves the arrows to the results | Accepted | 2026-12-01 |
 | [0070](0070-gpui-floating-header-and-rounded-window.md) | A floating header over the gallery and a rounded window with its own shadow | Accepted | 2026-12-01 |
-| [0071](0071-design-v2-visual-system.md) | Design v2: Material-3 colour roles in four palettes, and Sora with Plus Jakarta Sans | Accepted | 2026-12-04 |
+| [0071](0071-design-v2-visual-system.md) | Design v2: Material-3 colour roles in four palettes, and Sora with Plus Jakarta Sans | Accepted; superseded by [0085](0085-design-v3-precision-studio-tokens-inter-and-motion.md) | 2026-12-04 |
 | [0072](0072-search-field-chips-are-a-view-of-the-draft.md) | The search field's chips are a view of the draft, and a chip's × submits | Accepted | 2026-12-04 |
 | [0073](0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md) | Mutation testing with cargo-mutants, only inside a bubblewrap sandbox | Accepted; its "`/review-changes` stays read-only" superseded by [0074](0074-mutation-pass-in-the-review-opt-in.md); its scope gets `OOMPolicy=continue` from [0083](0083-a-mutant-killed-for-memory-does-not-end-the-run.md) | 2026-12-04 |
 | [0074](0074-mutation-pass-in-the-review-opt-in.md) | The mutation pass is part of the review, opt-in in /review-changes | Accepted | 2026-12-04 |
@@ -122,3 +122,4 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0082](0082-developer-tooling-in-rust-cargo-xtask.md) | Developer tooling in Rust (`cargo xtask`), without Bun and Node | Accepted; carried out to the end (plan tooling-in-rust, stage 7: Bun, `package.json`, Biome and the last JavaScript removed) | 2026-12-06 |
 | [0083](0083-a-mutant-killed-for-memory-does-not-end-the-run.md) | A mutant killed for memory does not end the mutation run (`OOMPolicy=continue`, the scratch TMPDIR unlocked before removal) | Accepted | 2026-12-09 |
 | [0084](0084-metadata-export-is-a-zip-of-csv-files.md) | The metadata export is a ZIP of CSV files with the tag definitions | Accepted; supersedes the tags-v2 plan decision "CSV format unchanged" | 2026-12-09 |
+| [0085](0085-design-v3-precision-studio-tokens-inter-and-motion.md) | Design v3: Precision Studio tokens, Inter, motion preference and UI transition quiescence | Accepted; supersedes [0071](0071-design-v2-visual-system.md) | 2026-12-12 |

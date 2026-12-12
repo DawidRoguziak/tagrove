@@ -273,7 +273,7 @@ fn a_closing_dialog_stays_drawn_for_the_exit_and_ignores_the_backdrop(cx: &mut T
     let (shell, mut cx) = open(cx);
     shell.update(&mut cx, |shell, _| shell.close_on_dismiss = false);
     set_open(&shell, "lower", true, &mut cx);
-    cx.executor().advance_clock(MOTION.entrance);
+    cx.executor().advance_clock(MOTION.durations.panel);
     cx.run_until_parked();
     let lower = shell.read_with(&cx, |shell, _| shell.lower.clone());
     assert_eq!(lower.read_with(&cx, |modal, _| modal.phase()), Phase::Open);
@@ -287,7 +287,7 @@ fn a_closing_dialog_stays_drawn_for_the_exit_and_ignores_the_backdrop(cx: &mut T
     assert!(shell.read_with(&cx, |shell, _| shell.dismissed.is_empty()));
 
     cx.executor()
-        .advance_clock(MOTION.exit - Duration::from_millis(1));
+        .advance_clock(MOTION.durations.snappy - Duration::from_millis(1));
     cx.run_until_parked();
     assert!(lower.read_with(&cx, |modal, _| modal.is_present()));
     cx.executor().advance_clock(Duration::from_millis(1));
@@ -1024,10 +1024,10 @@ mod nonmodal_layers {
             .expect("mounted");
         let opacity = |cx: &mut VisualTestContext| cx.update(|_, cx| modal.read(cx).opacity(cx));
         assert_eq!(opacity(&mut cx), 0.0);
-        cx.executor().advance_clock(MOTION.entrance / 2);
+        cx.executor().advance_clock(MOTION.durations.panel / 2);
         let midway = opacity(&mut cx);
         assert!(midway > 0.0 && midway < 1.0, "{midway}");
-        cx.executor().advance_clock(MOTION.entrance / 2);
+        cx.executor().advance_clock(MOTION.durations.panel / 2);
         cx.run_until_parked();
         assert_eq!(opacity(&mut cx), 1.0);
         assert_eq!(modal.read_with(&cx, |modal, _| modal.phase()), Phase::Open);
@@ -1040,10 +1040,10 @@ mod nonmodal_layers {
             1.0,
             "the exit starts from the open opacity"
         );
-        cx.executor().advance_clock(MOTION.exit / 2);
+        cx.executor().advance_clock(MOTION.durations.snappy / 2);
         let fading = opacity(&mut cx);
         assert!(fading > 0.0 && fading < 1.0, "{fading}");
-        cx.executor().advance_clock(MOTION.exit / 2);
+        cx.executor().advance_clock(MOTION.durations.snappy / 2);
         cx.run_until_parked();
         assert!(!modal.read_with(&cx, |modal, _| modal.is_present()));
     }

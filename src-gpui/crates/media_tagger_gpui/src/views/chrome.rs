@@ -86,7 +86,7 @@ pub fn window_controls(
             group
                 .pl(px(CONTROLS_PADDING_LEFT))
                 .border_l_1()
-                .border_color(color(tokens.roles.outline_variant))
+                .border_color(color(tokens.roles.border_subtle))
         })
         // Each button is a named target by the key of the label it shows now
         // (`button:window.minimize`), so the window driver finds it without pixels.

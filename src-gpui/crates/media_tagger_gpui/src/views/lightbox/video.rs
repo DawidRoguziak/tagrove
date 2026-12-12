@@ -32,7 +32,7 @@ use media_tagger_client::{
     },
     overlay::LayerId,
     shortcuts::KeyContext,
-    theme::{Theme, TYPOGRAPHY},
+    theme::{Theme, ThemeName, TYPOGRAPHY},
 };
 
 use super::{Frame, LightboxView, MEDIA_ERROR_SELECTOR, VIDEO_POSTER_SELECTOR};
@@ -532,7 +532,9 @@ impl LightboxView {
             )
         };
         if phase == VideoPhase::Failed {
-            let alert = alert_visuals(tokens, AlertTone::Error);
+            let dark_theme = Theme::new(frame.theme.palette, ThemeName::Dark);
+            let dark_tokens = dark_theme.tokens();
+            let alert = alert_visuals(dark_tokens, AlertTone::Error);
             return stage_element.child(
                 div()
                     .absolute()
@@ -543,35 +545,40 @@ impl LightboxView {
                     .p(px(stage::NOTICE_MARGIN))
                     .child(
                         div()
-                            .id(MEDIA_ERROR_SELECTOR)
-                            .debug_selector(|| MEDIA_ERROR_SELECTOR.to_owned())
-                            .role(Role::Alert)
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap(px(stage::NOTICE_GAP))
                             .rounded(px(alert.radius))
-                            .border_1()
-                            .border_color(color(alert.border))
-                            .bg(color(alert.background))
-                            .px(px(stage::NOTICE_PADDING_X))
-                            .py(px(stage::NOTICE_PADDING_Y))
-                            .text_size(px(TYPOGRAPHY.body_sm.size))
-                            .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
-                            .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                            .text_color(color(alert.body))
-                            .child(i18n.t("lightbox.mediaError.video"))
-                            .child(hooks::target(
-                                Target::Button("gallery.retry"),
-                                Button::new(VIDEO_RETRY_ID, i18n.t("gallery.retry"))
-                                    .debug_selector(VIDEO_RETRY_ID)
-                                    .theme(frame.theme)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.video.playback.update(cx, |playback, cx| {
-                                            playback.send(VideoInput::Retry, cx)
-                                        })
-                                    })),
-                            )),
+                            .bg(color(dark_tokens.roles.bg_surface))
+                            .child(
+                                div()
+                                    .id(MEDIA_ERROR_SELECTOR)
+                                    .debug_selector(|| MEDIA_ERROR_SELECTOR.to_owned())
+                                    .role(Role::Alert)
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .gap(px(stage::NOTICE_GAP))
+                                    .rounded(px(alert.radius))
+                                    .border_1()
+                                    .border_color(color(alert.border))
+                                    .bg(color(alert.background))
+                                    .px(px(stage::NOTICE_PADDING_X))
+                                    .py(px(stage::NOTICE_PADDING_Y))
+                                    .text_size(px(TYPOGRAPHY.body_md.size))
+                                    .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
+                                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                                    .text_color(color(alert.body))
+                                    .child(i18n.t("lightbox.mediaError.video"))
+                                    .child(hooks::target(
+                                        Target::Button("gallery.retry"),
+                                        Button::new(VIDEO_RETRY_ID, i18n.t("gallery.retry"))
+                                            .debug_selector(VIDEO_RETRY_ID)
+                                            .theme(dark_theme)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.video.playback.update(cx, |playback, cx| {
+                                                    playback.send(VideoInput::Retry, cx)
+                                                })
+                                            })),
+                                    )),
+                            ),
                     ),
             );
         }
@@ -690,10 +697,10 @@ impl LightboxView {
                         .items_center()
                         .gap(px(style::ERROR_PADDING))
                         .p(px(style::ERROR_PADDING))
-                        .bg(color(tokens.island_fill()))
-                        .text_size(px(TYPOGRAPHY.body_sm.size))
-                        .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
-                        .text_color(color(roles.on_surface))
+                        .bg(color(roles.bg_elevated))
+                        .text_size(px(TYPOGRAPHY.body_md.size))
+                        .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
+                        .text_color(color(roles.text_primary))
                         .child(div().flex_1().min_w_0().child(labels.control_error.clone()))
                         .child(
                             Button::new(VIDEO_CONTROL_ERROR_CLOSE_ID, labels.close.clone())
@@ -1056,7 +1063,7 @@ impl LightboxView {
                 VIDEO_RATE_ID,
                 &self.video.rate_focus,
                 div()
-                    .text_size(px(TYPOGRAPHY.label_md.size))
+                    .text_size(px(TYPOGRAPHY.label_sm.size))
                     .font_weight(weight(TYPOGRAPHY.weight_semibold))
                     .child(format_rate(rate))
                     .child(
@@ -1204,14 +1211,14 @@ impl LightboxView {
                 .h(px(style::MENU_ENTRY_HEIGHT))
                 .rounded(px(style::MENU_ENTRY_RADIUS))
                 .text_color(color(style::foreground(theme)))
-                .text_size(px(TYPOGRAPHY.body_sm.size))
-                // The current speed: `primary` on its tint, as the active row of a
-                // suggestion list.
+                .text_size(px(TYPOGRAPHY.body_md.size))
+                // The current speed: `accent_text` on `accent_subtle`, as the active row
+                // of a suggestion list.
                 .when((choice - rate).abs() < 0.001, |entry| {
                     entry
                         .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                        .text_color(color(style::highlight(theme)))
-                        .bg(color(style::highlight(theme).with_alpha_percent(12)))
+                        .text_color(color(style::menu_active_text(theme)))
+                        .bg(color(style::menu_active_background(theme)))
                 })
                 .cursor_pointer()
                 .hover(move |entry| entry.bg(color(hover)))

@@ -944,7 +944,12 @@ impl LightboxView {
     fn open_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.now(cx);
         let width = f32::from(window.viewport_size().width);
-        let mut session = Session::new(is_narrow(width), cx.reduce_motion(), false, now);
+        let mut session = Session::new(
+            is_narrow(width),
+            crate::ui::motion::effective_reduce_motion(cx),
+            false,
+            now,
+        );
         if self.scripted {
             session.pin_controls();
         }
@@ -1069,7 +1074,7 @@ impl LightboxView {
                             .debug_selector(|| NOTICE_TEXT_SELECTOR.to_owned())
                             .text_size(px(layout::confirm::DESCRIPTION_SIZE))
                             .line_height(relative(layout::confirm::DESCRIPTION_LINE_HEIGHT))
-                            .text_color(color(theme.tokens().roles.on_surface))
+                            .text_color(color(theme.tokens().roles.text_primary))
                             .child(text),
                     )
                     .child(
@@ -1578,7 +1583,7 @@ impl LightboxView {
         if let (Some(session), Some(kind)) = (&mut self.session, kind) {
             if session.is_active() {
                 session.set_narrow(is_narrow(f32::from(window.viewport_size().width)), now);
-                session.set_reduced_motion(cx.reduce_motion());
+                session.set_reduced_motion(crate::ui::motion::effective_reduce_motion(cx));
                 let adopt = self.window_fullscreen.look_again(now).is_none();
                 if session.sync_fullscreen(kind, window.is_fullscreen(), adopt) {
                     self.request_window_fullscreen(window, cx);
@@ -2103,7 +2108,7 @@ impl Render for LightboxView {
                         .h(px(shell_height))
                         .rounded(px(layout::shell::RADIUS))
                         .border_1()
-                        .shadow(box_shadows(tokens.shadows.modal))
+                        .shadow(box_shadows(tokens.shadows.lg))
                         .map(|dialog| {
                             if video {
                                 dialog
@@ -2111,7 +2116,7 @@ impl Render for LightboxView {
                                     .bg(color(layout::video::surface(frame.theme)))
                             } else {
                                 dialog
-                                    .border_color(color(roles.outline_variant))
+                                    .border_color(color(roles.border_subtle))
                                     .bg(color(layout::shell::stage_fill(tokens)))
                             }
                         })
@@ -2170,8 +2175,8 @@ impl Render for LightboxView {
                 layout::shell::backdrop_padding(frame.kind, frame.viewport_width)
             }))
             .bg(color(
-                tokens
-                    .scrim()
+                roles
+                    .scrim
                     .with_alpha_percent(layout::shell::BACKDROP_PERCENT),
             ))
             .opacity(opacity)

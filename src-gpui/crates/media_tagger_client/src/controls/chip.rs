@@ -33,9 +33,8 @@ pub struct ChipVisuals {
 pub fn chip_visuals(tokens: &ThemeTokens, tone: ChipTone) -> ChipVisuals {
     let roles = &tokens.roles;
     let (background, text) = match tone {
-        ChipTone::Video => (roles.secondary_container, roles.on_secondary_container),
-        ChipTone::Gif => (roles.primary_container, roles.on_primary_container),
-        ChipTone::Default => (roles.surface_container_high, roles.on_surface_variant),
+        ChipTone::Video | ChipTone::Gif => (roles.stage_video_scrim, roles.stage_video_text),
+        ChipTone::Default => (roles.bg_elevated, roles.text_secondary),
     };
     ChipVisuals {
         background,
@@ -44,8 +43,8 @@ pub fn chip_visuals(tokens: &ThemeTokens, tone: ChipTone) -> ChipVisuals {
         padding_x: 10.0,
         padding_y: 2.0,
         radius: RADII.full,
-        font_size: TYPOGRAPHY.label_sm.size,
-        line_height: TYPOGRAPHY.label_sm.line_height_px(),
+        font_size: TYPOGRAPHY.label_xs.size,
+        line_height: TYPOGRAPHY.label_xs.line_height_px(),
         font_weight: TYPOGRAPHY.weight_semibold,
         uppercase: true,
     }
@@ -56,8 +55,6 @@ mod tests {
     use super::*;
     use crate::theme::Theme;
 
-    /// The badges of the gallery mockups: `px-2.5 py-0.5 rounded-full font-label
-    /// text-label-sm`, GIF on `primary-container`, video on `secondary-container`.
     #[test]
     fn each_tone_uses_its_container_role() {
         for theme in Theme::ALL {
@@ -67,23 +64,23 @@ mod tests {
             assert_eq!(
                 (video.background, video.border, video.text),
                 (
-                    roles.secondary_container,
-                    roles.secondary_container,
-                    roles.on_secondary_container
+                    roles.stage_video_scrim,
+                    roles.stage_video_scrim,
+                    roles.stage_video_text
                 )
             );
             let gif = chip_visuals(tokens, ChipTone::Gif);
             assert_eq!(
                 (gif.background, gif.border, gif.text),
                 (
-                    roles.primary_container,
-                    roles.primary_container,
-                    roles.on_primary_container
+                    roles.stage_video_scrim,
+                    roles.stage_video_scrim,
+                    roles.stage_video_text
                 )
             );
             let plain = chip_visuals(tokens, ChipTone::Default);
-            assert_eq!(plain.background, roles.surface_container_high);
-            assert_eq!(plain.text, roles.on_surface_variant);
+            assert_eq!(plain.background, roles.bg_elevated);
+            assert_eq!(plain.text, roles.text_secondary);
             assert_eq!(
                 (plain.padding_x, plain.padding_y, plain.radius),
                 (10.0, 2.0, RADII.full)

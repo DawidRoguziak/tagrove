@@ -49,6 +49,7 @@ fn scenario_parts(id: &str) -> (RuntimeParts, Arc<ManualExecutor>) {
             theme: start.theme,
             palette: Default::default(),
             language: Language::En,
+            motion: Default::default(),
         },
         backend,
         prefs: Arc::new(MemoryPrefsStore::default()),

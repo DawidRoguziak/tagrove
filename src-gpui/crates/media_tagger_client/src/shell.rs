@@ -86,7 +86,7 @@ pub mod identity {
     /// `gap-2`.
     pub const GAP: f32 = 8.0;
     /// `title-md` in the display family (Sora).
-    pub const FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.title.size;
+    pub const FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.card_title.size;
     pub const FONT_WEIGHT: f32 = 600.0;
 }
 
@@ -150,7 +150,7 @@ pub mod settings_header {
     pub const LOGO_SIZE: f32 = 28.0;
     /// The heading (`headline-lg` in the display family) over the description
     /// (`body-sm` in `on_surface_variant`).
-    pub const HEADING: TextStep = TYPOGRAPHY.heading_page;
+    pub const HEADING: TextStep = TYPOGRAPHY.page_title;
     pub const DESCRIPTION: TextStep = TYPOGRAPHY.body_sm;
     /// Back: a pill with a 16 px arrow, `gap-1`.
     pub const BACK_ICON_SIZE: f32 = 16.0;
@@ -159,9 +159,9 @@ pub mod settings_header {
     /// in the gallery's island.
     pub const CLUSTER_PADDING: f32 = 2.0;
     pub const CLUSTER_GAP: f32 = 4.0;
-    /// The content's height: the heading's line over the description's (32 + 18), the
+    /// The content's height: the heading's line over the description's (26 + 17), the
     /// tallest of the row.
-    pub const CONTENT_HEIGHT: f32 = 50.0;
+    pub const CONTENT_HEIGHT: f32 = 43.0;
     /// The header's height, borders included.
     pub const HEIGHT: f32 = 2.0 * BORDER + 2.0 * PADDING_Y + CONTENT_HEIGHT;
     /// The page below the header (`py-6`).
@@ -188,10 +188,10 @@ pub mod empty_state {
     /// (`RADII.lg`) plus its width.
     pub const ICON_TILE_RING_WIDTH: f32 = 1.0;
     /// `headline-lg` in the display family.
-    pub const TITLE: crate::theme::TextStep = crate::theme::TYPOGRAPHY.heading_page;
-    /// `body-sm`, at most 420 px wide.
+    pub const TITLE: crate::theme::TextStep = crate::theme::TYPOGRAPHY.page_title;
+    /// `body-md`, at most 420 px wide.
     pub const DESCRIPTION_MAX_WIDTH: f32 = 420.0;
-    pub const DESCRIPTION: crate::theme::TextStep = crate::theme::TYPOGRAPHY.body_sm;
+    pub const DESCRIPTION: crate::theme::TextStep = crate::theme::TYPOGRAPHY.body_md;
 }
 
 /// What the gallery shows when it has nothing to list.
@@ -271,8 +271,8 @@ mod tests {
             header::CONTENT_HEIGHT,
             header::HEADING.line_height_px() + header::DESCRIPTION.line_height_px()
         );
-        assert_eq!(header::HEIGHT, 84.0);
-        assert_eq!(header::BODY_TOP, 124.0);
+        assert_eq!(header::HEIGHT, 77.0);
+        assert_eq!(header::BODY_TOP, 117.0);
     }
 
     fn runtime() -> AppRuntime {
@@ -280,16 +280,16 @@ mod tests {
             theme: ThemeName::Dark,
             palette: Default::default(),
             language: Language::En,
+            motion: Default::default(),
         })
     }
 
-    /// The icon tile keeps the measures of the Tauri empty state, on the design's
-    /// card radius.
+    /// The icon tile keeps the measures of the empty state on the v3.1 radius scale.
     #[test]
     fn the_icon_tile_of_the_empty_state_keeps_its_measures() {
         use super::empty_state as layout;
-        assert_eq!(crate::theme::RADII.lg, 16.0);
-        assert_eq!((layout::TITLE.size, layout::DESCRIPTION.size), (24.0, 13.0));
+        assert_eq!(crate::theme::RADII.lg, 12.0);
+        assert_eq!((layout::TITLE.size, layout::DESCRIPTION.size), (20.0, 13.0));
         assert_eq!(
             (
                 layout::ICON_TILE_SIZE,

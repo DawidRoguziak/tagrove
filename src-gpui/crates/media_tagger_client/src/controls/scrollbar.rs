@@ -427,14 +427,14 @@ pub struct OverlayScrollbarVisuals {
 
 pub fn overlay_scrollbar_visuals(theme: Theme) -> OverlayScrollbarVisuals {
     let tokens = theme.tokens();
-    let lowest = tokens.roles.surface_container_lowest;
+    let edge = match theme.mode {
+        ThemeName::Dark => tokens.roles.bg_canvas.with_alpha_percent(20),
+        ThemeName::Light => tokens.roles.bg_elevated.with_alpha_percent(40),
+    };
     OverlayScrollbarVisuals {
-        thumb: tokens.roles.on_surface_variant.with_alpha_percent(40),
-        thumb_active: tokens.roles.on_surface_variant.with_alpha_percent(64),
-        border: match theme.mode {
-            ThemeName::Dark => lowest.with_alpha_percent(20),
-            ThemeName::Light => lowest.with_alpha_percent(40),
-        },
+        thumb: tokens.roles.text_secondary.with_alpha_percent(40),
+        thumb_active: tokens.roles.text_secondary.with_alpha_percent(64),
+        border: edge,
     }
 }
 
@@ -724,24 +724,24 @@ mod tests {
         let dark = overlay_scrollbar_visuals(ThemeName::Dark.into());
         assert_eq!(
             dark.thumb,
-            Rgba::hex(0xc7c4d8).with_alpha_percent(40),
-            "Indigo's dark on-surface-variant"
+            Rgba::hex(0xa5abba).with_alpha_percent(40),
+            "Indigo's dark text-secondary"
         );
         assert_eq!(
             dark.thumb_active,
-            Rgba::hex(0xc7c4d8).with_alpha_percent(64)
+            Rgba::hex(0xa5abba).with_alpha_percent(64)
         );
-        assert_eq!(dark.border, Rgba::hex(0x0e0d16).with_alpha_percent(20));
+        assert_eq!(dark.border, Rgba::hex(0x0e0f13).with_alpha_percent(20));
         let light = overlay_scrollbar_visuals(ThemeName::Light.into());
         assert_eq!(
             light.thumb,
-            Rgba::hex(0x464555).with_alpha_percent(40),
-            "Indigo's light on-surface-variant"
+            Rgba::hex(0x4b5160).with_alpha_percent(40),
+            "Indigo's light text-secondary"
         );
         assert_eq!(light.border, Rgba::hex(0xffffff).with_alpha_percent(40));
         for theme in Theme::ALL {
             let visuals = overlay_scrollbar_visuals(theme);
-            let ink = theme.tokens().roles.on_surface_variant;
+            let ink = theme.tokens().roles.text_secondary;
             assert_eq!(visuals.thumb, ink.with_alpha_percent(40));
             assert_eq!(visuals.thumb_active, ink.with_alpha_percent(64));
             // The gallery's position bar shares the thumb's colour.

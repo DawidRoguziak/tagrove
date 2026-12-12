@@ -143,16 +143,16 @@ impl WindowControl {
         let roles = &tokens.roles;
         match (self, hovered) {
             (Self::Close, true) => ControlColors {
-                background: roles.error,
-                foreground: roles.on_error,
+                background: roles.danger_solid,
+                foreground: roles.on_danger,
             },
             (_, true) => ControlColors {
-                background: roles.surface_container_high,
-                foreground: roles.on_surface,
+                background: roles.bg_hover,
+                foreground: roles.text_primary,
             },
             (_, false) => ControlColors {
                 background: Rgba::TRANSPARENT,
-                foreground: roles.on_surface_variant,
+                foreground: roles.text_secondary,
             },
         }
     }
@@ -570,11 +570,11 @@ mod tests {
     fn close_turns_red_only_under_the_pointer() {
         let tokens = Theme::from(ThemeName::Dark).tokens();
         let close = WindowControl::Close.colors(tokens, true);
-        assert_eq!(close.background, tokens.roles.error);
-        assert_eq!(close.foreground, tokens.roles.on_error);
+        assert_eq!(close.background, tokens.roles.danger_solid);
+        assert_eq!(close.foreground, tokens.roles.on_danger);
         let minimize = WindowControl::Minimize.colors(tokens, true);
-        assert_eq!(minimize.background, tokens.roles.surface_container_high);
-        assert_ne!(minimize.background, tokens.roles.error);
+        assert_eq!(minimize.background, tokens.roles.bg_hover);
+        assert_ne!(minimize.background, tokens.roles.danger_solid);
         assert_eq!(
             WindowControl::Close.colors(tokens, false),
             WindowControl::Minimize.colors(tokens, false)

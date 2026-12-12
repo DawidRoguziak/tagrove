@@ -17,7 +17,7 @@ use crate::{
     i18n::Language,
     library::QueryError,
     model::Driver,
-    prefs::{MemoryPrefsStore, Prefs, PrefsStore},
+    prefs::{MemoryPrefsStore, MotionPreference, Prefs, PrefsStore},
     search::SearchCommand,
     settings::{
         tags::{TagsCommand, TagsInput},
@@ -37,6 +37,7 @@ const CONFIG: RuntimeConfig = RuntimeConfig {
     theme: ThemeName::Dark,
     palette: Palette::Indigo,
     language: Language::En,
+    motion: MotionPreference::System,
 };
 
 fn ready(total: usize) -> StartAssetQueryResult {
@@ -111,6 +112,7 @@ fn starts_in_the_gallery_with_the_configured_theme_and_language() {
         theme: ThemeName::Light,
         palette: Palette::Primer,
         language: Language::Pl,
+        motion: MotionPreference::Reduce,
     });
 
     assert_eq!(runtime.view(), View::Gallery);
@@ -121,6 +123,7 @@ fn starts_in_the_gallery_with_the_configured_theme_and_language() {
         Theme::new(Palette::Primer, ThemeName::Light)
     );
     assert_eq!(runtime.language(), Language::Pl);
+    assert_eq!(runtime.motion(), MotionPreference::Reduce);
     assert_eq!(runtime.tile_size(), DEFAULT_TILE_SIZE);
     assert!(!runtime.is_started() && !runtime.maintenance_loading());
     assert!(!runtime.has_scan_roots());
@@ -163,6 +166,7 @@ fn the_start_sequence_runs_once_and_stores_the_start_preferences() {
             .with_theme(ThemeName::Dark)
             .with_palette(Palette::Indigo)
             .with_language(Language::En)
+            .with_motion(MotionPreference::System)
     );
 }
 
@@ -400,6 +404,7 @@ fn theme_and_language_change_at_once_and_are_saved_in_order() {
             .with_theme(ThemeName::Light)
             .with_palette(Palette::Indigo)
             .with_language(Language::Fr)
+            .with_motion(MotionPreference::System)
     );
     assert_eq!(fx.runtime().prefs_error(), None);
 
@@ -434,6 +439,7 @@ fn a_palette_is_published_at_once_and_saved_with_the_theme_and_language() {
             .with_theme(ThemeName::Light)
             .with_palette(Palette::Obsidian)
             .with_language(Language::En)
+            .with_motion(MotionPreference::System)
     );
     assert_eq!(fx.runtime().prefs_error(), None);
 
@@ -454,6 +460,38 @@ fn a_palette_is_published_at_once_and_saved_with_the_theme_and_language() {
     );
     assert!(fx.runtime().prefs_error().is_some());
     assert_eq!(fx.prefs.load().palette, Some(Palette::Obsidian));
+}
+
+#[test]
+fn a_motion_preference_is_published_at_once_and_saved_with_other_prefs() {
+    let mut fx = Fixture::new();
+
+    fx.send(RuntimeInput::SetMotionPreference(MotionPreference::Reduce));
+    assert_eq!(fx.runtime().motion(), MotionPreference::Reduce);
+    assert_eq!(fx.executor.pending(), 1);
+    fx.settle();
+
+    assert_eq!(fx.prefs.saves(), 1);
+    assert_eq!(fx.prefs.load().motion, Some(MotionPreference::Reduce));
+    assert_eq!(fx.runtime().prefs_error(), None);
+
+    fx.send(RuntimeInput::SetMotionPreference(MotionPreference::Reduce));
+    assert_eq!(
+        fx.executor.pending(),
+        0,
+        "an unchanged motion preference saves nothing"
+    );
+
+    fx.prefs.fail_saves(true);
+    fx.send(RuntimeInput::SetMotionPreference(MotionPreference::Full));
+    fx.settle();
+    assert_eq!(
+        fx.runtime().motion(),
+        MotionPreference::Full,
+        "a failed save keeps it"
+    );
+    assert!(fx.runtime().prefs_error().is_some());
+    assert_eq!(fx.prefs.load().motion, Some(MotionPreference::Reduce));
 }
 
 #[test]

@@ -317,6 +317,7 @@ fn an_empty_real_profile_starts_into_the_first_folder_state() {
             .with_theme(ThemeName::Dark)
             .with_palette(Palette::Indigo)
             .with_language(Language::En)
+            .with_motion(media_tagger_client::prefs::MotionPreference::System)
     );
 }
 
@@ -362,6 +363,7 @@ fn appearance_changes_survive_the_view_round_trip_and_the_next_launch() {
         theme: stored.theme_or_default(),
         palette: Default::default(),
         language: stored.language_or_system(&LocaleEnvironment::default()),
+        motion: stored.motion_or_default(),
     };
     assert_eq!(config.theme, ThemeName::Light);
     assert_eq!(config.language, Language::De);
@@ -413,6 +415,7 @@ fn unusable_preference_storage_starts_on_defaults_and_still_changes_for_the_sess
         theme: stored.theme_or_default(),
         palette: Default::default(),
         language: Language::Pl,
+        motion: stored.motion_or_default(),
     };
     assert_eq!(config.theme, ThemeName::Dark);
     let backend = Arc::new(FakeBackend::new());
@@ -472,6 +475,7 @@ fn an_unknown_stored_theme_starts_dark() {
         theme: prefs.theme_or_default(),
         palette: Default::default(),
         language: Language::En,
+        motion: prefs.motion_or_default(),
     });
     assert_eq!(runtime.theme(), ThemeName::Dark);
 }
@@ -592,6 +596,7 @@ fn the_runtime_starts_on_the_production_executor_and_the_real_core() {
             .with_theme(ThemeName::Dark)
             .with_palette(Palette::Indigo)
             .with_language(Language::En)
+            .with_motion(media_tagger_client::prefs::MotionPreference::System)
     );
     executor.shutdown();
 }

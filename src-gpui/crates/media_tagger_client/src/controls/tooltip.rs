@@ -65,16 +65,16 @@ impl TooltipVisuals {
 pub fn tooltip_visuals(tokens: &ThemeTokens) -> TooltipVisuals {
     let roles = &tokens.roles;
     TooltipVisuals {
-        background: roles.inverse_surface,
-        border: roles.inverse_surface,
+        background: roles.tooltip_bg,
+        border: roles.tooltip_border,
         border_width: 1.0,
-        text: roles.inverse_on_surface,
-        shadows: tokens.shadows.popover,
+        text: roles.tooltip_text,
+        shadows: tokens.shadows.md,
         radius: RADII.sm,
         padding_x: 8.0,
         padding_y: 4.0,
-        font_size: TYPOGRAPHY.label_md.size,
-        line_height: TYPOGRAPHY.label_md.line_height_px(),
+        font_size: TYPOGRAPHY.label_sm.size,
+        line_height: TYPOGRAPHY.label_sm.line_height_px(),
         font_weight: TYPOGRAPHY.weight_semibold,
         max_width: 320.0,
         offset_x: 8.0,
@@ -396,11 +396,11 @@ mod tests {
         for theme in Theme::ALL {
             let tokens = theme.tokens();
             let visuals = tooltip_visuals(tokens);
-            assert_eq!(visuals.background, tokens.roles.inverse_surface);
+            assert_eq!(visuals.background, tokens.roles.tooltip_bg);
             assert!(visuals.background.is_opaque(), "content shows through");
-            assert_eq!(visuals.border, tokens.roles.inverse_surface);
-            assert_eq!(visuals.text, tokens.roles.inverse_on_surface);
-            assert_eq!(visuals.shadows, tokens.shadows.popover);
+            assert_eq!(visuals.border, tokens.roles.tooltip_border);
+            assert_eq!(visuals.text, tokens.roles.tooltip_text);
+            assert_eq!(visuals.shadows, tokens.shadows.md);
             assert_eq!(visuals.radius, RADII.sm);
             assert_eq!(
                 (visuals.font_size, visuals.line_height, visuals.font_weight),
@@ -411,7 +411,6 @@ mod tests {
             tooltip_visuals(&LIGHT).background,
             tooltip_visuals(&DARK).background
         );
-        assert_ne!(tooltip_visuals(&LIGHT).text, tooltip_visuals(&DARK).text);
     }
 
     #[test]

@@ -42,6 +42,7 @@ impl Fixture {
                 theme: ThemeName::Dark,
                 palette: Default::default(),
                 language: Language::En,
+                motion: Default::default(),
             }),
             RuntimeRunner::new(core.shared(), Arc::new(MemoryPrefsStore::default())),
             executor.clone() as Arc<dyn Executor>,

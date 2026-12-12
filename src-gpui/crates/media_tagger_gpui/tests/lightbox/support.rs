@@ -231,6 +231,7 @@ pub mod video_helpers {
                     theme: ThemeName::Dark,
                     palette: Default::default(),
                     language: Language::En,
+                    motion: Default::default(),
                 },
                 backend: self.backend.clone(),
                 prefs: Arc::new(MemoryPrefsStore::default()),

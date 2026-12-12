@@ -852,7 +852,7 @@ fn language_index(language: Language) -> usize {
 
 /// The chevron of the language select: `m6 9 6 6 6-6` on a 24-unit box.
 fn chevron(theme: Theme) -> impl IntoElement {
-    let stroke = color(theme.tokens().roles.on_surface_variant);
+    let stroke = color(theme.tokens().roles.text_secondary);
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
@@ -918,43 +918,43 @@ fn card(theme: Theme) -> gpui::Div {
         .gap(px(layout::card::GAP))
         .rounded(px(layout::card::RADIUS))
         .border_1()
-        .border_color(color(tokens.roles.outline_variant))
+        .border_color(color(tokens.roles.border_subtle))
         .bg(color(layout::card_fill(tokens)))
         .p(px(layout::card::PADDING))
         .shadow(box_shadows(&layout::CARD_SHADOW))
 }
 
-/// A section's heading: `headline-md` in the display family.
+/// A section's heading: `section-title` in the display family.
 fn heading(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
     text_step(layout::card::HEADING)
         .font_family(fonts::DISPLAY)
         .font_weight(weight(TYPOGRAPHY.heading_weight))
-        .text_color(color(theme.tokens().roles.on_surface))
+        .text_color(color(theme.tokens().roles.text_primary))
         .child(text.into())
 }
 
-/// The description under a section's heading: `body-sm` in `on_surface_variant`.
+/// The description under a section's heading: `body-md` in `text_secondary`.
 fn description(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
     text_step(layout::card::DESCRIPTION)
-        .text_color(color(theme.tokens().roles.on_surface_variant))
+        .text_color(color(theme.tokens().roles.text_secondary))
         .child(text.into())
 }
 
-/// The label over a group of a card (`label-md` in `on_surface_variant`).
+/// The label over a group of a card (`label-sm` in `text_secondary`).
 fn group_label(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
     text_step(layout::card::LABEL)
         .font_weight(weight(TYPOGRAPHY.weight_semibold))
-        .text_color(color(theme.tokens().roles.on_surface_variant))
+        .text_color(color(theme.tokens().roles.text_secondary))
         .child(text.into())
 }
 
-/// A row inside a card: radius 12, an `outline_variant` edge on the row fill.
+/// A row inside a card: radius 12, a `border_subtle` edge on the row fill.
 fn row(theme: Theme) -> gpui::Div {
     let tokens = theme.tokens();
     div()
         .rounded(px(layout::operation::RADIUS))
         .border_1()
-        .border_color(color(tokens.roles.outline_variant))
+        .border_color(color(tokens.roles.border_subtle))
         .bg(color(layout::row_fill(tokens)))
 }
 
@@ -969,12 +969,12 @@ fn operation_row(theme: Theme, text: String) -> gpui::Div {
         .child(
             text_step(layout::operation::TEXT)
                 .min_w_0()
-                .text_color(color(theme.tokens().roles.on_surface_variant))
+                .text_color(color(theme.tokens().roles.text_secondary))
                 .child(text),
         )
 }
 
-/// The heading of a dialog: the dialog title of design v2 (`ui::modal::title`) in the
+/// The heading of a dialog: the dialog title (`ui::modal::title`) in the
 /// text colour of the dialog.
 fn dialog_heading(text: String) -> gpui::Div {
     div()
@@ -985,10 +985,10 @@ fn dialog_heading(text: String) -> gpui::Div {
         .child(text)
 }
 
-/// A paragraph of a confirmation: `body-sm` in `on_surface_variant`.
+/// A paragraph of a confirmation: `body-md` in `text_secondary`.
 fn confirm_text(theme: Theme, text: String) -> gpui::Div {
     text_step(layout::confirm::DESCRIPTION)
-        .text_color(color(theme.tokens().roles.on_surface_variant))
+        .text_color(color(theme.tokens().roles.text_secondary))
         .child(text)
 }
 
@@ -1009,7 +1009,7 @@ fn status_block(
     i18n: &I18n<'_>,
     theme: Theme,
 ) -> gpui::Div {
-    let muted = color(theme.tokens().roles.on_surface_variant);
+    let muted = color(theme.tokens().roles.text_secondary);
     let text = status.message.resolve(i18n);
     let line = text_step(layout::status::TEXT).text_color(muted);
     let line = if status.loading {
@@ -1072,7 +1072,6 @@ impl SettingsView {
     ) -> AnyElement {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
-        let tint = layout::tint_percent(theme.mode);
         let active = self.page(cx);
         let settings = self.runtime.read(cx).model().settings();
         let busy = SettingsSection::ALL.map(|section| settings.page_busy(section));
@@ -1107,7 +1106,7 @@ impl SettingsView {
                 .child(Icon::new(section.icon()).size(layout::nav::ICON_SIZE))
                 .child(div().flex_1().min_w_0().child(label.clone()))
                 .when(busy, |link| {
-                    let muted = color(roles.on_surface_variant);
+                    let muted = color(roles.text_secondary);
                     link.aria_label(SharedString::from(i18n.t_with(
                         "settings.page.busy",
                         &media_tagger_client::i18n::Params::new().with("section", &label),
@@ -1138,23 +1137,27 @@ impl SettingsView {
                         RingBorder::NONE,
                     ))
                 });
-            let ink = if danger { roles.error } else { roles.primary };
+            let ink = if danger {
+                roles.danger
+            } else {
+                roles.accent_text
+            };
             if current {
                 link.aria_selected(true)
-                    .bg(color(ink.with_alpha_percent(tint)))
+                    .bg(color(if danger {
+                        roles.danger_subtle
+                    } else {
+                        roles.accent_subtle
+                    }))
                     .text_color(color(ink))
             } else if danger {
-                let hover = color(
-                    roles
-                        .error_container
-                        .with_alpha_percent(layout::nav::DANGER_HOVER_PERCENT),
-                );
-                link.text_color(color(roles.error))
+                let hover = color(roles.danger_subtle);
+                link.text_color(color(roles.danger))
                     .hover(move |style| style.bg(hover))
             } else {
-                let hover_bg = color(roles.surface_container);
-                let hover_text = color(roles.on_surface);
-                link.text_color(color(roles.on_surface_variant))
+                let hover_bg = color(roles.bg_hover);
+                let hover_text = color(roles.text_primary);
+                link.text_color(color(roles.text_secondary))
                     .hover(move |style| style.bg(hover_bg).text_color(hover_text))
             }
         });
@@ -1172,9 +1175,9 @@ impl SettingsView {
             .gap(px(layout::nav::GAP))
             .p(px(layout::nav::PADDING))
             .border_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             .rounded(px(layout::nav::RADIUS))
-            .bg(color(roles.surface_container_low))
+            .bg(color(roles.bg_sidebar))
             .children(
                 links
                     .into_iter()
@@ -1192,7 +1195,7 @@ impl SettingsView {
         let locked = settings.is_locked();
         let roots = model.scan_roots();
         let highlighted = model.highlight_scan();
-        let muted = color(roles.on_surface_variant);
+        let muted = color(roles.text_secondary);
 
         let header =
             div()
@@ -1217,7 +1220,7 @@ impl SettingsView {
                             .gap(layout::choose_folder::GAP)
                             .height(layout::choose_folder::HEIGHT)
                             .padding_x(layout::choose_folder::PADDING_X)
-                            .text_size(TYPOGRAPHY.label_lg.size)
+                            .text_size(TYPOGRAPHY.label_md.size)
                             .disabled(locked)
                             .on_click(self.send_on_click(|| {
                                 RuntimeInput::settings(SettingsCommand::PickFolder)
@@ -1225,9 +1228,7 @@ impl SettingsView {
                     )),
                 );
 
-        let tile_fill = roles
-            .primary
-            .with_alpha_percent(layout::tint_percent(theme.mode));
+        let tile_fill = roles.accent_subtle;
         let row_action = |button: Button| {
             button
                 .height(layout::roots::ACTION_HEIGHT)
@@ -1261,7 +1262,7 @@ impl SettingsView {
                             .child(
                                 Icon::new(IconName::Folder)
                                     .size(layout::roots::ICON_SIZE)
-                                    .color(color(roles.primary)),
+                                    .color(color(roles.accent_text)),
                             ),
                     )
                     .child(
@@ -1273,7 +1274,7 @@ impl SettingsView {
                             .truncate()
                             .font_family(fonts::MONO)
                             .font_weight(weight(TYPOGRAPHY.weight_medium))
-                            .text_color(color(roles.on_surface))
+                            .text_color(color(roles.text_primary))
                             // The whole path, which the line may cut short.
                             .text_tooltip(path.clone(), cx)
                             .child(path.clone()),
@@ -1406,10 +1407,10 @@ impl SettingsView {
                 .px(px(layout::footer::CHIP_PADDING_X))
                 .py(px(layout::footer::CHIP_PADDING_Y))
                 .rounded(px(RADII.full))
-                .bg(color(roles.surface_container))
+                .bg(color(roles.bg_hover))
                 .font_family(fonts::MONO)
                 .font_weight(weight(TYPOGRAPHY.weight_medium))
-                .text_color(color(roles.on_surface))
+                .text_color(color(roles.text_primary))
                 .child(
                     div()
                         .flex_none()
@@ -1418,7 +1419,7 @@ impl SettingsView {
                         .bg(color(if available {
                             roles.success
                         } else {
-                            roles.error
+                            roles.danger
                         })),
                 )
                 .child(video_tool_line(i18n, tool, available))
@@ -1498,7 +1499,7 @@ impl SettingsView {
             .gap(px(layout::footer::GAP))
             .pt(px(layout::footer::PADDING_TOP))
             .border_t_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             .child(video_tools.unwrap_or_else(div))
             .child(actions);
         let notes = div()
@@ -1534,7 +1535,7 @@ impl SettingsView {
             let mut shadows = vec![gpui::BoxShadow {
                 color: color(
                     roles
-                        .primary
+                        .accent
                         .with_alpha_percent(layout::card::HIGHLIGHT_RING_PERCENT),
                 ),
                 offset: point(px(0.), px(0.)),
@@ -1546,7 +1547,7 @@ impl SettingsView {
             section = section
                 .border_color(color(
                     roles
-                        .primary
+                        .accent
                         .with_alpha_percent(layout::card::HIGHLIGHT_BORDER_PERCENT),
                 ))
                 .shadow(shadows);
@@ -1588,7 +1589,7 @@ impl SettingsView {
             .when(!checked, |card| card.border_1())
             .rounded(px(layout::appearance::CARD_RADIUS))
             .bg(color(layout::appearance::card_fill(tokens, checked)))
-            .text_color(color(roles.on_surface))
+            .text_color(color(roles.text_primary))
             .cursor_pointer()
             .when(focus_visible, |card| {
                 card.child(focus_ring(
@@ -1601,10 +1602,10 @@ impl SettingsView {
                 ))
             });
         if checked {
-            card.border_color(color(roles.primary))
+            card.border_color(color(roles.accent))
         } else {
-            let hover = color(roles.primary);
-            card.border_color(color(roles.outline_variant))
+            let hover = color(roles.accent);
+            card.border_color(color(roles.border_subtle))
                 .hover(move |style| style.border_color(hover))
         }
     }
@@ -1623,7 +1624,7 @@ impl SettingsView {
                 line.child(
                     Icon::new(IconName::CheckCircle)
                         .size(layout::appearance::CHECK_SIZE)
-                        .color(color(theme.tokens().roles.primary)),
+                        .color(color(theme.tokens().roles.accent_text)),
                 )
             })
     }
@@ -1652,7 +1653,7 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .rounded(px(measures::PREVIEW_TILE_RADIUS))
-                    .bg(color(preview.surface_container_high))
+                    .bg(color(preview.bg_hover))
             });
             let preview = div()
                 .h(px(measures::PREVIEW_HEIGHT))
@@ -1662,9 +1663,9 @@ impl SettingsView {
                 .p(px(measures::PREVIEW_PADDING))
                 .overflow_hidden()
                 .border_1()
-                .border_color(color(preview.outline_variant))
+                .border_color(color(preview.border_subtle))
                 .rounded(px(measures::PREVIEW_RADIUS))
-                .bg(color(preview.surface))
+                .bg(color(preview.bg_canvas))
                 .child(
                     div()
                         .flex_none()
@@ -1672,7 +1673,7 @@ impl SettingsView {
                         .max_w_full()
                         .h(px(measures::PREVIEW_BAR_HEIGHT))
                         .rounded(px(RADII.full))
-                        .bg(color(preview.primary)),
+                        .bg(color(preview.accent)),
                 )
                 .child(
                     div()
@@ -1711,13 +1712,13 @@ impl SettingsView {
             let focus_visible = keyboard && handle.is_focused(window);
             let swatches = {
                 let roles = &Theme::new(palette, theme.mode).tokens().roles;
-                [roles.primary, roles.secondary, roles.surface].map(|fill| {
+                [roles.accent, roles.favorite, roles.bg_surface].map(|fill| {
                     div()
                         .flex_none()
                         .size(px(measures::SWATCH_SIZE))
                         .rounded(px(RADII.full))
                         .border_1()
-                        .border_color(color(theme.tokens().roles.outline_variant))
+                        .border_color(color(theme.tokens().roles.border_subtle))
                         .bg(color(fill))
                 })
             };
@@ -1875,7 +1876,7 @@ impl SettingsView {
             .pr(px(layout::select::PADDING_RIGHT))
             .rounded(px(layout::select::RADIUS))
             .bg(color(look.background))
-            .shadow(box_shadows(look.shadows))
+            .shadow(box_shadows(look.shadow.as_slice()))
             .text_size(px(layout::select::FONT_SIZE))
             .text_color(color(look.text))
             .cursor_pointer()
@@ -1903,7 +1904,7 @@ impl SettingsView {
                 let selected = language == current;
                 // The language Enter picks, marked as the pointer marks one.
                 let marked = !selected && language == highlighted;
-                let hover = color(roles.surface_container_high);
+                let hover = color(roles.bg_hover);
                 div()
                     .id(language_option_id(language))
                     .debug_selector(move || language_option_id(language).to_string())
@@ -1918,12 +1919,8 @@ impl SettingsView {
                     .cursor_pointer()
                     .when(selected, |option| {
                         option
-                            .bg(color(
-                                roles
-                                    .primary
-                                    .with_alpha_percent(layout::tint_percent(theme.mode)),
-                            ))
-                            .text_color(color(roles.primary))
+                            .bg(color(roles.accent_subtle))
+                            .text_color(color(roles.accent_text))
                     })
                     .when(marked, |option| option.bg(hover))
                     .when(!selected, |option| {
@@ -1945,10 +1942,10 @@ impl SettingsView {
                         .p(px(layout::select::LIST_PADDING))
                         .rounded(px(layout::select::RADIUS))
                         .border_1()
-                        .border_color(color(roles.outline_variant))
-                        .bg(color(layout::card_fill(tokens)))
-                        .text_color(color(roles.on_surface))
-                        .shadow(box_shadows(tokens.shadows.popover))
+                        .border_color(color(roles.border_subtle))
+                        .bg(color(roles.bg_elevated))
+                        .text_color(color(roles.text_primary))
+                        .shadow(box_shadows(tokens.shadows.md))
                         .on_mouse_down_out(cx.listener(|view, event, window, cx| {
                             view.press_out_of_language_list(event, window, cx)
                         }))
@@ -1977,12 +1974,8 @@ impl SettingsView {
         let settings = self.runtime.read(cx).model().settings();
         let locked = settings.is_locked();
         card(theme)
-            .border_color(color(roles.error))
-            .bg(color(
-                roles
-                    .error_container
-                    .with_alpha_percent(layout::danger::FILL_PERCENT),
-            ))
+            .border_color(color(roles.danger_border))
+            .bg(color(roles.danger_subtle))
             .child(
                 div()
                     .flex()
@@ -1995,7 +1988,7 @@ impl SettingsView {
                             .max_w(px(layout::danger::HINT_MAX_WIDTH))
                             .child(
                                 heading(theme, i18n.t("settings.danger.heading"))
-                                    .text_color(color(roles.error)),
+                                    .text_color(color(roles.danger)),
                             )
                             .child(description(theme, i18n.t("settings.danger.hint"))),
                     )
@@ -2032,7 +2025,7 @@ impl SettingsView {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
         let keyboard = focus_visible::is_visible(window, cx);
-        let muted = color(roles.on_surface_variant);
+        let muted = color(roles.text_secondary);
         let info = about::info();
         // `grid-cols-[auto_1fr]`: a column of labels as wide as the widest, and the values
         // beside it; every row is one line.
@@ -2046,7 +2039,7 @@ impl SettingsView {
             .flex()
             .gap(px(layout::about::LIST_GAP_X))
             .text_size(px(layout::about::TEXT_SIZE))
-            .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+            .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
             .child(
                 column()
                     .flex_none()
@@ -2058,7 +2051,7 @@ impl SettingsView {
                 column()
                     .flex_1()
                     .min_w_0()
-                    .text_color(color(roles.on_surface))
+                    .text_color(color(roles.text_primary))
                     .children(rows.iter().map(|(_, value)| value.clone())),
             );
         let opening = self.link_opening.is_opening();
@@ -2083,8 +2076,8 @@ impl SettingsView {
                 .flex_col()
                 .gap(px(layout::about::FALLBACK_GAP))
                 .text_size(px(layout::about::TEXT_SIZE))
-                .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
-                .text_color(color(roles.error))
+                .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
+                .text_color(color(roles.danger))
                 .child(div().child(i18n.t(about::OPEN_ERROR_KEY)))
                 .child(self.link_address.clone())
         });
@@ -2115,7 +2108,7 @@ impl SettingsView {
                         .cursor_pointer()
                         .text_size(px(layout::about::TEXT_SIZE))
                         .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                        .text_color(color(roles.on_surface))
+                        .text_color(color(roles.text_primary))
                         .flex()
                         .items_center()
                         .on_click(cx.listener(move |view, _, _, cx| {
@@ -2126,7 +2119,7 @@ impl SettingsView {
                             div()
                                 .flex_none()
                                 .debug_selector(move || legal_marker_selector(text, open))
-                                .child(disclosure_marker(open, color(roles.on_surface))),
+                                .child(disclosure_marker(open, color(roles.text_primary))),
                         )
                         .child(i18n.t(text.summary_key()))
                         .when(focus_visible, |summary| {
@@ -2162,7 +2155,7 @@ impl SettingsView {
                         text_step(layout::about::NAME)
                             .font_family(fonts::DISPLAY)
                             .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                            .text_color(color(roles.on_surface))
+                            .text_color(color(roles.text_primary))
                             .child(PRODUCT_NAME),
                     ),
             )
@@ -2214,13 +2207,13 @@ impl SettingsView {
                         text_step(layout::confirm::PATH)
                             .rounded(px(layout::confirm::PATH_RADIUS))
                             .border_1()
-                            .border_color(color(roles.outline_variant))
-                            .bg(color(roles.surface_container))
+                            .border_color(color(roles.border_subtle))
+                            .bg(color(roles.bg_hover))
                             .px(px(layout::confirm::PATH_PADDING_X))
                             .py(px(layout::confirm::PATH_PADDING_Y))
                             .font_family(fonts::MONO)
                             .font_weight(weight(TYPOGRAPHY.weight_medium))
-                            .text_color(color(roles.on_surface))
+                            .text_color(color(roles.text_primary))
                             .child(path),
                     )
                     .child(
@@ -2309,7 +2302,7 @@ impl Render for SettingsView {
             .rounded(px(settings_header::RADIUS))
             .bg(color(layout::card_fill(tokens)))
             .border_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             .shadow(box_shadows(&layout::CARD_SHADOW))
             .px(px(settings_header::PADDING_X))
             .py(px(settings_header::PADDING_Y))
@@ -2353,13 +2346,13 @@ impl Render for SettingsView {
                                     .truncate()
                                     .font_family(fonts::DISPLAY)
                                     .font_weight(weight(TYPOGRAPHY.heading_weight))
-                                    .text_color(color(roles.on_surface))
+                                    .text_color(color(roles.text_primary))
                                     .child(i18n.t("settings.page.heading")),
                             )
                             .child(
                                 text_step(settings_header::DESCRIPTION)
                                     .truncate()
-                                    .text_color(color(roles.on_surface_variant))
+                                    .text_color(color(roles.text_secondary))
                                     .child(i18n.t("settings.page.description")),
                             ),
                     )
@@ -2376,8 +2369,8 @@ impl Render for SettingsView {
                                 .p(px(settings_header::CLUSTER_PADDING))
                                 .rounded(px(RADII.full))
                                 .border_1()
-                                .border_color(color(roles.outline_variant))
-                                .bg(color(roles.surface_container_low)),
+                                .border_color(color(roles.border_subtle))
+                                .bg(color(roles.bg_sidebar)),
                         )
                         .child(chrome::window_controls(
                             &i18n,

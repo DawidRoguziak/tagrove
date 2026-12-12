@@ -40,7 +40,7 @@ pub fn spinner_visuals(tokens: &ThemeTokens, size: SpinnerSize) -> SpinnerVisual
             size: 16.0,
             stroke: 2.0,
             track: Rgba::TRANSPARENT,
-            arc: Some(tokens.roles.primary),
+            arc: Some(tokens.roles.accent),
             // The mask's animateTransform turns once every 2s.
             period: Duration::from_secs(2),
         },
@@ -51,8 +51,8 @@ pub fn spinner_visuals(tokens: &ThemeTokens, size: SpinnerSize) -> SpinnerVisual
         SpinnerSize::Tile => SpinnerVisuals {
             size: 26.0,
             stroke: 3.0,
-            track: tokens.roles.outline_variant,
-            arc: Some(tokens.roles.primary),
+            track: tokens.roles.border_default,
+            arc: Some(tokens.roles.accent),
             // Tailwind's animate-spin: spin 1s linear infinite.
             period: Duration::from_secs(1),
         },
@@ -125,11 +125,11 @@ mod tests {
     fn spinner_sizes() {
         let tile = spinner_visuals(&DARK, SpinnerSize::Tile);
         assert_eq!((tile.size, tile.stroke), (26.0, 3.0));
-        assert_eq!(tile.track, DARK.roles.outline_variant);
-        assert_eq!(tile.arc, Some(DARK.roles.primary));
+        assert_eq!(tile.track, DARK.roles.border_default);
+        assert_eq!(tile.arc, Some(DARK.roles.accent));
         let small = spinner_visuals(&DARK, SpinnerSize::ExtraSmall);
         assert_eq!(small.size, 16.0);
-        assert_eq!(small.arc, Some(DARK.roles.primary));
+        assert_eq!(small.arc, Some(DARK.roles.accent));
         // The stage's loader is the tile's ring, larger.
         let stage = spinner_visuals(&DARK, SpinnerSize::Stage);
         assert_eq!(stage.size, 34.0);

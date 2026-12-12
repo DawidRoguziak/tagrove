@@ -96,9 +96,9 @@ pub fn placeholder_pulse_opacity(progress: f32) -> f32 {
 
 /// The end of the result: a rule with a mark, the heading and the count.
 pub mod footer {
-    /// `py-4`, the 40 px mark, the 28 px heading line and the 16 px count line, with
+    /// `py-4`, the 40 px mark, the 20 px heading line and the 15 px count line, with
     /// two `gap-2`.
-    pub const HEIGHT: f32 = 132.0;
+    pub const HEIGHT: f32 = 123.0;
     pub const PADDING_Y: f32 = 16.0;
     pub const PADDING_X: f32 = 20.0;
     pub const GAP: f32 = 8.0;
@@ -108,8 +108,8 @@ pub mod footer {
     /// A 40 px circle with a 20 px icon.
     pub const MARK_SIZE: f32 = 40.0;
     pub const MARK_ICON_SIZE: f32 = 20.0;
-    /// `headline-md` in the display family.
-    pub const TITLE: crate::theme::TextStep = crate::theme::TYPOGRAPHY.heading_section;
+    /// `section-title`.
+    pub const TITLE: crate::theme::TextStep = crate::theme::TYPOGRAPHY.section_title;
     /// `mono-sm`.
     pub const COUNT: crate::theme::TextStep = crate::theme::TYPOGRAPHY.mono_sm;
     pub const DOT_SIZE: f32 = 6.0;

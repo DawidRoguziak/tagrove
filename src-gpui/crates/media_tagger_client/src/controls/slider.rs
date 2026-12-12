@@ -121,14 +121,14 @@ pub struct SliderVisuals {
 pub fn slider_visuals(tokens: &ThemeTokens) -> SliderVisuals {
     let roles = &tokens.roles;
     SliderVisuals {
-        track: roles.surface_container_highest,
-        fill: roles.primary,
+        track: roles.bg_active,
+        fill: roles.accent,
         track_height: 4.0,
         thumb_size: 12.0,
-        thumb: roles.primary,
-        thumb_border: roles.surface_container_lowest,
+        thumb: roles.accent,
+        thumb_border: roles.bg_elevated,
         thumb_border_width: 1.0,
-        thumb_ring: roles.primary.with_alpha_percent(24),
+        thumb_ring: roles.accent.with_alpha_percent(24),
         thumb_ring_width: 2.0,
         focus_ring: FocusRing::base(tokens),
     }
@@ -213,13 +213,10 @@ mod tests {
     fn the_thumb_is_primary_on_the_highest_container_track() {
         let visuals = slider_visuals(&LIGHT);
         let roles = &LIGHT.roles;
-        assert_eq!(visuals.track, roles.surface_container_highest);
-        assert_eq!(
-            (visuals.fill, visuals.thumb),
-            (roles.primary, roles.primary)
-        );
-        assert_eq!(visuals.thumb_border, roles.surface_container_lowest);
-        assert_eq!(visuals.thumb_ring, roles.primary.with_alpha_percent(24));
+        assert_eq!(visuals.track, roles.bg_active);
+        assert_eq!((visuals.fill, visuals.thumb), (roles.accent, roles.accent));
+        assert_eq!(visuals.thumb_border, roles.bg_elevated);
+        assert_eq!(visuals.thumb_ring, roles.accent.with_alpha_percent(24));
         assert_eq!((visuals.track_height, visuals.thumb_size), (4.0, 12.0));
     }
 }

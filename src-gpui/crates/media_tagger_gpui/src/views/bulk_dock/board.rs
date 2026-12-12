@@ -516,7 +516,7 @@ impl BulkDock {
             let position = tile.index + 1;
             let focus_visible = !blocked && keyboard && tile.handle.is_focused(window);
             let hover = roles
-                .on_surface
+                .text_primary
                 .with_alpha_percent(measures::HANDLE_HOVER_PERCENT);
             let grip = div()
                 .id(ElementId::NamedInteger(
@@ -540,7 +540,7 @@ impl BulkDock {
                 .child(
                     Icon::new(IconName::GripVertical)
                         .size(measures::HANDLE_ICON_SIZE)
-                        .color(color(roles.on_surface)),
+                        .color(color(roles.text_primary)),
                 );
             let grip = if blocked {
                 grip.opacity(measures::LOCKED_HANDLE_OPACITY)
@@ -577,14 +577,14 @@ impl BulkDock {
                 .gap(px(measures::CAPTION_GAP))
                 .px(px(measures::CAPTION_PADDING_X))
                 .border_t_1()
-                .border_color(color(roles.outline_variant))
+                .border_color(color(roles.border_subtle))
                 .font_family(fonts::MONO)
-                .text_size(px(TYPOGRAPHY.label_md.size))
+                .text_size(px(TYPOGRAPHY.label_sm.size))
                 .child(
                     div()
                         .flex_none()
                         .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                        .text_color(color(roles.primary))
+                        .text_color(color(roles.accent_text))
                         .child(position.to_string()),
                 )
                 .child(
@@ -628,10 +628,10 @@ impl BulkDock {
                     .border_1()
                     .border_color(color(
                         roles
-                            .on_surface
+                            .text_primary
                             .with_alpha_percent(measures::BORDER_PERCENT),
                     ))
-                    .bg(color(roles.surface))
+                    .bg(color(roles.bg_surface))
                     .when(dragged == Some(id), |tile| {
                         tile.opacity(measures::DRAGGED_OPACITY)
                     })
@@ -673,7 +673,7 @@ impl BulkDock {
                     .w(px(measures::LINE_WIDTH))
                     .h(px(line.height))
                     .rounded_full()
-                    .bg(color(roles.primary))
+                    .bg(color(roles.accent))
                     .into_any_element(),
             );
         }
@@ -692,10 +692,10 @@ impl BulkDock {
                             .overflow_hidden()
                             .rounded(px(RADII.sm))
                             .border(px(measures::GHOST_BORDER))
-                            .border_color(color(roles.primary))
-                            .bg(color(roles.surface))
+                            .border_color(color(roles.accent))
+                            .bg(color(roles.bg_surface))
                             .opacity(measures::GHOST_OPACITY)
-                            .shadow(box_shadows(tokens.shadows.popover))
+                            .shadow(box_shadows(tokens.shadows.md))
                             .child(thumbnail(
                                 ("bulk-order-ghost", id),
                                 ghost_picture.clone().unwrap_or(TilePicture::Empty),
@@ -759,7 +759,7 @@ fn thumbnail(id: (&'static str, i64), picture: TilePicture, theme: Theme) -> Any
                 .justify_center()
                 .bg(color(
                     roles
-                        .surface_container_lowest
+                        .bg_canvas
                         .with_alpha_percent(measures::LOADER_VEIL_PERCENT),
                 ))
                 .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme))

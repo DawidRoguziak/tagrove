@@ -117,11 +117,11 @@ pub mod visuals {
     pub fn scrollbar_visuals(tokens: &ThemeTokens) -> ScrollbarVisuals {
         let roles = &tokens.roles;
         ScrollbarVisuals {
-            track: roles.on_surface.with_alpha_percent(5),
-            track_hover: roles.on_surface.with_alpha_percent(10),
+            track: roles.text_primary.with_alpha_percent(5),
+            track_hover: roles.text_primary.with_alpha_percent(10),
             thumb: crate::controls::overlay_scrollbar_visuals(tokens.theme()).thumb,
             focus_ring: FocusRing {
-                color: roles.primary,
+                color: roles.accent,
                 width: 2.0,
                 offset: 2.0,
             },

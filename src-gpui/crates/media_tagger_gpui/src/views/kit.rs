@@ -268,8 +268,8 @@ impl KitView {
             .justify_between()
             .child(
                 div()
-                    .text_size(px(TYPOGRAPHY.heading_section.size))
-                    .line_height(px(TYPOGRAPHY.heading_section.line_height_px()))
+                    .text_size(px(TYPOGRAPHY.section_title.size))
+                    .line_height(px(TYPOGRAPHY.section_title.line_height_px()))
                     .font_family(fonts::DISPLAY)
                     .font_weight(weight(TYPOGRAPHY.heading_weight))
                     .child(if theme.mode == ThemeName::Dark {
@@ -349,7 +349,7 @@ impl KitView {
         let icons = row().gap(px(12.)).children(
             IconName::ALL
                 .into_iter()
-                .map(|icon| Icon::new(icon).color(color(tokens.roles.on_surface))),
+                .map(|icon| Icon::new(icon).color(color(tokens.roles.text_primary))),
         );
 
         let alerts = div()
@@ -427,8 +427,8 @@ impl KitView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_size(px(TYPOGRAPHY.label_md.size))
-                    .text_color(color(tokens.roles.on_surface_variant))
+                    .text_size(px(TYPOGRAPHY.label_sm.size))
+                    .text_color(color(tokens.roles.text_secondary))
                     .child(
                         Spinner::new(id("spinner-small"), SpinnerSize::ExtraSmall)
                             .still(true)
@@ -526,13 +526,13 @@ fn dialog_content(texts: &KitTexts, theme: Theme, width: f32, surface: bool) -> 
         .flex()
         .flex_col()
         .gap(px(12.))
-        .text_color(color(tokens.roles.on_surface))
+        .text_color(color(tokens.roles.text_primary))
         .child(modal::title(theme, texts.dialog_heading.clone()))
         .child(
             div()
-                .text_size(px(TYPOGRAPHY.body_sm.size))
-                .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
-                .text_color(color(tokens.roles.on_surface_variant))
+                .text_size(px(TYPOGRAPHY.body_md.size))
+                .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
+                .text_color(color(tokens.roles.text_secondary))
                 .child(texts.dialog_description.clone()),
         )
         .child(

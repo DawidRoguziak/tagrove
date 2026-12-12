@@ -79,14 +79,14 @@ impl TagChipSize {
                 padding_right: 8.0,
                 padding_right_removable: 4.0,
                 gap: 4.0,
-                font_size: TYPOGRAPHY.label_sm.size,
-                line_height: TYPOGRAPHY.label_sm.line_height_px(),
+                font_size: TYPOGRAPHY.label_xs.size,
+                line_height: TYPOGRAPHY.label_xs.line_height_px(),
                 font_weight: TYPOGRAPHY.weight_semibold,
                 radius: RADII.full,
                 remove_size: 14.0,
                 remove_icon_size: 12.0,
             },
-            // `pl-2.5 pr-1.5 py-1`, `label-md`.
+            // `pl-2.5 pr-1.5 py-1`, `label-sm`.
             Self::Editor => TagChipMetrics {
                 height: 24.0,
                 icon: 16.0,
@@ -95,14 +95,14 @@ impl TagChipSize {
                 padding_right: 10.0,
                 padding_right_removable: 6.0,
                 gap: 4.0,
-                font_size: TYPOGRAPHY.label_md.size,
-                line_height: TYPOGRAPHY.label_md.line_height_px(),
+                font_size: TYPOGRAPHY.label_sm.size,
+                line_height: TYPOGRAPHY.label_sm.line_height_px(),
                 font_weight: TYPOGRAPHY.weight_semibold,
                 radius: RADII.full,
                 remove_size: 16.0,
                 remove_icon_size: 12.0,
             },
-            // `rounded-md border px-3 py-1`, `label-md` at medium.
+            // `rounded-md border px-3 py-1`, `label-sm` at medium.
             Self::List => TagChipMetrics {
                 height: 26.0,
                 icon: 18.0,
@@ -111,8 +111,8 @@ impl TagChipSize {
                 padding_right: 12.0,
                 padding_right_removable: 6.0,
                 gap: 6.0,
-                font_size: TYPOGRAPHY.label_md.size,
-                line_height: TYPOGRAPHY.label_md.line_height_px(),
+                font_size: TYPOGRAPHY.label_sm.size,
+                line_height: TYPOGRAPHY.label_sm.line_height_px(),
                 font_weight: TYPOGRAPHY.weight_medium,
                 radius: RADII.md,
                 remove_size: 18.0,
@@ -127,8 +127,8 @@ impl TagChipSize {
                 padding_right: 14.0,
                 padding_right_removable: 8.0,
                 gap: 8.0,
-                font_size: TYPOGRAPHY.label_md.size,
-                line_height: TYPOGRAPHY.label_md.line_height_px(),
+                font_size: TYPOGRAPHY.label_sm.size,
+                line_height: TYPOGRAPHY.label_sm.line_height_px(),
                 font_weight: TYPOGRAPHY.weight_medium,
                 radius: RADII.md,
                 remove_size: 24.0,
@@ -230,11 +230,11 @@ pub fn rgba_of(value: u32) -> Rgba {
     }
 }
 
-/// The inks a computed text colour is chosen from, light first: the two inks every
-/// theme has, `on_surface` and `inverse_on_surface`, ordered by their luminance.
+/// The inks a computed text colour is chosen from, light first: the theme's primary ink
+/// (`text_primary`) and its contrasting canvas colour (`bg_canvas`), ordered by luminance.
 pub fn text_candidates(roles: &ColorRoles) -> (Rgba, Rgba) {
     let luminance = |color: Rgba| crate::library::relative_luminance([color.r, color.g, color.b]);
-    let (a, b) = (roles.on_surface, roles.inverse_on_surface);
+    let (a, b) = (roles.text_primary, roles.bg_canvas);
     if luminance(a) >= luminance(b) {
         (a, b)
     } else {
@@ -288,7 +288,7 @@ pub fn category_badge_colors(
     surface: Rgba,
 ) -> (Rgba, Rgba) {
     let (text, background) = colors;
-    let accent = roles.primary;
+    let accent = roles.accent_text;
     let chip = tag_chip_colors(
         TagStyle {
             text_color: text,

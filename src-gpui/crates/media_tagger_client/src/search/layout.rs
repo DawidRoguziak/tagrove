@@ -22,7 +22,7 @@ pub mod field {
     pub const CLEAR_ICON_SIZE: f32 = 16.0;
     /// The Search button (`h-7 px-3.5 label-md`).
     pub const SUBMIT_HEIGHT: f32 = 28.0;
-    pub const SUBMIT_FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.label_md.size;
+    pub const SUBMIT_FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.label_sm.size;
     /// The Search button sits this far from the pill's right end (`pr-1`).
     pub const SUBMIT_INSET: f32 = 4.0;
 
@@ -56,9 +56,9 @@ pub mod chip {
     /// tag on `error_container`, an operator on `surface_variant` (in mono).
     pub fn colors(roles: &ColorRoles, kind: ChipKind) -> (Rgba, Rgba) {
         match kind {
-            ChipKind::Tag => (roles.surface_container_high, roles.on_surface),
-            ChipKind::NegatedTag => (roles.error_container, roles.on_error_container),
-            ChipKind::Operator => (roles.surface_variant, roles.on_surface_variant),
+            ChipKind::Tag => (roles.bg_elevated, roles.text_primary),
+            ChipKind::NegatedTag => (roles.danger_subtle, roles.danger),
+            ChipKind::Operator => (roles.bg_active, roles.text_secondary),
         }
     }
 
@@ -68,7 +68,7 @@ pub mod chip {
     pub fn tag_colors(roles: &ColorRoles, kind: ChipKind, style: TagStyle) -> TagChipColors {
         let themed = colors(roles, kind);
         match kind {
-            ChipKind::Tag => tag_chip_colors(style, roles, themed, roles.surface_container_low),
+            ChipKind::Tag => tag_chip_colors(style, roles, themed, roles.bg_input),
             ChipKind::NegatedTag | ChipKind::Operator => TagChipColors {
                 background: themed.0,
                 text: themed.1,
@@ -205,15 +205,15 @@ mod tests {
             let roles = &theme.tokens().roles;
             assert_eq!(
                 chip::colors(roles, ChipKind::Tag),
-                (roles.surface_container_high, roles.on_surface)
+                (roles.bg_elevated, roles.text_primary)
             );
             assert_eq!(
                 chip::colors(roles, ChipKind::NegatedTag),
-                (roles.error_container, roles.on_error_container)
+                (roles.danger_subtle, roles.danger)
             );
             assert_eq!(
                 chip::colors(roles, ChipKind::Operator).1,
-                roles.on_surface_variant
+                roles.text_secondary
             );
         }
     }
@@ -254,7 +254,7 @@ mod tests {
     fn the_key_hint_is_a_20_pixel_pill_in_mono() {
         use super::shortcut_hint::{FONT_SIZE, LINE_HEIGHT, PADDING_Y};
         assert_eq!(LINE_HEIGHT + 2.0 * PADDING_Y, 20.0);
-        assert_eq!(FONT_SIZE, 12.0);
+        assert_eq!(FONT_SIZE, 11.0);
     }
 
     #[test]

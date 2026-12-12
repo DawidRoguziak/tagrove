@@ -109,7 +109,7 @@ fn a_dialog_of_the_board_draws_over_the_whole_window() {
         .update(&mut cx, |kit, window, cx| kit.open_dialog(1, window, cx))
         .expect("the window is open");
     // Past the entrance.
-    cx.advance_clock(media_tagger_client::theme::MOTION.entrance * 2);
+    cx.advance_clock(media_tagger_client::theme::MOTION.durations.panel * 2);
     cx.run_until_parked();
     let image = cx
         .capture_screenshot(window.into())
@@ -132,7 +132,7 @@ fn a_dialog_of_the_board_draws_over_the_whole_window() {
     );
     // The backdrop dims the light column's background.
     let corner = image.get_pixel(image.width() - 2, image.height() - 2).0;
-    let background = light.roles.surface;
+    let background = light.roles.bg_canvas;
     assert_ne!(corner, [background.r, background.g, background.b, 0xff]);
 }
 
@@ -157,8 +157,8 @@ fn the_board_renders_through_the_headless_renderer() {
         .expect("capture the window");
 
     // The left half is the dark mode's background, the right half the light one's.
-    let dark = Theme::from(ThemeName::Dark).tokens().roles.surface;
-    let light = Theme::from(ThemeName::Light).tokens().roles.surface;
+    let dark = Theme::from(ThemeName::Dark).tokens().roles.bg_canvas;
+    let light = Theme::from(ThemeName::Light).tokens().roles.bg_canvas;
     let at = |x: u32, y: u32| image.get_pixel(x, y).0;
     assert_eq!(at(2, image.height() - 2), [dark.r, dark.g, dark.b, 0xff]);
     assert_eq!(
@@ -203,7 +203,7 @@ fn the_board_renders_every_palette_in_both_modes() {
             .expect("the window is open");
         cx.run_until_parked();
         // Past the slide of the switcher's highlight.
-        cx.advance_clock(media_tagger_client::theme::MOTION.entrance * 2);
+        cx.advance_clock(media_tagger_client::theme::MOTION.durations.panel * 2);
         cx.run_until_parked();
         let image = cx
             .capture_screenshot(window.into())
@@ -215,7 +215,7 @@ fn the_board_renders_every_palette_in_both_modes() {
         }
         let at = |x: u32, y: u32| image.get_pixel(x, y).0;
         for (mode, x) in [(ThemeName::Dark, 2), (ThemeName::Light, image.width() - 2)] {
-            let surface = Theme::new(palette, mode).tokens().roles.surface;
+            let surface = Theme::new(palette, mode).tokens().roles.bg_canvas;
             assert_eq!(
                 at(x, image.height() - 2),
                 [surface.r, surface.g, surface.b, 0xff],
@@ -283,7 +283,7 @@ fn a_translucent_button_shows_the_background_and_not_its_shadow() {
         let mix = |top: u8, bottom: u8| {
             (f32::from(bottom) + (f32::from(top) - f32::from(bottom)) * alpha).round() as i32
         };
-        let background = roles.surface;
+        let background = roles.bg_canvas;
         [
             mix(fill.r, background.r),
             mix(fill.g, background.g),
@@ -301,12 +301,15 @@ fn a_translucent_button_shows_the_background_and_not_its_shadow() {
     // Inside the left border, clear of the icon and of the label.
     close(
         at(25., 38.),
-        over(roles.primary, 0.12),
+        over(
+            roles.accent_subtle,
+            f32::from(roles.accent_subtle.a) / 255.0,
+        ),
         "the active icon button",
     );
     close(
         at(25., 96.),
-        over(roles.primary, 0.5),
+        over(roles.accent, 0.5),
         "the disabled primary button",
     );
 }

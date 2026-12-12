@@ -750,8 +750,8 @@ impl BulkDock {
             .flex_none()
             .items_center()
             .gap(px(header::GAP))
-            .text_size(px(TYPOGRAPHY.label_md.size))
-            .text_color(color(roles.on_surface_variant))
+            .text_size(px(TYPOGRAPHY.label_sm.size))
+            .text_color(color(roles.text_secondary))
             .child(label.clone());
         if switch == CategorySwitch::Segmented {
             return Some(
@@ -827,9 +827,9 @@ impl BulkDock {
                                 .p(px(4.0))
                                 .rounded(px(RADII.md))
                                 .border_1()
-                                .border_color(color(roles.outline_variant))
-                                .bg(color(tokens.island_fill()))
-                                .shadow(box_shadows(tokens.shadows.popover))
+                                .border_color(color(roles.border_subtle))
+                                .bg(color(roles.bg_elevated))
+                                .shadow(box_shadows(tokens.shadows.md))
                                 .font_family(fonts::SANS)
                                 .on_mouse_down_out(cx.listener(|this, event, window, cx| {
                                     this.press_out_of_category_list(event, window, cx)
@@ -1001,11 +1001,11 @@ impl BulkDock {
             .gap(px(dock_layout::CHIP_GAP))
             .min_h(px(dock_layout::CHIP_MIN_HEIGHT))
             .text_size(px(dock_layout::CHIP_FONT_SIZE))
-            .text_color(color(roles.on_surface_variant))
+            .text_color(color(roles.text_secondary))
             .child(
                 Icon::new(IconName::BulkActions)
                     .size(dock_layout::CHIP_ICON_SIZE)
-                    .color(color(roles.on_surface_variant)),
+                    .color(color(roles.text_secondary)),
             )
             .child(
                 div()
@@ -1035,13 +1035,13 @@ impl BulkDock {
         let disabled = count == 0;
         // Hovered, the counter warns as the lightbox's delete button does: the error
         // container with its own text colour, for the count and the cross alike.
-        let (hover_fill, hover_text) = (roles.error_container, roles.on_error_container);
+        let (hover_fill, hover_text) = (roles.danger_subtle, roles.danger);
         let group = SharedString::from(format!("{CLEAR_ID}-group"));
         // `.bulk-dock-count`: the cross of the counter.
         let cross = Icon::new(IconName::Close)
             .size(header::COUNT_ICON_SIZE)
             .heavy(true)
-            .color(color(roles.primary));
+            .color(color(roles.accent_text));
         // Disabled, the counter has no hover: neither its fill nor its cross reacts.
         let cross = if disabled {
             cross
@@ -1067,9 +1067,9 @@ impl BulkDock {
             .px(px(header::COUNT_PADDING_X))
             .rounded(px(RADII.md))
             .border_1()
-            .border_color(color(roles.outline_variant))
-            .bg(color(roles.surface_container_high))
-            .text_color(color(roles.primary))
+            .border_color(color(roles.border_subtle))
+            .bg(color(roles.bg_hover))
+            .text_color(color(roles.accent_text))
             .font_family(fonts::MONO)
             .text_size(px(header::COUNT_FONT_SIZE))
             .font_weight(weight(TYPOGRAPHY.weight_semibold))
@@ -1125,7 +1125,7 @@ impl BulkDock {
             let is_selected = tab == selected;
             let focus = &self.tab_focus[tab.index()];
             let focus_visible = keyboard && focus.is_focused(window);
-            let on_surface = roles.on_surface;
+            let text_primary = roles.text_primary;
             hooks::target(
                 Target::Button(tab.label_key()),
                 div()
@@ -1141,19 +1141,19 @@ impl BulkDock {
                     .py(px(tabs::PADDING_Y))
                     .border_b_2()
                     .border_color(if is_selected {
-                        color(roles.primary)
+                        color(roles.accent)
                     } else {
                         gpui::transparent_black()
                     })
                     .text_color(color(if is_selected {
-                        roles.primary
+                        roles.accent_text
                     } else {
-                        roles.on_surface_variant
+                        roles.text_secondary
                     }))
                     .text_size(px(tabs::FONT_SIZE))
                     .cursor_pointer()
                     .when(!is_selected, |button| {
-                        button.hover(move |style| style.text_color(color(on_surface)))
+                        button.hover(move |style| style.text_color(color(text_primary)))
                     })
                     .when(focus_visible, |button| {
                         // `.bulk-dock-tab` has no radius and a border under it only.
@@ -1196,7 +1196,7 @@ impl BulkDock {
                     .right_0()
                     .bottom_0()
                     .h(px(tabs::RULE))
-                    .bg(color(roles.outline_variant)),
+                    .bg(color(roles.border_subtle)),
             )
             .children(buttons)
             .into_any_element()
@@ -1282,7 +1282,7 @@ impl BulkDock {
                     .id(PARTIAL_SELECTOR)
                     .debug_selector(|| PARTIAL_SELECTOR.to_owned())
                     .role(Role::Status)
-                    .text_color(color(roles.on_surface))
+                    .text_color(color(roles.text_primary))
                     .child(
                         i18n.t_with(
                             "bulk.panel.partialResult",
@@ -1463,23 +1463,23 @@ impl BulkDock {
                     .gap(px(2.0))
                     .child(
                         div()
-                            .text_size(px(TYPOGRAPHY.body_sm.size))
-                            .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+                            .text_size(px(TYPOGRAPHY.body_md.size))
+                            .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
                             .font_family(fonts::DISPLAY)
                             .font_weight(weight(TYPOGRAPHY.heading_weight))
                             .child(i18n.t("bulk.panel.orderHeading")),
                     )
                     .child(
                         div()
-                            .text_size(px(TYPOGRAPHY.label_md.size))
-                            .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
-                            .text_color(color(roles.on_surface_variant))
+                            .text_size(px(TYPOGRAPHY.label_sm.size))
+                            .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
+                            .text_color(color(roles.text_secondary))
                             .child(i18n.t("bulk.panel.orderDescription")),
                     ),
             )
             .child(
                 Button::new(OPEN_ORDER_MODAL_ID, i18n.t("bulk.orderModal.open"))
-                    .text_size(TYPOGRAPHY.label_md.size)
+                    .text_size(TYPOGRAPHY.label_sm.size)
                     .track_focus(&self.open_modal_focus)
                     .debug_selector(OPEN_ORDER_MODAL_ID)
                     .disabled(shown.open_disabled)
@@ -1549,8 +1549,8 @@ impl BulkDock {
             .flex_none()
             .child(
                 div()
-                    .text_size(px(TYPOGRAPHY.title.size))
-                    .line_height(px(TYPOGRAPHY.title.line_height_px()))
+                    .text_size(px(TYPOGRAPHY.card_title.size))
+                    .line_height(px(TYPOGRAPHY.card_title.line_height_px()))
                     .font_weight(weight(TYPOGRAPHY.weight_semibold))
                     .child(i18n.t("bulk.orderModal.title")),
             )
@@ -1560,9 +1560,9 @@ impl BulkDock {
                     .debug_selector(|| ORDER_SUMMARY_SELECTOR.to_owned())
                     .min_w_0()
                     .truncate()
-                    .text_size(px(TYPOGRAPHY.body_sm.size))
-                    .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
-                    .text_color(color(roles.on_surface_variant))
+                    .text_size(px(TYPOGRAPHY.body_md.size))
+                    .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
+                    .text_color(color(roles.text_secondary))
                     // The whole key, which the line may cut short (`title={visible().key}`).
                     .text_tooltip(key.clone(), cx)
                     .child(summary),
@@ -1570,9 +1570,9 @@ impl BulkDock {
             .child(
                 div()
                     .mt(px(4.0))
-                    .text_size(px(TYPOGRAPHY.label_md.size))
-                    .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
-                    .text_color(color(roles.on_surface_variant))
+                    .text_size(px(TYPOGRAPHY.label_sm.size))
+                    .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
+                    .text_color(color(roles.text_secondary))
                     .child(i18n.t("bulk.orderModal.instructions")),
             );
         let board = self.board(
@@ -1621,7 +1621,7 @@ impl BulkDock {
             .gap(px(order_modal::FOOTER_GAP))
             .pt(px(order_modal::FOOTER_PADDING_TOP))
             .border_t_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             .children(outcome)
             .child(
                 div()
@@ -1738,9 +1738,9 @@ impl Render for BulkDock {
             .max_h(px(dock_layout::max_height(viewport_height)))
             // A floating island like the gallery's header (design v2, D11).
             .border_1()
-            .border_color(color(roles.outline_variant))
-            .bg(color(tokens.island_fill()))
-            .shadow(box_shadows(tokens.island_shadow()))
+            .border_color(color(roles.border_subtle))
+            .bg(color(roles.bg_elevated))
+            .shadow(box_shadows(tokens.shadows.lg))
             // A press or the wheel on the dock is none on the grid beneath it. A press
             // that no control of the dock took (a blank part, a text, a disabled
             // button) takes the focus out of the dock's field, as a press on a part of
@@ -1811,9 +1811,9 @@ impl Render for BulkDock {
                     .debug_selector(|| TAGS_PANEL_SELECTOR.to_owned())
                     .role(Role::TabPanel)
                     .flex_none()
-                    .text_size(px(TYPOGRAPHY.label_md.size))
+                    .text_size(px(TYPOGRAPHY.label_sm.size))
                     .line_height(gpui::relative(1.625))
-                    .text_color(color(roles.on_surface_variant))
+                    .text_color(color(roles.text_secondary))
                     .child(i18n.t(shown.tags_description))
                     .into_any_element()
             }

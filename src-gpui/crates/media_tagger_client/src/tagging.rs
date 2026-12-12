@@ -14,7 +14,7 @@
 use crate::{
     search::ComboboxConfig,
     text::{field_visuals, FieldChrome, FieldState},
-    theme::{Rgba, ThemeName, ThemeTokens},
+    theme::{Rgba, ThemeTokens},
 };
 
 /// The two places the editor is used.
@@ -136,16 +136,12 @@ pub struct EditorVisuals {
 
 pub fn editor_visuals(tokens: &ThemeTokens, variant: TagEditorVariant) -> EditorVisuals {
     let roles = &tokens.roles;
-    let chip_background = match tokens.name {
-        ThemeName::Light => roles.surface_variant,
-        ThemeName::Dark => roles.surface_container_high,
-    };
     let shared = EditorVisuals {
-        background: roles.surface_container_low,
-        border: roles.outline_variant,
-        chip_background,
-        chip_text: roles.on_surface,
-        status_text: roles.on_surface_variant,
+        background: roles.bg_input,
+        border: roles.border_default,
+        chip_background: roles.bg_elevated,
+        chip_text: roles.text_primary,
+        status_text: roles.text_secondary,
         max_height: layout::BULK_MAX_HEIGHT,
         min_height: 0.0,
         status_padding_x: 0.0,
@@ -160,7 +156,6 @@ pub fn editor_visuals(tokens: &ThemeTokens, variant: TagEditorVariant) -> Editor
             status_padding_x: layout::LIGHTBOX_STATUS_PADDING_X,
             ..shared
         },
-        // On the dock's island: `surface_container_low`.
         TagEditorVariant::Bulk => shared,
     }
 }
@@ -276,7 +271,7 @@ mod tests {
             (lightbox.status_padding_x, bulk.status_padding_x),
             (4.0, 0.0)
         );
-        assert_eq!(bulk.background, tokens.roles.surface_container_low);
+        assert_eq!(bulk.background, tokens.roles.bg_input);
         assert_eq!(TagEditorVariant::Bulk.test_id(), "bulk-tag-list");
         assert_eq!(
             TAG_EDITOR_COMBOBOX,
@@ -289,9 +284,6 @@ mod tests {
         );
     }
 
-    /// The chips of design v2 (D19): pills on `surface_variant` (light) or
-    /// `surface_container_high` (dark) in `label-md`, the same in both variants, and
-    /// the lightbox's frame has a field's fill.
     #[test]
     fn chips_are_pills_of_the_surface_variant_in_both_variants() {
         for theme in Theme::ALL {
@@ -299,26 +291,18 @@ mod tests {
             let roles = &tokens.roles;
             let lightbox = editor_visuals(tokens, TagEditorVariant::Lightbox);
             let bulk = editor_visuals(tokens, TagEditorVariant::Bulk);
-            let chip = match theme.mode {
-                ThemeName::Light => roles.surface_variant,
-                ThemeName::Dark => roles.surface_container_high,
-            };
             for visuals in [lightbox, bulk] {
-                assert_eq!(visuals.chip_background, chip);
-                assert_eq!(visuals.chip_text, roles.on_surface);
-                assert_eq!(visuals.border, roles.outline_variant);
+                assert_eq!(visuals.chip_background, roles.bg_elevated);
+                assert_eq!(visuals.chip_text, roles.text_primary);
+                assert_eq!(visuals.border, roles.border_default);
             }
-            let fill = match theme.mode {
-                ThemeName::Light => roles.surface_container_lowest,
-                ThemeName::Dark => roles.surface_container,
-            };
-            assert_eq!(lightbox.background, fill);
+            assert_eq!(lightbox.background, roles.bg_input);
         }
         let chip = crate::controls::TagChipSize::Editor.metrics();
         assert_eq!(chip.radius, crate::theme::RADII.full);
         assert_eq!((chip.font_size, chip.line_height), (12.0, 16.0));
         assert_eq!(chip.remove_size, 16.0);
-        assert_eq!(layout::RADIUS, 12.0);
+        assert_eq!(layout::RADIUS, crate::theme::RADII.md);
     }
 
     #[test]

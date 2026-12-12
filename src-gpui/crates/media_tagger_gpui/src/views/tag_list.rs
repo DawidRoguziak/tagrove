@@ -150,7 +150,7 @@ fn chip_text_run(len: usize) -> TextRun {
 fn chip_text_width(tag: &SharedString, window: &Window) -> f32 {
     let line = window.text_system().shape_line(
         tag.clone(),
-        px(TYPOGRAPHY.label_md.size),
+        px(TYPOGRAPHY.label_sm.size),
         &[chip_text_run(tag.len())],
         None,
     );
@@ -168,7 +168,7 @@ fn chip_text_height(
         .text_system()
         .shape_text(
             tag.clone(),
-            px(TYPOGRAPHY.label_md.size),
+            px(TYPOGRAPHY.label_sm.size),
             &[chip_text_run(tag.len())],
             Some(px(wrap_width)),
             None,
@@ -641,13 +641,13 @@ impl TagListModal {
         // own fill; the tint of the mode would be lost on it.
         let border = match (coloured, mode) {
             (false, _) => visuals.border,
-            (true, Some(TagSelectionMode::Include)) => roles.primary,
-            (true, Some(TagSelectionMode::Exclude)) => roles.error,
+            (true, Some(TagSelectionMode::Include)) => roles.accent,
+            (true, Some(TagSelectionMode::Exclude)) => roles.danger,
             (true, None) => colors.background,
         };
         let hover_border = match (coloured, mode) {
             (false, _) => visuals.hover_border,
-            (true, None) => roles.outline,
+            (true, None) => roles.border_strong,
             (true, Some(_)) => border,
         };
         let focus = match self.chip_focus.get(tag) {
@@ -787,7 +787,7 @@ impl TagListModal {
         }
         self.packed_for = Some(key);
         let metrics = TagChipSize::List.metrics();
-        let line_height = window.pixel_snap(px(TYPOGRAPHY.label_md.line_height_px()));
+        let line_height = window.pixel_snap(px(TYPOGRAPHY.label_sm.line_height_px()));
         let mut spans = self
             .sections
             .iter()
@@ -944,7 +944,7 @@ impl Render for TagListModal {
         }
         let viewport = window.viewport_size();
         let max_height = content_max_height(f32::from(viewport.width), f32::from(viewport.height));
-        let muted = color(roles.on_surface_variant);
+        let muted = color(roles.text_secondary);
         let close = {
             let this = cx.entity().downgrade();
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -974,16 +974,16 @@ impl Render for TagListModal {
             .gap(px(dialog::FIELD_GAP))
             .child(
                 div()
-                    .text_size(px(TYPOGRAPHY.label_md.size))
-                    .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                    .text_size(px(TYPOGRAPHY.label_sm.size))
+                    .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
                     .text_color(muted)
                     .child(i18n.t("tagList.filterLabel")),
             )
             .child(
-                // `body-sm` of the filter.
+                // `body-md` of the filter.
                 div()
-                    .text_size(px(TYPOGRAPHY.body_sm.size))
-                    .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+                    .text_size(px(TYPOGRAPHY.body_md.size))
+                    .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
                     .child(self.input.clone()),
             );
 
@@ -1104,8 +1104,8 @@ impl Render for TagListModal {
                                     .overflow_hidden()
                                     .text_ellipsis()
                                     .pb(px(section::HEADER_PADDING_BOTTOM))
-                                    .text_size(px(TYPOGRAPHY.label_md.size))
-                                    .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                                    .text_size(px(TYPOGRAPHY.label_sm.size))
+                                    .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
                                     .font_weight(weight(TYPOGRAPHY.weight_medium))
                                     .text_color(muted)
                                     .child(titles[section].clone())
@@ -1209,8 +1209,8 @@ impl Render for TagListModal {
             .when(loading_more, |list| {
                 list.child(message(
                     i18n.t("tagList.loadingMore"),
-                    TYPOGRAPHY.label_md.size,
-                    TYPOGRAPHY.label_md.line_height_px(),
+                    TYPOGRAPHY.label_sm.size,
+                    TYPOGRAPHY.label_sm.line_height_px(),
                     LOADING_MORE_SELECTOR,
                 ))
             })

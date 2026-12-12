@@ -1,104 +1,141 @@
-//! The tokens against the design files of design v2 (`docs/design/`, plan
-//! new-design-v2, D3). The colour YAML of each `design-system-*.md` is canonical: every
-//! role of every palette and mode in `tokens.rs` must equal it, and every role there
-//! must be one of [`super::ColorRoles`]. The radii, motion and type scale of the files are
-//! pinned too.
+//! Canonical token parity tests against `docs/design/tokens.yaml` (Design System v3.1 —
+//! Precision Studio, ADR 0085).
 //!
-//! The files are read with `include_str!` and a small line parser of the three blocks
-//! used here, not a YAML library: the blocks are flat maps of quoted colours, numbers
-//! with `px` and `ms`, and curve names.
+//! `docs/design/tokens.yaml` is read with `include_str!` and a small purpose-built line
+//! parser (no extra crate in `Cargo.lock`). Every colour role and shadow layer of all 8
+//! themes (4 palettes × Light/Dark), every palette's swatches, and the shared `radii`,
+//! `spacing`, `layout`, `control-heights`, `tag-chip-heights`, `motion`, and
+//! `typography` sections are checked against `theme/tokens.rs`.
 
 use std::time::Duration;
 
 use super::{
-    CubicBezier, Palette, Rgba, Shadow, ThemeName, ThemeTokens, MOTION, RADII, TYPOGRAPHY,
+    CubicBezier, Palette, Rgba, Shadow, ThemeName, ThemeTokens, CONTROL_HEIGHTS, LAYOUT, MOTION,
+    RADII, SPACING, TAG_CHIP_HEIGHTS, TYPOGRAPHY,
 };
 
-const DESIGN_FILES: [(Palette, &str); 4] = [
-    (
-        Palette::Indigo,
-        include_str!("../../../../../docs/design/design-system-indigo.md"),
-    ),
-    (
-        Palette::Primer,
-        include_str!("../../../../../docs/design/design-system-primer.md"),
-    ),
-    (
-        Palette::Obsidian,
-        include_str!("../../../../../docs/design/design-system-obsidian.md"),
-    ),
-    (
-        Palette::TealCoral,
-        include_str!("../../../../../docs/design/design-system-teal-coral.md"),
-    ),
-];
+const TOKENS_YAML: &str = include_str!("../../../../../docs/design/tokens.yaml");
 
-/// One `key: value` line of a YAML block, with the names of the maps it lies in
-/// (`["colors", "light"]` for `colors.light.primary`).
-#[derive(Debug, Clone, PartialEq)]
-struct Entry {
-    path: Vec<String>,
-    key: String,
-    value: String,
+/// One parsed entry from `tokens.yaml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Entry {
+    /// `key: value` nested under `path`.
+    Scalar {
+        path: Vec<String>,
+        key: String,
+        value: String,
+    },
+    /// `- <item>` nested under `path`.
+    ListItem { path: Vec<String>, value: String },
 }
 
-/// The entries of the fenced ```yaml block of `text` that starts with `top:`. Nesting
-/// is read from the indentation; a line `name:` with nothing after it opens a map.
-fn yaml_block(text: &str, top: &str) -> Vec<Entry> {
+/// Strips a YAML `# ...` comment outside double-quoted strings.
+fn strip_comment(line: &str) -> &str {
+    let mut in_quotes = false;
+    for (idx, ch) in line.char_indices() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            '#' if !in_quotes => return &line[..idx],
+            _ => {}
+        }
+    }
+    line
+}
+
+/// Parses `tokens.yaml` into a flat stream of path-qualified scalar and list-item
+/// entries using indentation nesting.
+fn parse_yaml(text: &str) -> Vec<Entry> {
     let mut entries = Vec::new();
-    let mut found = false;
-    let mut in_block = false;
-    // Indentation and name of each open map.
     let mut open: Vec<(usize, String)> = Vec::new();
-    for line in text.lines() {
-        if !in_block {
-            in_block = line.trim() == "```yaml";
+    for raw in text.lines() {
+        let uncommented = strip_comment(raw);
+        let trimmed = uncommented.trim();
+        if trimmed.is_empty() {
             continue;
         }
-        if line.trim() == "```" {
-            if found {
-                break;
-            }
-            // Another block: look for the next one.
-            in_block = false;
-            open.clear();
-            continue;
-        }
-        if line.trim().is_empty() {
-            continue;
-        }
-        let indent = line.len() - line.trim_start().len();
-        let (key, value) = line
-            .trim()
-            .split_once(':')
-            .unwrap_or_else(|| panic!("not a YAML entry: {line:?}"));
+        let indent = uncommented.len() - uncommented.trim_start().len();
         while open.last().is_some_and(|(depth, _)| *depth >= indent) {
             open.pop();
         }
-        if open.is_empty() {
-            found = key == top;
+        if let Some(item) = trimmed.strip_prefix("- ") {
+            entries.push(Entry::ListItem {
+                path: open.iter().map(|(_, name)| name.clone()).collect(),
+                value: item.trim().to_owned(),
+            });
+            continue;
         }
+        let (key, value) = trimmed
+            .split_once(':')
+            .unwrap_or_else(|| panic!("not a YAML entry: {raw:?}"));
         let value = value.trim();
         if value.is_empty() {
             open.push((indent, key.to_owned()));
-        } else if found {
-            entries.push(Entry {
+        } else {
+            entries.push(Entry::Scalar {
                 path: open.iter().map(|(_, name)| name.clone()).collect(),
                 key: key.to_owned(),
                 value: value.trim_matches('"').to_owned(),
             });
         }
     }
-    assert!(found, "no `{top}:` block");
     entries
 }
 
-fn hex(value: &str) -> Rgba {
+fn parse_color(value: &str) -> Rgba {
     let digits = value
         .strip_prefix('#')
-        .filter(|digits| digits.len() == 6)
-        .unwrap_or_else(|| panic!("not #RRGGBB: {value:?}"));
-    Rgba::hex(u32::from_str_radix(digits, 16).unwrap_or_else(|_| panic!("{value:?}")))
+        .unwrap_or_else(|| panic!("expected #RRGGBB or #RRGGBBAA: {value:?}"));
+    match digits.len() {
+        6 => Rgba::hex(u32::from_str_radix(digits, 16).unwrap_or_else(|_| panic!("{value:?}"))),
+        8 => Rgba::rgba(u32::from_str_radix(digits, 16).unwrap_or_else(|_| panic!("{value:?}"))),
+        _ => panic!("expected 6 or 8 hex digits: {value:?}"),
+    }
+}
+
+fn parse_inline_list(value: &str) -> Vec<String> {
+    let inner = value
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap_or_else(|| panic!("expected inline YAML list: {value:?}"));
+    inner
+        .split(',')
+        .map(|part| part.trim().trim_matches('"').to_owned())
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+fn parse_shadow(item: &str) -> Shadow {
+    let inner = item
+        .strip_prefix('{')
+        .and_then(|rest| rest.strip_suffix('}'))
+        .unwrap_or_else(|| panic!("expected inline shadow map: {item:?}"));
+    let mut x = None;
+    let mut y = None;
+    let mut blur = None;
+    let mut spread = None;
+    let mut color = None;
+    for pair in inner.split(',') {
+        let (k, v) = pair
+            .trim()
+            .split_once(':')
+            .unwrap_or_else(|| panic!("not a shadow field: {pair:?}"));
+        let v = v.trim().trim_matches('"');
+        match k.trim() {
+            "x" => x = Some(v.parse::<f32>().unwrap()),
+            "y" => y = Some(v.parse::<f32>().unwrap()),
+            "blur" => blur = Some(v.parse::<f32>().unwrap()),
+            "spread" => spread = Some(v.parse::<f32>().unwrap()),
+            "color" => color = Some(parse_color(v)),
+            other => panic!("unexpected shadow field {other:?}"),
+        }
+    }
+    Shadow::new(
+        x.expect("shadow.x"),
+        y.expect("shadow.y"),
+        blur.expect("shadow.blur"),
+        spread.expect("shadow.spread"),
+        color.expect("shadow.color"),
+    )
 }
 
 fn number_with_unit(value: &str, unit: &str) -> f32 {
@@ -108,78 +145,159 @@ fn number_with_unit(value: &str, unit: &str) -> f32 {
         .unwrap_or_else(|| panic!("not a number of {unit}: {value:?}"))
 }
 
-#[test]
-fn the_parser_reads_nested_maps_and_skips_other_blocks() {
-    let text = "intro\n```yaml\nrounded:\n  sm: 6px\n```\n\n```yaml\ncolors:\n  accent: \"#F59E0B\"\n  light:\n    primary: \"#3525CD\"\n  dark:\n    primary: \"#C3C0FF\"\n```\n";
-    let entry = |path: &[&str], key: &str, value: &str| Entry {
-        path: path.iter().map(|name| name.to_string()).collect(),
-        key: key.to_owned(),
-        value: value.to_owned(),
-    };
-    assert_eq!(
-        yaml_block(text, "colors"),
-        [
-            entry(&["colors"], "accent", "#F59E0B"),
-            entry(&["colors", "light"], "primary", "#3525CD"),
-            entry(&["colors", "dark"], "primary", "#C3C0FF"),
-        ]
-    );
-    assert_eq!(
-        yaml_block(text, "rounded"),
-        [entry(&["rounded"], "sm", "6px")]
-    );
-    assert_eq!(hex("#0e0D16"), Rgba::hex(0x0e0d16));
+fn millis(value: &str) -> Duration {
+    Duration::from_millis(number_with_unit(value, "ms") as u64)
 }
 
-/// Named colours read from a design file.
-type NamedColours = Vec<(String, Rgba)>;
+fn scalar<'a>(entries: &'a [Entry], path: &[&str], key: &str) -> &'a str {
+    entries
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Scalar {
+                path: p,
+                key: k,
+                value,
+            } if p.len() == path.len() && p.iter().zip(path).all(|(a, b)| a == b) && k == key => {
+                Some(value.as_str())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("missing YAML key {:?}.{key}", path))
+}
 
-/// The roles of the YAML of one palette and mode, and the palette's shared colours.
-fn yaml_roles(text: &str, mode: ThemeName) -> (NamedColours, NamedColours) {
-    let mut roles = Vec::new();
-    let mut shared = Vec::new();
-    for entry in yaml_block(text, "colors") {
-        match entry.path.as_slice() {
-            [_] => shared.push((entry.key, hex(&entry.value))),
-            [_, map] if map == mode.css_name() => roles.push((entry.key, hex(&entry.value))),
-            [_, map] if map == "light" || map == "dark" => {}
-            path => panic!("unexpected colours map {path:?}"),
-        }
-    }
-    (roles, shared)
+fn scalars_at<'a>(entries: &'a [Entry], path: &[&str]) -> Vec<(&'a str, &'a str)> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Scalar {
+                path: p,
+                key,
+                value,
+            } if p.len() == path.len() && p.iter().zip(path).all(|(a, b)| a == b) => {
+                Some((key.as_str(), value.as_str()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn list_at<'a>(entries: &'a [Entry], path: &[&str]) -> Vec<&'a str> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::ListItem { path: p, value }
+                if p.len() == path.len() && p.iter().zip(path).all(|(a, b)| a == b) =>
+            {
+                Some(value.as_str())
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
-fn every_role_of_every_palette_and_mode_is_the_design_file_s() {
+fn parser_handles_comments_rrggbbaa_and_shadow_lists() {
+    let sample = r##"
+# top comment
+radii:
+  xs: 4px # trailing comment
+palettes:
+  indigo:
+    light:
+      accent-subtle: "#4F46E51A" # quoted # stays intact
+      shadows:
+        md:
+          - { x: 0, y: 8, blur: 24, spread: 0, color: "#0F121C1F" }
+"##;
+    let parsed = parse_yaml(sample);
+    assert_eq!(scalar(&parsed, &["radii"], "xs"), "4px");
+    assert_eq!(
+        parse_color(scalar(
+            &parsed,
+            &["palettes", "indigo", "light"],
+            "accent-subtle"
+        )),
+        Rgba::rgba(0x4f46e51a)
+    );
+    let shadows: Vec<Shadow> = list_at(&parsed, &["palettes", "indigo", "light", "shadows", "md"])
+        .into_iter()
+        .map(parse_shadow)
+        .collect();
+    assert_eq!(
+        shadows,
+        [Shadow::new(0.0, 8.0, 24.0, 0.0, Rgba::rgba(0x0f121c1f))]
+    );
+}
+
+#[test]
+fn every_role_and_shadow_of_every_palette_and_mode_matches_tokens_yaml() {
+    let parsed = parse_yaml(TOKENS_YAML);
+    assert_eq!(
+        scalar(&parsed, &[], "default-palette"),
+        Palette::default().css_name()
+    );
+    assert_eq!(
+        scalar(&parsed, &[], "default-mode"),
+        ThemeName::default().css_name()
+    );
+
     let mut problems = Vec::new();
-    for (palette, text) in DESIGN_FILES {
+    for palette in Palette::ALL {
+        let palette_name = palette.css_name();
+        let yaml_swatches: Vec<Rgba> =
+            parse_inline_list(scalar(&parsed, &["palettes", palette_name], "swatches"))
+                .into_iter()
+                .map(|c| parse_color(&c))
+                .collect();
+        assert_eq!(
+            yaml_swatches,
+            palette.swatches(),
+            "{palette_name}: swatches"
+        );
+
         for mode in ThemeName::ALL {
+            let mode_name = mode.css_name();
+            let theme = format!("{palette_name} {mode_name}");
             let tokens = ThemeTokens::of(palette, mode);
-            let theme = format!("{} {}", palette.css_name(), mode.css_name());
-            let (roles, shared) = yaml_roles(text, mode);
+
+            let yaml_roles: Vec<(&str, Rgba)> =
+                scalars_at(&parsed, &["palettes", palette_name, mode_name])
+                    .into_iter()
+                    .map(|(k, v)| (k, parse_color(v)))
+                    .collect();
             let ours = tokens.roles.yaml_entries();
-            assert_eq!(roles.len(), ours.len(), "{theme}: number of roles");
+            assert_eq!(yaml_roles.len(), ours.len(), "{theme}: number of roles");
             for (name, rust) in ours {
-                match roles.iter().find(|(yaml, _)| yaml == name) {
+                match yaml_roles.iter().find(|(yaml, _)| *yaml == name) {
                     Some((_, yaml)) if *yaml == rust => {}
                     Some((_, yaml)) => {
                         problems.push(format!("{theme} {name}: YAML {yaml:?}, Rust {rust:?}"))
                     }
-                    None => problems.push(format!("{theme} {name}: not in the YAML")),
+                    None => problems.push(format!("{theme} {name}: missing from tokens.yaml")),
                 }
             }
-            for (name, _) in &roles {
+            for (name, _) in &yaml_roles {
                 if !ours.iter().any(|(rust, _)| rust == name) {
-                    problems.push(format!("{theme} {name}: no field of ColorRoles"));
+                    problems.push(format!("{theme} {name}: missing from ColorRoles"));
                 }
             }
-            assert_eq!(shared.len(), 3, "{theme}: shared colours");
-            for (name, rust) in tokens.roles.shared_entries() {
-                match shared.iter().find(|(yaml, _)| yaml == name) {
-                    Some((_, yaml)) if *yaml == rust => {}
-                    other => {
-                        problems.push(format!("{theme} {name}: YAML {other:?}, Rust {rust:?}"))
-                    }
+
+            for (slot, rust_shadows) in [
+                ("sm", tokens.shadows.sm),
+                ("md", tokens.shadows.md),
+                ("lg", tokens.shadows.lg),
+            ] {
+                let yaml_shadows: Vec<Shadow> = list_at(
+                    &parsed,
+                    &["palettes", palette_name, mode_name, "shadows", slot],
+                )
+                .into_iter()
+                .map(parse_shadow)
+                .collect();
+                if yaml_shadows.as_slice() != rust_shadows {
+                    problems.push(format!(
+                        "{theme} shadows.{slot}: YAML {yaml_shadows:?}, Rust {rust_shadows:?}"
+                    ));
                 }
             }
         }
@@ -188,280 +306,285 @@ fn every_role_of_every_palette_and_mode_is_the_design_file_s() {
 }
 
 #[test]
-fn radii_are_the_design_system_s() {
-    let mut expected: Vec<(String, f32)> = Vec::new();
-    for (_, text) in DESIGN_FILES {
-        let rounded: Vec<(String, f32)> = yaml_block(text, "rounded")
-            .into_iter()
-            .map(|entry| (entry.key, number_with_unit(&entry.value, "px")))
-            .collect();
-        if expected.is_empty() {
-            expected = rounded;
-        } else {
-            assert_eq!(rounded, expected, "every design file has the same radii");
-        }
-    }
-    let ours = [
-        ("sm", RADII.sm),
-        ("DEFAULT", RADII.md),
-        ("md", RADII.md),
-        ("lg", RADII.lg),
-        ("xl", RADII.xl),
-        ("full", RADII.full),
-    ];
-    assert_eq!(
-        expected,
-        ours.map(|(name, radius)| (name.to_owned(), radius))
-            .to_vec()
-    );
-}
+fn radii_spacing_layout_and_heights_match_tokens_yaml() {
+    let parsed = parse_yaml(TOKENS_YAML);
 
-#[test]
-fn motion_is_the_design_system_s_and_the_lightbox_keeps_its_own() {
-    const EASE_ENTRANCE: CubicBezier = CubicBezier {
-        x1: 0.2,
-        y1: 0.0,
-        x2: 0.0,
-        y2: 1.0,
-    };
-    const EASE_EXIT: CubicBezier = CubicBezier {
-        x1: 0.3,
-        y1: 0.0,
-        x2: 1.0,
-        y2: 1.0,
-    };
-    let curve = |value: &str| match value {
-        "ease-out" => CubicBezier::EASE_OUT,
-        "cubic-bezier(0.2, 0, 0, 1)" => EASE_ENTRANCE,
-        "cubic-bezier(0.3, 0, 1, 1)" => EASE_EXIT,
-        other => panic!("unknown timing function {other:?}"),
-    };
-    for (palette, text) in DESIGN_FILES {
-        let motion = yaml_block(text, "motion");
-        let value = |state: &str, key: &str| {
-            motion
-                .iter()
-                .find(|entry| {
-                    entry.path.last().map(String::as_str) == Some(state) && entry.key == key
-                })
-                .map(|entry| entry.value.clone())
-                .unwrap_or_else(|| panic!("{}: no motion.{state}.{key}", palette.css_name()))
-        };
-        let duration = |state: &str| {
-            Duration::from_millis(number_with_unit(&value(state, "duration"), "ms") as u64)
-        };
-        for state in ["state-change", "surface-enter", "surface-exit"] {
-            assert_eq!(value(state, "delay"), "0ms");
-        }
-        assert_eq!(duration("state-change"), MOTION.feedback);
-        assert_eq!(duration("surface-enter"), MOTION.entrance);
-        assert_eq!(duration("surface-exit"), MOTION.exit);
-        assert_eq!(
-            curve(&value("state-change", "timingFunction")),
-            MOTION.feedback_ease
-        );
-        assert_eq!(
-            curve(&value("surface-enter", "timingFunction")),
-            MOTION.ease
-        );
-        assert_eq!(
-            curve(&value("surface-exit", "timingFunction")),
-            MOTION.exit_ease
-        );
-    }
+    let yaml_radii: Vec<(&str, f32)> = scalars_at(&parsed, &["radii"])
+        .into_iter()
+        .map(|(k, v)| (k, number_with_unit(v, "px")))
+        .collect();
     assert_eq!(
-        (MOTION.feedback, MOTION.entrance, MOTION.exit),
-        (
-            Duration::from_millis(120),
-            Duration::from_millis(220),
-            Duration::from_millis(150)
-        )
-    );
-    // The lightbox's backdrop keeps its timings (plan new-design-v2, D19).
-    assert_eq!(
-        (MOTION.lightbox_entrance, MOTION.lightbox_exit),
-        (Duration::from_millis(75), Duration::from_millis(50))
-    );
-}
-
-/// "Elevation & Depth": in the light mode floating toolbars and menus take a soft
-/// ambient shadow of the palette's ink, `0 8px 24px -4px` at 8 %; the dark mode keeps
-/// modest drop shadows. Fields and hovered tiles are outlined with `outline_variant`;
-/// a focused field takes a 2px `primary` edge instead.
-#[test]
-fn shadows_follow_the_design_system() {
-    for tokens in ThemeTokens::ALL {
-        let shadows = &tokens.shadows;
-        let border = tokens.roles.outline_variant;
-        assert_eq!(shadows.field, [Shadow::ring(true, 1.0, border)]);
-        assert_eq!(shadows.tile_hover, [Shadow::ring(false, 1.0, border)]);
-        assert_eq!(
-            shadows.field_focus,
-            [Shadow::ring(true, 2.0, tokens.roles.primary)]
-        );
-        match tokens.name {
-            ThemeName::Light => {
-                let ambient = [Shadow::ambient(
-                    8.0,
-                    24.0,
-                    -4.0,
-                    tokens.roles.on_surface.with_alpha_percent(8),
-                )];
-                assert_eq!(
-                    (shadows.floating, shadows.popover),
-                    (&ambient[..], &ambient[..])
-                );
-            }
-            ThemeName::Dark => {
-                for shadow in shadows.floating.iter().chain(shadows.popover) {
-                    assert!(!shadow.inset && shadow.color.a <= 51, "{shadow:?}");
-                }
-            }
-        }
-    }
-    // The Indigo light ink is the design system's rgba(27, 27, 36, 0.08).
-    assert_eq!(
-        ThemeTokens::of(Palette::Indigo, ThemeName::Light)
-            .shadows
-            .floating[0]
-            .color,
-        Rgba {
-            r: 27,
-            g: 27,
-            b: 36,
-            a: 20
-        }
-    );
-}
-
-/// "Typography" of every design file: each style the interface uses is a step of
-/// [`TYPOGRAPHY`] with the file's size, line height, family and weight
-/// (`letterSpacing` is left out: the pinned GPUI has none, plan new-design-v2, D7).
-/// `display-md` and its mobile size are for marketing pages and have no step.
-#[test]
-fn the_type_scale_is_the_design_system_s() {
-    let t = TYPOGRAPHY;
-    let ours = [
-        (
-            "headline-lg",
-            t.heading_page,
-            t.display[0],
-            t.heading_weight,
-        ),
-        (
-            "headline-md",
-            t.heading_section,
-            t.display[0],
-            t.heading_weight,
-        ),
-        ("title-md", t.title, t.sans[0], t.weight_semibold),
-        ("body-md", t.body_md, t.sans[0], 400.0),
-        ("body-sm", t.body_sm, t.sans[0], 400.0),
-        ("label-lg", t.label_lg, t.sans[0], t.weight_semibold),
-        ("label-md", t.label_md, t.sans[0], t.weight_semibold),
-        ("label-sm", t.label_sm, t.sans[0], t.weight_semibold),
-        ("mono-sm", t.mono_sm, t.mono[0], t.weight_medium),
-    ];
-    for (palette, text) in DESIGN_FILES {
-        let typography = yaml_block(text, "typography");
-        let mut styles: Vec<&str> = typography
-            .iter()
-            .filter_map(|entry| entry.path.last().map(String::as_str))
-            .collect();
-        styles.dedup();
-        let unused: Vec<&str> = styles
-            .iter()
-            .copied()
-            .filter(|style| !ours.iter().any(|(name, ..)| name == style))
-            .collect();
-        assert_eq!(
-            unused,
-            ["display-md", "display-md-mobile"],
-            "{}",
-            palette.css_name()
-        );
-        for (style, step, family, weight) in ours {
-            let value = |key: &str| {
-                typography
-                    .iter()
-                    .find(|entry| {
-                        entry.path.last().map(String::as_str) == Some(style) && entry.key == key
-                    })
-                    .map(|entry| entry.value.clone())
-                    .unwrap_or_else(|| {
-                        panic!("{}: no typography.{style}.{key}", palette.css_name())
-                    })
-            };
-            let theme = format!("{} {style}", palette.css_name());
-            assert_eq!(value("fontFamily"), family, "{theme}");
-            assert_eq!(
-                number_with_unit(&value("fontSize"), "px"),
-                step.size,
-                "{theme}"
-            );
-            assert!(
-                (number_with_unit(&value("lineHeight"), "px") - step.line_height_px()).abs() < 1e-4,
-                "{theme}: line height {}",
-                step.line_height_px()
-            );
-            let yaml_weight: f32 = value("fontWeight").parse().expect("a weight");
-            assert_eq!(yaml_weight, weight, "{theme}");
-        }
-    }
-}
-
-/// The older Tailwind names keep working with the value of the step they stand for
-/// (D8): ordinary text is `body-sm`, `text-xs` is `label-md`'s size, the two largest
-/// steps are the headlines. `text-lg` and the dialog heading (`h2`) have no step and
-/// keep 18 px until their screens move to the named steps.
-#[test]
-fn the_older_names_take_the_values_of_their_step() {
-    let t = TYPOGRAPHY;
-    assert_eq!(t.body_size, t.body_sm.size);
-    assert_eq!((t.sm, t.base), (t.body_sm, t.body_sm));
-    assert_eq!(t.xs, t.label_md);
-    assert_eq!(t.xl, t.heading_section);
-    assert_eq!(t.xxl, t.heading_page);
-    assert_eq!(t.h1_size, t.heading_page.size);
-    assert_eq!(
-        (t.lg.size, t.lg.line_height_px(), t.h2_size),
-        (18.0, 28.0, 18.0)
-    );
-    assert_eq!(t.root_size, 16.0);
-    assert_eq!(
-        (
-            t.weight_medium,
-            t.weight_semibold,
-            t.weight_bold,
-            t.heading_weight
-        ),
-        (500.0, 600.0, 700.0, 600.0)
-    );
-}
-
-/// The families of design v2 (D7), each followed by its fallbacks: the bundled font
-/// first, then families a system usually has.
-#[test]
-fn the_families_are_the_design_system_s() {
-    assert_eq!(
-        TYPOGRAPHY.sans,
+        yaml_radii,
         [
-            "Plus Jakarta Sans",
-            "-apple-system",
-            "BlinkMacSystemFont",
-            "SF Pro Text",
-            "Segoe UI Variable Text",
-            "Segoe UI",
-            "Noto Sans",
-            "sans-serif",
+            ("xs", RADII.xs),
+            ("sm", RADII.sm),
+            ("md", RADII.md),
+            ("lg", RADII.lg),
+            ("full", RADII.full),
         ]
     );
+
+    let yaml_spacing: Vec<(&str, f32)> = scalars_at(&parsed, &["spacing"])
+        .into_iter()
+        .map(|(k, v)| (k, number_with_unit(v, "px")))
+        .collect();
     assert_eq!(
-        TYPOGRAPHY.display,
-        ["Sora", "Plus Jakarta Sans", "Noto Sans", "sans-serif"]
+        yaml_spacing,
+        [
+            ("space-0", SPACING.space_0),
+            ("space-1", SPACING.space_1),
+            ("space-2", SPACING.space_2),
+            ("space-3", SPACING.space_3),
+            ("space-4", SPACING.space_4),
+            ("space-5", SPACING.space_5),
+            ("space-6", SPACING.space_6),
+            ("space-8", SPACING.space_8),
+            ("space-10", SPACING.space_10),
+            ("space-12", SPACING.space_12),
+        ]
+    );
+
+    let layout_px = |key| number_with_unit(scalar(&parsed, &["layout"], key), "px");
+    assert_eq!(scalars_at(&parsed, &["layout"]).len(), 21);
+    assert_eq!(
+        layout_px("header-primary-height"),
+        LAYOUT.header_primary_height
     );
     assert_eq!(
-        TYPOGRAPHY.mono,
-        ["JetBrains Mono", "Noto Sans Mono", "monospace"]
+        layout_px("header-toolbar-height"),
+        LAYOUT.header_toolbar_height
     );
+    assert_eq!(layout_px("header-total-height"), LAYOUT.header_total_height);
+    assert_eq!(layout_px("header-padding-x"), LAYOUT.header_padding_x);
+    assert_eq!(layout_px("gallery-inset-x"), LAYOUT.gallery_inset_x);
+    assert_eq!(layout_px("gallery-inset-y"), LAYOUT.gallery_inset_y);
+    assert_eq!(
+        layout_px("gallery-gutter-default"),
+        LAYOUT.gallery_gutter_default
+    );
+    assert_eq!(layout_px("gallery-gutter-min"), LAYOUT.gallery_gutter_min);
+    assert_eq!(layout_px("gallery-gutter-max"), LAYOUT.gallery_gutter_max);
+    assert_eq!(
+        layout_px("gallery-group-outset"),
+        LAYOUT.gallery_group_outset
+    );
+    assert_eq!(
+        scalar(&parsed, &["layout"], "gallery-tile-aspect"),
+        LAYOUT.gallery_tile_aspect
+    );
+    assert_eq!(
+        layout_px("settings-sidebar-width"),
+        LAYOUT.settings_sidebar_width
+    );
+    assert_eq!(
+        layout_px("settings-content-max-width"),
+        LAYOUT.settings_content_max_width
+    );
+    assert_eq!(
+        layout_px("settings-content-padding-x"),
+        LAYOUT.settings_content_padding_x
+    );
+    assert_eq!(
+        layout_px("settings-content-padding-y"),
+        LAYOUT.settings_content_padding_y
+    );
+    assert_eq!(
+        layout_px("lightbox-sidebar-width"),
+        LAYOUT.lightbox_sidebar_width
+    );
+    assert_eq!(
+        layout_px("bulk-dock-bottom-offset"),
+        LAYOUT.bulk_dock_bottom_offset
+    );
+    assert_eq!(layout_px("bulk-dock-max-width"), LAYOUT.bulk_dock_max_width);
+    assert_eq!(
+        layout_px("tag-list-modal-width"),
+        LAYOUT.tag_list_modal_width
+    );
+    assert_eq!(
+        layout_px("tag-editor-modal-width"),
+        LAYOUT.tag_editor_modal_width
+    );
+    assert_eq!(
+        layout_px("lightbox-delete-popover-width"),
+        LAYOUT.lightbox_delete_popover_width
+    );
+
+    let yaml_controls: Vec<(&str, f32)> = scalars_at(&parsed, &["control-heights"])
+        .into_iter()
+        .map(|(k, v)| (k, number_with_unit(v, "px")))
+        .collect();
+    assert_eq!(
+        yaml_controls,
+        [
+            ("xs", CONTROL_HEIGHTS.xs),
+            ("sm", CONTROL_HEIGHTS.sm),
+            ("md", CONTROL_HEIGHTS.md),
+            ("lg", CONTROL_HEIGHTS.lg),
+        ]
+    );
+
+    let yaml_chips: Vec<(&str, f32)> = scalars_at(&parsed, &["tag-chip-heights"])
+        .into_iter()
+        .map(|(k, v)| (k, number_with_unit(v, "px")))
+        .collect();
+    assert_eq!(
+        yaml_chips,
+        [
+            ("search", TAG_CHIP_HEIGHTS.search),
+            ("editor", TAG_CHIP_HEIGHTS.editor),
+            ("list", TAG_CHIP_HEIGHTS.list),
+            ("row", TAG_CHIP_HEIGHTS.row),
+        ]
+    );
+}
+
+#[test]
+fn motion_tokens_match_tokens_yaml() {
+    let parsed = parse_yaml(TOKENS_YAML);
+
+    assert_eq!(
+        scalar(&parsed, &["motion"], "preference-default"),
+        crate::prefs::MotionPreference::default().css_name()
+    );
+
+    let yaml_durations: Vec<(&str, Duration)> = scalars_at(&parsed, &["motion", "durations"])
+        .into_iter()
+        .map(|(k, v)| (k, millis(v)))
+        .collect();
+    let d = MOTION.durations;
+    assert_eq!(
+        yaml_durations,
+        [
+            ("instant", d.instant),
+            ("press", d.press),
+            ("micro", d.micro),
+            ("tooltip-enter", d.tooltip_enter),
+            ("tooltip-exit", d.tooltip_exit),
+            ("lightbox-enter", d.lightbox_enter),
+            ("lightbox-exit", d.lightbox_exit),
+            ("snappy", d.snappy),
+            ("popover-enter", d.popover_enter),
+            ("toast-enter", d.toast_enter),
+            ("panel", d.panel),
+            ("disclosure-enter", d.disclosure_enter),
+            ("disclosure-exit", d.disclosure_exit),
+            ("idle-reveal", d.idle_reveal),
+            ("idle-fade", d.idle_fade),
+            ("spinner", d.spinner),
+        ]
+    );
+
+    let yaml_delays: Vec<(&str, Duration)> = scalars_at(&parsed, &["motion", "delays"])
+        .into_iter()
+        .map(|(k, v)| (k, millis(v)))
+        .collect();
+    let dl = MOTION.delays;
+    assert_eq!(
+        yaml_delays,
+        [
+            ("tooltip-cold", dl.tooltip_cold),
+            ("tooltip-warm", dl.tooltip_warm),
+            ("tooltip-cooldown", dl.tooltip_cooldown),
+            ("tooltip-focus", dl.tooltip_focus),
+            ("lightbox-idle", dl.lightbox_idle),
+            ("long-press-preview", dl.long_press_preview),
+        ]
+    );
+
+    let parse_curve = |value: &str| match value {
+        "cubic-bezier(0.16, 1, 0.3, 1)" => CubicBezier::EASE_OUT,
+        "cubic-bezier(0.4, 0, 1, 1)" => CubicBezier::EASE_IN,
+        "linear" => CubicBezier::LINEAR,
+        other => panic!("unknown easing {other:?}"),
+    };
+    assert_eq!(
+        parse_curve(scalar(&parsed, &["motion", "easings"], "out")),
+        MOTION.easings.out
+    );
+    assert_eq!(
+        parse_curve(scalar(&parsed, &["motion", "easings"], "in")),
+        MOTION.easings.ease_in
+    );
+    assert_eq!(
+        parse_curve(scalar(&parsed, &["motion", "easings"], "linear")),
+        MOTION.easings.linear
+    );
+
+    let dist = MOTION.distances;
+    let dist_px = |key| number_with_unit(scalar(&parsed, &["motion", "distances"], key), "px");
+    assert_eq!(scalars_at(&parsed, &["motion", "distances"]).len(), 7);
+    assert_eq!(dist_px("tooltip-slide-y"), dist.tooltip_slide_y);
+    assert_eq!(dist_px("popover-slide-y"), dist.popover_slide_y);
+    assert_eq!(dist_px("modal-slide-y"), dist.modal_slide_y);
+    assert_eq!(dist_px("toast-slide-y"), dist.toast_slide_y);
+    assert_eq!(dist_px("dock-slide-y"), dist.dock_slide_y);
+    assert_eq!(dist_px("sidebar-slide-x"), dist.sidebar_slide_x);
+    assert_eq!(
+        scalar(&parsed, &["motion", "distances"], "press-scale")
+            .parse::<f32>()
+            .unwrap(),
+        dist.press_scale
+    );
+}
+
+#[test]
+fn typography_scale_and_mono_family_match_tokens_yaml() {
+    let parsed = parse_yaml(TOKENS_YAML);
+    let t = TYPOGRAPHY;
+
+    // Mono family already matches tokens.yaml in Stage 1a; `typography.families.ui`
+    // switches from Plus Jakarta Sans (and retires Sora) in Stage 1b when Inter.ttf is
+    // bundled into `media_tagger_gpui/assets/fonts/`.
+    let yaml_mono = parse_inline_list(scalar(&parsed, &["typography", "families"], "mono"));
+    assert_eq!(yaml_mono, t.mono);
+    let yaml_ui = parse_inline_list(scalar(&parsed, &["typography", "families"], "ui"));
+    assert_eq!(yaml_ui[0], "Inter");
+    assert_eq!(&yaml_ui[1..], &t.sans[1..]);
+
+    let ours = [
+        ("page-title", t.page_title, "ui", t.heading_weight),
+        ("section-title", t.section_title, "ui", t.weight_semibold),
+        ("card-title", t.card_title, "ui", t.weight_semibold),
+        ("body-md", t.body_md, "ui", 400.0),
+        ("body-sm", t.body_sm, "ui", 400.0),
+        ("label-md", t.label_md, "ui", t.weight_medium),
+        ("label-sm", t.label_sm, "ui", t.weight_medium),
+        ("label-xs", t.label_xs, "ui", t.weight_semibold),
+        ("mono-md", t.mono_md, "mono", 400.0),
+        ("mono-sm", t.mono_sm, "mono", t.weight_medium),
+    ];
+
+    let mut yaml_steps: Vec<&str> = parsed
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Scalar { path, .. }
+                if path.len() == 3 && path[0] == "typography" && path[1] == "scale" =>
+            {
+                Some(path[2].as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    yaml_steps.dedup();
+    assert_eq!(yaml_steps.len(), ours.len());
+
+    for (name, step, family, weight) in ours {
+        let path = ["typography", "scale", name];
+        assert_eq!(scalar(&parsed, &path, "family"), family, "{name}");
+        assert_eq!(
+            number_with_unit(scalar(&parsed, &path, "size"), "px"),
+            step.size,
+            "{name}"
+        );
+        assert!(
+            (number_with_unit(scalar(&parsed, &path, "lineHeight"), "px") - step.line_height_px())
+                .abs()
+                < 1e-4,
+            "{name}: line height {}",
+            step.line_height_px()
+        );
+        let yaml_weight: f32 = scalar(&parsed, &path, "weight").parse().unwrap();
+        assert_eq!(yaml_weight, weight, "{name}");
+    }
 }

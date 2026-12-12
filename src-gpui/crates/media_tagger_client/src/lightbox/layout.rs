@@ -12,17 +12,11 @@ pub const BREAKPOINT_LG: f32 = 1024.0;
 /// The backdrop and the dialog on it.
 pub mod shell {
     use super::{Rgba, StageKind, BREAKPOINT_LG, BREAKPOINT_SM};
-    use crate::theme::{ThemeName, ThemeTokens};
+    use crate::theme::ThemeTokens;
 
-    /// The stage behind a picture, which is the dialog's own fill:
-    /// `surface_container_lowest` in the dark mode and `surface_container_low` in the
-    /// light one, where the lowest container is white and a picture would melt into
-    /// it (`main` of the mockup).
+    /// The stage behind a picture, which is the dialog's own fill (`stage_bg`).
     pub const fn stage_fill(tokens: &ThemeTokens) -> Rgba {
-        match tokens.name {
-            ThemeName::Light => tokens.roles.surface_container_low,
-            ThemeName::Dark => tokens.roles.surface_container_lowest,
-        }
+        tokens.roles.stage_bg
     }
 
     /// The theme's scrim (`ThemeTokens::scrim`) at 62 %.
@@ -73,24 +67,18 @@ pub mod video {
     use super::Rgba;
     use crate::theme::{Theme, ThemeName};
 
-    /// The surface behind a video, dark in both modes: the palette's darkest
-    /// container of the dark mode (the stylesheet had `#0b0b0b`).
+    /// The surface behind a video, dark in both modes: the palette's dark `stage_bg`.
     pub const fn surface(theme: Theme) -> Rgba {
-        theme
-            .palette
-            .tokens(ThemeName::Dark)
-            .roles
-            .surface_container_lowest
+        theme.palette.tokens(ThemeName::Dark).roles.stage_bg
     }
 
-    /// The border of a windowed video's shell: the dark mode's `on_surface` at 14 %
-    /// (the stylesheet had `rgb(240 240 232 / 0.14)`).
+    /// The border of a windowed video's shell: the dark mode's `text_primary` at 14 %.
     pub const fn shell_border(theme: Theme) -> Rgba {
         theme
             .palette
             .tokens(ThemeName::Dark)
             .roles
-            .on_surface
+            .text_primary
             .with_alpha_percent(14)
     }
     /// `pt-11`: the strip above a windowed video that keeps the floating buttons
@@ -104,7 +92,7 @@ pub mod video {
 /// left, padding and gaps of 24.
 pub mod sidebar {
     use super::Rgba;
-    use crate::theme::{TextStep, ThemeName, ThemeTokens, TYPOGRAPHY};
+    use crate::theme::{TextStep, ThemeTokens, TYPOGRAPHY};
 
     /// `grid-cols-[1fr_360px]` of `docs/design/mockups/media-detail.html`; a drawer
     /// is `min(360px, 100%)` of the dialog.
@@ -114,15 +102,15 @@ pub mod sidebar {
     /// `gap-gutter-xl` between header, scrolling part and confirmation.
     pub const GAP: f32 = 24.0;
     /// The header: `gap-gutter-sm pb-gutter-lg border-b`, the file name in
-    /// `title-md` (16/24, 600).
+    /// `card-title` (14/20, 600).
     pub const HEADER_GAP: f32 = 8.0;
     pub const HEADER_PADDING_BOTTOM: f32 = 16.0;
-    pub const TITLE: TextStep = TYPOGRAPHY.title;
+    pub const TITLE: TextStep = TYPOGRAPHY.card_title;
     /// `gap-gutter-xs` between the header's round buttons, each `w-8 h-8`.
     pub const HEADER_BUTTON_GAP: f32 = 4.0;
     pub const BUTTON_SIZE: f32 = 32.0;
-    /// The section headings: `label-lg` (14/20, 600).
-    pub const HEADING: TextStep = TYPOGRAPHY.label_lg;
+    /// The section headings: `label-md` (13/18, 500).
+    pub const HEADING: TextStep = TYPOGRAPHY.label_md;
     /// The scrolling part: `gap-gutter-xl` between the sections, and room for the
     /// overlay scrollbar on the right.
     pub const SECTION_GAP: f32 = 24.0;
@@ -153,13 +141,9 @@ pub mod sidebar {
     pub const COMPACT_PADDING: f32 = 16.0;
     pub const COMPACT_GAP: f32 = 12.0;
 
-    /// The panel's fill: `surface_container_low` in the dark mode and `surface` in the
-    /// light one (`aside` of the mockup), a step off the stage either way.
+    /// The panel's fill (`bg_surface`).
     pub const fn fill(tokens: &ThemeTokens) -> Rgba {
-        match tokens.name {
-            ThemeName::Light => tokens.roles.surface,
-            ThemeName::Dark => tokens.roles.surface_container_low,
-        }
+        tokens.roles.bg_surface
     }
 
     /// The width of the panel in a dialog `shell_width` wide.
@@ -212,9 +196,9 @@ pub mod confirm {
     pub const RADIUS: f32 = 12.0;
     pub const BORDER_PERCENT: u8 = 60;
     pub const BACKGROUND_PERCENT: u8 = 30;
-    /// `body-sm`: 13/18.
+    /// `body-md`: 13/19.
     pub const DESCRIPTION_SIZE: f32 = 13.0;
-    pub const DESCRIPTION_LINE_HEIGHT: f32 = 18.0 / 13.0;
+    pub const DESCRIPTION_LINE_HEIGHT: f32 = 19.0 / 13.0;
     /// Between the label and the field; the field is as high as the panel's.
     pub const FIELD_GAP: f32 = 6.0;
     pub const FIELD_HEIGHT: f32 = 36.0;
@@ -362,14 +346,14 @@ mod tests {
         assert_eq!(shell::backdrop_padding(StageKind::Video, 600.0), 20.0);
     }
 
-    /// The delete confirmation's description is `body-sm`: 13 px on an 18 px line.
+    /// The delete confirmation's description is `body-md`: 13 px on a 19 px line.
     #[test]
-    fn the_confirmation_describes_in_body_sm() {
-        let body_sm = crate::theme::TYPOGRAPHY.body_sm;
-        assert_eq!(confirm::DESCRIPTION_SIZE, body_sm.size);
+    fn the_confirmation_describes_in_body_md() {
+        let body_md = crate::theme::TYPOGRAPHY.body_md;
+        assert_eq!(confirm::DESCRIPTION_SIZE, body_md.size);
         let line = confirm::DESCRIPTION_SIZE * confirm::DESCRIPTION_LINE_HEIGHT;
-        assert!((line - body_sm.line_height_px()).abs() < 1e-4, "{line}");
-        assert!((line - 18.0).abs() < 1e-4, "{line}");
+        assert!((line - body_md.line_height_px()).abs() < 1e-4, "{line}");
+        assert!((line - 19.0).abs() < 1e-4, "{line}");
     }
 
     /// Design v2 (D19): the panel is 360 px wide beside the media from 768 px on, and
@@ -391,17 +375,13 @@ mod tests {
     /// and `aside`).
     #[test]
     fn the_stage_and_the_panel_take_the_mockups_containers() {
-        use crate::theme::{Theme, ThemeName};
+        use crate::theme::Theme;
 
         for theme in Theme::ALL {
             let tokens = theme.tokens();
             let roles = &tokens.roles;
-            let (stage, panel) = match theme.mode {
-                ThemeName::Light => (roles.surface_container_low, roles.surface),
-                ThemeName::Dark => (roles.surface_container_lowest, roles.surface_container_low),
-            };
-            assert_eq!(shell::stage_fill(tokens), stage);
-            assert_eq!(sidebar::fill(tokens), panel);
+            assert_eq!(shell::stage_fill(tokens), roles.stage_bg);
+            assert_eq!(sidebar::fill(tokens), roles.bg_surface);
         }
         assert_eq!(shell::RADIUS, 16.0);
     }
@@ -434,15 +414,15 @@ mod tests {
 
         for theme in Theme::ALL {
             let dark = theme.palette.tokens(ThemeName::Dark).roles;
-            assert_eq!(video::surface(theme), dark.surface_container_lowest);
+            assert_eq!(video::surface(theme), dark.stage_bg);
             assert_eq!(
                 video::shell_border(theme),
-                dark.on_surface.with_alpha_percent(14)
+                dark.text_primary.with_alpha_percent(14)
             );
             assert_eq!(video::shell_border(theme).a, 36);
         }
         let indigo = Theme::new(Palette::Indigo, ThemeName::Light);
-        assert_eq!(video::surface(indigo).to_rgb_u32(), 0x0e0d16);
+        assert_eq!(video::surface(indigo).to_rgb_u32(), 0x06070a);
     }
 
     /// `@media (max-width: 599px)`.

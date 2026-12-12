@@ -477,6 +477,7 @@ impl Fixture {
                 theme: ThemeName::Dark,
                 palette: Default::default(),
                 language: Language::En,
+                motion: Default::default(),
             }),
             RuntimeRunner::new(
                 backend.clone() as Arc<dyn Backend>,

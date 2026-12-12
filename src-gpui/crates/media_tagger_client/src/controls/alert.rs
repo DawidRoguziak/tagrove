@@ -41,20 +41,12 @@ pub struct AlertVisuals {
 pub fn alert_visuals(tokens: &ThemeTokens, tone: AlertTone) -> AlertVisuals {
     let roles = &tokens.roles;
     let (background, border, text) = match tone {
-        AlertTone::Info => (
-            roles.primary.with_alpha_percent(12),
-            roles.primary.with_alpha_percent(40),
-            roles.on_surface,
-        ),
-        AlertTone::Error => (
-            roles.error_container,
-            roles.error_container,
-            roles.on_error_container,
-        ),
+        AlertTone::Info => (roles.accent_subtle, roles.accent_border, roles.text_primary),
+        AlertTone::Error => (roles.danger_subtle, roles.danger_border, roles.danger),
         AlertTone::Warning => (
-            roles.warning.with_alpha_percent(16),
+            roles.warning_subtle,
             roles.warning.with_alpha_percent(50),
-            roles.on_surface,
+            roles.text_primary,
         ),
     };
     AlertVisuals {
@@ -65,7 +57,7 @@ pub fn alert_visuals(tokens: &ThemeTokens, tone: AlertTone) -> AlertVisuals {
         radius: RADII.md,
         padding_x: 14.0,
         padding_y: 12.0,
-        font_size: TYPOGRAPHY.label_md.size,
+        font_size: TYPOGRAPHY.label_sm.size,
         line_height: 20.0,
         title_weight: TYPOGRAPHY.weight_semibold,
         title_gap: 2.0,
@@ -85,25 +77,22 @@ mod tests {
             let error = alert_visuals(tokens, AlertTone::Error);
             assert_eq!(
                 (error.background, error.border),
-                (roles.error_container, roles.error_container)
+                (roles.danger_subtle, roles.danger_border)
             );
-            assert_eq!(
-                (error.title, error.body),
-                (roles.on_error_container, roles.on_error_container)
-            );
+            assert_eq!((error.title, error.body), (roles.danger, roles.danger));
             let info = alert_visuals(tokens, AlertTone::Info);
-            assert_eq!(info.background, roles.primary.with_alpha_percent(12));
-            assert_eq!(info.border, roles.primary.with_alpha_percent(40));
+            assert_eq!(info.background, roles.accent_subtle);
+            assert_eq!(info.border, roles.accent_border);
             assert_eq!(
                 (info.title, info.body),
-                (roles.on_surface, roles.on_surface)
+                (roles.text_primary, roles.text_primary)
             );
             let warning = alert_visuals(tokens, AlertTone::Warning);
-            assert_eq!(warning.background, roles.warning.with_alpha_percent(16));
+            assert_eq!(warning.background, roles.warning_subtle);
             assert_eq!(warning.border, roles.warning.with_alpha_percent(50));
             assert_eq!(
                 (warning.title, warning.body),
-                (roles.on_surface, roles.on_surface)
+                (roles.text_primary, roles.text_primary)
             );
             assert_eq!(warning.radius, RADII.md);
         }

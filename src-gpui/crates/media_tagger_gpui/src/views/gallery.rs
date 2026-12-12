@@ -700,10 +700,10 @@ impl GalleryView {
             .items_center()
             .gap(px(identity::GAP))
             .text_size(px(identity::FONT_SIZE))
-            .line_height(px(TYPOGRAPHY.title.line_height_px()))
+            .line_height(px(TYPOGRAPHY.card_title.line_height_px()))
             .font_family(fonts::DISPLAY)
             .font_weight(weight(identity::FONT_WEIGHT))
-            .text_color(color(roles.on_surface))
+            .text_color(color(roles.text_primary))
             .child(logo(theme.palette, identity::LOGO_SIZE))
             .child(PRODUCT_NAME);
 
@@ -733,8 +733,8 @@ impl GalleryView {
                 .p(px(search_row::CLUSTER_PADDING))
                 .rounded(px(RADII.full))
                 .border_1()
-                .border_color(color(roles.outline_variant))
-                .bg(color(roles.surface_container_low)),
+                .border_color(color(roles.border_default))
+                .bg(color(roles.bg_sidebar)),
         )
         .child(
             div()
@@ -793,14 +793,14 @@ impl GalleryView {
             .child(
                 Icon::new(media_tagger_client::icons::IconName::Grid)
                     .size(tools_row::TILE_SIZE_ICON_SIZE)
-                    .color(color(roles.on_surface_variant)),
+                    .color(color(roles.text_secondary)),
             )
             .child(
                 div()
-                    .text_size(px(TYPOGRAPHY.label_md.size))
-                    .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                    .text_size(px(TYPOGRAPHY.label_sm.size))
+                    .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
                     .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                    .text_color(color(roles.on_surface_variant))
+                    .text_color(color(roles.text_secondary))
                     .child(i18n.t("controls.tileSize")),
             )
             .child(
@@ -834,9 +834,7 @@ impl GalleryView {
             );
 
         // The line between the rows, across the island's content box (`border-t`).
-        let divider = div()
-            .h(px(island::DIVIDER))
-            .bg(color(roles.outline_variant));
+        let divider = div().h(px(island::DIVIDER)).bg(color(roles.border_subtle));
 
         // Reports the island's height after layout, applied after this frame. An
         // absolute child is laid out from the padding box, inside the borders, so the
@@ -877,10 +875,10 @@ impl GalleryView {
         .px(px(island::PADDING_X))
         .py(px(island::PADDING_Y))
         .rounded(px(island::RADIUS))
-        .bg(color(tokens.island_fill()))
+        .bg(color(roles.bg_surface))
         .border_1()
-        .border_color(color(roles.outline_variant))
-        .shadow(box_shadows(tokens.island_shadow()))
+        .border_color(color(roles.border_default))
+        .shadow(box_shadows(tokens.shadows.md))
         .block_mouse_except_scroll()
         .child(measure)
         .child(search)
@@ -948,7 +946,7 @@ impl GalleryView {
                     .rounded(px(RADII.lg))
                     .bg(color(
                         roles
-                            .primary
+                            .accent
                             .with_alpha_percent(layout::ICON_TILE_FILL_PERCENT),
                     ))
                     .relative()
@@ -966,14 +964,14 @@ impl GalleryView {
                             .border_1()
                             .border_color(color(
                                 roles
-                                    .primary
+                                    .accent
                                     .with_alpha_percent(layout::ICON_TILE_RING_PERCENT),
                             )),
                     )
                     .child(
                         Icon::new(state.icon())
                             .size(layout::ICON_SIZE)
-                            .color(color(roles.primary)),
+                            .color(color(roles.accent_text)),
                     ),
             )
             .child(
@@ -983,7 +981,7 @@ impl GalleryView {
                     .line_height(px(layout::TITLE.line_height_px()))
                     .font_family(fonts::DISPLAY)
                     .font_weight(weight(TYPOGRAPHY.heading_weight))
-                    .text_color(color(roles.on_surface))
+                    .text_color(color(roles.text_primary))
                     .child(i18n.t(state.title_key())),
             )
             .child(
@@ -991,7 +989,7 @@ impl GalleryView {
                     .max_w(px(layout::DESCRIPTION_MAX_WIDTH))
                     .text_size(px(layout::DESCRIPTION.size))
                     .line_height(px(layout::DESCRIPTION.line_height_px()))
-                    .text_color(color(roles.on_surface_variant))
+                    .text_color(color(roles.text_secondary))
                     .child(i18n.t(state.description_key())),
             )
             .when_some(state.action_key(), |element, key| {

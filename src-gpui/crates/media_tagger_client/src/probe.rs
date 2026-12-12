@@ -26,6 +26,7 @@ use crate::{
     bulk::Dock,
     i18n::Language,
     lightbox::{tag_buckets_of, NavigationStatus, Shown, TagBucket},
+    prefs::MotionPreference,
     runtime::{AppRuntime, View},
     search::{media_kind_value, FilterDescriptor},
     settings::Settings,
@@ -413,6 +414,8 @@ pub enum Busy {
     TagIcons,
     /// A dialog fades in or out.
     ModalFade,
+    /// A structural UI transition animates (disclosure, popover, dock, sidebar, settings page).
+    UiTransition,
     /// The gallery waits for its scroll to end before it asks for thumbnails.
     ScrollIdle,
     /// The pointer rests on an element whose tooltip has not shown yet.
@@ -432,7 +435,7 @@ pub enum Busy {
 }
 
 impl Busy {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Backend,
         Self::Replies,
         Self::Timers,
@@ -440,6 +443,7 @@ impl Busy {
         Self::Original,
         Self::TagIcons,
         Self::ModalFade,
+        Self::UiTransition,
         Self::ScrollIdle,
         Self::TooltipDelay,
         Self::Video,
@@ -458,6 +462,7 @@ impl Busy {
             Self::Original => "original",
             Self::TagIcons => "tag-icons",
             Self::ModalFade => "modal-fade",
+            Self::UiTransition => "ui-transition",
             Self::ScrollIdle => "scroll-idle",
             Self::TooltipDelay => "tooltip-delay",
             Self::Video => "video",
@@ -594,9 +599,11 @@ impl From<View> for Screen {
 pub struct ModelFacts {
     pub view: Screen,
     pub theme: ThemeName,
-    /// The palette of the theme (design v2).
+    /// The palette of the theme.
     pub palette: Palette,
     pub language: Language,
+    /// The user's motion preference (`"system" | "reduce" | "full"`).
+    pub motion: MotionPreference,
     /// Results of the query, as the item count shows them.
     pub results: usize,
     /// The first page of a query is on its way.
@@ -789,6 +796,7 @@ impl ModelFacts {
             theme: runtime.theme(),
             palette: runtime.palette(),
             language: runtime.language(),
+            motion: runtime.motion(),
             results: query.total(),
             results_loading: runtime.library_loading(),
             results_failed: runtime.gallery_load_failed(),
@@ -1197,6 +1205,7 @@ impl Snapshot {
             root.insert("theme".into(), json!(model.theme.css_name()));
             root.insert("palette".into(), json!(model.palette.css_name()));
             root.insert("language".into(), json!(model.language.code()));
+            root.insert("motion".into(), json!(model.motion.css_name()));
             root.insert(
                 "library".into(),
                 json!({
@@ -1886,9 +1895,15 @@ mod tests {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), Busy::ALL.len());
+        assert_eq!(Busy::UiTransition.name(), "ui-transition");
         assert_eq!(
-            busy_names(&[Busy::Drawing, Busy::Backend, Busy::Drawing]),
-            ["backend", "drawing"]
+            busy_names(&[
+                Busy::Drawing,
+                Busy::UiTransition,
+                Busy::Backend,
+                Busy::Drawing
+            ]),
+            ["backend", "ui-transition", "drawing"]
         );
     }
 
@@ -1898,6 +1913,7 @@ mod tests {
                 theme: ThemeName::Dark,
                 palette: Default::default(),
                 language: Language::En,
+                motion: Default::default(),
             }),
             RuntimeRunner::new(
                 Arc::new(FakeBackend::new()),
@@ -2008,6 +2024,7 @@ mod tests {
                 theme: ThemeName::Dark,
                 palette: Default::default(),
                 language: Language::En,
+                motion: Default::default(),
             }),
             RuntimeRunner::new(backend.clone(), Arc::new(MemoryPrefsStore::default())),
             executor.clone(),
@@ -2195,6 +2212,7 @@ mod tests {
                 "theme": "dark",
                 "palette": "indigo",
                 "language": "en",
+                "motion": "system",
                 "window": { "width": 1440, "height": 900, "active": true },
                 "focus": ["UiLayers Shell", "Gallery"],
                 "layers": { "open": 1, "modal": false },

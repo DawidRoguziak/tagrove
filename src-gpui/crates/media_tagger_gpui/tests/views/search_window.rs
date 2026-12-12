@@ -64,6 +64,7 @@ impl Fixture {
                 theme: ThemeName::Dark,
                 palette: Default::default(),
                 language: Language::En,
+                motion: Default::default(),
             },
             backend: self.backend.clone(),
             prefs: Arc::new(MemoryPrefsStore::default()),
@@ -430,15 +431,13 @@ fn the_suggestion_list_renders_below_the_field() {
     let roles = media_tagger_client::theme::Theme::from(ThemeName::Dark)
         .tokens()
         .roles;
-    let over = |top: u8, under: u8| {
-        let alpha = f32::from(roles.primary.with_alpha_percent(12).a) / 255.0;
-        f32::from(top) * alpha + f32::from(under) * (1.0 - alpha)
-    };
-    let under = roles.surface_container_low;
+    let alpha = f32::from(roles.accent_subtle.a) / 255.0;
+    let over = |top: u8, under: u8| f32::from(top) * alpha + f32::from(under) * (1.0 - alpha);
+    let under = roles.bg_elevated;
     let active = [
-        over(roles.primary.r, under.r),
-        over(roles.primary.g, under.g),
-        over(roles.primary.b, under.b),
+        over(roles.accent_subtle.r, under.r),
+        over(roles.accent_subtle.g, under.g),
+        over(roles.accent_subtle.b, under.b),
     ];
     let scale = image.width() as f32 / WINDOW_SIZE.0;
     let pixel = image
@@ -564,11 +563,25 @@ fn the_tools_divider_is_drawn() {
         .capture_screenshot(window.into())
         .expect("capture the window");
     let scale = (image.width() as f32 / WINDOW_SIZE.0).round() as u32;
-    let line = media_tagger_client::theme::Theme::from(ThemeName::Dark)
+    let roles = media_tagger_client::theme::Theme::from(ThemeName::Dark)
         .tokens()
-        .roles
-        .outline_variant;
-    let line = [line.r, line.g, line.b, 0xff];
+        .roles;
+    let alpha = f32::from(roles.border_subtle.a) / 255.0;
+    let blend = |top: u8, under: u8| {
+        (f32::from(top) * alpha + f32::from(under) * (1.0 - alpha)).round() as u8
+    };
+    let line = [
+        blend(roles.border_subtle.r, roles.bg_surface.r),
+        blend(roles.border_subtle.g, roles.bg_surface.g),
+        blend(roles.border_subtle.b, roles.bg_surface.b),
+        0xff,
+    ];
+    let near_line = |pixel: [u8; 4]| {
+        pixel
+            .iter()
+            .zip(line)
+            .all(|(a, b)| (i32::from(*a) - i32::from(b)).abs() <= 2)
+    };
     // The tools row of the floating header runs from y 66 to 92 (island at 10, its
     // border and padding, the 38 px search row, the gaps and the line between the
     // rows), its divider from 72 to 86. The island starts at x 48. In device pixels a
@@ -576,8 +589,8 @@ fn the_tools_divider_is_drawn() {
     // drawn on at most its left half (and not at all at scale 1).
     let columns: Vec<u32> = (210 * scale..900 * scale)
         .filter(|x| {
-            (74 * scale..84 * scale).all(|y| image.get_pixel(*x, y).0 == line)
-                && image.get_pixel(*x, 69 * scale).0 != line
+            (74 * scale..84 * scale).all(|y| near_line(image.get_pixel(*x, y).0))
+                && !near_line(image.get_pixel(*x, 69 * scale).0)
         })
         .collect();
     // Runs of adjacent columns: one per divider. The one divider stands between the

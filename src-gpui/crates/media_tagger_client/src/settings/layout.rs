@@ -47,22 +47,16 @@ pub const fn tint_percent(mode: ThemeName) -> u8 {
     }
 }
 
-/// The fill of the header and of a section card: `surface_container_lowest` in the
-/// light mode, `surface_container_low` in the dark one, so the fields and rows on
-/// `surface_container` stand out in the dark.
+/// The fill of the header and of a section card (`bg_surface`).
 pub const fn card_fill(tokens: &ThemeTokens) -> Rgba {
-    match tokens.name {
-        ThemeName::Light => tokens.roles.surface_container_lowest,
-        ThemeName::Dark => tokens.roles.surface_container_low,
-    }
+    tokens.roles.bg_surface
 }
 
-/// The fill of a row inside a card (a scan path, an operation, a legal text):
-/// `surface_container_low` in the light mode, `surface_container` in the dark one.
+/// The fill of a row inside a card (`bg_sidebar` / `bg_elevated`).
 pub const fn row_fill(tokens: &ThemeTokens) -> Rgba {
     match tokens.name {
-        ThemeName::Light => tokens.roles.surface_container_low,
-        ThemeName::Dark => tokens.roles.surface_container,
+        ThemeName::Light => tokens.roles.bg_sidebar,
+        ThemeName::Dark => tokens.roles.bg_elevated,
     }
 }
 
@@ -89,11 +83,10 @@ pub mod nav {
     pub const LINK_PADDING_Y: f32 = 10.0;
     pub const LINK_PADDING_X: f32 = 14.0;
     pub const LINK_RADIUS: f32 = 12.0;
-    pub const LINK_TEXT: TextStep = TYPOGRAPHY.label_lg;
+    pub const LINK_TEXT: TextStep = TYPOGRAPHY.label_md;
     pub const ICON_SIZE: f32 = 18.0;
-    /// A link's height: the label's line between the two paddings (the icon is
-    /// smaller than the line).
-    pub const LINK_HEIGHT: f32 = 20.0 + 2.0 * LINK_PADDING_Y;
+    /// A link's height: the label's line between the two paddings.
+    pub const LINK_HEIGHT: f32 = 18.0 + 2.0 * LINK_PADDING_Y;
     /// The fill of "Danger zone" under the pointer: `error_container/50`.
     pub const DANGER_HOVER_PERCENT: u8 = 50;
 }
@@ -109,9 +102,9 @@ pub mod card {
     pub const GAP: f32 = 16.0;
     pub const RADIUS: f32 = 16.0;
     pub const BORDER: f32 = 1.0;
-    /// The heading: `headline-md` in the display family.
-    pub const HEADING: TextStep = TYPOGRAPHY.heading_section;
-    /// The description under it: `body-sm` in `on_surface_variant`.
+    /// The heading: `section-title`.
+    pub const HEADING: TextStep = TYPOGRAPHY.section_title;
+    /// The description under it: `body-sm` in `text_secondary`.
     pub const DESCRIPTION: TextStep = TYPOGRAPHY.body_sm;
     /// Between the heading block and the action beside it (`gap-4`).
     pub const HEADER_GAP: f32 = 16.0;
@@ -122,9 +115,8 @@ pub mod card {
     pub const HIGHLIGHT_BORDER_PERCENT: u8 = 60;
     pub const HIGHLIGHT_RING: f32 = 3.0;
     pub const HIGHLIGHT_RING_PERCENT: u8 = 16;
-    /// A label over a group of a card (`label-md`: "Attached scan paths", "Theme",
-    /// "Palette"), 8 px above the group.
-    pub const LABEL: TextStep = TYPOGRAPHY.label_md;
+    /// A label over a group of a card (`label-sm`), 8 px above the group.
+    pub const LABEL: TextStep = TYPOGRAPHY.label_sm;
     pub const LABEL_GAP: f32 = 8.0;
 }
 
@@ -211,7 +203,7 @@ pub mod status {
 /// `outline_variant` edge, the chosen one a 2 px `primary` edge with a
 /// `check-circle` in `primary`.
 pub mod appearance {
-    use crate::theme::{Rgba, TextStep, ThemeName, ThemeTokens, TYPOGRAPHY};
+    use crate::theme::{Rgba, TextStep, ThemeTokens, TYPOGRAPHY};
 
     /// Between the cards of a group (`gap-4`).
     pub const GAP: f32 = 16.0;
@@ -224,8 +216,8 @@ pub mod appearance {
     pub const CHECKED_BORDER: f32 = 2.0;
     /// The focus ring of a card: 2 px off its edge.
     pub const FOCUS_OUTLINE_OFFSET: f32 = 2.0;
-    /// The label of a card (`label-lg`) and the check beside it.
-    pub const LABEL: TextStep = TYPOGRAPHY.label_lg;
+    /// The label of a card (`label-md`) and the check beside it.
+    pub const LABEL: TextStep = TYPOGRAPHY.label_md;
     pub const CHECK_SIZE: f32 = 18.0;
     /// The preview of a mode: 96 px high, `rounded-md border p-2.5 gap-2`, a 96 × 12
     /// `primary` pill over four tiles (`grid-cols-4 gap-1.5`, `rounded-sm`). Its
@@ -257,14 +249,12 @@ pub mod appearance {
         }
     }
 
-    /// The fill of a card: the chosen one `surface_container_low` in the light mode,
-    /// any other `surface_container_lowest`; every card `surface_container` in the
-    /// dark mode.
+    /// The fill of a card (`bg_elevated` / `bg_surface`).
     pub const fn card_fill(tokens: &ThemeTokens, checked: bool) -> Rgba {
-        match (tokens.name, checked) {
-            (ThemeName::Light, true) => tokens.roles.surface_container_low,
-            (ThemeName::Light, false) => tokens.roles.surface_container_lowest,
-            (ThemeName::Dark, _) => tokens.roles.surface_container,
+        if checked {
+            tokens.roles.bg_elevated
+        } else {
+            tokens.roles.bg_surface
         }
     }
 }
@@ -311,7 +301,7 @@ pub mod data {
 /// `DuplicateAssetCard.tsx`) in the look of design v2: cards and fields of radius 12,
 /// coloured from the roles.
 pub mod resolver {
-    use crate::theme::{Rgba, ThemeName, ThemeTokens};
+    use crate::theme::{Rgba, ThemeTokens};
 
     /// The radius of the group and asset cards, the preview, the badge and the field.
     pub const RADIUS: f32 = 12.0;
@@ -381,14 +371,9 @@ pub mod resolver {
         super::card_fill(tokens)
     }
 
-    /// The fill of a rename field: the shared field's (`text::field_visuals`),
-    /// `surface_container_lowest` in the light mode and `surface_container` in the
-    /// dark one.
+    /// The fill of a rename field (`bg_input`).
     pub const fn input_fill(tokens: &ThemeTokens) -> Rgba {
-        match tokens.name {
-            ThemeName::Light => tokens.roles.surface_container_lowest,
-            ThemeName::Dark => tokens.roles.surface_container,
-        }
+        tokens.roles.bg_input
     }
     /// The details column: `grid content-start gap-2.5`, lines `text-xs`.
     pub const DETAILS_GAP: f32 = 10.0;
@@ -410,8 +395,8 @@ pub mod resolver {
 pub mod about {
     use crate::theme::{TextStep, TYPOGRAPHY};
 
-    /// The product name: `title-md` in the display family.
-    pub const NAME: TextStep = TYPOGRAPHY.title;
+    /// The product name: `card-title`.
+    pub const NAME: TextStep = TYPOGRAPHY.card_title;
     /// The metadata list: `gap-x-5 gap-y-2`, `body-sm`, the values in mono.
     pub const LIST_GAP_X: f32 = 20.0;
     pub const LIST_GAP_Y: f32 = 8.0;
@@ -436,11 +421,10 @@ pub mod about {
     pub const MARKER_TRIANGLE: f32 = 10.0;
 }
 
-/// The heading of a dialog: `headline-md` in the display family (design v2, the title of
-/// `controls::dialog_visuals`).
+/// The heading of a dialog: `section-title` (15/20, the title of `controls::dialog_visuals`).
 pub mod dialog {
-    pub const HEADING_SIZE: f32 = 20.0;
-    pub const HEADING_LINE_HEIGHT: f32 = 28.0;
+    pub const HEADING_SIZE: f32 = 15.0;
+    pub const HEADING_LINE_HEIGHT: f32 = 20.0;
 }
 
 /// The two confirmations: `flex-col gap-2.5`, the description `body-sm`, the remove
@@ -528,7 +512,7 @@ pub mod tags {
     /// Media and Meta-tags: mono numbers, right-aligned.
     pub const COLUMN_COUNT: f32 = 88.0;
     pub const COLUMN_TEXT: TextStep = TYPOGRAPHY.body_sm;
-    pub const HEADER_TEXT: TextStep = TYPOGRAPHY.label_md;
+    pub const HEADER_TEXT: TextStep = TYPOGRAPHY.label_sm;
     /// A row that is on its way: a bar of this width and height.
     pub const SKELETON_WIDTH: f32 = 140.0;
     pub const SKELETON_HEIGHT: f32 = 14.0;
@@ -586,17 +570,17 @@ mod tests {
         assert_eq!(
             (dialog::HEADING_SIZE, dialog::HEADING_LINE_HEIGHT),
             (
-                TYPOGRAPHY.heading_section.size,
-                TYPOGRAPHY.heading_section.line_height_px()
+                TYPOGRAPHY.section_title.size,
+                TYPOGRAPHY.section_title.line_height_px()
             )
         );
     }
 
-    /// The disabled rename field: 12 px text at 40 % of `on_surface` under the frame's
+    /// The disabled rename field: 12 px text at 40 % of `text_primary` under the frame's
     /// 0.55 (`input:disabled`).
     #[test]
     fn the_rename_field_dims_its_text_and_frame_once() {
-        assert_eq!(resolver::INPUT_FONT_SIZE, TYPOGRAPHY.label_md.size);
+        assert_eq!(resolver::INPUT_FONT_SIZE, TYPOGRAPHY.label_sm.size);
         assert_eq!(resolver::INPUT_DISABLED_OPACITY, 0.55);
         let text = f32::from(crate::text::FRAMED_DISABLED_TEXT_PERCENT) / 100.0;
         assert!((text * resolver::INPUT_DISABLED_OPACITY - 0.22).abs() < 1e-6);
@@ -685,11 +669,11 @@ mod tests {
         assert_eq!(tags::LIST_HEIGHT, 460.0);
     }
 
-    /// A link is its label's line between the paddings, and the label is `label-lg`.
+    /// A link is its label's line between the paddings, and the label is `label-md`.
     #[test]
     fn a_navigation_link_is_as_high_as_its_label_line_and_paddings() {
-        assert_eq!(nav::LINK_TEXT.line_height_px(), 20.0);
-        assert_eq!(nav::LINK_HEIGHT, 40.0);
+        assert_eq!(nav::LINK_TEXT.line_height_px(), 18.0);
+        assert_eq!(nav::LINK_HEIGHT, 38.0);
         assert!(nav::ICON_SIZE <= nav::LINK_TEXT.line_height_px());
     }
 

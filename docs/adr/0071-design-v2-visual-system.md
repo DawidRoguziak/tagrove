@@ -1,6 +1,6 @@
 # 0071: Design v2: Material-3 colour roles in four palettes, and Sora with Plus Jakarta Sans
 
-- Status: Accepted
+- Status: Accepted; superseded by [0085](0085-design-v3-precision-studio-tokens-inter-and-motion.md)
 - Date: 2026-12-04
 - Areas: GPUI interface, theme, preferences, fonts, licences, packaging
 - Related: [gpui-architecture.md](../frontend/gpui-architecture.md), [setup and build](../development/setup-and-build.md#the-gpui-adapter), [linux packaging](../development/linux-packaging.md), [design files](../design/README.md), plan new-design-v2 (removed, in git history) (D1–D22), [ADR 0047](0047-gpui-static-font-instances-for-font-weights.md), [ADR 0070](0070-gpui-floating-header-and-rounded-window.md), [ADR 0072](0072-search-field-chips-are-a-view-of-the-draft.md)

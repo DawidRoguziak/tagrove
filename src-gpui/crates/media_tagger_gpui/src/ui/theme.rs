@@ -10,9 +10,9 @@ use gpui::{
     div, point, prelude::*, px, relative, rgba, App, BoxShadow, Div, FontWeight, Global, Hsla,
 };
 
-/// The application background (`surface`) of `theme`.
+/// The application background (`bg_canvas`) of `theme`.
 pub fn background(theme: Theme) -> Hsla {
-    color(theme.tokens().roles.surface)
+    color(theme.tokens().roles.bg_canvas)
 }
 use media_tagger_client::{
     controls::FocusRing,
@@ -88,16 +88,16 @@ pub fn weight(weight: f32) -> FontWeight {
 }
 
 /// Styles `root`, a window's root element, in `theme`: the font, size, line height and
-/// colours of `:root` and `body` (the interface's family, Plus Jakarta Sans, at
-/// `body-sm`'s 13 px, line height 1.5, `on_surface` on `surface`). A bare mode takes the default palette.
+/// colours of `:root` and `body` (`text_primary` on `bg_canvas`). A bare mode takes the
+/// default palette.
 pub fn app_root(root: Div, theme: impl Into<Theme>) -> Div {
     let roles = &theme.into().tokens().roles;
     root.size_full()
         .font_family(fonts::SANS)
         .text_size(px(TYPOGRAPHY.body_size))
         .line_height(relative(TYPOGRAPHY.root_line_height))
-        .text_color(color(roles.on_surface))
-        .bg(color(roles.surface))
+        .text_color(color(roles.text_primary))
+        .bg(color(roles.bg_canvas))
 }
 
 /// The widths of the borders of the element a [`focus_ring`] is drawn around, in
@@ -185,17 +185,14 @@ mod tests {
     #[test]
     fn a_see_through_element_keeps_only_its_inset_shadows() {
         let roles = LIGHT.roles;
-        let outer = LIGHT.shadows.control;
+        let outer = LIGHT.shadows.sm;
         assert!(!outer.is_empty() && outer.iter().all(|shadow| !shadow.inset));
-        assert_eq!(
-            shadows_beneath(outer, roles.primary, 1.0).len(),
-            outer.len()
-        );
-        assert!(shadows_beneath(outer, roles.primary.with_alpha_percent(12), 1.0).is_empty());
-        assert!(shadows_beneath(outer, roles.primary, 0.5).is_empty());
+        assert_eq!(shadows_beneath(outer, roles.accent, 1.0).len(), outer.len());
+        assert!(shadows_beneath(outer, roles.accent.with_alpha_percent(12), 1.0).is_empty());
+        assert!(shadows_beneath(outer, roles.accent, 0.5).is_empty());
         assert!(shadows_beneath(outer, Rgba::TRANSPARENT, 1.0).is_empty());
 
-        let ring = [Shadow::ring(true, 1.0, roles.outline_variant)];
+        let ring = [Shadow::ring(true, 1.0, roles.border_default)];
         assert_eq!(shadows_beneath(&ring, Rgba::TRANSPARENT, 0.5).len(), 1);
     }
 }

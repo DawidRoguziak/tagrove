@@ -2,7 +2,7 @@
 //! design v2: `rounded-md` (12), a 1px `outline_variant` edge, a 2px `primary` edge
 //! while focused, the placeholder in `outline` (the fields of the mockups).
 
-use crate::theme::{Rgba, Shadow, ThemeName, ThemeTokens, RADII};
+use crate::theme::{Rgba, Shadow, ThemeTokens, RADII};
 
 /// The width of the caret in pixels (WebKit draws it one pixel wide).
 pub const CARET_WIDTH: f32 = 1.0;
@@ -53,10 +53,10 @@ pub struct FieldVisuals {
     /// The selection: `primary` with `on_primary` text.
     pub selection_background: Rgba,
     pub selection_text: Rgba,
-    /// The edge and the focused edge, drawn as inset box shadows (the theme's `field`
-    /// and `field_focus`). Empty for [`FieldChrome::Bare`] and for
-    /// [`FieldChrome::Outlined`] at rest, whose edge is its border.
-    pub shadows: &'static [Shadow],
+    /// The edge and the focused edge, drawn as an inset box shadow. `None` for
+    /// [`FieldChrome::Bare`] and for [`FieldChrome::Outlined`] at rest, whose edge is its
+    /// border.
+    pub shadow: Option<Shadow>,
     pub radius: f32,
     pub padding_x: f32,
     pub padding_y: f32,
@@ -84,35 +84,30 @@ pub const FRAMED_DISABLED_PLACEHOLDER_PERCENT: u8 = 20;
 pub fn field_visuals(tokens: &ThemeTokens, chrome: FieldChrome, state: FieldState) -> FieldVisuals {
     let roles = &tokens.roles;
     let focused = state.focused && !state.disabled;
-    let fill = match tokens.name {
-        ThemeName::Light => roles.surface_container_lowest,
-        ThemeName::Dark => roles.surface_container,
-    };
-    let (background, border, shadows, padding_x, padding_y) = match chrome {
+    let fill = roles.bg_input;
+    let field_ring = Shadow::ring(true, 1.0, roles.border_default);
+    let focus_ring = Shadow::ring(true, 2.0, roles.accent);
+    let (background, border, shadow, padding_x, padding_y) = match chrome {
         FieldChrome::Boxed => (
             fill,
             None,
-            if focused {
-                tokens.shadows.field_focus
-            } else {
-                tokens.shadows.field
-            },
+            Some(if focused { focus_ring } else { field_ring }),
             PADDING_X,
             PADDING_Y,
         ),
         FieldChrome::Bare | FieldChrome::Framed => {
-            (Rgba::TRANSPARENT, None, &[][..], BARE_PADDING_X, PADDING_Y)
+            (Rgba::TRANSPARENT, None, None, BARE_PADDING_X, PADDING_Y)
         }
         FieldChrome::Outlined => {
-            let (border, shadows) = if focused {
-                (roles.primary, tokens.shadows.field_focus)
+            let (border, shadow) = if focused {
+                (roles.accent, Some(focus_ring))
             } else {
-                (roles.outline_variant, &[][..])
+                (roles.border_default, None)
             };
             (
                 fill,
                 Some(border),
-                shadows,
+                shadow,
                 OUTLINED_PADDING_X,
                 OUTLINED_PADDING_Y,
             )
@@ -124,23 +119,23 @@ pub fn field_visuals(tokens: &ThemeTokens, chrome: FieldChrome, state: FieldStat
         border,
         text: if framed_disabled {
             roles
-                .on_surface
+                .text_primary
                 .with_alpha_percent(FRAMED_DISABLED_TEXT_PERCENT)
         } else {
-            roles.on_surface
+            roles.text_primary
         },
         placeholder: if framed_disabled {
             roles
-                .on_surface
+                .text_primary
                 .with_alpha_percent(FRAMED_DISABLED_PLACEHOLDER_PERCENT)
         } else {
-            roles.outline
+            roles.text_muted
         },
-        caret: roles.on_surface,
-        selection_background: roles.primary,
-        selection_text: roles.on_primary,
-        shadows,
-        radius: RADII.md,
+        caret: roles.text_primary,
+        selection_background: roles.accent,
+        selection_text: roles.on_accent,
+        shadow,
+        radius: RADII.sm,
         padding_x,
         padding_y,
         opacity: if state.disabled && !framed_disabled {
@@ -165,16 +160,6 @@ mod tests {
         disabled: true,
     };
 
-    fn fill(tokens: &ThemeTokens) -> Rgba {
-        match tokens.name {
-            ThemeName::Light => tokens.roles.surface_container_lowest,
-            ThemeName::Dark => tokens.roles.surface_container,
-        }
-    }
-
-    /// The fields of the mockups: `px-3 py-2 rounded-md bg-surface-container-lowest
-    /// dark:bg-surface-container border border-outline-variant text-on-surface
-    /// placeholder:text-outline`.
     #[test]
     fn a_boxed_field_uses_the_roles_of_its_theme() {
         for theme in Theme::ALL {
@@ -182,21 +167,20 @@ mod tests {
             let roles = &tokens.roles;
             let visuals = field_visuals(tokens, FieldChrome::Boxed, FieldState::default());
 
-            assert_eq!(visuals.background, fill(tokens));
+            assert_eq!(visuals.background, roles.bg_input);
             assert_eq!(visuals.border, None);
-            assert_eq!(visuals.text, roles.on_surface);
-            assert_eq!(visuals.caret, roles.on_surface);
-            assert_eq!(visuals.placeholder, roles.outline);
-            assert_eq!(visuals.selection_background, roles.primary);
-            assert_eq!(visuals.selection_text, roles.on_primary);
-            assert_eq!(visuals.shadows, tokens.shadows.field);
+            assert_eq!(visuals.text, roles.text_primary);
+            assert_eq!(visuals.caret, roles.text_primary);
+            assert_eq!(visuals.placeholder, roles.text_muted);
+            assert_eq!(visuals.selection_background, roles.accent);
+            assert_eq!(visuals.selection_text, roles.on_accent);
             assert_eq!(
-                visuals.shadows,
-                [Shadow::ring(true, 1.0, roles.outline_variant)]
+                visuals.shadow,
+                Some(Shadow::ring(true, 1.0, roles.border_default))
             );
             assert_eq!(
                 (visuals.radius, visuals.padding_x, visuals.padding_y),
-                (12.0, 12.0, 8.0)
+                (RADII.sm, 12.0, 8.0)
             );
             assert_eq!(visuals.opacity, 1.0);
         }
@@ -206,15 +190,13 @@ mod tests {
         );
     }
 
-    /// `focus-visible:ring-2 focus-visible:ring-primary`: a 2px `primary` edge.
     #[test]
     fn focus_swaps_the_edge_for_a_two_pixel_primary_one() {
         let visuals = field_visuals(&DARK, FieldChrome::Boxed, FOCUSED);
 
-        assert_eq!(visuals.shadows, DARK.shadows.field_focus);
         assert_eq!(
-            visuals.shadows,
-            [Shadow::ring(true, 2.0, DARK.roles.primary)]
+            visuals.shadow,
+            Some(Shadow::ring(true, 2.0, DARK.roles.accent))
         );
         assert_eq!(visuals.opacity, 1.0);
     }
@@ -229,11 +211,13 @@ mod tests {
             let visuals = field_visuals(&LIGHT, FieldChrome::Boxed, state);
 
             assert_eq!(visuals.opacity, 0.55);
-            assert_eq!(visuals.shadows, LIGHT.shadows.field);
+            assert_eq!(
+                visuals.shadow,
+                Some(Shadow::ring(true, 1.0, LIGHT.roles.border_default))
+            );
         }
     }
 
-    /// The tag list's filter keeps its own border and padding (`px-3 py-2.5`).
     #[test]
     fn an_outlined_field_has_a_border_of_its_own() {
         for theme in Theme::ALL {
@@ -241,18 +225,18 @@ mod tests {
             let roles = &tokens.roles;
             let rest = field_visuals(tokens, FieldChrome::Outlined, FieldState::default());
 
-            assert_eq!(rest.background, fill(tokens));
-            assert_eq!(rest.border, Some(roles.outline_variant));
-            assert!(rest.shadows.is_empty());
-            assert_eq!(rest.placeholder, roles.outline);
+            assert_eq!(rest.background, roles.bg_input);
+            assert_eq!(rest.border, Some(roles.border_default));
+            assert_eq!(rest.shadow, None);
+            assert_eq!(rest.placeholder, roles.text_muted);
             assert_eq!(
                 (rest.radius, rest.padding_x, rest.padding_y),
-                (12.0, 12.0, 10.0)
+                (RADII.sm, 12.0, 10.0)
             );
 
             let focused = field_visuals(tokens, FieldChrome::Outlined, FOCUSED);
-            assert_eq!(focused.border, Some(roles.primary));
-            assert_eq!(focused.shadows, tokens.shadows.field_focus);
+            assert_eq!(focused.border, Some(roles.accent));
+            assert_eq!(focused.shadow, Some(Shadow::ring(true, 2.0, roles.accent)));
 
             let disabled = field_visuals(tokens, FieldChrome::Outlined, DISABLED);
             assert_eq!(disabled.border, rest.border);
@@ -260,14 +244,11 @@ mod tests {
         }
     }
 
-    /// The rename field of the duplicate resolver: its frame carries the 0.55 of a
-    /// disabled field, so the text inside is 40 % of the text colour once (0.22 in
-    /// all), not 0.55 twice (0.30).
     #[test]
     fn a_framed_field_takes_the_disabled_colours_and_no_opacity() {
         for theme in Theme::ALL {
             let tokens = theme.tokens();
-            let content = tokens.roles.on_surface;
+            let content = tokens.roles.text_primary;
             let bare = field_visuals(tokens, FieldChrome::Bare, FieldState::default());
             for state in [FieldState::default(), FOCUSED] {
                 assert_eq!(field_visuals(tokens, FieldChrome::Framed, state), bare);
@@ -281,7 +262,7 @@ mod tests {
                 (disabled.background, disabled.padding_x, disabled.padding_y),
                 (bare.background, bare.padding_x, bare.padding_y)
             );
-            assert!(disabled.shadows.is_empty());
+            assert_eq!(disabled.shadow, None);
             // The inner field of the tag editor is a field of its own: 0.55.
             let bare_disabled = field_visuals(tokens, FieldChrome::Bare, DISABLED);
             assert_eq!(bare_disabled.opacity, 0.55);
@@ -295,9 +276,9 @@ mod tests {
             let visuals = field_visuals(&DARK, FieldChrome::Bare, state);
 
             assert_eq!(visuals.background, Rgba::TRANSPARENT);
-            assert!(visuals.shadows.is_empty());
+            assert_eq!(visuals.shadow, None);
             assert_eq!(visuals.padding_x, 4.0);
-            assert_eq!(visuals.text, DARK.roles.on_surface);
+            assert_eq!(visuals.text, DARK.roles.text_primary);
         }
     }
 }

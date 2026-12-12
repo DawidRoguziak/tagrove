@@ -123,6 +123,7 @@ fn parts_with(
             theme,
             palette: Default::default(),
             language: Language::En,
+            motion: Default::default(),
         },
         backend,
         prefs: Arc::new(MemoryPrefsStore::default()),
@@ -343,13 +344,7 @@ fn the_settings_draw_the_page_shown_and_mark_its_link() {
             nav + layout::NAV_WIDTH - 20.0,
             top + 4.0,
         );
-        let want = mix(
-            tokens
-                .roles
-                .primary
-                .with_alpha_percent(layout::tint_percent(theme)),
-            opaque(tokens.roles.surface_container_low),
-        );
+        let want = mix(tokens.roles.accent_subtle, opaque(tokens.roles.bg_sidebar));
         assert!(near(link, want), "{name}: {link:?}, wanted {want:?}");
 
         headless.show_page(SettingsSection::Appearance);
@@ -388,20 +383,18 @@ fn a_palette_draws_the_whole_page_in_its_colours() {
             let frame = headless.frame(&format!("settings-appearance-{name}.png"));
             let page = frame.at(8.0, WINDOW_SIZE.1 - 8.0);
             assert!(
-                near(page, opaque(tokens.roles.surface)),
+                near(page, opaque(tokens.roles.bg_canvas)),
                 "{name}: the page is {page:?}"
             );
             let nav = layout::columns(WINDOW_SIZE.0).nav_left;
             // The second link, Appearance, 44 px below the first.
-            let link_top = layout::nav::TOP + 1.0 + layout::nav::PADDING + 44.0;
+            let link_top = layout::nav::TOP
+                + 1.0
+                + layout::nav::PADDING
+                + layout::nav::LINK_HEIGHT
+                + layout::nav::GAP;
             let link = frame.at(nav + layout::NAV_WIDTH - 20.0, link_top + 4.0);
-            let want = mix(
-                tokens
-                    .roles
-                    .primary
-                    .with_alpha_percent(layout::tint_percent(mode)),
-                opaque(tokens.roles.surface_container_low),
-            );
+            let want = mix(tokens.roles.accent_subtle, opaque(tokens.roles.bg_sidebar));
             assert!(
                 near(link, want),
                 "{name}: the link is {link:?}, wanted {want:?}"
@@ -502,7 +495,7 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
         let message = ink(left - 10.0, left + 300.0, message_y, card);
         assert!(!message.is_empty(), "{name}: the message is drawn");
         let redness = |pixel: &[u8; 3]| i32::from(pixel[0]) - i32::from(pixel[1]);
-        let wanted = redness(&opaque(colors.error));
+        let wanted = redness(&opaque(colors.danger));
         let reddest = message.iter().map(redness).max().unwrap_or(0);
         assert!(
             reddest > wanted / 2,
@@ -588,7 +581,7 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
             .expect("the window is open");
         headless.settle();
         let frame = headless.frame(&format!("settings-duplicates-resolver-focus-{name}.png"));
-        check_resolver(&frame, theme, page_corner, Some(opaque(colors.primary)));
+        check_resolver(&frame, theme, page_corner, Some(opaque(colors.accent)));
 
         // The duplicate card after the scan: Start and the last result beside it.
         headless.command(SettingsCommand::CloseDuplicateDialog);
@@ -605,7 +598,7 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
         let right = card_right() - 1.0 - layout::card::PADDING - 1.0 - layout::operation::PADDING;
         let primary: Vec<f32> = (0..400)
             .map(|step| right - step as f32)
-            .filter(|x| near(frame.at(*x, y), opaque(colors.primary)))
+            .filter(|x| near(frame.at(*x, y), opaque(colors.accent)))
             .collect();
         let (Some(button_right), Some(button_left)) = (primary.first(), primary.last()) else {
             panic!("{name}: no Start button in the duplicate row");
@@ -645,8 +638,8 @@ fn check_resolver(frame: &Frame, theme: ThemeName, page_corner: [u8; 3], outline
     );
 
     let card = opaque(resolver::asset_fill(tokens));
-    let border = opaque(tokens.roles.outline_variant);
     let fill = opaque(resolver::input_fill(tokens));
+    let border = mix(tokens.roles.border_subtle, fill);
     // Right of the text, in the middle of the dialog: a column through the first card.
     let x = WINDOW_SIZE.0 / 2.0 + 200.0;
     // Below the card's top border and the lines above the field.

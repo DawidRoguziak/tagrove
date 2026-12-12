@@ -217,10 +217,10 @@ impl LightboxView {
             // tooltip; an empty text is none.
             let controls_visible = frame.controls_visible;
             let floating_fill = roles
-                .surface_container_high
+                .bg_elevated
                 .with_alpha_percent(floating::CONTROL_FILL_PERCENT);
             let floating_hover = roles
-                .surface_container_highest
+                .bg_hover
                 .with_alpha_percent(floating::CONTROL_FILL_PERCENT);
             let floating_tooltip = |key: &str| {
                 if controls_visible {
@@ -301,7 +301,8 @@ impl LightboxView {
             let alert = |selector: &'static str, message: &str| {
                 div()
                     .rounded(px(RADII.md))
-                    .shadow(box_shadows(tokens.shadows.floating))
+                    .bg(color(roles.bg_surface))
+                    .shadow(box_shadows(tokens.shadows.lg))
                     .child(
                         Alert::new(selector, i18n.t(message))
                             .tone(AlertTone::Error)
@@ -352,13 +353,13 @@ impl LightboxView {
                     .gap(px(floating::NOTICE_BUTTON_MARGIN))
                     .rounded(px(floating::NOTICE_RADIUS))
                     .border_1()
-                    .border_color(color(roles.outline_variant))
-                    .bg(color(tokens.island_fill()))
+                    .border_color(color(roles.border_subtle))
+                    .bg(color(roles.bg_elevated))
                     .p(px(floating::NOTICE_PADDING))
-                    .shadow(box_shadows(tokens.island_shadow()))
-                    .text_size(px(TYPOGRAPHY.body_sm.size))
-                    .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
-                    .text_color(color(roles.on_surface))
+                    .shadow(box_shadows(tokens.shadows.md))
+                    .text_size(px(TYPOGRAPHY.body_md.size))
+                    .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
+                    .text_color(color(roles.text_primary))
                     .child(i18n.t(key))
                     .when(shown.navigation == NavigationStatus::Failed, |notice| {
                         notice.child(
@@ -431,8 +432,8 @@ impl LightboxView {
                 .bg(color(visuals.background))
                 .px(px(stage::NOTICE_PADDING_X))
                 .py(px(stage::NOTICE_PADDING_Y))
-                .text_size(px(TYPOGRAPHY.body_sm.size))
-                .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+                .text_size(px(TYPOGRAPHY.body_md.size))
+                .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
                 .font_weight(weight(TYPOGRAPHY.weight_semibold))
                 .text_color(color(visuals.body))
         };
@@ -595,13 +596,13 @@ impl LightboxView {
                     // A warning alert's edge on the island's opaque fill: the notice
                     // lies over the picture.
                     .border_color(color(alert_visuals(tokens, AlertTone::Warning).border))
-                    .bg(color(tokens.island_fill()))
+                    .bg(color(roles.bg_elevated))
                     .px(px(floating::DETAILS_NOTICE_PADDING_X))
                     .py(px(floating::DETAILS_NOTICE_PADDING_Y))
-                    .text_size(px(TYPOGRAPHY.label_md.size))
-                    .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
-                    .text_color(color(roles.on_surface))
-                    .shadow(box_shadows(tokens.island_shadow()))
+                    .text_size(px(TYPOGRAPHY.label_sm.size))
+                    .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
+                    .text_color(color(roles.text_primary))
+                    .shadow(box_shadows(tokens.shadows.md))
                     .child(i18n.t("lightbox.assetDetailsLoadFailed"))
                     .child(
                         Button::new(RETRY_DETAILS_ID, i18n.t("lightbox.retryAssetDetails"))
@@ -649,12 +650,12 @@ impl LightboxView {
             .text_size(px(rail::SUMMARY_TEXT.size))
             .line_height(px(rail::SUMMARY_TEXT.line_height_px()))
             .font_weight(weight(TYPOGRAPHY.weight_medium))
-            .text_color(color(roles.on_surface_variant))
+            .text_color(color(roles.text_secondary))
             .when(compact, |summary| summary.w_full())
             .children(parts.into_iter().enumerate().map(|(index, part)| {
                 div()
                     .when(index == 0 && has_dimensions, |part| {
-                        part.text_color(color(roles.primary))
+                        part.text_color(color(roles.accent_text))
                     })
                     .child(part)
             }))
@@ -728,7 +729,7 @@ impl LightboxView {
                 .w(px(1.0))
                 .h(px(rail::DIVIDER_HEIGHT))
                 .mx(px(rail::DIVIDER_MARGIN_X))
-                .bg(color(roles.outline_variant))
+                .bg(color(roles.border_subtle))
         };
 
         let island = div()
@@ -757,11 +758,11 @@ impl LightboxView {
                 rail::ISLAND_PADDING_Y
             }))
             .border_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             // Two rows of a compact rail sit in a card, one row in a pill.
             .rounded(px(if compact { RADII.lg } else { RADII.full }))
-            .bg(color(tokens.island_fill()))
-            .shadow(box_shadows(tokens.island_shadow()))
+            .bg(color(roles.bg_elevated))
+            .shadow(box_shadows(tokens.shadows.md))
             .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
                 this.rail_hover(*hovered, window, cx)
             }));

@@ -57,7 +57,7 @@ impl RenderOnce for Badge {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme.unwrap_or_else(|| theme::active(cx));
         let roles = &theme.tokens().roles;
-        let ink = color(roles.on_surface_variant);
+        let ink = color(roles.text_secondary);
         div()
             .flex()
             .flex_none()
@@ -67,12 +67,12 @@ impl RenderOnce for Badge {
             .py(px(3.))
             .rounded(px(RADII.full))
             .border_1()
-            .border_color(color(roles.outline_variant))
-            .bg(color(roles.surface_container))
+            .border_color(color(roles.border_default))
+            .bg(color(roles.bg_surface))
             .text_color(ink)
             .font_family(fonts::MONO)
-            .text_size(px(TYPOGRAPHY.label_sm.size))
-            .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
+            .text_size(px(TYPOGRAPHY.label_xs.size))
+            .line_height(px(TYPOGRAPHY.label_xs.line_height_px()))
             .font_weight(weight(TYPOGRAPHY.weight_medium))
             .whitespace_nowrap()
             .when_some(self.debug_selector, |badge, selector| {

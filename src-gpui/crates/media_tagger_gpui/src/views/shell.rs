@@ -259,13 +259,13 @@ impl Render for ShellView {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(color(tokens.roles.surface))
+            .bg(color(tokens.roles.bg_canvas))
             .when(shape.is_rounded(), |frame| {
                 frame
                     .rounded(gpui::px(shape.radius))
                     .border_1()
-                    .border_color(color(tokens.roles.outline_variant))
-                    .shadow(box_shadows(tokens.shadows.floating))
+                    .border_color(color(tokens.roles.border_default))
+                    .shadow(box_shadows(tokens.shadows.md))
             })
             .child(content)
             // In a box of no size: the lightbox draws itself over the window.

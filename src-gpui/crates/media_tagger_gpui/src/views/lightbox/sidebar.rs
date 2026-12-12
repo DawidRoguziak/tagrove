@@ -56,7 +56,7 @@ fn heading(text: String, roles: &ColorRoles) -> gpui::Div {
         .line_height(px(sidebar::HEADING.line_height_px()))
         .font_family(fonts::SANS)
         .font_weight(weight(TYPOGRAPHY.weight_semibold))
-        .text_color(color(roles.on_surface))
+        .text_color(color(roles.text_primary))
         .child(text)
 }
 
@@ -107,7 +107,10 @@ impl LightboxView {
                     .inset_0()
                     .occlude()
                     .bg(color(
-                        tokens.scrim().with_alpha_percent(sidebar::SCRIM_PERCENT),
+                        tokens
+                            .roles
+                            .scrim
+                            .with_alpha_percent(sidebar::SCRIM_PERCENT),
                     ))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -155,7 +158,7 @@ impl LightboxView {
             .gap(px(sidebar::HEADER_GAP))
             .pb(px(sidebar::HEADER_PADDING_BOTTOM))
             .border_b_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             .child(
                 div()
                     .id(FILE_NAME_SELECTOR)
@@ -165,7 +168,7 @@ impl LightboxView {
                     .text_size(px(sidebar::TITLE.size))
                     .line_height(px(sidebar::TITLE.line_height_px()))
                     .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                    .text_color(color(roles.on_surface))
+                    .text_color(color(roles.text_primary))
                     // The whole name, which the line may cut short.
                     .text_tooltip(file_name.clone(), cx)
                     .child(file_name),
@@ -285,7 +288,7 @@ impl LightboxView {
                 Button::new(APPLY_GROUP_ID, i18n.t("common.apply"))
                     .variant(ButtonVariant::Primary)
                     .height(sidebar::FIELD_HEIGHT)
-                    .text_size(TYPOGRAPHY.label_lg.size)
+                    .text_size(TYPOGRAPHY.label_md.size)
                     .full_width(true)
                     .debug_selector(APPLY_GROUP_ID)
                     .theme(frame.theme)
@@ -300,9 +303,9 @@ impl LightboxView {
                 .id(selector)
                 .debug_selector(move || selector.to_owned())
                 .role(Role::Status)
-                .text_size(px(TYPOGRAPHY.label_md.size))
-                .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
-                .text_color(color(roles.on_surface_variant))
+                .text_size(px(TYPOGRAPHY.label_sm.size))
+                .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
+                .text_color(color(roles.text_secondary))
                 .child(text)
         };
         let mut tags = div()
@@ -378,10 +381,10 @@ impl LightboxView {
                     .child(
                         div()
                             .debug_selector(move || heading_selector.clone())
-                            .text_size(px(TYPOGRAPHY.label_md.size))
-                            .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                            .text_size(px(TYPOGRAPHY.label_sm.size))
+                            .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
                             .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                            .text_color(color(roles.on_surface_variant))
+                            .text_color(color(roles.text_secondary))
                             .child(name),
                     )
                     .child(editor)
@@ -459,11 +462,11 @@ impl LightboxView {
                 .justify_between()
                 .pt(px(sidebar::INFO_TOGGLE_PADDING_TOP))
                 .border_t_1()
-                .border_color(color(roles.outline_variant))
+                .border_color(color(roles.border_subtle))
                 .text_size(px(sidebar::HEADING.size))
                 .line_height(px(sidebar::HEADING.line_height_px()))
                 .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                .text_color(color(roles.on_surface))
+                .text_color(color(roles.text_primary))
                 .cursor_pointer()
                 .when(focus_visible, |toggle| {
                     // The toggle has no radius and a border above it only (`border-t`).
@@ -483,7 +486,7 @@ impl LightboxView {
                         IconName::ChevronDown
                     })
                     .size(sidebar::INFO_CHEVRON_SIZE)
-                    .color(color(roles.on_surface_variant)),
+                    .color(color(roles.text_secondary)),
                 )
         };
 
@@ -517,7 +520,7 @@ impl LightboxView {
                                     .w(px(info::LABEL_WIDTH))
                                     .text_size(px(info::LABEL.size))
                                     .line_height(px(info::LABEL.line_height_px()))
-                                    .text_color(color(roles.on_surface_variant))
+                                    .text_color(color(roles.text_secondary))
                                     .child(row.label),
                             )
                             .child(
@@ -529,7 +532,7 @@ impl LightboxView {
                                     // On the label's line: the value's step is shorter.
                                     .line_height(px(info::LABEL.line_height_px()))
                                     .font_weight(weight(TYPOGRAPHY.weight_medium))
-                                    .text_color(color(roles.on_surface))
+                                    .text_color(color(roles.text_primary))
                                     .child(row.value),
                             )
                     })),
@@ -567,13 +570,13 @@ impl LightboxView {
             .gap(px(sidebar::gap(frame.viewport_width)))
             .p(px(sidebar::padding(frame.viewport_width)))
             .border_l_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             .bg(color(sidebar::fill(tokens)))
             // The panel lies against the dialog's right edge: its corners follow the
             // dialog's (ADR 0070: nothing square in a rounded corner).
             .rounded_tr(px(frame.corner_radius))
             .rounded_br(px(frame.corner_radius))
-            .text_color(color(roles.on_surface))
+            .text_color(color(roles.text_primary))
             // A press on the drawer is none on the scrim or the media beneath it.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(header)
@@ -608,14 +611,8 @@ impl LightboxView {
                 }))
                 .rounded(px(confirm::RADIUS))
                 .border_1()
-                .border_color(color(
-                    roles.error.with_alpha_percent(confirm::BORDER_PERCENT),
-                ))
-                .bg(color(
-                    roles
-                        .error_container
-                        .with_alpha_percent(confirm::BACKGROUND_PERCENT),
-                ))
+                .border_color(color(roles.danger_border))
+                .bg(color(roles.danger_subtle))
                 .p(px(if compact {
                     confirm::COMPACT_PADDING
                 } else {
@@ -626,7 +623,7 @@ impl LightboxView {
                     div()
                         .text_size(px(confirm::DESCRIPTION_SIZE))
                         .line_height(relative(confirm::DESCRIPTION_LINE_HEIGHT))
-                        .text_color(color(roles.on_surface_variant))
+                        .text_color(color(roles.text_secondary))
                         .child(i18n.t("lightbox.deleteConfirm.description")),
                 );
             if let Some(error) = frame.confirm_error.clone() {
@@ -645,10 +642,10 @@ impl LightboxView {
                         .gap(px(confirm::FIELD_GAP))
                         .child(
                             div()
-                                .text_size(px(TYPOGRAPHY.label_md.size))
-                                .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                                .text_size(px(TYPOGRAPHY.label_sm.size))
+                                .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
                                 .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                                .text_color(color(roles.on_surface_variant))
+                                .text_color(color(roles.text_secondary))
                                 .child(label),
                         )
                         .child(

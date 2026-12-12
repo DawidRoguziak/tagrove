@@ -2,7 +2,7 @@
 //! in four variants and round icon buttons, coloured from the palette's roles.
 
 use super::FocusRing;
-use crate::theme::{Rgba, Shadow, ThemeName, ThemeTokens, RADII, TYPOGRAPHY};
+use crate::theme::{Rgba, Shadow, ThemeTokens, RADII, TYPOGRAPHY};
 
 /// `variant` of `UiButton`. `Default` and `Secondary` look the same; `Secondary` is
 /// what a button without a variant gets.
@@ -50,22 +50,8 @@ pub struct ButtonVisuals {
 }
 
 const HEIGHT: f32 = 32.0;
-/// `px-3.5` of the design's pill buttons.
+/// `px-3.5` of buttons (migrated to ButtonSize in Stage 2a).
 const PADDING_X: f32 = 14.0;
-/// The alpha of a primary button under the pointer (`hover:opacity-90`).
-const PRIMARY_HOVER_PERCENT: u8 = 90;
-/// The state layer of a filled container under the pointer: its `on_*` colour at 8 %
-/// over the fill (Material 3).
-const STATE_LAYER_PERCENT: u8 = 8;
-
-/// The fill of a secondary button: `surface_container_lowest` in the light mode,
-/// `surface_container` in the dark one (the outlined pills of the mockups).
-fn secondary_fill(tokens: &ThemeTokens) -> Rgba {
-    match tokens.name {
-        ThemeName::Light => tokens.roles.surface_container_lowest,
-        ThemeName::Dark => tokens.roles.surface_container,
-    }
-}
 
 pub fn button_visuals(
     tokens: &ThemeTokens,
@@ -78,63 +64,56 @@ pub fn button_visuals(
     let (background, border, text) = match variant {
         ButtonVariant::Primary => {
             let fill = if hovered {
-                roles.primary.with_alpha_percent(PRIMARY_HOVER_PERCENT)
+                roles.accent_hover
             } else {
-                roles.primary
+                roles.accent
             };
-            (fill, fill, roles.on_primary)
+            (fill, fill, roles.on_accent)
         }
         ButtonVariant::Danger => {
             let fill = if hovered {
-                roles
-                    .on_error_container
-                    .mix_srgb(STATE_LAYER_PERCENT, roles.error_container)
+                roles.danger_solid_hover
             } else {
-                roles.error_container
+                roles.danger_solid
             };
-            (fill, fill, roles.on_error_container)
+            (fill, fill, roles.on_danger)
         }
         ButtonVariant::Ghost => {
             if hovered {
-                (
-                    roles.surface_container_high,
-                    roles.surface_container_high,
-                    roles.on_surface,
-                )
+                (roles.bg_hover, roles.bg_hover, roles.text_primary)
             } else {
-                (
-                    Rgba::TRANSPARENT,
-                    Rgba::TRANSPARENT,
-                    roles.on_surface_variant,
-                )
+                (Rgba::TRANSPARENT, Rgba::TRANSPARENT, roles.text_secondary)
             }
         }
         ButtonVariant::Default | ButtonVariant::Secondary => (
             if hovered {
-                roles.surface_container_high
+                roles.bg_hover
             } else {
-                secondary_fill(tokens)
+                roles.bg_elevated
             },
-            roles.outline_variant,
-            roles.on_surface,
+            if hovered {
+                roles.border_strong
+            } else {
+                roles.border_default
+            },
+            roles.text_primary,
         ),
     };
     ButtonVisuals {
         background,
         border,
         text,
-        // Elevation is told by the fill and the hairline (design system, "Elevation").
         shadows: &[],
         opacity: if state.disabled { 0.5 } else { 1.0 },
         height: HEIGHT,
         padding_x: PADDING_X,
         border_width: 1.0,
         radius: RADII.full,
-        font_size: TYPOGRAPHY.label_md.size,
+        font_size: TYPOGRAPHY.label_sm.size,
         font_weight: TYPOGRAPHY.weight_semibold,
         gap: 6.0,
         focus_ring: FocusRing {
-            color: roles.primary,
+            color: roles.accent,
             width: 2.0,
             offset: 2.0,
         },
@@ -178,22 +157,23 @@ pub fn icon_button_visuals(
     match kind {
         IconButtonKind::Plain => {}
         IconButtonKind::Active { heart } => {
-            let tint = if heart {
-                tokens.favorite_ink()
+            if heart {
+                visuals.border = roles.favorite_border;
+                visuals.background = roles.favorite_subtle;
+                visuals.text = roles.favorite;
             } else {
-                roles.primary
-            };
-            visuals.border = tint.with_alpha_percent(40);
-            visuals.background = tint.with_alpha_percent(12);
-            visuals.text = tint;
+                visuals.border = roles.accent_border;
+                visuals.background = roles.accent_subtle;
+                visuals.text = roles.accent_text;
+            }
         }
         IconButtonKind::Danger => {
             if hovered {
-                visuals.background = roles.error_container;
-                visuals.border = roles.error_container;
-                visuals.text = roles.on_error_container;
+                visuals.background = roles.danger_subtle;
+                visuals.border = roles.danger_border;
+                visuals.text = roles.danger;
             } else {
-                visuals.text = roles.error;
+                visuals.text = roles.danger;
             }
         }
     }
@@ -229,50 +209,39 @@ mod tests {
             let primary = button_visuals(tokens, ButtonVariant::Primary, REST);
             assert_eq!(
                 (primary.background, primary.border, primary.text),
-                (roles.primary, roles.primary, roles.on_primary)
+                (roles.accent, roles.accent, roles.on_accent)
             );
             assert!(primary.shadows.is_empty());
             assert_eq!(
                 button_visuals(tokens, ButtonVariant::Primary, HOVER).background,
-                roles.primary.with_alpha_percent(90)
+                roles.accent_hover
             );
 
             let danger = button_visuals(tokens, ButtonVariant::Danger, REST);
             assert_eq!(
                 (danger.background, danger.border, danger.text),
-                (
-                    roles.error_container,
-                    roles.error_container,
-                    roles.on_error_container
-                )
+                (roles.danger_solid, roles.danger_solid, roles.on_danger)
             );
             let danger_hover = button_visuals(tokens, ButtonVariant::Danger, HOVER);
-            assert_eq!(
-                danger_hover.background,
-                roles.on_error_container.mix_srgb(8, roles.error_container)
-            );
+            assert_eq!(danger_hover.background, roles.danger_solid_hover);
             assert_ne!(danger_hover.background, danger.background);
 
             let ghost = button_visuals(tokens, ButtonVariant::Ghost, REST);
             assert_eq!(ghost.background, Rgba::TRANSPARENT);
             assert_eq!(ghost.border, Rgba::TRANSPARENT);
-            assert_eq!(ghost.text, roles.on_surface_variant);
+            assert_eq!(ghost.text, roles.text_secondary);
             let ghost_hover = button_visuals(tokens, ButtonVariant::Ghost, HOVER);
-            assert_eq!(ghost_hover.background, roles.surface_container_high);
-            assert_eq!(ghost_hover.text, roles.on_surface);
+            assert_eq!(ghost_hover.background, roles.bg_hover);
+            assert_eq!(ghost_hover.text, roles.text_primary);
 
-            let fill = match theme.mode {
-                ThemeName::Light => roles.surface_container_lowest,
-                ThemeName::Dark => roles.surface_container,
-            };
             for variant in [ButtonVariant::Default, ButtonVariant::Secondary] {
                 let secondary = button_visuals(tokens, variant, REST);
-                assert_eq!(secondary.background, fill);
-                assert_eq!(secondary.border, roles.outline_variant);
-                assert_eq!(secondary.text, roles.on_surface);
+                assert_eq!(secondary.background, roles.bg_elevated);
+                assert_eq!(secondary.border, roles.border_default);
+                assert_eq!(secondary.text, roles.text_primary);
                 let hover = button_visuals(tokens, variant, HOVER);
-                assert_eq!(hover.background, roles.surface_container_high);
-                assert_eq!(hover.border, roles.outline_variant);
+                assert_eq!(hover.background, roles.bg_hover);
+                assert_eq!(hover.border, roles.border_strong);
             }
         }
         assert_eq!(ButtonVariant::default(), ButtonVariant::Secondary);
@@ -287,7 +256,7 @@ mod tests {
         let visuals = button_visuals(&LIGHT, ButtonVariant::Primary, disabled_hover);
 
         assert_eq!(visuals.opacity, 0.5);
-        assert_eq!(visuals.background, LIGHT.roles.primary);
+        assert_eq!(visuals.background, LIGHT.roles.accent);
     }
 
     #[test]
@@ -302,7 +271,7 @@ mod tests {
             (visuals.font_size, visuals.font_weight),
             (12.0, TYPOGRAPHY.weight_semibold)
         );
-        assert_eq!(visuals.focus_ring.color, DARK.roles.primary);
+        assert_eq!(visuals.focus_ring.color, DARK.roles.accent);
         assert_eq!(
             (visuals.focus_ring.width, visuals.focus_ring.offset),
             (2.0, 2.0)
@@ -322,22 +291,19 @@ mod tests {
         let plain = icon_button_visuals(&DARK, IconButtonKind::Plain, REST);
         assert_eq!((plain.height, plain.padding_x), (36.0, 0.0));
         assert_eq!(plain.radius, RADII.full);
-        assert_eq!(plain.background, DARK.roles.surface_container);
+        assert_eq!(plain.background, DARK.roles.bg_elevated);
 
         let active = icon_button_visuals(&DARK, IconButtonKind::Active { heart: false }, REST);
-        assert_eq!(active.border, DARK.roles.primary.with_alpha_percent(40));
-        assert_eq!(active.background, DARK.roles.primary.with_alpha_percent(12));
-        assert_eq!(active.text, DARK.roles.primary);
+        assert_eq!(active.border, DARK.roles.accent_border);
+        assert_eq!(active.background, DARK.roles.accent_subtle);
+        assert_eq!(active.text, DARK.roles.accent_text);
 
-        // D22: the favourite is `secondary` in the light mode and `accent` in the dark.
         let heart = icon_button_visuals(&LIGHT, IconButtonKind::Active { heart: true }, REST);
-        assert_eq!(heart.text, LIGHT.roles.secondary);
-        assert_eq!(
-            heart.background,
-            LIGHT.roles.secondary.with_alpha_percent(12)
-        );
+        assert_eq!(heart.text, LIGHT.roles.favorite);
+        assert_eq!(heart.background, LIGHT.roles.favorite_subtle);
+        assert_eq!(heart.border, LIGHT.roles.favorite_border);
         let dark_heart = icon_button_visuals(&DARK, IconButtonKind::Active { heart: true }, REST);
-        assert_eq!(dark_heart.text, DARK.roles.accent);
+        assert_eq!(dark_heart.text, DARK.roles.favorite);
 
         let hovered_active =
             icon_button_visuals(&LIGHT, IconButtonKind::Active { heart: true }, HOVER);
@@ -347,11 +313,11 @@ mod tests {
         );
 
         let danger = icon_button_visuals(&DARK, IconButtonKind::Danger, REST);
-        assert_eq!(danger.text, DARK.roles.error);
+        assert_eq!(danger.text, DARK.roles.danger);
         let danger_hover = icon_button_visuals(&DARK, IconButtonKind::Danger, HOVER);
         assert_eq!(
             (danger_hover.background, danger_hover.text),
-            (DARK.roles.error_container, DARK.roles.on_error_container)
+            (DARK.roles.danger_subtle, DARK.roles.danger)
         );
     }
 }

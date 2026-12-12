@@ -96,7 +96,7 @@ fn segment_content(
     index: usize,
     visible: bool,
 ) -> gpui::Div {
-    let edge = theme.tokens().roles.outline_variant;
+    let edge = theme.tokens().roles.border_default;
     div()
         .flex()
         .items_center()
@@ -334,7 +334,8 @@ impl Render for SegmentedControl {
             } => place(highlight_base, to)
                 .with_animation(
                     ("segmented-slide", generation),
-                    Animation::new(MOTION.entrance).with_easing(|t| MOTION.ease.sample(t)),
+                    Animation::new(MOTION.durations.snappy)
+                        .with_easing(|t| MOTION.easings.out.sample(t)),
                     move |highlight, progress| place(highlight, from.lerp(to, progress)),
                 )
                 .into_any_element(),

@@ -7,7 +7,7 @@
 //! focus and ask for the segment they land on.
 
 use super::FocusRing;
-use crate::theme::{Rgba, Shadow, ThemeName, ThemeTokens, RADII, TYPOGRAPHY};
+use crate::theme::{Rgba, Shadow, ThemeTokens, RADII, TYPOGRAPHY};
 
 /// The keys of a radio group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -168,19 +168,9 @@ pub struct SegmentedVisuals {
 
 pub fn segmented_visuals(tokens: &ThemeTokens) -> SegmentedVisuals {
     let roles = &tokens.roles;
-    let (background, ring) = match tokens.name {
-        ThemeName::Light => (
-            roles.surface_container_low,
-            roles.outline_variant.with_alpha_percent(70),
-        ),
-        ThemeName::Dark => (
-            roles.surface_container_lowest,
-            roles.outline_variant.with_alpha_percent(60),
-        ),
-    };
     SegmentedVisuals {
-        background,
-        ring,
+        background: roles.bg_input,
+        ring: roles.border_subtle,
         radius: RADII.md,
         // The edge is an inset ring, so the padding holds it: 1 + 2.
         padding: 3.0,
@@ -188,16 +178,16 @@ pub fn segmented_visuals(tokens: &ThemeTokens) -> SegmentedVisuals {
         label_padding_x: 12.0,
         label_padding_y: 2.0,
         label_radius: RADII.sm,
-        font_size: TYPOGRAPHY.label_md.size,
-        line_height: TYPOGRAPHY.label_md.line_height_px(),
-        text: roles.on_surface,
-        selected_text: roles.on_primary,
+        font_size: TYPOGRAPHY.label_sm.size,
+        line_height: TYPOGRAPHY.label_sm.line_height_px(),
+        text: roles.text_secondary,
+        selected_text: roles.text_primary,
         selected_weight: TYPOGRAPHY.weight_semibold,
-        hover_background: roles.surface_container_high,
-        highlight: roles.primary,
-        highlight_shadows: tokens.shadows.control,
+        hover_background: roles.bg_hover,
+        highlight: roles.bg_elevated,
+        highlight_shadows: tokens.shadows.sm,
         focus_ring: FocusRing {
-            color: roles.primary,
+            color: roles.accent,
             width: 2.0,
             offset: 2.0,
         },
@@ -231,18 +221,14 @@ mod tests {
             let tokens = theme.tokens();
             let roles = &tokens.roles;
             let visuals = segmented_visuals(tokens);
-            assert_eq!(visuals.highlight, roles.primary);
-            assert_eq!(visuals.selected_text, roles.on_primary);
-            assert_eq!(visuals.text, roles.on_surface);
-            assert_eq!(visuals.hover_background, roles.surface_container_high);
-            assert_eq!(visuals.highlight_shadows, tokens.shadows.control);
-            assert_eq!(visuals.focus_ring.color, roles.primary);
-            let (background, ring) = match theme.mode {
-                ThemeName::Light => (roles.surface_container_low, 70),
-                ThemeName::Dark => (roles.surface_container_lowest, 60),
-            };
-            assert_eq!(visuals.background, background);
-            assert_eq!(visuals.ring, roles.outline_variant.with_alpha_percent(ring));
+            assert_eq!(visuals.highlight, roles.bg_elevated);
+            assert_eq!(visuals.selected_text, roles.text_primary);
+            assert_eq!(visuals.text, roles.text_secondary);
+            assert_eq!(visuals.hover_background, roles.bg_hover);
+            assert_eq!(visuals.highlight_shadows, tokens.shadows.sm);
+            assert_eq!(visuals.focus_ring.color, roles.accent);
+            assert_eq!(visuals.background, roles.bg_input);
+            assert_eq!(visuals.ring, roles.border_subtle);
             assert_eq!(
                 (
                     visuals.radius,
@@ -250,7 +236,7 @@ mod tests {
                     visuals.padding,
                     visuals.gap
                 ),
-                (12.0, 6.0, 3.0, 2.0)
+                (RADII.md, RADII.sm, 3.0, 2.0)
             );
             assert_eq!(
                 (

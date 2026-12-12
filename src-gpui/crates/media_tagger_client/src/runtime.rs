@@ -113,7 +113,7 @@ use crate::{
         LightboxView,
     },
     model::{Dispatch, Model, RequestSlot, RequestToken, Runner, Tokens},
-    prefs::{Prefs, PrefsStore},
+    prefs::{MotionPreference, Prefs, PrefsStore},
     progress,
     search::{
         run_suggestion_effect, serialize_tag_token,
@@ -217,7 +217,7 @@ impl StartupScanPhase {
 }
 
 /// How the runtime starts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RuntimeConfig {
     /// The start theme: stored, else dark (or the scenario's).
     pub theme: ThemeName,
@@ -225,6 +225,8 @@ pub struct RuntimeConfig {
     pub palette: Palette,
     /// The start language: stored, else the system's, else English.
     pub language: Language,
+    /// The start motion preference: stored, else [`MotionPreference::System`].
+    pub motion: MotionPreference,
 }
 
 /// Commands, backend replies and preference saves.
@@ -240,9 +242,11 @@ pub enum RuntimeInput {
     /// A link of the settings navigation: the page it names is shown.
     ShowSettingsPage(SettingsSection),
     SetTheme(ThemeName),
-    /// The palette of design v2, stored and published like the theme.
+    /// The palette of Precision Studio, stored and published like the theme.
     SetPalette(Palette),
     SetLanguage(Language),
+    /// The motion preference (ADR 0085), stored and published like the theme.
+    SetMotionPreference(MotionPreference),
     /// The slider's value (`setTileSize`).
     SetTileSize(f64),
     /// Ctrl and the wheel over the gallery (`zoom`), with the wheel's `deltaY`.
@@ -396,6 +400,7 @@ pub struct AppRuntime {
     theme: ThemeName,
     palette: Palette,
     language: Language,
+    motion: MotionPreference,
     tile_size: u32,
     started: bool,
     tokens: Tokens,
@@ -451,6 +456,7 @@ impl AppRuntime {
             theme: config.theme,
             palette: config.palette,
             language: config.language,
+            motion: config.motion,
             tile_size: DEFAULT_TILE_SIZE,
             started: false,
             tokens: Tokens::default(),
@@ -511,6 +517,10 @@ impl AppRuntime {
 
     pub fn language(&self) -> Language {
         self.language
+    }
+
+    pub fn motion(&self) -> MotionPreference {
+        self.motion
     }
 
     pub fn tile_size(&self) -> u32 {
@@ -709,12 +719,13 @@ impl AppRuntime {
         self.prefs_error.as_deref()
     }
 
-    /// The preferences this runtime stores: the current theme, palette and language.
+    /// The preferences this runtime stores: the current theme, palette, language and motion.
     pub fn prefs(&self) -> Prefs {
         Prefs::default()
             .with_theme(self.theme)
             .with_palette(self.palette)
             .with_language(self.language)
+            .with_motion(self.motion)
     }
 
     /// Hands `input` to the library model and wraps what it asks for.
@@ -1292,6 +1303,13 @@ impl AppRuntime {
                     return Vec::new();
                 }
                 self.language = language;
+                self.save_prefs()
+            }
+            RuntimeInput::SetMotionPreference(motion) => {
+                if motion == self.motion {
+                    return Vec::new();
+                }
+                self.motion = motion;
                 self.save_prefs()
             }
             RuntimeInput::SetTileSize(size) => {

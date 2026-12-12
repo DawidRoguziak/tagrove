@@ -28,19 +28,59 @@ use crate::{
     theme::{Palette, ThemeName},
 };
 
+/// User override for UI motion (`ui-preferences.json` key `"motion"`, ADR 0085).
+/// `System` (default) follows GPUI's `cx.reduce_motion()`; `Reduce` forces zero-duration
+/// transitions; `Full` forces animations on regardless of OS setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum MotionPreference {
+    #[default]
+    System,
+    Reduce,
+    Full,
+}
+
+impl MotionPreference {
+    pub const ALL: [Self; 3] = [Self::System, Self::Reduce, Self::Full];
+
+    /// The value of the stored preference (`"system" | "reduce" | "full"`).
+    pub const fn css_name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Reduce => "reduce",
+            Self::Full => "full",
+        }
+    }
+
+    /// The motion preference named exactly `name`.
+    pub fn from_css_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|pref| pref.css_name() == name)
+    }
+
+    /// Resolves whether UI motion should be reduced given the OS/GPUI preference.
+    pub const fn effective_reduce_motion(self, os_reduce_motion: bool) -> bool {
+        match self {
+            Self::System => os_reduce_motion,
+            Self::Reduce => true,
+            Self::Full => false,
+        }
+    }
+}
+
 /// The stored preferences; `None` is "not stored", which falls back to the default
-/// theme, the default palette or the system language.
+/// theme, the default palette, the system language, or the system motion preference.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Prefs {
     pub theme: Option<ThemeName>,
     pub palette: Option<Palette>,
     pub language: Option<Language>,
+    pub motion: Option<MotionPreference>,
 }
 
 /// The member names of the preferences file.
 const THEME_KEY: &str = "theme";
 const PALETTE_KEY: &str = "palette";
 const LANGUAGE_KEY: &str = "language";
+const MOTION_KEY: &str = "motion";
 
 impl Prefs {
     /// `readInitialTheme`: the stored theme, else dark.
@@ -57,6 +97,11 @@ impl Prefs {
     /// English.
     pub fn language_or_system(&self, environment: &LocaleEnvironment) -> Language {
         initial_language(self.language, environment)
+    }
+
+    /// The stored motion preference, else [`MotionPreference::System`].
+    pub fn motion_or_default(&self) -> MotionPreference {
+        self.motion.unwrap_or_default()
     }
 
     pub fn with_theme(self, theme: ThemeName) -> Self {
@@ -80,10 +125,19 @@ impl Prefs {
         }
     }
 
+    pub fn with_motion(self, motion: MotionPreference) -> Self {
+        Self {
+            motion: Some(motion),
+            ..self
+        }
+    }
+
     /// The preferences of a file's text. Each member is read on its own, as the two
     /// `localStorage` keys are: a theme other than exactly `light` or `dark` is not
-    /// stored, nor is a palette other than exactly one of [`Palette::css_name`], a language is normalized like a stored one in `core.ts`, unknown
-    /// members are ignored, and text that is not a JSON object stores nothing.
+    /// stored, nor is a palette other than exactly one of [`Palette::css_name`], nor is a
+    /// motion value other than one of [`MotionPreference::css_name`], a language is
+    /// normalized like a stored one in `core.ts`, unknown members are ignored, and text
+    /// that is not a JSON object stores nothing.
     pub fn parse(text: &str) -> Self {
         let Ok(Value::Object(members)) = serde_json::from_str::<Value>(text) else {
             return Self::default();
@@ -93,6 +147,7 @@ impl Prefs {
             theme: text_of(THEME_KEY).and_then(ThemeName::from_css_name),
             palette: text_of(PALETTE_KEY).and_then(Palette::from_css_name),
             language: text_of(LANGUAGE_KEY).and_then(Language::normalize),
+            motion: text_of(MOTION_KEY).and_then(MotionPreference::from_css_name),
         }
     }
 
@@ -107,6 +162,9 @@ impl Prefs {
         }
         if let Some(language) = self.language {
             members.insert(LANGUAGE_KEY.to_owned(), language.code().into());
+        }
+        if let Some(motion) = self.motion {
+            members.insert(MOTION_KEY.to_owned(), motion.css_name().into());
         }
         let mut text = Value::Object(members).to_string();
         text.push('\n');
@@ -164,7 +222,7 @@ pub trait PrefsStore: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use super::Prefs;
+    use super::{MotionPreference, Prefs};
     use crate::{
         i18n::{Language, LocaleEnvironment},
         theme::{Palette, ThemeName},
@@ -206,6 +264,20 @@ mod tests {
                 Some(palette)
             );
         }
+        for motion in MotionPreference::ALL {
+            assert_eq!(
+                Prefs::parse(&Prefs::default().with_motion(motion).to_json()).motion,
+                Some(motion)
+            );
+        }
+        let with_motion = Prefs::default()
+            .with_theme(ThemeName::Dark)
+            .with_motion(MotionPreference::Reduce)
+            .to_json();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&with_motion).unwrap(),
+            serde_json::json!({"theme": "dark", "motion": "reduce"})
+        );
         assert_eq!(Prefs::default().to_json(), "{}\n");
     }
 
@@ -282,6 +354,57 @@ mod tests {
             Prefs::default().with_language(Language::Fr),
             "a stored language is normalized like the one in localStorage"
         );
+        assert_eq!(
+            Prefs::parse(r#"{"motion": "instant", "theme": "light"}"#),
+            Prefs::default().with_theme(ThemeName::Light),
+            "an unknown motion value is ignored and keeps other prefs"
+        );
+        assert_eq!(
+            Prefs::parse(r#"{"motion": "Reduce", "theme": "dark"}"#),
+            Prefs::default().with_theme(ThemeName::Dark),
+            "motion is matched case-sensitively"
+        );
+        assert_eq!(
+            Prefs::parse(r#"{"motion": true, "palette": "primer"}"#),
+            Prefs::default().with_palette(Palette::Primer),
+            "motion must be text"
+        );
+    }
+
+    #[test]
+    fn motion_defaults_to_system_and_resolves_against_os_setting() {
+        assert_eq!(MotionPreference::default(), MotionPreference::System);
+        assert_eq!(
+            MotionPreference::ALL.map(MotionPreference::css_name),
+            ["system", "reduce", "full"]
+        );
+        assert_eq!(
+            Prefs::default().motion_or_default(),
+            MotionPreference::System
+        );
+        assert_eq!(
+            Prefs::parse(r#"{"theme": "light"}"#).motion_or_default(),
+            MotionPreference::System,
+            "missing motion key defaults to System"
+        );
+        assert_eq!(
+            Prefs::parse(r#"{"motion": "unknown"}"#).motion_or_default(),
+            MotionPreference::System,
+            "unknown motion string defaults to System"
+        );
+        assert_eq!(
+            Prefs::default()
+                .with_motion(MotionPreference::Full)
+                .motion_or_default(),
+            MotionPreference::Full
+        );
+
+        assert!(!MotionPreference::System.effective_reduce_motion(false));
+        assert!(MotionPreference::System.effective_reduce_motion(true));
+        assert!(MotionPreference::Reduce.effective_reduce_motion(false));
+        assert!(MotionPreference::Reduce.effective_reduce_motion(true));
+        assert!(!MotionPreference::Full.effective_reduce_motion(false));
+        assert!(!MotionPreference::Full.effective_reduce_motion(true));
     }
 
     #[test]

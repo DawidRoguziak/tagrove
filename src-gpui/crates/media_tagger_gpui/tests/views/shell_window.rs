@@ -182,6 +182,7 @@ fn the_shell_starts_once_and_shows_the_empty_gallery(cx: &mut TestAppContext) {
             .with_theme(ThemeName::Dark)
             .with_palette(media_tagger_client::theme::Palette::Indigo)
             .with_language(Language::En)
+            .with_motion(media_tagger_client::prefs::MotionPreference::System)
     );
 }
 
@@ -481,8 +482,8 @@ fn the_empty_shell_renders_through_the_headless_renderer() {
         let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
         let scale = image.width() as f32 / WINDOW_SIZE.0;
         let pixel = |x: f32, y: f32| image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
-        let chrome = tokens.island_fill();
-        let background = tokens.roles.surface;
+        let chrome = tokens.roles.bg_surface;
+        let background = tokens.roles.bg_canvas;
         // Inside the floating header (10 px from the top, a 1 px border), above the
         // search field, which fills the middle of the first row.
         assert_eq!(
@@ -510,6 +511,7 @@ fn the_runtime_model_is_the_client_model() {
         theme: ThemeName::Dark,
         palette: Default::default(),
         language: Language::En,
+        motion: Default::default(),
     });
     assert!(model.handle(RuntimeInput::OpenSettings).is_empty());
     assert_eq!(model.view(), View::Settings);

@@ -591,9 +591,9 @@ fn notice_line(
         .debug_selector(move || id.to_owned())
         .role(if failed { Role::Alert } else { Role::Status })
         .text_color(color(if failed {
-            roles.error
+            roles.danger
         } else {
-            roles.on_surface_variant
+            roles.text_secondary
         }))
         .child(message.resolve(i18n))
         .into_any_element()
@@ -606,7 +606,7 @@ fn loading_line(
     text: String,
     theme: Theme,
 ) -> AnyElement {
-    let muted = color(theme.tokens().roles.on_surface_variant);
+    let muted = color(theme.tokens().roles.text_secondary);
     text_step(layout::status::TEXT)
         .id(id)
         .debug_selector(move || selector.to_owned())
@@ -632,7 +632,7 @@ fn dot(value: Option<u32>, theme: Theme) -> gpui::Div {
         .size(px(measures::CATEGORY_SWATCH))
         .rounded(px(RADII.full))
         .border_1()
-        .border_color(color(roles.outline_variant));
+        .border_color(color(roles.border_subtle));
     match value {
         Some(value) => dot.bg(color(rgba_of(value))),
         None => dot,
@@ -1547,7 +1547,7 @@ impl SettingsView {
     ) -> AnyElement {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
-        let muted = color(roles.on_surface_variant);
+        let muted = color(roles.text_secondary);
         let (categories, loaded, error, notice) = {
             let page = self.runtime.read(cx).model().tags_page();
             let categories: Vec<(TagCategory, ColorPair)> = page
@@ -1619,7 +1619,7 @@ impl SettingsView {
                             input,
                         ))
                         .into_any_element(),
-                    None => text_step(TYPOGRAPHY.label_lg)
+                    None => text_step(TYPOGRAPHY.label_md)
                         .id(("tags-category-label", id as usize))
                         .debug_selector({
                             let selector = control(CategoryControl::Label);
@@ -1629,7 +1629,7 @@ impl SettingsView {
                         .min_w_0()
                         .truncate()
                         .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                        .text_color(color(roles.on_surface))
+                        .text_color(color(roles.text_primary))
                         .child(category.name.clone())
                         .into_any_element(),
                 };
@@ -1701,7 +1701,7 @@ impl SettingsView {
                             "settings.tags.categories.delete",
                         )
                         .variant(ButtonVariant::Danger)
-                        .tint(Some(roles.error))
+                        .tint(Some(roles.danger))
                         .on_click(self.tags_click(move || TagsCommand::RequestDeleteCategory(id))),
                     );
                 div()
@@ -1718,7 +1718,7 @@ impl SettingsView {
                     .px(px(measures::CATEGORY_TILE_PADDING))
                     .rounded(px(layout::operation::RADIUS))
                     .border_1()
-                    .border_color(color(roles.outline_variant))
+                    .border_color(color(roles.border_subtle))
                     .bg(color(layout::row_fill(tokens)))
                     .child(dot(text.or(*background), theme))
                     .child(name)
@@ -1743,9 +1743,9 @@ impl SettingsView {
                     .gap(px(measures::CONTROLS_GAP))
                     .p(px(measures::CATEGORY_TILE_PADDING))
                     .child(
-                        text_step(TYPOGRAPHY.label_lg)
+                        text_step(TYPOGRAPHY.label_md)
                             .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                            .text_color(color(roles.on_surface))
+                            .text_color(color(roles.text_primary))
                             .child(category.name.clone()),
                     )
                     .child(
@@ -1882,7 +1882,7 @@ impl SettingsView {
     ) -> AnyElement {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
-        let muted = color(roles.on_surface_variant);
+        let muted = color(roles.text_secondary);
         enum Shown {
             Loading,
             Failed(String),
@@ -1961,7 +1961,7 @@ impl SettingsView {
             .p(px(measures::FILTER_BAR_PADDING))
             .rounded(px(measures::FILTER_BAR_RADIUS))
             .border_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             .child(
                 div()
                     .flex_1()
@@ -2037,7 +2037,7 @@ impl SettingsView {
                         .id(LIST_ERROR_SELECTOR)
                         .debug_selector(|| LIST_ERROR_SELECTOR.to_owned())
                         .role(Role::Alert)
-                        .text_color(color(roles.error))
+                        .text_color(color(roles.danger))
                         .child(text),
                 )
                 .child(retry())
@@ -2068,9 +2068,9 @@ impl SettingsView {
             .gap(px(measures::ROW_GAP))
             .h(px(measures::TABLE_HEADER_HEIGHT))
             .px(px(measures::ROW_PADDING_X))
-            .bg(color(roles.surface_container))
+            .bg(color(roles.bg_hover))
             .border_b_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             .child(
                 div()
                     .flex_1()
@@ -2135,7 +2135,7 @@ impl SettingsView {
                     .overflow_hidden()
                     .rounded(px(measures::TABLE_RADIUS))
                     .border_1()
-                    .border_color(color(roles.outline_variant))
+                    .border_color(color(roles.border_subtle))
                     .child(header)
                     .children(
                         page_error.map(|text| error_line(text).p(px(measures::EMPTY_PADDING))),
@@ -2246,7 +2246,7 @@ impl SettingsView {
                 RowState::Failed => Cell::Failed,
             }
         };
-        let muted = color(roles.on_surface_variant);
+        let muted = color(roles.text_secondary);
         let last = index + 1 >= self.tags.list_total;
         let base = div()
             .w_full()
@@ -2256,7 +2256,7 @@ impl SettingsView {
             .gap(px(measures::ROW_GAP))
             .px(px(measures::ROW_PADDING_X))
             .when(!last, |row| {
-                row.border_b_1().border_color(color(roles.outline_variant))
+                row.border_b_1().border_color(color(roles.border_subtle))
             });
         match cell {
             Cell::Loading => base
@@ -2265,7 +2265,7 @@ impl SettingsView {
                         .w(px(measures::SKELETON_WIDTH))
                         .h(px(measures::SKELETON_HEIGHT))
                         .rounded(px(RADII.sm))
-                        .bg(color(roles.on_surface.with_alpha_percent(8))),
+                        .bg(color(roles.text_primary.with_alpha_percent(8))),
                 )
                 .into_any_element(),
             Cell::Failed => base
@@ -2291,7 +2291,7 @@ impl SettingsView {
                 let colors = tag_chip_colors(
                     style,
                     roles,
-                    (roles.surface_container_high, roles.on_surface),
+                    (roles.bg_hover, roles.text_primary),
                     layout::row_fill(tokens),
                 );
                 // The chip has no frame of its own: the row's line is the only one.
@@ -2325,7 +2325,7 @@ impl SettingsView {
                             .flex()
                             .min_w_0()
                             .child(
-                                text_step(TYPOGRAPHY.label_sm)
+                                text_step(TYPOGRAPHY.label_xs)
                                     .debug_selector({
                                         let selector =
                                             format!("tags-page:row-category:{}", tag.name);
@@ -2350,7 +2350,7 @@ impl SettingsView {
                 };
                 let id = row_id(&tag.name);
                 let selector = id.clone();
-                let hover = color(roles.surface_container);
+                let hover = color(roles.bg_hover);
                 let ring = FocusRing::base(tokens);
                 let focused = focus_visible::ring_shows(&focus, window, cx);
                 // The actions take the pointer, so a click on one is not a click on the row.
@@ -2652,7 +2652,7 @@ impl SettingsView {
     ) -> AnyElement {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
-        let muted = color(roles.on_surface_variant);
+        let muted = color(roles.text_secondary);
         // A dialog that is gone builds nothing: the editor it showed last is let go
         // once its fade-out settled.
         if !self.tags.modal.read(cx).is_present() {
@@ -2748,7 +2748,7 @@ impl SettingsView {
                 .flex_none()
                 .w_full()
                 .h(px(1.))
-                .bg(color(roles.outline_variant))
+                .bg(color(roles.border_subtle))
         };
         let band = || {
             div()
@@ -2791,449 +2791,446 @@ impl SettingsView {
 
         // The body: one message, or the two columns (the fields; the colours and the
         // preview).
-        let content: Result<(Vec<AnyElement>, Vec<AnyElement>), AnyElement> =
-            if let Some(error) = editor.load_error() {
-                Err(notice_line(EDITOR_NOTICE_SELECTOR, error, i18n, theme))
-            } else if editor.is_loading() || editor.tag().is_none() {
-                Err(loading_line(
-                    "tag-editor-loading",
-                    EDITOR_LOADER_SELECTOR,
-                    editor_text("settings.tags.editor.loading"),
-                    theme,
-                ))
-            } else {
-                let tag = editor.tag().cloned().expect("a loaded editor has its tag");
-                let preview_style = editor.preview_style(&categories);
-                let look = TagLook {
-                    style: preview_style,
-                    icon: tag.icon_version.map(|version| (tag.id, version)),
-                };
-                show_icons(&self.runtime, &[look], window, cx);
-                let icons = self.runtime.read(cx).tag_icon_images().clone();
-                let mut left: Vec<AnyElement> = Vec::new();
-                let mut right: Vec<AnyElement> = Vec::new();
+        let content: Result<(Vec<AnyElement>, Vec<AnyElement>), AnyElement> = if let Some(error) =
+            editor.load_error()
+        {
+            Err(notice_line(EDITOR_NOTICE_SELECTOR, error, i18n, theme))
+        } else if editor.is_loading() || editor.tag().is_none() {
+            Err(loading_line(
+                "tag-editor-loading",
+                EDITOR_LOADER_SELECTOR,
+                editor_text("settings.tags.editor.loading"),
+                theme,
+            ))
+        } else {
+            let tag = editor.tag().cloned().expect("a loaded editor has its tag");
+            let preview_style = editor.preview_style(&categories);
+            let look = TagLook {
+                style: preview_style,
+                icon: tag.icon_version.map(|version| (tag.id, version)),
+            };
+            show_icons(&self.runtime, &[look], window, cx);
+            let icons = self.runtime.read(cx).tag_icon_images().clone();
+            let mut left: Vec<AnyElement> = Vec::new();
+            let mut right: Vec<AnyElement> = Vec::new();
 
-                // Name: Enter or Rename renames (a merge after a confirmation).
-                let can_rename = editor.can_rename() && !renaming_locked;
-                left.push(
-                    section(editor_text("settings.tags.editor.name"), None)
+            // Name: Enter or Rename renames (a merge after a confirmation).
+            let can_rename = editor.can_rename() && !renaming_locked;
+            left.push(
+                section(editor_text("settings.tags.editor.name"), None)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(measures::CONTROLS_GAP))
+                            .child(
+                                div()
+                                    .id(EDITOR_NAME_ID)
+                                    .debug_selector(|| EDITOR_NAME_ID.to_owned())
+                                    .flex_1()
+                                    .min_w_0()
+                                    .on_action(cx.listener(
+                                        |view, _: &field_actions::Confirm, _, cx| {
+                                            view.rename_tag(cx)
+                                        },
+                                    ))
+                                    .children(parts.as_ref().map(|(_, _, _, name, _, _)| {
+                                        hooks::target(Target::Field("tag-name"), name.clone())
+                                    })),
+                            )
+                            .child(hooks::target(
+                                Target::Button("settings.tags.editor.rename"),
+                                Button::new(
+                                    EDITOR_RENAME_ID,
+                                    editor_text("settings.tags.editor.rename"),
+                                )
+                                .debug_selector(EDITOR_RENAME_ID)
+                                .height(measures::FIELD_HEIGHT)
+                                .disabled(!can_rename)
+                                .on_click(cx.listener(|view, _, _, cx| view.rename_tag(cx))),
+                            )),
+                    )
+                    .child(hint(editor_text("settings.tags.editor.nameHint")))
+                    .into_any_element(),
+            );
+
+            // Category: "No category" and every category, the chosen one filled with
+            // the accent.
+            let choice = |category: Option<i64>, label: String| {
+                let name = category.map_or_else(|| "none".to_owned(), |id| id.to_string());
+                let chosen = tag.category_id == category;
+                hooks::target(
+                    Target::Control(&format!("tag-category-{name}")),
+                    Button::new(category_choice_id(category), label)
+                        .debug_selector(category_choice_id(category))
+                        .height(measures::CATEGORY_ACTION_HEIGHT)
+                        .padding_x(layout::roots::ACTION_PADDING_X)
+                        .variant(if chosen {
+                            ButtonVariant::Primary
+                        } else {
+                            ButtonVariant::Secondary
+                        })
+                        .pressed(chosen)
+                        .on_click(self.tags_click(move || TagsCommand::SetTagCategory(category))),
+                )
+            };
+            left.push(
+                section(editor_text("settings.tags.editor.category"), None)
+                    .child(
+                        div()
+                            .id(EDITOR_CATEGORY_SELECTOR)
+                            .debug_selector(|| EDITOR_CATEGORY_SELECTOR.to_owned())
+                            .role(Role::Group)
+                            .aria_label(SharedString::from(editor_text(
+                                "settings.tags.editor.category",
+                            )))
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(measures::CONTROLS_GAP))
+                            .child(choice(None, editor_text("settings.tags.editor.noCategory")))
+                            .children(
+                                categories.iter().map(|category| {
+                                    choice(Some(category.id), category.name.clone())
+                                }),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+
+            // Icon: the picture at three sizes of chip and its two buttons, in one row.
+            let surface = roles.bg_surface;
+            let previews = [
+                ("search", TagChipSize::Search),
+                ("editor", TagChipSize::Editor),
+                ("list", TagChipSize::List),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(index, (size_name, size))| {
+                let colors = tag_chip_colors(
+                    preview_style,
+                    roles,
+                    (roles.bg_hover, roles.text_primary),
+                    surface,
+                );
+                let selector = icon_preview_selector(size_name);
+                div()
+                    .debug_selector({
+                        let selector = selector.clone();
+                        move || selector
+                    })
+                    .child(
+                        TagChip::new(
+                            ("tag-editor-icon-preview", index),
+                            tag.name.clone(),
+                            size,
+                            colors,
+                            theme,
+                        )
+                        .icon(icon_of(&look, icons.read(cx)))
+                        .icon_selector(format!("{selector}:icon"))
+                        .element(),
+                    )
+            })
+            .collect::<Vec<_>>();
+            left.push(
+                section(
+                    editor_text("settings.tags.editor.icon"),
+                    Some(hint(editor_text("settings.tags.editor.iconHint")).into_any_element()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(measures::CONTROLS_GAP))
                         .child(
                             div()
                                 .flex()
                                 .items_center()
                                 .gap(px(measures::CONTROLS_GAP))
-                                .child(
-                                    div()
-                                        .id(EDITOR_NAME_ID)
-                                        .debug_selector(|| EDITOR_NAME_ID.to_owned())
-                                        .flex_1()
-                                        .min_w_0()
-                                        .on_action(cx.listener(
-                                            |view, _: &field_actions::Confirm, _, cx| {
-                                                view.rename_tag(cx)
-                                            },
-                                        ))
-                                        .children(parts.as_ref().map(|(_, _, _, name, _, _)| {
-                                            hooks::target(Target::Field("tag-name"), name.clone())
-                                        })),
-                                )
-                                .child(hooks::target(
-                                    Target::Button("settings.tags.editor.rename"),
-                                    Button::new(
-                                        EDITOR_RENAME_ID,
-                                        editor_text("settings.tags.editor.rename"),
-                                    )
-                                    .debug_selector(EDITOR_RENAME_ID)
-                                    .height(measures::FIELD_HEIGHT)
-                                    .disabled(!can_rename)
-                                    .on_click(cx.listener(|view, _, _, cx| view.rename_tag(cx))),
-                                )),
+                                .children(previews),
                         )
-                        .child(hint(editor_text("settings.tags.editor.nameHint")))
-                        .into_any_element(),
-                );
+                        .child(hooks::target(
+                            Target::Button("settings.tags.editor.chooseIcon"),
+                            Button::new(
+                                EDITOR_ICON_CHOOSE_ID,
+                                editor_text("settings.tags.editor.chooseIcon"),
+                            )
+                            .debug_selector(EDITOR_ICON_CHOOSE_ID)
+                            .disabled(dialog_pending)
+                            .on_click(self.tags_click(|| TagsCommand::ChooseIcon)),
+                        ))
+                        .child(hooks::target(
+                            Target::Button("settings.tags.editor.removeIcon"),
+                            Button::new(
+                                EDITOR_ICON_REMOVE_ID,
+                                editor_text("settings.tags.editor.removeIcon"),
+                            )
+                            .debug_selector(EDITOR_ICON_REMOVE_ID)
+                            .disabled(tag.icon_version.is_none())
+                            .on_click(self.tags_click(|| TagsCommand::ClearIcon)),
+                        )),
+                )
+                .into_any_element(),
+            );
 
-                // Category: "No category" and every category, the chosen one filled with
-                // the accent.
-                let choice = |category: Option<i64>, label: String| {
-                    let name = category.map_or_else(|| "none".to_owned(), |id| id.to_string());
-                    let chosen = tag.category_id == category;
-                    hooks::target(
-                        Target::Control(&format!("tag-category-{name}")),
-                        Button::new(category_choice_id(category), label)
-                            .debug_selector(category_choice_id(category))
+            // Meta-tags: the state beside the label, the chips and the field with its
+            // suggestions.
+            let meta_count = editor.meta_tags().len();
+            let meta_state = if meta_count == 0 {
+                editor_text("settings.tags.editor.metaTagsEmpty")
+            } else {
+                i18n.format_count(meta_count as i64)
+            };
+            left.push(
+                section(
+                    editor_text("settings.tags.editor.metaTags"),
+                    Some(hint(meta_state).into_any_element()),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| EDITOR_META_TAGS_SELECTOR.to_owned())
+                        .children(parts.as_ref().map(|(_, _, meta, _, _, _)| meta.clone())),
+                )
+                .child(hint(editor_text("settings.tags.editor.metaTagsHint")))
+                .into_any_element(),
+            );
+
+            // "Belongs here": the tags that have this one as a meta-tag, in a box.
+            let member_looks: Vec<TagLook> = members
+                .iter()
+                .map(|(member, style)| TagLook {
+                    style: *style,
+                    icon: member.icon_version.map(|version| (member.id, version)),
+                })
+                .collect();
+            show_icons(&self.runtime, &member_looks, window, cx);
+            let member_chips: Vec<AnyElement> = members
+                .iter()
+                .map(|(member, style)| {
+                    let id = member.id;
+                    let focus = self.focus_of(FocusKey::Member(id), window, cx);
+                    let member_look = TagLook {
+                        style: *style,
+                        icon: member.icon_version.map(|version| (member.id, version)),
+                    };
+                    let colors = tag_chip_colors(
+                        *style,
+                        roles,
+                        (roles.bg_hover, roles.text_primary),
+                        surface,
+                    );
+                    let element_id = member_id(&member.name);
+                    let selector = element_id.clone();
+                    let ring = FocusRing::base(tokens);
+                    let focused = focus_visible::ring_shows(&focus, window, cx);
+                    TagChip::new(
+                        ("tag-editor-member", id as usize),
+                        member.name.clone(),
+                        TagChipSize::List,
+                        colors,
+                        theme,
+                    )
+                    .icon(icon_of(&member_look, icons.read(cx)))
+                    .border_color(Some(if colors.custom_background {
+                        colors.background
+                    } else {
+                        roles.border_subtle
+                    }))
+                    .element()
+                    .debug_selector(move || selector.to_string())
+                    .role(Role::Button)
+                    .aria_label(SharedString::from(i18n.t_with(
+                        "settings.tags.editor.editMember",
+                        &Params::new().with("name", &member.name),
+                    )))
+                    .track_focus(&focus)
+                    .relative()
+                    .cursor_pointer()
+                    .on_click(self.tags_click(move || TagsCommand::OpenEditor(id)))
+                    .when(focused, |chip| {
+                        chip.child(focus_ring(ring, RADII.md, RingBorder::NONE))
+                    })
+                    .into_any_element()
+                })
+                .collect();
+            let members_block = if member_chips.is_empty() {
+                hint(editor_text("settings.tags.editor.membersEmpty"))
+                    .text_right()
+                    .into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(measures::CONTROLS_GAP))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap(px(measures::CONTROLS_GAP))
+                            .children(member_chips),
+                    )
+                    .when(members_hidden > 0, |block| {
+                        block.child(
+                            hint(i18n.t_with(
+                                "settings.tags.editor.membersMore",
+                                &Params::new().with("count", members_hidden),
+                            ))
+                            .debug_selector(|| EDITOR_MEMBERS_MORE_SELECTOR.to_owned()),
+                        )
+                    })
+                    .into_any_element()
+            };
+            left.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(measures::EDITOR_GAP))
+                    .p(px(measures::PREVIEW_PADDING))
+                    .rounded(px(measures::PREVIEW_RADIUS))
+                    .border_1()
+                    .border_color(color(roles.border_subtle))
+                    .bg(color(roles.bg_sidebar))
+                    .child(
+                        // The hint of the box is the tooltip of its label.
+                        group_label(theme, editor_text("settings.tags.editor.members"))
+                            .id(EDITOR_MEMBERS_LABEL_ID)
+                            .flex_none()
+                            .text_tooltip(editor_text("settings.tags.editor.membersHint"), cx),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| EDITOR_MEMBERS_SELECTOR.to_owned())
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .justify_end()
+                            .child(members_block),
+                    )
+                    .into_any_element(),
+            );
+
+            // Colours: the switch between the slots and "Default (theme)" on one line,
+            // then the picker of the slot shown.
+            if let Some((text, background, _, _, slot, slot_control)) = &parts {
+                let (shown, selector) = match slot {
+                    ColorSlot::Text => (text, EDITOR_TEXT_COLOR_SELECTOR),
+                    ColorSlot::Background => (background, EDITOR_BACKGROUND_COLOR_SELECTOR),
+                };
+                let is_default = shown.read(cx).is_default();
+                right.push(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(measures::CONTROLS_GAP))
+                        .child(
+                            div()
+                                .debug_selector(|| EDITOR_SLOT_SELECTOR.to_owned())
+                                .child(slot_control.clone()),
+                        )
+                        .child(hooks::target(
+                            Target::Control("tag-color-default"),
+                            Button::new(
+                                EDITOR_COLOR_DEFAULT_ID,
+                                i18n.t("controls.colorPicker.default"),
+                            )
+                            .debug_selector(EDITOR_COLOR_DEFAULT_ID)
                             .height(measures::CATEGORY_ACTION_HEIGHT)
                             .padding_x(layout::roots::ACTION_PADDING_X)
-                            .variant(if chosen {
+                            .variant(if is_default {
                                 ButtonVariant::Primary
                             } else {
                                 ButtonVariant::Secondary
                             })
-                            .pressed(chosen)
-                            .on_click(
-                                self.tags_click(move || TagsCommand::SetTagCategory(category)),
-                            ),
-                    )
-                };
-                left.push(
-                    section(editor_text("settings.tags.editor.category"), None)
-                        .child(
-                            div()
-                                .id(EDITOR_CATEGORY_SELECTOR)
-                                .debug_selector(|| EDITOR_CATEGORY_SELECTOR.to_owned())
-                                .role(Role::Group)
-                                .aria_label(SharedString::from(editor_text(
-                                    "settings.tags.editor.category",
-                                )))
-                                .flex()
-                                .flex_wrap()
-                                .gap(px(measures::CONTROLS_GAP))
-                                .child(choice(None, editor_text("settings.tags.editor.noCategory")))
-                                .children(categories.iter().map(|category| {
-                                    choice(Some(category.id), category.name.clone())
-                                })),
-                        )
-                        .into_any_element(),
-                );
-
-                // Icon: the picture at three sizes of chip and its two buttons, in one row.
-                let surface = roles.surface;
-                let previews = [
-                    ("search", TagChipSize::Search),
-                    ("editor", TagChipSize::Editor),
-                    ("list", TagChipSize::List),
-                ]
-                .into_iter()
-                .enumerate()
-                .map(|(index, (size_name, size))| {
-                    let colors = tag_chip_colors(
-                        preview_style,
-                        roles,
-                        (roles.surface_container_high, roles.on_surface),
-                        surface,
-                    );
-                    let selector = icon_preview_selector(size_name);
-                    div()
-                        .debug_selector({
-                            let selector = selector.clone();
-                            move || selector
-                        })
-                        .child(
-                            TagChip::new(
-                                ("tag-editor-icon-preview", index),
-                                tag.name.clone(),
-                                size,
-                                colors,
-                                theme,
-                            )
-                            .icon(icon_of(&look, icons.read(cx)))
-                            .icon_selector(format!("{selector}:icon"))
-                            .element(),
-                        )
-                })
-                .collect::<Vec<_>>();
-                left.push(
-                    section(
-                        editor_text("settings.tags.editor.icon"),
-                        Some(hint(editor_text("settings.tags.editor.iconHint")).into_any_element()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(px(measures::CONTROLS_GAP))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(measures::CONTROLS_GAP))
-                                    .children(previews),
-                            )
-                            .child(hooks::target(
-                                Target::Button("settings.tags.editor.chooseIcon"),
-                                Button::new(
-                                    EDITOR_ICON_CHOOSE_ID,
-                                    editor_text("settings.tags.editor.chooseIcon"),
-                                )
-                                .debug_selector(EDITOR_ICON_CHOOSE_ID)
-                                .disabled(dialog_pending)
-                                .on_click(self.tags_click(|| TagsCommand::ChooseIcon)),
-                            ))
-                            .child(hooks::target(
-                                Target::Button("settings.tags.editor.removeIcon"),
-                                Button::new(
-                                    EDITOR_ICON_REMOVE_ID,
-                                    editor_text("settings.tags.editor.removeIcon"),
-                                )
-                                .debug_selector(EDITOR_ICON_REMOVE_ID)
-                                .disabled(tag.icon_version.is_none())
-                                .on_click(self.tags_click(|| TagsCommand::ClearIcon)),
+                            .pressed(is_default)
+                            .on_click(cx.listener(
+                                |view, _, window, cx| view.choose_editor_default(window, cx),
                             )),
-                    )
-                    .into_any_element(),
-                );
-
-                // Meta-tags: the state beside the label, the chips and the field with its
-                // suggestions.
-                let meta_count = editor.meta_tags().len();
-                let meta_state = if meta_count == 0 {
-                    editor_text("settings.tags.editor.metaTagsEmpty")
-                } else {
-                    i18n.format_count(meta_count as i64)
-                };
-                left.push(
-                    section(
-                        editor_text("settings.tags.editor.metaTags"),
-                        Some(hint(meta_state).into_any_element()),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(|| EDITOR_META_TAGS_SELECTOR.to_owned())
-                            .children(parts.as_ref().map(|(_, _, meta, _, _, _)| meta.clone())),
-                    )
-                    .child(hint(editor_text("settings.tags.editor.metaTagsHint")))
-                    .into_any_element(),
-                );
-
-                // "Belongs here": the tags that have this one as a meta-tag, in a box.
-                let member_looks: Vec<TagLook> = members
-                    .iter()
-                    .map(|(member, style)| TagLook {
-                        style: *style,
-                        icon: member.icon_version.map(|version| (member.id, version)),
-                    })
-                    .collect();
-                show_icons(&self.runtime, &member_looks, window, cx);
-                let member_chips: Vec<AnyElement> = members
-                    .iter()
-                    .map(|(member, style)| {
-                        let id = member.id;
-                        let focus = self.focus_of(FocusKey::Member(id), window, cx);
-                        let member_look = TagLook {
-                            style: *style,
-                            icon: member.icon_version.map(|version| (member.id, version)),
-                        };
-                        let colors = tag_chip_colors(
-                            *style,
-                            roles,
-                            (roles.surface_container_high, roles.on_surface),
-                            surface,
-                        );
-                        let element_id = member_id(&member.name);
-                        let selector = element_id.clone();
-                        let ring = FocusRing::base(tokens);
-                        let focused = focus_visible::ring_shows(&focus, window, cx);
-                        TagChip::new(
-                            ("tag-editor-member", id as usize),
-                            member.name.clone(),
-                            TagChipSize::List,
-                            colors,
-                            theme,
-                        )
-                        .icon(icon_of(&member_look, icons.read(cx)))
-                        .border_color(Some(if colors.custom_background {
-                            colors.background
-                        } else {
-                            roles.outline_variant
-                        }))
-                        .element()
-                        .debug_selector(move || selector.to_string())
-                        .role(Role::Button)
-                        .aria_label(SharedString::from(i18n.t_with(
-                            "settings.tags.editor.editMember",
-                            &Params::new().with("name", &member.name),
-                        )))
-                        .track_focus(&focus)
-                        .relative()
-                        .cursor_pointer()
-                        .on_click(self.tags_click(move || TagsCommand::OpenEditor(id)))
-                        .when(focused, |chip| {
-                            chip.child(focus_ring(ring, RADII.md, RingBorder::NONE))
-                        })
-                        .into_any_element()
-                    })
-                    .collect();
-                let members_block = if member_chips.is_empty() {
-                    hint(editor_text("settings.tags.editor.membersEmpty"))
-                        .text_right()
-                        .into_any_element()
-                } else {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_end()
-                        .gap(px(measures::CONTROLS_GAP))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .justify_end()
-                                .gap(px(measures::CONTROLS_GAP))
-                                .children(member_chips),
-                        )
-                        .when(members_hidden > 0, |block| {
-                            block.child(
-                                hint(i18n.t_with(
-                                    "settings.tags.editor.membersMore",
-                                    &Params::new().with("count", members_hidden),
-                                ))
-                                .debug_selector(|| EDITOR_MEMBERS_MORE_SELECTOR.to_owned()),
-                            )
-                        })
-                        .into_any_element()
-                };
-                left.push(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(measures::EDITOR_GAP))
-                        .p(px(measures::PREVIEW_PADDING))
-                        .rounded(px(measures::PREVIEW_RADIUS))
-                        .border_1()
-                        .border_color(color(roles.outline_variant))
-                        .bg(color(roles.surface_container_low))
-                        .child(
-                            // The hint of the box is the tooltip of its label.
-                            group_label(theme, editor_text("settings.tags.editor.members"))
-                                .id(EDITOR_MEMBERS_LABEL_ID)
-                                .flex_none()
-                                .text_tooltip(editor_text("settings.tags.editor.membersHint"), cx),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(|| EDITOR_MEMBERS_SELECTOR.to_owned())
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .justify_end()
-                                .child(members_block),
-                        )
+                        ))
                         .into_any_element(),
                 );
-
-                // Colours: the switch between the slots and "Default (theme)" on one line,
-                // then the picker of the slot shown.
-                if let Some((text, background, _, _, slot, slot_control)) = &parts {
-                    let (shown, selector) = match slot {
-                        ColorSlot::Text => (text, EDITOR_TEXT_COLOR_SELECTOR),
-                        ColorSlot::Background => (background, EDITOR_BACKGROUND_COLOR_SELECTOR),
-                    };
-                    let is_default = shown.read(cx).is_default();
-                    right.push(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(measures::CONTROLS_GAP))
-                            .child(
-                                div()
-                                    .debug_selector(|| EDITOR_SLOT_SELECTOR.to_owned())
-                                    .child(slot_control.clone()),
-                            )
-                            .child(hooks::target(
-                                Target::Control("tag-color-default"),
-                                Button::new(
-                                    EDITOR_COLOR_DEFAULT_ID,
-                                    i18n.t("controls.colorPicker.default"),
-                                )
-                                .debug_selector(EDITOR_COLOR_DEFAULT_ID)
-                                .height(measures::CATEGORY_ACTION_HEIGHT)
-                                .padding_x(layout::roots::ACTION_PADDING_X)
-                                .variant(if is_default {
-                                    ButtonVariant::Primary
-                                } else {
-                                    ButtonVariant::Secondary
-                                })
-                                .pressed(is_default)
-                                .on_click(cx.listener(
-                                    |view, _, window, cx| view.choose_editor_default(window, cx),
-                                )),
-                            ))
-                            .into_any_element(),
-                    );
-                    right.push(
-                        div()
-                            .debug_selector(move || selector.to_owned())
-                            .child(shown.clone())
-                            .into_any_element(),
-                    );
-                }
-                right.push(rule().into_any_element());
-
-                // The live preview on a light and on a dark surface, side by side.
-                let boxes = [
-                    (
-                        ThemeName::Light,
-                        EDITOR_PREVIEW_LIGHT_SELECTOR,
-                        "settings.tags.editor.previewLight",
-                    ),
-                    (
-                        ThemeName::Dark,
-                        EDITOR_PREVIEW_DARK_SELECTOR,
-                        "settings.tags.editor.previewDark",
-                    ),
-                ]
-                .map(|(mode, selector, key)| {
-                    let mode_theme = Theme::new(theme.palette, mode);
-                    let r = &mode_theme.tokens().roles;
-                    let colors = tag_chip_colors(
-                        preview_style,
-                        r,
-                        (r.surface_container_high, r.on_surface),
-                        r.surface,
-                    );
+                right.push(
                     div()
                         .debug_selector(move || selector.to_owned())
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .items_start()
-                        .gap(px(measures::PREVIEW_GAP))
-                        .p(px(measures::PREVIEW_PADDING))
-                        .rounded(px(measures::PREVIEW_RADIUS))
-                        .border_1()
-                        .border_color(color(r.outline_variant))
-                        .bg(color(r.surface))
-                        .child(
-                            text_step(layout::card::DESCRIPTION)
-                                .text_color(color(r.on_surface_variant))
-                                .child(i18n.t(key)),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(move || format!("{selector}:chip"))
-                                .child(
-                                    TagChip::new(
-                                        ("tag-editor-preview", mode as usize),
-                                        tag.name.clone(),
-                                        TagChipSize::List,
-                                        colors,
-                                        mode_theme,
-                                    )
-                                    .icon(icon_of(&look, icons.read(cx)))
-                                    .border_color(Some(if colors.custom_background {
-                                        colors.background
-                                    } else {
-                                        r.outline_variant
-                                    }))
-                                    .element(),
-                                ),
-                        )
-                });
-                right.push(
-                    section(
-                        editor_text("settings.tags.editor.preview").to_uppercase(),
-                        None,
-                    )
-                    .child(div().flex().gap(px(measures::PREVIEW_GAP)).children(boxes))
-                    .into_any_element(),
+                        .child(shown.clone())
+                        .into_any_element(),
                 );
-                Ok((left, right))
-            };
+            }
+            right.push(rule().into_any_element());
+
+            // The live preview on a light and on a dark surface, side by side.
+            let boxes = [
+                (
+                    ThemeName::Light,
+                    EDITOR_PREVIEW_LIGHT_SELECTOR,
+                    "settings.tags.editor.previewLight",
+                ),
+                (
+                    ThemeName::Dark,
+                    EDITOR_PREVIEW_DARK_SELECTOR,
+                    "settings.tags.editor.previewDark",
+                ),
+            ]
+            .map(|(mode, selector, key)| {
+                let mode_theme = Theme::new(theme.palette, mode);
+                let r = &mode_theme.tokens().roles;
+                let colors =
+                    tag_chip_colors(preview_style, r, (r.bg_hover, r.text_primary), r.bg_surface);
+                div()
+                    .debug_selector(move || selector.to_owned())
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(measures::PREVIEW_GAP))
+                    .p(px(measures::PREVIEW_PADDING))
+                    .rounded(px(measures::PREVIEW_RADIUS))
+                    .border_1()
+                    .border_color(color(r.border_subtle))
+                    .bg(color(r.bg_surface))
+                    .child(
+                        text_step(layout::card::DESCRIPTION)
+                            .text_color(color(r.text_secondary))
+                            .child(i18n.t(key)),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(move || format!("{selector}:chip"))
+                            .child(
+                                TagChip::new(
+                                    ("tag-editor-preview", mode as usize),
+                                    tag.name.clone(),
+                                    TagChipSize::List,
+                                    colors,
+                                    mode_theme,
+                                )
+                                .icon(icon_of(&look, icons.read(cx)))
+                                .border_color(Some(if colors.custom_background {
+                                    colors.background
+                                } else {
+                                    r.border_subtle
+                                }))
+                                .element(),
+                            ),
+                    )
+            });
+            right.push(
+                section(
+                    editor_text("settings.tags.editor.preview").to_uppercase(),
+                    None,
+                )
+                .child(div().flex().gap(px(measures::PREVIEW_GAP)).children(boxes))
+                .into_any_element(),
+            );
+            Ok((left, right))
+        };
 
         let ready = editor.tag().is_some() && !editor.is_loading();
 
@@ -3271,7 +3268,7 @@ impl SettingsView {
         }
         let header = band()
             .border_b_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             .child(modal::header(
                 theme,
                 Some(IconName::Pencil),
@@ -3282,7 +3279,7 @@ impl SettingsView {
 
         let footer = band()
             .border_t_1()
-            .border_color(color(roles.outline_variant))
+            .border_color(color(roles.border_subtle))
             .flex()
             .flex_wrap()
             .items_center()
@@ -3355,7 +3352,7 @@ impl SettingsView {
                 .child(column(left, true))
                 .child(
                     column(right, false)
-                        .border_color(color(roles.outline_variant))
+                        .border_color(color(roles.border_subtle))
                         .when(stacked, |column| column.border_t_1())
                         .when(!stacked, |column| column.border_l_1()),
                 )
@@ -3414,7 +3411,7 @@ impl SettingsView {
                         band()
                             .py(px(measures::CONTROLS_GAP))
                             .border_b_1()
-                            .border_color(color(roles.outline_variant))
+                            .border_color(color(roles.border_subtle))
                             .child(status)
                     }))
                     .child(scroller)

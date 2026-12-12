@@ -64,6 +64,7 @@ impl Fixture {
                 theme: ThemeName::Dark,
                 palette: Default::default(),
                 language: Language::En,
+                motion: Default::default(),
             },
             backend: self.backend.clone(),
             prefs: Arc::new(MemoryPrefsStore::default()),
@@ -1240,13 +1241,12 @@ fn the_filter_is_one_small_line_high_with_its_text_in_the_middle(cx: &mut TestAp
     cx.simulate_input("ca");
     settle(&fixture, &mut cx);
 
-    let expected_height = 18.0 + 2.0 * 10.0 + 2.0;
-    assert!((expected_height - TYPOGRAPHY.sm.line_height_px() - 22.0).abs() < 0.001);
+    let expected_height = TYPOGRAPHY.body_md.line_height_px() + 2.0 * 10.0 + 2.0;
     let field = cx
         .debug_bounds(tag_list::FILTER_SELECTOR)
         .expect("the filter");
-    // Above the field: the `text-xs` label and the 6 px gap.
-    let label = TYPOGRAPHY.xs.line_height_px() + 6.0;
+    // Above the field: the `label-sm` label and the 6 px gap.
+    let label = TYPOGRAPHY.label_sm.line_height_px() + 6.0;
     let height = f32::from(field.size.height) - label;
     assert!(
         (height - expected_height).abs() <= 0.5,
@@ -1264,8 +1264,8 @@ fn the_filter_is_one_small_line_high_with_its_text_in_the_middle(cx: &mut TestAp
     let text = text.expect("the line was drawn");
     let line_height = f32::from(line_height.expect("the line was drawn"));
     assert!(
-        (line_height - TYPOGRAPHY.sm.line_height_px()).abs() <= 0.5,
-        "the line is {line_height} px high, the dialog's `text-sm` line"
+        (line_height - TYPOGRAPHY.body_md.line_height_px()).abs() <= 0.5,
+        "the line is {line_height} px high, the dialog's `body-md` line"
     );
     let field_top = f32::from(field.bottom()) - height;
     let above = f32::from(text.top()) - field_top;

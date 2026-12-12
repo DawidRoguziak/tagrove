@@ -162,6 +162,7 @@ fn parts(backend: &Arc<FakeBackend>, executor: &Arc<ManualExecutor>) -> RuntimeP
             theme: ThemeName::Dark,
             palette: Default::default(),
             language: Language::En,
+            motion: Default::default(),
         },
         backend: backend.clone(),
         prefs: Arc::new(MemoryPrefsStore::default()),

@@ -1,12 +1,11 @@
-//! Theme tokens of design v2 (`docs/design/`, plan new-design-v2) as Rust constants:
-//! four palettes ([`Palette`]), each in a light and a dark mode ([`ThemeName`]), with
-//! Material-3 colour roles ([`ColorRoles`]), and the radii, shadows, motion and type
-//! scale shared by all of them.
+//! Theme tokens of Design System v3.1 — Precision Studio (`docs/design/tokens.yaml`,
+//! ADR 0085) as Rust constants: four palettes ([`Palette`]), each in a light and a dark
+//! mode ([`ThemeName`]), with Precision Studio colour roles ([`ColorRoles`]), structured
+//! shadows ([`Shadows`]), and the radii, spacing, layout metrics, motion and type scale
+//! shared by all of them.
 //!
-//! The colour YAML of `docs/design/design-system-*.md` is canonical:
-//! `theme/design_yaml_tests.rs` reads it and fails when `theme/tokens.rs` differs.
-//! The screens read the roles by name (ADR 0071); the daisyUI-style names of the
-//! removed Solid stylesheet are gone.
+//! `docs/design/tokens.yaml` is canonical: `theme/design_yaml_tests.rs` reads it with
+//! `include_str!` and fails when `theme/tokens.rs` differs.
 
 mod tokens;
 
@@ -16,8 +15,9 @@ mod design_yaml_tests;
 use std::time::Duration;
 
 pub use tokens::{
-    DARK, INDIGO_DARK, INDIGO_LIGHT, LIGHT, MOTION, OBSIDIAN_DARK, OBSIDIAN_LIGHT, PRIMER_DARK,
-    PRIMER_LIGHT, RADII, TEAL_CORAL_DARK, TEAL_CORAL_LIGHT, TYPOGRAPHY,
+    CONTROL_HEIGHTS, DARK, INDIGO_DARK, INDIGO_LIGHT, LAYOUT, LIGHT, MOTION, OBSIDIAN_DARK,
+    OBSIDIAN_LIGHT, PRIMER_DARK, PRIMER_LIGHT, RADII, SPACING, TAG_CHIP_HEIGHTS, TEAL_CORAL_DARK,
+    TEAL_CORAL_LIGHT, TYPOGRAPHY,
 };
 
 /// An sRGB colour with alpha, 8 bits per channel.
@@ -38,13 +38,24 @@ impl Rgba {
         a: 0,
     };
 
-    /// The opaque colour `0xRRGGBB` (`#rrggbb` in CSS).
+    /// The opaque colour `0xRRGGBB` (`#RRGGBB` in CSS).
     pub const fn hex(rgb: u32) -> Self {
         Self {
             r: (rgb >> 16) as u8,
             g: (rgb >> 8) as u8,
             b: rgb as u8,
             a: 0xff,
+        }
+    }
+
+    /// The sRGB colour with alpha `0xRRGGBBAA` (`#RRGGBBAA`, matching `gpui::rgba`).
+    #[allow(clippy::self_named_constructors)]
+    pub const fn rgba(rgba: u32) -> Self {
+        Self {
+            r: (rgba >> 24) as u8,
+            g: (rgba >> 16) as u8,
+            b: (rgba >> 8) as u8,
+            a: rgba as u8,
         }
     }
 
@@ -69,6 +80,21 @@ impl Rgba {
             r: channel(self.r, other.r, percent),
             g: channel(self.g, other.g, percent),
             b: channel(self.b, other.b, percent),
+            a: 0xff,
+        }
+    }
+
+    /// Porter-Duff source-over composite of `self` over an opaque `background` in sRGB.
+    pub const fn over(self, background: Self) -> Self {
+        const fn channel(fg: u8, bg: u8, alpha: u8) -> u8 {
+            let a = alpha as u32;
+            let inv = 255 - a;
+            ((fg as u32 * a + bg as u32 * inv + 127) / 255) as u8
+        }
+        Self {
+            r: channel(self.r, background.r, self.a),
+            g: channel(self.g, background.g, self.a),
+            b: channel(self.b, background.b, self.a),
             a: 0xff,
         }
     }
@@ -114,7 +140,7 @@ const fn percent_of_255(percent: u8) -> u8 {
 }
 
 /// The mode of a theme, light or dark: the stored `theme` preference. Dark is the
-/// default, as in the Solid frontend (`readInitialTheme`).
+/// default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ThemeName {
     Light,
@@ -133,32 +159,32 @@ impl ThemeName {
         }
     }
 
-    /// The theme named exactly `name` (`readInitialTheme` accepts nothing else).
+    /// The theme named exactly `name`.
     pub fn from_css_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|theme| theme.css_name() == name)
     }
 }
 
-/// The colour palettes of design v2, one file each in `docs/design/`. Indigo is the
-/// default (plan new-design-v2, D5).
+/// The four colour palettes of Precision Studio (`docs/design/tokens.yaml`). Indigo is
+/// the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Palette {
-    /// Indigo + Amber.
+    /// Indigo & Amber.
     #[default]
     Indigo,
-    /// GitHub Primer.
+    /// Primer.
     Primer,
-    /// Obsidian OLED.
+    /// Obsidian.
     Obsidian,
-    /// Teal Coral.
+    /// Teal & Coral.
     TealCoral,
 }
 
 impl Palette {
     pub const ALL: [Self; 4] = [Self::Indigo, Self::Primer, Self::Obsidian, Self::TealCoral];
 
-    /// The value of the stored `palette` preference and the name of its design file
-    /// (`docs/design/design-system-<name>.md`).
+    /// The value of the stored `palette` preference and the key under `palettes` in
+    /// `docs/design/tokens.yaml`.
     pub const fn css_name(self) -> &'static str {
         match self {
             Self::Indigo => "indigo",
@@ -178,6 +204,32 @@ impl Palette {
     /// The tokens of this palette in `mode`.
     pub const fn tokens(self, mode: ThemeName) -> &'static ThemeTokens {
         ThemeTokens::of(self, mode)
+    }
+
+    /// The three preview swatches of this palette in `docs/design/tokens.yaml`.
+    pub const fn swatches(self) -> [Rgba; 3] {
+        match self {
+            Self::Indigo => [
+                Rgba::hex(0x5558e6),
+                Rgba::hex(0xf59e0b),
+                Rgba::hex(0x161820),
+            ],
+            Self::Primer => [
+                Rgba::hex(0x1f6feb),
+                Rgba::hex(0x3fb950),
+                Rgba::hex(0x161b22),
+            ],
+            Self::Obsidian => [
+                Rgba::hex(0x3b66f5),
+                Rgba::hex(0xfb7185),
+                Rgba::hex(0x08080b),
+            ],
+            Self::TealCoral => [
+                Rgba::hex(0x14b8a6),
+                Rgba::hex(0xfb7185),
+                Rgba::hex(0x151d22),
+            ],
+        }
     }
 
     /// The locale key of the palette's name (the palette cards of the settings page,
@@ -259,7 +311,7 @@ impl From<ThemeName> for Theme {
 pub struct ThemeTokens {
     pub name: ThemeName,
     pub palette: Palette,
-    /// The colour roles of the design system.
+    /// The colour roles of Precision Studio.
     pub roles: ColorRoles,
     pub shadows: Shadows,
 }
@@ -294,167 +346,150 @@ impl ThemeTokens {
     pub const fn theme(&self) -> Theme {
         Theme::new(self.palette, self.name)
     }
-
-    /// The colour of a favourite drawn on its own, as an icon or text on a surface
-    /// (plan new-design-v2, D22): the shared `accent` reads too faintly on the light
-    /// surfaces, so the light mode takes the palette's `secondary`. `accent` stays the
-    /// fill of a favourite that lies on a background of its own.
-    pub const fn favorite_ink(&self) -> Rgba {
-        match self.name {
-            ThemeName::Light => self.roles.secondary,
-            ThemeName::Dark => self.roles.accent,
-        }
-    }
-
-    /// The scrim behind a dialog, before its alpha: a dark neutral in both modes, the
-    /// light mode's `inverse_surface` and the dark mode's `surface_container_lowest`.
-    pub const fn scrim(&self) -> Rgba {
-        match self.name {
-            ThemeName::Light => self.roles.inverse_surface,
-            ThemeName::Dark => self.roles.surface_container_lowest,
-        }
-    }
-
-    /// The shadow of a floating island (the gallery's header, the bulk dock; plan
-    /// new-design-v2, D11): Tailwind's `shadow-xl` in the dark mode and `shadow-lg` in
-    /// the light one.
-    pub const fn island_shadow(&self) -> &'static [Shadow] {
-        const BLACK_10: Rgba = Rgba::hex(0x000000).with_alpha_percent(10);
-        const XL: [Shadow; 2] = [
-            Shadow::ambient(20.0, 25.0, -5.0, BLACK_10),
-            Shadow::ambient(8.0, 10.0, -6.0, BLACK_10),
-        ];
-        const LG: [Shadow; 2] = [
-            Shadow::ambient(10.0, 15.0, -3.0, BLACK_10),
-            Shadow::ambient(4.0, 6.0, -4.0, BLACK_10),
-        ];
-        match self.name {
-            ThemeName::Light => &LG,
-            ThemeName::Dark => &XL,
-        }
-    }
-
-    /// The opaque fill of a floating island: `surface_container` in the dark mode,
-    /// `surface_container_lowest` in the light one (D11).
-    pub const fn island_fill(&self) -> Rgba {
-        match self.name {
-            ThemeName::Light => self.roles.surface_container_lowest,
-            ThemeName::Dark => self.roles.surface_container,
-        }
-    }
 }
 
-/// The colour roles of one palette and mode, named as in the design system (Material 3):
-/// the YAML of `docs/design/design-system-*.md`, `colors.light` or `colors.dark`, plus
-/// the palette's shared `accent` (favourites), `success` and `warning`. The
-/// `on_accent`, `on_success` and `on_warning` text colours are not in the YAML: each is
-/// white or the palette's light `on_surface`, whichever reads better on the fill.
+/// The colour roles of one palette and mode, directly matching `palettes.<palette>.<mode>`
+/// in `docs/design/tokens.yaml` (Design System v3.1 — Precision Studio, ADR 0085).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ColorRoles {
-    /// Primary actions: filled buttons, the active tab, focus rings, selection.
-    pub primary: Rgba,
-    /// Text and icons on `primary`.
-    pub on_primary: Rgba,
-    /// A quieter primary fill (the GIF badge).
-    pub primary_container: Rgba,
-    /// Text on `primary_container`.
-    pub on_primary_container: Rgba,
-    pub secondary: Rgba,
-    pub on_secondary: Rgba,
-    /// A quieter secondary fill (the video badge).
-    pub secondary_container: Rgba,
-    pub on_secondary_container: Rgba,
-    pub tertiary: Rgba,
-    pub on_tertiary: Rgba,
-    pub tertiary_container: Rgba,
-    pub on_tertiary_container: Rgba,
-    pub error: Rgba,
-    pub on_error: Rgba,
-    pub error_container: Rgba,
-    pub on_error_container: Rgba,
-    pub background: Rgba,
-    pub on_background: Rgba,
-    /// The application background.
-    pub surface: Rgba,
-    pub surface_dim: Rgba,
-    pub surface_bright: Rgba,
-    pub surface_container_lowest: Rgba,
-    pub surface_container_low: Rgba,
-    /// `surface-container`, the middle step.
-    pub surface_container: Rgba,
-    pub surface_container_high: Rgba,
-    pub surface_container_highest: Rgba,
-    /// The default text colour.
-    pub on_surface: Rgba,
-    pub surface_variant: Rgba,
-    /// Secondary text.
-    pub on_surface_variant: Rgba,
-    pub outline: Rgba,
-    /// Hairline borders and dividers.
-    pub outline_variant: Rgba,
-    pub inverse_surface: Rgba,
-    pub inverse_on_surface: Rgba,
-    pub inverse_primary: Rgba,
-    /// Favourites and highlights (shared by both modes of a palette).
+    /// Main application / gallery canvas.
+    pub bg_canvas: Rgba,
+    /// Settings left rail, secondary chrome band (header row 2), modal footers.
+    pub bg_sidebar: Rgba,
+    /// Recessed input field, search bar, segmented track.
+    pub bg_input: Rgba,
+    /// Cards, row containers, primary header bar, modals.
+    pub bg_surface: Rgba,
+    /// Secondary buttons, active segmented thumb, popovers, bulk dock.
+    pub bg_elevated: Rgba,
+    /// Interactive hover fill.
+    pub bg_hover: Rgba,
+    /// Pressed / active track fill.
+    pub bg_active: Rgba,
+    /// Hairline dividers and quiet container edges.
+    pub border_subtle: Rgba,
+    /// Default control and card border.
+    pub border_default: Rgba,
+    /// Emphasised hover or active border.
+    pub border_strong: Rgba,
+    /// Primary text (WCAG AAA >= 7.0:1 on `bg_canvas` and `bg_surface`).
+    pub text_primary: Rgba,
+    /// Secondary body and helper text (WCAG AA >= 4.5:1).
+    pub text_secondary: Rgba,
+    /// Muted labels, timestamps and placeholders (WCAG AA >= 4.5:1).
+    pub text_muted: Rgba,
+    /// Solid primary CTA fill, active switch track, focus ring.
     pub accent: Rgba,
-    pub success: Rgba,
-    pub warning: Rgba,
-    /// Text on `accent` (not in the YAML).
+    /// Solid primary CTA hover / active fill.
+    pub accent_hover: Rgba,
+    /// High-contrast accent ink on surface, elevated and `accent_subtle`.
+    pub accent_text: Rgba,
+    /// Tinted accent fill for selected chips and active badges.
+    pub accent_subtle: Rgba,
+    /// Border of accent-tinted chips and active buttons.
+    pub accent_border: Rgba,
+    /// Text and icons on `accent` and `accent_hover` (>= 4.5:1).
     pub on_accent: Rgba,
-    /// Text on `success` (not in the YAML).
-    pub on_success: Rgba,
-    /// Text on `warning` (not in the YAML).
-    pub on_warning: Rgba,
+    /// Favourite heart ink and icon on surface and `favorite_subtle`.
+    pub favorite: Rgba,
+    /// Tinted favourite fill.
+    pub favorite_subtle: Rgba,
+    /// Border of favourite-tinted toggles.
+    pub favorite_border: Rgba,
+    /// Success text and icon ink.
+    pub success: Rgba,
+    /// Tinted success fill.
+    pub success_subtle: Rgba,
+    /// Warning text and icon ink.
+    pub warning: Rgba,
+    /// Tinted warning fill.
+    pub warning_subtle: Rgba,
+    /// Readable danger ink/icon on surface, elevated and `danger_subtle`.
+    pub danger: Rgba,
+    /// Solid destructive CTA fill (always >= 4.5:1 with `on_danger`).
+    pub danger_solid: Rgba,
+    /// Solid destructive CTA hover fill (always >= 4.5:1 with `on_danger`).
+    pub danger_solid_hover: Rgba,
+    /// Tinted danger fill for negated tags and destructive alerts/buttons.
+    pub danger_subtle: Rgba,
+    /// Border of danger-tinted tags and buttons.
+    pub danger_border: Rgba,
+    /// Text and icons on `danger_solid` and `danger_solid_hover`.
+    pub on_danger: Rgba,
+    /// Modal backdrop scrim (with alpha baked in).
+    pub scrim: Rgba,
+    /// Opaque high-contrast tooltip fill.
+    pub tooltip_bg: Rgba,
+    /// Tooltip border.
+    pub tooltip_border: Rgba,
+    /// Tooltip primary text.
+    pub tooltip_text: Rgba,
+    /// 1px top specular highlight on solid primary / danger-solid CTAs.
+    pub inset_shine: Rgba,
+    /// Lightbox darkroom stage background.
+    pub stage_bg: Rgba,
+    /// Opaque floating control fill on the Lightbox stage.
+    pub stage_control_bg: Rgba,
+    /// Hover fill of floating controls on the Lightbox stage.
+    pub stage_control_hover: Rgba,
+    /// Border of floating controls on the Lightbox stage.
+    pub stage_control_border: Rgba,
+    /// Text and icon ink on floating Lightbox stage controls.
+    pub stage_control_text: Rgba,
+    /// Dark backdrop of the Lightbox video playback bar.
+    pub stage_video_scrim: Rgba,
+    /// Text and icon ink on the Lightbox video playback bar.
+    pub stage_video_text: Rgba,
 }
 
 impl ColorRoles {
-    /// The roles of the YAML with their names there (`on-primary`, `surface-container`,
-    /// …); the shared colours are listed apart by [`Self::shared_entries`].
-    pub const fn yaml_entries(&self) -> [(&'static str, Rgba); 34] {
+    /// Every colour role with its exact key in `docs/design/tokens.yaml`.
+    pub const fn yaml_entries(&self) -> [(&'static str, Rgba); 44] {
         [
-            ("primary", self.primary),
-            ("on-primary", self.on_primary),
-            ("primary-container", self.primary_container),
-            ("on-primary-container", self.on_primary_container),
-            ("secondary", self.secondary),
-            ("on-secondary", self.on_secondary),
-            ("secondary-container", self.secondary_container),
-            ("on-secondary-container", self.on_secondary_container),
-            ("tertiary", self.tertiary),
-            ("on-tertiary", self.on_tertiary),
-            ("tertiary-container", self.tertiary_container),
-            ("on-tertiary-container", self.on_tertiary_container),
-            ("error", self.error),
-            ("on-error", self.on_error),
-            ("error-container", self.error_container),
-            ("on-error-container", self.on_error_container),
-            ("background", self.background),
-            ("on-background", self.on_background),
-            ("surface", self.surface),
-            ("surface-dim", self.surface_dim),
-            ("surface-bright", self.surface_bright),
-            ("surface-container-lowest", self.surface_container_lowest),
-            ("surface-container-low", self.surface_container_low),
-            ("surface-container", self.surface_container),
-            ("surface-container-high", self.surface_container_high),
-            ("surface-container-highest", self.surface_container_highest),
-            ("on-surface", self.on_surface),
-            ("surface-variant", self.surface_variant),
-            ("on-surface-variant", self.on_surface_variant),
-            ("outline", self.outline),
-            ("outline-variant", self.outline_variant),
-            ("inverse-surface", self.inverse_surface),
-            ("inverse-on-surface", self.inverse_on_surface),
-            ("inverse-primary", self.inverse_primary),
-        ]
-    }
-
-    /// `accent`, `success` and `warning` with their names in the YAML.
-    pub const fn shared_entries(&self) -> [(&'static str, Rgba); 3] {
-        [
+            ("bg-canvas", self.bg_canvas),
+            ("bg-sidebar", self.bg_sidebar),
+            ("bg-input", self.bg_input),
+            ("bg-surface", self.bg_surface),
+            ("bg-elevated", self.bg_elevated),
+            ("bg-hover", self.bg_hover),
+            ("bg-active", self.bg_active),
+            ("border-subtle", self.border_subtle),
+            ("border-default", self.border_default),
+            ("border-strong", self.border_strong),
+            ("text-primary", self.text_primary),
+            ("text-secondary", self.text_secondary),
+            ("text-muted", self.text_muted),
             ("accent", self.accent),
+            ("accent-hover", self.accent_hover),
+            ("accent-text", self.accent_text),
+            ("accent-subtle", self.accent_subtle),
+            ("accent-border", self.accent_border),
+            ("on-accent", self.on_accent),
+            ("favorite", self.favorite),
+            ("favorite-subtle", self.favorite_subtle),
+            ("favorite-border", self.favorite_border),
             ("success", self.success),
+            ("success-subtle", self.success_subtle),
             ("warning", self.warning),
+            ("warning-subtle", self.warning_subtle),
+            ("danger", self.danger),
+            ("danger-solid", self.danger_solid),
+            ("danger-solid-hover", self.danger_solid_hover),
+            ("danger-subtle", self.danger_subtle),
+            ("danger-border", self.danger_border),
+            ("on-danger", self.on_danger),
+            ("scrim", self.scrim),
+            ("tooltip-bg", self.tooltip_bg),
+            ("tooltip-border", self.tooltip_border),
+            ("tooltip-text", self.tooltip_text),
+            ("inset-shine", self.inset_shine),
+            ("stage-bg", self.stage_bg),
+            ("stage-control-bg", self.stage_control_bg),
+            ("stage-control-hover", self.stage_control_hover),
+            ("stage-control-border", self.stage_control_border),
+            ("stage-control-text", self.stage_control_text),
+            ("stage-video-scrim", self.stage_video_scrim),
+            ("stage-video-text", self.stage_video_text),
         ]
     }
 }
@@ -471,29 +506,26 @@ pub struct Shadow {
 }
 
 impl Shadow {
-    /// An outer shadow.
-    pub const fn drop(offset_y: f32, blur: f32, color: Rgba) -> Self {
+    /// An outer shadow with explicit geometry.
+    pub const fn new(offset_x: f32, offset_y: f32, blur: f32, spread: f32, color: Rgba) -> Self {
         Self {
             inset: false,
-            offset_x: 0.0,
-            offset_y,
-            blur,
-            spread: 0.0,
-            color,
-        }
-    }
-
-    /// An outer shadow with a spread (`0 <offset_y> <blur> <spread>`); a negative spread
-    /// keeps a soft shadow from showing beside the box.
-    pub const fn ambient(offset_y: f32, blur: f32, spread: f32, color: Rgba) -> Self {
-        Self {
-            inset: false,
-            offset_x: 0.0,
+            offset_x,
             offset_y,
             blur,
             spread,
             color,
         }
+    }
+
+    /// An outer shadow (`0 <offset_y> <blur> 0`).
+    pub const fn drop(offset_y: f32, blur: f32, color: Rgba) -> Self {
+        Self::new(0.0, offset_y, blur, 0.0, color)
+    }
+
+    /// An outer shadow with a spread (`0 <offset_y> <blur> <spread>`).
+    pub const fn ambient(offset_y: f32, blur: f32, spread: f32, color: Rgba) -> Self {
+        Self::new(0.0, offset_y, blur, spread, color)
     }
 
     /// A ring of `width` drawn with `spread` (`0 0 0 <width>px`), inside the box when
@@ -510,48 +542,90 @@ impl Shadow {
     }
 }
 
-/// The box shadows of one theme; an empty list is `none`. Layers are in CSS order
-/// (the first is drawn on top).
+/// The structured elevation shadows of one theme, matching `shadows.{sm,md,lg}` in
+/// `docs/design/tokens.yaml`. Layers are in CSS order (the first is drawn on top).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shadows {
-    /// The edge of text fields and selects, inside the field.
-    pub field: &'static [Shadow],
-    /// A focused field's edge.
-    pub field_focus: &'static [Shadow],
-    /// A hairline under a top bar.
-    pub topbar: &'static [Shadow],
-    /// A panel at rest.
-    pub surface: &'static [Shadow],
-    /// Floating toolbars and the outline of a rounded window.
-    pub floating: &'static [Shadow],
-    /// Menus and suggestion lists.
-    pub popover: &'static [Shadow],
-    /// Dialogs.
-    pub modal: &'static [Shadow],
-    /// A raised control.
-    pub control: &'static [Shadow],
-    /// A gallery tile at rest.
-    pub tile: &'static [Shadow],
-    /// A hovered gallery tile.
-    pub tile_hover: &'static [Shadow],
-    /// A chip.
-    pub chip: &'static [Shadow],
+    /// Raised small controls (active segmented thumb, switch thumb, slider thumb).
+    pub sm: &'static [Shadow],
+    /// Floating surfaces (popovers, tooltips, floating dock, stage controls).
+    pub md: &'static [Shadow],
+    /// Modal dialogs.
+    pub lg: &'static [Shadow],
 }
 
-/// Corner radii in CSS pixels; the same in every theme. `sm` to `full` are the
-/// design system's scale (`rounded`).
+/// Corner radii in CSS pixels (`radii` in `docs/design/tokens.yaml`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Radii {
-    /// Small controls: checkboxes, toggles, segments.
+    /// 4px: kbd hint, micro badges, scrollbar thumb, search tag chips.
+    pub xs: f32,
+    /// 6px: buttons, text inputs, nav items, segmented thumb, tooltips.
     pub sm: f32,
-    /// Inputs and list rows (`DEFAULT` of the design system).
+    /// 8px: gallery tiles, cards, segmented shell, popovers, list rows.
     pub md: f32,
-    /// Cards, panels and gallery tiles.
+    /// 12px: modals, dialogs, floating bulk dock.
     pub lg: f32,
-    /// Dialogs.
-    pub xl: f32,
-    /// A pill: GPUI draws no radius larger than half the shorter side.
+    /// 9999px: switch track/thumb, status dots, circular icon discs.
     pub full: f32,
+}
+
+/// Strict 4px spacing scale (`spacing` in `docs/design/tokens.yaml`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spacing {
+    pub space_0: f32,
+    pub space_1: f32,
+    pub space_2: f32,
+    pub space_3: f32,
+    pub space_4: f32,
+    pub space_5: f32,
+    pub space_6: f32,
+    pub space_8: f32,
+    pub space_10: f32,
+    pub space_12: f32,
+}
+
+/// Screen layout dimensions (`layout` in `docs/design/tokens.yaml`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayoutMetrics {
+    pub header_primary_height: f32,
+    pub header_toolbar_height: f32,
+    pub header_total_height: f32,
+    pub header_padding_x: f32,
+    pub gallery_inset_x: f32,
+    pub gallery_inset_y: f32,
+    pub gallery_gutter_default: f32,
+    pub gallery_gutter_min: f32,
+    pub gallery_gutter_max: f32,
+    pub gallery_group_outset: f32,
+    pub gallery_tile_aspect: &'static str,
+    pub settings_sidebar_width: f32,
+    pub settings_content_max_width: f32,
+    pub settings_content_padding_x: f32,
+    pub settings_content_padding_y: f32,
+    pub lightbox_sidebar_width: f32,
+    pub bulk_dock_bottom_offset: f32,
+    pub bulk_dock_max_width: f32,
+    pub tag_list_modal_width: f32,
+    pub tag_editor_modal_width: f32,
+    pub lightbox_delete_popover_width: f32,
+}
+
+/// Shared control heights (`control-heights` in `docs/design/tokens.yaml`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ControlHeights {
+    pub xs: f32,
+    pub sm: f32,
+    pub md: f32,
+    pub lg: f32,
+}
+
+/// Tag chip heights across contexts (`tag-chip-heights` in `docs/design/tokens.yaml`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TagChipHeights {
+    pub search: f32,
+    pub editor: f32,
+    pub list: f32,
+    pub row: f32,
 }
 
 /// A CSS `cubic-bezier(x1, y1, x2, y2)` easing.
@@ -571,11 +645,18 @@ impl CubicBezier {
         x2: 1.0,
         y2: 1.0,
     };
-    /// CSS `ease-out`.
+    /// Precision Studio `ease-out`: `cubic-bezier(0.16, 1, 0.3, 1)`.
     pub const EASE_OUT: Self = Self {
-        x1: 0.0,
+        x1: 0.16,
+        y1: 1.0,
+        x2: 0.3,
+        y2: 1.0,
+    };
+    /// Precision Studio `ease-in`: `cubic-bezier(0.4, 0, 1, 1)`.
+    pub const EASE_IN: Self = Self {
+        x1: 0.4,
         y1: 0.0,
-        x2: 0.58,
+        x2: 1.0,
         y2: 1.0,
     };
 
@@ -610,27 +691,65 @@ impl CubicBezier {
     }
 }
 
-/// Animation timing. Motion never animates geometry, only opacity and colours
-/// (docs/frontend/gpui-architecture.md).
+/// Crisp Tactile Motion durations (`motion.durations` in `docs/design/tokens.yaml`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MotionDurations {
+    pub instant: Duration,
+    pub press: Duration,
+    pub micro: Duration,
+    pub tooltip_enter: Duration,
+    pub tooltip_exit: Duration,
+    pub lightbox_enter: Duration,
+    pub lightbox_exit: Duration,
+    pub snappy: Duration,
+    pub popover_enter: Duration,
+    pub toast_enter: Duration,
+    pub panel: Duration,
+    pub disclosure_enter: Duration,
+    pub disclosure_exit: Duration,
+    pub idle_reveal: Duration,
+    pub idle_fade: Duration,
+    pub spinner: Duration,
+}
+
+/// Crisp Tactile Motion delays (`motion.delays` in `docs/design/tokens.yaml`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MotionDelays {
+    pub tooltip_cold: Duration,
+    pub tooltip_warm: Duration,
+    pub tooltip_cooldown: Duration,
+    pub tooltip_focus: Duration,
+    pub lightbox_idle: Duration,
+    pub long_press_preview: Duration,
+}
+
+/// Crisp Tactile Motion easings (`motion.easings` in `docs/design/tokens.yaml`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MotionEasings {
+    pub out: CubicBezier,
+    pub ease_in: CubicBezier,
+    pub linear: CubicBezier,
+}
+
+/// Crisp Tactile Motion travel distances (`motion.distances` in `docs/design/tokens.yaml`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MotionDistances {
+    pub tooltip_slide_y: f32,
+    pub popover_slide_y: f32,
+    pub modal_slide_y: f32,
+    pub toast_slide_y: f32,
+    pub dock_slide_y: f32,
+    pub sidebar_slide_x: f32,
+    pub press_scale: f32,
+}
+
+/// Complete motion tokens (`motion` in `docs/design/tokens.yaml`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
-    /// `state-change`: hover, press and colour changes.
-    pub feedback: Duration,
-    /// `surface-enter`: fading in.
-    pub entrance: Duration,
-    /// `surface-exit`: fading out.
-    pub exit: Duration,
-    /// The curve of `feedback` (`ease-out`).
-    pub feedback_ease: CubicBezier,
-    /// The curve of `entrance` (`cubic-bezier(0.2, 0, 0, 1)`), also used for the
-    /// lightbox's backdrop.
-    pub ease: CubicBezier,
-    /// The curve of `exit` (`cubic-bezier(0.3, 0, 1, 1)`).
-    pub exit_ease: CubicBezier,
-    /// `--modal-entrance` of the lightbox backdrop, which replaces `entrance` there.
-    pub lightbox_entrance: Duration,
-    /// `--modal-exit` of the lightbox backdrop.
-    pub lightbox_exit: Duration,
+    pub durations: MotionDurations,
+    pub delays: MotionDelays,
+    pub easings: MotionEasings,
+    pub distances: MotionDistances,
 }
 
 /// A step of the type scale: size in CSS pixels and line height as a multiple of it.
@@ -641,8 +760,7 @@ pub struct TextStep {
 }
 
 impl TextStep {
-    /// The step of `size` with a line of `line_height` pixels, as the design system
-    /// gives them (`body-sm`: 13/18).
+    /// The step of `size` with a line of `line_height` pixels (`body-md`: 13/19).
     pub const fn px(size: f32, line_height: f32) -> Self {
         Self {
             size,
@@ -656,71 +774,53 @@ impl TextStep {
     }
 }
 
-/// Fonts and the type scale of design v2 (`docs/design/design-system-*.md`,
-/// "Typography"; plan new-design-v2, D7 and D8). The named steps (`label_sm` …
-/// `mono_sm`) are the design system's styles; the older Tailwind names (`xs` … `xxl`,
-/// `h1_size`, `h2_size`) stay until the screens adopt the named steps, with the
-/// values of the step they correspond to where there is one.
+/// Fonts and the Precision Studio type scale (`typography` in `docs/design/tokens.yaml`).
+///
+/// Note on Stage 1a -> 1b transition: `sans` and `display` stay aligned with the
+/// bundled font files registered in `media_tagger_gpui::ui::fonts` (`Plus Jakarta Sans`
+/// and `Sora`) during Stage 1a so font registration tests stay green; Stage 1b switches
+/// `sans` to `Inter` and removes `display`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Typography {
-    /// The family of the interface (Plus Jakarta Sans), in fallback order. The adapter
-    /// registers the bundled fonts (`ui::fonts`).
+    /// The interface UI family, in fallback order.
     pub sans: &'static [&'static str],
-    /// The family of headings and the product name (Sora), in fallback order.
+    /// Legacy heading family kept aligned with `ui/fonts.rs` until Stage 1b retires Sora.
     pub display: &'static [&'static str],
-    /// Paths, dimensions, counts and shortcuts (JetBrains Mono).
+    /// Paths, dimensions, counts and shortcuts (`JetBrains Mono`).
     pub mono: &'static [&'static str],
     /// The size of `1rem`.
     pub root_size: f32,
     /// The line height of the window's root text style, as a multiple of its size.
     pub root_line_height: f32,
-    /// The size of ordinary text: `body-sm`.
+    /// The size of ordinary text (`body-md`: 13 px).
     pub body_size: f32,
-    /// `text-xs`: `label-md`'s 12/16.
-    pub xs: TextStep,
-    /// `text-sm`: `body-sm`'s 13/18.
-    pub sm: TextStep,
-    /// `text-base`: `body-sm`'s 13/18.
-    pub base: TextStep,
-    /// `text-lg`, 18/28: no step of the design system, kept for the dialog headings
-    /// until their screens move to `title` or `heading_section`.
-    pub lg: TextStep,
-    /// `text-xl`: `headline-md`'s 20/28.
-    pub xl: TextStep,
-    /// `text-2xl`: `headline-lg`'s 24/32.
-    pub xxl: TextStep,
-    /// `label-sm`, 11/14 at semibold: badges.
-    pub label_sm: TextStep,
-    /// `label-md`, 12/16 at semibold: labels.
-    pub label_md: TextStep,
-    /// `label-lg`, 14/20 at semibold: navigation links, buttons.
-    pub label_lg: TextStep,
-    /// `body-sm`, 13/18 at regular: ordinary text.
-    pub body_sm: TextStep,
-    /// `body-md`, 14/20 at regular.
+    /// `page-title`: 20/26 at semibold (600).
+    pub page_title: TextStep,
+    /// `section-title`: 15/20 at semibold (600).
+    pub section_title: TextStep,
+    /// `card-title`: 14/20 at semibold (600).
+    pub card_title: TextStep,
+    /// `body-md`: 13/19 at regular (400).
     pub body_md: TextStep,
-    /// `title-md`, 16/24 at semibold: titles inside a surface.
-    pub title: TextStep,
-    /// `headline-md`, 20/28 at the heading weight in the display family: the heading of
-    /// a section.
-    pub heading_section: TextStep,
-    /// `headline-lg`, 24/32 at the heading weight in the display family: the heading of
-    /// a page.
-    pub heading_page: TextStep,
-    /// `mono-sm`, 12/16 at medium in the mono family.
+    /// `body-sm`: 12/17 at regular (400).
+    pub body_sm: TextStep,
+    /// `label-md`: 13/18 at medium (500).
+    pub label_md: TextStep,
+    /// `label-sm`: 12/16 at medium (500).
+    pub label_sm: TextStep,
+    /// `label-xs`: 11/14 at semibold (600).
+    pub label_xs: TextStep,
+    /// `mono-md`: 12/17 at regular (400), tabular numbers.
+    pub mono_md: TextStep,
+    /// `mono-sm`: 11/15 at medium (500), tabular numbers.
     pub mono_sm: TextStep,
-    /// The size of a page heading (`h1`): `heading_page`.
-    pub h1_size: f32,
-    /// The size of a dialog heading (`h2`, `h3`), 18: kept until the dialogs move to
-    /// the named steps.
-    pub h2_size: f32,
-    /// The weight of every heading, drawn in the display family.
+    /// Heading weight (600).
     pub heading_weight: f32,
-    /// Medium.
+    /// Medium (500).
     pub weight_medium: f32,
-    /// Semibold.
+    /// Semibold (600).
     pub weight_semibold: f32,
-    /// Bold.
+    /// Bold (700).
     pub weight_bold: f32,
 }
 
@@ -746,6 +846,20 @@ mod tests {
         assert!(color.is_opaque());
         assert_eq!(color.with_alpha_percent(25).to_rgba_u32(), 0x14161840);
         assert!(!Rgba::TRANSPARENT.is_opaque());
+
+        let alpha = Rgba::rgba(0x4f46e51a);
+        assert_eq!(
+            alpha,
+            Rgba {
+                r: 0x4f,
+                g: 0x46,
+                b: 0xe5,
+                a: 0x1a
+            }
+        );
+        assert_eq!(alpha.to_rgba_u32(), 0x4f46e51a);
+        assert!(!alpha.is_opaque());
+        assert_eq!(Rgba::rgba(0x141618ff), color);
     }
 
     #[test]
@@ -764,6 +878,10 @@ mod tests {
         );
         assert_eq!(white.mix_srgb(100, black), white);
         assert_eq!(white.mix_srgb(0, black), black);
+
+        assert_eq!(Rgba::rgba(0x00000000).over(white), white);
+        assert_eq!(Rgba::rgba(0x123456ff).over(white), Rgba::hex(0x123456));
+        assert_eq!(Rgba::rgba(0x00000080).over(white), Rgba::hex(0x7f7f7f));
     }
 
     #[test]
@@ -884,119 +1002,132 @@ mod tests {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
-    /// The design system's text pairs reach 4.5:1 in every palette and mode: `on_surface`
-    /// on the surface and every container step, `on_surface_variant` on the surface and
-    /// on cards ([`ThemeTokens::island_fill`]), each `on_*` on its own fill, and
-    /// `primary` as text on the surface, cards and `surface_container_high`.
-    /// The YAML is canonical, so a pair below 4.5:1 is listed in `KNOWN_BELOW` and
-    /// reported rather than changed here. A listed pair that starts to pass fails the
-    /// test, so the list cannot go stale.
+    /// Precision Studio v3.1 WCAG contrast guarantees across all 8 themes:
+    /// - AAA (>= 7.0:1): `text_primary` on `bg_canvas` and `bg_surface`.
+    /// - AA (>= 4.5:1): `text_primary` on `bg_sidebar`/`bg_input`/`bg_elevated`/`bg_hover`;
+    ///   `text_secondary` and `text_muted` on `bg_canvas`/`bg_surface`/`bg_elevated`/`bg_sidebar`;
+    ///   `on_accent` on `accent` and `accent_hover`;
+    ///   `on_danger` on `danger_solid` and `danger_solid_hover`;
+    ///   `accent_text`, `favorite` and `danger` on their `*-subtle` pills composited over
+    ///   `bg_surface`;
+    ///   `tooltip_text` on `tooltip_bg`;
+    ///   `stage_control_text` on `stage_control_bg`/`stage_control_hover`;
+    ///   `stage_video_text` on `stage_video_scrim` composited over `stage_bg`.
     #[test]
-    fn every_text_colour_meets_4_5_to_1_on_its_surfaces_in_every_palette() {
-        const KNOWN_BELOW: &[(&str, &str, &str)] = &[];
+    fn every_text_colour_meets_wcag_aa_and_aaa_in_every_palette() {
         let mut failures = Vec::new();
         for tokens in ThemeTokens::ALL {
             let theme = format!("{} {}", tokens.palette.css_name(), tokens.name.css_name());
-            let roles = &tokens.roles;
-            let mut pairs: Vec<(&str, Rgba, &str, Rgba)> = Vec::new();
-            for (surface, fill) in [
-                ("surface", roles.surface),
-                ("surface-container-lowest", roles.surface_container_lowest),
-                ("surface-container-low", roles.surface_container_low),
-                ("surface-container", roles.surface_container),
-                ("surface-container-high", roles.surface_container_high),
-                ("surface-container-highest", roles.surface_container_highest),
-            ] {
-                pairs.push(("on-surface", roles.on_surface, surface, fill));
-            }
-            for (text, fg, fill_name, fill) in [
-                (
-                    "on-surface-variant",
-                    roles.on_surface_variant,
-                    "surface",
-                    roles.surface,
-                ),
-                (
-                    "on-background",
-                    roles.on_background,
-                    "background",
-                    roles.background,
-                ),
-                ("on-primary", roles.on_primary, "primary", roles.primary),
-                (
-                    "on-secondary",
-                    roles.on_secondary,
-                    "secondary",
-                    roles.secondary,
-                ),
-                ("on-tertiary", roles.on_tertiary, "tertiary", roles.tertiary),
-                ("on-error", roles.on_error, "error", roles.error),
-                (
-                    "on-primary-container",
-                    roles.on_primary_container,
-                    "primary-container",
-                    roles.primary_container,
-                ),
-                (
-                    "on-secondary-container",
-                    roles.on_secondary_container,
-                    "secondary-container",
-                    roles.secondary_container,
-                ),
-                (
-                    "on-error-container",
-                    roles.on_error_container,
-                    "error-container",
-                    roles.error_container,
-                ),
-                (
-                    "inverse-on-surface",
-                    roles.inverse_on_surface,
-                    "inverse-surface",
-                    roles.inverse_surface,
-                ),
-                ("on-accent", roles.on_accent, "accent", roles.accent),
-                ("on-success", roles.on_success, "success", roles.success),
-                ("on-warning", roles.on_warning, "warning", roles.warning),
-            ] {
-                pairs.push((text, fg, fill_name, fill));
-            }
-            // `primary` is also text and icons on the application background, cards
-            // and raised rows (links, the active segment's outline, selected chips),
-            // and muted text sits on cards as well as on the surface.
-            let card = tokens.island_fill();
-            for (surface, fill) in [
-                ("surface", roles.surface),
-                ("card", card),
-                ("surface-container-high", roles.surface_container_high),
-            ] {
-                pairs.push(("primary", roles.primary, surface, fill));
-            }
-            pairs.push(("on-surface-variant", roles.on_surface_variant, "card", card));
+            let r = &tokens.roles;
 
-            for (text, fg, surface, bg) in pairs {
+            let aaa_pairs = [
+                ("text-primary", r.text_primary, "bg-canvas", r.bg_canvas),
+                ("text-primary", r.text_primary, "bg-surface", r.bg_surface),
+            ];
+            for (text, fg, surface, bg) in aaa_pairs {
                 assert!(
                     fg.is_opaque() && bg.is_opaque(),
                     "{theme}: {text} on {surface}"
                 );
                 let ratio = contrast(fg, bg);
-                let known = KNOWN_BELOW
-                    .iter()
-                    .any(|&(t, a, b)| t == theme && a == text && b == surface);
-                match (ratio >= 4.5, known) {
-                    (true, false) | (false, true) => {}
-                    (false, false) => {
-                        failures.push(format!("{theme}: {text} on {surface}: {ratio:.2}:1"))
-                    }
-                    (true, true) => failures.push(format!(
-                        "{theme}: {text} on {surface} passes now ({ratio:.2}:1): drop it from KNOWN_BELOW"
-                    )),
+                if ratio < 7.0 {
+                    failures.push(format!(
+                        "{theme}: {text} on {surface}: {ratio:.2}:1 (expected >= 7.0:1 AAA)"
+                    ));
+                }
+            }
+
+            let aa_pairs = [
+                ("text-primary", r.text_primary, "bg-sidebar", r.bg_sidebar),
+                ("text-primary", r.text_primary, "bg-input", r.bg_input),
+                ("text-primary", r.text_primary, "bg-elevated", r.bg_elevated),
+                ("text-primary", r.text_primary, "bg-hover", r.bg_hover),
+                ("text-secondary", r.text_secondary, "bg-canvas", r.bg_canvas),
+                (
+                    "text-secondary",
+                    r.text_secondary,
+                    "bg-surface",
+                    r.bg_surface,
+                ),
+                (
+                    "text-secondary",
+                    r.text_secondary,
+                    "bg-elevated",
+                    r.bg_elevated,
+                ),
+                (
+                    "text-secondary",
+                    r.text_secondary,
+                    "bg-sidebar",
+                    r.bg_sidebar,
+                ),
+                ("text-muted", r.text_muted, "bg-canvas", r.bg_canvas),
+                ("text-muted", r.text_muted, "bg-surface", r.bg_surface),
+                ("text-muted", r.text_muted, "bg-elevated", r.bg_elevated),
+                ("text-muted", r.text_muted, "bg-sidebar", r.bg_sidebar),
+                ("on-accent", r.on_accent, "accent", r.accent),
+                ("on-accent", r.on_accent, "accent-hover", r.accent_hover),
+                ("on-danger", r.on_danger, "danger-solid", r.danger_solid),
+                (
+                    "on-danger",
+                    r.on_danger,
+                    "danger-solid-hover",
+                    r.danger_solid_hover,
+                ),
+                (
+                    "accent-text",
+                    r.accent_text,
+                    "accent-subtle over bg-surface",
+                    r.accent_subtle.over(r.bg_surface),
+                ),
+                (
+                    "favorite",
+                    r.favorite,
+                    "favorite-subtle over bg-surface",
+                    r.favorite_subtle.over(r.bg_surface),
+                ),
+                (
+                    "danger",
+                    r.danger,
+                    "danger-subtle over bg-surface",
+                    r.danger_subtle.over(r.bg_surface),
+                ),
+                ("tooltip-text", r.tooltip_text, "tooltip-bg", r.tooltip_bg),
+                (
+                    "stage-control-text",
+                    r.stage_control_text,
+                    "stage-control-bg",
+                    r.stage_control_bg,
+                ),
+                (
+                    "stage-control-text",
+                    r.stage_control_text,
+                    "stage-control-hover",
+                    r.stage_control_hover,
+                ),
+                (
+                    "stage-video-text",
+                    r.stage_video_text,
+                    "stage-video-scrim over stage-bg",
+                    r.stage_video_scrim.over(r.stage_bg),
+                ),
+            ];
+            for (text, fg, surface, bg) in aa_pairs {
+                assert!(
+                    fg.is_opaque() && bg.is_opaque(),
+                    "{theme}: {text} on {surface}"
+                );
+                let ratio = contrast(fg, bg);
+                if ratio < 4.5 {
+                    failures.push(format!(
+                        "{theme}: {text} on {surface}: {ratio:.2}:1 (expected >= 4.5:1 AA)"
+                    ));
                 }
             }
         }
         assert!(
             failures.is_empty(),
-            "contrast below 4.5:1:\n{}",
+            "contrast failures:\n{}",
             failures.join("\n")
         );
     }
@@ -1008,9 +1139,10 @@ mod tests {
         for curve in [
             CubicBezier::LINEAR,
             CubicBezier::EASE_OUT,
-            MOTION.ease,
-            MOTION.feedback_ease,
-            MOTION.exit_ease,
+            CubicBezier::EASE_IN,
+            MOTION.easings.out,
+            MOTION.easings.ease_in,
+            MOTION.easings.linear,
         ] {
             assert_eq!(curve.sample(0.0), 0.0);
             assert_eq!(curve.sample(1.0), 1.0);
@@ -1024,30 +1156,7 @@ mod tests {
             }
         }
         assert!((CubicBezier::LINEAR.sample(0.3) - 0.3).abs() < 1e-4);
-        // ease-out and the entrance's cubic-bezier(0.2, 0, 0, 1) run ahead of linear,
-        // the exit's cubic-bezier(0.3, 0, 1, 1) behind it.
-        assert!(CubicBezier::EASE_OUT.sample(0.5) > 0.5);
-        assert!(MOTION.ease.sample(0.5) > 0.8);
-        assert!(MOTION.exit_ease.sample(0.5) < 0.4);
-    }
-
-    /// D11: `shadow-xl` dark, `shadow-lg` light, on an opaque island fill.
-    #[test]
-    fn an_island_takes_the_shadow_and_fill_of_its_mode() {
-        for tokens in ThemeTokens::ALL {
-            let (offset, fill) = match tokens.name {
-                ThemeName::Light => (10.0, tokens.roles.surface_container_lowest),
-                ThemeName::Dark => (20.0, tokens.roles.surface_container),
-            };
-            assert_eq!(tokens.island_shadow()[0].offset_y, offset);
-            assert_eq!(tokens.island_shadow().len(), 2);
-            // Tailwind's layers pull in (a negative spread): the shadow falls below the
-            // island and never shows as a halo beside it.
-            for layer in tokens.island_shadow() {
-                assert!(layer.spread < 0.0, "{:?}: {layer:?}", tokens.name);
-            }
-            assert_eq!(tokens.island_fill(), fill);
-            assert!(fill.is_opaque());
-        }
+        assert!(MOTION.easings.out.sample(0.5) > 0.8);
+        assert!(MOTION.easings.ease_in.sample(0.5) < 0.4);
     }
 }

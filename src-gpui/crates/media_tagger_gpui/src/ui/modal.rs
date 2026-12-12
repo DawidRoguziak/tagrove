@@ -85,7 +85,12 @@ impl ModalState {
         .detach();
         let origin = cx.background_executor().now();
         Self {
-            presence: ModalPresence::new(false, cx.reduce_motion(), motion, Duration::ZERO),
+            presence: ModalPresence::new(
+                false,
+                super::motion::effective_reduce_motion(cx),
+                motion,
+                Duration::ZERO,
+            ),
             layer: None,
             close_on_escape: true,
             close_on_overlay_click: true,
@@ -135,7 +140,8 @@ impl ModalState {
         if self.presence.is_open() == open {
             return;
         }
-        self.presence.set_reduced_motion(cx.reduce_motion());
+        self.presence
+            .set_reduced_motion(super::motion::effective_reduce_motion(cx));
         let now = self.now(cx);
         let timer = self.presence.set_open(open, now);
         self.timer = timer.map(|(generation, duration)| {
@@ -278,7 +284,7 @@ pub fn header(
             header.child(
                 Icon::new(icon)
                     .size(HEADER_ICON_SIZE)
-                    .color(color(roles.primary)),
+                    .color(color(roles.accent_text)),
             )
         })
         .child(title(theme, text))
@@ -289,7 +295,7 @@ pub fn header(
                         .flex_none()
                         .w(px(1.))
                         .h(px(20.))
-                        .bg(color(roles.outline_variant)),
+                        .bg(color(roles.border_subtle)),
                 )
                 .child(badge)
         })

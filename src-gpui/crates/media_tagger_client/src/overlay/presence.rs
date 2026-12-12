@@ -34,18 +34,17 @@ pub struct ModalMotion {
 impl ModalMotion {
     /// Every modal except the lightbox.
     pub const DEFAULT: Self = Self {
-        entrance: MOTION.entrance,
-        exit: MOTION.exit,
-        ease: MOTION.ease,
-        exit_ease: MOTION.exit_ease,
+        entrance: MOTION.durations.panel,
+        exit: MOTION.durations.snappy,
+        ease: MOTION.easings.out,
+        exit_ease: MOTION.easings.ease_in,
     };
     /// `[data-lightbox-backdrop]`.
     pub const LIGHTBOX: Self = Self {
-        entrance: MOTION.lightbox_entrance,
-        exit: MOTION.lightbox_exit,
-        // The lightbox keeps one curve both ways (plan new-design-v2, D19).
-        ease: MOTION.ease,
-        exit_ease: MOTION.ease,
+        entrance: MOTION.durations.lightbox_enter,
+        exit: MOTION.durations.lightbox_exit,
+        ease: MOTION.easings.out,
+        exit_ease: MOTION.easings.ease_in,
     };
 }
 
@@ -289,10 +288,10 @@ mod tests {
         assert!(!presence.is_present());
 
         let timer = presence.set_open(true, MS(10));
-        assert_eq!(timer, Some((2, MS(220))));
+        assert_eq!(timer, Some((2, MS(150))));
         assert_eq!(presence.phase(), Phase::Opening);
         assert_eq!(presence.opacity(MS(10)), 0.0);
-        assert!(presence.opacity(MS(120)) > 0.8, "the entrance decelerates");
+        assert!(presence.opacity(MS(85)) > 0.8, "the entrance decelerates");
         assert!(presence.finish(2));
         assert_eq!(presence.phase(), Phase::Open);
         assert_eq!(presence.opacity(MS(500)), 1.0);
@@ -319,9 +318,9 @@ mod tests {
         presence.set_open(false, MS(1000)).expect("a fade");
 
         let start = presence.opacity(MS(1000));
-        let middle = presence.opacity(MS(1075));
-        let late = presence.opacity(MS(1120));
-        let end = presence.opacity(MS(1150));
+        let middle = presence.opacity(MS(1055));
+        let late = presence.opacity(MS(1090));
+        let end = presence.opacity(MS(1110));
         assert!((start - 1.0).abs() < 1e-6);
         assert!(middle < 1.0, "the fade has begun: {middle}");
         assert!(
@@ -331,22 +330,21 @@ mod tests {
         assert!(end.abs() < 1e-3, "the fade ends transparent: {end}");
     }
 
-    /// Port of "retains visible values for 100 ms", with the exit of design v2 (150 ms).
     #[test]
     fn closing_stays_present_for_the_exit_duration() {
         let mut presence = ModalPresence::new(true, false, ModalMotion::DEFAULT, MS(0));
         presence.finish(presence.generation());
         let (generation, duration) = presence.set_open(false, MS(150)).expect("a fade");
-        assert_eq!(duration, MS(150));
+        assert_eq!(duration, MS(110));
         assert_eq!(presence.phase(), Phase::Closing);
         assert!(presence.is_present());
         assert_eq!(presence.opacity(MS(150)), 1.0);
         assert!(
-            presence.opacity(MS(225)) > 0.5,
+            presence.opacity(MS(205)) > 0.5,
             "the exit accelerates: half its time leaves most of the opacity"
         );
-        assert!(!presence.is_settled(MS(299)));
-        assert!(presence.is_settled(MS(300)));
+        assert!(!presence.is_settled(MS(259)));
+        assert!(presence.is_settled(MS(260)));
         assert!(presence.finish(generation));
         assert!(!presence.is_present());
     }
@@ -391,11 +389,11 @@ mod tests {
     #[test]
     fn setting_the_same_state_starts_nothing() {
         let mut presence = ModalPresence::new(true, false, ModalMotion::LIGHTBOX, MS(0));
-        assert_eq!(presence.timer(), Some((1, MS(75))));
+        assert_eq!(presence.timer(), Some((1, MS(90))));
         assert_eq!(presence.set_open(true, MS(5)), None);
         assert_eq!(presence.generation(), 1);
         presence.finish(1);
-        assert_eq!(presence.set_open(false, MS(9)).map(|t| t.1), Some(MS(50)));
+        assert_eq!(presence.set_open(false, MS(9)).map(|t| t.1), Some(MS(70)));
     }
 
     #[test]

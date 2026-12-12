@@ -57,15 +57,15 @@ pub struct ProgressVisuals {
 pub fn progress_visuals(tokens: &ThemeTokens) -> ProgressVisuals {
     let roles = &tokens.roles;
     ProgressVisuals {
-        track: roles.surface_container_highest,
-        fill: roles.primary,
-        label: roles.on_surface,
+        track: roles.bg_active,
+        fill: roles.accent,
+        label: roles.text_primary,
         height: 6.0,
         radius: 3.0,
         max_width: 420.0,
         gap: 12.0,
-        label_size: TYPOGRAPHY.xs.size,
-        label_line_height: TYPOGRAPHY.xs.line_height_px(),
+        label_size: TYPOGRAPHY.label_sm.size,
+        label_line_height: TYPOGRAPHY.label_sm.line_height_px(),
         stripe_width: 0.11,
         stripe_period_ms: 5000,
     }
@@ -94,9 +94,9 @@ mod tests {
     #[test]
     fn the_bar_is_a_primary_pill_on_the_highest_container() {
         let visuals = progress_visuals(&DARK);
-        assert_eq!(visuals.fill, DARK.roles.primary);
-        assert_eq!(visuals.track, DARK.roles.surface_container_highest);
-        assert_eq!(visuals.label, DARK.roles.on_surface);
+        assert_eq!(visuals.fill, DARK.roles.accent);
+        assert_eq!(visuals.track, DARK.roles.bg_active);
+        assert_eq!(visuals.label, DARK.roles.text_primary);
         assert_eq!(
             (visuals.height, visuals.radius, visuals.max_width),
             (6.0, 3.0, 420.0)

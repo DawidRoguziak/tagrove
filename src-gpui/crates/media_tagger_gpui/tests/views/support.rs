@@ -93,6 +93,7 @@ pub mod shell_helpers {
                     theme,
                     palette: Default::default(),
                     language: Language::En,
+                    motion: Default::default(),
                 },
                 backend: self.backend.clone(),
                 prefs: self.prefs.clone(),

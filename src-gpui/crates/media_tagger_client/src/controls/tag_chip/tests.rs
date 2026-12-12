@@ -89,8 +89,8 @@ fn the_icon_and_the_remove_button_widen_a_chip() {
 fn a_tag_without_colours_keeps_the_look_of_its_place() {
     for theme in themes() {
         let roles = &theme.tokens().roles;
-        let themed = (roles.surface_container_high, roles.on_surface);
-        let colors = tag_chip_colors(TagStyle::default(), roles, themed, roles.surface);
+        let themed = (roles.bg_elevated, roles.text_primary);
+        let colors = tag_chip_colors(TagStyle::default(), roles, themed, roles.bg_canvas);
         assert_eq!((colors.background, colors.text), themed);
         assert!(!colors.custom_background && !colors.custom_text);
     }
@@ -100,12 +100,12 @@ fn a_tag_without_colours_keeps_the_look_of_its_place() {
 fn a_tags_own_colours_win_and_a_lone_background_gets_a_readable_ink() {
     for theme in themes() {
         let roles = &theme.tokens().roles;
-        let themed = (roles.surface_container_high, roles.on_surface);
+        let themed = (roles.bg_elevated, roles.text_primary);
         let both = TagStyle {
             text_color: Some(0x11_22_33_ff),
             bg_color: Some(0xaa_bb_cc_ff),
         };
-        let colors = tag_chip_colors(both, roles, themed, roles.surface);
+        let colors = tag_chip_colors(both, roles, themed, roles.bg_canvas);
         assert_eq!(colors.background, rgba_of(0xaa_bb_cc_ff));
         assert_eq!(colors.text, rgba_of(0x11_22_33_ff));
 
@@ -114,7 +114,7 @@ fn a_tags_own_colours_win_and_a_lone_background_gets_a_readable_ink() {
             text_color: Some(0x11_22_33_ff),
             bg_color: None,
         };
-        let colors = tag_chip_colors(text_only, roles, themed, roles.surface);
+        let colors = tag_chip_colors(text_only, roles, themed, roles.bg_canvas);
         assert_eq!(colors.background, themed.0);
         assert!(!colors.custom_background && colors.custom_text);
 
@@ -129,7 +129,7 @@ fn a_tags_own_colours_win_and_a_lone_background_gets_a_readable_ink() {
                 text_color: None,
                 bg_color: Some(bg),
             };
-            let colors = tag_chip_colors(style, roles, themed, roles.surface);
+            let colors = tag_chip_colors(style, roles, themed, roles.bg_canvas);
             let ground = relative_luminance([(bg >> 24) as u8, (bg >> 16) as u8, (bg >> 8) as u8]);
             let luminance = |color: Rgba| relative_luminance([color.r, color.g, color.b]);
             let (light, dark) = text_candidates(roles);
@@ -162,13 +162,13 @@ fn a_translucent_background_is_read_over_the_surface_it_stands_on() {
         style,
         &dark.tokens().roles,
         (Rgba::TRANSPARENT, Rgba::TRANSPARENT),
-        dark.tokens().roles.surface,
+        dark.tokens().roles.bg_canvas,
     );
     let on_light = tag_chip_colors(
         style,
         &light.tokens().roles,
         (Rgba::TRANSPARENT, Rgba::TRANSPARENT),
-        light.tokens().roles.surface,
+        light.tokens().roles.bg_canvas,
     );
     let luminance = |color: Rgba| relative_luminance([color.r, color.g, color.b]);
     assert!(luminance(on_dark.text) > 0.5);
@@ -192,8 +192,8 @@ fn the_candidates_are_light_then_dark_in_both_themes() {
 fn a_category_badge_takes_its_background_its_text_tint_or_the_accent() {
     for theme in themes() {
         let roles = &theme.tokens().roles;
-        let surface = roles.surface_container;
-        let accent = roles.primary;
+        let surface = roles.bg_surface;
+        let accent = roles.accent_text;
         const BACKGROUND: u32 = 0x3366_ccff;
         const TEXT: u32 = 0xcc88_00ff;
 

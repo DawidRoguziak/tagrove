@@ -75,6 +75,7 @@ impl Fixture {
                 theme: ThemeName::Dark,
                 palette: Default::default(),
                 language: Language::En,
+                motion: Default::default(),
             },
             backend: self.backend.clone(),
             prefs: self.prefs.clone(),
@@ -246,6 +247,7 @@ fn cards_fit_the_window(widths: &[f32], cx: &mut TestAppContext) {
                 .with_theme(ThemeName::Dark)
                 .with_palette(media_tagger_client::theme::Palette::Indigo)
                 .with_language(language)
+                .with_motion(media_tagger_client::prefs::MotionPreference::System)
         );
         assert!(!view.read_with(&cx, |view, _| view.language_list_open()));
 
@@ -695,7 +697,7 @@ fn the_navigation_links_are_as_high_as_their_label_lines_make_them(cx: &mut Test
     let fixture = Fixture::with_root();
     let (_window, mut cx) = open_settings(&fixture, cx);
     assert_eq!(layout::nav::ICON_SIZE, 18.0);
-    assert_eq!(layout::nav::LINK_HEIGHT, 40.0);
+    assert_eq!(layout::nav::LINK_HEIGHT, 38.0);
 
     let nav = bounds(settings::NAV_SELECTOR, &mut cx);
     let viewport = cx.update(|window, _| window.viewport_size());
@@ -720,12 +722,12 @@ fn the_navigation_links_are_as_high_as_their_label_lines_make_them(cx: &mut Test
         .map(|section| bounds(&settings::nav_link_id(*section), &mut cx))
         .collect();
     for link in &links {
-        assert_eq!(link.size.height, gpui::px(40.0));
+        assert_eq!(link.size.height, gpui::px(38.0));
     }
     for pair in links.windows(2) {
-        assert_eq!(pair[1].top() - pair[0].top(), gpui::px(44.0));
+        assert_eq!(pair[1].top() - pair[0].top(), gpui::px(42.0));
     }
-    // Eight links, seven gaps, the padding and the border: the box ends 490 px from the
+    // Eight links, seven gaps, the padding and the border: the box ends 467 px from the
     // top of the window.
     let count = SettingsSection::ALL.len() as f32;
     assert_eq!(
@@ -737,7 +739,7 @@ fn the_navigation_links_are_as_high_as_their_label_lines_make_them(cx: &mut Test
                 + 2.0
         )
     );
-    assert_eq!(nav.bottom(), gpui::px(490.0));
+    assert_eq!(nav.bottom(), gpui::px(467.0));
 }
 
 /// An activated link moves the focus to its page, which is no tab stop itself, and the
@@ -1074,8 +1076,8 @@ fn the_settings_header_is_an_84_pixel_card(cx: &mut TestAppContext) {
     let (_window, mut cx) = open_settings(&fixture, cx);
     let header = bounds(settings::HEADER_SELECTOR, &mut cx);
     let heading = bounds(settings::HEADING_SELECTOR, &mut cx);
-    // 1 + 16 + 32 + 18 + 16 + 1.
-    assert_eq!(header.size.height, gpui::px(84.), "{header:?}");
+    // 1 + 16 + 26 + 17 + 16 + 1.
+    assert_eq!(header.size.height, gpui::px(77.), "{header:?}");
     // At most 1152 px wide and centred: (1440 - 1152) / 2 from the left.
     let viewport = cx.update(|window, _| window.viewport_size());
     let width =
@@ -1088,9 +1090,9 @@ fn the_settings_header_is_an_84_pixel_card(cx: &mut TestAppContext) {
             gpui::px(settings_header::TOP)
         )
     );
-    // The heading starts at the padding, a `headline-lg` line.
+    // The heading starts at the padding, a `page_title` line.
     assert_eq!(heading.top(), header.top() + gpui::px(17.));
-    assert_eq!(heading.size.height, gpui::px(32.));
+    assert_eq!(heading.size.height, gpui::px(26.));
     // The page below starts under the header.
     let body = bounds(settings::BODY_SELECTOR, &mut cx);
     assert_eq!(body.top(), header.bottom());
@@ -1107,7 +1109,7 @@ fn the_settings_header_is_an_84_pixel_card(cx: &mut TestAppContext) {
         header.right(),
         gpui::px(media_tagger_gpui::window::WINDOW_MIN_SIZE.0 - settings_header::SIDE)
     );
-    assert_eq!(header.size.height, gpui::px(84.));
+    assert_eq!(header.size.height, gpui::px(77.));
 }
 
 /// Rests the pointer on `selector` for the delay of a tooltip and says whether the

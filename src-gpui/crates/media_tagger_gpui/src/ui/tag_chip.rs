@@ -141,7 +141,7 @@ pub fn icon_element(
             .size(px(size))
             .rounded(px(size / 2.0))
             .bg(color(
-                theme.tokens().roles.on_surface.with_alpha_percent(12),
+                theme.tokens().roles.text_primary.with_alpha_percent(12),
             ))
             .into_any_element(),
     }

@@ -38,12 +38,12 @@ pub const TYPE_MAX: usize = 256;
 pub const DRAG_HOLD_DEFAULT_MS: i64 = 200;
 pub const DRAG_HOLD_MAX_MS: i64 = 3000;
 pub const DRAG_STEPS: i64 = 8;
-pub const DRAG_STEP_MS: i64 = 30;
+pub const DRAG_STEP_MS: i64 = 10;
 /// Pause between the two halves of a click and between repeated clicks, and between the keys
 /// of typed text. Shorter than the double-click time of the window system, long enough to be
-/// events of their own.
-pub const CLICK_DELAY_MS: i64 = 40;
-pub const TYPE_DELAY_MS: i64 = 12;
+/// distinct XTEST events on the local private Xvfb.
+pub const CLICK_DELAY_MS: i64 = 5;
+pub const TYPE_DELAY_MS: i64 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Point {

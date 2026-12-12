@@ -151,6 +151,11 @@ fn the_process_list_skips_zombies_other_groups_and_names_that_are_not_processes(
         live_group_members(fake.path(), 88).expect("members"),
         vec![12]
     );
+    assert!(is_group_alive(fake.path(), 10, 77).expect("leader alive"));
+    // Leader 11 is a zombie, but member 13 is still live in group 77 (fallback scan).
+    assert!(is_group_alive(fake.path(), 11, 77).expect("fallback member alive"));
+    // Missing leader and no live members in group 99.
+    assert!(!is_group_alive(fake.path(), 99, 99).expect("empty group"));
 }
 
 fn marker(directory: &Path) -> PathBuf {

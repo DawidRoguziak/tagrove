@@ -130,16 +130,48 @@ fn a_restart_scans_the_marked_root_only(cx: &mut Cx<'_>) -> Check {
         false,
         None,
     )?;
-    let stash = media_file(cx, "../stash")?;
-    std::fs::create_dir_all(&stash).map_err(|error| fsx::node_message(&error, "mkdir", &stash))?;
-    fixtures::create_playable_fixtures(&stash, "new", None)?;
-    session_files::copy_media(
-        &manifest,
-        "../stash/new-1.mp4",
-        "root-a/new.mp4",
-        false,
-        None,
-    )?;
+    // Reuse the session's cached playable MP4 when already built by an earlier spec, or encode
+    // one short MP4 on a standalone `--spec startup` run instead of encoding all three fixtures.
+    let template_mp4 = media_file(cx, "../seed-template/playable-1.mp4")?;
+    if template_mp4.is_file() {
+        session_files::copy_media(
+            &manifest,
+            "../seed-template/playable-1.mp4",
+            "root-a/new.mp4",
+            false,
+            None,
+        )?;
+    } else {
+        let stash = media_file(cx, "../stash")?;
+        std::fs::create_dir_all(&stash)
+            .map_err(|error| fsx::node_message(&error, "mkdir", &stash))?;
+        let new_mp4 = stash.join("new-1.mp4");
+        fixtures::run_ffmpeg(&[
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=64x48:rate=8",
+            "-t",
+            "1",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "8",
+            "-an",
+            "-y",
+            &new_mp4.to_string_lossy(),
+        ])?;
+        session_files::copy_media(
+            &manifest,
+            "../stash/new-1.mp4",
+            "root-a/new.mp4",
+            false,
+            None,
+        )?;
+    }
     let before = cx.probe()?;
     check_eq!(
         before.at("library.results"),
@@ -249,6 +281,5 @@ fn the_database_holds_what_the_scans_indexed(cx: &mut Cx<'_>) -> Check {
         .map(|row| json!([below(&media, &row["path"]), row["auto"]]))
         .collect();
     check_eq!(relative, [["root-a", 0], ["root-b", 0]]);
-    cx.restart(None)?;
     Ok(())
 }

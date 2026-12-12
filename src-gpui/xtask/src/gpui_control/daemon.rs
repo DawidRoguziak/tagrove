@@ -54,7 +54,7 @@ use super::{
     launch::{begin_launch, spawn_application},
     lock::{acquire_lock, release_lock, Lock, LockOwner, GPUI_CONTROL_LOCK},
     probe_channel::{Request, PROBE_PROTOCOL},
-    procs::{live_group_members, OwnedChild, OwnedChildren, SpawnError},
+    procs::{is_group_alive, OwnedChild, OwnedChildren, SpawnError},
     queue::{CommandQueue, SESSION_STOPPING},
     scratch::{
         profile_directory, real_tmpdir, remove_owned_scratch, reset_scenario_state, SCRATCH_PREFIX,
@@ -84,9 +84,13 @@ pub const EXIT_WITH_STDIN: &str = "--exit-with-stdin";
 /// Above the longest command: an idle wait of two minutes after an input.
 pub const SOCKET_TIMEOUT_MS: u64 = 180_000;
 const WINDOW_TIMEOUT_MS: u64 = 30_000;
+const WINDOW_POLL_MS: u64 = 15;
 const SETTLE_TIMEOUT_MS: u64 = 20_000;
-const SETTLE_INTERVAL_MS: u64 = 200;
+const SETTLE_INTERVAL_MS: u64 = 25;
 const XVFB_READY_TIMEOUT_MS: u64 = 15_000;
+/// Cap Mesa llvmpipe rasterizer threads when unset so software EGL keeps enough threads to
+/// stay under GPUI's 16 ms Xvfb frame tick without spawning one thread per core on large hosts.
+const MAX_DEFAULT_LP_NUM_THREADS: usize = 8;
 const XVFB_ATTEMPTS: usize = 10;
 /// The most a client may write before its line ends (JavaScript characters).
 const REQUEST_MAX: usize = 16_000;
@@ -603,7 +607,7 @@ impl Daemon {
         self.set_manifest("display", string(format!(":{number}")));
         let display_pid = guard(&self.display).as_ref().map(|display| display.pid);
         self.set_manifest("displayPid", Value::from(display_pid));
-        let app_env = session_environment(&process::inherited_env(), &self.manifest_value(), None)?;
+        let app_env = session_environment(&app_base_env(), &self.manifest_value(), None)?;
         guard(&self.work).app_env = Some(app_env);
         self.save_manifest()?;
         let initial = match &self.options.scenario {
@@ -758,9 +762,8 @@ impl Daemon {
         if child.exited() {
             return Ok(false);
         }
-        let members = live_group_members(Path::new("/proc"), child.pid)
-            .map_err(|error| crate::fsx::node_message(&error, "scandir", Path::new("/proc")))?;
-        Ok(!members.is_empty())
+        is_group_alive(Path::new("/proc"), child.pid, child.pid)
+            .map_err(|error| crate::fsx::node_message(&error, "scandir", Path::new("/proc")))
     }
 
     fn display_string(&self) -> String {
@@ -816,6 +819,10 @@ impl Daemon {
             },
             file,
         )
+    }
+
+    fn capture_settle(&self, file: &Path) -> Result<ImageInfo, String> {
+        capture::capture_raw(&self.xtool, file)
     }
 
     fn data_dir(&self) -> Result<PathBuf, String> {
@@ -954,11 +961,11 @@ impl Daemon {
         } else {
             None
         };
-        let settle_file = scratch.join("settle.png");
+        let settle_file = scratch.join("settle.ppm");
         let mut spawned = 0_u64;
         let app_env = match &frames {
             Some(frames) => session_environment(
-                &process::inherited_env(),
+                &app_base_env(),
                 &self.manifest_value(),
                 Some(&frames.to_string_lossy()),
             )?,
@@ -970,7 +977,7 @@ impl Daemon {
         let (baseline, app) = begin_launch(
             &self.xtool,
             &POINTER_HOME,
-            || self.capture(&settle_file),
+            || self.capture_settle(&settle_file),
             |permit| {
                 self.set_manifest(
                     "scenario",
@@ -1027,7 +1034,7 @@ impl Daemon {
                     "No window titled {EXPECTED_WINDOW_TITLE} within {WINDOW_TIMEOUT_MS} ms"
                 ));
             }
-            thread::sleep(Duration::from_millis(100));
+            thread::sleep(Duration::from_millis(WINDOW_POLL_MS));
         }
         let window = now_ms();
         // The application itself says when its window has drawn and nothing is pending. The
@@ -1045,7 +1052,7 @@ impl Daemon {
         let settle_deadline = Instant::now() + Duration::from_millis(SETTLE_TIMEOUT_MS);
         loop {
             fail_if_exited()?;
-            let signature = self.capture(&settle_file)?.signature;
+            let signature = self.capture_settle(&settle_file)?.signature;
             // Whether animated pictures play right now, by the application's own count; the
             // window of a playing animation never draws two equal captures.
             let reply = surface.request(&Request::Probe)?;
@@ -1503,6 +1510,21 @@ impl Daemon {
     }
 }
 
+/// Inherited environment for the E2E application, defaulting `LP_NUM_THREADS` when unset.
+fn app_base_env() -> Env {
+    let mut env = process::inherited_env();
+    apply_default_lp_threads(&mut env);
+    env
+}
+
+fn apply_default_lp_threads(env: &mut Env) {
+    let threads = thread::available_parallelism()
+        .map(|count| count.get().clamp(1, MAX_DEFAULT_LP_NUM_THREADS))
+        .unwrap_or(MAX_DEFAULT_LP_NUM_THREADS);
+    env.entry(std::ffi::OsString::from("LP_NUM_THREADS"))
+        .or_insert_with(|| std::ffi::OsString::from(threads.to_string()));
+}
+
 /// The answer line of a command.
 fn answer_line(result: &Result<Value, String>) -> String {
     let answer = match result {
@@ -1714,6 +1736,26 @@ mod tests {
         assert_eq!(
             answer_line(&Err("no".to_owned())),
             "{\"ok\":false,\"error\":\"no\"}\n"
+        );
+    }
+
+    #[test]
+    fn default_lp_num_threads_caps_llvmpipe_without_overriding_caller() {
+        let mut env = Env::new();
+        apply_default_lp_threads(&mut env);
+        let value = env
+            .get(std::ffi::OsStr::new("LP_NUM_THREADS"))
+            .and_then(|v| v.to_str())
+            .and_then(|s| s.parse::<usize>().ok())
+            .expect("numeric LP_NUM_THREADS");
+        assert!((1..=MAX_DEFAULT_LP_NUM_THREADS).contains(&value));
+
+        let mut preset = Env::new();
+        preset.insert("LP_NUM_THREADS".into(), "2".into());
+        apply_default_lp_threads(&mut preset);
+        assert_eq!(
+            preset.get(std::ffi::OsStr::new("LP_NUM_THREADS")),
+            Some(&std::ffi::OsString::from("2"))
         );
     }
 }

@@ -121,12 +121,14 @@ fn tag_one_tile(cx: &mut Cx<'_>) -> Check {
 /// BackSpace in the empty input pulls the last chip back, so the pair repeats until the draft
 /// is empty.
 fn search_tag(cx: &mut Cx<'_>) -> Check<Snap> {
-    cx.input("click", &["@search-field"])?;
-    for _ in 0..32 {
-        cx.input("keys", &["Control", "a"])?;
-        let snapshot = cx.input("keys", &["BackSpace"])?;
-        if snapshot.str("search.text") == Some("") {
-            break;
+    let focused = cx.input("click", &["@search-field"])?;
+    if focused.str("search.text") != Some("") {
+        for _ in 0..32 {
+            cx.input("keys", &["Control", "a"])?;
+            let snapshot = cx.input("keys", &["BackSpace"])?;
+            if snapshot.str("search.text") == Some("") {
+                break;
+            }
         }
     }
     cx.input("type", &[TAG])?;

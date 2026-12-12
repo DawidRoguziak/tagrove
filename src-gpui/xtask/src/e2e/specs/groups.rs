@@ -46,11 +46,15 @@ pub static GROUPS: Spec = Spec {
     ],
 };
 
-/// The group columns of media.db with the application stopped, then the application again.
-fn group_rows(cx: &mut Cx<'_>) -> Check<Value> {
+/// The group columns of media.db with the application stopped; optionally restarts it again.
+fn group_rows(cx: &mut Cx<'_>, restart: bool) -> Check<Value> {
     cx.halt()?;
     let rows = query(cx, GROUP_SQL);
-    let restarted = cx.restart(None);
+    let restarted = if restart {
+        cx.restart(None).map(|_| ())
+    } else {
+        Ok(())
+    };
     let rows = rows?;
     restarted?;
     Ok(Value::Array(
@@ -108,7 +112,7 @@ fn apply_saves_the_key_and_the_order(cx: &mut Cx<'_>) -> Check {
     let applied = cx.input("click", &["@button:bulk.groupModal.applyGroup"])?;
     check_eq!(applied.at("dock.board"), REORDERED);
     check_eq!(applied.at("notices"), []);
-    let rows = group_rows(cx)?;
+    let rows = group_rows(cx, true)?;
     check_eq!(
         rows,
         [
@@ -138,7 +142,7 @@ fn clearing_the_key_and_applying_removes_the_group(cx: &mut Cx<'_>) -> Check {
     let cleared = cx.input("keys", &["Backspace"])?;
     check_eq!(cleared.at("dock.groupKey"), "");
     cx.input("click", &["@button:bulk.panel.removeGroups"])?;
-    let rows = group_rows(cx)?;
+    let rows = group_rows(cx, false)?;
     check_eq!(rows, []);
     Ok(())
 }

@@ -111,8 +111,16 @@ fn reveal(cx: &mut Cx<'_>, target: &str) -> Check {
 }
 
 fn click_in(cx: &mut Cx<'_>, target: &str) -> Check<Snap> {
-    reveal(cx, target)?;
-    cx.input("click", &[&format!("@{target}")])
+    let at = format!("@{target}");
+    match cx.input("click", &[&at]) {
+        Ok(snapshot) => Ok(snapshot),
+        Err(error) if error.contains("did not draw that target") => {
+            cx.cmd("wheel", &["720", "450", "4"])?;
+            reveal(cx, target)?;
+            cx.input("click", &[&at])
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn type_into(cx: &mut Cx<'_>, target: &str, text: &str) -> Check {
@@ -148,9 +156,9 @@ struct Definitions {
     names: Vec<Value>,
 }
 
-/// Rows of the definitions in media.db, read with the application stopped; the application
-/// starts again on the same profile (in the gallery).
-fn read_definitions(cx: &mut Cx<'_>) -> Check<Definitions> {
+/// Rows of the definitions in media.db, read with the application stopped; optionally starts
+/// the application again on the same profile (in the gallery).
+fn read_definitions(cx: &mut Cx<'_>, restart: bool) -> Check<Definitions> {
     cx.halt()?;
     let definitions = Definitions {
         categories: query(cx, "SELECT id, name FROM tag_categories ORDER BY position, id")?,
@@ -172,7 +180,9 @@ fn read_definitions(cx: &mut Cx<'_>) -> Check<Definitions> {
         )?,
         names: column(&query(cx, "SELECT name FROM tags ORDER BY name")?, "name"),
     };
-    cx.restart(None)?;
+    if restart {
+        cx.restart(None)?;
+    }
     Ok(definitions)
 }
 
@@ -296,7 +306,7 @@ fn cat_gets_the_category_people_and_the_meta_tag_eli(cx: &mut Cx<'_>) -> Check {
 }
 
 fn the_database_holds_the_definitions(cx: &mut Cx<'_>) -> Check {
-    let db = read_definitions(cx)?;
+    let db = read_definitions(cx, true)?;
     check_eq!(
         db.categories,
         [{"id": PEOPLE, "name": "People"}, {"id": TRAITS, "name": "Traits"}]
@@ -474,11 +484,15 @@ fn the_bulk_dock_tags_two_tiles_in_a_category(cx: &mut Cx<'_>) -> Check {
 fn with_more_than_four_categories_the_dock_lists_them(cx: &mut Cx<'_>) -> Check {
     cx.input("click", &["@settings-button"])?;
     cx.input("click", &["@settings-nav:tags"])?;
+    let mut focused = false;
     for category in ["Places", "Things", "Moods"] {
-        click_in(cx, "field:tags-new-category")?;
+        if !focused {
+            click_in(cx, "field:tags-new-category")?;
+        }
         cx.input("type", &[category])?;
         let added = cx.input("keys", &["Enter"])?;
         check_eq!(added.at("notices"), []);
+        focused = added.includes("focus", "TextInput");
     }
     leave_settings(cx)?;
     let mut dock = cx.probe()?.part("dock");
@@ -568,9 +582,12 @@ fn a_rename_a_merge_and_a_delete_each_ask_first(cx: &mut Cx<'_>) -> Check {
 }
 
 fn a_rows_buttons_open_the_modal_and_search_the_tag(cx: &mut Cx<'_>) -> Check {
-    leave_settings_if_open(cx)?;
-    cx.input("click", &["@settings-button"])?;
-    cx.input("click", &["@settings-nav:tags"])?;
+    let current = cx.probe()?;
+    if current.str("view") != Some("settings") || current.str("settings.section") != Some("tags") {
+        leave_settings_if_open(cx)?;
+        cx.input("click", &["@settings-button"])?;
+        cx.input("click", &["@settings-nav:tags"])?;
+    }
     // The pencil of a row opens the modal like the row itself.
     let opened = click_in(cx, "control:tags-row-dana-edit")?;
     check_eq!(opened.at("layers.modal"), true, "the modal of dana is open");
@@ -584,7 +601,7 @@ fn a_rows_buttons_open_the_modal_and_search_the_tag(cx: &mut Cx<'_>) -> Check {
 }
 
 fn the_database_holds_the_renamed_merged_and_deleted_tags(cx: &mut Cx<'_>) -> Check {
-    let db = read_definitions(cx)?;
+    let db = read_definitions(cx, false)?;
     check_eq!(db.names, ["dana", "eli", "gus", "hank", "plain"]);
     let meta: Vec<Value> = db
         .meta

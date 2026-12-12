@@ -137,3 +137,36 @@ opt-level = 2
 
 [profile.dev.package.euclid]
 opt-level = 2
+
+[profile.dev.package.gpui_linux]
+opt-level = 2
+
+[profile.dev.package.wgpu]
+opt-level = 2
+
+[profile.dev.package.wgpu-core]
+opt-level = 2
+
+[profile.dev.package.wgpu-hal]
+opt-level = 2
+
+[profile.dev.package.wgpu-types]
+opt-level = 2
+
+[profile.dev.package.glow]
+opt-level = 2
+
+[profile.dev.package.lyon_tessellation]
+opt-level = 2
+
+[profile.dev.package.lyon_path]
+opt-level = 2
+
+[profile.dev.package.lyon_geom]
+opt-level = 2
+
+[profile.dev.package.ttf-parser]
+opt-level = 2
+
+[profile.dev.package.fontdb]
+opt-level = 2

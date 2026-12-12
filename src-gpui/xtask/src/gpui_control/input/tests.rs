@@ -259,19 +259,19 @@ fn each_input_is_one_xdotool_call_on_the_sessions_window() {
     );
     assert_eq!(
         line("click", &["100", "200"]),
-        "mousemove --window 2097153 --sync 100 200 click --repeat 1 --delay 40 1"
+        "mousemove --window 2097153 --sync 100 200 click --repeat 1 --delay 5 1"
     );
     assert_eq!(
         line("click", &["100", "200", "right", "2", "Control+Shift"]),
-        "keydown ctrl keydown shift mousemove --window 2097153 --sync 100 200 click --repeat 2 --delay 40 3 keyup shift keyup ctrl"
+        "keydown ctrl keydown shift mousemove --window 2097153 --sync 100 200 click --repeat 2 --delay 5 3 keyup shift keyup ctrl"
     );
     assert_eq!(
         line("dblclick", &["363", "227"]),
-        "mousemove --window 2097153 --sync 363 227 click --repeat 2 --delay 40 1"
+        "mousemove --window 2097153 --sync 363 227 click --repeat 2 --delay 5 1"
     );
     assert_eq!(
         line("modclick", &["Shift", "363", "227"]),
-        "keydown shift mousemove --window 2097153 --sync 363 227 click --repeat 1 --delay 40 1 keyup shift"
+        "keydown shift mousemove --window 2097153 --sync 363 227 click --repeat 1 --delay 5 1 keyup shift"
     );
     assert_eq!(
         line("press", &["10", "20", "middle"]),
@@ -280,18 +280,18 @@ fn each_input_is_one_xdotool_call_on_the_sessions_window() {
     assert_eq!(line("release", &[]), "mouseup 1");
     assert_eq!(
         line("wheel", &["720", "500", "3"]),
-        "mousemove --window 2097153 --sync 720 500 click --repeat 3 --delay 40 5"
+        "mousemove --window 2097153 --sync 720 500 click --repeat 3 --delay 5 5"
     );
     assert_eq!(
         line("wheel", &["720", "500", "-2", "Control"]),
-        "keydown ctrl mousemove --window 2097153 --sync 720 500 click --repeat 2 --delay 40 4 keyup ctrl"
+        "keydown ctrl mousemove --window 2097153 --sync 720 500 click --repeat 2 --delay 5 4 keyup ctrl"
     );
-    assert_eq!(line("keys", &["Escape"]), "key --delay 12 Escape");
-    assert_eq!(line("keys", &["Control", "a"]), "key --delay 12 ctrl+a");
+    assert_eq!(line("keys", &["Escape"]), "key --delay 1 Escape");
+    assert_eq!(line("keys", &["Control", "a"]), "key --delay 1 ctrl+a");
     // The text is one argument after "--", so it is never read as an option or split.
     assert_eq!(
         xdotool_arguments(&action("type", &["--window 7 -x"]), "9").expect("window"),
-        strings(&["type", "--delay", "12", "--", "--window 7 -x"])
+        strings(&["type", "--delay", "1", "--", "--window 7 -x"])
     );
 }
 
@@ -373,9 +373,12 @@ fn an_input_call_gets_time_for_its_own_pauses() {
     assert_eq!(input_budget_ms(&action("move", &["1", "2"])), 10_000);
     assert_eq!(
         input_budget_ms(&action("drag", &["1", "2", "3", "4", "3000"])),
-        13_270
+        13_090
     );
-    assert!(input_budget_ms(&action("type", &[&"x".repeat(256)])) > 16_000);
+    assert_eq!(
+        input_budget_ms(&action("type", &[&"x".repeat(256)])),
+        10_512
+    );
 }
 
 #[test]

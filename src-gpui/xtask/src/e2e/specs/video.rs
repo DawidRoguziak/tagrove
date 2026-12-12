@@ -205,21 +205,21 @@ fn a_long_video_joins_the_library(cx: &mut Cx<'_>) -> Check {
         "-f",
         "lavfi",
         "-i",
-        "testsrc2=size=160x90:rate=24",
+        "testsrc=size=64x48:rate=4",
         "-f",
         "lavfi",
         "-i",
-        "sine=frequency=440:sample_rate=48000",
+        "sine=frequency=440:sample_rate=22050",
         "-t",
         &seconds,
         "-c:v",
         "mpeg4",
         "-q:v",
-        "8",
+        "12",
         "-c:a",
         "aac",
         "-b:a",
-        "64k",
+        "32k",
         "-shortest",
         "-y",
         &target_text,
@@ -242,15 +242,18 @@ fn a_long_video_joins_the_library(cx: &mut Cx<'_>) -> Check {
         (BROKEN_MP4_SECONDS - 60) as f64,
         None,
     )?;
-    // A scenario holds its animations on their first frame; a restart starts in none.
-    cx.restart(None)?;
-    cx.input("click", &["@settings-button"])?;
-    cx.input("click", &["@settings-nav:scan"])?;
+    let page = cx.input("click", &["@settings-button"])?;
+    if page.str("settings.section") != Some("scan") {
+        cx.input("click", &["@settings-nav:scan"])?;
+    }
     let rescanned = cx.input("click", &["@button:settings.scan.rescanAll"])?;
     check_eq!(rescanned.at("operation.name"), "rescan");
     check_eq!(rescanned.at("operation.running"), false);
     check_eq!(rescanned.at("operation.errorKey"), null);
-    let gallery = cx.input("keys", &["Escape"])?;
+    // A scenario holds its animations on their first frame; a restart starts in none and opens
+    // the gallery with the newly scanned video already indexed.
+    cx.restart(None)?;
+    let gallery = cx.probe()?;
     check_eq!(gallery.at("view"), "gallery");
     check_eq!(gallery.at("library.results"), RESULTS);
     check_eq!(gallery.at("gallery.thumbnailsPending"), 0);
@@ -290,8 +293,8 @@ fn anim_1_the_gif_advances(cx: &mut Cx<'_>) -> Check {
     check_eq!(open.at("notices"), []);
     let mut frames: Vec<String> = vec![js_json(open.at("lightbox.frame"))];
     let mut attempt = 0;
-    while attempt < 10 && frames.len() < 3 {
-        sleep_ms(150);
+    while attempt < 20 && frames.len() < 3 {
+        sleep_ms(80);
         let frame = js_json(cx.probe()?.at("lightbox.frame"));
         if !frames.contains(&frame) {
             frames.push(frame);
@@ -593,8 +596,14 @@ fn vid_17_a_corrupt_mp4_shows_the_error(cx: &mut Cx<'_>) -> Check {
     let playing = video(&retried)?;
     check_eq!(playing.at("state"), "playing");
     check_eq!(playing.at("firstFrame"), true);
-    sleep_ms(400);
-    let later = video(&cx.probe()?)?;
+    let started = Instant::now();
+    let mut later = video(&cx.probe()?)?;
+    while !is_greater(later.f64("time"), playing.f64("time"))
+        && started.elapsed().as_millis() < 1_000
+    {
+        sleep_ms(50);
+        later = video(&cx.probe()?)?;
+    }
     check!(
         is_greater(later.f64("time"), playing.f64("time")),
         "playback advanced: {} then {}",

@@ -106,9 +106,12 @@ pub fn add_tag(cx: &mut Cx<'_>, field: &str, tag: &str) -> Check<Snap> {
 
 /// Empties the search field: Ctrl+A and BackSpace empty its input, and a BackSpace in the empty
 /// input pulls the last chip back as text (ADR 0072), so the pair repeats until the draft is
-/// empty.
+/// empty. Skips the clear keystrokes when the field is already empty on focus.
 pub fn clear_search_field(cx: &mut Cx<'_>) -> Check {
-    cx.input("click", &["@search-field"])?;
+    let focused = cx.input("click", &["@search-field"])?;
+    if focused.str("search.text") == Some("") {
+        return Ok(());
+    }
     for _ in 0..32 {
         cx.input("keys", &["Control", "a"])?;
         let snapshot = cx.input("keys", &["BackSpace"])?;
@@ -169,6 +172,9 @@ pub fn column(rows: &[Value], key: &str) -> Vec<Value> {
 pub fn open_settings_on(cx: &mut Cx<'_>, section: &str) -> Check<Snap> {
     let page = cx.input("click", &["@settings-button"])?;
     check_eq!(page.at("view"), "settings");
+    if page.str("settings.section") == Some(section) {
+        return Ok(page);
+    }
     cx.input("click", &[&format!("@settings-nav:{section}")])
 }
 

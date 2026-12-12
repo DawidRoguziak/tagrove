@@ -129,6 +129,80 @@ fn reader<R: Read + Send + 'static>(pipe: Option<R>) -> thread::JoinHandle<Strin
     })
 }
 
+/// Opens a Linux pidfd for `pid` so we can `poll(2)` on process exit with zero sleep delay.
+/// Returns `None` if `pidfd_open` is unsupported or the process already exited.
+fn open_pidfd(pid: u32) -> Option<i32> {
+    // SAFETY: SYS_pidfd_open takes (pid_t, unsigned int flags); returns fd >= 0 or -1.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0_u32) as i32 };
+    (fd >= 0).then_some(fd)
+}
+
+/// Waits until `pidfd` becomes readable (child exited) or `deadline` passes.
+fn poll_pidfd_until(pidfd: i32, deadline: Instant) {
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            return;
+        }
+        let remaining_ms = (deadline - now).as_millis().min(i32::MAX as u128).max(1) as i32;
+        let mut pfd = libc::pollfd {
+            fd: pidfd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: `pfd` points to a valid pollfd of length 1.
+        let rc = unsafe { libc::poll(&mut pfd, 1, remaining_ms) };
+        if rc > 0 {
+            return;
+        }
+        if rc < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return;
+        }
+        if rc == 0 {
+            return;
+        }
+    }
+}
+
+struct PidFd(i32);
+
+impl Drop for PidFd {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is an open fd returned by `pidfd_open`.
+        unsafe {
+            libc::close(self.0);
+        }
+    }
+}
+
+/// Waits for `child` to exit before `deadline`, waking immediately via `pidfd_open` + `poll`
+/// when available (falling back to 1 ms polling otherwise).
+fn wait_until_deadline(
+    child: &mut Child,
+    deadline: Instant,
+    pidfd: Option<&PidFd>,
+) -> Option<ExitStatus> {
+    if let Some(fd) = pidfd {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Some(status);
+        }
+        poll_pidfd_until(fd.0, deadline);
+        return child.try_wait().ok().flatten();
+    }
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(1)),
+            Ok(None) => return None,
+            Err(_) => return child.wait().ok(),
+        }
+    }
+}
+
 /// Waits for `child`; past `timeout_ms` it is sent SIGTERM, and SIGKILL when it does not end
 /// within [`KILL_GRACE`]. The child is always collected. Returns its status and whether it
 /// ran out of time.
@@ -140,14 +214,10 @@ fn wait_with_timeout(
     let Some(timeout_ms) = timeout_ms else {
         return (child.wait().ok(), false);
     };
+    let pidfd = open_pidfd(child.id()).map(PidFd);
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return (Some(status), false),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
-            Ok(None) => break,
-            Err(_) => return (child.wait().ok(), false),
-        }
+    if let Some(status) = wait_until_deadline(child, deadline, pidfd.as_ref()) {
+        return (Some(status), false);
     }
     // The child is not collected yet, so its pid is still its own.
     // SAFETY: kill with the pid of our own uncollected child and a signal number.
@@ -155,12 +225,8 @@ fn wait_with_timeout(
         libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
     }
     let grace = Instant::now() + kill_grace;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return (Some(status), true),
-            Ok(None) if Instant::now() < grace => thread::sleep(Duration::from_millis(5)),
-            _ => break,
-        }
+    if let Some(status) = wait_until_deadline(child, grace, pidfd.as_ref()) {
+        return (Some(status), true);
     }
     let _ = child.kill();
     (child.wait().ok(), true)

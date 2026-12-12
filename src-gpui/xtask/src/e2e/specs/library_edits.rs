@@ -59,21 +59,27 @@ pub static LIBRARY_EDITS: Spec = Spec {
 
 /// The media kind control is one segmented group: a click on its first option ("All")
 /// focuses it, the arrow keys move the choice; each choice applies at once. The group's
-/// middle can fall in the 2 px gap between two options, which takes no press.
-fn choose_kind(cx: &mut Cx<'_>, kind: &str) -> Check<Snap> {
+/// middle can fall in the 2 px gap between two options, which takes no press. When the
+/// segmented control is already focused (and `kind` is not `"all"`), arrow keys step directly
+/// from the current selection without resetting to `"all"` first.
+fn choose_kind(cx: &mut Cx<'_>, kind: &str, already_focused: bool) -> Check<Snap> {
     const ORDER: [&str; 4] = ["all", "image", "gif", "video"];
     let index = |name: Option<&str>| {
         name.and_then(|name| ORDER.iter().position(|each| *each == name))
             .map_or(-1, |position| position as i64)
     };
-    let control = locate(cx, "button:search.mediaKind")?;
-    let mut snapshot = cx.input(
-        "click",
-        &[
-            &super::common::num(control.x + 16.0),
-            &super::common::num(control.center_y),
-        ],
-    )?;
+    let mut snapshot = if already_focused && kind != "all" {
+        cx.probe()?
+    } else {
+        let control = locate(cx, "button:search.mediaKind")?;
+        cx.input(
+            "click",
+            &[
+                &super::common::num(control.x + 16.0),
+                &super::common::num(control.center_y),
+            ],
+        )?
+    };
     for _ in 0..ORDER.len() {
         if snapshot.str("search.kind") == Some(kind) {
             break;
@@ -148,10 +154,10 @@ fn tags_media_kind_and_favorites_filter_the_library(cx: &mut Cx<'_>) -> Check {
     let every = cx.input("click", &["@button:search.favoritesOnly.disable"])?;
     check_eq!(every.at("search.favoritesOnly"), false);
     check_eq!(every.at("library.results"), SEEDED);
-    check_eq!(choose_kind(cx, "video")?.at("library.results"), 2);
-    check_eq!(choose_kind(cx, "gif")?.at("library.results"), 1);
-    check_eq!(choose_kind(cx, "image")?.at("library.results"), 4);
-    check_eq!(choose_kind(cx, "all")?.at("library.results"), SEEDED);
+    check_eq!(choose_kind(cx, "image", false)?.at("library.results"), 4);
+    check_eq!(choose_kind(cx, "gif", true)?.at("library.results"), 1);
+    check_eq!(choose_kind(cx, "video", true)?.at("library.results"), 2);
+    check_eq!(choose_kind(cx, "all", false)?.at("library.results"), SEEDED);
     Ok(())
 }
 

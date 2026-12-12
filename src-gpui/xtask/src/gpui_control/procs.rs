@@ -16,6 +16,32 @@ use std::{
 use super::queue::SESSION_STOPPING;
 use crate::fsx;
 
+/// Checks whether a single `/proc/<pid>/stat` entry is alive (not a zombie) and belongs to
+/// process group `group`.
+fn pid_alive_in_group(proc_root: &Path, pid: u32, group: u32) -> io::Result<bool> {
+    let stat = match fs::read(proc_root.join(pid.to_string()).join("stat")) {
+        Ok(stat) => String::from_utf8_lossy(&stat).into_owned(),
+        Err(error) if is_gone(&error) => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let Some(close) = stat.rfind(')') else {
+        return Ok(false);
+    };
+    let fields: Vec<&str> = stat.get(close + 2..).unwrap_or("").split(' ').collect();
+    let alive = fields.first().is_some_and(|state| *state != "Z");
+    let pgrp = fields.get(2).and_then(|field| field.parse::<u32>().ok());
+    Ok(alive && pgrp == Some(group))
+}
+
+/// Whether process group `group` has at least one live member: checks the group leader `leader`
+/// in O(1) first, and falls back to scanning `proc_root` if the leader is gone or moved.
+pub fn is_group_alive(proc_root: &Path, leader: u32, group: u32) -> io::Result<bool> {
+    if pid_alive_in_group(proc_root, leader, group)? {
+        return Ok(true);
+    }
+    Ok(!live_group_members(proc_root, group)?.is_empty())
+}
+
 /// The processes of group `group` that live: not zombies (they cannot touch files, and their
 /// parent reaps them). `proc_root` is `/proc` (a parameter for the tests).
 pub fn live_group_members(proc_root: &Path, group: u32) -> io::Result<Vec<u32>> {
@@ -113,9 +139,10 @@ fn stop_group_with(
     ))
 }
 
-/// [`stop_group`] on the real `/proc` with the driver's own patience: 20 looks, 100 ms apart.
+/// [`stop_group`] on the real `/proc` with the driver's own patience: 2,000 ms per signal
+/// (200 looks, 10 ms apart).
 pub fn stop_owned_group(group: u32) -> Result<(), String> {
-    stop_group(Path::new("/proc"), group, 20, Duration::from_millis(100))
+    stop_group(Path::new("/proc"), group, 200, Duration::from_millis(10))
 }
 
 /// Why a process could not be started.
@@ -237,11 +264,39 @@ impl OwnedChild {
 
     /// Waits until the child has exited, without collecting it, and says how it ended.
     pub fn wait_exit(&self) -> ChildExit {
+        if let Some(exit) = self.exit() {
+            return exit;
+        }
+        // SAFETY: SYS_pidfd_open returns a pollable fd that becomes readable when `self.pid`
+        // exits without reaping it.
+        let fd =
+            unsafe { libc::syscall(libc::SYS_pidfd_open, self.pid as libc::pid_t, 0_u32) as i32 };
+        if fd >= 0 {
+            let mut pfd = libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            loop {
+                if let Some(exit) = self.exit() {
+                    // SAFETY: `fd` is open.
+                    unsafe {
+                        libc::close(fd);
+                    }
+                    return exit;
+                }
+                // SAFETY: `pfd` points to a valid pollfd of length 1.
+                let rc = unsafe { libc::poll(&mut pfd, 1, 100) };
+                if rc < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+            }
+        }
         loop {
             if let Some(exit) = self.exit() {
                 return exit;
             }
-            thread::sleep(Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(2));
         }
     }
 

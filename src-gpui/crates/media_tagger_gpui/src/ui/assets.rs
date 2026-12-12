@@ -1,6 +1,7 @@
-//! The assets of the adapter: the icons (the 22 of `UiIcon.tsx` and the 14 drawn for
-//! design v2) as SVG files in `assets/icons/`, built into the binary. `media_tagger_client::icons` names them; the
-//! filled variant of an icon is derived from its file when it is loaded.
+//! The assets of the adapter: the icons (the 22 of `UiIcon.tsx`, the 14 drawn for
+//! design v2, and the 5 drawn for design v3.1) as SVG files in `assets/icons/`, built
+//! into the binary. `media_tagger_client::icons` names them; the filled variant of an
+//! icon is derived from its file when it is loaded.
 
 use std::borrow::Cow;
 
@@ -8,7 +9,7 @@ use gpui::{AssetSource, SharedString};
 use media_tagger_client::icons::{filled_variant, heavy_variant, IconName, IconVariant};
 
 /// Every icon file, by the name of the icon.
-const ICON_FILES: [(&str, &[u8]); 36] = [
+const ICON_FILES: [(&str, &[u8]); 41] = [
     ("search", include_bytes!("../../assets/icons/search.svg")),
     (
         "settings",
@@ -99,6 +100,23 @@ const ICON_FILES: [(&str, &[u8]); 36] = [
     ("link", include_bytes!("../../assets/icons/link.svg")),
     ("image", include_bytes!("../../assets/icons/image.svg")),
     ("plus", include_bytes!("../../assets/icons/plus.svg")),
+    (
+        "reset-zoom",
+        include_bytes!("../../assets/icons/reset-zoom.svg"),
+    ),
+    (
+        "sparkles",
+        include_bytes!("../../assets/icons/sparkles.svg"),
+    ),
+    (
+        "chevron-left",
+        include_bytes!("../../assets/icons/chevron-left.svg"),
+    ),
+    (
+        "chevron-right",
+        include_bytes!("../../assets/icons/chevron-right.svg"),
+    ),
+    ("check", include_bytes!("../../assets/icons/check.svg")),
 ];
 
 /// The glyphs of the video's control bar (epic E21), served under `video/`: the
@@ -256,16 +274,27 @@ mod tests {
         ("plus", 2),
     ];
 
+    /// The icons drawn for design v3.1 in the stroke style of `UiIcon` (plan design-v3,
+    /// D9), with the number of drawing elements of each.
+    const DESIGN_V3_ICONS: [(&str, usize); 5] = [
+        ("reset-zoom", 5),
+        ("sparkles", 5),
+        ("chevron-left", 1),
+        ("chevron-right", 1),
+        ("check", 1),
+    ];
+
     #[test]
     fn every_icon_file_draws_what_ui_icon_drew() {
         let names: Vec<_> = SOLID_ICONS
             .iter()
             .chain(&DESIGN_V2_ICONS)
+            .chain(&DESIGN_V3_ICONS)
             .map(|(name, _)| *name)
             .collect();
         let ours: Vec<_> = IconName::ALL.iter().map(|icon| icon.name()).collect();
         assert_eq!(names, ours, "the same icons in the same order");
-        assert_eq!(ICON_FILES.len(), 36);
+        assert_eq!(ICON_FILES.len(), 41);
         for (index, (name, _)) in ICON_FILES.iter().enumerate() {
             assert_eq!(
                 *name, ours[index],
@@ -273,7 +302,11 @@ mod tests {
             );
         }
 
-        for (name, elements) in SOLID_ICONS.into_iter().chain(DESIGN_V2_ICONS) {
+        for (name, elements) in SOLID_ICONS
+            .into_iter()
+            .chain(DESIGN_V2_ICONS)
+            .chain(DESIGN_V3_ICONS)
+        {
             let icon = IconName::from_name(name).expect("known icon");
             let svg = icon_svg(icon);
             assert_eq!(file_elements(svg).len(), elements, "{name}");
@@ -309,11 +342,11 @@ mod tests {
         assert!(heavy.contains(r#"fill="none""#));
         assert!(Assets.load("icons/unknown.svg").unwrap().is_none());
         assert!(Assets.load("icons/heavy/unknown.svg").unwrap().is_none());
-        assert!(Assets.load("fonts/PlusJakartaSans.ttf").unwrap().is_none());
+        assert!(Assets.load("fonts/Inter.ttf").unwrap().is_none());
 
-        assert_eq!(Assets.list(ASSET_DIR).unwrap().len(), 108);
-        assert_eq!(Assets.list(FILLED_ASSET_DIR).unwrap().len(), 36);
-        assert_eq!(Assets.list(HEAVY_ASSET_DIR).unwrap().len(), 36);
+        assert_eq!(Assets.list(ASSET_DIR).unwrap().len(), 123);
+        assert_eq!(Assets.list(FILLED_ASSET_DIR).unwrap().len(), 41);
+        assert_eq!(Assets.list(HEAVY_ASSET_DIR).unwrap().len(), 41);
         assert!(Assets.list("nothing").unwrap().is_empty());
     }
 }

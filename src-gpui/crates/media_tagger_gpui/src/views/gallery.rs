@@ -701,7 +701,7 @@ impl GalleryView {
             .gap(px(identity::GAP))
             .text_size(px(identity::FONT_SIZE))
             .line_height(px(TYPOGRAPHY.card_title.line_height_px()))
-            .font_family(fonts::DISPLAY)
+            .font_family(fonts::SANS)
             .font_weight(weight(identity::FONT_WEIGHT))
             .text_color(color(roles.text_primary))
             .child(logo(theme.palette, identity::LOGO_SIZE))
@@ -979,7 +979,7 @@ impl GalleryView {
                     .debug_selector(|| EMPTY_STATE_TITLE_SELECTOR.to_owned())
                     .text_size(px(layout::TITLE.size))
                     .line_height(px(layout::TITLE.line_height_px()))
-                    .font_family(fonts::DISPLAY)
+                    .font_family(fonts::SANS)
                     .font_weight(weight(TYPOGRAPHY.heading_weight))
                     .text_color(color(roles.text_primary))
                     .child(i18n.t(state.title_key())),

@@ -529,18 +529,14 @@ fn motion_tokens_match_tokens_yaml() {
 }
 
 #[test]
-fn typography_scale_and_mono_family_match_tokens_yaml() {
+fn typography_scale_and_families_match_tokens_yaml() {
     let parsed = parse_yaml(TOKENS_YAML);
     let t = TYPOGRAPHY;
 
-    // Mono family already matches tokens.yaml in Stage 1a; `typography.families.ui`
-    // switches from Plus Jakarta Sans (and retires Sora) in Stage 1b when Inter.ttf is
-    // bundled into `media_tagger_gpui/assets/fonts/`.
+    let yaml_ui = parse_inline_list(scalar(&parsed, &["typography", "families"], "ui"));
+    assert_eq!(yaml_ui, t.sans);
     let yaml_mono = parse_inline_list(scalar(&parsed, &["typography", "families"], "mono"));
     assert_eq!(yaml_mono, t.mono);
-    let yaml_ui = parse_inline_list(scalar(&parsed, &["typography", "families"], "ui"));
-    assert_eq!(yaml_ui[0], "Inter");
-    assert_eq!(&yaml_ui[1..], &t.sans[1..]);
 
     let ours = [
         ("page-title", t.page_title, "ui", t.heading_weight),

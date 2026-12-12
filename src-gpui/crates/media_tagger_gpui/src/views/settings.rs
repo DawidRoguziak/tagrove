@@ -924,10 +924,10 @@ fn card(theme: Theme) -> gpui::Div {
         .shadow(box_shadows(&layout::CARD_SHADOW))
 }
 
-/// A section's heading: `section-title` in the display family.
+/// A section's heading: `section-title` in the interface family (`Inter`).
 fn heading(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
     text_step(layout::card::HEADING)
-        .font_family(fonts::DISPLAY)
+        .font_family(fonts::SANS)
         .font_weight(weight(TYPOGRAPHY.heading_weight))
         .text_color(color(theme.tokens().roles.text_primary))
         .child(text.into())
@@ -980,7 +980,7 @@ fn dialog_heading(text: String) -> gpui::Div {
     div()
         .text_size(px(layout::dialog::HEADING_SIZE))
         .line_height(px(layout::dialog::HEADING_LINE_HEIGHT))
-        .font_family(fonts::DISPLAY)
+        .font_family(fonts::SANS)
         .font_weight(weight(TYPOGRAPHY.heading_weight))
         .child(text)
 }
@@ -2153,7 +2153,7 @@ impl SettingsView {
                     .child(heading(theme, i18n.t("settings.about.heading")))
                     .child(
                         text_step(layout::about::NAME)
-                            .font_family(fonts::DISPLAY)
+                            .font_family(fonts::SANS)
                             .font_weight(weight(TYPOGRAPHY.weight_semibold))
                             .text_color(color(roles.text_primary))
                             .child(PRODUCT_NAME),
@@ -2344,7 +2344,7 @@ impl Render for SettingsView {
                                 text_step(settings_header::HEADING)
                                     .debug_selector(|| HEADING_SELECTOR.to_owned())
                                     .truncate()
-                                    .font_family(fonts::DISPLAY)
+                                    .font_family(fonts::SANS)
                                     .font_weight(weight(TYPOGRAPHY.heading_weight))
                                     .text_color(color(roles.text_primary))
                                     .child(i18n.t("settings.page.heading")),

@@ -774,18 +774,12 @@ impl TextStep {
     }
 }
 
-/// Fonts and the Precision Studio type scale (`typography` in `docs/design/tokens.yaml`).
-///
-/// Note on Stage 1a -> 1b transition: `sans` and `display` stay aligned with the
-/// bundled font files registered in `media_tagger_gpui::ui::fonts` (`Plus Jakarta Sans`
-/// and `Sora`) during Stage 1a so font registration tests stay green; Stage 1b switches
-/// `sans` to `Inter` and removes `display`.
+/// Fonts and the Precision Studio type scale (`typography` in `docs/design/tokens.yaml`,
+/// ADR 0085).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Typography {
-    /// The interface UI family, in fallback order.
+    /// The interface UI family (`Inter`), in fallback order.
     pub sans: &'static [&'static str],
-    /// Legacy heading family kept aligned with `ui/fonts.rs` until Stage 1b retires Sora.
-    pub display: &'static [&'static str],
     /// Paths, dimensions, counts and shortcuts (`JetBrains Mono`).
     pub mono: &'static [&'static str],
     /// The size of `1rem`.

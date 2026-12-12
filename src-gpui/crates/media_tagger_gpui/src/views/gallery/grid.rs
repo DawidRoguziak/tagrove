@@ -482,7 +482,7 @@ pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
             div()
                 .text_size(px(footer::TITLE.size))
                 .line_height(px(footer::TITLE.line_height_px()))
-                .font_family(fonts::DISPLAY)
+                .font_family(fonts::SANS)
                 .font_weight(weight(TYPOGRAPHY.heading_weight))
                 .text_color(color(roles.text_primary))
                 .child(i18n.t("gallery.endOfResults")),

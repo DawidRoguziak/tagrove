@@ -5,9 +5,8 @@ workspace and its three application crates (the developer tool `xtask`, the four
 ships in no package), the one lock file, and the licence texts of every Rust
 dependency (crates.io and the reviewed Git sources, Zed included) found in the vendor
 directories or Cargo's caches. Also kept: the full Apache-2.0 text the GPUI-derived files
-of this repository point to (`LICENSES/Apache-2.0.txt`) and the OFL notices of the three
-bundled fonts (Plus Jakarta Sans, Sora, JetBrains Mono) with the record of their six
-static instances.
+of this repository point to (`LICENSES/Apache-2.0.txt`) and the OFL notices of the two
+bundled fonts (Inter, JetBrains Mono) with the record of their five static instances.
 """
 import hashlib
 import json
@@ -27,8 +26,7 @@ FONTS = "src-gpui/crates/media_tagger_gpui/assets/fonts"
 # Notices of this repository that ship with every package.
 OWN_NOTICES = {
     "LICENSES/Apache-2.0.txt": "Apache-2.0.txt",
-    f"{FONTS}/PlusJakartaSans-OFL.txt": "fonts/PlusJakartaSans-OFL.txt",
-    f"{FONTS}/Sora-OFL.txt": "fonts/Sora-OFL.txt",
+    f"{FONTS}/Inter-OFL.txt": "fonts/Inter-OFL.txt",
     f"{FONTS}/JetBrainsMono-OFL.txt": "fonts/JetBrainsMono-OFL.txt",
     f"{FONTS}/README.md": "fonts/README.md",
     f"{FONTS}/instances.json": "fonts/instances.json",

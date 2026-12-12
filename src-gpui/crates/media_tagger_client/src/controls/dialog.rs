@@ -1,6 +1,5 @@
-//! The dialog surface of `UiModal` in the look of design v2: a 24 px card on the
-//! container step above the page, with a hairline edge, over a scrim, and its title in
-//! the display family.
+//! The dialog surface of `UiModal`: a rounded surface over a scrim with its title in
+//! the interface family (`Inter`).
 
 use crate::theme::{Rgba, Shadow, ThemeTokens, RADII, TYPOGRAPHY};
 
@@ -17,7 +16,7 @@ pub struct DialogVisuals {
     pub shadows: &'static [Shadow],
     /// The backdrop: the theme's scrim at 58 %.
     pub scrim: Rgba,
-    /// The title: `headline-md` (Sora 20/28 at the heading weight) in `on_surface`.
+    /// The title: `section-title` (`Inter` 15/20 at the heading weight) in `text_primary`.
     pub title: Rgba,
     pub title_size: f32,
     pub title_line_height: f32,

@@ -1,7 +1,8 @@
 //! The icons of the interface: their names and where the GPUI adapter keeps each one as
 //! an SVG asset. The first 22 are the icons of the Solid frontend
-//! (`src/ui/controls/UiIcon.tsx`); the rest were drawn in the same style for design v2
-//! (plan new-design-v2, D9: our own set, no Material Symbols).
+//! (`src/ui/controls/UiIcon.tsx`), the next 14 were drawn in the same style for design v2
+//! (plan new-design-v2, D9: our own set, no Material Symbols), and the last 5 were drawn
+//! for design v3.1 (Precision Studio, plan design-v3, D9).
 //!
 //! The drawings themselves are files, `media_tagger_gpui/assets/icons/<name>.svg`, one per
 //! icon with the stroke style of `UiIcon` (`stroke-width: 1.8`, round caps and joins,
@@ -23,7 +24,7 @@ pub enum IconVariant {
     Heavy,
 }
 
-/// An icon of the interface: one of `UiIconName`, or one drawn for design v2.
+/// An icon of the interface: one of `UiIconName`, or one drawn for design v2 / v3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum IconName {
     Search,
@@ -62,11 +63,17 @@ pub enum IconName {
     Link,
     Image,
     Plus,
+    ResetZoom,
+    Sparkles,
+    ChevronLeft,
+    ChevronRight,
+    Check,
 }
 
 impl IconName {
-    /// Every icon: those of `UiIcon.tsx` in its order, then those of design v2.
-    pub const ALL: [Self; 36] = [
+    /// Every icon: those of `UiIcon.tsx` in its order, then those of design v2, then
+    /// those of design v3.
+    pub const ALL: [Self; 41] = [
         Self::Search,
         Self::Settings,
         Self::Palette,
@@ -103,10 +110,15 @@ impl IconName {
         Self::Link,
         Self::Image,
         Self::Plus,
+        Self::ResetZoom,
+        Self::Sparkles,
+        Self::ChevronLeft,
+        Self::ChevronRight,
+        Self::Check,
     ];
 
-    /// The name of `UiIconName` (or of a design-v2 icon), which is also the file name of
-    /// the asset.
+    /// The name of `UiIconName` (or of a design-v2/v3 icon), which is also the file name
+    /// of the asset.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Search => "search",
@@ -145,6 +157,11 @@ impl IconName {
             Self::Link => "link",
             Self::Image => "image",
             Self::Plus => "plus",
+            Self::ResetZoom => "reset-zoom",
+            Self::Sparkles => "sparkles",
+            Self::ChevronLeft => "chevron-left",
+            Self::ChevronRight => "chevron-right",
+            Self::Check => "check",
         }
     }
 
@@ -234,13 +251,14 @@ mod tests {
     use super::{filled_variant, heavy_variant, IconName, IconVariant};
 
     #[test]
-    fn there_are_the_22_icons_of_ui_icon_and_14_of_design_v2_with_unique_names() {
+    fn there_are_the_22_icons_of_ui_icon_14_of_design_v2_and_5_of_design_v3_with_unique_names() {
         let mut names: Vec<_> = IconName::ALL.iter().map(|icon| icon.name()).collect();
-        assert_eq!(names.len(), 36);
+        assert_eq!(names.len(), 41);
         assert_eq!(names[21], "trash", "UiIcon's icons come first");
+        assert_eq!(names[35], "plus", "design v2 icons come next");
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 36);
+        assert_eq!(names.len(), 41);
         for icon in IconName::ALL {
             assert_eq!(IconName::from_name(icon.name()), Some(icon));
         }

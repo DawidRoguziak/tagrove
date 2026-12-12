@@ -381,10 +381,10 @@ class NoticeTests(unittest.TestCase):
                 os.chdir(cwd)
             self.assertIn('Apache License', (destination / 'Apache-2.0.txt').read_text())
             fonts = sorted(path.name for path in (destination / 'fonts').glob('*-OFL.txt'))
-            self.assertEqual(fonts, ['JetBrainsMono-OFL.txt', 'PlusJakartaSans-OFL.txt', 'Sora-OFL.txt'])
+            self.assertEqual(fonts, ['Inter-OFL.txt', 'JetBrainsMono-OFL.txt'])
             for font in fonts:
                 self.assertIn('SIL OPEN FONT LICENSE Version 1.1', (destination / f'fonts/{font}').read_text())
-            self.assertEqual(len(json.loads((destination / 'fonts/instances.json').read_text())['instances']), 6)
+            self.assertEqual(len(json.loads((destination / 'fonts/instances.json').read_text())['instances']), 5)
             for name in ('Cargo.toml', 'Cargo.lock', 'media_tagger_core.Cargo.toml',
                          'media_tagger_client.Cargo.toml', 'media_tagger_gpui.Cargo.toml'):
                 self.assertTrue((destination / name).is_file(), name)

@@ -72,8 +72,8 @@ class CommittedInstances(unittest.TestCase):
         # 400 is the variable file itself.
         self.assertNotIn(400, [instance.weight for instance in fonts.INSTANCES])
         self.assertEqual([instance.file for instance in fonts.INSTANCES],
-                         ['PlusJakartaSans-500.ttf', 'PlusJakartaSans-600.ttf', 'PlusJakartaSans-700.ttf',
-                          'Sora-600.ttf', 'JetBrainsMono-500.ttf', 'JetBrainsMono-600.ttf'])
+                         ['Inter-500.ttf', 'Inter-600.ttf', 'Inter-700.ttf',
+                          'JetBrainsMono-500.ttf', 'JetBrainsMono-600.ttf'])
 
     def test_every_source_has_a_licence(self):
         self.assertEqual(sorted(fonts.LICENSES), fonts.source_names())
@@ -103,6 +103,8 @@ class InstanceContents(unittest.TestCase):
             font = self.TTFont(ROOT / fonts.SOURCE_DIR / name)
             axes = {axis.axisTag: axis.defaultValue for axis in font['fvar'].axes}
             self.assertEqual(fonts.location(font, 600), axes | {'wght': 600.0}, name)
+        inter = self.TTFont(ROOT / fonts.SOURCE_DIR / 'Inter.ttf')
+        self.assertEqual(fonts.location(inter, 600), {'opsz': 14.0, 'wght': 600.0})
         mono = self.TTFont(ROOT / fonts.SOURCE_DIR / 'JetBrainsMono.ttf')
         self.assertEqual(fonts.location(mono, 600), {'wght': 600.0})
         with self.assertRaisesRegex(ValueError, 'outside the wght axis'):
@@ -147,7 +149,7 @@ class InstanceContents(unittest.TestCase):
                 advances.setdefault(instance.family, []).append(
                     font['hmtx'].metrics[font.getBestCmap()[ord('m')]][0])
         # tests/process/fonts.rs of the adapter measures the same advances through GPUI.
-        self.assertEqual(advances, {'Plus Jakarta Sans': [913, 919, 924], 'Sora': [978]})
+        self.assertEqual(advances, {'Inter': [1819, 1844, 1869]})
 
     def test_building_twice_gives_the_same_bytes(self):
         instance = fonts.INSTANCES[0]
@@ -177,18 +179,18 @@ class Check(unittest.TestCase):
         self.assertEqual(self.problems(), [])
 
     def test_a_changed_instance_fails(self):
-        path = self.out / 'PlusJakartaSans-600.ttf'
+        path = self.out / 'Inter-600.ttf'
         data = bytearray(path.read_bytes())
         data[-1] ^= 1
         path.write_bytes(data)
         self.assertEqual(self.problems(),
-                         [f'{fonts.OUTPUT_DIR}/PlusJakartaSans-600.ttf differs from its checksum in instances.json'])
+                         [f'{fonts.OUTPUT_DIR}/Inter-600.ttf differs from its checksum in instances.json'])
 
     def test_a_replaced_source_fails(self):
-        path = self.repo / fonts.SOURCE_DIR / 'Sora.ttf'
+        path = self.repo / fonts.SOURCE_DIR / 'Inter.ttf'
         path.write_bytes(path.read_bytes() + b'\0')
         self.assertEqual(self.problems(),
-                         [f'{fonts.SOURCE_DIR}/Sora.ttf is not the file the instances were cut from'])
+                         [f'{fonts.SOURCE_DIR}/Inter.ttf is not the file the instances were cut from'])
 
     def test_a_missing_instance_fails(self):
         (self.out / 'JetBrainsMono-600.ttf').unlink()
@@ -197,19 +199,19 @@ class Check(unittest.TestCase):
         self.assertIn('JetBrainsMono-600.ttf', problems[0])
 
     def test_a_font_file_the_script_does_not_make_fails(self):
-        shutil.copy(self.out / 'PlusJakartaSans-500.ttf', self.out / 'PlusJakartaSans-800.ttf')
+        shutil.copy(self.out / 'Inter-500.ttf', self.out / 'Inter-800.ttf')
         self.assertEqual(self.problems(),
-                         [f'{fonts.OUTPUT_DIR} holds font files the script does not make: PlusJakartaSans-800.ttf'])
+                         [f'{fonts.OUTPUT_DIR} holds font files the script does not make: Inter-800.ttf'])
 
     def test_a_record_that_describes_another_face_fails(self):
         path = self.out / fonts.MANIFEST
         manifest = json.loads(path.read_text())
         manifest['instances'][1]['weight'] = 610
-        manifest['instances'].append(dict(manifest['instances'][0], file='PlusJakartaSans-900.ttf'))
+        manifest['instances'].append(dict(manifest['instances'][0], file='Inter-900.ttf'))
         path.write_text(json.dumps(manifest))
         self.assertEqual(self.problems(), [
-            'instances.json does not describe PlusJakartaSans-600.ttf as the script does',
-            'instances.json lists instances the script does not make: PlusJakartaSans-900.ttf',
+            'instances.json does not describe Inter-600.ttf as the script does',
+            'instances.json lists instances the script does not make: Inter-900.ttf',
         ])
 
     def test_a_missing_record_fails(self):
@@ -220,9 +222,9 @@ class Check(unittest.TestCase):
         self.assertEqual(notes, [])
 
     def test_a_changed_licence_fails(self):
-        (self.out / 'Sora-OFL.txt').write_text('all rights reserved\n')
+        (self.out / 'Inter-OFL.txt').write_text('all rights reserved\n')
         self.assertEqual(self.problems(),
-                         [f'{fonts.OUTPUT_DIR}/Sora-OFL.txt is not the OFL 1.1 notice of its font'])
+                         [f'{fonts.OUTPUT_DIR}/Inter-OFL.txt is not the OFL 1.1 notice of its font'])
 
     def test_another_fonttools_version_is_a_note_not_a_failure(self):
         fonts.fonttools_version = lambda: '0.0.1'
@@ -247,12 +249,12 @@ class Rebuild(unittest.TestCase):
             manifest = json.loads((out / fonts.MANIFEST).read_text())
             if manifest['fonttools'] != fonts.fonttools_version():
                 self.skipTest('the instances were built with another fontTools version')
-            other = (out / 'PlusJakartaSans-500.ttf').read_bytes()
-            (out / 'PlusJakartaSans-600.ttf').write_bytes(other)
+            other = (out / 'Inter-500.ttf').read_bytes()
+            (out / 'Inter-600.ttf').write_bytes(other)
             manifest['instances'][1] |= {'bytes': len(other), 'sha256': fonts.sha256(other)}
             (out / fonts.MANIFEST).write_text(json.dumps(manifest))
             problems, _ = fonts.check(repo)
-            self.assertEqual(problems, [f'{fonts.OUTPUT_DIR}/PlusJakartaSans-600.ttf is not what the script builds'])
+            self.assertEqual(problems, [f'{fonts.OUTPUT_DIR}/Inter-600.ttf is not what the script builds'])
 
     def test_writing_reproduces_the_committed_files(self):
         with tempfile.TemporaryDirectory() as tmp:

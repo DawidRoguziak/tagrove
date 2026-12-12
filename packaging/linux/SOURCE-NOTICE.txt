@@ -19,7 +19,7 @@ The URLs and dependency inventory here describe sources; they are not a written
 offer to provide sources. Runtime-provided Flatpak libraries are distributed by
 the runtime's publisher. Do not remove dependency notices when redistributing.
 
-The bundled Plus Jakarta Sans, Sora and JetBrains Mono fonts, with their static
+The bundled Inter and JetBrains Mono fonts, with their static
 instances, retain their SIL OFL 1.1 notices (licenses/dependencies/fonts); the
 GPUI-derived files of
 the application refer to the Apache-2.0 text in licenses/dependencies. See docs/development/linux-packaging.md in the

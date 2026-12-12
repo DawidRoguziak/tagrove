@@ -270,7 +270,7 @@ impl KitView {
                 div()
                     .text_size(px(TYPOGRAPHY.section_title.size))
                     .line_height(px(TYPOGRAPHY.section_title.line_height_px()))
-                    .font_family(fonts::DISPLAY)
+                    .font_family(fonts::SANS)
                     .font_weight(weight(TYPOGRAPHY.heading_weight))
                     .child(if theme.mode == ThemeName::Dark {
                         texts.dark.clone()

@@ -227,15 +227,15 @@ pub fn backdrop_color(theme: Theme) -> gpui::Hsla {
     color(dialog_visuals(theme.tokens()).scrim)
 }
 
-/// The title of a dialog: Sora at `headline-md` (20/28) in `on_surface`. A dialog is
-/// drawn `deferred`, outside the text styles of its owner, so the title names its
+/// The title of a dialog: Inter at `section-title` (15/20) in `text_primary`. A dialog
+/// is drawn `deferred`, outside the text styles of its owner, so the title names its
 /// whole style.
 pub fn title(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
     let visuals = dialog_visuals(theme.tokens());
     div()
         .text_size(px(visuals.title_size))
         .line_height(px(visuals.title_line_height))
-        .font_family(fonts::DISPLAY)
+        .font_family(fonts::SANS)
         .font_weight(weight(visuals.title_weight))
         .text_color(color(visuals.title))
         .child(text.into())

@@ -1,24 +1,22 @@
-//! The three fonts of design v2 (plan new-design-v2, D7), built into the binary so the
-//! GPUI interface draws the same faces without relying on the system's fonts: Plus
-//! Jakarta Sans for the interface, Sora for headings and the product name, JetBrains
-//! Mono for paths, dimensions, counts and shortcuts.
+//! The two fonts of Design System v3.1 (Precision Studio, ADR 0085), built into the
+//! binary so the GPUI interface draws the same faces without relying on the system's
+//! fonts: Inter for the interface and headings, and JetBrains Mono for paths, dimensions,
+//! counts and shortcuts.
 //!
 //! The pinned GPUI never sets a variation axis, so it draws the variable files in
-//! `assets/fonts/` in their default instance, weight 400 for all three. Every other
-//! weight the interface uses is a static instance of the same font in `assets/fonts/`,
-//! cut by `scripts/gpui-font-instances.py`; GPUI picks the face of a family whose weight
-//! is nearest to the one asked for (ADR 0047).
+//! `assets/fonts/` in their default instance, weight 400 for both. Every other weight the
+//! interface uses is a static instance of the same font in `assets/fonts/`, cut by
+//! `scripts/gpui-font-instances.py`; GPUI picks the face of a family whose weight is
+//! nearest to the one asked for (ADR 0047).
 
 use std::borrow::Cow;
 
 use gpui::App;
 use media_tagger_client::theme::TYPOGRAPHY;
 
-/// The family of ordinary text.
+/// The family of ordinary text and headings (`Inter`).
 pub const SANS: &str = TYPOGRAPHY.sans[0];
-/// Headings and the product name.
-pub const DISPLAY: &str = TYPOGRAPHY.display[0];
-/// Chips, counters, paths.
+/// Chips, counters, paths (`JetBrains Mono`).
 pub const MONO: &str = TYPOGRAPHY.mono[0];
 
 /// The weight GPUI draws a variable font at: its default instance.
@@ -46,8 +44,7 @@ macro_rules! variable_face {
 
 /// The variable files, one for each family.
 pub const VARIABLE_FACES: &[VariableFace] = &[
-    variable_face!(SANS, "PlusJakartaSans.ttf"),
-    variable_face!(DISPLAY, "Sora.ttf"),
+    variable_face!(SANS, "Inter.ttf"),
     variable_face!(MONO, "JetBrainsMono.ttf"),
 ];
 
@@ -74,14 +71,12 @@ macro_rules! static_face {
 }
 
 /// Every weight besides 400 that the interface draws: medium, semibold and bold of the
-/// interface's family, the heading weight of the display family, and medium and
-/// semibold of the mono family (chips, the dock's counter, the labels of the file
-/// details).
+/// interface's family (`Inter`), and medium and semibold of the mono family (chips, the
+/// dock's counter, the labels of the file details).
 pub const STATIC_FACES: &[StaticFace] = &[
-    static_face!(SANS, 500.0, "PlusJakartaSans-500.ttf"),
-    static_face!(SANS, 600.0, "PlusJakartaSans-600.ttf"),
-    static_face!(SANS, 700.0, "PlusJakartaSans-700.ttf"),
-    static_face!(DISPLAY, 600.0, "Sora-600.ttf"),
+    static_face!(SANS, 500.0, "Inter-500.ttf"),
+    static_face!(SANS, 600.0, "Inter-600.ttf"),
+    static_face!(SANS, 700.0, "Inter-700.ttf"),
     static_face!(MONO, 500.0, "JetBrainsMono-500.ttf"),
     static_face!(MONO, 600.0, "JetBrainsMono-600.ttf"),
 ];
@@ -104,8 +99,7 @@ mod tests {
     use media_tagger_client::theme::TYPOGRAPHY;
 
     use super::{
-        StaticFace, VariableFace, DISPLAY, MONO, SANS, STATIC_FACES, VARIABLE_FACES,
-        VARIABLE_WEIGHT,
+        StaticFace, VariableFace, MONO, SANS, STATIC_FACES, VARIABLE_FACES, VARIABLE_WEIGHT,
     };
 
     /// What a TrueType file says about itself, read from its table directory and its
@@ -178,23 +172,20 @@ mod tests {
             .collect()
     }
 
-    /// The three families of design v2 (D7), the first of each list of the typography
-    /// tokens.
+    /// The two families of Design System v3.1 (ADR 0085), the first of each list of the
+    /// typography tokens.
     #[test]
     fn the_families_are_those_of_the_design_system() {
-        assert_eq!(
-            (SANS, DISPLAY, MONO),
-            ("Plus Jakarta Sans", "Sora", "JetBrains Mono")
-        );
+        assert_eq!((SANS, MONO), ("Inter", "JetBrains Mono"));
     }
 
     /// The pinned GPUI draws a variable font at its default instance: each variable file
     /// stands for weight 400 of its family and nothing else, so its default instance
-    /// must be 400 (D7).
+    /// must be 400 (ADR 0047).
     #[test]
     fn the_variable_fonts_are_the_faces_of_weight_400() {
         let families: Vec<&str> = VARIABLE_FACES.iter().map(|face| face.family).collect();
-        assert_eq!(families, [SANS, DISPLAY, MONO]);
+        assert_eq!(families, [SANS, MONO]);
         for VariableFace {
             family,
             file,
@@ -260,10 +251,9 @@ mod tests {
         }
     }
 
-    /// Every weight the tokens name has a face of the interface's family, the heading
-    /// weight has a face of the display family, and the two weights mono text is set in
-    /// have a face of JetBrains Mono. A weight without a face would be drawn with the
-    /// nearest one.
+    /// Every weight the tokens name has a face of the interface's family, and the two
+    /// weights mono text is set in have a face of JetBrains Mono. A weight without a
+    /// face would be drawn with the nearest one.
     #[test]
     fn every_weight_of_the_typography_tokens_has_a_face() {
         let sans = static_weights(SANS);
@@ -276,7 +266,6 @@ mod tests {
         ] {
             assert!(sans.contains(&weight), "{SANS} {weight}");
         }
-        assert_eq!(static_weights(DISPLAY), [TYPOGRAPHY.heading_weight]);
         let mono = static_weights(MONO);
         for weight in [TYPOGRAPHY.weight_medium, TYPOGRAPHY.weight_semibold] {
             assert!(mono.contains(&weight), "{MONO} {weight}");

@@ -85,7 +85,7 @@ pub mod identity {
     pub const LOGO_SIZE: f32 = 28.0;
     /// `gap-2`.
     pub const GAP: f32 = 8.0;
-    /// `title-md` in the display family (Sora).
+    /// `card-title` in the interface family (`Inter`).
     pub const FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.card_title.size;
     pub const FONT_WEIGHT: f32 = 600.0;
 }

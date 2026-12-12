@@ -657,20 +657,15 @@ pub const MOTION: Motion = Motion {
 };
 
 /// `typography` of `docs/design/tokens.yaml`.
-///
-/// `sans` and `display` stay on `"Plus Jakarta Sans"` / `"Sora"` in Stage 1a while
-/// `assets/fonts/` still bundles those files; Stage 1b switches `sans` to `"Inter"` and
-/// retires `display`.
 pub const TYPOGRAPHY: Typography = Typography {
     sans: &[
-        "Plus Jakarta Sans",
+        "Inter",
         "-apple-system",
         "BlinkMacSystemFont",
         "Segoe UI",
         "Noto Sans",
         "sans-serif",
     ],
-    display: &["Sora", "Plus Jakarta Sans", "Noto Sans", "sans-serif"],
     mono: &[
         "JetBrains Mono",
         "Noto Sans Mono",

@@ -35,23 +35,21 @@ fn test_path() -> String {
 /// variable file was registered: the same width at 24 px for every weight.
 const HEADING: &str = "No folders attached";
 const HEADING_SIZE: f32 = 24.0;
-/// Its width at 400 in the interface's family and in the display family.
-const HEADING_WIDTH_AT_400: &[(&str, f32)] = &[(fonts::SANS, 227.09), (fonts::DISPLAY, 242.69)];
+/// Its width at 400 in the interface's family (`Inter`).
+const HEADING_WIDTH_AT_400: &[(&str, f32)] = &[(fonts::SANS, 224.11)];
 
-/// The advance of 'm' in font units (`hmtx` of each file): the two proportional
-/// families grow wider with their weight, JetBrains Mono keeps 600 units for every glyph
-/// of every weight.
+/// The advance of 'm' in font units (`hmtx` of each file): Inter grows wider with its
+/// weight, JetBrains Mono keeps 600 units for every glyph of every weight.
 const FACES: &[(&str, &[(f32, f32)])] = &[
     (
         fonts::SANS,
         &[
-            (400.0, 908.0),
-            (500.0, 913.0),
-            (600.0, 919.0),
-            (700.0, 924.0),
+            (400.0, 1794.0),
+            (500.0, 1819.0),
+            (600.0, 1844.0),
+            (700.0, 1869.0),
         ],
     ),
-    (fonts::DISPLAY, &[(400.0, 968.0), (600.0, 978.0)]),
     (
         fonts::MONO,
         &[(400.0, 600.0), (500.0, 600.0), (600.0, 600.0)],
@@ -129,7 +127,7 @@ fn probe() {
         .expect("prepare the application");
     let mut families = cx.text_system().all_font_names();
     families.sort();
-    let mut registered = [fonts::SANS, fonts::DISPLAY, fonts::MONO];
+    let mut registered = [fonts::SANS, fonts::MONO];
     registered.sort();
     assert_eq!(families, registered, "only the registered families");
 
@@ -221,10 +219,6 @@ fn probe() {
     assert_eq!(
         text_system.resolve_font(&weighted(fonts::SANS, 800.0)),
         text_system.resolve_font(&weighted(fonts::SANS, TYPOGRAPHY.weight_bold)),
-    );
-    assert_eq!(
-        text_system.resolve_font(&weighted(fonts::DISPLAY, TYPOGRAPHY.weight_bold)),
-        text_system.resolve_font(&weighted(fonts::DISPLAY, TYPOGRAPHY.heading_weight)),
     );
     assert_eq!(
         text_system.resolve_font(&weighted(fonts::MONO, TYPOGRAPHY.weight_bold)),

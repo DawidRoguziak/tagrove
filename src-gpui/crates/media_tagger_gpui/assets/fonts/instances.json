@@ -1,51 +1,40 @@
 {
   "generator": "scripts/gpui-font-instances.py",
-  "fonttools": "4.67.0",
+  "fonttools": "4.69.1",
   "sources": {
-    "src-gpui/crates/media_tagger_gpui/assets/fonts/JetBrainsMono.ttf": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda",
-    "src-gpui/crates/media_tagger_gpui/assets/fonts/PlusJakartaSans.ttf": "89b3fb38aa0d275d7a731d0d817a4f1622b316b4d7fbdedcf02ee9099ff68bc8",
-    "src-gpui/crates/media_tagger_gpui/assets/fonts/Sora.ttf": "84ff7096ae3ec6c8be47d906d1a0ba4de7f2ce78c615275c77301964a316e16c"
+    "src-gpui/crates/media_tagger_gpui/assets/fonts/Inter.ttf": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+    "src-gpui/crates/media_tagger_gpui/assets/fonts/JetBrainsMono.ttf": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda"
   },
   "instances": [
     {
-      "file": "PlusJakartaSans-500.ttf",
-      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/PlusJakartaSans.ttf",
-      "family": "Plus Jakarta Sans",
+      "file": "Inter-500.ttf",
+      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/Inter.ttf",
+      "family": "Inter",
       "style": "Medium",
-      "postscript_name": "PlusJakartaSans-Medium",
+      "postscript_name": "Inter-Medium",
       "weight": 500,
-      "bytes": 96560,
-      "sha256": "a1e353e78e0d945e6c40b291d046009a7295194fe9e947a294422356ae4706f6"
+      "bytes": 341976,
+      "sha256": "751cfa11b08b52d6d024f36ebffba431173950e7bb31b1e44cc602e8dab867fc"
     },
     {
-      "file": "PlusJakartaSans-600.ttf",
-      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/PlusJakartaSans.ttf",
-      "family": "Plus Jakarta Sans",
+      "file": "Inter-600.ttf",
+      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/Inter.ttf",
+      "family": "Inter",
       "style": "SemiBold",
-      "postscript_name": "PlusJakartaSans-SemiBold",
+      "postscript_name": "Inter-SemiBold",
       "weight": 600,
-      "bytes": 96552,
-      "sha256": "6a6399f8015641fac50369739c6f8713c8d98edc4b169db7442ae783bdb0e3c4"
+      "bytes": 342660,
+      "sha256": "cabb9b471ae06b4ef1f147671c9124e201770aade7339cb7d53c60ceedf65492"
     },
     {
-      "file": "PlusJakartaSans-700.ttf",
-      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/PlusJakartaSans.ttf",
-      "family": "Plus Jakarta Sans",
+      "file": "Inter-700.ttf",
+      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/Inter.ttf",
+      "family": "Inter",
       "style": "Bold",
-      "postscript_name": "PlusJakartaSans-Bold",
+      "postscript_name": "Inter-Bold",
       "weight": 700,
-      "bytes": 96428,
-      "sha256": "3dffdc04b7788c6aa0812f0fab4068e093e39ad2ed5390e3c9250b772ca10da8"
-    },
-    {
-      "file": "Sora-600.ttf",
-      "source": "src-gpui/crates/media_tagger_gpui/assets/fonts/Sora.ttf",
-      "family": "Sora",
-      "style": "SemiBold",
-      "postscript_name": "Sora-SemiBold",
-      "weight": 600,
-      "bytes": 58636,
-      "sha256": "5adb3fb65f0b6c7a81588ba27262dd7187b93a3f881bb6b1e362467d5f508f8f"
+      "bytes": 343044,
+      "sha256": "1dcfa4c8f58c69bbb1dc3cc445ce5fb374e570be7c1d5210840bf3c125414edb"
     },
     {
       "file": "JetBrainsMono-500.ttf",

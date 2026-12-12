@@ -91,7 +91,7 @@
 //! `createScanSettings`): the launch's listing answering late never replaces the roots
 //! of an operation that ran after it was asked for.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use media_tagger_core::models::{ScanRoot, ScanSummary};
 
@@ -105,8 +105,8 @@ use crate::{
     i18n::Language,
     library::{
         run_library_effect, run_query_effect, AssetQuery, Library, LibraryEffect, LibraryEvent,
-        LibraryInput, LibraryReset, QueryConfig, QueryEffect, QueryEvent, QueryInput,
-        VocabularyInput,
+        LibraryInput, LibraryReset, Mutation, QueryConfig, QueryEffect, QueryEvent, QueryInput,
+        Ticket, VocabularyInput,
     },
     lightbox::{
         Lightbox, LightboxCommand, LightboxEffect, LightboxEnv, LightboxEvent, LightboxInput,
@@ -133,6 +133,7 @@ use crate::{
         transfer::{BundleCounts, BundleInspection, CsvExported, CsvImported},
         FolderPickerRequest, OperationId, PathDialogRequest, Settings, SettingsCall,
         SettingsCommand, SettingsEffect, SettingsInput, SettingsReply, SettingsSection,
+        SETTINGS_TICKET_BASE,
     },
     tag_icons::{run_tag_icons_effect, TagIcons, TagIconsEffect, TagIconsInput},
     theme::{Palette, Theme, ThemeName},
@@ -140,6 +141,10 @@ use crate::{
 
 #[cfg(test)]
 mod tests;
+
+/// Ticket range owned directly by [`AppRuntime`] (e.g. gallery tile quick-favorite
+/// toggles), sitting directly below [`SETTINGS_TICKET_BASE`].
+pub const RUNTIME_TICKET_BASE: u64 = 1 << 58;
 
 /// The two views of the main window (`view` of `createAppRuntime`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -251,6 +256,9 @@ pub enum RuntimeInput {
     SetTileSize(f64),
     /// Ctrl and the wheel over the gallery (`zoom`), with the wheel's `deltaY`.
     Zoom(f64),
+    /// Toggles the favorite flag of one cached asset (gallery tile hover heart quick
+    /// action) without opening the lightbox.
+    ToggleAssetFavorite(i64),
     /// Asks the backend for the library again with the applied filters and for the
     /// known tags ([`LibraryInput::Refresh`]); an earlier query refresh still running
     /// is superseded.
@@ -410,6 +418,11 @@ pub struct AppRuntime {
     lightbox: Lightbox,
     /// The library's answers and commits that belong to no embedded model.
     library_events: Vec<LibraryEvent>,
+    /// Counter for runtime-owned mutation tickets ([`RUNTIME_TICKET_BASE`]).
+    last_runtime_ticket: u64,
+    /// In-flight single-tile favorite toggles (`asset_id -> (ticket, target_favorite)`),
+    /// so rapid clicks toggle relative to the latest queued target.
+    pending_favorites: HashMap<i64, (Ticket, bool)>,
     search: Search,
     suggestions: SuggestionClient,
     tag_list: TagList,
@@ -465,6 +478,8 @@ impl AppRuntime {
             bulk,
             lightbox,
             library_events: Vec::new(),
+            last_runtime_ticket: 0,
+            pending_favorites: HashMap::new(),
             search: Search::new(),
             suggestions: SuggestionClient::new(),
             tag_list: TagList::new(),
@@ -728,6 +743,16 @@ impl AppRuntime {
             .with_motion(self.motion)
     }
 
+    /// Whether `ticket` was issued directly by [`AppRuntime`].
+    fn owns_runtime_ticket(ticket: Ticket) -> bool {
+        (RUNTIME_TICKET_BASE..SETTINGS_TICKET_BASE).contains(&ticket.0)
+    }
+
+    fn next_runtime_ticket(&mut self) -> Ticket {
+        self.last_runtime_ticket = self.last_runtime_ticket.wrapping_add(1);
+        Ticket(RUNTIME_TICKET_BASE + self.last_runtime_ticket)
+    }
+
     /// Hands `input` to the library model and wraps what it asks for.
     fn feed_library(&mut self, input: LibraryInput, effects: &mut Vec<RuntimeEffect>) {
         // A restored or cleared library may repeat a `(tag_id, version)` of the old one
@@ -902,6 +927,13 @@ impl AppRuntime {
                     | LibraryEvent::MaintenanceRejected { ticket, .. } => Some(*ticket),
                     LibraryEvent::Committed(_) => None,
                 };
+                if ticket.is_some_and(Self::owns_runtime_ticket) {
+                    if let LibraryEvent::MutationSettled { ticket, .. } = event {
+                        self.pending_favorites
+                            .retain(|_, (pending, _)| *pending != ticket);
+                    }
+                    continue;
+                }
                 if ticket.is_some_and(Bulk::owns) {
                     bulk.extend(self.feed_bulk(BulkInput::Library(event)));
                     continue;
@@ -1319,6 +1351,33 @@ impl AppRuntime {
             RuntimeInput::Zoom(delta_y) => {
                 self.tile_size = next_tile_size_by_wheel(self.tile_size, delta_y);
                 Vec::new()
+            }
+            RuntimeInput::ToggleAssetFavorite(asset_id) => {
+                let current = self
+                    .pending_favorites
+                    .get(&asset_id)
+                    .map(|&(_, favorite)| favorite)
+                    .or_else(|| {
+                        self.library
+                            .query()
+                            .cached_asset(asset_id)
+                            .map(|row| row.is_favorite)
+                    })
+                    .or_else(|| {
+                        self.library
+                            .cached_details(asset_id)
+                            .map(|details| details.summary.is_favorite)
+                    });
+                let Some(current) = current else {
+                    return Vec::new();
+                };
+                let favorite = !current;
+                let ticket = self.next_runtime_ticket();
+                self.pending_favorites.insert(asset_id, (ticket, favorite));
+                self.library_input(LibraryInput::Mutate {
+                    ticket,
+                    mutation: Mutation::SetFavorite { asset_id, favorite },
+                })
             }
             RuntimeInput::RefreshLibrary => self.refresh_library(),
             RuntimeInput::Query(input) => self.library_input(LibraryInput::Query(input)),

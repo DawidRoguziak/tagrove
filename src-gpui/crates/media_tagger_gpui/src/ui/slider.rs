@@ -127,6 +127,12 @@ impl Slider {
         self.range
     }
 
+    /// Whether the pointer is currently dragging the slider thumb (used by live Tier 3
+    /// drag-value tooltips such as the gallery tile size slider).
+    pub fn is_dragging(&self) -> bool {
+        self.dragging
+    }
+
     /// The owner's value; the slider draws it.
     pub fn set_value(&mut self, value: f64, cx: &mut Context<Self>) {
         let value = self.range.sanitize(value);

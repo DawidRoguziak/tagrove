@@ -45,8 +45,9 @@ pub mod timeline;
 pub mod virtual_grid;
 
 pub use geometry::{
-    anchor_for_resize, grid_layout, index_to_row, pool_rows, row_range, row_top, to_library_range,
-    GridLayout, LibraryRange, RowRange, GRID_GAP, OVERSCAN_ROWS,
+    anchor_for_resize, grid_gap_for_tile, grid_layout, index_to_row, pool_rows, row_range, row_top,
+    to_library_range, GridLayout, LibraryRange, RowRange, GRID_GAP, GRID_GAP_COMPACT,
+    GRID_GAP_SPACIOUS, OVERSCAN_ROWS,
 };
 pub use picture_cache::{PictureCache, PICTURE_CACHE_BUDGET};
 pub use scrollbar::{

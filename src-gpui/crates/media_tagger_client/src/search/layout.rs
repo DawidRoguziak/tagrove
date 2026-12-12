@@ -1,34 +1,35 @@
-//! Measures of the search capsule in the gallery's island and of its suggestion list,
-//! in CSS pixels, from the gallery mockups of design v2 (`docs/design/mockups`,
-//! "Unified Spotlight Search Capsule").
+//! Measures of the search field in the gallery header and of its suggestion popover,
+//! in CSS pixels (Design System v3.1, `docs/design-v3/layouts.md` §1).
 
-/// The capsule: `flex-1 gap-2 pl-3 pr-1 py-1 rounded-full border
-/// bg-surface-container-low`, the border `primary` while the focus is in it; at most
-/// `shell::search_row::SEARCH_MAX_WIDTH` wide (twice the mockup's `max-w-xl`).
+/// The search field box (`30px`, `RADII.sm`, `bg_input`) and its adjacent Primary
+/// `Search` button (`gap: 6px`).
 pub mod field {
-    pub const GAP: f32 = 8.0;
-    /// `pl-3`.
-    pub const PADDING_LEFT: f32 = 12.0;
-    /// `py-1`.
-    pub const PADDING_Y: f32 = 4.0;
-    /// The capsule's border (`border`).
+    use crate::theme::RADII;
+
+    /// Total height of the search box and adjacent Search button.
+    pub const HEIGHT: f32 = 30.0;
+    /// Corner radius (`RADII.sm`, `6px`).
+    pub const RADIUS: f32 = RADII.sm;
+    pub const GAP: f32 = 6.0;
+    pub const PADDING_LEFT: f32 = 10.0;
+    pub const PADDING_RIGHT: f32 = 4.0;
+    pub const PADDING_Y: f32 = 0.0;
+    /// The field's 1px border.
     pub const BORDER: f32 = 1.0;
-    /// The magnifier, 16 px.
-    pub const ICON_SIZE: f32 = 16.0;
-    /// The input, as high as the Search button.
+    /// The leading magnifier icon (`14px`).
+    pub const ICON_SIZE: f32 = 14.0;
+    /// The bare input height inside the 1px border (`28 + 2*1 = 30px`).
     pub const INPUT_HEIGHT: f32 = 28.0;
-    /// The clear button: a round 28 px transparent button with a 16 px icon.
-    pub const CLEAR_SIZE: f32 = 28.0;
-    pub const CLEAR_ICON_SIZE: f32 = 16.0;
-    /// The Search button (`h-7 px-3.5 label-md`).
-    pub const SUBMIT_HEIGHT: f32 = 28.0;
-    pub const SUBMIT_FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.label_sm.size;
-    /// The Search button sits this far from the pill's right end (`pr-1`).
-    pub const SUBMIT_INSET: f32 = 4.0;
+    /// The clear button (`IconName::Close`): a 22px transparent button with a 13px icon.
+    pub const CLEAR_SIZE: f32 = 22.0;
+    pub const CLEAR_ICON_SIZE: f32 = 13.0;
+    /// The Primary Search button (`30px`, adjacent to the field box).
+    pub const SUBMIT_HEIGHT: f32 = 30.0;
+    pub const SUBMIT_GAP: f32 = 6.0;
+    pub const SUBMIT_FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.label_md.size;
 
     /// Where the input's box starts, from the frame's left edge: border, padding,
-    /// magnifier and gap. The suggestion list hangs below this box, so it starts
-    /// there too.
+    /// magnifier and gap.
     pub fn input_left() -> f32 {
         BORDER + PADDING_LEFT + ICON_SIZE + GAP
     }
@@ -94,16 +95,55 @@ pub mod chip {
     }
 }
 
-/// The key hint: `px-1.5 py-0.5 rounded-full bg-surface-container-high mono-sm`.
+/// The key hint: `px-1.5 py-0.5 rounded-[4px] bg-elevated mono-sm`.
 pub mod shortcut_hint {
+    use crate::theme::RADII;
+
+    pub const RADIUS: f32 = RADII.xs;
     pub const PADDING_Y: f32 = 2.0;
     pub const PADDING_X: f32 = 6.0;
-    /// `mono-sm`: 12/16.
+    /// `mono-sm`: 11/16.
     pub const FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.mono_sm.size;
     pub const LINE_HEIGHT: f32 = 16.0;
     /// The hint of a platform that is not macOS; key names are not translated.
     pub const TEXT: &str = "Ctrl K";
 }
+
+/// One clickable syntax mini-chip in the quiet bottom bar of the search autocomplete
+/// popover (`docs/design-v3/layouts.md` §1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyntaxHint {
+    /// Short identifier for debug selectors and element IDs.
+    pub id: &'static str,
+    /// Monospace token shown on the mini-chip (`-tag`, `tags`, `tags:N`, `gN:`).
+    pub label: &'static str,
+    /// Prefix inserted into the search draft when clicked.
+    pub insert: &'static str,
+}
+
+/// The quiet syntax quick-insert bar inside the search autocomplete popover.
+pub const SYNTAX_HINTS: &[SyntaxHint] = &[
+    SyntaxHint {
+        id: "exclude",
+        label: "-tag",
+        insert: "-",
+    },
+    SyntaxHint {
+        id: "untagged",
+        label: "tags",
+        insert: "tags",
+    },
+    SyntaxHint {
+        id: "count",
+        label: "tags:N",
+        insert: "tags:",
+    },
+    SyntaxHint {
+        id: "group",
+        label: "gN:",
+        insert: "gN:",
+    },
+];
 
 /// The validation alert inside the island, below the tools row.
 pub mod alert {
@@ -185,16 +225,16 @@ mod tests {
     use super::{field, highlight_runs, list};
 
     #[test]
-    fn the_input_starts_37_pixels_into_the_capsule() {
-        // The border, the capsule's 12 px padding, the 16 px magnifier and the gap: the
-        // input's box and the suggestion list under it.
-        assert_eq!(field::ICON_SIZE, 16.0);
-        assert_eq!(field::input_left(), 1.0 + 12.0 + 16.0 + 8.0);
-        // The capsule is as high as the island's first row.
+    fn the_input_starts_31_pixels_into_the_field() {
+        // The border, 10 px left padding, 14 px magnifier and 6 px gap.
+        assert_eq!(field::ICON_SIZE, 14.0);
+        assert_eq!(field::input_left(), 1.0 + 10.0 + 14.0 + 6.0);
+        // The search field and adjacent Search button share the 30 px height.
         assert_eq!(
-            field::SUBMIT_HEIGHT + 2.0 * (field::PADDING_Y + field::BORDER),
-            crate::shell::search_row::MIN_HEIGHT
+            field::INPUT_HEIGHT + 2.0 * (field::PADDING_Y + field::BORDER),
+            field::HEIGHT
         );
+        assert_eq!(field::SUBMIT_HEIGHT, field::HEIGHT);
     }
 
     #[test]

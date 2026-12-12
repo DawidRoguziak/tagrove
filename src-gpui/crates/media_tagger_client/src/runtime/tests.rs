@@ -2073,3 +2073,62 @@ fn a_tag_rename_asked_while_another_operation_runs_is_refused_in_the_modal() {
     fx.settle();
     assert_eq!(fx.calls("rename_tag"), 0);
 }
+
+#[test]
+fn toggle_asset_favorite_mutates_cached_asset_and_handles_rapid_clicks() {
+    use crate::library::LibraryEvent;
+    use media_tagger_core::models::{AssetSummary, StartAssetQueryResult};
+
+    let mut fx = Fixture::new();
+    let asset = AssetSummary {
+        id: 42,
+        file_name: "photo.jpg".into(),
+        preview_path: None,
+        kind: "image".into(),
+        modified_at: 100,
+        width: Some(800),
+        height: Some(600),
+        duration_ms: None,
+        thumb_version: "0000000000000001".into(),
+        is_favorite: false,
+        media_group_key: None,
+        media_group_order: None,
+    };
+    fx.backend
+        .on_set_asset_favorite(|_, _| Ok(()))
+        .on_start_asset_query(move |_| {
+            Ok(StartAssetQueryResult::Ready {
+                session_id: 1,
+                revision: 1,
+                total: 1,
+                offset: 0,
+                items: vec![asset.clone()],
+            })
+        });
+    fx.send(RuntimeInput::Start);
+    fx.settle();
+    assert!(!fx.runtime().query().cached_asset(42).unwrap().is_favorite);
+
+    // First toggle sets favorite = true without leaking a runtime MutationSettled event.
+    fx.send(RuntimeInput::ToggleAssetFavorite(42));
+    fx.settle();
+    assert!(fx.runtime().query().cached_asset(42).unwrap().is_favorite);
+    let events = fx.driver.model_mut().take_library_events();
+    assert!(
+        events
+            .iter()
+            .all(|event| !matches!(event, LibraryEvent::MutationSettled { .. })),
+        "runtime favorite ticket settled internally: {events:?}"
+    );
+
+    // Rapid double toggle before settling: toggles true -> false -> true accurately.
+    fx.send(RuntimeInput::ToggleAssetFavorite(42));
+    fx.send(RuntimeInput::ToggleAssetFavorite(42));
+    fx.settle();
+    assert!(fx.runtime().query().cached_asset(42).unwrap().is_favorite);
+
+    // Unknown asset ID is ignored cleanly.
+    fx.send(RuntimeInput::ToggleAssetFavorite(999));
+    fx.settle();
+    assert_eq!(fx.calls("set_asset_favorite"), 3);
+}

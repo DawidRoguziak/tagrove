@@ -18,13 +18,16 @@ pub const MAXIMIZE_LABEL_KEY: &str = "window.maximize";
 pub const RESTORE_LABEL_KEY: &str = "window.restore";
 pub const CLOSE_LABEL_KEY: &str = "window.close";
 
-/// The window buttons at the end of the floating header (ADR 0070): round 28 × 28
-/// ghost buttons with 14 px icons, 4 px apart, after an 8 px padding and a soft
-/// border on the left.
+/// The window buttons at the end of the docked header (Design v3.1, D10): 28 × 28
+/// rounded-rectangle (`RADII.sm` 6 px) ghost buttons with 14 px icons, 2 px apart,
+/// separated from the Settings button by a 1 × 16 px vertical divider (`mx: 6px`).
 pub const CONTROL_SIZE: f32 = 28.0;
 pub const CONTROL_ICON_SIZE: f32 = 14.0;
-pub const CONTROLS_GAP: f32 = 4.0;
-pub const CONTROLS_PADDING_LEFT: f32 = 8.0;
+pub const CONTROLS_GAP: f32 = 2.0;
+pub const CONTROL_RADIUS: f32 = crate::theme::RADII.sm;
+pub const DIVIDER_WIDTH: f32 = 1.0;
+pub const DIVIDER_HEIGHT: f32 = 16.0;
+pub const DIVIDER_MARGIN_X: f32 = 6.0;
 
 /// The radius of the corners of a window that is neither maximised, fullscreen nor
 /// tiled, and the margin around it where the window draws its own shadow and its

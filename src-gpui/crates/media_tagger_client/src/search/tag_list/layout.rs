@@ -8,10 +8,11 @@ use crate::{
     theme::{Rgba, ThemeTokens},
 };
 
-/// The dialog: `flex max-h-[calc(100vh-2rem)] flex-col gap-3 overflow-hidden`, size
-/// medium.
+/// The dialog: `500px` wide (Design System v3.1), `flex max-h-[calc(100vh-2rem)] flex-col overflow-hidden`.
 pub mod dialog {
-    /// `gap-3` between header, field, summary, list and buttons.
+    /// Fixed modal width (`500px`, clamped by viewport padding on narrow windows).
+    pub const WIDTH: f32 = 500.0;
+    /// `gap-3` between body blocks.
     pub const GAP: f32 = 12.0;
     /// The header: `flex items-start justify-between gap-3`.
     pub const HEADER_GAP: f32 = 12.0;
@@ -28,12 +29,8 @@ pub mod dialog {
     pub const MESSAGE_PADDING_Y: f32 = 8.0;
     /// The buttons: `flex items-center justify-end gap-2`.
     pub const FOOTER_GAP: f32 = 8.0;
-    /// The filter: `border px-3 py-2.5 text-sm`: one `text-sm` line (`body-sm`, 13 px
-    /// on 18 px), 10 px above and below it, and the border.
-    pub const INPUT_HEIGHT: f32 = crate::theme::TYPOGRAPHY.body_md.size
-        * crate::theme::TYPOGRAPHY.body_md.line_height
-        + 2.0 * 10.0
-        + 2.0;
+    /// The filter input height (`32px`, Design System v3.1).
+    pub const INPUT_HEIGHT: f32 = 32.0;
 }
 
 /// The height the dialog's content may take inside the window: the window's height

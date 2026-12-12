@@ -1,6 +1,6 @@
 //! Measures and texts of what the grid draws: the area around the tiles, the tile, the
-//! status footer and the load error banner, in the look of design v2 (plan
-//! new-design-v2, D13). Lengths are CSS pixels.
+//! status footer and the load error banner, in Precision Studio v3.1
+//! (`docs/design-v3/layouts.md` §1, D11). Lengths are CSS pixels.
 
 use std::time::Duration;
 
@@ -9,21 +9,20 @@ use media_tagger_core::models::AssetSummary;
 use crate::{
     controls::ChipTone,
     i18n::{I18n, Params},
+    lightbox::info::format_duration,
     theme::CubicBezier,
     thumbs::ThumbnailKey,
 };
 
-/// The gallery section around the grid.
+/// The gallery section around the grid (`12px` left/top/bottom, `28px` right for scrollbar + timeline).
 pub mod area {
     use crate::gallery::timeline::{TIMELINE_RIGHT, TIMELINE_WIDTH};
 
-    /// `px-page-margin` (24): the window is never narrower than its 1000 px minimum.
-    pub const PADDING_LEFT: f32 = 24.0;
-    /// Between the floating header and the first row at the top of the result.
-    pub const PADDING_TOP: f32 = 24.0;
-    /// The right padding that keeps every column clear of the timeline rail, with or
-    /// without a rail; it is the page margin too (`TIMELINE_RIGHT` 14 +
-    /// `TIMELINE_WIDTH` 10).
+    /// Canvas left padding (`12px`).
+    pub const PADDING_LEFT: f32 = 12.0;
+    /// Canvas top padding below the docked 2-row header (`12px`).
+    pub const PADDING_TOP: f32 = 12.0;
+    /// Right padding clearing both right-edge navigation rails (`18 + 10 = 28px`).
     pub const PADDING_RIGHT: f32 = TIMELINE_RIGHT + TIMELINE_WIDTH;
     /// One step of a wheel that reports lines, in pixels.
     pub const WHEEL_LINE: f32 = 20.0;
@@ -33,7 +32,7 @@ pub mod area {
     /// height times this is the step.
     pub const PAGE_FRACTION: f64 = 0.875;
     /// In selection mode the result ends this far above the viewport's bottom, where
-    /// the bulk dock floats.
+    /// the bulk dock floats (`88px`).
     pub const BULK_PADDING_BOTTOM: f32 = 88.0;
 }
 
@@ -51,25 +50,68 @@ pub fn trail(has_rows: bool, selection_mode: bool) -> f32 {
         }
 }
 
-/// A tile: `rounded-lg` on `surface_container` with a 1px `outline_variant` edge,
-/// `primary` under the pointer.
+/// A tile (`RADII.md` 8 px) on `bg_surface` with a 1px `border_subtle` edge,
+/// `accent` under the pointer, persistent media/favorite badges, and quiet hover actions.
 pub mod tile {
-    /// The loader's veil: `surface_container_lowest` at 60 %.
+    use crate::theme::RADII;
+
+    /// Tile corner radius (`RADII.md` = `8px`).
+    pub const RADIUS: f32 = RADII.md;
+    /// The loader's veil: `bg_input` at 60 %.
     pub const LOADER_VEIL_PERCENT: u8 = 60;
-    /// The media chip: `right-2.5 bottom-2.5`.
-    pub const CHIP_INSET: f32 = 10.0;
-    /// The backplate of a media group reaches this far beyond its tiles.
-    pub const GROUP_PLATE_OUTSET: f32 = 6.0;
-    /// The backplate's fill: `primary` at 16 %.
-    pub const GROUP_PLATE_FILL_PERCENT: u8 = 16;
-    /// A selected tile or slot: a 2px `primary` ring.
+    /// Bottom-right media badge (`GIF` / `VIDEO 0:42`) inset (`6px`).
+    pub const CHIP_INSET: f32 = 6.0;
+    /// The backplate of a media group reaches `+4px` beyond its tiles (`r = 12px`).
+    pub const GROUP_PLATE_OUTSET: f32 = 4.0;
+    pub const GROUP_PLATE_RADIUS: f32 = RADII.lg;
+    /// A selected tile or slot: a 2px `accent` ring + `10%` accent wash.
     pub const SELECTION_RING_WIDTH: f32 = 2.0;
-    /// The check mark of a selected tile: a 22 px `primary` circle, `left-2.5 top-2.5`.
-    pub const SELECTION_MARK_INSET: f32 = 10.0;
-    pub const SELECTION_MARK_SIZE: f32 = 22.0;
-    pub const SELECTION_MARK_ICON_SIZE: f32 = 22.0;
-    /// The rectangle of a drag selection: `primary` at 20 %.
+    pub const SELECTION_WASH_PERCENT: u8 = 10;
+    /// Top-left checkbox / selection check badge (`20×20`, `r=4px`, `8px` inset).
+    pub const SELECTION_MARK_INSET: f32 = 8.0;
+    pub const SELECTION_MARK_SIZE: f32 = 20.0;
+    pub const SELECTION_MARK_RADIUS: f32 = RADII.xs;
+    pub const SELECTION_MARK_ICON_SIZE: f32 = 13.0;
+    /// Top-right hover favorite button (`24×24`, `r=6px`, `8px` inset).
+    pub const FAVORITE_BUTTON_SIZE: f32 = 24.0;
+    pub const FAVORITE_BUTTON_RADIUS: f32 = RADII.sm;
+    pub const FAVORITE_ICON_SIZE: f32 = 14.0;
+    /// Resting favorite marker badge (`20×20` pill/badge at top-right when favorited).
+    pub const FAVORITE_MARKER_SIZE: f32 = 20.0;
+    pub const FAVORITE_MARKER_ICON_SIZE: f32 = 12.0;
+    /// The rectangle of a drag selection: `accent` at 20 %.
     pub const SELECTION_RECTANGLE_FILL_PERCENT: u8 = 20;
+
+    /// Colors for the dark scrim quick-action overlays drawn over a tile's photo.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct OverlayColors {
+        pub checkbox_scrim: crate::theme::Rgba,
+        pub checkbox_border: crate::theme::Rgba,
+        pub favorite_scrim: crate::theme::Rgba,
+        pub favorite_scrim_hover: crate::theme::Rgba,
+        pub favorite_active_icon: crate::theme::Rgba,
+        pub favorite_idle_icon: crate::theme::Rgba,
+    }
+
+    /// Derives dark-scrim overlay colors for a tile from `theme`.
+    ///
+    /// The favorited heart sits over the dark `stage_video_scrim` pill in both light
+    /// and dark modes, so it uses the palette's dark-mode `favorite` role to maintain
+    /// WCAG >= 3:1 non-text contrast across all 8 themes.
+    pub fn overlay_colors(theme: crate::theme::Theme) -> OverlayColors {
+        let roles = &theme.tokens().roles;
+        let dark_roles = &crate::theme::Theme::new(theme.palette, crate::theme::ThemeName::Dark)
+            .tokens()
+            .roles;
+        OverlayColors {
+            checkbox_scrim: roles.stage_video_scrim.with_alpha_percent(55),
+            checkbox_border: roles.stage_video_text.with_alpha_percent(72),
+            favorite_scrim: roles.stage_video_scrim,
+            favorite_scrim_hover: roles.stage_video_scrim.with_alpha_percent(94),
+            favorite_active_icon: dark_roles.favorite,
+            favorite_idle_icon: roles.stage_video_text,
+        }
+    }
 }
 
 /// `animate-pulse` of a slot whose asset is not loaded:
@@ -94,25 +136,17 @@ pub fn placeholder_pulse_opacity(progress: f32) -> f32 {
     1.0 - 0.5 * PLACEHOLDER_PULSE_EASE.sample(half)
 }
 
-/// The end of the result: a rule with a mark, the heading and the count.
+/// The end of the result: centered single-line hairline `End of results · N items` (`mono_sm`).
 pub mod footer {
-    /// `py-4`, the 40 px mark, the 20 px heading line and the 15 px count line, with
-    /// two `gap-2`.
-    pub const HEIGHT: f32 = 123.0;
+    /// `py: 16px` around one `15px` (`mono-sm`) line -> `47px` (rounded up to `48px`).
+    pub const HEIGHT: f32 = 48.0;
     pub const PADDING_Y: f32 = 16.0;
-    pub const PADDING_X: f32 = 20.0;
-    pub const GAP: f32 = 8.0;
-    /// The rule with the mark: `max-w-sm gap-4`.
-    pub const RULE_MAX_WIDTH: f32 = 384.0;
-    pub const RULE_GAP: f32 = 16.0;
-    /// A 40 px circle with a 20 px icon.
-    pub const MARK_SIZE: f32 = 40.0;
-    pub const MARK_ICON_SIZE: f32 = 20.0;
-    /// `section-title`.
-    pub const TITLE: crate::theme::TextStep = crate::theme::TYPOGRAPHY.section_title;
-    /// `mono-sm`.
-    pub const COUNT: crate::theme::TextStep = crate::theme::TYPOGRAPHY.mono_sm;
-    pub const DOT_SIZE: f32 = 6.0;
+    pub const PADDING_X: f32 = 12.0;
+    pub const GAP: f32 = 12.0;
+    /// Maximum width of the centered hairline rule row.
+    pub const RULE_MAX_WIDTH: f32 = 420.0;
+    /// `mono-sm` (`11/15`).
+    pub const TEXT: crate::theme::TextStep = crate::theme::TYPOGRAPHY.mono_sm;
 }
 
 /// The load error banner above the grid (`role="alert"`): `error_container`,
@@ -172,6 +206,28 @@ impl MediaBadge {
             Self::Gif => ChipTone::Gif,
         }
     }
+
+    /// Formats the badge label for `asset`: `GIF` for GIFs, and `VIDEO 0:42` (or `VIDEO`
+    /// when duration is missing/non-positive) for videos.
+    pub fn label_for(self, i18n: &I18n<'_>, duration_ms: Option<i64>) -> String {
+        let base = i18n.t(self.label_key());
+        match self {
+            Self::Video => match duration_ms.filter(|&ms| ms > 0) {
+                Some(ms) => format!("{base} {}", format_duration(Some(ms))),
+                None => base,
+            },
+            Self::Gif => base,
+        }
+    }
+}
+
+/// Centered single-line end-of-results text: `End of results · 14,820 items`.
+pub fn end_of_results_line(i18n: &I18n<'_>, total: usize) -> String {
+    format!(
+        "{} \u{00b7} {}",
+        i18n.t("gallery.endOfResults"),
+        result_count(i18n, total)
+    )
 }
 
 /// The picture a tile of `asset` shows.
@@ -232,28 +288,37 @@ mod tests {
     use media_tagger_core::models::AssetSummary;
 
     #[test]
-    fn the_default_window_shows_six_columns_of_the_default_tile_size() {
-        // 1440 px wide: 24 px on each side (the right one holds the timeline), 1392 px
-        // of tiles 16 px apart.
+    fn the_default_window_lays_out_tiles_with_v3_padding_and_dynamic_gap() {
+        // 1440 px wide: 12 px left + 28 px right (scrollbar + timeline) = 1400 px of tiles.
         assert_eq!(
             (super::area::PADDING_LEFT, super::area::PADDING_RIGHT),
-            (24.0, 24.0)
+            (12.0, 28.0)
         );
         let width = tile_area_width(1440.0);
-        assert_eq!(width, 1392.0);
+        assert_eq!(width, 1400.0);
         let layout = grid_layout(f64::from(width), 188.0, GRID_GAP, 7);
-        assert_eq!((layout.columns, layout.size, layout.rows), (6, 218.0, 2));
-        let small = grid_layout(f64::from(width), 140.0, GRID_GAP, 7);
-        assert_eq!((small.columns, small.size, small.rows), (9, 140.0, 1));
-        let large = grid_layout(f64::from(width), 340.0, GRID_GAP, 7);
-        assert_eq!((large.columns, large.size, large.rows), (3, 453.0, 3));
+        assert_eq!((layout.columns, layout.size, layout.rows), (7, 193.0, 1));
+        let small = grid_layout(
+            f64::from(width),
+            140.0,
+            crate::gallery::grid_gap_for_tile(140.0),
+            10,
+        );
+        assert_eq!((small.columns, small.size, small.rows), (9, 150.0, 2));
+        let large = grid_layout(
+            f64::from(width),
+            340.0,
+            crate::gallery::grid_gap_for_tile(340.0),
+            7,
+        );
+        assert_eq!((large.columns, large.size, large.rows), (4, 342.0, 2));
     }
 
     #[test]
     fn the_error_banner_adds_its_height_and_margin_above_the_grid() {
-        assert_eq!(lead(false), 24.0);
+        assert_eq!(lead(false), 12.0);
         assert_eq!(error_banner::HEIGHT, 46.0);
-        assert_eq!(lead(true), 82.0);
+        assert_eq!(lead(true), 70.0);
     }
 
     #[test]
@@ -266,13 +331,13 @@ mod tests {
     }
 
     #[test]
-    fn the_footer_is_as_high_as_its_content() {
-        let content = footer::MARK_SIZE
-            + footer::GAP
-            + footer::TITLE.line_height_px()
-            + footer::GAP
-            + footer::COUNT.line_height_px();
-        assert_eq!(footer::HEIGHT, content + 2.0 * footer::PADDING_Y);
+    fn the_footer_fits_its_mono_line_and_padding() {
+        assert!(footer::HEIGHT >= footer::TEXT.line_height_px() + 2.0 * footer::PADDING_Y);
+        let english = I18n::new(Language::En);
+        assert_eq!(
+            super::end_of_results_line(&english, 14_820),
+            "End of results · 14,820 items"
+        );
     }
 
     #[test]
@@ -288,6 +353,12 @@ mod tests {
             assert_eq!(badge.tone(), tone);
             assert_eq!(english.t(badge.label_key()), text);
         }
+        assert_eq!(
+            MediaBadge::Video.label_for(&english, Some(42_000)),
+            "Video 0:42"
+        );
+        assert_eq!(MediaBadge::Video.label_for(&english, None), "Video");
+        assert_eq!(MediaBadge::Gif.label_for(&english, Some(5_000)), "GIF");
     }
 
     #[test]
@@ -349,5 +420,48 @@ mod tests {
         assert_eq!(placeholder_pulse_opacity(1.0), 1.0);
         let quarter = placeholder_pulse_opacity(0.25);
         assert!(quarter < 1.0 && quarter > 0.5, "{quarter}");
+    }
+
+    #[test]
+    fn tile_overlay_favorite_heart_meets_non_text_contrast_in_every_theme() {
+        use crate::{
+            library::tag_style::{
+                composite_over, contrast_ratio, relative_luminance, BLACK, WHITE,
+            },
+            theme::{Palette, Rgba, Theme, ThemeName},
+        };
+        let to_u32 = |c: Rgba| {
+            (u32::from(c.r) << 24) | (u32::from(c.g) << 16) | (u32::from(c.b) << 8) | u32::from(c.a)
+        };
+        for palette in Palette::ALL {
+            for mode in [ThemeName::Dark, ThemeName::Light] {
+                let theme = Theme::new(palette, mode);
+                let colors = super::tile::overlay_colors(theme);
+                for backdrop in [BLACK, WHITE] {
+                    let ground = composite_over(to_u32(colors.favorite_scrim), backdrop);
+                    let ground_lum = relative_luminance(ground);
+                    let active_rgb = [
+                        colors.favorite_active_icon.r,
+                        colors.favorite_active_icon.g,
+                        colors.favorite_active_icon.b,
+                    ];
+                    let idle_rgb = [
+                        colors.favorite_idle_icon.r,
+                        colors.favorite_idle_icon.g,
+                        colors.favorite_idle_icon.b,
+                    ];
+                    let active_ratio = contrast_ratio(relative_luminance(active_rgb), ground_lum);
+                    let idle_ratio = contrast_ratio(relative_luminance(idle_rgb), ground_lum);
+                    assert!(
+                        active_ratio >= 3.0,
+                        "{palette:?} {mode:?} active heart contrast {active_ratio:.2} < 3.0"
+                    );
+                    assert!(
+                        idle_ratio >= 3.0,
+                        "{palette:?} {mode:?} idle heart contrast {idle_ratio:.2} < 3.0"
+                    );
+                }
+            }
+        }
     }
 }

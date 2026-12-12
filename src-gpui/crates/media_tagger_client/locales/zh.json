@@ -36,6 +36,7 @@
     "filterPlaceholder": "输入内容以筛选标签",
     "listLabel": "标签列表结果",
     "selectionSummary": "包含：{{included}} | 排除：{{excluded}}",
+    "legend": "单击包含 · 双击排除",
     "loading": "正在加载标签...",
     "loadingMore": "正在加载更多标签...",
     "empty": "没有可用的标签。",
@@ -126,6 +127,7 @@
     "addFirstFolder": "添加第一个文件夹",
     "noResultsTitle": "没有结果",
     "noResultsDescription": "尝试更改筛选条件或运行重新扫描以索引更多文件。",
+    "clearFilters": "清除筛选",
     "videoChip": "视频",
     "gifChip": "GIF",
     "groupedChip": "属于媒体分组的一部分",
@@ -214,7 +216,9 @@
       "tabTags": "标签",
       "tabGroup": "分组与顺序",
       "clearSelectionAria": "清除选择（已选 {{count}} 项）",
-      "collapsedHint": "选择"
+      "collapsedHint": "选择",
+      "selectAll": "全选",
+      "closeMode": "退出批量选择"
     },
     "tagCategory": {
       "label": "分类",

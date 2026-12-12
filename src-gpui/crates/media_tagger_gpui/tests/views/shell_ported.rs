@@ -497,9 +497,12 @@ fn a_double_click_in_the_islands_top_padding_toggles_maximize(cx: &mut TestAppCo
     let identity = cx
         .debug_bounds(gallery::IDENTITY_SELECTOR)
         .expect("the identity");
-    // Inside the island's border and above and left of the identity.
-    let corner = Point::new(header.left() + gpui::px(8.), header.top() + gpui::px(4.));
-    assert!(corner.x < identity.left() && corner.y < identity.top());
+    // Empty Row 1 space between the identity and the search field, clear of corner resize grips.
+    let corner = Point::new(
+        identity.right() + gpui::px(20.),
+        header.top() + gpui::px(22.),
+    );
+    assert!(corner.x > identity.right());
     cx.simulate_event(gpui::MouseDownEvent {
         position: corner,
         modifiers: Modifiers::none(),

@@ -112,14 +112,16 @@ fn a_rounded_window_lies_inside_its_shadow_margin(cx: &mut TestAppContext) {
         (inset, inset)
     );
     assert_eq!(f32::from(bounds.size.width), WINDOW_SIZE.0 - 2.0 * inset);
-    // The floating header keeps its place inside the window's box and its 1 px
-    // outline: as wide as the tiles allow up to its cap, centred.
+    // The docked 2-row header spans the window's inner width directly inside the 1 px
+    // outline, starting at `inset + 1.0`.
     let header = cx
         .debug_bounds(gallery::HEADER_SELECTOR)
         .expect("the header");
-    assert_eq!(f32::from(header.top()), inset + 1.0 + 10.0);
-    assert!(f32::from(header.size.width) > 1024.0);
-    assert!(f32::from(header.size.width) <= media_tagger_client::shell::island::MAX_WIDTH);
+    assert_eq!(f32::from(header.top()), inset + 1.0);
+    assert_eq!(
+        f32::from(header.size.width),
+        WINDOW_SIZE.0 - 2.0 * inset - 2.0
+    );
     assert_eq!(f32::from(header.center().x), WINDOW_SIZE.0 / 2.0);
     // The top grip spans the margin and 4 px of the window.
     let north = cx
@@ -166,13 +168,13 @@ fn the_shell_starts_once_and_shows_the_empty_gallery(cx: &mut TestAppContext) {
         let grip = chrome::grip_selector(direction);
         assert!(cx.debug_bounds(Box::leak(grip.into_boxed_str())).is_some());
     }
-    // The header sits above the empty state, which is centred in the gallery section:
-    // 24 px of padding on both sides (the right one holds the timeline rail), so in
-    // the window's centre, as the header is.
+    // The docked header sits above the empty state, which is centred inside the gallery
+    // canvas (12 px left padding, 28 px right padding).
     let header = cx.debug_bounds(gallery::HEADER_SELECTOR).unwrap();
     let empty = cx.debug_bounds(gallery::EMPTY_STATE_SELECTOR).unwrap();
     assert!(empty.top() >= header.bottom());
-    let off_center = f32::from(empty.center().x) - WINDOW_SIZE.0 / 2.0;
+    let canvas_center = (12.0 + (WINDOW_SIZE.0 - 28.0)) / 2.0;
+    let off_center = f32::from(empty.center().x) - canvas_center;
     assert!(off_center.abs() <= 1.0, "{empty:?}");
     assert!((f32::from(header.center().x) - WINDOW_SIZE.0 / 2.0).abs() <= 1.0);
     // The start preferences are stored, as the Solid frontend stores them at boot.
@@ -484,10 +486,10 @@ fn the_empty_shell_renders_through_the_headless_renderer() {
         let pixel = |x: f32, y: f32| image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
         let chrome = tokens.roles.bg_surface;
         let background = tokens.roles.bg_canvas;
-        // Inside the floating header (10 px from the top, a 1 px border), above the
-        // search field, which fills the middle of the first row.
+        // Inside Row 1 of the docked header (44 px tall), above the centered 30 px search
+        // field.
         assert_eq!(
-            pixel(600.0, 12.5),
+            pixel(600.0, 3.0),
             [chrome.r, chrome.g, chrome.b, 0xff],
             "{name}: the header"
         );
@@ -573,28 +575,94 @@ fn the_window_text_uses_the_bundled_fonts() {
     }
 }
 
-/// `GalleryEmptyState`: the icon tile is `h-16 w-16` with `ring-1`, a box shadow that
-/// lies outside the tile and takes no room, so the ring is drawn 66 px wide around the
-/// 64 px tile, centred on it (comparison scenarios `shell-empty`, epic E19).
+/// Precision Studio `EmptyState`: centered stack (`<= 340px` wide) with the `Add first
+/// folder` CTA when no folders are configured, and `Clear filters` CTA when filters yield
+/// no results.
 #[gpui::test]
-fn the_ring_of_the_empty_state_icon_tile_lies_outside_the_tile(cx: &mut TestAppContext) {
+fn the_empty_state_renders_centered_and_clear_filters_resets_no_results(cx: &mut TestAppContext) {
     let fixture = Fixture::empty();
     let (_window, mut cx) = open(&fixture, ThemeName::Dark, cx);
     settle(&fixture, &mut cx);
-    let tile = cx
-        .debug_bounds(gallery::EMPTY_STATE_ICON_TILE_SELECTOR)
-        .expect("the icon tile");
-    let ring = cx
-        .debug_bounds(gallery::EMPTY_STATE_ICON_RING_SELECTOR)
-        .expect("the ring");
-    assert_eq!(tile.size, gpui::size(px(64.), px(64.)));
-    assert_eq!(ring.size, gpui::size(px(66.), px(66.)));
-    assert_eq!(ring.center(), tile.center());
-    // The ring takes no room: the title below starts 4 px (`mb-1`) and one 12 px gap
-    // (`gap-3`) below the tile, not below the ring.
-    let title = cx
-        .debug_bounds(gallery::EMPTY_STATE_TITLE_SELECTOR)
-        .expect("the title");
-    assert_eq!(title.top() - tile.bottom(), px(4. + 12.));
-    assert_eq!(title.top() - ring.bottom(), px(4. + 12. - 1.));
+    let empty = cx
+        .debug_bounds(gallery::EMPTY_STATE_SELECTOR)
+        .expect("the empty state");
+    assert!(f32::from(empty.size.width) <= ui::empty_state::MAX_WIDTH);
+    assert!(cx.debug_bounds(gallery::ADD_FIRST_FOLDER_ID).is_some());
+    assert!(cx.debug_bounds(gallery::CLEAR_FILTERS_ID).is_none());
+}
+
+/// `EmptyState::NoResults`: when scan roots exist and active filters yield zero items,
+/// the `Clear filters` CTA resets the search query & filters and restores results.
+#[gpui::test]
+fn no_results_empty_state_clear_filters_cta_resets_search_and_filters(cx: &mut TestAppContext) {
+    use media_tagger_client::search::SearchCommand;
+    use media_tagger_core::models::{AssetSummary, ScanRoot};
+
+    let fixture = Fixture::empty();
+    fixture.backend.on_list_scan_roots(|| {
+        Ok(vec![ScanRoot {
+            path: "/synthetic/photos".into(),
+            auto_scan_on_startup: false,
+        }])
+    });
+    fixture.backend.on_start_asset_query(|request| {
+        let filtered = request.favorites_only || !request.tags_and.is_empty();
+        if filtered {
+            Ok(StartAssetQueryResult::Ready {
+                session_id: 2,
+                revision: 1,
+                total: 0,
+                offset: 0,
+                items: Vec::new(),
+            })
+        } else {
+            Ok(StartAssetQueryResult::Ready {
+                session_id: 1,
+                revision: 1,
+                total: 1,
+                offset: 0,
+                items: vec![AssetSummary {
+                    id: 1,
+                    file_name: "a.png".into(),
+                    preview_path: None,
+                    kind: "image".into(),
+                    modified_at: 0,
+                    width: Some(10),
+                    height: Some(10),
+                    duration_ms: None,
+                    thumb_version: "0000000000000001".into(),
+                    is_favorite: false,
+                    media_group_key: None,
+                    media_group_order: None,
+                }],
+            })
+        }
+    });
+
+    let (window, mut cx) = open(&fixture, ThemeName::Dark, cx);
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(gallery::EMPTY_STATE_SELECTOR).is_none());
+
+    // Apply favorites-only filter -> zero results -> NoResults empty state with Clear filters CTA.
+    send(
+        &window,
+        RuntimeInput::Search(SearchCommand::ApplyFavorites(true)),
+        &mut cx,
+    );
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(gallery::EMPTY_STATE_SELECTOR).is_some());
+    assert!(cx.debug_bounds(gallery::ADD_FIRST_FOLDER_ID).is_none());
+    let clear = cx
+        .debug_bounds(gallery::CLEAR_FILTERS_ID)
+        .expect("Clear filters CTA");
+    cx.simulate_click(clear.center(), gpui::Modifiers::none());
+    settle(&fixture, &mut cx);
+
+    let favorites_only = runtime(&window, &cx)
+        .read_with(&cx, |runtime, _| runtime.model().search().favorites_only());
+    assert!(!favorites_only, "Clear filters reset favorites_only");
+    assert!(
+        cx.debug_bounds(gallery::EMPTY_STATE_SELECTOR).is_none(),
+        "results restored after clearing filters"
+    );
 }

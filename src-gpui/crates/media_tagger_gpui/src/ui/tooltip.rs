@@ -205,6 +205,15 @@ struct ClosingTooltip {
 }
 
 /// Per-window tooltip state driven by [`TooltipWarmup`].
+/// Claim recorded during the bubble phase of a `MouseMoveEvent`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MoveClaim {
+    /// A tooltipped element claimed the pointer move.
+    Target(u64),
+    /// An element explicitly suppressed tooltips from underlying/ancestor elements.
+    Suppressed,
+}
+
 struct WindowTooltips {
     frame_id: u64,
     warmup: TooltipWarmup,
@@ -213,8 +222,8 @@ struct WindowTooltips {
     hovered_target: Option<u64>,
     /// Mark taken from `TooltipPresses` when the current hover wait/open began.
     hover_mark: TooltipMark,
-    /// Innermost tooltipped element claimed during the current `MouseMoveEvent` bubble.
-    move_claim: Option<u64>,
+    /// Innermost element claim during the current `MouseMoveEvent` bubble.
+    move_claim: Option<MoveClaim>,
     /// Whether any pointer button was held during the current `MouseMoveEvent`.
     move_held: bool,
     /// When a pointer button was held over a target, tracks `(target, since)` so a drag
@@ -633,8 +642,8 @@ fn handle_pointer_move_resolved(window: &mut Window, cx: &mut App) {
     };
 
     match claim {
-        None => handle_pointer_leave_all(window, cx),
-        Some(target_id) => {
+        None | Some(MoveClaim::Suppressed) => handle_pointer_leave_all(window, cx),
+        Some(MoveClaim::Target(target_id)) => {
             let mut armed_delay: Option<Duration> = None;
             let mut need_refresh = false;
             {
@@ -1449,7 +1458,7 @@ pub trait TooltipExt: StatefulInteractiveElement + ParentElement + Styled + Size
             let state = cx.global_mut::<TooltipRegistry>().window_mut(window);
             // Innermost tooltipped element claims the pointer move first (Bubble phase).
             if state.move_claim.is_none() {
-                state.move_claim = Some(target_id);
+                state.move_claim = Some(MoveClaim::Target(target_id));
             }
         })
         .child(TitleKeeper {
@@ -1458,6 +1467,24 @@ pub trait TooltipExt: StatefulInteractiveElement + ParentElement + Styled + Size
             focus_handle,
             live_drag: options.live_drag,
             border_outset,
+        })
+    }
+
+    /// Marks pointer moves over this element as claimed-with-no-tooltip so tooltips
+    /// attached to ancestor or underlying sibling elements (such as a media-group plate
+    /// painted behind a gallery tile) do not bleed through, without calling
+    /// `cx.stop_propagation()` (so `TooltipFrameStart` and gesture listeners still run).
+    ///
+    /// Tooltipped descendants run earlier in GPUI's bubble phase and claim their own
+    /// target first, so child tooltips keep working normally.
+    fn suppress_ancestor_tooltip(self, cx: &App) -> Self {
+        let _ = cx;
+        self.on_mouse_move(|_, window, cx| {
+            ensure_registry(cx);
+            let state = cx.global_mut::<TooltipRegistry>().window_mut(window);
+            if state.move_claim.is_none() {
+                state.move_claim = Some(MoveClaim::Suppressed);
+            }
         })
     }
 }

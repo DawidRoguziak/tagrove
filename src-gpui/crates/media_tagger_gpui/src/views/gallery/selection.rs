@@ -24,10 +24,10 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, SharedString, Window,
 };
 use media_tagger_client::{
-    controls::ButtonVariant,
+    controls::{ButtonVariant, TooltipContent, TooltipPlacement},
     gallery::{
         selection_geometry::Point as GesturePoint, tile_index_at, GestureEffect, GestureFrame,
-        GestureInput, GridInput, PressedTile, SelectionGrid, SelectionInput,
+        GestureInput, GridInput, Interaction, PressedTile, SelectionGrid, SelectionInput,
     },
     i18n::I18n,
     icons::IconName,
@@ -70,24 +70,22 @@ impl GalleryView {
         self.runtime.read(cx).model().selection().enabled()
     }
 
-    /// Where the grid lies in the viewport now. The gesture's frame is the part of
-    /// the viewport in view, below the floating header: a rectangle stops at the
-    /// header and scrolls the grid when it is held against it.
+    /// Where the grid lies in the viewport now. With the docked 2-row header sitting
+    /// above `workspace-viewport`, the viewport itself is the gesture frame.
     fn gesture_frame(&self) -> GestureFrame {
-        let cover = f64::from(self.cover());
         let (width, height) = self
             .viewport_size
             .map(|size| {
                 (
                     f64::from(f32::from(size.width)),
-                    (f64::from(f32::from(size.height)) - cover).max(0.0),
+                    f64::from(f32::from(size.height)),
                 )
             })
             .unwrap_or_default();
         GestureFrame {
             origin: GesturePoint {
                 x: f64::from(media_tagger_client::gallery::layout::area::PADDING_LEFT),
-                y: self.grid.row_y(0) - cover,
+                y: self.grid.row_y(0),
             },
             width,
             height,
@@ -95,13 +93,13 @@ impl GalleryView {
         }
     }
 
-    /// A window position relative to the top-left corner of the part of the viewport
-    /// in view (below the floating header); `None` before the viewport was laid out.
+    /// A window position relative to the top-left corner of the viewport; `None` before
+    /// the viewport was laid out.
     fn viewport_point(&self, position: gpui::Point<Pixels>) -> Option<GesturePoint> {
         let origin = self.viewport_origin.get()?;
         Some(GesturePoint {
             x: f64::from(f32::from(position.x - origin.x)),
-            y: f64::from(f32::from(position.y - origin.y)) - f64::from(self.cover()),
+            y: f64::from(f32::from(position.y - origin.y)),
         })
     }
 
@@ -193,9 +191,7 @@ impl GalleryView {
             let enabled = model.selection().enabled()
                 && !on_control
                 && model.query().total() > 0
-                // The point is measured from the bottom of the covered band, the footer
-                // from the viewport's top.
-                && point.y < self.grid.trail_y() - f64::from(self.cover());
+                && point.y < self.grid.trail_y();
             // Modifier presses are range and toggle gestures: they never open a tile.
             let long_press = (enabled && !event.modifiers.modified())
                 .then(|| tile_index_at(frame.to_grid(point), &frame.grid))
@@ -405,25 +401,65 @@ impl GalleryView {
         .size_0()
     }
 
-    /// The bulk-actions toggle of the tools row: a secondary pill with the checklist
-    /// icon, primary while selection mode is on.
+    /// The hover checkbox on a tile was clicked: outside selection mode it enters bulk
+    /// selection mode and selects the tile without opening the lightbox; inside selection
+    /// mode it toggles the tile's selection (respecting Shift for ranges).
+    pub(super) fn tile_checkbox_clicked(
+        &mut self,
+        asset_id: i64,
+        index: usize,
+        event: &ClickEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let modifiers = event.modifiers();
+        let enabled = self.selection_enabled(cx);
+        self.runtime.update(cx, |runtime, cx| {
+            if !enabled {
+                runtime.send(RuntimeInput::Selection(SelectionInput::ToggleMode), cx);
+            }
+            runtime.send(
+                RuntimeInput::Selection(SelectionInput::Interact(Interaction::Click {
+                    asset_id,
+                    asset_index: index,
+                    ctrl_like: ctrl_like(modifiers),
+                    shift: enabled && modifiers.shift,
+                })),
+                cx,
+            );
+        });
+    }
+
+    /// The hover heart button on a tile was clicked: toggles the asset's favorite flag
+    /// directly without opening the lightbox.
+    pub(super) fn tile_favorite_clicked(&mut self, asset_id: i64, cx: &mut Context<Self>) {
+        self.runtime.update(cx, |runtime, cx| {
+            runtime.send(RuntimeInput::ToggleAssetFavorite(asset_id), cx);
+        });
+    }
+
+    /// The bulk-actions toggle of Row 2: a 26px Ghost toggle with the checklist icon,
+    /// `GhostActive` (`accent_subtle` + `accent_border` + `accent_text`) while selection
+    /// mode is on.
     pub(super) fn bulk_toggle(&self, i18n: &I18n<'_>, cx: &App) -> Button {
         let enabled = self.selection_enabled(cx);
         let (label, name) = bulk_toggle_keys(enabled);
         let runtime = self.runtime.downgrade();
         Button::new(BULK_TOGGLE_ID, SharedString::from(i18n.t(label)))
             .variant(if enabled {
-                ButtonVariant::Primary
+                ButtonVariant::GhostActive
             } else {
-                ButtonVariant::Secondary
+                ButtonVariant::Ghost
             })
             .height(tools_row::PILL_HEIGHT)
             .padding_x(tools_row::PILL_PADDING_X)
             .leading_icon(IconName::Checklist, tools_row::PILL_ICON_SIZE)
             .gap(tools_row::PILL_GAP)
             .aria_label(SharedString::from(i18n.t(name)))
-            // The title says what a click does, as the accessible name.
-            .tooltip(i18n.t(name))
+            .tooltip_content(TooltipContent::tier2(
+                i18n.t("tooltips.bulkSelectionMode"),
+                i18n.t("tooltips.bulkSelectionModeHint"),
+            ))
+            .tooltip_placement(TooltipPlacement::Bottom)
             .pressed(enabled)
             .debug_selector(BULK_TOGGLE_ID)
             .on_click(move |_, _, cx| {

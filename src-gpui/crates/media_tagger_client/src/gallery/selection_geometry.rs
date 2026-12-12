@@ -293,13 +293,13 @@ mod tests {
 
     #[test]
     fn a_grid_takes_the_measures_of_a_layout() {
-        let layout = grid_layout(1004.0, 188.0, GRID_GAP, 26);
+        let layout = grid_layout(972.0, 188.0, GRID_GAP, 26);
         assert_eq!(
             SelectionGrid::of(&layout),
             SelectionGrid {
                 column_count: 5,
                 tile_size: 188.0,
-                tile_gap: 16.0,
+                tile_gap: 8.0,
                 asset_count: 26
             }
         );

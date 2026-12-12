@@ -328,7 +328,7 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
         let idle = app.capture(&name("idle"));
         let at = |shot: &Shot, x: f32, y: f32| shot.at(x, y);
         close(
-            at(&idle, width - 13.0, 500.0),
+            at(&idle, width - 16.0, 500.0),
             rgb(background),
             "the gap between the bar and the rail",
         );
@@ -456,12 +456,12 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
         );
         let ring = bar_visuals.focus_ring;
         close(
-            at(&end, width - 4.0 - 8.0 - ring.outset() + 1.0, 500.0),
+            at(&end, width - 4.0 - 10.0 - ring.outset() + 1.0, 500.0),
             rgb(ring.color),
             "the bar's ring",
         );
         close(
-            at(&end, width - 4.0 - 8.0 - 1.0, 500.0),
+            at(&end, width - 4.0 - 10.0 - 1.0, 500.0),
             rgb(background),
             "the ring's offset",
         );
@@ -499,9 +499,8 @@ fn the_bar_and_the_timeline_draw_with_the_theme_tokens() {
             rgb(rail_visuals.label_fill),
             "the label's first row inside the viewport",
         );
-        // The viewport starts at the window's top (the floating header lies over
-        // it, inside the tiles' columns), so the cut is the window's edge.
-        assert_eq!(viewport_top, 0.0);
+        // The viewport starts directly below the 80 px docked 2-row header (ADR 0086).
+        assert_eq!(viewport_top, 80.0);
     }
 }
 

@@ -25,7 +25,7 @@ use media_tagger_client::{
         layout::{board as measures, group},
         reorder_asset_ids_by_drop, BoardDrag, BoardKey, BoardLayout, DragEffect,
     },
-    controls::{FocusRing, SpinnerSize, THUMBNAIL_LOADER},
+    controls::{FocusRing, SpinnerSize, TooltipContent, TooltipPlacement, THUMBNAIL_LOADER},
     gallery::{layout::thumbnail_key, TileRequest},
     i18n::{I18n, Params},
     icons::IconName,
@@ -594,8 +594,13 @@ impl BulkDock {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        // The whole name, which the line may cut short.
-                        .text_tooltip(tile.name.clone(), cx)
+                        // The whole name in mono, which the line may cut short, plus drag hint.
+                        .tooltip_content(
+                            TooltipContent::mono(tile.name.as_ref())
+                                .hint(i18n.t("tooltips.orderTileHint")),
+                            TooltipPlacement::Top,
+                            cx,
+                        )
                         .child(tile.name),
                 )
                 .child(hooks::target(
@@ -624,13 +629,9 @@ impl BulkDock {
                     .flex()
                     .flex_col()
                     .overflow_hidden()
-                    .rounded(px(RADII.sm))
+                    .rounded(px(RADII.md))
                     .border_1()
-                    .border_color(color(
-                        roles
-                            .text_primary
-                            .with_alpha_percent(measures::BORDER_PERCENT),
-                    ))
+                    .border_color(color(roles.border_default))
                     .bg(color(roles.bg_surface))
                     .when(dragged == Some(id), |tile| {
                         tile.opacity(measures::DRAGGED_OPACITY)

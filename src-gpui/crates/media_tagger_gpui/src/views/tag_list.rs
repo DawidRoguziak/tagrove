@@ -28,7 +28,10 @@ use gpui::{
     Subscription, TextRun, TextStyle, Toggled, Window,
 };
 use media_tagger_client::{
-    controls::{dialog_visuals, tag_chip_colors, ButtonVariant, TagChipSize},
+    controls::{
+        dialog_visuals, tag_chip_colors, ButtonVariant, TagChipSize, TooltipContent,
+        TooltipPlacement,
+    },
     i18n::{I18n, Language, Params},
     icons::IconName,
     library::KnownTags,
@@ -53,7 +56,8 @@ use crate::{
     ui::{
         button::Button,
         fonts,
-        modal::{Modal, ModalEvent, ModalState},
+        icon::Icon,
+        modal::{self, Modal, ModalEvent, ModalState},
         scrollbar::OverlayScrollbar,
         tag_chip::{icon_of, look_of, looks_of, show_icons, TagChip, TagChipIcon, TagLook},
         text_input::{outside_text_input, TextInput, TextInputEvent},
@@ -273,8 +277,8 @@ impl TagListModal {
         };
         let input = cx.new(|cx| {
             let mut input = TextInput::themed(window, cx);
-            input.set_chrome(FieldChrome::Outlined, cx);
-            input.set_height(Some(dialog::INPUT_HEIGHT), cx);
+            input.set_chrome(FieldChrome::Bare, cx);
+            input.set_height(Some(dialog::INPUT_HEIGHT - 2.0), cx);
             input.set_placeholder(i18n.t("tagList.filterPlaceholder"), cx);
             input.set_label(i18n.t("tagList.filterLabel"), cx);
             input
@@ -424,8 +428,8 @@ impl TagListModal {
         });
     }
 
-    /// The launcher of the tools row: a quiet pill with the tag icon and the list's
-    /// title; its accessible name and title still say what a click does.
+    /// The launcher of Row 2: a 26px Ghost button with the tag icon and the list's
+    /// title, paired with a Tier 2 tooltip.
     pub fn launcher(&self, i18n: &I18n<'_>) -> Button {
         use media_tagger_client::shell::tools_row;
         let runtime = self.runtime.downgrade();
@@ -436,7 +440,11 @@ impl TagListModal {
             .leading_icon(IconName::Tag, tools_row::PILL_ICON_SIZE)
             .gap(tools_row::QUIET_PILL_GAP)
             .aria_label(i18n.t("tagList.open"))
-            .tooltip(i18n.t("tagList.open"))
+            .tooltip_content(TooltipContent::tier2(
+                i18n.t("tooltips.browseAllTags"),
+                i18n.t("tooltips.browseAllTagsHint"),
+            ))
+            .tooltip_placement(TooltipPlacement::Bottom)
             .track_focus(&self.launcher_focus)
             .debug_selector(LAUNCHER_ID)
             .on_click(move |_, _, cx| {
@@ -709,6 +717,7 @@ impl TagListModal {
                 inset: false,
             });
         }
+        let chip_hint = self.runtime.read(cx).i18n().t("tooltips.tagListChipHint");
         let chip = TagChip::new(
             ("tag-list-chip", index),
             row.tag.clone(),
@@ -730,8 +739,12 @@ impl TagListModal {
             Toggled::False
         })
         .when(!rings.is_empty(), |chip| chip.shadow(rings))
-        // A disabled button shows its title as well.
-        .text_tooltip(row.title.clone(), cx);
+        // A disabled button shows its tooltip as well.
+        .tooltip_content(
+            TooltipContent::tier2(row.title.as_ref(), chip_hint),
+            TooltipPlacement::Top,
+            cx,
+        );
         if disabled {
             return chip.opacity(0.5).cursor_not_allowed().into_any_element();
         }
@@ -953,39 +966,77 @@ impl Render for TagListModal {
             }
         };
 
-        let header = div()
-            .flex()
-            .items_start()
-            .justify_between()
-            .gap(px(dialog::HEADER_GAP))
-            .child(crate::ui::modal::title(theme, i18n.t("tagList.modalTitle")))
-            .child(
-                Button::icon(CLOSE_ID, IconName::Close, i18n.t("tagList.closeModal"))
-                    .tooltip(i18n.t("tagList.closeModal"))
-                    .disabled(applying)
-                    .debug_selector(CLOSE_ID)
-                    .on_click(close.clone()),
-            );
+        let close_btn = Button::icon(CLOSE_ID, IconName::Close, i18n.t("tagList.closeModal"))
+            .size(modal::HEADER_CLOSE_SIZE)
+            .tooltip_content(TooltipContent::with_shortcut(
+                i18n.t("tagList.closeModal"),
+                "Esc",
+            ))
+            .tooltip_placement(TooltipPlacement::Bottom)
+            .disabled(applying)
+            .debug_selector(CLOSE_ID)
+            .theme(theme)
+            .on_click(close.clone());
+        let header = modal::header_band(
+            theme,
+            None,
+            i18n.t("tagList.modalTitle"),
+            None,
+            Some(close_btn),
+        );
 
+        let filter_focused = self.input.focus_handle(cx).is_focused(window);
+        let filter_has_text = !self.input.read(cx).text().is_empty();
+        let clear_filter = filter_has_text.then(|| {
+            let this = cx.entity().downgrade();
+            Button::icon(
+                "tag-list-filter-clear",
+                IconName::Close,
+                i18n.t("search.clear"),
+            )
+            .size(22.0)
+            .icon_size(12.0)
+            .transparent(true)
+            .disabled(applying)
+            .on_click(move |_, window, cx| {
+                this.update(cx, |this, cx| {
+                    this.send(TagListInput::SetQuery(String::new()), cx);
+                    let handle = this.input.focus_handle(cx);
+                    window.focus(&handle, cx);
+                })
+                .ok();
+            })
+        });
         let field = div()
             .debug_selector(|| FILTER_SELECTOR.to_owned())
             .flex()
-            .flex_col()
-            .gap(px(dialog::FIELD_GAP))
+            .items_center()
+            .gap(px(6.0))
+            .h(px(dialog::INPUT_HEIGHT))
+            .pl(px(10.0))
+            .pr(px(4.0))
+            .rounded(px(RADII.sm))
+            .border_1()
+            .border_color(color(if filter_focused {
+                roles.accent
+            } else {
+                roles.border_default
+            }))
+            .bg(color(roles.bg_input))
             .child(
-                div()
-                    .text_size(px(TYPOGRAPHY.label_sm.size))
-                    .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
-                    .text_color(muted)
-                    .child(i18n.t("tagList.filterLabel")),
+                Icon::new(IconName::Search)
+                    .size(14.0)
+                    .color(color(roles.text_secondary)),
             )
             .child(
-                // `body-md` of the filter.
                 div()
-                    .text_size(px(TYPOGRAPHY.body_md.size))
-                    .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(TYPOGRAPHY.body_sm.size))
+                    .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
                     .child(self.input.clone()),
-            );
+            )
+            .children(clear_filter);
 
         // The counts in mono (design v2, D8).
         let summary = div()
@@ -1238,33 +1289,55 @@ impl Render for TagListModal {
                     .ok();
             })
         };
-        let footer = div()
-            .flex()
-            .items_center()
-            .justify_end()
-            .gap(px(dialog::FOOTER_GAP))
+        let footer = modal::footer_band(theme)
+            .justify_between()
             .child(
-                Button::new(CANCEL_ID, i18n.t("common.cancel"))
-                    .disabled(applying)
-                    .debug_selector(CANCEL_ID)
-                    .on_click(close),
+                div()
+                    .text_size(px(TYPOGRAPHY.label_xs.size))
+                    .line_height(px(TYPOGRAPHY.label_xs.line_height_px()))
+                    .text_color(color(roles.text_muted))
+                    .child(i18n.t("tagList.legend")),
             )
-            .child(apply);
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(dialog::FOOTER_GAP))
+                    .child(
+                        Button::new(CANCEL_ID, i18n.t("common.cancel"))
+                            .variant(ButtonVariant::Secondary)
+                            .disabled(applying)
+                            .debug_selector(CANCEL_ID)
+                            .on_click(close),
+                    )
+                    .child(apply),
+            );
+
+        let body_band = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .gap(px(10.0))
+            .px(px(18.0))
+            .py(px(12.0))
+            .child(field)
+            .child(summary)
+            .child(list);
 
         Modal::new(MODAL_ID, &self.modal)
             .label(i18n.t("tagList.modalTitle"))
             .size(ModalSize::Medium)
+            .max_width(dialog::WIDTH)
+            .flush(true)
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(dialog::GAP))
                     .max_h(px(max_height))
                     .overflow_hidden()
                     .child(header)
-                    .child(field)
-                    .child(summary)
-                    .child(list)
+                    .child(body_band)
                     .child(footer),
             )
             .into_any_element()

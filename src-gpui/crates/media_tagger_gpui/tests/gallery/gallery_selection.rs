@@ -16,8 +16,8 @@ use std::{
 };
 
 use gpui::{
-    point, px, Bounds, Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent,
-    TestAppContext, VisualTestContext, WindowHandle,
+    point, px, Bounds, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext,
+    WindowHandle,
 };
 use media_tagger_client::{
     backend::{fake::Call, AssetIdRange, BackendError, FakeBackend},
@@ -350,38 +350,38 @@ fn a_held_press_that_moves_draws_a_rectangle_and_its_release_selects_what_it_cov
     let (window, mut cx) = open(&fixture, cx);
     toggle_mode(&fixture, &mut cx);
     let gallery = gallery_view(&window, &cx);
-    let (first, eighth) = (tile(0, &mut cx), tile(7, &mut cx));
+    let (first, ninth) = (tile(0, &mut cx), tile(8, &mut cx));
 
     // Moved at once: no rectangle, and the release is a click on the pressed tile.
     cx.simulate_mouse_down(first.center(), MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(eighth.center(), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(ninth.center(), MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
     assert!(rectangle(&mut cx).is_none());
     assert!(!gallery.read_with(&cx, |gallery, _| gallery.gesture().dragging()));
-    cx.simulate_mouse_up(eighth.center(), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(ninth.center(), MouseButton::Left, Modifiers::none());
     settle(&fixture, &mut cx);
     assert!(ids(&window, &cx).is_empty());
     assert!(!selection(&window, &cx, |selection| selection.busy()));
 
-    // Held for the delay, then moved from the first tile to the eighth (second row,
-    // second column): the rectangle and the tiles under it show at once.
-    drag(first.center(), eighth.center(), Modifiers::none(), &mut cx);
+    // Held for the delay, then moved from the first tile to the ninth (second row,
+    // second column in the 7-column grid): the rectangle and the tiles under it show at once.
+    drag(first.center(), ninth.center(), Modifiers::none(), &mut cx);
     assert!(gallery.read_with(&cx, |gallery, _| gallery.gesture().dragging()));
     let drawn = rectangle(&mut cx).expect("the selection rectangle");
     assert_eq!(drawn.origin, first.center());
-    assert_eq!(drawn.bottom_right(), eighth.center());
-    assert_eq!(marks(0..12, &mut cx), [0, 1, 6, 7]);
+    assert_eq!(drawn.bottom_right(), ninth.center());
+    assert_eq!(marks(0..12, &mut cx), [0, 1, 7, 8]);
     assert!(
         ids(&window, &cx).is_empty(),
         "nothing is selected before the release"
     );
     assert!(selection(&window, &cx, |selection| selection.busy()));
 
-    cx.simulate_mouse_up(eighth.center(), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(ninth.center(), MouseButton::Left, Modifiers::none());
     settle(&fixture, &mut cx);
     assert!(rectangle(&mut cx).is_none());
-    assert_eq!(ids(&window, &cx), [1, 2, 7, 8]);
-    assert_eq!(marks(0..12, &mut cx), [0, 1, 6, 7]);
+    assert_eq!(ids(&window, &cx), [1, 2, 8, 9]);
+    assert_eq!(marks(0..12, &mut cx), [0, 1, 7, 8]);
 
     // A rectangle that ends on the pressed tile: the click of that release does not
     // toggle the tile.
@@ -397,19 +397,19 @@ fn a_held_press_that_moves_draws_a_rectangle_and_its_release_selects_what_it_cov
 
     // With Ctrl held at the press the rectangle adds.
     drag(
-        eighth.center(),
-        eighth.center() + point(px(20.0), px(20.0)),
+        ninth.center(),
+        ninth.center() + point(px(20.0), px(20.0)),
         ctrl(),
         &mut cx,
     );
-    assert_eq!(marks(0..12, &mut cx), [0, 7]);
+    assert_eq!(marks(0..12, &mut cx), [0, 8]);
     cx.simulate_mouse_up(
-        eighth.center() + point(px(20.0), px(20.0)),
+        ninth.center() + point(px(20.0), px(20.0)),
         MouseButton::Left,
         ctrl(),
     );
     settle(&fixture, &mut cx);
-    assert_eq!(ids(&window, &cx), [1, 8]);
+    assert_eq!(ids(&window, &cx), [1, 9]);
 }
 
 #[gpui::test]
@@ -494,10 +494,9 @@ fn dragging_near_the_bottom_edge_scrolls_the_gallery_and_the_rectangle_grows_wit
         "{before:?} -> {after:?}: more rows are under the rectangle"
     );
     // The pressed point scrolled out of view with its tile; the rectangle is clipped
-    // to what is in view, below the floating header.
+    // to the viewport.
     let drawn = rectangle(&mut cx).expect("the selection rectangle");
-    let cover = gallery.read_with(&cx, |gallery, _| gallery.cover());
-    assert_eq!(drawn.top(), viewport.top() + px(cover));
+    assert_eq!(drawn.top(), viewport.top());
     assert_eq!(drawn.bottom(), near_bottom.y);
 
     cx.simulate_mouse_up(near_bottom, MouseButton::Left, Modifiers::none());
@@ -928,17 +927,17 @@ fn window_blur_keeps_a_released_rectangle_read(cx: &mut TestAppContext) {
     let (window, mut cx) = open(&fixture, cx);
     toggle_mode(&fixture, &mut cx);
     activate(&mut cx);
-    let (first, eighth) = (tile(0, &mut cx).center(), tile(7, &mut cx).center());
+    let (first, ninth) = (tile(0, &mut cx).center(), tile(8, &mut cx).center());
 
-    drag(first, eighth, Modifiers::none(), &mut cx);
-    cx.simulate_mouse_up(eighth, MouseButton::Left, Modifiers::none());
+    drag(first, ninth, Modifiers::none(), &mut cx);
+    cx.simulate_mouse_up(ninth, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
     assert!(selection(&window, &cx, |selection| selection.busy()));
     blur(&mut cx);
     assert!(selection(&window, &cx, |selection| selection.busy()));
 
     settle(&fixture, &mut cx);
-    assert_eq!(ids(&window, &cx), [1, 2, 7, 8]);
+    assert_eq!(ids(&window, &cx), [1, 2, 8, 9]);
     assert!(!selection(&window, &cx, |selection| selection.busy()));
 }
 
@@ -948,15 +947,15 @@ fn a_window_resize_ends_a_held_rectangle(cx: &mut TestAppContext) {
     let fixture = Fixture::library(40);
     let (window, mut cx) = open(&fixture, cx);
     toggle_mode(&fixture, &mut cx);
-    let (first, eighth) = (tile(0, &mut cx).center(), tile(7, &mut cx).center());
+    let (first, ninth) = (tile(0, &mut cx).center(), tile(8, &mut cx).center());
 
-    drag(first, eighth, Modifiers::none(), &mut cx);
+    drag(first, ninth, Modifiers::none(), &mut cx);
     assert!(rectangle(&mut cx).is_some());
     cx.simulate_resize(gpui::size(px(700.0), px(600.0)));
     cx.run_until_parked();
     assert!(rectangle(&mut cx).is_none());
 
-    cx.simulate_mouse_up(eighth, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(ninth, MouseButton::Left, Modifiers::none());
     settle(&fixture, &mut cx);
     assert!(ids(&window, &cx).is_empty());
 }
@@ -970,10 +969,10 @@ fn a_window_resize_keeps_a_released_rectangle_read_and_removes_its_preview(
     let fixture = Fixture::library(40);
     let (window, mut cx) = open(&fixture, cx);
     toggle_mode(&fixture, &mut cx);
-    let (first, eighth) = (tile(0, &mut cx).center(), tile(7, &mut cx).center());
+    let (first, ninth) = (tile(0, &mut cx).center(), tile(8, &mut cx).center());
 
-    drag(first, eighth, Modifiers::none(), &mut cx);
-    cx.simulate_mouse_up(eighth, MouseButton::Left, Modifiers::none());
+    drag(first, ninth, Modifiers::none(), &mut cx);
+    cx.simulate_mouse_up(ninth, MouseButton::Left, Modifiers::none());
     cx.run_until_parked();
     assert!(
         rectangle(&mut cx).is_some(),
@@ -985,7 +984,7 @@ fn a_window_resize_keeps_a_released_rectangle_read_and_removes_its_preview(
     assert!(selection(&window, &cx, |selection| selection.busy()));
 
     settle(&fixture, &mut cx);
-    assert_eq!(ids(&window, &cx), [1, 2, 7, 8]);
+    assert_eq!(ids(&window, &cx), [1, 2, 8, 9]);
 }
 
 /// "cancels on query" and "cancels on disabled" while dragging.
@@ -1273,26 +1272,13 @@ fn a_press_on_the_status_footer_starts_no_rectangle(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_press_on_the_strip_above_the_header_reaches_no_tile_under_it(cx: &mut TestAppContext) {
+fn a_press_on_the_docked_header_reaches_no_tile_below_it(cx: &mut TestAppContext) {
     let fixture = Fixture::library(200);
     let (window, mut cx) = open(&fixture, cx);
-    let viewport = cx
-        .debug_bounds(gallery::VIEWPORT_SELECTOR)
-        .expect("the gallery viewport");
-    // Rows under the covered band are drawn: scroll one under the strip.
-    cx.simulate_event(ScrollEvent {
-        position: viewport.center(),
-        delta: ScrollDelta::Pixels(point(px(0.0), px(-300.0))),
-        modifiers: Modifiers::none(),
-        ..Default::default()
-    });
-    settle(&fixture, &mut cx);
-    let strip_y = viewport.top() + px(5.0);
-    let under = (0..60)
-        .filter_map(|index| bounds(gallery::tile_selector(index), &mut cx))
-        .find(|tile| tile.top() < strip_y && strip_y < tile.bottom())
-        .expect("a tile lies under the strip");
-    let on_strip = point(under.center().x, strip_y);
+    let row2 = cx
+        .debug_bounds(gallery::HEADER_ROW2_SELECTOR)
+        .expect("row 2 of the docked header");
+    let on_header = row2.center();
     let lightbox = |cx: &VisualTestContext| {
         runtime(&window, cx).read_with(cx, |runtime, _| {
             runtime
@@ -1303,12 +1289,114 @@ fn a_press_on_the_strip_above_the_header_reaches_no_tile_under_it(cx: &mut TestA
         })
     };
 
-    cx.simulate_click(on_strip, Modifiers::none());
+    cx.simulate_click(on_header, Modifiers::none());
     settle(&fixture, &mut cx);
-    assert_eq!(lightbox(&cx), None, "the strip opens no tile");
+    assert_eq!(lightbox(&cx), None, "the header opens no tile");
 
     toggle_mode(&fixture, &mut cx);
-    cx.simulate_click(on_strip, Modifiers::none());
+    cx.simulate_click(on_header, Modifiers::none());
     settle(&fixture, &mut cx);
-    assert!(ids(&window, &cx).is_empty(), "the strip selects no tile");
+    assert!(ids(&window, &cx).is_empty(), "the header selects no tile");
+}
+
+/// Design System v3.1 (D11): hovering a tile exposes its top-left checkbox and top-right
+/// favorite heart. Clicking the checkbox outside selection mode enters Bulk Mode and
+/// selects that tile without opening the Lightbox; clicking the heart toggles favorite
+/// directly without opening the Lightbox.
+#[gpui::test]
+fn tile_hover_checkbox_enters_bulk_mode_and_heart_toggles_favorite_without_opening_lightbox(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::library(20);
+    fixture.backend.on_set_asset_favorite(|_, _| Ok(()));
+    let (window, mut cx) = open(&fixture, cx);
+    let lightbox_open = |cx: &VisualTestContext| {
+        window
+            .read_with(cx, |shell, cx| shell.lightbox().read(cx).is_open())
+            .expect("window open")
+    };
+    let mode_on = |cx: &VisualTestContext| selection(&window, cx, |selection| selection.enabled());
+
+    assert!(!mode_on(&cx));
+    assert!(!lightbox_open(&cx));
+    // Unhovered, unselected, unfavorited tiles omit both quick-action controls.
+    assert!(bounds(gallery::tile_checkbox_selector(0), &mut cx).is_none());
+    assert!(bounds(gallery::tile_favorite_selector(0), &mut cx).is_none());
+
+    // Hover tile 0 and click its top-left checkbox -> enters bulk mode & selects asset 1.
+    let first_tile = tile(0, &mut cx);
+    cx.simulate_mouse_move(first_tile.center(), None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    let checkbox =
+        bounds(gallery::tile_checkbox_selector(0), &mut cx).expect("tile 0 checkbox is drawn");
+    cx.simulate_click(checkbox.center(), Modifiers::none());
+    settle(&fixture, &mut cx);
+
+    assert!(mode_on(&cx), "checkbox entered bulk selection mode");
+    assert_eq!(ids(&window, &cx), [1]);
+    assert!(!lightbox_open(&cx), "checkbox did not open lightbox");
+
+    // Regression: clicking the checkbox must NOT leave `control_pressed` stuck true and
+    // drop the next marquee drag.
+    let third = tile(2, &mut cx);
+    let fourth = tile(3, &mut cx);
+    let gap = point(
+        (third.right() + fourth.left()) / 2.0,
+        third.top() + px(10.0),
+    );
+    let fourth_target = point(fourth.center().x, fourth.center().y + px(20.0));
+    drag(gap, fourth_target, Modifiers::none(), &mut cx);
+    assert!(
+        rectangle(&mut cx).is_some(),
+        "subsequent marquee drag after checkbox click is not dropped"
+    );
+    cx.simulate_mouse_up(fourth_target, MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(ids(&window, &cx), [4]);
+
+    // Hover tile 0 again and click its checkbox -> toggles tile 0 into selection.
+    let first_tile = tile(0, &mut cx);
+    cx.simulate_mouse_move(first_tile.center(), None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    let checkbox =
+        bounds(gallery::tile_checkbox_selector(0), &mut cx).expect("tile 0 checkbox is drawn");
+    cx.simulate_click(checkbox.center(), Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(ids(&window, &cx), [4, 1]);
+    assert!(!lightbox_open(&cx));
+
+    // Clicking tile 1's hover heart while in bulk mode toggles favorite without opening
+    // lightbox and without dropping a subsequent marquee drag.
+    let second_tile = tile(1, &mut cx);
+    cx.simulate_mouse_move(second_tile.center(), None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    let heart = bounds(gallery::tile_favorite_selector(1), &mut cx)
+        .expect("tile 1 favorite button is drawn");
+    cx.simulate_click(heart.center(), Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(!lightbox_open(&cx), "heart did not open lightbox");
+    assert!(
+        bounds(gallery::favorite_indicator_selector(1), &mut cx).is_some(),
+        "tile 1 now shows persistent favorite indicator"
+    );
+    let favorited = runtime(&window, &cx).read_with(&cx, |runtime, _| {
+        runtime
+            .model()
+            .query()
+            .cached_asset(2)
+            .expect("asset 2 cached")
+            .is_favorite
+    });
+    assert!(favorited);
+
+    // A marquee drag right after clicking the hover heart still works cleanly.
+    let third_target = point(third.center().x, third.center().y + px(20.0));
+    drag(gap, third_target, Modifiers::none(), &mut cx);
+    assert!(
+        rectangle(&mut cx).is_some(),
+        "subsequent marquee drag after heart click is not dropped"
+    );
+    cx.simulate_mouse_up(third_target, MouseButton::Left, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(ids(&window, &cx), [3]);
 }

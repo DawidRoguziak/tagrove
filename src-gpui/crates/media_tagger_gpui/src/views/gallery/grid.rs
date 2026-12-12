@@ -18,16 +18,17 @@ use gpui::{
 };
 use media_tagger_client::{
     controls::{
-        button_visuals, ButtonState, ButtonVariant, FocusRing, SpinnerSize, THUMBNAIL_LOADER,
+        button_visuals, ButtonState, ButtonVariant, FocusRing, SpinnerSize, TooltipContent,
+        TooltipPlacement, THUMBNAIL_LOADER,
     },
     gallery::layout::{
-        error_banner, footer, placeholder_pulse_opacity, result_count, tile as tile_layout,
+        end_of_results_line, error_banner, footer, placeholder_pulse_opacity, tile as tile_layout,
         MediaBadge, PLACEHOLDER_PULSE,
     },
-    i18n::I18n,
+    i18n::{I18n, Params},
     icons::IconName,
     shortcuts::{ShortcutCommand, SHORTCUTS},
-    theme::{Shadow, Theme, RADII, TYPOGRAPHY},
+    theme::{Shadow, Theme, MOTION, RADII, TYPOGRAPHY},
 };
 use media_tagger_core::models::AssetSummary;
 
@@ -40,8 +41,10 @@ use crate::{
         chip::Chip,
         fonts,
         icon::Icon,
+        motion::effective_reduce_motion,
         spinner::Spinner,
         theme::{box_shadow, color, focus_ring, weight, RingBorder},
+        tooltip::TooltipExt,
     },
     views::lightbox::texture_bounds,
 };
@@ -88,6 +91,21 @@ pub fn chip_selector(index: usize) -> String {
 /// (`.gallery-selection-mark`).
 pub fn selection_mark_selector(index: usize) -> String {
     format!("gallery-selection-mark-{index}")
+}
+
+/// The debug selector of the top-left hover selection checkbox on the tile at `index`.
+pub fn tile_checkbox_selector(index: usize) -> String {
+    format!("gallery-tile-checkbox-{index}")
+}
+
+/// The debug selector of the top-right hover favorite button on the tile at `index`.
+pub fn tile_favorite_selector(index: usize) -> String {
+    format!("gallery-tile-favorite-{index}")
+}
+
+/// The debug selector of the persistent favorite indicator on a favorited tile at `index`.
+pub fn favorite_indicator_selector(index: usize) -> String {
+    format!("gallery-tile-favorite-indicator-{index}")
 }
 
 /// The debug selector of the media-group backplate whose first tile is at `index`.
@@ -197,31 +215,63 @@ pub fn cover_bounds(bounds: Bounds<Pixels>, pixels: (u32, u32)) -> Bounds<Pixels
     }
 }
 
-/// One tile (design v2, D13): `rounded-lg` on `surface_container` with a 1px
-/// `outline_variant` edge that turns `primary` under the pointer (no zoom: every hover
-/// would raster the thumbnail anew). It holds the thumbnail, the delayed loader while
-/// it is on its way, the chip of a video or a GIF and, when it is selected, the
-/// primary ring and the check mark.
-#[allow(clippy::too_many_arguments)]
-pub fn tile(
-    asset: &AssetSummary,
-    index: usize,
-    size: f32,
-    picture: TilePicture,
-    animation: Option<DrawFrame>,
-    selected: bool,
-    i18n: &I18n<'_>,
-    theme: Theme,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
+/// Callback fired when a tile's hover state changes.
+pub type HoverHandler = Box<dyn Fn(&bool, &mut Window, &mut App)>;
+
+/// Parameters for rendering one 1:1 gallery tile (Design System v3.1, D11).
+pub struct TileParams<'a> {
+    pub asset: &'a AssetSummary,
+    pub index: usize,
+    pub size: f32,
+    pub picture: TilePicture,
+    pub animation: Option<DrawFrame>,
+    pub selected: bool,
+    pub hovered: bool,
+    pub hover_generation: u64,
+    pub i18n: &'a I18n<'a>,
+    pub theme: Theme,
+    pub on_hover: HoverHandler,
+    pub on_click: ClickHandler,
+    pub on_checkbox_click: ClickHandler,
+    pub on_favorite_click: ClickHandler,
+}
+
+/// One 1:1 square tile (Design System v3.1, D11): `RADII.md (8px)` on `bg_surface` with
+/// a 1px `border_subtle` edge that turns `accent` on hover or selection. Holds the
+/// thumbnail/animation, persistent bottom-right media badge (`GIF` / `VIDEO 0:42`),
+/// persistent top-right favorite badge when favorited, and `80ms` opacity-only hover
+/// quick actions (top-left checkbox `20×20` and top-right heart `24×24`).
+pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
+    let TileParams {
+        asset,
+        index,
+        size,
+        picture,
+        animation,
+        selected,
+        hovered,
+        hover_generation,
+        i18n,
+        theme,
+        on_hover,
+        on_click,
+        on_checkbox_click,
+        on_favorite_click,
+    } = params;
     let tokens = theme.tokens();
     let roles = &tokens.roles;
-    let inner_radius = (RADII.lg - 1.0).max(0.0);
+    let overlay = tile_layout::overlay_colors(theme);
+    let radius = tile_layout::RADIUS;
+    let inner_radius = (radius - 1.0).max(0.0);
     let hover_edge = color(roles.accent);
+    let reduce_motion = effective_reduce_motion(cx);
     let tile = div()
         .id(("gallery-tile", index))
-        .debug_selector(|| tile_selector(index))
+        .debug_selector(move || tile_selector(index))
         .role(Role::Button)
+        // Suppress the underlying `group_plate` tooltip over the tile interior without
+        // blocking `TooltipFrameStart` or marquee selection listeners.
+        .suppress_ancestor_tooltip(cx)
         // The file name only: `preview_path` is the full source path of videos, GIFs and
         // animated WebP and APNG pictures.
         .aria_label(SharedString::from(asset.file_name.clone()))
@@ -233,14 +283,16 @@ pub fn tile(
         })
         .absolute()
         .size(px(size))
-        .rounded(px(RADII.lg))
+        .rounded(px(radius))
         .border_1()
         .border_color(color(roles.border_subtle))
         .bg(color(roles.bg_surface))
         .overflow_hidden()
+        .cursor_pointer()
+        .on_hover(on_hover)
         .on_click(on_click);
-    // A selected tile has the primary edge and the ring around it; the hover edge
-    // shows on the others.
+    // A selected tile has the accent edge and 2px ring around it; unselected tiles show
+    // the accent border on hover.
     let tile = if selected {
         tile.border_color(hover_edge)
             .shadow(vec![box_shadow(&selection_ring(theme))])
@@ -259,7 +311,7 @@ pub fn tile(
     let tile = match picture {
         TilePicture::Ready(picture) => tile.child(
             img(picture)
-                .debug_selector(|| picture_selector(index))
+                .debug_selector(move || picture_selector(index))
                 .absolute()
                 .top_0()
                 .left_0()
@@ -274,7 +326,7 @@ pub fn tile(
             let loader = ElementId::NamedInteger("gallery-tile-loader".into(), asset.id as u64);
             tile.child(
                 div()
-                    .debug_selector(|| loader_selector(index))
+                    .debug_selector(move || loader_selector(index))
                     .absolute()
                     .top_0()
                     .left_0()
@@ -333,37 +385,193 @@ pub fn tile(
         ),
         None => tile,
     };
+    // Subtle 10% accent wash over selected tiles.
     let tile = if selected {
         tile.child(
             div()
-                .debug_selector(|| selection_mark_selector(index))
                 .absolute()
-                .left(px(tile_layout::SELECTION_MARK_INSET))
-                .top(px(tile_layout::SELECTION_MARK_INSET))
-                .size(px(tile_layout::SELECTION_MARK_SIZE))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(color(roles.accent))
-                .child(
-                    Icon::new(IconName::CheckCircle)
-                        .size(tile_layout::SELECTION_MARK_ICON_SIZE)
-                        .color(color(roles.on_accent)),
-                ),
+                .inset_0()
+                .rounded(px(inner_radius))
+                .bg(color(
+                    roles
+                        .accent
+                        .with_alpha_percent(tile_layout::SELECTION_WASH_PERCENT),
+                )),
         )
     } else {
         tile
     };
+
+    // Top-left 20×20 checkbox quick action (persistent when selected; mounted only when
+    // selected or hovered so unhovered tiles keep no invisible hitboxes or `TitleKeeper`s;
+    // 80ms opacity fade on hover, zero scale/translate, never calling `busy_for`).
+    let checkbox: Option<AnyElement> = if selected || hovered {
+        let checkbox_label = i18n.t(if selected {
+            "tooltips.deselectItem"
+        } else {
+            "tooltips.selectItem"
+        });
+        let checkbox_box = div()
+            .id(("gallery-tile-checkbox", index))
+            .debug_selector(move || tile_checkbox_selector(index))
+            .role(Role::CheckBox)
+            .aria_label(SharedString::from(checkbox_label.clone()))
+            .aria_toggled(if selected {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
+            .tooltip_content(
+                TooltipContent::tier2(checkbox_label, i18n.t("tooltips.selectItemHint")),
+                TooltipPlacement::Top,
+                cx,
+            )
+            .absolute()
+            .left(px(tile_layout::SELECTION_MARK_INSET))
+            .top(px(tile_layout::SELECTION_MARK_INSET))
+            .size(px(tile_layout::SELECTION_MARK_SIZE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(tile_layout::SELECTION_MARK_RADIUS))
+            .cursor_pointer()
+            .map(|box_el| {
+                if selected {
+                    box_el.bg(color(roles.accent)).child(
+                        div()
+                            .debug_selector(move || selection_mark_selector(index))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Icon::new(IconName::Check)
+                                    .size(tile_layout::SELECTION_MARK_ICON_SIZE)
+                                    .color(color(roles.on_accent)),
+                            ),
+                    )
+                } else {
+                    box_el
+                        .bg(color(overlay.checkbox_scrim))
+                        .border_1()
+                        .border_color(color(overlay.checkbox_border))
+                        .hover(move |style| style.border_color(color(roles.accent)))
+                }
+            })
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                cx.stop_propagation();
+            })
+            .on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                on_checkbox_click(event, window, cx);
+            });
+        Some(if selected || reduce_motion {
+            checkbox_box.opacity(1.0).into_any_element()
+        } else {
+            checkbox_box
+                .with_animation(
+                    ("gallery-tile-checkbox-hover", hover_generation),
+                    Animation::new(MOTION.durations.micro)
+                        .with_easing(|t| MOTION.easings.out.sample(t)),
+                    |el, progress| el.opacity(progress),
+                )
+                .into_any_element()
+        })
+    } else {
+        None
+    };
+
+    // Top-right 24×24 favorite button quick action (persistent filled heart when favorited;
+    // mounted only when favorited or hovered so unhovered tiles keep no invisible hitboxes
+    // or `TitleKeeper`s; 80ms opacity fade on hover, zero scale/translate, no `busy_for`).
+    let is_favorite = asset.is_favorite;
+    let favorite: Option<AnyElement> = if is_favorite || hovered {
+        let favorite_label = i18n.t(if is_favorite {
+            "lightbox.favorite.remove"
+        } else {
+            "lightbox.favorite.add"
+        });
+        let favorite_icon = Icon::new(IconName::Heart)
+            .size(tile_layout::FAVORITE_ICON_SIZE)
+            .filled(is_favorite)
+            .color(color(if is_favorite {
+                overlay.favorite_active_icon
+            } else {
+                overlay.favorite_idle_icon
+            }));
+        let favorite_button = div()
+            .id(("gallery-tile-favorite", index))
+            .debug_selector(move || tile_favorite_selector(index))
+            .role(Role::Button)
+            .aria_label(SharedString::from(favorite_label.clone()))
+            .aria_toggled(if is_favorite {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
+            .tooltip_content(
+                TooltipContent::tier1(favorite_label),
+                TooltipPlacement::Top,
+                cx,
+            )
+            .absolute()
+            .right(px(tile_layout::CHIP_INSET))
+            .top(px(tile_layout::CHIP_INSET))
+            .size(px(tile_layout::FAVORITE_BUTTON_SIZE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(tile_layout::FAVORITE_BUTTON_RADIUS))
+            .bg(color(overlay.favorite_scrim))
+            .cursor_pointer()
+            .hover(move |style| style.bg(color(overlay.favorite_scrim_hover)))
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                cx.stop_propagation();
+            })
+            .on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                on_favorite_click(event, window, cx);
+            })
+            .child(if is_favorite {
+                div()
+                    .debug_selector(move || favorite_indicator_selector(index))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(favorite_icon)
+            } else {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(favorite_icon)
+            });
+        Some(if is_favorite || reduce_motion {
+            favorite_button.opacity(1.0).into_any_element()
+        } else {
+            favorite_button
+                .with_animation(
+                    ("gallery-tile-favorite-hover", hover_generation),
+                    Animation::new(MOTION.durations.micro)
+                        .with_easing(|t| MOTION.easings.out.sample(t)),
+                    |el, progress| el.opacity(progress),
+                )
+                .into_any_element()
+        })
+    } else {
+        None
+    };
+
+    let tile = tile.children(checkbox).children(favorite);
+
     match MediaBadge::of_kind(&asset.kind) {
         Some(badge) => tile.child(
             div()
-                .debug_selector(|| chip_selector(index))
+                .debug_selector(move || chip_selector(index))
                 .absolute()
                 .right(px(tile_layout::CHIP_INSET))
                 .bottom(px(tile_layout::CHIP_INSET))
                 .child(
-                    Chip::new(i18n.t(badge.label_key()))
+                    Chip::new(badge.label_for(i18n, asset.duration_ms))
                         .tone(badge.tone())
                         .theme(theme),
                 ),
@@ -373,8 +581,8 @@ pub fn tile(
 }
 
 /// A slot whose asset is not loaded yet. It pulses unless fast scrolling paused
-/// demand, when nothing is on its way. It is a tile's shape on
-/// `surface_container_high`; inside a selected range it has the ring of a selected tile.
+/// demand, when nothing is on its way. It is a tile's shape (`RADII.md`) on
+/// `bg_elevated`; inside a selected range it has the ring of a selected tile.
 pub fn placeholder(
     index: usize,
     size: f32,
@@ -383,11 +591,12 @@ pub fn placeholder(
     theme: Theme,
 ) -> AnyElement {
     let roles = &theme.tokens().roles;
+    let radius = tile_layout::RADIUS;
     let slot = div()
-        .debug_selector(|| placeholder_selector(index))
+        .debug_selector(move || placeholder_selector(index))
         .absolute()
         .size(px(size))
-        .rounded(px(RADII.lg))
+        .rounded(px(radius))
         .bg(color(roles.bg_elevated))
         // A ring around the slot, not a shadow: GPUI draws a shadow beneath the whole
         // element, and the slot's fill lets it through.
@@ -398,7 +607,7 @@ pub fn placeholder(
                     width: tile_layout::SELECTION_RING_WIDTH,
                     offset: 0.0,
                 },
-                RADII.lg,
+                radius,
                 RingBorder::NONE,
             ))
         });
@@ -414,23 +623,43 @@ pub fn placeholder(
     }
 }
 
-/// The backplate behind a run of `lanes` adjacent tiles of one media group: `primary`
-/// at 16 % with an `outline` edge.
-pub fn group_plate(lanes: usize, size: f32, gap: f32, theme: Theme) -> Div {
+/// The backplate behind a run of `lanes` adjacent tiles of one media group: `+4px` outset,
+/// `r=12px` (`RADII.lg`), `accent_subtle` fill + `1px accent_border`, with Tier 2 tooltip
+/// on the exposed rim (`docs/design-v3/tooltips.md` §6.3).
+pub fn group_plate(
+    first_index: usize,
+    lanes: usize,
+    size: f32,
+    gap: f32,
+    i18n: &I18n<'_>,
+    theme: Theme,
+    cx: &App,
+) -> Stateful<Div> {
     let roles = &theme.tokens().roles;
     let outset = tile_layout::GROUP_PLATE_OUTSET;
     let width = lanes as f32 * size + lanes.saturating_sub(1) as f32 * gap + 2.0 * outset;
+    let title = i18n.t_with(
+        "tooltips.mediaGroupCount",
+        &Params::new().with("count", lanes.to_string()),
+    );
     div()
+        .id(("gallery-group-plate", first_index))
+        .debug_selector(move || group_plate_selector(first_index))
+        .tooltip_content(
+            TooltipContent::tier2(title, i18n.t("tooltips.mediaGroupHint")),
+            TooltipPlacement::Top,
+            cx,
+        )
         .absolute()
         .w(px(width))
         .h(px(size + 2.0 * outset))
-        .rounded(px(RADII.lg + outset))
+        .rounded(px(tile_layout::GROUP_PLATE_RADIUS))
         .bg(color(roles.accent_subtle))
         .border_1()
         .border_color(color(roles.accent_border))
 }
 
-/// The end of the result with its count.
+/// The quiet single-line footer at the end of the gallery (`End of results · N items`).
 pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
     let roles = &theme.tokens().roles;
     let rule = || {
@@ -447,65 +676,28 @@ pub fn status_footer(total: usize, i18n: &I18n<'_>, theme: Theme) -> Div {
         .right_0()
         .h(px(footer::HEIGHT))
         .flex()
-        .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(footer::GAP))
         .px(px(footer::PADDING_X))
-        .py(px(footer::PADDING_Y))
         .child(
             div()
                 .flex()
                 .items_center()
                 .w_full()
                 .max_w(px(footer::RULE_MAX_WIDTH))
-                .gap(px(footer::RULE_GAP))
+                .gap(px(footer::GAP))
                 .child(rule())
                 .child(
                     div()
-                        .flex()
                         .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .size(px(footer::MARK_SIZE))
-                        .rounded_full()
-                        .bg(color(roles.bg_elevated))
-                        .child(
-                            Icon::new(IconName::CheckCircle)
-                                .size(footer::MARK_ICON_SIZE)
-                                .color(color(roles.success)),
-                        ),
+                        .whitespace_nowrap()
+                        .font_family(fonts::MONO)
+                        .text_size(px(footer::TEXT.size))
+                        .line_height(px(footer::TEXT.line_height_px()))
+                        .text_color(color(roles.text_muted))
+                        .child(end_of_results_line(i18n, total)),
                 )
                 .child(rule()),
-        )
-        .child(
-            div()
-                .text_size(px(footer::TITLE.size))
-                .line_height(px(footer::TITLE.line_height_px()))
-                .font_family(fonts::SANS)
-                .font_weight(weight(TYPOGRAPHY.heading_weight))
-                .text_color(color(roles.text_primary))
-                .child(i18n.t("gallery.endOfResults")),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(footer::GAP))
-                .font_family(fonts::MONO)
-                .text_size(px(footer::COUNT.size))
-                .line_height(px(footer::COUNT.line_height_px()))
-                .font_weight(weight(TYPOGRAPHY.weight_medium))
-                .text_color(color(roles.text_secondary))
-                .child(
-                    div()
-                        .size(px(footer::DOT_SIZE))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(color(roles.success)),
-                )
-                .child(result_count(i18n, total)),
         )
 }
 
@@ -562,7 +754,7 @@ pub fn load_error_banner(
         })
 }
 
-type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+pub type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// The banner's Retry button: a secondary pill, 28 px high. Like the kit's buttons it is a
 /// tab stop that Enter and Space activate (GPUI's keyboard click), with the focus

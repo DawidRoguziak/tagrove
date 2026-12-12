@@ -397,7 +397,17 @@ fn the_suggestion_list_renders_below_the_field() {
         .expect("open the main window");
     cx.update(|cx| {
         window
-            .update(cx, |_, window, _| window.activate_window())
+            .update(cx, |shell, window, cx| {
+                shell.runtime().update(cx, |runtime, cx| {
+                    runtime.send(
+                        media_tagger_client::runtime::RuntimeInput::SetMotionPreference(
+                            media_tagger_client::prefs::MotionPreference::Reduce,
+                        ),
+                        cx,
+                    );
+                });
+                window.activate_window();
+            })
             .ok();
     });
     for _ in 0..4 {
@@ -441,7 +451,7 @@ fn the_suggestion_list_renders_below_the_field() {
     ];
     let scale = image.width() as f32 / WINDOW_SIZE.0;
     let pixel = image
-        .get_pixel((600.0 * scale) as u32, (75.0 * scale) as u32)
+        .get_pixel((600.0 * scale) as u32, (60.0 * scale) as u32)
         .0;
     for (drawn, expected) in pixel.iter().zip(active) {
         assert!(
@@ -476,6 +486,12 @@ fn a_scenario_focus_opens_the_list_in_an_inactive_window(cx: &mut TestAppContext
             )
         })
         .expect("open the main window");
+    cx.update(|cx| {
+        media_tagger_gpui::ui::motion::set_active(
+            media_tagger_client::prefs::MotionPreference::Reduce,
+            cx,
+        );
+    });
     let mut cx = VisualTestContext::from_window(window.into(), cx);
     settle(&fixture, &mut cx);
     assert!(!cx.update(|window, _| window.is_window_active()));
@@ -499,33 +515,41 @@ fn a_scenario_focus_opens_the_list_in_an_inactive_window(cx: &mut TestAppContext
     assert_eq!(options(&mut cx), 3, "the activation keeps the list");
 }
 
-/// The input's box (and the list hanging below it) starts after the 16 pixel
-/// magnifier, 37 pixels into the capsule (design v2).
+/// The input's box (and the list hanging below it) starts after the 14 pixel
+/// magnifier, 31 pixels into the search field (Design System v3.1).
 #[gpui::test]
-fn the_input_and_the_list_start_37_pixels_into_the_field(cx: &mut TestAppContext) {
-    // The border, the capsule's padding, the magnifier and the gap.
-    assert_eq!(media_tagger_client::search::layout::field::ICON_SIZE, 16.0);
+fn the_input_and_the_list_start_31_pixels_into_the_field(cx: &mut TestAppContext) {
+    // The border, 10 px left padding, 14 px magnifier and 6 px gap.
+    assert_eq!(media_tagger_client::search::layout::field::ICON_SIZE, 14.0);
     let fixture = Fixture::new(&["camera", "car", "cat"]);
     let (_window, mut cx) = open(&fixture, cx);
+
+    // Unfocused and empty: the Ctrl K hint is shown as a 20 px mono badge.
+    let hint = cx.debug_bounds(search::HINT_SELECTOR).expect("the hint");
+    assert_eq!(f32::from(hint.size.height), 20.0);
+
     key(&fixture, "ctrl-k", &mut cx);
+    // Once focused, the Ctrl K hint hides.
+    assert!(cx.debug_bounds(search::HINT_SELECTOR).is_none());
     type_text(&fixture, "ca", &mut cx);
 
     let field = cx.debug_bounds(search::FIELD_SELECTOR).expect("the field");
     let input = cx.debug_bounds(search::INPUT_SELECTOR).expect("the input");
     let list = cx.debug_bounds(search::LIST_SELECTOR).expect("the list");
-    // The Ctrl K hint is a 20 pixel pill: one `mono-sm` line and `py-0.5`.
-    let hint = cx.debug_bounds(search::HINT_SELECTOR).expect("the hint");
-    assert_eq!(f32::from(hint.size.height), 20.0);
-    // The capsule is at most 1152 pixels wide (twice `max-w-xl`).
-    assert!(f32::from(field.size.width) <= 1152.0, "{field:?}");
+    // The search slot is at most 560 pixels wide (Design System v3.1).
+    assert!(f32::from(field.size.width) <= 560.0, "{field:?}");
     let offset = f32::from(input.origin.x - field.origin.x);
-    assert_eq!(offset, 37.0);
+    assert_eq!(offset, 31.0);
     assert_eq!(
         offset,
         media_tagger_client::search::layout::field::input_left()
     );
-    assert_eq!(list.origin.x, input.origin.x);
-    assert_eq!(list.size.width, input.size.width);
+    assert!(
+        (f32::from(list.origin.x) - f32::from(input.origin.x)).abs() <= 1.0,
+        "list={list:?}, input={input:?}"
+    );
+    assert!(list.origin.y >= input.bottom());
+    assert!(f32::from(list.size.width) >= 240.0, "{list:?}");
 }
 
 /// The dividers between the groups of the tools row are drawn: one pixel lines in
@@ -571,9 +595,9 @@ fn the_tools_divider_is_drawn() {
         (f32::from(top) * alpha + f32::from(under) * (1.0 - alpha)).round() as u8
     };
     let line = [
-        blend(roles.border_subtle.r, roles.bg_surface.r),
-        blend(roles.border_subtle.g, roles.bg_surface.g),
-        blend(roles.border_subtle.b, roles.bg_surface.b),
+        blend(roles.border_subtle.r, roles.bg_sidebar.r),
+        blend(roles.border_subtle.g, roles.bg_sidebar.g),
+        blend(roles.border_subtle.b, roles.bg_sidebar.b),
         0xff,
     ];
     let near_line = |pixel: [u8; 4]| {
@@ -582,15 +606,13 @@ fn the_tools_divider_is_drawn() {
             .zip(line)
             .all(|(a, b)| (i32::from(*a) - i32::from(b)).abs() <= 2)
     };
-    // The tools row of the floating header runs from y 66 to 92 (island at 10, its
-    // border and padding, the 38 px search row, the gaps and the line between the
-    // rows), its divider from 72 to 86. The island starts at x 48. In device pixels a
-    // divider must fill its whole logical pixel: a left border on a box that narrow is
-    // drawn on at most its left half (and not at all at scale 1).
-    let columns: Vec<u32> = (210 * scale..900 * scale)
+    // Row 2 of the docked header runs from y 44 to 80 (center y 62), so its 14 px
+    // divider spans y 55..69. Scan x 220..300 (past the SegmentedControl right border,
+    // before the tag list launcher) for the filled 1 px column.
+    let columns: Vec<u32> = (220 * scale..300 * scale)
         .filter(|x| {
-            (74 * scale..84 * scale).all(|y| near_line(image.get_pixel(*x, y).0))
-                && !near_line(image.get_pixel(*x, 69 * scale).0)
+            (57 * scale..67 * scale).all(|y| near_line(image.get_pixel(*x, y).0))
+                && !near_line(image.get_pixel(*x, 51 * scale).0)
         })
         .collect();
     // Runs of adjacent columns: one per divider. The one divider stands between the
@@ -673,32 +695,33 @@ fn the_header_controls_show_their_tooltips(cx: &mut TestAppContext) {
     assert_eq!(en.t("search.syntaxHint").lines().count(), 4);
 
     for (selector, key) in [
-        (gallery::OPEN_SETTINGS_ID, "topBar.openSettings"),
+        (gallery::IDENTITY_SELECTOR, "tooltips.brandLibrary"),
+        (gallery::OPEN_SETTINGS_ID, "tooltips.settings"),
         ("window-minimize", "window.minimize"),
         ("window-toggle-maximize", "window.maximize"),
         ("window-close", "window.close"),
-        // The field and what it holds without a title of its own.
-        (search::INPUT_SELECTOR, "search.syntaxHint"),
-        (search::HINT_SELECTOR, "search.syntaxHint"),
-        (search::SUBMIT_ID, "search.syntaxHint"),
-        (search::CLEAR_ID, "search.clear"),
+        // The field and what it holds without a tooltip of its own.
+        (search::INPUT_SELECTOR, "tooltips.searchByTags"),
+        (search::HINT_SELECTOR, "tooltips.searchByTags"),
+        (search::SUBMIT_ID, "tooltips.runSearch"),
+        (search::CLEAR_ID, "tooltips.clearSearch"),
         (search::FAVORITES_ID, "search.favoritesOnly.label"),
-        (tag_list::LAUNCHER_ID, "tagList.open"),
-        (gallery::BULK_TOGGLE_ID, "controls.enableBulkActions"),
+        (tag_list::LAUNCHER_ID, "tooltips.browseAllTags"),
+        (gallery::BULK_TOGGLE_ID, "tooltips.bulkSelectionMode"),
     ] {
         assert!(
             tooltip_on(selector, &en.t(key), &fixture, &mut cx),
             "{selector} shows {key}"
         );
     }
-    // The hint over the clear button is the button's alone.
+    // The tooltip over the clear button is the button's alone.
     let hint: &'static str = Box::leak(
-        media_tagger_gpui::ui::tooltip::tooltip_selector(&en.t("search.syntaxHint"))
+        media_tagger_gpui::ui::tooltip::tooltip_selector(&en.t("tooltips.searchByTags"))
             .into_boxed_str(),
     );
     assert!(tooltip_on(
         search::CLEAR_ID,
-        &en.t("search.clear"),
+        &en.t("tooltips.clearSearch"),
         &fixture,
         &mut cx
     ));
@@ -714,7 +737,7 @@ fn the_header_controls_show_their_tooltips(cx: &mut TestAppContext) {
     );
     assert!(tooltip_on(
         search::FAVORITES_ID,
-        &en.t("search.favoritesOnly.enabled"),
+        &en.t("tooltips.showingFavoritesOnly"),
         &fixture,
         &mut cx
     ));
@@ -723,7 +746,7 @@ fn the_header_controls_show_their_tooltips(cx: &mut TestAppContext) {
     settle(&fixture, &mut cx);
     assert!(tooltip_on(
         gallery::BULK_TOGGLE_ID,
-        &en.t("controls.disableBulkActions"),
+        &en.t("tooltips.bulkSelectionMode"),
         &fixture,
         &mut cx
     ));
@@ -949,7 +972,7 @@ fn a_picked_suggestion_becomes_a_chip_without_a_submit(cx: &mut TestAppContext) 
         .expect("the chip");
     let list = cx.debug_bounds(search::LIST_SELECTOR).expect("the list");
     assert!(chip.right() < input.left());
-    assert_eq!(list.left(), input.left());
+    assert!((f32::from(list.left()) - f32::from(input.left())).abs() <= 1.0);
     assert!(f32::from(list.size.width) >= 240.0, "{list:?}");
 
     key(&fixture, "down", &mut cx);
@@ -1087,4 +1110,65 @@ fn chips_that_do_not_fit_show_their_end_and_arrows_stay_in_the_input(cx: &mut Te
     key(&fixture, "left", &mut cx);
     assert_eq!(input_state(&window, &mut cx), ("x".to_owned(), 0));
     assert_eq!(text(&window, &mut cx), format!("{draft}x"));
+}
+
+/// Design System v3.1: the autocomplete popover includes a quiet bottom syntax bar
+/// (`-tag`, `tags`, `tags:N`, `gN:`) whose mini-chips insert the operator prefix into
+/// the draft and keep focus in the search input.
+#[gpui::test]
+fn search_popover_syntax_bar_inserts_operator_prefix_and_keeps_focus(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&["camera", "car", "cat"]);
+    let (window, mut cx) = open(&fixture, cx);
+    key(&fixture, "ctrl-k", &mut cx);
+    type_text(&fixture, "ca", &mut cx);
+
+    assert!(cx.debug_bounds(search::SYNTAX_BAR_SELECTOR).is_some());
+    let exclude = cx
+        .debug_bounds(selector(search::syntax_hint_selector("exclude")))
+        .expect("exclude mini-chip");
+    click_at(&fixture, exclude.center(), &mut cx);
+
+    assert_eq!(text(&window, &mut cx), "ca -");
+    assert!(field_focused(&window, &mut cx), "focus stays in input");
+
+    // Re-open suggestions and click the `tags:N` mini-chip.
+    type_text(&fixture, "ca", &mut cx);
+    let count = cx
+        .debug_bounds(selector(search::syntax_hint_selector("count")))
+        .expect("count mini-chip");
+    click_at(&fixture, count.center(), &mut cx);
+
+    assert_eq!(text(&window, &mut cx), "ca -ca tags:");
+    assert!(field_focused(&window, &mut cx));
+
+    // Clear and test the `gN:` mini-chip inserts valid `"gN:"` (not `"g1:"`), which
+    // submits cleanly once a group name follows.
+    let clear = cx
+        .debug_bounds(search::CLEAR_ID)
+        .expect("clear search button");
+    click_at(&fixture, clear.center(), &mut cx);
+    type_text(&fixture, "ca", &mut cx);
+    let group = cx
+        .debug_bounds(selector(search::syntax_hint_selector("group")))
+        .expect("group mini-chip");
+    click_at(&fixture, group.center(), &mut cx);
+    assert_eq!(text(&window, &mut cx), "ca gN:");
+    assert!(field_focused(&window, &mut cx));
+
+    // Remove the leading `ca` chip so the inserted `"gN:"` prefix stands solo, type a
+    // group name, and verify Enter submits a valid `MetaFilter::GroupName`.
+    let chip_remove = cx
+        .debug_bounds(selector(search::chip_remove_selector(0)))
+        .expect("leading chip remove");
+    click_at(&fixture, chip_remove.center(), &mut cx);
+    type_text(&fixture, "trip", &mut cx);
+    assert_eq!(text(&window, &mut cx), "gN:trip");
+    key(&fixture, "enter", &mut cx);
+    let last_query = fixture.queries().pop().expect("group query");
+    assert_eq!(
+        last_query.meta_filter,
+        Some(MetaFilter::GroupName {
+            group_name: "trip".into()
+        })
+    );
 }

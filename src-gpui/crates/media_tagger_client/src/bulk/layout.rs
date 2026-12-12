@@ -2,26 +2,24 @@
 //! (`.bulk-dock*` of `src/styles.css` and the Tailwind classes of `BulkDock.tsx`,
 //! `GroupOrderBoard.tsx` and `GroupOrderModal.tsx`).
 
-/// `.bulk-dock`, `.bulk-dock--expanded`, `.bulk-dock--tall`.
+/// `.bulk-dock`, `.bulk-dock--expanded`, `.bulk-dock--tall` (Design System v3.1).
 pub mod dock {
+    use crate::theme::RADII;
+
     /// `bottom: 16px`; also the least space kept on each side and above.
     pub const MARGIN: f32 = 16.0;
-    /// The collapsed chip: `width: 100px`.
-    pub const CHIP_WIDTH: f32 = 100.0;
-    pub const CHIP_PADDING: f32 = 6.0;
-    /// `border-radius: 999px`.
-    pub const CHIP_RADIUS: f32 = 999.0;
-    /// `.bulk-dock-chip`: `min-height: 28px; gap: 6px; font-size: 12px`.
-    pub const CHIP_MIN_HEIGHT: f32 = 28.0;
-    pub const CHIP_GAP: f32 = 6.0;
-    pub const CHIP_FONT_SIZE: f32 = 12.0;
-    /// `UiIcon` with `h-4 w-4`: its own `h-5 w-5` comes later in the stylesheet and
-    /// wins, so the icon is 20 pixels.
-    pub const CHIP_ICON_SIZE: f32 = 20.0;
+    /// The collapsed `0`-selected pill: `36px` tall, `r=12px` (`RADII.lg`), auto-width.
+    pub const CHIP_HEIGHT: f32 = 36.0;
+    pub const CHIP_PADDING_X: f32 = 12.0;
+    pub const CHIP_RADIUS: f32 = RADII.lg;
+    pub const CHIP_GAP: f32 = 8.0;
+    pub const CHIP_FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.label_md.size;
+    pub const CHIP_ICON_SIZE: f32 = 14.0;
+    pub const CHIP_CLOSE_SIZE: f32 = 22.0;
     /// `gap: 10px` between the dock's parts.
     pub const GAP: f32 = 10.0;
-    /// `width: min(760px, calc(100% - 32px))`.
-    pub const MAX_WIDTH: f32 = 760.0;
+    /// `width: min(640px, calc(100% - 32px))` (Design System v3.1).
+    pub const MAX_WIDTH: f32 = 640.0;
     pub const PADDING: f32 = 12.0;
     /// `height: min(72cqh, 680px)`.
     pub const TALL_SHARE: f32 = 0.72;
@@ -46,20 +44,19 @@ pub mod dock {
     }
 }
 
-/// The header row: the tag field, the heart and the counter.
+/// The header row: the tag field, the heart and the counter (`32px` normalized height).
 pub mod header {
     pub const GAP: f32 = 8.0;
-    /// The heart: `h-[50px]! w-10!`.
-    pub const HEART_HEIGHT: f32 = 50.0;
-    pub const HEART_WIDTH: f32 = 40.0;
-    /// `.bulk-dock-count`.
-    pub const COUNT_HEIGHT: f32 = 50.0;
-    pub const COUNT_MIN_WIDTH: f32 = 56.0;
-    pub const COUNT_PADDING_X: f32 = 12.0;
+    /// The favorite toggle button: `32×32px`.
+    pub const HEART_HEIGHT: f32 = 32.0;
+    pub const HEART_WIDTH: f32 = 32.0;
+    /// `.bulk-dock-count`: `32px` tall with `mono` count and close icon.
+    pub const COUNT_HEIGHT: f32 = 32.0;
+    pub const COUNT_MIN_WIDTH: f32 = 44.0;
+    pub const COUNT_PADDING_X: f32 = 10.0;
     pub const COUNT_GAP: f32 = 6.0;
-    pub const COUNT_FONT_SIZE: f32 = 13.0;
-    /// `UiIcon` with `h-3.5 w-3.5`: drawn at its own `h-5 w-5`, as above.
-    pub const COUNT_ICON_SIZE: f32 = 20.0;
+    pub const COUNT_FONT_SIZE: f32 = crate::theme::TYPOGRAPHY.label_md.size;
+    pub const COUNT_ICON_SIZE: f32 = 14.0;
     pub const COUNT_DISABLED_OPACITY: f32 = 0.5;
 }
 
@@ -80,11 +77,10 @@ pub mod group {
     pub const GAP: f32 = 12.0;
     /// `gap-2` in the key row and in the order panel.
     pub const ROW_GAP: f32 = 8.0;
-    /// The key field: `h-9`.
-    pub const INPUT_HEIGHT: f32 = 36.0;
-    /// The key row is `grid-cols-[minmax(0,1fr)_40px_auto]`: the "Generate UUID" button
-    /// (36 pixels wide) sits at the start of a fixed track of this width.
-    pub const KEY_BUTTON_TRACK: f32 = 40.0;
+    /// The key field: `32px`.
+    pub const INPUT_HEIGHT: f32 = 32.0;
+    /// The Generate UUID icon button (`32×32px`).
+    pub const KEY_BUTTON_TRACK: f32 = 32.0;
     /// The order panel keeps room for a row of tiles: `min-h-40`.
     pub const ORDER_PANEL_MIN_HEIGHT: f32 = 160.0;
     /// The smallest tile of the inline board and of the larger view.
@@ -143,6 +139,8 @@ pub mod board {
 
 /// `GroupOrderModal`.
 pub mod order_modal {
+    /// Max width of the order media board dialog (`820px`, clamped by viewport).
+    pub const MAX_WIDTH: f32 = 820.0;
     /// `h-[90vh]`, inside the overlay's padding.
     pub const HEIGHT_SHARE: f32 = 0.9;
     /// `gap-4`.
@@ -167,7 +165,7 @@ mod tests {
 
     #[test]
     fn the_dock_never_outgrows_its_viewport() {
-        assert_eq!(dock::expanded_width(1440.0), 760.0);
+        assert_eq!(dock::expanded_width(1440.0), 640.0);
         assert_eq!(dock::expanded_width(600.0), 568.0);
         assert_eq!(dock::tall_height(1000.0), 680.0);
         assert_eq!(dock::tall_height(500.0), 360.0);

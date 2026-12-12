@@ -19,7 +19,6 @@ use media_tagger_client::{
         layout::{dock as dock_layout, group as group_layout},
         DockTab,
     },
-    controls::ICON_BUTTON_SIZE,
     exec::{Executor, ManualExecutor},
     gallery::{Interaction, SelectionInput},
     i18n::Language,
@@ -273,7 +272,7 @@ fn the_dock_is_a_chip_until_something_is_selected_and_its_counter_clears(cx: &mu
     let viewport = shown(gallery::VIEWPORT_SELECTOR, &mut cx);
     assert!(cx.debug_bounds(bulk_dock::CHIP_SELECTOR).is_some());
     assert!(cx.debug_bounds(bulk_dock::HEADER_SELECTOR).is_none());
-    assert_eq!(f32::from(chip.size.width), dock_layout::CHIP_WIDTH);
+    assert_eq!(f32::from(chip.size.height), dock_layout::CHIP_HEIGHT + 2.0);
     // Bottom centre of the gallery's viewport.
     assert_eq!(
         viewport.bottom() - chip.bottom(),
@@ -405,9 +404,8 @@ fn the_scroll_keys_are_the_grid_s_again_after_a_press_on_blank_space_of_the_dock
 ) {
     let fixture = Fixture::library();
     let (window, mut cx) = open(&fixture, cx);
-    // A window too low for the seven tiles: the grid has somewhere to scroll.
-    let viewport = cx.update(|window, _| window.viewport_size());
-    cx.simulate_resize(gpui::size(viewport.width, gpui::px(500.)));
+    // A window narrow & low enough for the seven tiles to wrap and scroll.
+    cx.simulate_resize(gpui::size(gpui::px(700.), gpui::px(420.)));
     settle(&fixture, &mut cx);
     let gallery = gallery_view(&window, &cx);
     let scroll = |cx: &VisualTestContext| {
@@ -1059,7 +1057,11 @@ fn the_group_key_row_keeps_a_fixed_track_for_the_generate_button(cx: &mut TestAp
         group_layout::ROW_GAP,
         "the gap after the field",
     );
-    near(generate.size.width, ICON_BUTTON_SIZE, "the button's width");
+    near(
+        generate.size.width,
+        group_layout::KEY_BUTTON_TRACK,
+        "the button's width",
+    );
     near(
         apply.left() - generate.left(),
         group_layout::KEY_BUTTON_TRACK + group_layout::ROW_GAP,
@@ -1385,7 +1387,7 @@ fn the_dock_buttons_tiles_and_group_key_show_their_tooltips(cx: &mut TestAppCont
 
     assert!(tooltip_on(
         bulk_dock::FAVORITE_ID,
-        &en.t("bulk.favorite.toggle"),
+        &en.t("tooltips.favoriteSelected"),
         &fixture,
         &mut cx
     ));
@@ -1394,7 +1396,7 @@ fn the_dock_buttons_tiles_and_group_key_show_their_tooltips(cx: &mut TestAppCont
     assert!(tooltip_on(bulk_dock::CLEAR_ID, &cleared, &fixture, &mut cx));
     assert!(tooltip_on(
         bulk_dock::GENERATE_KEY_ID,
-        &en.t("bulk.groupModal.generateUuid"),
+        &en.t("tooltips.generateGroupKey"),
         &fixture,
         &mut cx
     ));
@@ -1423,4 +1425,34 @@ fn the_dock_buttons_tiles_and_group_key_show_their_tooltips(cx: &mut TestAppCont
         &fixture,
         &mut cx
     ));
+}
+
+/// Design System v3.1: the `0`-selected pill shows an inline `×` exit button that leaves
+/// selection mode; selecting an item transitions to the expanded `640px` dock whose right
+/// tab-row `Select all` button selects every result in the query.
+#[gpui::test]
+fn bulk_dock_0_sel_pill_exits_mode_and_expanded_dock_select_all_selects_every_item(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::library();
+    let (window, mut cx) = open(&fixture, cx);
+
+    // Enter bulk mode -> 0-selected compact pill (`36px` + 2px border) with exit × button.
+    click(gallery::BULK_TOGGLE_ID, &fixture, &mut cx);
+    assert!(cx.debug_bounds(bulk_dock::CHIP_SELECTOR).is_some());
+    assert!(cx.debug_bounds(bulk_dock::EXIT_MODE_ID).is_some());
+
+    // Clicking × on the 0-selected pill exits selection mode completely.
+    click(bulk_dock::EXIT_MODE_ID, &fixture, &mut cx);
+    assert!(cx.debug_bounds(bulk_dock::PANEL_SELECTOR).is_none());
+
+    // Re-enter and select 1 item -> expands to `640px` dock with `Select all`.
+    select(&[0], &fixture, &mut cx);
+    let panel = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    assert_eq!(f32::from(panel.size.width), dock_layout::MAX_WIDTH);
+    assert!(cx.debug_bounds(bulk_dock::SELECT_ALL_ID).is_some());
+
+    // Clicking `Select all` selects all 7 items of the fixture library.
+    click(bulk_dock::SELECT_ALL_ID, &fixture, &mut cx);
+    assert_eq!(selected(&window, &cx).len(), 7);
 }

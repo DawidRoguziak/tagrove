@@ -43,37 +43,43 @@ use std::{
 };
 
 use gpui::{
-    canvas, div, prelude::*, px, AnyElement, ClickEvent, Context, Div, Entity, EventEmitter,
+    canvas, div, prelude::*, px, AnyElement, ClickEvent, Context, Entity, EventEmitter,
     FocusHandle, MouseButton, MouseDownEvent, Pixels, ScrollEvent, SharedString, Size,
     Subscription, Task, Window,
 };
 use media_tagger_client::{
-    controls::{ButtonVariant, SliderRange},
+    controls::{ButtonVariant, SliderRange, TooltipContent, TooltipPlacement},
     gallery::{
-        layout::{self as gallery_layout, area, group_plates, media_group, thumbnail_key},
+        layout::{
+            self as gallery_layout, area, group_plates, media_group, result_count, thumbnail_key,
+        },
         scrollbar_visible,
         virtual_grid::IDLE_DELAY,
         GridEffect, GridGeometry, GridInput, LibraryRange, ScrollEdge, ScrollbarDrag,
         SelectionGesture, SelectionInput, TileRequest, TimelineEffect, TimelineInput,
         TimelineScrubber, VirtualGrid,
     },
-    i18n::I18n,
+    i18n::{I18n, Params},
     library::{QueryInput, Viewport},
     model::Model as _,
     overlay::LayerId,
     probe::Busy,
     runtime::{RuntimeInput, TILE_SIZE_MAX, TILE_SIZE_MIN, TILE_SIZE_STEP},
-    shell::{empty_state, identity, island, search_row, tools_row, EmptyState, PRODUCT_NAME},
+    search::SearchCommand,
+    shell::{
+        empty_state, gallery_header, identity, search_row, tools_row, EmptyState, PRODUCT_NAME,
+    },
     shortcuts::KeyContext,
-    theme::{Theme, RADII, TYPOGRAPHY},
-    window_chrome::DragSurface,
+    theme::{Theme, TYPOGRAPHY},
+    window_chrome::{DragSurface, CONTROL_RADIUS},
 };
 
 pub use grid::{
-    animation_selector, chip_selector, group_plate_selector, init, key_bindings, loader_selector,
-    picture_selector, placeholder_selector, selection_mark_selector, tile_selector, GalleryEvent,
-    LineDown, LineUp, PageDown, PageUp, ScrollEnd, ScrollStart, SelectAll, FOOTER_SELECTOR,
-    LOAD_ERROR_SELECTOR, LOAD_RETRY_ID, SELECTION_RECTANGLE_SELECTOR, VIEWPORT_SELECTOR,
+    animation_selector, chip_selector, favorite_indicator_selector, group_plate_selector, init,
+    key_bindings, loader_selector, picture_selector, placeholder_selector, selection_mark_selector,
+    tile_checkbox_selector, tile_favorite_selector, tile_selector, GalleryEvent, LineDown, LineUp,
+    PageDown, PageUp, ScrollEnd, ScrollStart, SelectAll, FOOTER_SELECTOR, LOAD_ERROR_SELECTOR,
+    LOAD_RETRY_ID, SELECTION_RECTANGLE_SELECTOR, VIEWPORT_SELECTOR,
 };
 pub use position::{
     timeline_tick_selector, timeline_year_selector, SCROLLBAR_SELECTOR, SCROLLBAR_THUMB_SELECTOR,
@@ -84,7 +90,7 @@ pub use selection::BULK_TOGGLE_ID;
 use super::{
     bulk_dock::BulkDock,
     chrome::{self, drag_surface, no_drag},
-    search::SearchBar,
+    search::{tools_divider, SearchBar},
 };
 use crate::{
     animations::{Animations, Owner, TileAnimation},
@@ -93,12 +99,15 @@ use crate::{
     thumbs::Thumbnails,
     ui::{
         button::Button,
+        empty_state::EmptyState as EmptyStateView,
         fonts,
         icon::Icon,
         layers,
         logo::logo,
         slider::{Slider, SliderEvent},
-        theme::{self, box_shadows, color, weight},
+        theme::{self, color, weight},
+        tooltip::{TooltipExt, TooltipOptions},
+        window_frame,
     },
 };
 
@@ -106,15 +115,15 @@ use crate::{
 pub const OPEN_SETTINGS_ID: &str = "open-settings-button";
 /// Debug selectors (`VisualTestContext::debug_bounds`).
 pub const HEADER_SELECTOR: &str = "workspace-header";
+pub const HEADER_ROW1_SELECTOR: &str = "workspace-header-row1";
+pub const HEADER_ROW2_SELECTOR: &str = "workspace-header-row2";
 pub const SEARCH_SLOT_SELECTOR: &str = "workspace-search-slot";
 /// The logo and product name: part of the header's drag surface.
 pub const IDENTITY_SELECTOR: &str = "workspace-identity";
+pub const RESULT_COUNT_SELECTOR: &str = "gallery-result-count";
 pub const EMPTY_STATE_SELECTOR: &str = "gallery-empty-state";
-/// The empty state's icon tile and the ring drawn around it.
-pub const EMPTY_STATE_ICON_TILE_SELECTOR: &str = "gallery-empty-state-icon-tile";
-pub const EMPTY_STATE_ICON_RING_SELECTOR: &str = "gallery-empty-state-icon-ring";
-pub const EMPTY_STATE_TITLE_SELECTOR: &str = "gallery-empty-state-title";
 pub const ADD_FIRST_FOLDER_ID: &str = "gallery-add-first-folder";
+pub const CLEAR_FILTERS_ID: &str = "gallery-clear-filters";
 
 /// What the thumbnails were last told: the cache version of the rows, the range and
 /// the pause flag. The tiles are collected again only when one of them changed.
@@ -138,9 +147,10 @@ pub struct GalleryView {
     /// The size of the scrolling viewport as last laid out; `None` before the first
     /// frame.
     viewport_size: Option<Size<Pixels>>,
-    /// The height of the floating header as last laid out; `None` before the first
-    /// frame, when its estimate stands in.
-    header_height: Option<f32>,
+    /// Currently hovered tile `(index, generation)` for 80ms opacity-only hover quick
+    /// actions (checkbox + heart).
+    hovered_tile: Option<(usize, u64)>,
+    hover_generation: u64,
     /// When the view was made, on the executor's clock: scroll steps are timed from
     /// it, so tests time them with the test clock.
     started: Instant,
@@ -307,7 +317,8 @@ impl GalleryView {
             drag: Rc::default(),
             grid: VirtualGrid::new(),
             viewport_size: None,
-            header_height: None,
+            hovered_tile: None,
+            hover_generation: 0,
             started: cx.background_executor().now(),
             idle_timer: None,
             motion: 0,
@@ -441,9 +452,8 @@ impl GalleryView {
                 geometry: GridGeometry {
                     width: f64::from(width),
                     viewport: f64::from(f32::from(size.height)),
-                    lead: f64::from(self.cover() + gallery_layout::lead(load_failed)),
+                    lead: f64::from(gallery_layout::lead(load_failed)),
                     trail: f64::from(gallery_layout::trail(total > 0, selection_mode)),
-                    cover: f64::from(self.cover()),
                 },
                 count: total,
                 tile_size: f64::from(tile_size),
@@ -624,20 +634,6 @@ impl GalleryView {
         }));
     }
 
-    /// The band at the top of the viewport the floating header covers: its distance
-    /// from the top and its height.
-    pub fn cover(&self) -> f32 {
-        island::TOP + self.header_height.unwrap_or(island::ESTIMATED_HEIGHT)
-    }
-
-    /// The floating header was laid out `height` high.
-    fn header_measured(&mut self, height: f32, cx: &mut Context<Self>) {
-        if self.header_height != Some(height) {
-            self.header_height = Some(height);
-            self.refresh(cx);
-        }
-    }
-
     /// The viewport was laid out at `size`.
     fn measured(&mut self, size: Size<Pixels>, cx: &mut Context<Self>) {
         if self.viewport_size != Some(size) {
@@ -683,6 +679,7 @@ impl GalleryView {
 
     fn header(
         &self,
+        total: usize,
         i18n: &I18n<'_>,
         theme: Theme,
         window: &Window,
@@ -691,9 +688,18 @@ impl GalleryView {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
         let runtime = self.runtime.downgrade();
+        let shape = window_frame::shape(window, cx);
+        let tile_px = self.runtime.read(cx).model().tile_size();
+        let slider_dragging = self.tile_size.read(cx).is_dragging();
 
         let identity = div()
+            .id(IDENTITY_SELECTOR)
             .debug_selector(|| IDENTITY_SELECTOR.to_owned())
+            .tooltip_content(
+                TooltipContent::tier1(i18n.t("tooltips.brandLibrary")),
+                TooltipPlacement::Bottom,
+                cx,
+            )
             .flex()
             .flex_none()
             .self_stretch()
@@ -714,27 +720,22 @@ impl GalleryView {
                 media_tagger_client::icons::IconName::Settings,
                 i18n.t("topBar.openSettings"),
             )
-            .tooltip(i18n.t("topBar.openSettings"))
+            .variant(ButtonVariant::Ghost)
+            .tooltip_content(TooltipContent::tier1(i18n.t("tooltips.settings")))
+            .tooltip_placement(TooltipPlacement::Bottom)
             .size(search_row::SETTINGS_SIZE)
             .icon_size(search_row::ICON_SIZE)
-            .borderless(true)
+            .radius(CONTROL_RADIUS)
             .track_focus(&self.settings_opener)
             .on_click(move |_, _, cx| runtime::send(&runtime, RuntimeInput::OpenSettings, cx))
         };
 
-        // The settings button and the window buttons: round 28 px buttons in one pill.
-        let cluster = no_drag(
+        let right_controls = no_drag(
             div()
-                .id("workspace-cluster")
+                .id("workspace-right-controls")
                 .flex()
                 .flex_none()
-                .items_center()
-                .gap(px(search_row::CLUSTER_GAP))
-                .p(px(search_row::CLUSTER_PADDING))
-                .rounded(px(RADII.full))
-                .border_1()
-                .border_color(color(roles.border_default))
-                .bg(color(roles.bg_sidebar)),
+                .items_center(),
         )
         .child(
             div()
@@ -742,38 +743,35 @@ impl GalleryView {
                 .debug_selector(|| OPEN_SETTINGS_ID.to_owned())
                 .child(hooks::target(hooks::Target::SettingsButton, open_settings)),
         )
+        .child(chrome::window_controls_divider(theme))
         .child(chrome::window_controls(
             i18n,
             theme,
             chrome::window_state(window),
-            false,
         ));
 
-        // The whole upper part of the island moves the window: the row reaches into
-        // the island's padding on the top and the sides and into the gap above the
-        // line, by negative margins that its own padding gives back, so the layout is
-        // that of the bare row.
-        let search = drag_surface(
+        // Row 1 (44px, bg_surface, border_subtle): empty space acts as window drag /
+        // double-click maximize strip. Explicit top corner radius when `WindowShape::ROUNDED`
+        // is active because `overflow_hidden` clips to a rectangle in GPUI (D10).
+        let row1 = drag_surface(
             div()
+                .debug_selector(|| HEADER_ROW1_SELECTOR.to_owned())
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap(px(search_row::COLUMN_GAP))
-                .mx(px(-island::PADDING_X))
-                .mt(px(-island::PADDING_Y))
-                .mb(px(-island::ROW_GAP))
-                .px(px(island::PADDING_X))
-                .pt(px(island::PADDING_Y))
-                .pb(px(island::ROW_GAP))
-                .min_h(px(search_row::MIN_HEIGHT
-                    + island::PADDING_Y
-                    + island::ROW_GAP)),
+                .h(px(gallery_header::ROW1_HEIGHT))
+                .px(px(gallery_header::PADDING_X))
+                .bg(color(roles.bg_surface))
+                .border_b_1()
+                .border_color(color(roles.border_subtle))
+                .when(shape.is_rounded(), |row| {
+                    row.rounded_tl(px(shape.radius))
+                        .rounded_tr(px(shape.radius))
+                }),
             &self.drag,
         )
         .child(identity)
-        // The slot takes the room between the identity and the cluster; only the
-        // search field inside it keeps a press to itself (`SearchView`), so the empty
-        // space on either side of the field moves and maximises the window.
         .child(
             div()
                 .id("workspace-search-slot")
@@ -784,41 +782,74 @@ impl GalleryView {
                 .min_w_0()
                 .child(self.search.clone()),
         )
-        .child(cluster);
+        .child(right_controls);
 
+        let validation = self.search.read(cx).validation(i18n, cx).map(|strip| {
+            div()
+                .px(px(gallery_header::PADDING_X))
+                .py(px(4.0))
+                .bg(color(roles.bg_surface))
+                .border_b_1()
+                .border_color(color(roles.border_subtle))
+                .child(strip)
+        });
+
+        let tile_size_value = i18n.t_with(
+            "tooltips.tileSizeValue",
+            &Params::new().with("size", tile_px.to_string()),
+        );
         let tile_size = div()
             .flex()
             .items_center()
             .gap(px(tools_row::TILE_SIZE_GAP))
             .child(
-                Icon::new(media_tagger_client::icons::IconName::Grid)
-                    .size(tools_row::TILE_SIZE_ICON_SIZE)
-                    .color(color(roles.text_secondary)),
+                div()
+                    .id("tile-size-icon")
+                    .flex()
+                    .items_center()
+                    .tooltip_content(
+                        TooltipContent::tier1(i18n.t("controls.tileSize")),
+                        TooltipPlacement::Bottom,
+                        cx,
+                    )
+                    .child(
+                        Icon::new(media_tagger_client::icons::IconName::Grid)
+                            .size(tools_row::TILE_SIZE_ICON_SIZE)
+                            .color(color(roles.text_secondary)),
+                    ),
             )
             .child(
                 div()
-                    .text_size(px(TYPOGRAPHY.label_sm.size))
-                    .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
-                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                    .text_color(color(roles.text_secondary))
-                    .child(i18n.t("controls.tileSize")),
-            )
-            .child(
-                div()
+                    .id("tile-size-slider")
                     .flex()
                     .items_center()
                     .w(px(tools_row::SLIDER_WIDTH))
                     .py(px(tools_row::SLIDER_PADDING_Y))
+                    .tooltip_with_options(
+                        TooltipContent::live(
+                            tile_size_value,
+                            Some(i18n.t("tooltips.tileSizeHint")),
+                        ),
+                        TooltipOptions::new(TooltipPlacement::Bottom).live_drag(slider_dragging),
+                        cx,
+                    )
                     .child(self.tile_size.clone()),
             );
 
-        let tools = div()
+        // Row 2 (36px, bg_sidebar, border_subtle): left filter controls, right count +
+        // bulk toggle + tile size slider.
+        let row2 = div()
+            .debug_selector(|| HEADER_ROW2_SELECTOR.to_owned())
             .flex()
             .flex_wrap()
             .items_center()
             .gap(px(tools_row::GAP))
-            .min_h(px(tools_row::MIN_HEIGHT))
-            // Media kind, the tag list and favourites.
+            .min_h(px(gallery_header::ROW2_HEIGHT))
+            .px(px(gallery_header::PADDING_X))
+            .bg(color(roles.bg_sidebar))
+            .border_b_1()
+            .border_color(color(roles.border_subtle))
+            // Media kind, divider, tag list, favorites only.
             .children(self.search.read(cx).tools(i18n, theme, cx))
             .child(
                 div()
@@ -826,6 +857,17 @@ impl GalleryView {
                     .flex()
                     .items_center()
                     .gap(px(tools_row::GAP))
+                    .child(
+                        div()
+                            .debug_selector(|| RESULT_COUNT_SELECTOR.to_owned())
+                            .font_family(fonts::MONO)
+                            .text_size(px(TYPOGRAPHY.mono_sm.size))
+                            .line_height(px(TYPOGRAPHY.mono_sm.line_height_px()))
+                            .text_color(color(roles.text_muted))
+                            .whitespace_nowrap()
+                            .child(result_count(i18n, total)),
+                    )
+                    .child(tools_divider(theme))
                     .child(hooks::target(
                         hooks::Target::BulkToggle,
                         self.bulk_toggle(i18n, cx),
@@ -833,81 +875,15 @@ impl GalleryView {
                     .child(tile_size),
             );
 
-        // The line between the rows, across the island's content box (`border-t`).
-        let divider = div().h(px(island::DIVIDER)).bg(color(roles.border_subtle));
-
-        // Reports the island's height after layout, applied after this frame. An
-        // absolute child is laid out from the padding box, inside the borders, so the
-        // canvas is the island less its top and bottom borders.
-        let measure = {
-            let view = cx.entity().downgrade();
-            let known = self.header_height;
-            canvas(
-                move |bounds, window, cx| {
-                    let height = f32::from(bounds.size.height) + 2.0 * island::BORDER;
-                    if known != Some(height) {
-                        window.defer(cx, move |_, cx| {
-                            view.update(cx, |view, cx| view.header_measured(height, cx))
-                                .ok();
-                        });
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-        };
-
-        // The floating island (ADR 0070, design v2 D11): over the grid, which scrolls
-        // under it. It takes the pointer from what lies beneath, but not the wheel: the
-        // wheel over it scrolls the grid.
-        self.across_island(
-            div()
-                .debug_selector(|| HEADER_SELECTOR.to_owned())
-                .absolute()
-                .top(px(island::TOP)),
-        )
-        .flex()
-        .flex_col()
-        .gap(px(island::ROW_GAP))
-        .px(px(island::PADDING_X))
-        .py(px(island::PADDING_Y))
-        .rounded(px(island::RADIUS))
-        .bg(color(roles.bg_surface))
-        .border_1()
-        .border_color(color(roles.border_default))
-        .shadow(box_shadows(tokens.shadows.md))
-        .block_mouse_except_scroll()
-        .child(measure)
-        .child(search)
-        .child(divider)
-        .child(tools)
-        .children(self.search.read(cx).validation(i18n, cx))
-        .into_any_element()
-    }
-
-    /// Where the floating header lies: its left edge in the viewport and its width,
-    /// at most `island::MAX_WIDTH` and centred over the tiles (D11). `None` before the
-    /// viewport was measured, when the island spans the tiles' columns less the inset.
-    pub fn island_span(&self) -> Option<(f32, f32)> {
-        self.viewport_size.map(|size| {
-            island::span(
-                area::PADDING_LEFT,
-                gallery_layout::tile_area_width(f32::from(size.width)),
-            )
-        })
-    }
-
-    /// Places `element` across the island's span.
-    fn across_island(&self, element: Div) -> Div {
-        match self.island_span() {
-            Some((left, width)) => element.left(px(left)).w(px(width)),
-            None => element
-                .left(px(area::PADDING_LEFT + island::TILE_INSET))
-                .right(px(area::PADDING_RIGHT + island::TILE_INSET)),
-        }
+        div()
+            .debug_selector(|| HEADER_SELECTOR.to_owned())
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(row1)
+            .children(validation)
+            .child(row2)
+            .into_any_element()
     }
 
     fn empty_state(
@@ -918,90 +894,44 @@ impl GalleryView {
         window: &Window,
     ) -> AnyElement {
         use media_tagger_client::shell::empty_state as layout;
-        let roles = &theme.tokens().roles;
         let height = (f32::from(window.viewport_size().height) - layout::VIEWPORT_INSET).max(0.0);
         let runtime = self.runtime.downgrade();
-        div()
-            .debug_selector(|| EMPTY_STATE_SELECTOR.to_owned())
-            .mx_auto()
-            .w_full()
-            .max_w(px(layout::MAX_WIDTH))
-            .min_h(px(height))
-            .p(px(layout::PADDING))
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(layout::GAP))
-            .text_center()
-            .child(
-                div()
-                    .debug_selector(|| EMPTY_STATE_ICON_TILE_SELECTOR.to_owned())
-                    .mb(px(layout::ICON_TILE_MARGIN_BOTTOM))
-                    .size(px(layout::ICON_TILE_SIZE))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(RADII.lg))
-                    .bg(color(
-                        roles
-                            .accent
-                            .with_alpha_percent(layout::ICON_TILE_FILL_PERCENT),
-                    ))
-                    .relative()
-                    // The ring is drawn around the tile, not beneath it: the fill is
-                    // translucent and a shadow would show through it.
-                    .child(
-                        div()
-                            .debug_selector(|| EMPTY_STATE_ICON_RING_SELECTOR.to_owned())
-                            .absolute()
-                            .top(px(-layout::ICON_TILE_RING_WIDTH))
-                            .left(px(-layout::ICON_TILE_RING_WIDTH))
-                            .right(px(-layout::ICON_TILE_RING_WIDTH))
-                            .bottom(px(-layout::ICON_TILE_RING_WIDTH))
-                            .rounded(px(RADII.lg + layout::ICON_TILE_RING_WIDTH))
-                            .border_1()
-                            .border_color(color(
-                                roles
-                                    .accent
-                                    .with_alpha_percent(layout::ICON_TILE_RING_PERCENT),
-                            )),
-                    )
-                    .child(
-                        Icon::new(state.icon())
-                            .size(layout::ICON_SIZE)
-                            .color(color(roles.accent_text)),
-                    ),
-            )
-            .child(
-                div()
-                    .debug_selector(|| EMPTY_STATE_TITLE_SELECTOR.to_owned())
-                    .text_size(px(layout::TITLE.size))
-                    .line_height(px(layout::TITLE.line_height_px()))
-                    .font_family(fonts::SANS)
-                    .font_weight(weight(TYPOGRAPHY.heading_weight))
-                    .text_color(color(roles.text_primary))
-                    .child(i18n.t(state.title_key())),
-            )
-            .child(
-                div()
-                    .max_w(px(layout::DESCRIPTION_MAX_WIDTH))
-                    .text_size(px(layout::DESCRIPTION.size))
-                    .line_height(px(layout::DESCRIPTION.line_height_px()))
-                    .text_color(color(roles.text_secondary))
-                    .child(i18n.t(state.description_key())),
-            )
-            .when_some(state.action_key(), |element, key| {
-                element.child(
+        let mut stack = EmptyStateView::new(
+            state.icon(),
+            i18n.t(state.title_key()),
+            i18n.t(state.description_key()),
+        )
+        .theme(theme)
+        .debug_selector(EMPTY_STATE_SELECTOR);
+        if let Some(key) = state.action_key() {
+            let button = match state {
+                EmptyState::NoFolders => {
                     Button::new(ADD_FIRST_FOLDER_ID, SharedString::from(i18n.t(key)))
                         .variant(ButtonVariant::Primary)
                         .debug_selector(ADD_FIRST_FOLDER_ID)
                         .on_click(move |_, _, cx| {
                             runtime::send(&runtime, RuntimeInput::OpenFirstFolderSettings, cx)
-                        }),
-                )
-            })
+                        })
+                }
+                EmptyState::NoResults => {
+                    Button::new(CLEAR_FILTERS_ID, SharedString::from(i18n.t(key)))
+                        .variant(ButtonVariant::Primary)
+                        .debug_selector(CLEAR_FILTERS_ID)
+                        .on_click(move |_, _, cx| {
+                            runtime::send(&runtime, RuntimeInput::Search(SearchCommand::Clear), cx)
+                        })
+                }
+            };
+            stack = stack.action(button);
+        }
+        div()
+            .w_full()
+            .min_h(px(height))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .child(stack)
             .into_any_element()
     }
 }
@@ -1023,7 +953,7 @@ impl GalleryView {
             .size_full()
             .flex()
             .flex_col()
-            .pt(px(self.cover() + area::PADDING_TOP))
+            .pt(px(area::PADDING_TOP))
             .pl(px(area::PADDING_LEFT))
             .pr(px(area::PADDING_RIGHT))
             .when(load_failed, |body| {
@@ -1095,8 +1025,7 @@ impl GalleryView {
                     group_plates(assets.iter().map(|asset| asset.and_then(media_group)))
                 {
                     elements.push(
-                        grid::group_plate(to - from + 1, size, gap, theme)
-                            .debug_selector(move || grid::group_plate_selector(first + from))
+                        grid::group_plate(first + from, to - from + 1, size, gap, i18n, theme, cx)
                             .left(px(area::PADDING_LEFT + from as f32 * stride - outset))
                             .top(px(y - outset))
                             .into_any_element(),
@@ -1108,20 +1037,67 @@ impl GalleryView {
                     tiles.push(match asset {
                         Some(asset) => {
                             let asset_id = asset.id;
+                            let (hovered, hover_generation) = match self.hovered_tile {
+                                Some((hovered_index, generation)) if hovered_index == index => {
+                                    (true, generation)
+                                }
+                                _ => (false, 0),
+                            };
                             hooks::target(
                                 hooks::Target::Tile(index),
                                 grid::tile(
-                                    asset,
-                                    index,
-                                    size,
-                                    thumbnails.picture(&thumbnail_key(asset)),
-                                    animations.frame(Owner::Tile(asset_id)),
-                                    selected(index, Some(asset_id)),
-                                    i18n,
-                                    theme,
-                                    cx.listener(move |this, event: &ClickEvent, window, cx| {
-                                        this.tile_clicked(asset_id, index, event, window, cx)
-                                    }),
+                                    grid::TileParams {
+                                        asset,
+                                        index,
+                                        size,
+                                        picture: thumbnails.picture(&thumbnail_key(asset)),
+                                        animation: animations.frame(Owner::Tile(asset_id)),
+                                        selected: selected(index, Some(asset_id)),
+                                        hovered,
+                                        hover_generation,
+                                        i18n,
+                                        theme,
+                                        on_hover: Box::new(cx.listener(
+                                            move |this, is_hovered: &bool, _, cx| {
+                                                if *is_hovered {
+                                                    if this.hovered_tile.map(|(i, _)| i)
+                                                        != Some(index)
+                                                    {
+                                                        this.hover_generation =
+                                                            this.hover_generation.wrapping_add(1);
+                                                        this.hovered_tile =
+                                                            Some((index, this.hover_generation));
+                                                        cx.notify();
+                                                    }
+                                                } else if this.hovered_tile.map(|(i, _)| i)
+                                                    == Some(index)
+                                                {
+                                                    this.hovered_tile = None;
+                                                    cx.notify();
+                                                }
+                                            },
+                                        )),
+                                        on_click: Box::new(cx.listener(
+                                            move |this, event: &ClickEvent, window, cx| {
+                                                this.tile_clicked(
+                                                    asset_id, index, event, window, cx,
+                                                )
+                                            },
+                                        )),
+                                        on_checkbox_click: Box::new(cx.listener(
+                                            move |this, event: &ClickEvent, _, cx| {
+                                                this.tile_checkbox_clicked(
+                                                    asset_id, index, event, cx,
+                                                )
+                                            },
+                                        )),
+                                        on_favorite_click: Box::new(cx.listener(
+                                            move |this, _: &ClickEvent, _, cx| {
+                                                this.tile_favorite_clicked(asset_id, cx)
+                                            },
+                                        )),
+                                    },
+                                    cx,
                                 )
                                 .left(px(x))
                                 .top(px(y)),
@@ -1157,9 +1133,7 @@ impl GalleryView {
                 self.load_error(i18n, theme)
                     .absolute()
                     .left(px(area::PADDING_LEFT))
-                    .top(px(self.grid.lead_y() as f32
-                        + self.cover()
-                        + area::PADDING_TOP))
+                    .top(px(self.grid.lead_y() as f32 + area::PADDING_TOP))
                     .w(px(width))
                     .into_any_element(),
             );
@@ -1175,8 +1149,7 @@ impl GalleryView {
             elements.push(
                 grid::selection_rectangle(rectangle.width as f32, rectangle.height as f32, theme)
                     .left(px(rectangle.left as f32))
-                    // The gesture measures from the bottom of the floating header.
-                    .top(px(rectangle.top as f32 + self.cover()))
+                    .top(px(rectangle.top as f32))
                     .into_any_element(),
             );
         }
@@ -1187,12 +1160,14 @@ impl GalleryView {
 impl Render for GalleryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme::active(cx);
-        let (i18n, empty, load_failed) = {
+        let (i18n, empty, load_failed, total) = {
             let runtime = self.runtime.read(cx);
+            let model = runtime.model();
             (
                 runtime.i18n(),
-                empty_state(runtime.model()),
-                runtime.model().gallery_load_failed(),
+                empty_state(model),
+                model.gallery_load_failed(),
+                model.query().total(),
             )
         };
         // Textures of pictures the cache dropped since the last frame.
@@ -1211,7 +1186,7 @@ impl Render for GalleryView {
             self.scale = scale;
             self.sync_animations(cx);
         }
-        let header = self.header(&i18n, theme, window, cx);
+        let header = self.header(total, &i18n, theme, window, cx);
         let body = match empty {
             Some(state) => {
                 vec![self.empty_body(state, load_failed, &i18n, theme, window)]
@@ -1253,21 +1228,6 @@ impl Render for GalleryView {
             .left_0()
             .size_full()
         };
-        // The strip above the floating header, across the tiles' columns, moves the
-        // window, as the header does. It lies over the rows under the covered band, so it
-        // keeps the press as the island does; the wheel still scrolls the grid.
-        let drag_strip = drag_surface(
-            div()
-                .absolute()
-                .top_0()
-                // Across the tiles' columns, beside the island too: the margins hold the
-                // position bar and the timeline, which start 4 px below the top.
-                .left(px(area::PADDING_LEFT))
-                .right(px(area::PADDING_RIGHT))
-                .h(px(island::TOP))
-                .block_mouse_except_scroll(),
-            &self.drag,
-        );
         div()
             .key_context(KeyContext::Gallery.name())
             .relative()
@@ -1314,15 +1274,12 @@ impl Render for GalleryView {
                     this.select_all(window, cx)
                 }
             }))
+            .child(header)
             .child(
                 div()
                     .id("workspace-viewport")
                     .debug_selector(|| VIEWPORT_SELECTOR.to_owned())
                     .track_focus(&self.grid_focus)
-                    // The header is drawn after the viewport, to lie above the grid;
-                    // the group keeps the viewport's stops (bar, rail, Retry) after
-                    // the header's in the Tab order.
-                    .tab_group()
                     .relative()
                     .flex_1()
                     .min_h_0()
@@ -1353,7 +1310,5 @@ impl Render for GalleryView {
                             .child(dock)
                     })),
             )
-            .child(drag_strip)
-            .child(header)
     }
 }

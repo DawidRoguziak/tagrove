@@ -32,6 +32,7 @@ use gpui::{
     SharedString, Window,
 };
 use media_tagger_client::{
+    controls::{TooltipContent, TooltipPlacement},
     gallery::{
         scrollbar::{
             visuals::scrollbar_visuals, SCROLLBAR_INSET, SCROLLBAR_MIN_THUMB, SCROLLBAR_RIGHT,
@@ -59,6 +60,7 @@ use crate::ui::focus_visible;
 use crate::ui::{
     fonts,
     theme::{box_shadows, color, focus_ring, weight, RingBorder},
+    tooltip::TooltipExt,
 };
 
 /// Debug selectors (`VisualTestContext::debug_bounds`).
@@ -491,6 +493,14 @@ impl GalleryView {
             .aria_max_numeric_value(timeline.value_max() as f64)
             .aria_numeric_value(timeline.value_now() as f64)
             .aria_value(SharedString::from(current_text))
+            .tooltip_content(
+                TooltipContent::tier2(
+                    i18n.t("tooltips.jumpToMonth"),
+                    i18n.t("tooltips.jumpToMonthHint"),
+                ),
+                TooltipPlacement::Left,
+                cx,
+            )
             .track_focus(&self.timeline_focus)
             .absolute()
             .top(px(TIMELINE_INSET as f32))

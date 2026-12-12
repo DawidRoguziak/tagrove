@@ -19,9 +19,9 @@ mod board;
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    actions, anchored, canvas, deferred, div, prelude::*, px, AnyElement, App, ClickEvent, Context,
-    Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, Role,
-    SharedString, Size, Subscription, Window,
+    actions, anchored, canvas, deferred, div, prelude::*, px, Animation, AnimationExt as _,
+    AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton,
+    MouseDownEvent, Pixels, Point, Role, SharedString, Size, Subscription, Window,
 };
 use media_tagger_client::{
     bulk::{
@@ -29,16 +29,17 @@ use media_tagger_client::{
         BulkCommand, BulkView, CategorySwitch, Dock, DockEffect, DockTab, GroupSaveResult, TabKey,
         TagMode,
     },
-    controls::{AlertTone, ButtonVariant, FocusRing},
-    gallery::TileRequest,
+    controls::{AlertTone, ButtonVariant, FocusRing, TooltipContent, TooltipPlacement},
+    gallery::{Interaction, SelectionInput, TileRequest},
     i18n::{I18n, Language, Params},
     icons::IconName,
     overlay::{LayerId, ModalSize},
+    probe::Busy,
     runtime::RuntimeInput,
     scenario::ScenarioDock,
     tagging::{SuggestionPlacement, TagEditorVariant},
     text::FieldChrome,
-    theme::{Theme, RADII, TYPOGRAPHY},
+    theme::{Theme, MOTION, RADII, TYPOGRAPHY},
 };
 use media_tagger_core::models::TagCategoryFilter;
 
@@ -59,10 +60,14 @@ use crate::{
         icon::Icon,
         layers::{self, LayerOptions},
         modal::{Modal, ModalEvent, ModalState},
+        motion::effective_reduce_motion,
         scrollbar::{OverlayScrollbar, ScrollArea},
         segmented::{SegmentedControl, SegmentedEvent, SegmentedOption},
         text_input::{TextInput, TextInputEvent},
-        theme::{self, box_shadows, color, focus_ring, square_focus_ring, weight, RingBorder},
+        theme::{
+            self, box_shadows, color, focus_ring, shadows_beneath, square_focus_ring, weight,
+            RingBorder,
+        },
         tooltip::TooltipExt,
     },
 };
@@ -102,6 +107,8 @@ pub const FAVORITE_ID: &str = "bulk-favorite";
 /// is the whole key.
 pub const ORDER_SUMMARY_SELECTOR: &str = "bulk-order-summary";
 pub const CLEAR_ID: &str = "bulk-clear-selection";
+pub const SELECT_ALL_ID: &str = "bulk-select-all";
+pub const EXIT_MODE_ID: &str = "bulk-exit-mode";
 pub const RETRY_TAGS_ID: &str = "bulk-retry-tag-details";
 pub const TAGS_PANEL_SELECTOR: &str = "bulk-tags-panel";
 pub const GROUP_PANEL_SELECTOR: &str = "bulk-group-panel";
@@ -243,6 +250,10 @@ pub struct BulkDock {
     language: Language,
     /// The dock steps of a comparison scenario that are still to be made.
     scripted: Option<ScenarioDock>,
+    /// Tracks collapsed-pill (`0` selected) -> expanded dock (`>= 1` selected) transitions
+    /// for the 150ms entrance animation and `Busy::UiTransition`.
+    was_expanded: bool,
+    expand_generation: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -375,6 +386,8 @@ impl BulkDock {
             body_focus,
             language,
             scripted: None,
+            was_expanded: false,
+            expand_generation: 0,
             _subscriptions: subscriptions,
         };
         dock.sync(window, cx);
@@ -771,6 +784,11 @@ impl BulkDock {
         let button =
             Button::new(CATEGORY_BUTTON_ID, current_label)
                 .variant(ButtonVariant::Ghost)
+                .tooltip_content(TooltipContent::tier2(
+                    i18n.t("tooltips.tagCategory"),
+                    i18n.t("tooltips.tagCategoryHint"),
+                ))
+                .tooltip_placement(TooltipPlacement::Top)
                 .debug_selector(CATEGORY_BUTTON_ID)
                 .theme(theme)
                 .on_click(cx.listener(|this, event, window, cx| {
@@ -871,10 +889,11 @@ impl BulkDock {
         };
         let language_changed = std::mem::replace(&mut self.language, language) != language;
 
-        let (stamp, group_draft, group_disabled, modal_open, modal_blocked) =
-            self.with_view(cx, |dock, view| {
+        let (expanded, stamp, group_draft, group_disabled, modal_open, modal_blocked) = self
+            .with_view(cx, |dock, view| {
                 let mode = view.tag_mode();
                 (
+                    Dock::expanded(view),
                     EditorStamp {
                         tags: Dock::displayed_tags(view).to_vec(),
                         loading: view.tag_details_loading(),
@@ -890,6 +909,13 @@ impl BulkDock {
                     dock.modal_locked(view),
                 )
             });
+        if expanded != self.was_expanded {
+            self.was_expanded = expanded;
+            self.expand_generation = self.expand_generation.wrapping_add(1);
+            if !effective_reduce_motion(cx) {
+                hooks::busy_for(Busy::UiTransition, MOTION.durations.panel);
+            }
+        }
 
         if stamp != self.editor_stamp {
             let remove_i18n = i18n;
@@ -990,16 +1016,42 @@ impl BulkDock {
         }
     }
 
-    /// The collapsed dock: a chip that says what to do.
-    fn chip(&self, i18n: &I18n<'_>, theme: Theme) -> gpui::Div {
+    /// The collapsed `0`-selected dock: a compact `36px` pill (`Select items · 0` + `×`
+    /// exit button, `RADII.lg`, `bg_elevated`, `border_strong`).
+    fn chip(
+        &self,
+        i18n: &I18n<'_>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
         let roles = &theme.tokens().roles;
+        let close = Button::icon(EXIT_MODE_ID, IconName::Close, i18n.t("bulk.dock.closeMode"))
+            .size(dock_layout::CHIP_CLOSE_SIZE)
+            .icon_size(12.0)
+            .transparent(true)
+            .owns_pointer(true)
+            .debug_selector(EXIT_MODE_ID)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.send(RuntimeInput::Selection(SelectionInput::ToggleMode), cx);
+            }));
         div()
+            .id(CHIP_SELECTOR)
             .debug_selector(|| CHIP_SELECTOR.to_owned())
+            .tooltip_content(
+                TooltipContent::tier2_with_shortcut(
+                    i18n.t("tooltips.bulkModeActive"),
+                    i18n.t("tooltips.bulkModeActiveHint"),
+                    "Esc",
+                ),
+                TooltipPlacement::Top,
+                cx,
+            )
             .flex()
             .items_center()
             .justify_center()
             .gap(px(dock_layout::CHIP_GAP))
-            .min_h(px(dock_layout::CHIP_MIN_HEIGHT))
+            .h(px(dock_layout::CHIP_HEIGHT))
+            .px(px(dock_layout::CHIP_PADDING_X))
             .text_size(px(dock_layout::CHIP_FONT_SIZE))
             .text_color(color(roles.text_secondary))
             .child(
@@ -1009,10 +1061,17 @@ impl BulkDock {
             )
             .child(
                 div()
-                    .min_w_0()
-                    .truncate()
+                    .whitespace_nowrap()
                     .child(i18n.t("bulk.dock.collapsedHint")),
             )
+            .child(
+                div()
+                    .font_family(fonts::MONO)
+                    .text_size(px(TYPOGRAPHY.mono_sm.size))
+                    .text_color(color(roles.text_muted))
+                    .child("· 0"),
+            )
+            .child(close)
     }
 
     /// The counter that clears the selection (`.bulk-dock-count`).
@@ -1054,8 +1113,12 @@ impl BulkDock {
             .debug_selector(|| CLEAR_ID.to_owned())
             .role(Role::Button)
             .aria_label(label.clone())
-            // Also while it is disabled, as a `title`.
-            .text_tooltip(label, cx)
+            // Also while it is disabled, as a tooltip.
+            .tooltip_content(
+                TooltipContent::with_shortcut(label.as_ref(), "Esc"),
+                TooltipPlacement::Top,
+                cx,
+            )
             .relative()
             .flex()
             .flex_none()
@@ -1065,7 +1128,7 @@ impl BulkDock {
             .h(px(header::COUNT_HEIGHT))
             .min_w(px(header::COUNT_MIN_WIDTH))
             .px(px(header::COUNT_PADDING_X))
-            .rounded(px(RADII.md))
+            .rounded(px(RADII.sm))
             .border_1()
             .border_color(color(roles.border_subtle))
             .bg(color(roles.bg_hover))
@@ -1074,7 +1137,6 @@ impl BulkDock {
             .text_size(px(header::COUNT_FONT_SIZE))
             .font_weight(weight(TYPOGRAPHY.weight_semibold))
             .child(count.to_string())
-            // `[stroke-width:2.4]` on the cross of the counter (`BulkDock.tsx`).
             .child(cross);
         if disabled {
             return button
@@ -1094,8 +1156,7 @@ impl BulkDock {
             .when(focus_visible, |button| {
                 button.child(focus_ring(
                     FocusRing::base(theme.tokens()),
-                    RADII.md,
-                    // `.bulk-dock-count`: `border: 1px solid`.
+                    RADII.sm,
                     RingBorder::all(1.0),
                 ))
             })
@@ -1180,14 +1241,29 @@ impl BulkDock {
                     .child(i18n.t(tab.label_key())),
             )
         });
+        let select_all = Button::new(SELECT_ALL_ID, i18n.t("bulk.dock.selectAll"))
+            .variant(ButtonVariant::Ghost)
+            .height(26.0)
+            .padding_x(8.0)
+            .text_size(TYPOGRAPHY.label_sm.size)
+            .tooltip_content(TooltipContent::with_shortcut(
+                i18n.t("bulk.dock.selectAll"),
+                "Ctrl A",
+            ))
+            .tooltip_placement(TooltipPlacement::Top)
+            .debug_selector(SELECT_ALL_ID)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.send(
+                    RuntimeInput::Selection(SelectionInput::Interact(Interaction::SelectAll)),
+                    cx,
+                );
+            }));
         div()
-            .id("bulk-dock-tabs")
-            .role(Role::TabList)
-            .aria_label(SharedString::from(i18n.t("bulk.panel.ariaLabel")))
             .relative()
             .flex()
             .flex_none()
-            .gap(px(tabs::GAP))
+            .items_center()
+            .justify_between()
             // The tablist's own line; the selected tab's line lies on it.
             .child(
                 div()
@@ -1198,7 +1274,17 @@ impl BulkDock {
                     .h(px(tabs::RULE))
                     .bg(color(roles.border_subtle)),
             )
-            .children(buttons)
+            .child(
+                div()
+                    .id("bulk-dock-tabs")
+                    .role(Role::TabList)
+                    .aria_label(SharedString::from(i18n.t("bulk.panel.ariaLabel")))
+                    .flex()
+                    .flex_none()
+                    .gap(px(tabs::GAP))
+                    .children(buttons),
+            )
+            .child(select_all)
             .into_any_element()
     }
 
@@ -1350,7 +1436,6 @@ impl BulkDock {
                         self.group_key.clone(),
                     )),
             )
-            // The button's fixed track of the Solid grid; the button sits at its start.
             .child(
                 div()
                     .flex()
@@ -1359,10 +1444,15 @@ impl BulkDock {
                     .child(
                         Button::icon(
                             GENERATE_KEY_ID,
-                            IconName::Reset,
+                            IconName::Sparkles,
                             i18n.t("bulk.groupModal.generateGroupAria"),
                         )
-                        .tooltip(i18n.t("bulk.groupModal.generateUuid"))
+                        .size(group::KEY_BUTTON_TRACK)
+                        .tooltip_content(TooltipContent::tier2(
+                            i18n.t("tooltips.generateGroupKey"),
+                            i18n.t("tooltips.generateGroupKeyHint"),
+                        ))
+                        .tooltip_placement(TooltipPlacement::Top)
                         .debug_selector(GENERATE_KEY_ID)
                         .disabled(shown.controls_disabled)
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -1480,6 +1570,11 @@ impl BulkDock {
             .child(
                 Button::new(OPEN_ORDER_MODAL_ID, i18n.t("bulk.orderModal.open"))
                     .text_size(TYPOGRAPHY.label_sm.size)
+                    .tooltip_content(TooltipContent::tier2(
+                        i18n.t("tooltips.openOrderBoard"),
+                        i18n.t("tooltips.openOrderBoardHint"),
+                    ))
+                    .tooltip_placement(TooltipPlacement::Top)
                     .track_focus(&self.open_modal_focus)
                     .debug_selector(OPEN_ORDER_MODAL_ID)
                     .disabled(shown.open_disabled)
@@ -1563,8 +1658,8 @@ impl BulkDock {
                     .text_size(px(TYPOGRAPHY.body_md.size))
                     .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
                     .text_color(color(roles.text_secondary))
-                    // The whole key, which the line may cut short (`title={visible().key}`).
-                    .text_tooltip(key.clone(), cx)
+                    // The whole key in mono, which the line may cut short.
+                    .tooltip_content(TooltipContent::mono(key.clone()), TooltipPlacement::Top, cx)
                     .child(summary),
             )
             .child(
@@ -1718,6 +1813,7 @@ impl Render for BulkDock {
         let modal = Modal::new(ORDER_MODAL_ID, &self.modal)
             .label(i18n.t("bulk.orderModal.title"))
             .size(ModalSize::XLarge)
+            .max_width(order_modal::MAX_WIDTH)
             .height(order_modal::height(
                 f32::from(window_size.height),
                 ModalSize::overlay_padding(f32::from(window_size.width)),
@@ -1736,11 +1832,9 @@ impl Render for BulkDock {
             .flex_none()
             .gap(px(dock_layout::GAP))
             .max_h(px(dock_layout::max_height(viewport_height)))
-            // A floating island like the gallery's header (design v2, D11).
             .border_1()
-            .border_color(color(roles.border_subtle))
+            .border_color(color(roles.border_strong))
             .bg(color(roles.bg_elevated))
-            .shadow(box_shadows(tokens.shadows.lg))
             // A press or the wheel on the dock is none on the grid beneath it. A press
             // that no control of the dock took (a blank part, a text, a disabled
             // button) takes the focus out of the dock's field, as a press on a part of
@@ -1772,13 +1866,18 @@ impl Render for BulkDock {
         if !shown.expanded {
             self.flush_board_tiles(cx);
             return surface
-                .w(px(dock_layout::CHIP_WIDTH))
-                .p(px(dock_layout::CHIP_PADDING))
                 .rounded(px(dock_layout::CHIP_RADIUS))
-                .child(self.chip(&i18n, theme))
-                .child(div().absolute().size_0().child(modal));
+                .shadow(box_shadows(tokens.shadows.lg))
+                .child(self.chip(&i18n, theme, cx))
+                .child(div().absolute().size_0().child(modal))
+                .into_any_element();
         }
 
+        let favorite_tooltip_title = i18n.t(if shown.favorites {
+            "tooltips.unfavoriteSelected"
+        } else {
+            "tooltips.favoriteSelected"
+        });
         let header = div()
             .debug_selector(|| HEADER_SELECTOR.to_owned())
             .flex()
@@ -1788,9 +1887,19 @@ impl Render for BulkDock {
             .child(div().flex_1().min_w_0().child(self.editor.clone()))
             .child(
                 Button::icon(FAVORITE_ID, IconName::Heart, i18n.t(shown.favorite_label))
+                    .variant(if shown.favorites {
+                        ButtonVariant::GhostFavorite
+                    } else {
+                        ButtonVariant::Ghost
+                    })
                     .size(header::HEART_WIDTH)
                     .height(header::HEART_HEIGHT)
-                    .tooltip(i18n.t(shown.favorite_label))
+                    .radius(RADII.sm)
+                    .tooltip_content(TooltipContent::tier2(
+                        favorite_tooltip_title,
+                        i18n.t("tooltips.favoriteSelectedHint"),
+                    ))
+                    .tooltip_placement(TooltipPlacement::Top)
                     .active(shown.favorites)
                     .pressed(shown.favorites)
                     .debug_selector(FAVORITE_ID)
@@ -1821,7 +1930,7 @@ impl Render for BulkDock {
         };
         self.flush_board_tiles(cx);
 
-        surface
+        let expanded = surface
             .track_scroll(&self.surface_scroll.handle)
             .overflow_y_scroll()
             .w(px(dock_layout::expanded_width(viewport_width)))
@@ -1846,7 +1955,30 @@ impl Render for BulkDock {
             .child(self.tablist(&i18n, theme, window, cx))
             .child(panel)
             .child(div().absolute().size_0().child(modal))
-            .child(self.surface_scroll.bar_element())
+            .child(self.surface_scroll.bar_element());
+
+        if effective_reduce_motion(cx) || self.expand_generation == 0 {
+            expanded
+                .shadow(box_shadows(tokens.shadows.lg))
+                .into_any_element()
+        } else {
+            let shadows = tokens.shadows.lg;
+            let fill = roles.bg_elevated;
+            expanded
+                .with_animation(
+                    ("bulk-dock-expand", self.expand_generation),
+                    Animation::new(MOTION.durations.panel)
+                        .with_easing(|t| MOTION.easings.out.sample(t)),
+                    move |dock, progress| {
+                        let slide = MOTION.distances.dock_slide_y * (1.0 - progress);
+                        dock.opacity(progress)
+                            .relative()
+                            .top(px(slide))
+                            .shadow(shadows_beneath(shadows, fill, progress))
+                    },
+                )
+                .into_any_element()
+        }
     }
 }
 

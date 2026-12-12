@@ -2356,27 +2356,18 @@ impl Render for SettingsView {
                                     .child(i18n.t("settings.page.description")),
                             ),
                     )
-                    // The window buttons: round 28 px buttons in one pill, as in the
-                    // gallery's island.
                     .child(
                         no_drag(
                             div()
-                                .id("settings-window-cluster")
+                                .id("settings-window-controls")
                                 .flex()
                                 .flex_none()
-                                .items_center()
-                                .gap(px(settings_header::CLUSTER_GAP))
-                                .p(px(settings_header::CLUSTER_PADDING))
-                                .rounded(px(RADII.full))
-                                .border_1()
-                                .border_color(color(roles.border_subtle))
-                                .bg(color(roles.bg_sidebar)),
+                                .items_center(),
                         )
                         .child(chrome::window_controls(
                             &i18n,
                             theme,
                             chrome::window_state(window),
-                            false,
                         )),
                     ),
             );

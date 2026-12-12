@@ -36,6 +36,7 @@
     "filterPlaceholder": "Введите текст для фильтрации тегов",
     "listLabel": "Результаты списка тегов",
     "selectionSummary": "Включено: {{included}} | Исключено: {{excluded}}",
+    "legend": "Клик: включить · Двойной клик: исключить",
     "loading": "Загрузка тегов...",
     "loadingMore": "Загрузка дополнительных тегов...",
     "empty": "Нет доступных тегов.",
@@ -126,6 +127,7 @@
     "addFirstFolder": "Добавить первую папку",
     "noResultsTitle": "Нет результатов",
     "noResultsDescription": "Попробуйте изменить фильтры или запустите повторное сканирование, чтобы проиндексировать больше файлов.",
+    "clearFilters": "Сбросить фильтры",
     "videoChip": "Видео",
     "gifChip": "GIF",
     "groupedChip": "Часть медиагруппы",
@@ -214,7 +216,9 @@
       "tabTags": "Теги",
       "tabGroup": "Группа и порядок",
       "clearSelectionAria": "Снять выделение (выбрано: {{count}})",
-      "collapsedHint": "Выберите"
+      "collapsedHint": "Выберите",
+      "selectAll": "Выбрать все",
+      "closeMode": "Выйти из массового выбора"
     },
     "tagCategory": {
       "label": "Категория",

@@ -36,6 +36,7 @@
     "filterPlaceholder": "Wpisz, aby filtrować tagi",
     "listLabel": "Wyniki listy tagów",
     "selectionSummary": "Dodane: {{included}} | Wykluczone: {{excluded}}",
+    "legend": "Kliknij: dołącz · Dwuklik: wyklucz",
     "loading": "Ładowanie tagów...",
     "loadingMore": "Ładowanie kolejnych tagów...",
     "empty": "Brak dostępnych tagów.",
@@ -126,6 +127,7 @@
     "addFirstFolder": "Dodaj pierwszy folder",
     "noResultsTitle": "Brak wyników",
     "noResultsDescription": "Spróbuj zmienić filtry albo uruchom skan ponownie.",
+    "clearFilters": "Wyczyść filtry",
     "videoChip": "Wideo",
     "gifChip": "GIF",
     "groupedChip": "Część grupy mediów",
@@ -214,7 +216,9 @@
       "tabTags": "Tagi",
       "tabGroup": "Grupa i kolejność",
       "clearSelectionAria": "Wyczyść zaznaczenie (zaznaczono: {{count}})",
-      "collapsedHint": "Zaznacz"
+      "collapsedHint": "Zaznacz",
+      "selectAll": "Zaznacz wszystko",
+      "closeMode": "Zakończ zaznaczanie zbiorcze"
     },
     "tagCategory": {
       "label": "Kategoria",

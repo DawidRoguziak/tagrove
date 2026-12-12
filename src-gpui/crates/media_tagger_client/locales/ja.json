@@ -36,6 +36,7 @@
     "filterPlaceholder": "入力してタグを絞り込む",
     "listLabel": "タグ一覧の結果",
     "selectionSummary": "含める: {{included}} | 除外: {{excluded}}",
+    "legend": "クリックで含める · ダブルクリックで除外",
     "loading": "タグを読み込み中...",
     "loadingMore": "追加のタグを読み込み中...",
     "empty": "利用できるタグはありません。",
@@ -126,6 +127,7 @@
     "addFirstFolder": "最初のフォルダーを追加",
     "noResultsTitle": "結果がありません",
     "noResultsDescription": "フィルターを変更するか、再スキャンしてより多くのファイルをインデックスしてください。",
+    "clearFilters": "フィルターをクリア",
     "videoChip": "動画",
     "gifChip": "GIF",
     "groupedChip": "メディアグループの一部",
@@ -214,7 +216,9 @@
       "tabTags": "タグ",
       "tabGroup": "グループと順序",
       "clearSelectionAria": "選択を解除（{{count}} 件選択中）",
-      "collapsedHint": "選択"
+      "collapsedHint": "選択",
+      "selectAll": "すべて選択",
+      "closeMode": "一括選択を終了"
     },
     "tagCategory": {
       "label": "カテゴリ",

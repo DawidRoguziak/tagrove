@@ -36,6 +36,7 @@
     "filterPlaceholder": "Zum Filtern der Tags tippen",
     "listLabel": "Ergebnisse der Tagliste",
     "selectionSummary": "Eingeschlossen: {{included}} | Ausgeschlossen: {{excluded}}",
+    "legend": "Klick: einschließen · Doppelklick: ausschließen",
     "loading": "Tags werden geladen...",
     "loadingMore": "Weitere Tags werden geladen...",
     "empty": "Keine Tags verfügbar.",
@@ -126,6 +127,7 @@
     "addFirstFolder": "Ersten Ordner hinzufügen",
     "noResultsTitle": "Keine Ergebnisse",
     "noResultsDescription": "Versuchen Sie die Filter zu ändern oder führen Sie einen erneuten Scan aus, um mehr Dateien zu indexieren.",
+    "clearFilters": "Filter zurücksetzen",
     "videoChip": "Video",
     "gifChip": "GIF",
     "groupedChip": "Teil einer Mediengruppe",
@@ -214,7 +216,9 @@
       "tabTags": "Tags",
       "tabGroup": "Gruppe & Reihenfolge",
       "clearSelectionAria": "Auswahl aufheben ({{count}} ausgewählt)",
-      "collapsedHint": "Auswählen"
+      "collapsedHint": "Auswählen",
+      "selectAll": "Alle auswählen",
+      "closeMode": "Mehrfachauswahl beenden"
     },
     "tagCategory": {
       "label": "Kategorie",

@@ -155,7 +155,6 @@ const GEOMETRY: GridGeometry = GridGeometry {
     viewport: 600.0,
     lead: 80.0,
     trail: 136.0,
-    cover: 0.0,
 };
 
 fn laid_out(count: usize, geometry: GridGeometry, tile_size: f64) -> VirtualGrid {

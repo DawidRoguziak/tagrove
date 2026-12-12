@@ -1,0 +1,54 @@
+# 0086: Docked 2-row gallery header, split settings, and lightbox popover inspector
+
+- Status: Accepted (Gallery & Chrome implemented in Stage 3; Lightbox & Settings sections to follow in Stages 4–5)
+- Date: 2026-12-12
+- Areas: GPUI interface, window decorations, gallery, search, bulk dock, lightbox, settings
+- Related: [ADR 0070](0070-gpui-floating-header-and-rounded-window.md), [ADR 0085](0085-design-v3-precision-studio-tokens-inter-and-motion.md), [gpui-architecture.md](../frontend/gpui-architecture.md), [library-query-and-gallery.md](../subsystems/library-query-and-gallery.md)
+
+## Context
+
+[ADR 0070](0070-gpui-floating-header-and-rounded-window.md) introduced a floating island header overlaid on the gallery viewport together with a rounded window shell (`WindowShape::ROUNDED`, `12px` radius + `10px` `client_inset`) and a covered-band abstraction (`GridGeometry::cover`) so scrolling, resize anchors, selection rectangles, and jumps skipped rows hidden beneath the island.
+
+With Design System v3.1 (Precision Studio, [ADR 0085](0085-design-v3-precision-studio-tokens-inter-and-motion.md)), the application shifts from floating glass/island chrome to crisp, docked desktop ergonomics:
+
+1. **Gallery header & chrome.** A floating island with horizontal margins wastes vertical space above the first row, requires a separate `drag_strip` and `GridGeometry::cover` offset accounting across layout, scrollbar, timeline, and rectangle selection, and bundles `Settings` into a shared pill (`workspace-cluster`) alongside window controls.
+2. **1:1 gallery density & direct hover actions.** Wide `16px` tile gaps and `24px` margins reduce gallery density, while requiring users to enter bulk mode or open the lightbox just to select or favorite a single item adds friction.
+3. **Lightbox & Settings (Stages 4–5).** Lightbox stage chrome, floating inspector popover, and split-view Settings navigation will complete the remaining structural changes under this ADR in Stages 4 and 5.
+
+## Options considered
+
+1. **Keep the floating island header and `GridGeometry::cover`, re-skinning only colors and radii.** Preserves `cover` accounting, but fails the Precision Studio docked toolbar spec, keeps the awkward `drag_strip` above the island, and complicates scrollbar/timeline and selection-rectangle coordinates. Rejected.
+2. **Replace the floating header with a full-width docked 2-row flex header (`44px` + `36px`) and remove `GridGeometry::cover`, while preserving `WindowShape::ROUNDED` and `resize_grips`.** Eliminates covered-band math across `VirtualGrid`, `GalleryView`, `selection.rs`, and `position.rs`; keeps rounded window corners by explicitly rounding the top corners of Row 1 when `WindowShape::ROUNDED` is active. Chosen.
+
+## Decision
+
+### Gallery header & window chrome (Stage 3)
+
+- **Window chrome (`window_chrome.rs`, `views/chrome.rs`, `views/shell.rs`).**
+  - Window control buttons (`─`, `□`, `×`) are `28×28px` with `RADII.sm (6px)` radius and `2px` gap (`Close` hovers to `danger_solid` + `on_danger`).
+  - `Settings` (`28×28px` Ghost icon button) is separated from window controls by a vertical `1px × 16px` hairline (`border_default`, `mx: 6px`). The shared pill clusters (`workspace-cluster` and `settings-window-cluster`) are removed.
+  - `chrome::window_controls_overlay(...)` is provided for full-bleed canvases (used by Stage 5 Settings top-right).
+  - `WindowShape::ROUNDED` (`12px` radius, `10px` `client_inset`, `resize_grips`) from ADR 0070 is preserved unchanged. Because GPUI's `overflow_hidden` clips to a rectangle, Gallery Row 1 applies explicit `rounded_tl`/`rounded_tr(px(shape.radius))` whenever `shape.is_rounded()`.
+- **Docked 2-row Gallery header (`shell::gallery_header`, `views/gallery.rs`, `views/search.rs`).**
+  - `shell::island` and `drag_strip` are removed. `GalleryView` renders a full-width docked 2-row flex header directly above `workspace-viewport`:
+    - **Row 1 (`44px`, `bg_surface`, `border-b: border_subtle`, `px: 12px`):** Left brand (`20px` palette logo + `Tagrove` `14px/600`), center search field (`30px`, `RADII.sm`, `320–560px`, `TagChipSize::Search`, `Ctrl K` hint hidden when focused or non-empty, `IconName::Close` clear button) + adjacent Primary `Search` button, right `Settings` + divider + window controls. Empty Row 1 space serves as the window drag / double-click maximize surface. Validation errors and `tagRemoved` notices render cleanly below Row 1.
+    - **Row 2 (`36px`, `bg_sidebar`, `border-b: border_subtle`, `px: 12px`):** Left `26px` `SegmentedControl` (`All | Images | GIF | Video`), `14px` vertical divider, Ghost `Tag list`, Ghost toggle `Favorites only` (`GhostFavorite` when active); right `mono_sm` item count, divider, Ghost toggle `Bulk actions` (`GhostActive` when active), grid icon + `88px` `Tile size` slider with live Tier 3 drag tooltip.
+- **Removal of `GridGeometry::cover` (`gallery/virtual_grid.rs`, `views/gallery/{selection,position}.rs`).**
+  - `GridGeometry::cover` is removed. Because `workspace-viewport` starts directly below the `80px` docked header, the full viewport height is visible, `VirtualGrid::visible_height()` equals `geometry.viewport`, and scrollbar, timeline rail, load-error banner, and selection rectangles all operate in direct viewport coordinates without subtracting a covered band.
+- **1:1 Gallery Grid, hover quick actions, Search popover, Tag List & Bulk Dock.**
+  - Tiles use `RADII.md (8px)`, canvas padding `12px` left/top and `28px` right (holding the `10px` scrollbar at `4px` right and `10px` timeline at `18px` right), dynamic gap (`6px` for `tile < 170`, `8px` default, `10px` for `tile > 260`), and `+4px` (`r=12px`) group backplates.
+  - Persistent bottom-right badges show `GIF` or `VIDEO M:SS` (`AssetSummary::duration_ms`) in `18px` `r=4px` `mono_sm` pills; favorited tiles show a persistent top-right favorite indicator. Hover quick actions fade in over `80ms` opacity-only (without `busy_for`, zero scale/translate): top-left `20×20` checkbox (enters Bulk Mode and selects outside selection mode; toggles inside) and top-right `24×24` heart (`RuntimeInput::ToggleAssetFavorite(id)` -> `Mutation::SetFavorite`), both stopping propagation so Lightbox does not open.
+  - Empty states use `ui::empty_state::EmptyState` (`NoFolders` -> `Add first folder`, `NoResults` -> `Clear filters` via `SearchCommand::Clear`). The end-of-results footer is a single `48px` centered hairline (`End of results · N items`, `mono_sm`).
+  - Search autocomplete popover adds a quiet bottom syntax bar (`-tag`, `tags`, `tags:N`, `gN:`) and `130ms` entrance (`Busy::UiTransition`). Tag List modal uses `500px` width, flush header/footer bands, `32px` filter input, and quiet footer legend. Bulk Dock renders a `36px` `r=12px` pill (`Select items · 0` + `×`) at 0 selected, expanding smoothly (`150ms`, `Busy::UiTransition`, `max-width: 640px`) at `>= 1` selected with `32px` header buttons, `Select all`, and `IconName::Sparkles` for Generate UUID.
+
+### Lightbox & Settings (Stages 4–5, pending)
+
+- **Lightbox (Stage 4):** Floating bottom stage controls, slide-over/popover inspector, and media metadata refinements will be documented here when Stage 4 lands.
+- **Settings (Stage 5):** Split-view Settings layout with `chrome::window_controls_overlay(...)` on the canvas top-right will be documented here when Stage 5 lands.
+
+## Consequences
+
+- [ADR 0070](0070-gpui-floating-header-and-rounded-window.md) is **partially superseded**: its floating header and `GridGeometry::cover` band are replaced by the docked 2-row header; its rounded window shape (`WindowShape::ROUNDED`, `12px` radius, `10px` `client_inset`, `resize_grips`) remains accepted and active.
+- `GalleryView` no longer needs a `tab_group()` workaround or `header_height` measurement canvas because the docked header naturally precedes `workspace-viewport` in layout and Tab order.
+- Any top-level view that renders an opaque header band touching the top edge of a rounded window must explicitly apply `rounded_tl`/`rounded_tr(px(shape.radius))` when `window_frame::shape(window, cx).is_rounded()`.
+- `RuntimeInput::ToggleAssetFavorite(i64)` uses a dedicated runtime ticket range (`RUNTIME_TICKET_BASE = 1 << 58`) below `SETTINGS_TICKET_BASE` so direct tile favorite toggles settle without leaking into `AppRuntime::take_library_events` while still emitting `LibraryEvent::Committed` to all embedded models.

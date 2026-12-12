@@ -15,13 +15,13 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, ResizeEdge, Role, SharedString, Window,
 };
 use media_tagger_client::{
-    controls::{button_visuals, ButtonState, ButtonVariant},
+    controls::{button_visuals, ButtonState, ButtonVariant, TooltipContent, TooltipPlacement},
     i18n::I18n,
     theme::Theme,
     window_chrome::{
         resize_edges, DragAction, DragSurface, ResizeCursor, ResizeDirection, WindowControl,
-        WindowState, CONTROLS_GAP, CONTROLS_LABEL_KEY, CONTROLS_PADDING_LEFT, CONTROL_ICON_SIZE,
-        CONTROL_SIZE, EDGE_THICKNESS,
+        WindowState, CONTROLS_GAP, CONTROLS_LABEL_KEY, CONTROL_ICON_SIZE, CONTROL_RADIUS,
+        CONTROL_SIZE, DIVIDER_HEIGHT, DIVIDER_MARGIN_X, DIVIDER_WIDTH, EDGE_THICKNESS,
     },
 };
 
@@ -64,16 +64,19 @@ pub fn activate(control: WindowControl, window: &mut Window) {
     }
 }
 
-/// `WindowControls`: minimise, maximise or restore, close. `divided` sets them apart
-/// from what comes before with a line (the settings header); without it they join a
-/// cluster of round buttons (the gallery's island, design v2 D11).
-pub fn window_controls(
-    i18n: &I18n<'_>,
-    theme: Theme,
-    state: WindowState,
-    divided: bool,
-) -> AnyElement {
-    let tokens = theme.tokens();
+/// Vertical `1px × 16px` hairline (`border_default`, `mx: 6px`) separating the Settings
+/// button from the window control buttons (`─ □ ×`) in the docked header (D10).
+pub fn window_controls_divider(theme: Theme) -> Div {
+    div()
+        .flex_none()
+        .w(px(DIVIDER_WIDTH))
+        .h(px(DIVIDER_HEIGHT))
+        .mx(px(DIVIDER_MARGIN_X))
+        .bg(color(theme.tokens().roles.border_default))
+}
+
+/// `WindowControls`: minimise, maximise or restore, close (`28×28`, `RADII.sm`, `2px` gap).
+pub fn window_controls(i18n: &I18n<'_>, theme: Theme, state: WindowState) -> AnyElement {
     div()
         .id("window-controls")
         .role(Role::Group)
@@ -82,12 +85,6 @@ pub fn window_controls(
         .flex_none()
         .items_center()
         .gap(px(CONTROLS_GAP))
-        .when(divided, |group| {
-            group
-                .pl(px(CONTROLS_PADDING_LEFT))
-                .border_l_1()
-                .border_color(color(tokens.roles.border_subtle))
-        })
         // Each button is a named target by the key of the label it shows now
         // (`button:window.minimize`), so the window driver finds it without pixels.
         .children(WindowControl::ALL.into_iter().map(|control| {
@@ -103,6 +100,22 @@ pub fn window_controls(
             )
         }))
         .into_any_element()
+}
+
+/// Floating top-right window controls overlay for full-bleed views (Settings split-view
+/// canvas top-right, Design System v3.1 §5 / Stage 5).
+pub fn window_controls_overlay(i18n: &I18n<'_>, theme: Theme, state: WindowState) -> AnyElement {
+    no_drag(
+        div()
+            .id("window-controls-overlay")
+            .absolute()
+            .top(px(8.0))
+            .right(px(8.0))
+            .flex()
+            .items_center(),
+    )
+    .child(window_controls(i18n, theme, state))
+    .into_any_element()
 }
 
 /// One window button: a ghost `UiButton` in Tauri, so a tab stop with the
@@ -137,7 +150,11 @@ impl RenderOnce for WindowButton {
             .group(group.clone())
             .role(Role::Button)
             .aria_label(label.clone())
-            .text_tooltip(label, cx)
+            .tooltip_content(
+                TooltipContent::tier1(label.as_ref()),
+                TooltipPlacement::Bottom,
+                cx,
+            )
             .track_focus(&focus_handle)
             .relative()
             .flex()
@@ -145,7 +162,7 @@ impl RenderOnce for WindowButton {
             .items_center()
             .justify_center()
             .size(px(CONTROL_SIZE))
-            .rounded_full()
+            .rounded(px(CONTROL_RADIUS))
             .bg(color(rest.background))
             .cursor_pointer()
             .hover(move |style| style.bg(color(hover.background)))
@@ -153,7 +170,7 @@ impl RenderOnce for WindowButton {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, window, _| activate(control, window))
             .when(focus_visible, |button| {
-                button.child(focus_ring(ring, CONTROL_SIZE / 2.0, RingBorder::NONE))
+                button.child(focus_ring(ring, CONTROL_RADIUS, RingBorder::NONE))
             })
             .child(
                 svg()

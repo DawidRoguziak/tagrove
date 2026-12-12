@@ -3,8 +3,22 @@
 //! Every function is pure and O(1): rows have one height, so the row of an offset and
 //! the offset of an index are divisions, at any result size.
 
-/// The gap between tiles, horizontally and vertically (`gap-4` of design v2, D13).
-pub const GRID_GAP: f64 = 16.0;
+/// Default gap between tiles (`8px` in Precision Studio v3.1).
+pub const GRID_GAP: f64 = 8.0;
+/// Compact tile gap when tile size `< 170px` (`6px`).
+pub const GRID_GAP_COMPACT: f64 = 6.0;
+/// Spacious tile gap when tile size `> 260px` (`10px`).
+pub const GRID_GAP_SPACIOUS: f64 = 10.0;
+/// Dynamic gap for `tile_min` (`6px` when `< 170`, `10px` when `> 260`, `8px` default).
+pub const fn grid_gap_for_tile(tile_min: f64) -> f64 {
+    if tile_min < 170.0 {
+        GRID_GAP_COMPACT
+    } else if tile_min > 260.0 {
+        GRID_GAP_SPACIOUS
+    } else {
+        GRID_GAP
+    }
+}
 /// Rows rendered above and below the rows in view.
 pub const OVERSCAN_ROWS: usize = 4;
 
@@ -162,26 +176,37 @@ pub fn anchor_for_resize(previous: &GridLayout, next: &GridLayout, offset: f64) 
 #[cfg(test)]
 mod tests {
     use super::{
-        anchor_for_resize, grid_layout, pool_rows, row_range, row_top, to_library_range,
-        GridLayout, LibraryRange, RowRange, GRID_GAP, OVERSCAN_ROWS,
+        anchor_for_resize, grid_gap_for_tile, grid_layout, pool_rows, row_range, row_top,
+        to_library_range, GridLayout, LibraryRange, RowRange, GRID_GAP, OVERSCAN_ROWS,
     };
 
     fn layout(count: usize) -> GridLayout {
-        grid_layout(1004.0, 188.0, GRID_GAP, count)
+        grid_layout(972.0, 188.0, GRID_GAP, count)
+    }
+
+    #[test]
+    fn dynamic_gap_scales_with_tile_size() {
+        assert_eq!(grid_gap_for_tile(140.0), 6.0);
+        assert_eq!(grid_gap_for_tile(169.0), 6.0);
+        assert_eq!(grid_gap_for_tile(170.0), 8.0);
+        assert_eq!(grid_gap_for_tile(188.0), 8.0);
+        assert_eq!(grid_gap_for_tile(260.0), 8.0);
+        assert_eq!(grid_gap_for_tile(261.0), 10.0);
+        assert_eq!(grid_gap_for_tile(340.0), 10.0);
     }
 
     #[test]
     fn a_million_slots_lay_out_in_exact_square_rows() {
-        assert_eq!(GRID_GAP, 16.0);
+        assert_eq!(GRID_GAP, 8.0);
         for (count, rows) in [(10_000, 2_000), (26_000, 5_200), (1_000_000, 200_000)] {
             let grid = layout(count);
-            assert_eq!((grid.columns, grid.size, grid.stride), (5, 188.0, 204.0));
+            assert_eq!((grid.columns, grid.size, grid.stride), (5, 188.0, 196.0));
             assert_eq!(grid.rows, rows);
-            assert_eq!(grid.content_height, rows as f64 * 204.0 - 16.0);
+            assert_eq!(grid.content_height, rows as f64 * 196.0 - 8.0);
         }
         let one_column = grid_layout(588.0, 340.0, GRID_GAP, 1_000_000);
         assert_eq!((one_column.columns, one_column.size), (1, 588.0));
-        assert_eq!(one_column.content_height, 1_000_000.0 * 604.0 - 16.0);
+        assert_eq!(one_column.content_height, 1_000_000.0 * 596.0 - 8.0);
     }
 
     #[test]
@@ -195,23 +220,23 @@ mod tests {
     #[test]
     fn a_middle_offset_maps_to_global_indexes_with_overscan() {
         let grid = layout(26_000);
-        let rows = row_range(&grid, 20_400.0, 600.0, OVERSCAN_ROWS).expect("rows");
+        let rows = row_range(&grid, 19_600.0, 600.0, OVERSCAN_ROWS).expect("rows");
         assert_eq!(
             rows,
             RowRange {
                 first: 96,
-                last: 106,
+                last: 107,
                 visible_first: 100,
-                visible_last: 102
+                visible_last: 103
             }
         );
         assert_eq!(
             to_library_range(&grid, &rows),
             LibraryRange {
                 start_index: 480,
-                end_index: 534,
+                end_index: 539,
                 visible_start_index: 500,
-                visible_end_index: 514
+                visible_end_index: 519
             }
         );
         assert!(rows.len() <= pool_rows(&grid, 600.0, OVERSCAN_ROWS));

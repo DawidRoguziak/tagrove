@@ -275,27 +275,28 @@ fn tiles_fill_the_width_in_square_rows_below_the_header(cx: &mut TestAppContext)
     let fixture = Fixture::library(1_000);
     let (window, mut cx) = open(&fixture, cx);
 
-    let viewport = rect(viewport_bounds(&mut cx));
-    assert_eq!((viewport.0, viewport.2), (0.0, 1440.0));
-    // The viewport reaches under the floating header, whose band is `cover` high.
-    assert_eq!(viewport.1, 0.0);
-    let cover = gallery_view(&window, &cx).read_with(&cx, |gallery, _| gallery.cover());
-    // 10 px from the top, then the island: its borders and padding, the 38 px search
-    // row, the line between the rows with a 4 px gap on each side, the 28 px tools row
-    // (driven by the 28 px segmented control).
-    assert_eq!(cover, 10.0 + 2.0 + 16.0 + 38.0 + 4.0 + 1.0 + 4.0 + 28.0);
-    // 1392 px of tiles (design v2, D13): six columns of 218 px with 16 px gaps, 24 px
-    // from the left and 24 px below the header.
-    let first = rect(tile(0, &mut cx).expect("the first tile"));
-    assert_eq!(first, (24.0, viewport.1 + cover + 24.0, 218.0, 218.0));
-    let sixth = rect(tile(5, &mut cx).expect("the sixth tile"));
-    assert_eq!((sixth.0, sixth.1), (24.0 + 5.0 * 234.0, first.1));
-    assert!(
-        sixth.0 + sixth.2 <= 1440.0 - 24.0,
-        "clear of the timeline rail: {sixth:?}"
+    let header = bounds(gallery::HEADER_SELECTOR.to_owned(), &mut cx).expect("the header");
+    assert_eq!(
+        (f32::from(header.left()), f32::from(header.top())),
+        (0.0, 0.0)
     );
+    assert_eq!(f32::from(header.size.width), 1440.0);
+    assert_eq!(f32::from(header.size.height), 80.0);
+
+    let viewport = rect(viewport_bounds(&mut cx));
+    assert_eq!((viewport.0, viewport.1, viewport.2), (0.0, 80.0, 1440.0));
+    // 1400 px of tiles (`1440 - 12 - 28`, Design v3.1): 7 columns at 188 px min with 8 px
+    // gaps -> `floor((1400 - 48) / 7) = 193` px tiles, starting 12 px from left and top.
+    let first = rect(tile(0, &mut cx).expect("the first tile"));
+    assert_eq!(first, (12.0, viewport.1 + 12.0, 193.0, 193.0));
     let seventh = rect(tile(6, &mut cx).expect("the seventh tile"));
-    assert_eq!((seventh.0, seventh.1), (24.0, first.1 + 234.0));
+    assert_eq!((seventh.0, seventh.1), (12.0 + 6.0 * 201.0, first.1));
+    assert!(
+        seventh.0 + seventh.2 <= 1440.0 - 28.0,
+        "clear of the timeline rail: {seventh:?}"
+    );
+    let eighth = rect(tile(7, &mut cx).expect("the eighth tile"));
+    assert_eq!((eighth.0, eighth.1), (12.0, first.1 + 201.0));
 
     // Rows in view and four rows of overscan are elements; nothing beyond them.
     let range = gallery_view(&window, &cx)
@@ -305,7 +306,7 @@ fn tiles_fill_the_width_in_square_rows_below_the_header(cx: &mut TestAppContext)
     assert_eq!(range.visible_start_index, 0);
     assert!(tile(range.end_index, &mut cx).is_some());
     assert!(tile(range.end_index + 1, &mut cx).is_none());
-    assert!(range.end_index < 60, "{range:?}");
+    assert!(range.end_index < 70, "{range:?}");
 
     // The query model knows the same range and needs no page beyond the first.
     assert_eq!(
@@ -364,15 +365,16 @@ fn the_wheel_scrolls_the_rows_and_asks_for_the_pages_that_come_into_range(cx: &m
     );
     assert!(!published(&window, &cx).expect("a viewport").paused);
 
-    // Step by step to the 30th row (index 174 is in the second page), slowly.
-    for _ in 0..70 {
+    // Step by step to row 22 (7 columns, stride 201 -> 4500 px reaches row 22 = index 154,
+    // inside page 128 without reaching page 256).
+    for _ in 0..45 {
         cx.executor().advance_clock(Duration::from_millis(200));
         wheel(100.0, Modifiers::none(), &mut cx);
     }
     settle(&fixture, &mut cx);
     let viewport = published(&window, &cx).expect("a viewport");
     assert!(!viewport.paused);
-    assert_eq!(viewport.visible_start_index, 30 * 6);
+    assert_eq!(viewport.visible_start_index, 22 * 7);
     assert_eq!(fixture.take_pages(), [PAGE], "the second page, once");
     assert!(tile(0, &mut cx).is_none(), "the first row left the range");
     assert!(tile(viewport.visible_start_index, &mut cx).is_some());
@@ -516,10 +518,10 @@ fn a_tile_shows_its_picture_once_decoded_and_videos_and_gifs_a_chip(cx: &mut Tes
     let frame = tile(3, &mut cx).expect("the video tile");
     assert_eq!(
         frame.right() - chip.right(),
-        px(11.0),
-        "10 px inside the border"
+        px(7.0),
+        "6 px inside the 1 px border"
     );
-    assert_eq!(frame.bottom() - chip.bottom(), px(11.0));
+    assert_eq!(frame.bottom() - chip.bottom(), px(7.0));
 }
 
 #[gpui::test]
@@ -593,15 +595,16 @@ fn ctrl_and_the_wheel_change_the_tile_size_instead_of_scrolling(cx: &mut TestApp
     wheel(-100.0, Modifiers::control(), &mut cx);
     assert_eq!(tile_size(&cx), DEFAULT_TILE_SIZE + TILE_SIZE_STEP);
 
-    // The grid follows: 196 px tiles still fit six times, stretched to 218 px.
+    // The grid follows: 196 px tiles fit six times in 1400 px with 8 px gaps -> 226 px.
     let first = rect(tile(0, &mut cx).expect("the first tile"));
-    assert_eq!((first.2, first.3), (218.0, 218.0));
+    assert_eq!((first.2, first.3), (226.0, 226.0));
     let send = RuntimeInput::SetTileSize(340.0);
     runtime(&window, &cx).update(&mut cx, |runtime, cx| runtime.send(send, cx));
     cx.run_until_parked();
+    // 340 px (> 260 -> 10 px gap) fits four columns in 1400 px -> floor((1400 - 30)/4) = 342 px.
     let first = rect(tile(0, &mut cx).expect("the first tile"));
-    assert_eq!((first.2, first.3), (453.0, 453.0), "three columns");
-    assert!(tile(3, &mut cx).is_some_and(|fourth| rect(fourth).0 == 24.0));
+    assert_eq!((first.2, first.3), (342.0, 342.0), "four columns");
+    assert!(tile(4, &mut cx).is_some_and(|fifth| rect(fifth).0 == 12.0));
 }
 
 #[gpui::test]
@@ -618,28 +621,27 @@ fn a_tile_size_change_keeps_the_first_visible_asset_at_the_top(cx: &mut TestAppC
         .read_with(&cx, |gallery, _| gallery.grid().range())
         .expect("rows")
         .visible_start_index;
-    assert_eq!(first_visible, 60, "the 11th row of six");
+    assert_eq!(first_visible, 84, "the 13th row of seven");
 
     runtime(&window, &cx).update(&mut cx, |runtime, cx| {
         runtime.send(RuntimeInput::SetTileSize(140.0), cx)
     });
     settle(&fixture, &mut cx);
 
-    // Nine columns: index 60 is in the row that starts with 54, now at the top of
-    // what is in view, just below the floating header.
-    let (range, row_y, cover) = gallery.read_with(&cx, |gallery, _| {
-        (
-            gallery.grid().range().expect("rows"),
-            gallery.grid().row_y(6),
-            gallery.cover(),
-        )
+    // Resizing to 140 px (9 columns with 6 px gap): the previously first-visible index
+    // stays anchored at the top of the viewport (`row_y == 0`).
+    let (range, row_y) = gallery.read_with(&cx, |gallery, _| {
+        let range = gallery.grid().range().expect("rows");
+        let row = range.visible_start_index / gallery.grid().layout().columns;
+        (range, gallery.grid().row_y(row))
     });
-    assert_eq!(range.visible_start_index, 54);
-    assert_eq!(row_y, f64::from(cover));
+    assert_eq!(row_y, 0.0);
     let viewport = viewport_bounds(&mut cx);
     assert_eq!(
-        tile(54, &mut cx).expect("the row's first tile").top(),
-        viewport.top() + px(cover)
+        tile(range.visible_start_index, &mut cx)
+            .expect("the row's first tile")
+            .top(),
+        viewport.top()
     );
 }
 
@@ -659,9 +661,8 @@ fn keys_scroll_by_lines_pages_and_to_the_ends(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("up");
     assert_eq!(scroll_top(&cx), 0.0);
 
-    // A page is 7/8 of what is in view, below the floating header.
-    let cover = gallery.read_with(&cx, |gallery, _| gallery.cover());
-    let page = (f32::from(viewport_bounds(&mut cx).size.height) - cover) * 0.875;
+    // A page is 7/8 of the viewport height.
+    let page = f32::from(viewport_bounds(&mut cx).size.height) * 0.875;
     cx.simulate_keystrokes("pagedown");
     assert_eq!(scroll_top(&cx), f64::from(page));
     cx.simulate_keystrokes("pageup");
@@ -702,12 +703,11 @@ fn a_failed_load_shows_a_banner_whose_retry_starts_the_query_again(cx: &mut Test
         .debug_bounds(gallery::LOAD_ERROR_SELECTOR)
         .expect("the load error banner");
     let viewport = viewport_bounds(&mut cx);
-    let cover = gallery_view(&window, &cx).read_with(&cx, |gallery, _| gallery.cover());
     assert_eq!(
         (f32::from(banner.left()), banner.top() - viewport.top()),
-        (24.0, px(cover + 24.0))
+        (12.0, px(12.0))
     );
-    assert_eq!(f32::from(banner.right()), 1440.0 - 24.0);
+    assert_eq!(f32::from(banner.right()), 1440.0 - 28.0);
     assert!(cx.debug_bounds(gallery::EMPTY_STATE_SELECTOR).is_some());
     assert!(tile(0, &mut cx).is_none());
 
@@ -1407,10 +1407,10 @@ mod ported {
         assert_eq!(
             plate,
             (
-                first.0 - 6.0,
-                first.1 - 6.0,
-                2.0 * 218.0 + 16.0 + 12.0,
-                218.0 + 12.0
+                first.0 - 4.0,
+                first.1 - 4.0,
+                2.0 * 193.0 + 8.0 + 8.0,
+                193.0 + 8.0
             )
         );
         for index in 1..60 {
@@ -1626,7 +1626,7 @@ mod ported {
         rest(&fixture, &mut cx);
         let viewport = published(&window, &cx).expect("a viewport");
         assert!(!viewport.paused);
-        assert_eq!(viewport.visible_start_index, 3_000);
+        assert_eq!(viewport.visible_start_index, 2_996);
         let (pages, thumbnails) = split(fixture.backend.take_calls());
         let expected: Vec<usize> = (viewport.start_index / PAGE..=viewport.end_index / PAGE)
             .map(|page| page * PAGE)
@@ -1736,7 +1736,7 @@ mod ported {
         settle(&fixture, &mut cx);
         assert_eq!(tile_size(&cx), TILE_SIZE_MAX);
         let first = rect(tile(0, &mut cx).expect("the first tile"));
-        assert_eq!((first.2, first.3), (453.0, 453.0), "three columns");
+        assert_eq!((first.2, first.3), (342.0, 342.0), "four columns");
         assert_eq!(
             grid_state(&window, &cx, |grid| grid.scroll_top()),
             0.0,
@@ -1945,45 +1945,87 @@ mod measure {
     }
 }
 
-/// The floating header (ADR 0070) lies over the grid: the wheel over it scrolls the
-/// grid, and a press on it never reaches the tiles beneath.
+/// The docked 2-row header (ADR 0086) sits directly above the gallery viewport: full
+/// window width, 44 px Row 1 + 36 px Row 2 = 80 px total, and clicks on its empty areas
+/// never reach tiles beneath.
 #[gpui::test]
-fn the_wheel_over_the_floating_header_scrolls_the_grid_under_it(cx: &mut TestAppContext) {
+fn the_docked_two_row_header_sits_above_the_viewport(cx: &mut TestAppContext) {
     let fixture = Fixture::library(10_000);
     let (window, mut cx) = open(&fixture, cx);
-    let gallery = gallery_view(&window, &cx);
     let header = bounds(gallery::HEADER_SELECTOR.to_owned(), &mut cx).expect("the header");
-    // Under its 1536 px cap in a 1440 px window: 24 px inside the tiles, which start
-    // 24 px from either side of the window (design v2, D11 widened by half).
+    let row1 = bounds(gallery::HEADER_ROW1_SELECTOR.to_owned(), &mut cx).expect("row 1");
+    let row2 = bounds(gallery::HEADER_ROW2_SELECTOR.to_owned(), &mut cx).expect("row 2");
+    let viewport = viewport_bounds(&mut cx);
     assert_eq!(
         (f32::from(header.left()), f32::from(header.top())),
-        (48.0, 10.0)
+        (0.0, 0.0)
     );
-    assert_eq!(f32::from(header.size.width), 1344.0);
-    assert_eq!(f32::from(header.right()), 1440.0 - 48.0);
-    // The covered band ends where the island does, borders included.
-    assert_eq!(
-        gallery.read_with(&cx, |gallery, _| gallery.cover()),
-        f32::from(header.bottom())
-    );
+    assert_eq!(f32::from(header.size.width), 1440.0);
+    assert_eq!(f32::from(row1.size.height), 44.0);
+    assert_eq!(f32::from(row2.size.height), 36.0);
+    assert_eq!(header.bottom(), viewport.top());
 
-    // A press on the tools row's empty middle, over the grid: no tile is selected and
-    // the lightbox stays closed.
-    let empty = point(header.center().x, header.bottom() - px(8.0));
+    // A press on Row 2's empty middle never opens the lightbox.
+    let empty = point(row2.center().x, row2.center().y);
     cx.simulate_click(empty, Modifiers::none());
     settle(&fixture, &mut cx);
     assert!(!window
         .read_with(&cx, |shell, cx| shell.lightbox().read(cx).is_open())
         .expect("the window is open"));
+}
 
-    let before = gallery.read_with(&cx, |gallery, _| gallery.grid().scroll_top());
-    cx.simulate_event(ScrollEvent {
-        position: point(header.center().x, header.center().y),
-        delta: ScrollDelta::Pixels(point(px(0.0), px(-120.0))),
-        modifiers: Modifiers::none(),
-        ..Default::default()
+/// Regression: hovering the interior of a grouped tile suppresses the underlying
+/// `group_plate` tooltip, while hovering the exposed `+4px` plate rim opens it.
+#[gpui::test]
+fn grouped_tile_interior_suppresses_group_plate_tooltip_while_exposed_rim_shows_it(
+    cx: &mut TestAppContext,
+) {
+    use media_tagger_client::controls::{TOOLTIP_EXIT_DURATION, TOOLTIP_SHOW_DELAY};
+    use media_tagger_gpui::ui::tooltip;
+
+    let fixture = Fixture::library_of(4, |index| {
+        let mut item = asset(index);
+        if index < 2 {
+            item.media_group_key = Some("trip".to_owned());
+            item.media_group_order = Some((index + 1) as f64);
+        }
+        item
     });
+    let (_window, mut cx) = open(&fixture, cx);
+
+    let plate = bounds(gallery::group_plate_selector(0), &mut cx).expect("group plate");
+    let first_tile = bounds(gallery::tile_selector(0), &mut cx).expect("first grouped tile");
+
+    // Hovering the interior of a grouped tile does NOT open the group plate tooltip.
+    cx.simulate_mouse_move(first_tile.center(), None, Modifiers::none());
+    cx.executor()
+        .advance_clock(TOOLTIP_SHOW_DELAY + Duration::from_millis(50));
     settle(&fixture, &mut cx);
-    let after = gallery.read_with(&cx, |gallery, _| gallery.grid().scroll_top());
-    assert_eq!(after, before + 120.0);
+    assert!(
+        cx.debug_bounds(tooltip::TOOLTIP_SELECTOR).is_none(),
+        "group plate tooltip must not bleed through grouped tile interior"
+    );
+
+    // Moving to the exposed 4px plate rim opens the group plate tooltip.
+    let rim = point(plate.left() + px(2.0), plate.top() + px(2.0));
+    assert!(!first_tile.contains(&rim), "rim point is outside tile 0");
+    cx.simulate_mouse_move(rim, None, Modifiers::none());
+    cx.executor()
+        .advance_clock(TOOLTIP_SHOW_DELAY + Duration::from_millis(50));
+    settle(&fixture, &mut cx);
+    let expected = tooltip::tooltip_selector("Media group (2 items)");
+    assert!(
+        bounds(expected, &mut cx).is_some(),
+        "hovering the exposed plate rim shows the media group tooltip"
+    );
+
+    // Moving back onto the tile interior dismisses the group plate tooltip.
+    cx.simulate_mouse_move(first_tile.center(), None, Modifiers::none());
+    cx.executor()
+        .advance_clock(TOOLTIP_EXIT_DURATION + Duration::from_millis(50));
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.debug_bounds(tooltip::TOOLTIP_SELECTOR).is_none(),
+        "moving onto the tile interior closes the group plate tooltip"
+    );
 }

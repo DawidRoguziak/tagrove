@@ -36,6 +36,7 @@
     "filterPlaceholder": "Pište pro filtrování tagů",
     "listLabel": "Výsledky seznamu tagů",
     "selectionSummary": "Zahrnuté: {{included}} | Vyloučené: {{excluded}}",
+    "legend": "Klik: zahrnout · Dvojklik: vyloučit",
     "loading": "Načítání tagů...",
     "loadingMore": "Načítání dalších tagů...",
     "empty": "Nejsou k dispozici žádné tagy.",
@@ -126,6 +127,7 @@
     "addFirstFolder": "Přidat první složku",
     "noResultsTitle": "Žádné výsledky",
     "noResultsDescription": "Zkuste změnit filtry nebo spusťte nové skenování pro indexování dalších souborů.",
+    "clearFilters": "Vymazat filtry",
     "videoChip": "Video",
     "gifChip": "GIF",
     "groupedChip": "Součást skupiny médií",
@@ -214,7 +216,9 @@
       "tabTags": "Štítky",
       "tabGroup": "Skupina a pořadí",
       "clearSelectionAria": "Zrušit výběr (vybráno: {{count}})",
-      "collapsedHint": "Vyberte"
+      "collapsedHint": "Vyberte",
+      "selectAll": "Vybrat vše",
+      "closeMode": "Ukončit hromadný výběr"
     },
     "tagCategory": {
       "label": "Kategorie",

@@ -36,6 +36,7 @@
     "filterPlaceholder": "Type to filter tags",
     "listLabel": "Tag list results",
     "selectionSummary": "Included: {{included}} | Excluded: {{excluded}}",
+    "legend": "Click include · Double-click exclude",
     "loading": "Loading tags...",
     "loadingMore": "Loading more tags...",
     "empty": "No tags available.",
@@ -126,6 +127,7 @@
     "addFirstFolder": "Add first folder",
     "noResultsTitle": "No results",
     "noResultsDescription": "Try changing filters or run rescan to index more files.",
+    "clearFilters": "Clear filters",
     "videoChip": "Video",
     "gifChip": "GIF",
     "groupedChip": "Part of a media group",
@@ -214,7 +216,9 @@
       "tabTags": "Tags",
       "tabGroup": "Group & order",
       "clearSelectionAria": "Clear selection ({{count}} selected)",
-      "collapsedHint": "Select items"
+      "collapsedHint": "Select items",
+      "selectAll": "Select all",
+      "closeMode": "Exit bulk selection"
     },
     "tagCategory": {
       "label": "Category",

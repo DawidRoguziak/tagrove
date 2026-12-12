@@ -16,16 +16,20 @@ pub struct ChipVisuals {
     /// The 1px edge; the fill's colour, so a chip has no visible edge of its own.
     pub border: Rgba,
     pub text: Rgba,
-    /// `px-2.5`
+    /// Height of the dark pill badge (`18px`).
+    pub height: f32,
+    /// `px: 6px`
     pub padding_x: f32,
-    /// `py-0.5`
+    /// `py: 0px` (centered inside `18px` height)
     pub padding_y: f32,
-    /// A pill.
+    /// `RADII.xs` (`4px`).
     pub radius: f32,
-    /// `label-sm`: 11/14 at semibold.
+    /// `mono-sm`: 11/15 at semibold.
     pub font_size: f32,
     pub line_height: f32,
     pub font_weight: f32,
+    /// Drawn in JetBrains Mono (`mono-sm`) for crisp media badges and video durations.
+    pub mono: bool,
     /// The label is drawn in capitals (the badges' `uppercase`).
     pub uppercase: bool,
 }
@@ -40,12 +44,14 @@ pub fn chip_visuals(tokens: &ThemeTokens, tone: ChipTone) -> ChipVisuals {
         background,
         border: background,
         text,
-        padding_x: 10.0,
-        padding_y: 2.0,
-        radius: RADII.full,
-        font_size: TYPOGRAPHY.label_xs.size,
-        line_height: TYPOGRAPHY.label_xs.line_height_px(),
+        height: 18.0,
+        padding_x: 6.0,
+        padding_y: 0.0,
+        radius: RADII.xs,
+        font_size: TYPOGRAPHY.mono_sm.size,
+        line_height: TYPOGRAPHY.mono_sm.line_height_px(),
         font_weight: TYPOGRAPHY.weight_semibold,
+        mono: true,
         uppercase: true,
     }
 }
@@ -82,14 +88,14 @@ mod tests {
             assert_eq!(plain.background, roles.bg_elevated);
             assert_eq!(plain.text, roles.text_secondary);
             assert_eq!(
-                (plain.padding_x, plain.padding_y, plain.radius),
-                (10.0, 2.0, RADII.full)
+                (plain.height, plain.padding_x, plain.padding_y, plain.radius),
+                (18.0, 6.0, 0.0, RADII.xs)
             );
             assert_eq!(
                 (plain.font_size, plain.line_height, plain.font_weight),
-                (11.0, 14.0, 600.0)
+                (11.0, 15.0, 600.0)
             );
-            assert!(plain.uppercase && gif.uppercase && video.uppercase);
+            assert!(plain.mono && plain.uppercase && gif.uppercase && video.uppercase);
         }
     }
 }

@@ -24,9 +24,8 @@ pub const SCROLLBAR_MIN_THUMB: f64 = 32.0;
 /// The track starts this far below the top of the viewport and ends as far above its
 /// bottom (`INSET`).
 pub const SCROLLBAR_INSET: f64 = 4.0;
-/// `w-2`: narrower than the Tauri bar's 10 px, so that the bar and the timeline fit in
-/// the grid's 24 px page margin.
-pub const SCROLLBAR_WIDTH: f32 = 8.0;
+/// `10px` hit strip (`6px` visual thumb, `8px` on hover) inset `4px` from the right edge.
+pub const SCROLLBAR_WIDTH: f32 = 10.0;
 /// `right-1`
 pub const SCROLLBAR_RIGHT: f32 = 4.0;
 
@@ -138,7 +137,7 @@ mod tests {
     #[test]
     fn the_thumb_is_proportional_with_a_minimum_and_follows_the_offset() {
         assert_eq!((SCROLLBAR_MIN_THUMB, SCROLLBAR_INSET), (32.0, 4.0));
-        assert_eq!((SCROLLBAR_RIGHT, SCROLLBAR_WIDTH), (4.0, 8.0));
+        assert_eq!((SCROLLBAR_RIGHT, SCROLLBAR_WIDTH), (4.0, 10.0));
         const { assert!(SCROLLBAR_RIGHT + SCROLLBAR_WIDTH < crate::gallery::timeline::TIMELINE_RIGHT) };
         // 600 px viewport over a million pixels: the minimum thumb.
         let bar = ScrollbarMetrics::new(600.0, 0.0, 0.0, 1_000_000.0);

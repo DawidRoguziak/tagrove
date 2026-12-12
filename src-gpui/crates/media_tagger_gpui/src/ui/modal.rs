@@ -367,6 +367,7 @@ pub struct Modal {
     state: Entity<ModalState>,
     label: Option<SharedString>,
     size: ModalSize,
+    max_width: Option<f32>,
     height: Option<f32>,
     max_height: Option<f32>,
     flush: bool,
@@ -385,6 +386,7 @@ impl Modal {
             state: state.clone(),
             label: None,
             size: ModalSize::default(),
+            max_width: None,
             height: None,
             max_height: None,
             flush: false,
@@ -433,6 +435,13 @@ impl Modal {
 
     pub fn size(mut self, size: ModalSize) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Clamps the dialog's maximum width in logical CSS pixels (still respecting the
+    /// viewport overlay padding on narrow windows).
+    pub fn max_width(mut self, max_width: f32) -> Self {
+        self.max_width = Some(max_width);
         self
     }
 
@@ -490,11 +499,17 @@ impl RenderOnce for Modal {
         let viewport = window_box.size;
         let width = f32::from(viewport.width);
 
+        let dialog_width = match self.max_width {
+            Some(max_width) => max_width
+                .min(width - 2.0 * ModalSize::overlay_padding(width))
+                .max(0.0),
+            None => self.size.width(width),
+        };
         let content = modal_surface_at(theme, width, opacity)
             .id((self.id.clone(), "dialog"))
             .relative()
             .when(slide_y != 0.0, |content| content.top(px(slide_y)))
-            .w(px(self.size.width(width)))
+            .w(px(dialog_width))
             .when(self.flush, |content| content.p_0())
             .when_some(self.height, |content, height| content.h(px(height)))
             .when_some(self.max_height, |content, height| {

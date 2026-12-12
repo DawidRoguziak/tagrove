@@ -1241,13 +1241,11 @@ fn the_filter_is_one_small_line_high_with_its_text_in_the_middle(cx: &mut TestAp
     cx.simulate_input("ca");
     settle(&fixture, &mut cx);
 
-    let expected_height = TYPOGRAPHY.body_md.line_height_px() + 2.0 * 10.0 + 2.0;
+    let expected_height = media_tagger_client::search::tag_list::layout::dialog::INPUT_HEIGHT;
     let field = cx
         .debug_bounds(tag_list::FILTER_SELECTOR)
         .expect("the filter");
-    // Above the field: the `label-sm` label and the 6 px gap.
-    let label = TYPOGRAPHY.label_sm.line_height_px() + 6.0;
-    let height = f32::from(field.size.height) - label;
+    let height = f32::from(field.size.height);
     assert!(
         (height - expected_height).abs() <= 0.5,
         "the field is {height} px high"
@@ -1264,10 +1262,10 @@ fn the_filter_is_one_small_line_high_with_its_text_in_the_middle(cx: &mut TestAp
     let text = text.expect("the line was drawn");
     let line_height = f32::from(line_height.expect("the line was drawn"));
     assert!(
-        (line_height - TYPOGRAPHY.body_md.line_height_px()).abs() <= 0.5,
-        "the line is {line_height} px high, the dialog's `body-md` line"
+        (line_height - TYPOGRAPHY.body_sm.line_height_px()).abs() <= 0.5,
+        "the line is {line_height} px high, the dialog's `body-sm` line"
     );
-    let field_top = f32::from(field.bottom()) - height;
+    let field_top = f32::from(field.top());
     let above = f32::from(text.top()) - field_top;
     let below = f32::from(field.bottom() - text.bottom());
     assert!((above - below).abs() <= 1.0, "{above} {below}");

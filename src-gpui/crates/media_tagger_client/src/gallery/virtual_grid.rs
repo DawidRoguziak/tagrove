@@ -27,8 +27,8 @@
 use std::{collections::VecDeque, time::Duration};
 
 use super::geometry::{
-    anchor_for_resize, grid_layout, index_to_row, pool_rows, row_range, row_top, to_library_range,
-    GridLayout, LibraryRange, RowRange, GRID_GAP, OVERSCAN_ROWS,
+    anchor_for_resize, grid_gap_for_tile, grid_layout, index_to_row, pool_rows, row_range, row_top,
+    to_library_range, GridLayout, LibraryRange, RowRange, OVERSCAN_ROWS,
 };
 use crate::{
     library::Viewport,
@@ -51,10 +51,6 @@ pub struct GridGeometry {
     pub lead: f64,
     /// What scrolls below the last row: the status footer.
     pub trail: f64,
-    /// The band at the top of the viewport that the floating header covers: tiles
-    /// scroll under it, but a row there is not in view. `lead` includes it, so at the
-    /// top of the result nothing lies under the header.
-    pub cover: f64,
 }
 
 /// An end of the scroll range (Home and End).
@@ -115,8 +111,8 @@ struct MotionSample {
 
 #[derive(Debug)]
 pub struct VirtualGrid {
-    /// The gap between tiles: [`GRID_GAP`] unless made with [`Self::with_gap`].
-    gap: f64,
+    /// Optional fixed gap for tests (`None` uses dynamic [`grid_gap_for_tile`]).
+    fixed_gap: Option<f64>,
     geometry: GridGeometry,
     tile_size: f64,
     count: usize,
@@ -133,21 +129,15 @@ pub struct VirtualGrid {
 
 impl Default for VirtualGrid {
     fn default() -> Self {
-        Self::with_gap(GRID_GAP)
+        Self::new()
     }
 }
 
 impl VirtualGrid {
-    /// A grid with the gallery's gap ([`GRID_GAP`]).
+    /// A grid whose gap follows [`grid_gap_for_tile`] (`6 / 8 / 10px`).
     pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// A grid whose tiles lie `gap` apart. The gallery uses [`Self::new`]; tests that
-    /// pin the numbers of another gap make their grid with this.
-    pub fn with_gap(gap: f64) -> Self {
         Self {
-            gap,
+            fixed_gap: None,
             geometry: GridGeometry::default(),
             tile_size: 0.0,
             count: 0,
@@ -158,6 +148,15 @@ impl VirtualGrid {
             motion: VecDeque::new(),
             tokens: Tokens::default(),
             idle: None,
+        }
+    }
+
+    /// A grid whose tiles lie a fixed `gap` apart. The gallery uses [`Self::new`]; tests that
+    /// pin the numbers of another gap make their grid with this.
+    pub fn with_gap(gap: f64) -> Self {
+        Self {
+            fixed_gap: Some(gap),
+            ..Self::new()
         }
     }
 
@@ -241,9 +240,9 @@ impl VirtualGrid {
         row_top(&self.layout, index_to_row(&self.layout, index))
     }
 
-    /// The height of the viewport below the covered band: what is in view.
+    /// The height of the scrolling viewport in view.
     pub fn visible_height(&self) -> f64 {
-        (self.geometry.viewport - self.geometry.cover).max(0.0)
+        self.geometry.viewport.max(0.0)
     }
 
     /// Most rows the viewport can render at once.
@@ -260,24 +259,12 @@ impl VirtualGrid {
     }
 
     fn publish(&mut self) {
-        // Rows under the covered band are rendered (they show through as they
-        // scroll under the header) but are not in view.
-        let cover = self.geometry.cover;
         self.rows = row_range(
             &self.layout,
             self.offset,
             self.geometry.viewport,
             OVERSCAN_ROWS,
-        )
-        .map(|mut rows| {
-            if let Some(visible) =
-                row_range(&self.layout, self.offset + cover, self.visible_height(), 0)
-            {
-                rows.visible_first = visible.visible_first.max(rows.first);
-                rows.visible_last = visible.visible_last.max(rows.visible_first);
-            }
-            rows
-        });
+        );
     }
 
     fn idle_timer(&mut self) -> GridEffect {
@@ -325,20 +312,21 @@ impl VirtualGrid {
     }
 
     fn on_layout(&mut self, geometry: GridGeometry, count: usize, tile_size: f64) {
+        let gap = self
+            .fixed_gap
+            .unwrap_or_else(|| grid_gap_for_tile(tile_size));
         let next = grid_layout(
             geometry.width,
             tile_size,
-            self.gap,
+            gap,
             if geometry.width > 0.0 { count } else { 0 },
         );
         let prior = self.layout;
         // The scroll position (`scrollTop`) is what stays when only the margin
         // above the grid changes.
         let mut offset = self.scroll_top() - geometry.lead;
-        // The first index in view, just below the covered band, stays in view.
-        let seen = self.offset + self.geometry.cover;
-        if (prior.columns != next.columns || prior.size != next.size) && seen > 0.0 {
-            offset = anchor_for_resize(&prior, &next, seen) - geometry.cover;
+        if (prior.columns != next.columns || prior.size != next.size) && self.offset > 0.0 {
+            offset = anchor_for_resize(&prior, &next, self.offset);
         }
         self.geometry = geometry;
         self.tile_size = tile_size;
@@ -385,13 +373,12 @@ impl Model for VirtualGrid {
                 self.scroll(target, at)
             }
             GridInput::JumpToIndex(index) => {
-                // The row lands just below the covered band; the first row goes back
-                // to the top, where it rests below the margin.
+                // The first row goes back to the top, where it rests below the margin.
                 let row_top = self.offset_of_index(index);
                 let target = if row_top <= 0.0 {
                     self.min_offset()
                 } else {
-                    row_top - self.geometry.cover
+                    row_top
                 };
                 self.jump(target);
                 Vec::new()
@@ -438,7 +425,6 @@ mod tests {
         viewport: 600.0,
         lead: 20.0,
         trail: 137.0,
-        cover: 0.0,
     };
 
     fn grid(count: usize) -> VirtualGrid {
@@ -474,36 +460,54 @@ mod tests {
             .collect()
     }
 
-    /// Design v2 (D13): 16 px between tiles; under the floating island the first row
-    /// lies the lead below the viewport's top, and the rows in view start below the
-    /// covered band (ADR 0070).
+    /// Design v3.1 (ADR 0086): the header is docked above the viewport (no covered band)
+    /// and the gallery's gap scales dynamically (`6px` compact / `8px` default / `10px` spacious).
     #[test]
-    fn the_gallery_s_grid_lays_tiles_16_pixels_apart_under_the_island() {
-        use crate::gallery::GRID_GAP;
-        let cover = 10.0 + 90.0;
+    fn the_gallery_grid_uses_dynamic_gaps_below_the_docked_header() {
         let mut grid = VirtualGrid::new();
         grid.handle(GridInput::Layout {
             geometry: GridGeometry {
-                width: 1392.0,
-                viewport: 900.0,
-                lead: cover + 24.0,
-                trail: 132.0,
-                cover,
+                width: 1400.0,
+                viewport: 820.0,
+                lead: 12.0,
+                trail: 48.0,
             },
             count: 10_000,
             tile_size: 188.0,
         });
         let layout = *grid.layout();
-        assert_eq!(GRID_GAP, 16.0);
-        assert_eq!((layout.columns, layout.size, layout.gap), (6, 218.0, 16.0));
-        assert_eq!(layout.stride, 234.0);
-        // The first row lies 24 px below the island at the top of the result.
-        assert_eq!(grid.row_y(0), cover + 24.0);
-        assert_eq!(grid.row_y(1), cover + 24.0 + 234.0);
-        // A jump puts the row at the island's bottom edge, not under it.
-        grid.handle(GridInput::JumpToIndex(600));
-        assert_eq!(grid.row_y(100), cover);
-        assert_eq!(grid.range().expect("rows").visible_start_index, 600);
+        assert_eq!((layout.columns, layout.size, layout.gap), (7, 193.0, 8.0));
+        assert_eq!(layout.stride, 201.0);
+        // The first row lies 12 px below the viewport's top (the docked header is above it).
+        assert_eq!(grid.row_y(0), 12.0);
+        assert_eq!(grid.row_y(1), 12.0 + 201.0);
+        // A jump puts the row at the viewport's top edge.
+        grid.handle(GridInput::JumpToIndex(700));
+        assert_eq!(grid.row_y(100), 0.0);
+        assert_eq!(grid.range().expect("rows").visible_start_index, 700);
+        // Compact (< 170) uses 6px gap, spacious (> 260) uses 10px gap.
+        grid.handle(GridInput::Layout {
+            geometry: GridGeometry {
+                width: 1400.0,
+                viewport: 820.0,
+                lead: 12.0,
+                trail: 48.0,
+            },
+            count: 10_000,
+            tile_size: 150.0,
+        });
+        assert_eq!(grid.layout().gap, 6.0);
+        grid.handle(GridInput::Layout {
+            geometry: GridGeometry {
+                width: 1400.0,
+                viewport: 820.0,
+                lead: 12.0,
+                trail: 48.0,
+            },
+            count: 10_000,
+            tile_size: 280.0,
+        });
+        assert_eq!(grid.layout().gap, 10.0);
     }
 
     #[test]
@@ -662,46 +666,22 @@ mod tests {
         assert_eq!(grid.offset(), 16.0 * 200.0 - 50.0);
     }
 
-    /// The floating header covers the top of the viewport: rows scroll under it and
-    /// are rendered there, but the first row in view is the one just below it.
+    /// Without a covered band, the whole viewport height is in view and jumps align to y = 0.
     #[test]
-    fn rows_under_the_covered_band_are_rendered_but_not_in_view() {
-        let covered = GridGeometry {
-            lead: 100.0,
-            cover: 80.0,
-            ..GEOMETRY
-        };
-        let mut grid = VirtualGrid::with_gap(SOLID_GAP);
-        grid.handle(GridInput::Layout {
-            geometry: covered,
-            count: 10_000,
-            tile_size: 188.0,
-        });
-        // At the top, the first row starts 20 px below the band.
-        assert_eq!(grid.offset(), -100.0);
-        assert_eq!(grid.row_y(0), 100.0);
-        assert_eq!(grid.visible_height(), 520.0);
-        assert_eq!(grid.range().expect("rows").visible_start_index, 0);
+    fn jump_to_first_row_returns_to_margin_and_later_rows_align_to_viewport_top() {
+        let mut grid = grid(10_000);
+        assert_eq!(grid.offset(), -20.0);
+        assert_eq!(grid.row_y(0), 20.0);
+        assert_eq!(grid.visible_height(), 600.0);
 
-        // A jump puts the row just below the band; the rows above it stay rendered.
         grid.handle(GridInput::JumpToIndex(50));
-        assert_eq!(grid.offset(), 2_000.0 - 80.0);
-        assert_eq!(grid.row_y(10), 80.0);
-        let range = grid.range().expect("rows");
-        assert_eq!(range.visible_start_index, 50);
-        assert!(range.start_index < 45, "the row under the band is rendered");
+        assert_eq!(grid.offset(), 2_000.0);
+        assert_eq!(grid.row_y(10), 0.0);
+        assert_eq!(grid.range().expect("rows").visible_start_index, 50);
 
-        // Three columns: index 50 is the first of row 16, again just below the band.
-        grid.handle(GridInput::Layout {
-            geometry: GridGeometry {
-                width: 588.0,
-                ..covered
-            },
-            count: 10_000,
-            tile_size: 188.0,
-        });
-        assert_eq!(grid.offset(), 16.0 * 200.0 - 80.0);
-        assert_eq!(grid.range().expect("rows").visible_start_index, 48);
+        grid.handle(GridInput::JumpToIndex(0));
+        assert_eq!(grid.offset(), -20.0);
+        assert_eq!(grid.row_y(0), 20.0);
     }
 
     #[test]

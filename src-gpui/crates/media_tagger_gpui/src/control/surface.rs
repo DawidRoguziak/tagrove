@@ -377,7 +377,7 @@ mod tests {
         runtime::{RuntimeParts, WakeSignal},
         views::{
             gallery::OPEN_SETTINGS_ID,
-            search::{CLEAR_ID, FAVORITES_ID, SUBMIT_ID},
+            search::{CLEAR_ID, FAVORITES_ID, INPUT_SELECTOR},
             shell::ShellView,
         },
         window::{init_application, open_main_window},
@@ -914,7 +914,7 @@ mod tests {
     ) {
         let (session, mut cx) = open(0, cx);
         let favorites = session.text("search.favoritesOnly.label", &mut cx);
-        let settings = session.text("topBar.openSettings", &mut cx);
+        let settings = session.text("tooltips.settings", &mut cx);
 
         session.move_to(FAVORITES_ID, &mut cx);
         let waiting = session.probe(&mut cx);
@@ -942,11 +942,12 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let (session, mut cx) = open(0, cx);
-        let field = session.text("search.syntaxHint", &mut cx);
-        let clear = session.text("search.clear", &mut cx);
+        let field = session.text("tooltips.searchByTags", &mut cx);
+        let clear = session.text("tooltips.clearSearch", &mut cx);
 
-        // A button without a tooltip shows the field's.
-        session.move_to(SUBMIT_ID, &mut cx);
+        // The input inside the field frame has no tooltip of its own, so it shows the
+        // field frame's tooltip.
+        session.move_to(INPUT_SELECTOR, &mut cx);
         session.rest(&mut cx);
         assert_eq!(
             session.probe(&mut cx)["snapshot"]["tooltip"],

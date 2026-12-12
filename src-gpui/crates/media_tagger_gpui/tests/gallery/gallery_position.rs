@@ -180,16 +180,16 @@ fn the_bar_spans_the_viewport_at_the_right_edge_and_only_when_it_scrolls(cx: &mu
     let (_, mut cx) = open(&fixture, cx);
 
     let viewport = viewport(&mut cx);
-    // The whole height of the viewport, beside the floating header.
+    // The whole height of the viewport, below the docked header.
     let bar = bounds(gallery::SCROLLBAR_SELECTOR, &mut cx).expect("the position bar");
     assert_eq!(f(bar.right()), f(viewport.right()) - 4.0);
-    assert_eq!(f(bar.size.width), 8.0);
+    assert_eq!(f(bar.size.width), 10.0);
     assert_eq!(f(bar.top()), f(viewport.top()) + 4.0);
     assert_eq!(f(bar.size.height), f(viewport.size.height) - 8.0);
     let header = bounds(gallery::HEADER_SELECTOR, &mut cx).expect("the header");
     assert!(
-        header.right() < bar.left() - px(30.0),
-        "the header keeps clear of the bar"
+        header.bottom() <= bar.top(),
+        "the docked header sits above the bar"
     );
     let thumb = bounds(gallery::SCROLLBAR_THUMB_SELECTOR, &mut cx).expect("the thumb");
     assert_eq!((f(thumb.top()), f(thumb.size.height)), (f(bar.top()), 32.0));
@@ -289,7 +289,7 @@ fn the_timeline_sits_beside_the_bar_and_steps_months_with_the_keys(cx: &mut Test
 
     let viewport = viewport(&mut cx);
     let rail = bounds(gallery::TIMELINE_SELECTOR, &mut cx).expect("the timeline");
-    assert_eq!(f(rail.right()), f(viewport.right()) - 14.0);
+    assert_eq!(f(rail.right()), f(viewport.right()) - 18.0);
     assert_eq!(f(rail.size.width), 10.0);
     assert_eq!(f(rail.size.height), f(viewport.size.height) - 8.0);
     let (now, max) = read(&window, &cx, |g| {
@@ -707,14 +707,9 @@ fn a_press_under_the_rail_s_layer_reaches_the_tile(cx: &mut TestAppContext) {
         .read_with(&cx, |shell, cx| shell.lightbox().read(cx).is_open())
         .expect("the window is open"));
 
-    // The middle of the first tile, far left of the rail and inside the layer, below
-    // the floating header.
+    // The middle of the first tile, far left of the rail and inside the layer.
     let viewport = viewport(&mut cx);
-    let below = read(&window, &cx, |g| g.cover()) + 20.0;
-    let tile = point(
-        viewport.left() + px(100.0),
-        viewport.top() + px(below + 100.0),
-    );
+    let tile = point(viewport.left() + px(100.0), viewport.top() + px(112.0));
     assert!(tile.x < rail.left());
     cx.simulate_click(tile, Modifiers::none());
     settle(&fixture, &mut cx);

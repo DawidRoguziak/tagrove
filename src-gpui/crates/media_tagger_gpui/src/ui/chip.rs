@@ -46,6 +46,7 @@ impl RenderOnce for Chip {
             .flex()
             .flex_none()
             .items_center()
+            .h(px(visuals.height))
             .border_1()
             .border_color(color(visuals.border))
             .bg(color(visuals.background))
@@ -53,7 +54,11 @@ impl RenderOnce for Chip {
             .px(px(visuals.padding_x))
             .py(px(visuals.padding_y))
             .rounded(px(visuals.radius))
-            .font_family(fonts::SANS)
+            .font_family(if visuals.mono {
+                fonts::MONO
+            } else {
+                fonts::SANS
+            })
             .text_size(px(visuals.font_size))
             .line_height(px(visuals.line_height))
             .font_weight(weight(visuals.font_weight))

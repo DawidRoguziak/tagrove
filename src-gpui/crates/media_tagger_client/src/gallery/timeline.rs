@@ -22,11 +22,11 @@ use crate::{
 };
 
 /// Hit width of the rail (`TIMELINE_WIDTH`); the grid reserves it, plus
-/// [`TIMELINE_RIGHT`], as its right padding.
+/// [`TIMELINE_RIGHT`], as its right padding (`18 + 10 = 28px`).
 pub const TIMELINE_WIDTH: f32 = 10.0;
 /// The rail's distance from the right edge, clear of the position bar (`SCROLLBAR_RIGHT`
-/// 4 + `SCROLLBAR_WIDTH` 8, and 2 px between them).
-pub const TIMELINE_RIGHT: f32 = 14.0;
+/// 4 + `SCROLLBAR_WIDTH` 10, and 4 px between them).
+pub const TIMELINE_RIGHT: f32 = 18.0;
 /// The rail starts this far below the top of the viewport and ends as far above its
 /// bottom (`INSET`).
 pub const TIMELINE_INSET: f64 = 4.0;
@@ -596,9 +596,9 @@ pub mod visuals {
             marker: roles.accent,
             tick: roles.text_secondary.with_alpha_percent(40),
             tick_label: roles.text_secondary,
-            label_border: roles.border_default,
-            label_fill: roles.bg_elevated,
-            label_text: roles.text_primary,
+            label_border: roles.tooltip_border,
+            label_fill: roles.tooltip_bg,
+            label_text: roles.tooltip_text,
             label_shadow: tokens.shadows.md,
             focus_ring: FocusRing {
                 color: roles.accent,
@@ -901,9 +901,9 @@ mod tests {
     /// - `absolute right-5 -translate-y-1/2 whitespace-nowrap rounded-[var(--radius-surface)] border border-[var(--border-strong)] bg-[var(--surface-solid)] px-2 py-1 text-xs shadow-[var(--shadow-popover)]`
     #[test]
     fn the_rail_keeps_the_measures_copied_from_solid() {
-        // Design v2 moves the rail 10 px closer to the edge, so that it and the
-        // position bar fit in the grid's 24 px page margin.
-        assert_eq!((TIMELINE_WIDTH, TIMELINE_RIGHT), (10.0, 14.0));
+        // Design v3.1 places the rail at 18 px from the right edge so that it and the
+        // 10 px scrollbar fit cleanly inside the 28 px right canvas padding.
+        assert_eq!((TIMELINE_WIDTH, TIMELINE_RIGHT), (10.0, 18.0));
         assert_eq!(
             TIMELINE_RIGHT + TIMELINE_WIDTH,
             crate::gallery::layout::area::PADDING_RIGHT
@@ -933,9 +933,9 @@ mod tests {
             clip,
             visuals::RailClip {
                 top: 4.0,
-                right: 14.0,
+                right: 18.0,
                 bottom: 4.0,
-                left: 1416.0,
+                left: 1412.0,
             }
         );
         // The four offsets and the rail's own width make up the viewport's width.

@@ -22,17 +22,20 @@
 use std::{rc::Rc, sync::Arc};
 
 use gpui::{
-    actions, deferred, div, prelude::*, px, relative, AnyElement, App, Context, Div, Entity,
-    FocusHandle, Focusable, FontWeight, HighlightStyle, KeyBinding, MouseButton, Role,
-    SharedString, Stateful, StyledText, Subscription, WeakEntity, Window,
+    actions, deferred, div, prelude::*, px, relative, Animation, AnimationExt as _, AnyElement,
+    App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, HighlightStyle, KeyBinding,
+    MouseButton, Role, SharedString, Stateful, StyledText, Subscription, WeakEntity, Window,
 };
 use media_tagger_client::{
-    controls::{AlertTone, ButtonVariant, TagChipSize},
+    controls::{AlertTone, ButtonVariant, TagChipSize, TooltipContent, TooltipPlacement},
     i18n::{I18n, Language, Params},
     icons::IconName,
+    probe::Busy,
     runtime::RuntimeInput,
     search::{
-        layout::{self, chip as chip_layout, field, highlight_runs, list, shortcut_hint},
+        layout::{
+            self, chip as chip_layout, field, highlight_runs, list, shortcut_hint, SYNTAX_HINTS,
+        },
         media_kind_label_key, media_kind_value, parse_media_kind_value, read_tag_token,
         split_draft, unchip_last, Chip, ChipKind, Combobox, ComboboxConfig, ComboboxEffect,
         ComboboxKey, EditorId, SearchCommand, SearchNotice, TagSuggestion, MEDIA_KIND_OPTIONS,
@@ -40,7 +43,7 @@ use media_tagger_client::{
     shell::{search_row, tools_row},
     shortcuts::{ShortcutCommand, SHORTCUTS},
     text::{Edit, FieldChrome},
-    theme::{Theme, RADII, TYPOGRAPHY},
+    theme::{Theme, MOTION, RADII, TYPOGRAPHY},
 };
 
 use super::tag_list::TagListModal;
@@ -53,6 +56,7 @@ use crate::{
         button::Button,
         fonts,
         icon::Icon,
+        motion::effective_reduce_motion,
         scrollbar::ScrollArea,
         segmented::{SegmentedControl, SegmentedEvent, SegmentedOption},
         tag_chip::{
@@ -60,7 +64,7 @@ use crate::{
             TagLook,
         },
         text_input::{actions as field_actions, TextInput, TextInputEvent},
-        theme::{self, color},
+        theme::{self, box_shadows, color, shadows_beneath},
         tooltip::TooltipExt,
     },
 };
@@ -82,6 +86,8 @@ pub const DIVIDER_SELECTOR: &str = "search-tools-divider";
 /// The Ctrl K hint.
 pub const HINT_SELECTOR: &str = "search-shortcut-hint";
 pub const LIST_SELECTOR: &str = "search-suggestions";
+/// The quiet bottom syntax bar inside the search autocomplete popover.
+pub const SYNTAX_BAR_SELECTOR: &str = "search-syntax-bar";
 /// The bordered frame of the field (`.workspace-search-field`); its tooltip is the
 /// syntax hint.
 pub const FRAME_ID: &str = "search-field-frame";
@@ -122,6 +128,11 @@ pub fn option_selector(index: usize) -> String {
     format!("search-suggestion-{index}")
 }
 
+/// The debug selector of a clickable syntax mini-chip in the popover's bottom bar.
+pub fn syntax_hint_selector(id: &str) -> String {
+    format!("search-syntax-{id}")
+}
+
 /// The shell's Ctrl+K and Meta+K from the shortcut registry.
 pub fn key_bindings() -> Vec<KeyBinding> {
     SHORTCUTS
@@ -157,6 +168,10 @@ pub struct SearchBar {
     language: Language,
     /// The draft has chips, so the input shows no placeholder.
     chips_shown: bool,
+    /// Tracks popover open transitions to trigger the 130ms entrance animation and
+    /// `Busy::UiTransition`.
+    popup_was_open: bool,
+    popup_enter_generation: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -196,12 +211,14 @@ impl SearchBar {
             input
         });
         let kind = cx.new(|cx| {
-            SegmentedControl::new(
+            let mut control = SegmentedControl::new(
                 i18n.t("search.mediaKind"),
                 kind_options(&i18n),
                 Some(media_kind_value(kind).into()),
                 cx,
-            )
+            );
+            control.set_height(Some(tools_row::PILL_HEIGHT), cx);
+            control
         });
         let tag_list = cx.new(|cx| TagListModal::new(runtime.clone(), window, cx));
         let mut combobox = Combobox::new(EditorId::next(), ComboboxConfig::SEARCH, vocabulary);
@@ -291,6 +308,8 @@ impl SearchBar {
             frame_focus: cx.focus_handle(),
             language,
             chips_shown,
+            popup_was_open: false,
+            popup_enter_generation: 0,
             _subscriptions: subscriptions,
         }
     }
@@ -419,8 +438,35 @@ impl SearchBar {
             .update(cx, |runtime, cx| runtime.send(input, cx));
     }
 
+    /// Inserts a syntax operator prefix from the popover's quiet bottom bar into the
+    /// draft, keeps focus in the input, and updates autocomplete state.
+    fn insert_syntax_hint(&mut self, insert: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mut next = self.draft(cx);
+        if !next.is_empty() && !next.chars().last().is_some_and(char::is_whitespace) {
+            next.push(' ');
+        }
+        next.push_str(insert);
+        let caret = next.len();
+        self.send(
+            RuntimeInput::Search(SearchCommand::Change(next.clone())),
+            cx,
+        );
+        let effects = self.combobox.input(&next, caret);
+        self.show_draft(&next, caret, cx);
+        self.focus(window, cx);
+        self.run(effects, window, cx);
+    }
+
     /// Runs what the combobox asks for.
     fn run(&mut self, effects: Vec<ComboboxEffect>, window: &mut Window, cx: &mut Context<Self>) {
+        let open_now = self.combobox.popup();
+        if open_now && !self.popup_was_open {
+            self.popup_enter_generation = self.popup_enter_generation.wrapping_add(1);
+            if !effective_reduce_motion(cx) {
+                hooks::busy_for(Busy::UiTransition, MOTION.durations.popover_enter);
+            }
+        }
+        self.popup_was_open = open_now;
         for effect in effects {
             match effect {
                 ComboboxEffect::Suggest(input) => self.send(RuntimeInput::Suggestions(input), cx),
@@ -523,31 +569,37 @@ impl SearchBar {
         handled
     }
 
-    /// The search part of the tools row: the media kind, a divider, then the tag list's
-    /// launcher and the favourites toggle, both quiet pills with an icon and a text.
+    /// The search part of Row 2: the 26px media-kind segmented control, a 14px divider,
+    /// Ghost `Tag list`, and Ghost `Favorites only` toggle (`GhostFavorite` when active).
     pub fn tools(&self, i18n: &I18n<'_>, theme: Theme, cx: &App) -> Vec<AnyElement> {
         let favorites = self.runtime.read(cx).model().search().favorites_only();
         let runtime = self.runtime.downgrade();
-        // The accessible name says what a click does; the title says what is on.
+        // The accessible name says what a click does; the tooltip says the current state.
         let (label, title) = if favorites {
             (
                 "search.favoritesOnly.disable",
-                "search.favoritesOnly.enabled",
+                "tooltips.showingFavoritesOnly",
             )
         } else {
             ("search.favoritesOnly.enable", "search.favoritesOnly.label")
         };
         let favorites_button = Button::new(FAVORITES_ID, i18n.t("search.favoritesOnly.label"))
-            .variant(ButtonVariant::Ghost)
+            .variant(if favorites {
+                ButtonVariant::GhostFavorite
+            } else {
+                ButtonVariant::Ghost
+            })
             .height(tools_row::PILL_HEIGHT)
             .padding_x(tools_row::QUIET_PILL_PADDING_X)
             .leading_icon(IconName::Heart, tools_row::PILL_ICON_SIZE)
             .leading_icon_filled(favorites)
             .gap(tools_row::QUIET_PILL_GAP)
-            // On: the favourite's colour, as a standalone icon and text (D22).
-            .tint(favorites.then(|| theme.tokens().roles.favorite))
             .aria_label(i18n.t(label))
-            .tooltip(i18n.t(title))
+            .tooltip_content(TooltipContent::tier2(
+                i18n.t(title),
+                i18n.t("tooltips.favoritesOnlyHint"),
+            ))
+            .tooltip_placement(TooltipPlacement::Bottom)
             .pressed(favorites)
             .debug_selector(FAVORITES_ID)
             .on_click(move |_, _, cx| {
@@ -617,6 +669,9 @@ impl SearchBar {
     ) -> AnyElement {
         let this = cx.entity().downgrade();
         let max_height = list::max_height(f32::from(window.viewport_size().height));
+        let tokens = theme.tokens();
+        let roles = &tokens.roles;
+        let reduce_motion = effective_reduce_motion(cx);
         let body = suggestion_list_body(
             SuggestionListIds {
                 label: self.suggestion_list_label(cx),
@@ -629,22 +684,110 @@ impl SearchBar {
             self.combobox.active(),
             theme,
             &self.suggestions_scroll,
-            Rc::new(move |index, window, cx| {
-                this.update(cx, |this, cx| {
-                    let effects = this.combobox.pick_at(index);
-                    this.run(effects, window, cx);
-                })
-                .ok();
+            Rc::new({
+                let this = this.clone();
+                move |index, window, cx| {
+                    this.update(cx, |this, cx| {
+                        let effects = this.combobox.pick_at(index);
+                        this.run(effects, window, cx);
+                    })
+                    .ok();
+                }
             }),
-        );
+        )
+        .border_0()
+        .shadow_none()
+        .rounded_b_none()
+        .max_h(px(max_height));
+
+        let syntax_bar = div()
+            .id(SYNTAX_BAR_SELECTOR)
+            .debug_selector(|| SYNTAX_BAR_SELECTOR.to_owned())
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(4.0))
+            .px(px(8.0))
+            .py(px(5.0))
+            .border_t_1()
+            .border_color(color(roles.border_subtle))
+            .bg(color(roles.bg_sidebar))
+            .rounded_b(px(RADII.md))
+            .children(SYNTAX_HINTS.iter().map(|hint| {
+                let this = this.clone();
+                let insert = hint.insert;
+                let id = hint.id;
+                let hover_bg = roles.bg_hover;
+                let hover_border = roles.border_strong;
+                div()
+                    .id(SharedString::from(format!("search-syntax-hint-{id}")))
+                    .debug_selector(move || syntax_hint_selector(id))
+                    .role(Role::Button)
+                    .px(px(6.0))
+                    .py(px(2.0))
+                    .rounded(px(RADII.xs))
+                    .border_1()
+                    .border_color(color(roles.border_subtle))
+                    .bg(color(roles.bg_elevated))
+                    .font_family(fonts::MONO)
+                    .text_size(px(TYPOGRAPHY.mono_sm.size))
+                    .line_height(px(TYPOGRAPHY.mono_sm.line_height_px()))
+                    .text_color(color(roles.text_secondary))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(color(hover_bg)).border_color(color(hover_border)))
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        this.update(cx, |this, cx| this.insert_syntax_hint(insert, window, cx))
+                            .ok();
+                    })
+                    .child(hint.label)
+            }));
+
+        let popover = div()
+            .id("search-popover")
+            .occlude()
+            .flex()
+            .flex_col()
+            .rounded(px(RADII.md))
+            .border_1()
+            .border_color(color(roles.border_default))
+            .bg(color(roles.bg_elevated))
+            .child(body)
+            .child(syntax_bar);
+
+        let popover: AnyElement = if reduce_motion {
+            popover
+                .shadow(box_shadows(tokens.shadows.md))
+                .into_any_element()
+        } else {
+            let shadows = tokens.shadows.md;
+            let fill = roles.bg_elevated;
+            popover
+                .with_animation(
+                    ("search-popover-enter", self.popup_enter_generation),
+                    Animation::new(MOTION.durations.popover_enter)
+                        .with_easing(|t| MOTION.easings.out.sample(t)),
+                    move |popover, progress| {
+                        let slide = -MOTION.distances.popover_slide_y * (1.0 - progress);
+                        popover
+                            .opacity(progress)
+                            .mt(px(slide))
+                            .shadow(shadows_beneath(shadows, fill, progress))
+                    },
+                )
+                .into_any_element()
+        };
+
         deferred(
-            body.absolute()
+            div()
+                .absolute()
                 .left_0()
                 .right_0()
                 .min_w(px(list::MIN_WIDTH))
                 .top(relative(1.))
                 .mt(px(list::GAP))
-                .max_h(px(max_height)),
+                .child(popover),
         )
         .with_priority(crate::ui::layers::priority::POPOVER)
         .into_any_element()
@@ -980,26 +1123,30 @@ impl Render for SearchBar {
             .children(chips)
             .child(hooks::target(Target::SearchField, input));
 
-        let hint = div()
-            .debug_selector(|| HINT_SELECTOR.to_owned())
-            .flex_none()
-            .rounded(px(RADII.full))
-            .px(px(shortcut_hint::PADDING_X))
-            .py(px(shortcut_hint::PADDING_Y))
-            .bg(color(roles.bg_elevated))
-            .text_color(color(roles.text_secondary))
-            .font_family(fonts::MONO)
-            .text_size(px(shortcut_hint::FONT_SIZE))
-            .line_height(px(shortcut_hint::LINE_HEIGHT))
-            .child(shortcut_hint::TEXT);
+        let show_hint = !focused && draft.is_empty();
+        let hint = show_hint.then(|| {
+            div()
+                .debug_selector(|| HINT_SELECTOR.to_owned())
+                .flex_none()
+                .rounded(px(shortcut_hint::RADIUS))
+                .px(px(shortcut_hint::PADDING_X))
+                .py(px(shortcut_hint::PADDING_Y))
+                .bg(color(roles.bg_elevated))
+                .text_color(color(roles.text_secondary))
+                .font_family(fonts::MONO)
+                .text_size(px(shortcut_hint::FONT_SIZE))
+                .line_height(px(shortcut_hint::LINE_HEIGHT))
+                .child(shortcut_hint::TEXT)
+        });
 
         let clear = {
             let runtime = runtime.clone();
             let this = this.clone();
-            Button::icon(CLEAR_ID, IconName::Reset, i18n.t("search.clearFilters"))
+            Button::icon(CLEAR_ID, IconName::Close, i18n.t("search.clearFilters"))
                 .size(field::CLEAR_SIZE)
                 .icon_size(field::CLEAR_ICON_SIZE)
-                .tooltip(i18n.t("search.clear"))
+                .tooltip_content(TooltipContent::tier1(i18n.t("tooltips.clearSearch")))
+                .tooltip_placement(TooltipPlacement::Bottom)
                 // Inside the field, which has the syntax hint as its tooltip.
                 .owns_pointer(true)
                 .transparent(true)
@@ -1018,6 +1165,11 @@ impl Render for SearchBar {
             .variant(ButtonVariant::Primary)
             .height(field::SUBMIT_HEIGHT)
             .text_size(field::SUBMIT_FONT_SIZE)
+            .tooltip_content(TooltipContent::with_shortcut(
+                i18n.t("tooltips.runSearch"),
+                "Enter",
+            ))
+            .tooltip_placement(TooltipPlacement::Bottom)
             .debug_selector(SUBMIT_ID)
             .on_click(move |_, _, cx| {
                 crate::runtime::send(&runtime, RuntimeInput::Search(SearchCommand::Submit), cx)
@@ -1039,17 +1191,26 @@ impl Render for SearchBar {
 
         let frame = div()
             .id(FRAME_ID)
-            // The examples of the search syntax (`title` of `.workspace-search-field`);
-            // the buttons inside without a title of their own show it too.
-            .text_tooltip(i18n.t("search.syntaxHint"), cx)
+            .tooltip_content(
+                TooltipContent::tier2_with_shortcut(
+                    i18n.t("tooltips.searchByTags"),
+                    i18n.t("tooltips.searchByTagsHint"),
+                    shortcut_hint::TEXT,
+                ),
+                TooltipPlacement::Bottom,
+                cx,
+            )
             .track_focus(&self.frame_focus)
             .flex()
+            .flex_1()
+            .min_w_0()
+            .h(px(field::HEIGHT))
             .items_center()
             .gap(px(field::GAP))
             .pl(px(field::PADDING_LEFT))
-            .pr(px(field::SUBMIT_INSET))
+            .pr(px(field::PADDING_RIGHT))
             .py(px(field::PADDING_Y))
-            .rounded(px(RADII.full))
+            .rounded(px(field::RADIUS))
             .border_1()
             .border_color(color(if focused {
                 roles.accent
@@ -1064,22 +1225,25 @@ impl Render for SearchBar {
             )
             .child(tokens)
             .children(retry)
-            .child(hint)
-            .child(clear)
-            .child(hooks::target(Target::Button("workspace.search"), submit));
+            .children(hint)
+            .child(clear);
 
-        // The field is no drag surface of the header around it
-        // (`data-tauri-drag-region="false"`); the empty room beside it is.
+        // The field and adjacent Search button are no drag surface of the header around
+        // them; empty Row 1 space beside them moves and maximises the window.
         super::chrome::no_drag(
             div()
                 .id("search-field-slot")
                 .debug_selector(|| FIELD_SELECTOR.to_owned())
                 .relative()
+                .flex()
                 .flex_1()
+                .items_center()
+                .gap(px(field::SUBMIT_GAP))
                 .min_w_0()
                 .max_w(px(search_row::SEARCH_MAX_WIDTH)),
         )
         .child(frame)
+        .child(hooks::target(Target::Button("workspace.search"), submit))
         // Draws itself over the window while open; nothing otherwise.
         .child(self.tag_list.clone())
     }

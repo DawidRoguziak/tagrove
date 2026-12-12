@@ -140,6 +140,7 @@ pub struct SegmentedControl {
     options: Vec<SegmentedOption>,
     value: Option<SharedString>,
     label: SharedString,
+    height: Option<f32>,
     theme: Option<Theme>,
     handles: Vec<FocusHandle>,
     track: HighlightTrack,
@@ -163,6 +164,7 @@ impl SegmentedControl {
             options: Vec::new(),
             value,
             label: label.into(),
+            height: None,
             theme: None,
             handles: Vec::new(),
             track: HighlightTrack::new(),
@@ -215,6 +217,14 @@ impl SegmentedControl {
     pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.label = label.into();
         cx.notify();
+    }
+
+    pub fn set_height(&mut self, height: Option<f32>, cx: &mut Context<Self>) {
+        if self.height != height {
+            self.height = height;
+            self.changed = true;
+            cx.notify();
+        }
     }
 
     pub fn set_theme(&mut self, theme: Option<Theme>, cx: &mut Context<Self>) {
@@ -348,6 +358,8 @@ impl Render for SegmentedControl {
                 .into_any_element(),
         };
 
+        let container_height = self.height.unwrap_or(visuals.height);
+        let segment_height = (container_height - 2.0 * visuals.padding - 2.0).max(16.0);
         let segments = self.options.iter().enumerate().map(|(index, option)| {
             let checked = selected == Some(index);
             let handle = &self.handles[index];
@@ -369,7 +381,7 @@ impl Render for SegmentedControl {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .h(px(visuals.segment_height))
+                .h(px(segment_height))
                 .px(px(visuals.label_padding_x))
                 .py(px(visuals.label_padding_y))
                 .rounded(px(visuals.label_radius))
@@ -438,7 +450,7 @@ impl Render for SegmentedControl {
             .flex_wrap()
             .items_center()
             .min_w_0()
-            .min_h(px(visuals.height))
+            .min_h(px(container_height))
             .gap(px(visuals.gap))
             .p(px(visuals.padding))
             .rounded(px(visuals.radius))

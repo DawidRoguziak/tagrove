@@ -34,40 +34,37 @@ pub mod style {
     use crate::controls::{slider_visuals, SliderVisuals};
     use crate::theme::{Rgba, Shadow, Theme, ThemeName, ThemeTokens, RADII};
 
-    /// The rows fill the bar edge to edge (the Tauri capture of `lightbox-video`: the
-    /// play button starts at the video's left edge and the row ends on its bottom
-    /// edge).
-    pub const PADDING_Y: f32 = 0.0;
-    pub const PADDING_X: f32 = 0.0;
-    /// The opacity of the gradient's end behind the bar.
-    pub const GRADIENT_PERCENT: u8 = 82;
-    /// Buttons: 34 px of content and 4 px of padding, so 42 px circles (pills for the
-    /// speed's text).
-    pub const BUTTON_SIZE: f32 = 34.0;
-    pub const BUTTON_PADDING: f32 = 4.0;
+    /// Integrated video overlay padding (`px: 14px`, `pb: 10px`).
+    pub const PADDING_Y: f32 = 10.0;
+    pub const PADDING_X: f32 = 14.0;
+    /// Buttons: `30×30px` circles (`RADII.full`), `RADII.sm` pill for speed text.
+    pub const BUTTON_SIZE: f32 = 30.0;
+    pub const BUTTON_PADDING: f32 = 0.0;
     pub const BUTTON_OUTER: f32 = BUTTON_SIZE + 2.0 * BUTTON_PADDING;
     pub const BUTTON_RADIUS: f32 = RADII.full;
+    pub const SPEED_BUTTON_HEIGHT: f32 = 26.0;
+    pub const SPEED_BUTTON_PADDING_X: f32 = 8.0;
+    pub const SPEED_BUTTON_RADIUS: f32 = RADII.sm;
     /// The fill of a button under the pointer: the foreground at 14 %.
     pub const HOVER_PERCENT: u8 = 14;
     /// The row's spacing and the time's margin.
-    pub const ROW_GAP: f32 = 8.0;
-    pub const TIME_MARGIN: f32 = 2.0;
-    /// The time: `mono-sm` (12 px), eleven characters wide.
-    pub const TIME_SIZE: f32 = 12.0;
+    pub const ROW_GAP: f32 = 6.0;
+    pub const TIME_MARGIN: f32 = 4.0;
+    /// The time: `mono-sm` (11 px), eleven characters wide.
+    pub const TIME_SIZE: f32 = 11.0;
     pub const TIME_WIDTH_CHARS: usize = 11;
-    /// The sliders are inset 12 px on each side, and the seek row is 32 px high above
-    /// the buttons.
-    pub const SLIDER_PADDING: f32 = 12.0;
-    pub const SEEK_HEIGHT: f32 = 32.0;
-    /// The volume slider is 80 px wide with its padding, a 56 px track.
-    pub const VOLUME_WIDTH: f32 = 80.0;
-    /// The speed menu: a popover like the suggestion lists (radius 12, padding 6, an
-    /// `outline_variant` edge), entries 72 x 30 of radius 6.
-    pub const MENU_PADDING: f32 = 6.0;
+    /// Sliders: `6px` inset around track; seek row `24px` high; inline volume slider `64px` wide.
+    pub const SLIDER_PADDING: f32 = 6.0;
+    pub const SEEK_HEIGHT: f32 = 24.0;
+    pub const VOLUME_WIDTH: f32 = 64.0;
+    /// The speed menu: upward anchored popover (`RADII.md = 8px`, `padding: 4px`,
+    /// `border_default`, `shadows.md`), entries `84×28` with `RADII.xs (4px)`.
+    pub const MENU_PADDING: f32 = 4.0;
     pub const MENU_RADIUS: f32 = RADII.md;
-    pub const MENU_ENTRY_WIDTH: f32 = 72.0;
-    pub const MENU_ENTRY_HEIGHT: f32 = 30.0;
-    pub const MENU_ENTRY_RADIUS: f32 = RADII.sm;
+    pub const MENU_GAP_ANCHOR: f32 = 8.0;
+    pub const MENU_ENTRY_WIDTH: f32 = 84.0;
+    pub const MENU_ENTRY_HEIGHT: f32 = 28.0;
+    pub const MENU_ENTRY_RADIUS: f32 = RADII.xs;
     pub const MENU_GAP: f32 = 2.0;
     /// The control error over the video: `p-2`.
     pub const ERROR_PADDING: f32 = 8.0;
@@ -209,9 +206,14 @@ impl ControlLabels {
         }
     }
 
-    /// The volume slider's tooltip: `Volume: 40%`.
+    /// The volume slider's live Tier 3 tooltip (`Volume · 40%`).
     pub fn volume_tooltip(&self, percent: f64) -> String {
-        format!("{}: {:.0}%", self.volume, percent)
+        format!("{} · {:.0}%", self.volume, percent)
+    }
+
+    /// The seek slider's live Tier 3 tooltip (`Seek · 0:14`).
+    pub fn seek_tooltip(&self, seconds: f64) -> String {
+        format!("{} · {}", self.seek, format_time(seconds))
     }
 }
 
@@ -590,7 +592,8 @@ mod tests {
             assert_eq!(style::menu_background(theme), dark.roles.bg_elevated);
             assert_eq!(style::gradient_end(theme), dark.roles.stage_video_scrim);
         }
-        assert_eq!(style::BUTTON_OUTER, 42.0);
+        assert_eq!(style::BUTTON_OUTER, 30.0);
+        assert_eq!(style::VOLUME_WIDTH, 64.0);
         assert_eq!(style::BUTTON_RADIUS, crate::theme::RADII.full, "a circle");
     }
 
@@ -614,7 +617,8 @@ mod tests {
         assert_eq!(labels.mute_unmute(None), "Mute");
         assert_eq!(labels.mute_unmute(Some(&playing(0.0, false))), "Unmute");
         assert_eq!(labels.fullscreen(true), "Exit fullscreen");
-        assert_eq!(labels.volume_tooltip(40.0), "Volume: 40%");
+        assert_eq!(labels.volume_tooltip(40.0), "Volume · 40%");
+        assert_eq!(labels.seek_tooltip(14.0), "Seek · 0:14");
     }
 
     #[test]

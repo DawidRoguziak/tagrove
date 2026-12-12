@@ -320,7 +320,18 @@
     "retryAssetDetails": "詳細の読み込みを再試行",
     "saveFailedTitle": "変更を保存できませんでした",
     "favoriteSaveFailed": "お気に入りの変更を保存できませんでした。お気に入りボタンでもう一度お試しください。",
-    "mediaGroupSaveFailed": "メディアグループの変更を保存できませんでした。入力値は保持されています。適用を選んでもう一度お試しください。"
+    "mediaGroupSaveFailed": "メディアグループの変更を保存できませんでした。入力値は保持されています。適用を選んでもう一度お試しください。",
+    "mediaGroupUnassigned": "未割り当て",
+    "tagCount_one": "{{formattedCount}} 件のタグ",
+    "tagCount_few": "{{formattedCount}} 件のタグ",
+    "tagCount_many": "{{formattedCount}} 件のタグ",
+    "tagCount_other": "{{formattedCount}} 件のタグ",
+    "collapseAll": "すべて折りたたむ",
+    "expandAll": "すべて展開",
+    "filterCategoriesPlaceholder": "カテゴリやタグを絞り込む…",
+    "filterCategoriesAria": "タグカテゴリを絞り込む",
+    "generalCategory": "一般",
+    "copyFullPath": "フルパスをコピー"
   },
   "settings": {
     "page": {
@@ -818,6 +829,8 @@
     "exportBackup": "DBの完全バックアップ",
     "exportBackupHint": "SQLite ライブラリとフォルダ設定のスナップショット",
     "restoreBackup": "DBバックアップ復元",
-    "restoreBackupHint": "ライブラリを置き換えます — 事前に確認します"
+    "restoreBackupHint": "ライブラリを置き換えます — 事前に確認します",
+    "fullscreen": "全画面表示",
+    "exitFullscreen": "全画面表示を終了"
   }
 }

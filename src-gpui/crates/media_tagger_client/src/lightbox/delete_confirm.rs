@@ -104,11 +104,6 @@ impl DeleteConfirm {
         self.deleting.is_some()
     }
 
-    /// The side panel stays open and cannot be collapsed.
-    pub fn locks_sidebar(&self) -> bool {
-        self.open || self.deleting()
-    }
-
     /// The typed text, as typed.
     pub fn text(&self) -> &str {
         &self.text
@@ -363,7 +358,6 @@ mod tests {
     #[test]
     fn a_deletion_locks_the_confirmation_until_it_answers() {
         let mut confirm = open_with("yes");
-        assert!(confirm.locks_sidebar());
         let request = confirm.submit("Yes").expect("the word is typed");
         assert!(confirm.deleting());
         assert_eq!(confirm.submit("Yes"), None, "one deletion at a time");

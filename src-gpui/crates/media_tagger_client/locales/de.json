@@ -320,7 +320,18 @@
     "retryAssetDetails": "Details erneut laden",
     "saveFailedTitle": "Änderung konnte nicht gespeichert werden",
     "favoriteSaveFailed": "Die Favoritenänderung wurde nicht gespeichert. Mit der Favoritentaste erneut versuchen.",
-    "mediaGroupSaveFailed": "Die Mediengruppenänderung wurde nicht gespeichert. Die Werte bleiben erhalten; mit Anwenden erneut versuchen."
+    "mediaGroupSaveFailed": "Die Mediengruppenänderung wurde nicht gespeichert. Die Werte bleiben erhalten; mit Anwenden erneut versuchen.",
+    "mediaGroupUnassigned": "Nicht zugewiesen",
+    "tagCount_one": "{{formattedCount}} Tag",
+    "tagCount_few": "{{formattedCount}} Tags",
+    "tagCount_many": "{{formattedCount}} Tags",
+    "tagCount_other": "{{formattedCount}} Tags",
+    "collapseAll": "Alle einklappen",
+    "expandAll": "Alle ausklappen",
+    "filterCategoriesPlaceholder": "Kategorien oder Tags filtern…",
+    "filterCategoriesAria": "Tag-Kategorien filtern",
+    "generalCategory": "Allgemein",
+    "copyFullPath": "Vollständigen Pfad kopieren"
   },
   "settings": {
     "page": {
@@ -818,6 +829,8 @@
     "exportBackup": "Vollständiges DB-Backup",
     "exportBackupHint": "Abbild der SQLite-Bibliothek und Ordner",
     "restoreBackup": "DB-Backup wiederherstellen",
-    "restoreBackupHint": "Ersetzt Bibliothek — fragt zuerst nach Bestätigung"
+    "restoreBackupHint": "Ersetzt Bibliothek — fragt zuerst nach Bestätigung",
+    "fullscreen": "Vollbild",
+    "exitFullscreen": "Vollbild beenden"
   }
 }

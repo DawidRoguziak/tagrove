@@ -20,9 +20,15 @@ use super::{
     image_controls::{Fullscreen, ImageControls},
     media::StageKind,
     model::{DeletedAsset, LightboxView, NavigationStatus, SelectedAsset},
-    presentation::{Activity, CopyRequest, GroupClipboard, Sidebar},
+    presentation::{
+        Activity, CopyRequest, GroupClipboard, PathClipboard, Sidebar, DOCKED_CONTENT_FADE,
+        DRAWER_ENTER, SIDEBAR_EXIT,
+    },
 };
-use crate::library::{is_valid_tag, normalize_tags, MutationError};
+use crate::{
+    library::{is_valid_tag, normalize_tags, MutationError},
+    theme::{CubicBezier, MOTION},
+};
 
 /// Everything the lightbox draws of the model, copied while it is open: the view
 /// keeps showing the last copy while the closed lightbox fades out
@@ -31,6 +37,8 @@ use crate::library::{is_valid_tag, normalize_tags, MutationError};
 pub struct Shown {
     pub selected: SelectedAsset,
     pub selected_index: Option<usize>,
+    /// Total results in the active query session (for the Action Rail `3 / 30` readout).
+    pub total: usize,
     pub navigation: NavigationStatus,
     pub tags: Vec<String>,
     /// `tags` by field: the general one, then one per category ([`TagBucket`]).
@@ -54,9 +62,11 @@ impl Shown {
     /// What an open lightbox shows; `None` while nothing is selected.
     pub fn of(view: &LightboxView<'_>) -> Option<Self> {
         let selected = view.selected()?.clone();
+        let total = view.library.query().navigation_snapshot().total;
         Some(Self {
             selected,
             selected_index: view.selected_index(),
+            total,
             navigation: view.navigation_status(),
             tags: view.tag_editor().to_vec(),
             buckets: tag_buckets_of(view.tag_editor(), view.library.vocabulary()),
@@ -78,6 +88,13 @@ impl Shown {
 
     pub fn kind(&self) -> StageKind {
         StageKind::of(&self.selected.summary.kind)
+    }
+
+    /// Position counter shown in the bottom Action Rail (`"3 / 30"`), when known.
+    pub fn position_text(&self) -> Option<String> {
+        self.selected_index
+            .filter(|_| self.total > 0)
+            .map(|index| format!("{} / {}", index + 1, self.total))
     }
 }
 
@@ -173,8 +190,8 @@ pub enum TagNotice {
     Elsewhere { tag: String, category: Option<i64> },
 }
 
-/// A value between 0 and 1 that moves to its target over a fixed time when the target
-/// changes, as a CSS transition does (linearly here).
+/// A value between 0 and 1 that moves to its target over asymmetric enter/exit durations
+/// and easing curves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Transition {
     target: bool,
@@ -199,8 +216,16 @@ impl Transition {
         }
     }
 
-    fn value(&self, now: Duration, duration: Duration) -> f32 {
+    fn value(
+        &self,
+        now: Duration,
+        enter: Duration,
+        exit: Duration,
+        enter_ease: CubicBezier,
+        exit_ease: CubicBezier,
+    ) -> f32 {
         let goal = Self::goal(self.target);
+        let duration = if self.target { enter } else { exit };
         if duration.is_zero() {
             return goal;
         }
@@ -208,26 +233,43 @@ impl Transition {
         if progress >= 1.0 {
             goal
         } else {
-            self.from + (goal - self.from) * progress
+            let curve = if self.target { enter_ease } else { exit_ease };
+            let eased = curve.sample(progress.clamp(0.0, 1.0));
+            self.from + (goal - self.from) * eased
         }
     }
 
-    fn settled(&self, now: Duration, duration: Duration) -> bool {
-        self.value(now, duration) == Self::goal(self.target)
+    fn settled(
+        &self,
+        now: Duration,
+        enter: Duration,
+        exit: Duration,
+        enter_ease: CubicBezier,
+        exit_ease: CubicBezier,
+    ) -> bool {
+        self.value(now, enter, exit, enter_ease, exit_ease) == Self::goal(self.target)
     }
 
-    fn set(&mut self, target: bool, now: Duration, duration: Duration) {
+    fn set(
+        &mut self,
+        target: bool,
+        now: Duration,
+        enter: Duration,
+        exit: Duration,
+        enter_ease: CubicBezier,
+        exit_ease: CubicBezier,
+    ) {
         if target != self.target {
-            self.from = self.value(now, duration);
+            self.from = self.value(now, enter, exit, enter_ease, exit_ease);
             self.target = target;
             self.since = now;
         }
     }
 }
 
-/// How long the action rail and the floating buttons fade
-/// (`transition-opacity duration-200`).
-pub const CONTROLS_FADE: Duration = Duration::from_millis(super::layout::rail::FADE_MS);
+/// Auto-fade reveal (`120ms ease-out`) and fade-out (`180ms ease-in`) durations.
+pub const CONTROLS_REVEAL: Duration = MOTION.durations.idle_reveal;
+pub const CONTROLS_FADE: Duration = MOTION.durations.idle_fade;
 
 /// The state of one opening of the lightbox.
 #[derive(Debug, Clone, PartialEq)]
@@ -235,6 +277,7 @@ pub struct Session {
     sidebar: Sidebar,
     activity: Activity,
     clipboard: GroupClipboard,
+    path_clipboard: PathClipboard,
     confirm: DeleteConfirm,
     controls: ImageControls,
     fullscreen: Fullscreen,
@@ -270,6 +313,7 @@ pub struct Session {
     rail_fade: Transition,
     controls_fade: Transition,
     sidebar_slide: Transition,
+    docked_fade: Transition,
 }
 
 impl Session {
@@ -284,9 +328,11 @@ impl Session {
             rail_fade: Transition::new(true),
             controls_fade: Transition::new(true),
             sidebar_slide: Transition::new(sidebar.open()),
+            docked_fade: Transition::new(sidebar.open()),
             sidebar,
             activity,
             clipboard: GroupClipboard::new("", 0),
+            path_clipboard: PathClipboard::new("", 0),
             confirm: DeleteConfirm::new(),
             controls: ImageControls::new(),
             fullscreen: Fullscreen::new(),
@@ -329,6 +375,10 @@ impl Session {
 
     pub fn clipboard(&self) -> &GroupClipboard {
         &self.clipboard
+    }
+
+    pub fn path_clipboard(&self) -> &PathClipboard {
+        &self.path_clipboard
     }
 
     pub fn is_active(&self) -> bool {
@@ -412,8 +462,13 @@ impl Session {
             self.tag_notice = None;
         }
         self.confirm.sync(Some(id));
-        self.sync_lock(now);
         self.clipboard.sync(&shown.group_key, id);
+        let path = shown
+            .selected
+            .path
+            .as_deref()
+            .unwrap_or(&shown.selected.summary.file_name);
+        self.path_clipboard.sync(path, id);
         self.video = shown.kind().is_video();
         let summary = &shown.selected.summary;
         self.controls.select(
@@ -423,10 +478,6 @@ impl Session {
             summary.height,
             now,
         );
-    }
-
-    fn sync_lock(&mut self, now: Duration) {
-        self.sidebar.set_locked(self.confirm.locks_sidebar(), now);
     }
 
     /// The lightbox closed logically: it takes no input any more while it fades out.
@@ -442,6 +493,7 @@ impl Session {
         // out, and the next opening starts a new session with no choice.
         self.controls.set_active(false, now);
         self.clipboard.dispose();
+        self.path_clipboard.dispose();
         self.rail_hovered = false;
         self.fullscreen_owner = None;
         self.fullscreen.leave(window_fullscreen)
@@ -459,50 +511,113 @@ impl Session {
 
     // ----- motion -----
 
-    fn fade_time(&self) -> Duration {
+    fn controls_durations(&self) -> (Duration, Duration) {
         if self.reduced_motion {
-            Duration::ZERO
+            (Duration::ZERO, Duration::ZERO)
         } else {
-            CONTROLS_FADE
+            (CONTROLS_REVEAL, CONTROLS_FADE)
         }
     }
 
-    fn slide_time(&self) -> Duration {
-        if self.reduced_motion {
-            Duration::ZERO
+    fn drawer_durations(&self) -> (Duration, Duration) {
+        if self.reduced_motion || !self.sidebar.narrow() {
+            (Duration::ZERO, Duration::ZERO)
         } else {
-            super::presentation::SIDEBAR_EXIT
+            (DRAWER_ENTER, SIDEBAR_EXIT)
         }
     }
 
-    /// Starts the fades and the slide that what is shown now asks for. The view calls
-    /// it with the time of every frame, before it reads the values below; it returns
+    fn docked_fade_durations(&self) -> (Duration, Duration) {
+        if self.reduced_motion || self.sidebar.narrow() {
+            (Duration::ZERO, Duration::ZERO)
+        } else {
+            (DOCKED_CONTENT_FADE, Duration::ZERO)
+        }
+    }
+
+    /// Starts the fades and the drawer slide that what is shown now asks for. The view
+    /// calls it with the time of every frame, before it reads the values below; it returns
     /// whether one of them still moves, so another frame is due.
     pub fn animate(&mut self, now: Duration) -> bool {
-        let (fade, slide) = (self.fade_time(), self.slide_time());
-        self.rail_fade.set(self.rail_visible(now), now, fade);
+        let (reveal, fade) = self.controls_durations();
+        let (drawer_in, drawer_out) = self.drawer_durations();
+        let (docked_in, docked_out) = self.docked_fade_durations();
+        let (out, ease_in) = (MOTION.easings.out, MOTION.easings.ease_in);
+        self.rail_fade
+            .set(self.rail_visible(now), now, reveal, fade, out, ease_in);
         self.controls_fade
-            .set(self.controls_visible(now), now, fade);
-        self.sidebar_slide.set(self.sidebar.open(), now, slide);
-        !(self.rail_fade.settled(now, fade)
-            && self.controls_fade.settled(now, fade)
-            && self.sidebar_slide.settled(now, slide))
+            .set(self.controls_visible(now), now, reveal, fade, out, ease_in);
+        self.sidebar_slide.set(
+            self.sidebar.open(),
+            now,
+            drawer_in,
+            drawer_out,
+            out,
+            ease_in,
+        );
+        self.docked_fade.set(
+            self.sidebar.open(),
+            now,
+            docked_in,
+            docked_out,
+            out,
+            ease_in,
+        );
+        !(self.rail_fade.settled(now, reveal, fade, out, ease_in)
+            && self.controls_fade.settled(now, reveal, fade, out, ease_in)
+            && self
+                .sidebar_slide
+                .settled(now, drawer_in, drawer_out, out, ease_in)
+            && self
+                .docked_fade
+                .settled(now, docked_in, docked_out, out, ease_in))
     }
 
     /// The opacity of the action rail.
     pub fn rail_opacity(&self, now: Duration) -> f32 {
-        self.rail_fade.value(now, self.fade_time())
+        let (reveal, fade) = self.controls_durations();
+        self.rail_fade.value(
+            now,
+            reveal,
+            fade,
+            MOTION.easings.out,
+            MOTION.easings.ease_in,
+        )
     }
 
     /// The opacity of the floating buttons over the media.
     pub fn controls_opacity(&self, now: Duration) -> f32 {
-        self.controls_fade.value(now, self.fade_time())
+        let (reveal, fade) = self.controls_durations();
+        self.controls_fade.value(
+            now,
+            reveal,
+            fade,
+            MOTION.easings.out,
+            MOTION.easings.ease_in,
+        )
     }
 
-    /// How far the side panel is slid out to the right, as a share of its width: 0 in
-    /// place, 1 out of sight (`translate-x-full`).
+    /// How far the narrow overlay drawer is slid out to the right, as a share of its
+    /// width: 0 in place, 1 out of sight. In docked mode width snaps immediately (0 or 1).
     pub fn sidebar_shift(&self, now: Duration) -> f32 {
-        1.0 - self.sidebar_slide.value(now, self.slide_time())
+        let (enter, exit) = self.drawer_durations();
+        1.0 - self
+            .sidebar_slide
+            .value(now, enter, exit, MOTION.easings.out, MOTION.easings.ease_in)
+    }
+
+    /// Opacity of the sidebar content: `110ms ease-out` reveal in docked mode, `150ms` /
+    /// `110ms` opacity paired with slide in narrow drawer mode.
+    pub fn sidebar_opacity(&self, now: Duration) -> f32 {
+        if self.sidebar.narrow() {
+            let (enter, exit) = self.drawer_durations();
+            self.sidebar_slide
+                .value(now, enter, exit, MOTION.easings.out, MOTION.easings.ease_in)
+        } else {
+            let (enter, exit) = self.docked_fade_durations();
+            self.docked_fade
+                .value(now, enter, exit, MOTION.easings.out, MOTION.easings.ease_in)
+        }
     }
 
     // ----- activity -----
@@ -523,8 +638,9 @@ impl Session {
     }
 
     /// The floating controls over the media (the reopen and close buttons) are shown.
+    /// Pauses auto-fade while the Delete Confirmation popover is open.
     pub fn controls_visible(&self, now: Duration) -> bool {
-        self.pinned || self.activity.visible(now)
+        self.pinned || self.confirm.is_open() || self.activity.visible(now)
     }
 
     /// The drawer covers the action rail.
@@ -546,7 +662,8 @@ impl Session {
         }
     }
 
-    /// The action rail is shown: after activity, and while the pointer rests on it.
+    /// The action rail is shown: after activity, while the pointer rests on it, or while
+    /// the Delete Confirmation popover is open.
     pub fn rail_visible(&self, now: Duration) -> bool {
         self.controls_visible(now) || (self.rail_hovered && !self.rail_covered(now))
     }
@@ -554,7 +671,7 @@ impl Session {
     /// The earliest moment at which something this session shows changes by itself;
     /// the view draws again then. Always later than `now`.
     pub fn deadline(&self, now: Duration) -> Option<Duration> {
-        let activity = if self.pinned {
+        let activity = if self.pinned || self.confirm.is_open() {
             None
         } else {
             self.activity.deadline(now)
@@ -563,6 +680,7 @@ impl Session {
             self.sidebar.deadline(now),
             activity,
             self.clipboard.deadline(now),
+            self.path_clipboard.deadline(now),
         ]
         .into_iter()
         .flatten()
@@ -702,24 +820,30 @@ impl Session {
         self.clipboard.finish_copy(request, written, now)
     }
 
+    /// Copies the selected asset's full path and starts the `1600ms` confirmation.
+    pub fn copy_path(&mut self, now: Duration) -> Option<String> {
+        self.path_clipboard.copy(now)
+    }
+
     // ----- deletion -----
 
-    /// The delete button of the action rail: the side panel opens with the
-    /// confirmation in it and the Information panel closes.
+    /// The delete button of the action rail: opens the anchored confirmation popover
+    /// above `🗑` without opening or locking a collapsed sidebar, and pauses auto-fade.
     pub fn open_delete_confirm(&mut self, now: Duration) {
         if !self.active {
             return;
         }
-        self.sidebar.show(now);
         self.confirm.open();
-        self.info = false;
-        self.sync_lock(now);
+        self.activity.reveal(now);
     }
 
-    /// Cancel. Nothing while the deletion runs.
+    /// Cancel or Escape: closes the anchored popover and restarts the auto-fade timer.
+    /// Returns `false` while the deletion runs.
     pub fn close_delete_confirm(&mut self, now: Duration) -> bool {
         let closed = self.confirm.close();
-        self.sync_lock(now);
+        if closed {
+            self.activity.reveal(now);
+        }
         closed
     }
 
@@ -729,13 +853,11 @@ impl Session {
     }
 
     /// Confirm: the request to send as `LightboxCommand::DeleteSelected`.
-    pub fn submit_delete(&mut self, word: &str, now: Duration) -> Option<u64> {
+    pub fn submit_delete(&mut self, word: &str, _now: Duration) -> Option<u64> {
         if !self.active {
             return None;
         }
-        let request = self.confirm.submit(word);
-        self.sync_lock(now);
-        request
+        self.confirm.submit(word)
     }
 
     /// The answer to a deletion: the notice to show, if the accepted deletion has
@@ -754,7 +876,9 @@ impl Session {
             // The disabled field gave the focus up; it takes it again.
             self.confirm_focused = false;
         }
-        self.sync_lock(now);
+        if !self.confirm.is_open() {
+            self.activity.reveal(now);
+        }
         DeleteNotice::of(result)
     }
 
@@ -928,13 +1052,13 @@ impl Session {
     /// Where the focus should go after what happened since the last call, in order;
     /// the view focuses each one frame later, so the last one wins.
     ///
-    /// - The side panel opened: the confirmation field when the confirmation is
-    ///   open, else the collapse arrow.
+    /// - The side panel opened: the collapse arrow.
     /// - The side panel closed: the reopen button after a keyboard collapse, else
     ///   the dialog; the floating controls show again.
-    /// - The confirmation opened in a visible panel: its field, once per opening.
-    /// - The confirmation closed: the delete button, or the collapse arrow in a
-    ///   narrow window, where the drawer covers the rail.
+    /// - The delete confirmation popover opened: its field, once per opening (and again
+    ///   after a refusal), regardless of sidebar state.
+    /// - The delete confirmation popover closed: the dialog (`FocusTarget::Shell`),
+    ///   preserving ADR 0069 so `←`/`→` work immediately.
     pub fn focus_requests(&mut self, now: Duration) -> Vec<FocusTarget> {
         let mut requests = Vec::new();
         if !self.active {
@@ -946,11 +1070,7 @@ impl Session {
             Some(previous) if previous != open => {
                 self.was_visible = Some(open);
                 if open {
-                    requests.push(if self.confirm.is_open() {
-                        FocusTarget::ConfirmInput
-                    } else {
-                        FocusTarget::SidebarClose
-                    });
+                    requests.push(FocusTarget::SidebarClose);
                 } else {
                     requests.push(if self.restore_trigger_focus {
                         FocusTarget::SidebarTrigger
@@ -964,19 +1084,13 @@ impl Session {
         }
         if self.confirm.is_open() {
             self.confirm_was_open = true;
-            if open && !self.confirm_focused && !self.confirm.deleting() {
+            if !self.confirm_focused && !self.confirm.deleting() {
                 self.confirm_focused = true;
-                if requests.last() != Some(&FocusTarget::ConfirmInput) {
-                    requests.push(FocusTarget::ConfirmInput);
-                }
+                requests.push(FocusTarget::ConfirmInput);
             }
         } else {
             if self.confirm_was_open {
-                requests.push(if self.sidebar.narrow() {
-                    FocusTarget::SidebarClose
-                } else {
-                    FocusTarget::DeleteButton
-                });
+                requests.push(FocusTarget::Shell);
             }
             self.confirm_was_open = false;
             self.confirm_focused = false;
@@ -1016,6 +1130,7 @@ mod tests {
                 tags: vec!["cat".into()],
             },
             selected_index: Some(0),
+            total: 10,
             navigation: NavigationStatus::Ready,
             tags: vec!["cat".into()],
             buckets: Vec::new(),
@@ -1066,7 +1181,6 @@ mod tests {
         let generation = session.generation();
 
         // The same asset, republished by a tag write: everything stays.
-        session.toggle_info();
         session.sync(&shown(1, "image"), MS(10));
         assert!(session.info_open() && session.confirm().is_open());
         assert_eq!((session.draft(), session.confirm().text()), ("do", "ye"));
@@ -1231,15 +1345,13 @@ mod tests {
         assert_eq!(session.backdrop_pressed(true, MS(2)), Dismissal::Nothing);
         assert!(!session.close_delete_confirm(MS(2)));
         assert!(!session.keyboard_enabled(true));
-        session.close_sidebar(true, MS(2));
-        assert!(session.sidebar().open(), "the panel is locked");
 
         let refused = Err(MutationError::Refused(TagStateError::Unavailable));
         assert_eq!(session.delete_settled(request, &refused, MS(3)), None);
         assert!(session.may_close() && session.confirm().is_open());
         assert_eq!(session.focus_requests(MS(3)), [FocusTarget::ConfirmInput]);
         assert_eq!(session.escape(false, MS(4)), Dismissal::ConfirmClosed);
-        assert_eq!(session.focus_requests(MS(4)), [FocusTarget::DeleteButton]);
+        assert_eq!(session.focus_requests(MS(4)), [FocusTarget::Shell]);
     }
 
     #[test]
@@ -1369,50 +1481,96 @@ mod tests {
         session.close_sidebar(false, MS(4));
         assert_eq!(session.focus_requests(MS(4)), [FocusTarget::Shell]);
 
-        // The delete button opens the drawer with the confirmation: its field.
+        // The delete button opens the anchored popover without opening the drawer.
         session.open_delete_confirm(MS(5));
+        assert!(
+            !session.sidebar().open(),
+            "popover does not open a collapsed sidebar"
+        );
         assert_eq!(session.focus_requests(MS(5)), [FocusTarget::ConfirmInput]);
         // A republished selection asks for nothing again.
         session.sync(&shown(1, "image"), MS(6));
         assert!(session.focus_requests(MS(6)).is_empty());
-        // Closing it in a narrow window: the collapse arrow; the panel stays open by
-        // the choice the delete button made.
+        // Closing the popover restores focus to the dialog (ADR 0069).
         session.close_delete_confirm(MS(7));
-        assert_eq!(session.focus_requests(MS(7)), [FocusTarget::SidebarClose]);
+        assert_eq!(session.focus_requests(MS(7)), [FocusTarget::Shell]);
     }
 
     #[test]
-    fn fades_and_the_slide_take_their_time_and_reduced_motion_takes_none() {
+    fn fades_and_the_drawer_slide_take_their_time_and_reduced_motion_takes_none() {
         let mut session = session(false);
         assert!(!session.animate(MS(0)));
         assert_eq!(
             (session.rail_opacity(MS(0)), session.sidebar_shift(MS(0))),
             (1.0, 0.0)
         );
-        // The controls hide three seconds after the lightbox opened.
+        // The controls hide three seconds after the lightbox opened (180ms ease-in).
         assert!(session.animate(MS(3000)));
         assert_eq!(session.rail_opacity(MS(3000)), 1.0);
-        assert_eq!(session.rail_opacity(MS(3100)), 0.5);
-        assert_eq!(session.controls_opacity(MS(3100)), 0.5);
-        assert!(session.animate(MS(3100)));
-        assert!(!session.animate(MS(3200)));
-        assert_eq!(session.rail_opacity(MS(3200)), 0.0);
-        // Activity fades them in again.
+        let mid_fade = session.rail_opacity(MS(3090));
+        assert!(mid_fade > 0.0 && mid_fade < 1.0, "mid_fade={mid_fade}");
+        assert_eq!(session.controls_opacity(MS(3090)), mid_fade);
+        assert!(session.animate(MS(3090)));
+        assert!(!session.animate(MS(3180)));
+        assert_eq!(session.rail_opacity(MS(3180)), 0.0);
+        // Activity fades them in again (120ms ease-out).
         session.input(MS(4000));
         assert!(session.animate(MS(4000)));
-        assert_eq!(session.rail_opacity(MS(4050)), 0.25);
+        let mid_reveal = session.rail_opacity(MS(4060));
+        assert!(
+            mid_reveal > 0.0 && mid_reveal < 1.0,
+            "mid_reveal={mid_reveal}"
+        );
+        assert!(!session.animate(MS(4120)));
+        assert_eq!(session.rail_opacity(MS(4120)), 1.0);
 
+        // Docked sidebar snaps width immediately on close; content fades in over 110ms on open.
         session.close_sidebar(false, MS(5000));
-        assert!(session.animate(MS(5000)));
-        assert_eq!(session.sidebar_shift(MS(5100)), 0.5);
-        assert!(session.sidebar().occupied(MS(5100)));
-        assert_eq!(session.sidebar_shift(MS(5200)), 1.0);
-        assert!(!session.sidebar().occupied(MS(5200)));
+        assert!(!session.sidebar().occupied(MS(5000)));
+        assert!(!session.animate(MS(5000)));
+        session.open_sidebar(MS(5100));
+        assert!(session.animate(MS(5100)));
+        let mid_dock = session.sidebar_opacity(MS(5155));
+        assert!(mid_dock > 0.0 && mid_dock < 1.0, "mid_dock={mid_dock}");
+        assert!(!session.animate(MS(5210)));
+        assert_eq!(session.sidebar_opacity(MS(5210)), 1.0);
 
-        session.set_reduced_motion(true);
-        session.open_sidebar(MS(6000));
-        session.animate(MS(6000));
-        assert_eq!(session.sidebar_shift(MS(6000)), 0.0);
+        // Narrow drawer slides over 150ms in / 110ms out.
+        let mut narrow = self::session(true);
+        narrow.open_sidebar(MS(100));
+        assert!(narrow.animate(MS(100)));
+        let mid_in = narrow.sidebar_shift(MS(175));
+        assert!(mid_in > 0.0 && mid_in < 1.0, "mid_in={mid_in}");
+        assert!(!narrow.animate(MS(250)));
+        assert_eq!(narrow.sidebar_shift(MS(250)), 0.0);
+
+        narrow.close_sidebar(false, MS(500));
+        assert!(narrow.animate(MS(500)));
+        assert!(narrow.sidebar().occupied(MS(555)));
+        let mid_out = narrow.sidebar_shift(MS(555));
+        assert!(mid_out > 0.0 && mid_out < 1.0, "mid_out={mid_out}");
+        assert!(!narrow.animate(MS(610)));
+        assert_eq!(narrow.sidebar_shift(MS(610)), 1.0);
+        assert!(!narrow.sidebar().occupied(MS(610)));
+
+        narrow.set_reduced_motion(true);
+        narrow.open_sidebar(MS(6000));
+        narrow.animate(MS(6000));
+        assert_eq!(narrow.sidebar_shift(MS(6000)), 0.0);
+    }
+
+    #[test]
+    fn delete_popover_pauses_auto_fade_and_restarts_countdown_on_close() {
+        let mut session = session(false);
+        session.open_delete_confirm(MS(100));
+        assert_eq!(session.deadline(MS(100)), None);
+        assert!(session.controls_visible(MS(10_000)));
+        assert!(session.rail_visible(MS(10_000)));
+
+        session.close_delete_confirm(MS(10_000));
+        assert_eq!(session.deadline(MS(10_000)), Some(MS(13_000)));
+        assert!(session.controls_visible(MS(12_999)));
+        assert!(!session.controls_visible(MS(13_000)));
     }
 
     #[test]
@@ -1680,8 +1838,8 @@ mod tests {
         session.rail_hover(true, MS(100));
 
         session.close_sidebar(false, MS(200));
-        assert!(session.rail_covered(MS(399)), "while the drawer slides out");
-        assert!(!session.rail_covered(MS(400)));
+        assert!(session.rail_covered(MS(309)), "while the drawer slides out");
+        assert!(!session.rail_covered(MS(310)));
         assert!(!session.controls_visible(MS(4000)));
         assert!(
             !session.rail_visible(MS(4000)),

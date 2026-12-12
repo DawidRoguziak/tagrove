@@ -320,7 +320,18 @@
     "retryAssetDetails": "重试加载详细信息",
     "saveFailedTitle": "无法保存更改",
     "favoriteSaveFailed": "收藏更改未保存。请使用收藏按钮重试。",
-    "mediaGroupSaveFailed": "媒体组更改未保存。输入值仍然保留；请选择“应用”重试。"
+    "mediaGroupSaveFailed": "媒体组更改未保存。输入值仍然保留；请选择“应用”重试。",
+    "mediaGroupUnassigned": "未分配",
+    "tagCount_one": "{{formattedCount}} 个标签",
+    "tagCount_few": "{{formattedCount}} 个标签",
+    "tagCount_many": "{{formattedCount}} 个标签",
+    "tagCount_other": "{{formattedCount}} 个标签",
+    "collapseAll": "全部折叠",
+    "expandAll": "全部展开",
+    "filterCategoriesPlaceholder": "筛选分类或标签…",
+    "filterCategoriesAria": "筛选标签分类",
+    "generalCategory": "常规",
+    "copyFullPath": "复制完整路径"
   },
   "settings": {
     "page": {
@@ -818,6 +829,8 @@
     "exportBackup": "完整数据库备份",
     "exportBackupHint": "SQLite 媒体库与文件夹快照",
     "restoreBackup": "恢复数据库备份",
-    "restoreBackupHint": "将替换现有媒体库，操作前会确认"
+    "restoreBackupHint": "将替换现有媒体库，操作前会确认",
+    "fullscreen": "全屏",
+    "exitFullscreen": "退出全屏"
   }
 }

@@ -588,3 +588,27 @@ fn another_language_keeps_the_session(cx: &mut TestAppContext) {
         "the video plays on"
     );
 }
+
+/// Design v3.1 Stage 4 (D12): video mode renders exactly one Fullscreen button
+/// (in the integrated video bar only); the Action Rail's Fullscreen button is hidden.
+#[gpui::test]
+fn video_mode_renders_exactly_one_fullscreen_button_in_video_bar_only(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let player = Arc::new(FakePlayer::new());
+    let (_window, mut cx) = playing(&fixture, &player, 0, cx);
+    assert!(
+        drawn(lightbox::VIDEO_FULLSCREEN_ID, &mut cx),
+        "video bar Fullscreen button is drawn"
+    );
+    assert!(
+        !drawn(lightbox::FULLSCREEN_ID, &mut cx),
+        "Action Rail Fullscreen button is hidden in video mode"
+    );
+    assert!(
+        drawn(lightbox::RAIL_SELECTOR, &mut cx),
+        "Action Rail remains visible below the video stage"
+    );
+    click(lightbox::VIDEO_FULLSCREEN_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(fullscreen(&mut cx));
+}

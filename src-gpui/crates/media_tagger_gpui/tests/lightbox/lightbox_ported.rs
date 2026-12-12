@@ -518,6 +518,7 @@ fn keeps_closing_content_but_releases_modality_immediately(cx: &mut TestAppConte
     let (window, mut cx) = open(&fixture, cx);
     let view = lightbox_view(&window, &cx);
     open_tile(&fixture, 0, &mut cx);
+    click(&fixture, lightbox::GROUP_TOGGLE_ID, &mut cx);
     let input = view.read_with(&cx, |view, _| view.group_key_input().clone());
     let handle = input.read_with(&cx, gpui::Focusable::focus_handle);
     cx.update(|window, cx| window.focus(&handle, cx));
@@ -1438,7 +1439,7 @@ fn keeps_a_failed_deletion_in_its_confirmation_and_restores_focus(cx: &mut TestA
     settle(&fixture, &mut cx);
     assert!(!drawn(lightbox::CONFIRM_SELECTOR, &mut cx));
     assert!(view.read_with(&cx, |view, _| view.is_open()));
-    assert!(focused(&view, FocusTarget::DeleteButton, &mut cx));
+    assert!(focused(&view, FocusTarget::Shell, &mut cx));
 }
 
 /// LightboxModal.test.tsx, "shows a busy-library delete rejection localized and keeps
@@ -1610,6 +1611,7 @@ fn copies_the_trimmed_group_name(cx: &mut TestAppContext) {
     let (window, mut cx) = open(&fixture, cx);
     let view = lightbox_view(&window, &cx);
     open_tile(&fixture, 0, &mut cx);
+    click(&fixture, lightbox::GROUP_TOGGLE_ID, &mut cx);
     let input = view.read_with(&cx, |view, _| view.group_key_input().clone());
     let handle = input.read_with(&cx, gpui::Focusable::focus_handle);
     cx.update(|window, cx| window.focus(&handle, cx));
@@ -2238,6 +2240,7 @@ fn the_order_field_has_no_increment_keys(cx: &mut TestAppContext) {
     let (window, mut cx) = open(&fixture, cx);
     let view = lightbox_view(&window, &cx);
     open_tile(&fixture, 0, &mut cx);
+    click(&fixture, lightbox::GROUP_TOGGLE_ID, &mut cx);
     let input = view.read_with(&cx, |view, _| view.group_order_input().clone());
     let handle = input.read_with(&cx, gpui::Focusable::focus_handle);
     cx.update(|window, cx| window.focus(&handle, cx));
@@ -2268,6 +2271,7 @@ fn apply_sends_nothing_while_the_group_write_is_pending(cx: &mut TestAppContext)
     let (window, mut cx) = open(&fixture, cx);
     let view = lightbox_view(&window, &cx);
     open_tile(&fixture, 0, &mut cx);
+    click(&fixture, lightbox::GROUP_TOGGLE_ID, &mut cx);
     for (input, text) in [
         (
             view.read_with(&cx, |view, _| view.group_key_input().clone()),
@@ -2313,6 +2317,7 @@ fn the_arrows_in_the_group_fields_move_the_caret_and_select_no_other_asset(
     let (window, mut cx) = open(&fixture, cx);
     let view = lightbox_view(&window, &cx);
     open_tile(&fixture, 0, &mut cx);
+    click(&fixture, lightbox::GROUP_TOGGLE_ID, &mut cx);
     for (input, typed, inserted, moved) in [
         (
             view.read_with(&cx, |view, _| view.group_key_input().clone()),

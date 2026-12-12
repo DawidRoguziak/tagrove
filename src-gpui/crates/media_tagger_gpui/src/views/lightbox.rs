@@ -38,7 +38,7 @@ pub use video::{
 
 use std::{
     cell::Cell,
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -57,8 +57,10 @@ use media_tagger_client::{
         is_narrow, layout, AddTag, DeleteNotice, Dismissal, FocusTarget, ImageRect, KeyOutcome,
         LightboxCommand, LightboxEvent, LoadState, MediaSource, Session, Shown, StageContent,
         StageCursor, StageKind, TagField, ViewerKey, Viewport, WindowFullscreen,
+        DOCKED_CONTENT_FADE, DRAWER_ENTER, SIDEBAR_EXIT,
     },
-    overlay::{ModalMotion, ModalSize},
+    overlay::{LayerId, ModalMotion, ModalPresence, ModalSize},
+    probe::Busy,
     runtime::RuntimeInput,
     scenario::ScenarioLightbox,
     shell::PRODUCT_NAME,
@@ -71,16 +73,19 @@ use media_tagger_client::{
 use super::tag_editor::{RemoveLabel, TagEditor, TagEditorEvent, TagEditorProps};
 use crate::{
     animations::{Animations, Owner},
+    control::hooks,
     media::{animation::Fit, Originals},
     runtime::Runtime,
     thumbs::Thumbnails,
     ui::{
         button::Button,
-        layers,
+        disclosure::{DisclosureEvent, DisclosureState},
+        layers::{self, LayerOptions},
         modal::{self, Modal, ModalEvent, ModalState},
+        motion,
         scrollbar::ScrollArea,
         text_input::{outside_text_input, TextInput, TextInputEvent},
-        theme::{self, box_shadows, color},
+        theme::{self, color, shadows_beneath},
     },
     video::VideoPlayback,
 };
@@ -128,6 +133,9 @@ pub const TRIGGER_ID: &str = "lightbox-sidebar-trigger-button";
 pub const FLOATING_CLOSE_ID: &str = "lightbox-floating-close";
 pub const RAIL_SELECTOR: &str = "lightbox-action-rail";
 pub const SUMMARY_SELECTOR: &str = "lightbox-media-summary";
+pub const PREV_ID: &str = "lightbox-prev";
+pub const NEXT_ID: &str = "lightbox-next";
+pub const ZOOM_BADGE_SELECTOR: &str = "lightbox-zoom-badge";
 pub const FAVORITE_ID: &str = "lightbox-favorite";
 pub const RESET_ZOOM_ID: &str = "lightbox-reset-zoom";
 pub const FULLSCREEN_ID: &str = "lightbox-fullscreen";
@@ -140,12 +148,17 @@ pub const SIDEBAR_CLOSE_ID: &str = "lightbox-sidebar-close-button";
 pub const CLOSE_ID: &str = "lightbox-close";
 pub const SIDEBAR_UPPER_SELECTOR: &str = "lightbox-sidebar-upper";
 pub const GROUP_PANEL_SELECTOR: &str = "lightbox-media-group-panel";
+pub const GROUP_TOGGLE_ID: &str = "lightbox-media-group-toggle";
+pub const GROUP_PANEL_BODY_SELECTOR: &str = "lightbox-media-group-body";
 pub const GROUP_KEY_SELECTOR: &str = "lightbox-media-group-key-input";
 pub const GROUP_ORDER_SELECTOR: &str = "lightbox-media-group-order-input";
 pub const COPY_GROUP_ID: &str = "lightbox-copy-media-group";
 pub const GENERATE_GROUP_ID: &str = "lightbox-generate-media-group";
 pub const APPLY_GROUP_ID: &str = "lightbox-apply-media-group";
 pub const TAG_PANEL_SELECTOR: &str = "lightbox-tag-panel";
+pub const TAG_COUNT_SELECTOR: &str = "lightbox-tag-count";
+pub const TOGGLE_ALL_CATEGORIES_ID: &str = "lightbox-toggle-all-categories";
+pub const CATEGORY_FILTER_SELECTOR: &str = "lightbox-category-filter";
 pub const TAG_INVALID_SELECTOR: &str = "lightbox-tag-invalid";
 /// The field of a category with its heading: `lightbox-tag-field:<id>` (plan "tags v2").
 pub const TAG_FIELD_SELECTOR: &str = "lightbox-tag-field";
@@ -162,8 +175,9 @@ pub const TAG_FAILED_SELECTOR: &str = "lightbox-tag-failed";
 pub const RETRY_TAGS_ID: &str = "lightbox-retry-tags";
 pub const INFO_TOGGLE_ID: &str = "lightbox-info-toggle";
 pub const INFO_PANEL_SELECTOR: &str = "lightbox-info-panel";
-/// The Information section at the foot of the side panel: its toggle and its rows.
+/// The Information section pinned at the foot of the side panel.
 pub const INFO_SECTION_SELECTOR: &str = "lightbox-info-section";
+pub const COPY_PATH_ID: &str = "lightbox-copy-path";
 pub const CONFIRM_SELECTOR: &str = "lightbox-delete-confirm-dialog";
 pub const CONFIRM_INPUT_SELECTOR: &str = "lightbox-delete-confirm-input";
 pub const CONFIRM_ERROR_SELECTOR: &str = "lightbox-delete-confirm-error";
@@ -270,20 +284,28 @@ struct Frame {
     sidebar_open: bool,
     sidebar_occupied: bool,
     sidebar_shift: f32,
+    sidebar_opacity: f32,
     media_inert: bool,
     rail_opacity: f32,
+    rail_visible: bool,
     controls_opacity: f32,
     /// The floating buttons are within the pointer's reach (`pointer-events`).
     controls_visible: bool,
+    zoom: f64,
+    is_zoomed: bool,
     confirm_open: bool,
+    confirm_present: bool,
+    confirm_opacity: f32,
+    confirm_offset_y: f32,
     deleting: bool,
     can_confirm: bool,
     confirm_error: Option<String>,
-    info_open: bool,
     tag_invalid: bool,
     copy_confirmed: bool,
     can_copy: bool,
     copy_title: String,
+    path_copy_confirmed: bool,
+    can_copy_path: bool,
     content: StageContent,
     image_rect: Option<ImageRect>,
     stage_cursor: StageCursor,
@@ -331,15 +353,34 @@ pub struct LightboxView {
     category_fields: Vec<CategoryField>,
     group_key: Entity<TextInput>,
     group_order: Entity<TextInput>,
+    category_filter: Entity<TextInput>,
     confirm_input: Entity<TextInput>,
+    group_disclosure: Entity<DisclosureState>,
+    info_disclosure: Entity<DisclosureState>,
+    /// Tracks which asset the sidebar disclosures and category filter were last reset for.
+    last_disclosure_asset: Option<i64>,
+    /// Collapsed tagging buckets in the inspector sidebar.
+    collapsed_buckets: HashSet<TagField>,
     sidebar_close_focus: FocusHandle,
     trigger_focus: FocusHandle,
     delete_focus: FocusHandle,
     /// The side panel as a whole: what it contains has the focus or not. No tab stop.
     sidebar_focus: FocusHandle,
-    /// The scroll state of the side panel's upper part and of the delete confirmation.
+    /// Container focus handle for the anchored Delete Confirmation popover.
+    confirm_popover_focus: FocusHandle,
+    /// Layer registered in `ui::layers` while the Delete Confirmation popover is open.
+    confirm_layer: Option<LayerId>,
+    /// Popover open/close animation (`130ms`/`90ms`, `+4px -> 0`, `Busy::UiTransition`).
+    confirm_presence: ModalPresence,
+    confirm_timer: Option<Task<()>>,
+    /// Tracks sidebar open transitions so structural changes register `Busy::UiTransition`.
+    sidebar_was_open: bool,
+    /// Where the Action Rail's delete button (`🗑`) was laid out for anchoring the popover.
+    delete_button_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Where the Action Rail card was laid out so the popover clears Row 1 in compact mode.
+    rail_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The scroll state of the side panel's middle workspace.
     sidebar_scroll: ScrollArea,
-    confirm_scroll: ScrollArea,
     /// When the view was made, on the executor's clock: the origin of every `now`.
     started: Instant,
     /// Draws again at the session's next deadline.
@@ -347,6 +388,8 @@ pub struct LightboxView {
     timer_at: Option<Duration>,
     /// The last pointer press found the floating buttons over the media faded.
     pressed_faded: bool,
+    /// The last pointer press found the Action Rail faded.
+    pressed_faded_rail: bool,
     /// Where the stage was last laid out in the window.
     stage_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The cursor the frame last drawn asked the whole window for, if it asked.
@@ -415,11 +458,13 @@ impl LightboxView {
         let group_key = field(cx, layout::sidebar::FIELD_HEIGHT, window);
         let group_order = field(cx, layout::sidebar::FIELD_HEIGHT, window);
         group_order.update(cx, |input, _| input.set_accept(Some(accepts_order)));
+        let category_filter = field(cx, layout::sidebar::FILTER_HEIGHT, window);
         let confirm_input = field(cx, layout::confirm::FIELD_HEIGHT, window);
-        // `input input-sm … border border-base-content/20 bg-base-100/70`: a bordered
-        // field on the dialog's own background.
-        confirm_input.update(cx, |input, cx| input.set_chrome(FieldChrome::Outlined, cx));
+        confirm_input.update(cx, |input, cx| input.set_chrome(FieldChrome::Boxed, cx));
+        let group_disclosure = cx.new(|cx| DisclosureState::new(false, cx));
+        let info_disclosure = cx.new(|cx| DisclosureState::new(false, cx));
         let sidebar_focus = cx.focus_handle();
+        let confirm_popover_focus = cx.focus_handle();
         let dialog_focus = modal.focus_handle(cx);
         let notice_ok_focus = cx.focus_handle().tab_stop(true);
         let notice_modal = cx.new(|cx| {
@@ -504,6 +549,22 @@ impl LightboxView {
                     this.command(LightboxCommand::SetMediaGroupOrderDraft(text), cx);
                 }
             }),
+            cx.observe(&group_disclosure, |_, _, cx| cx.notify()),
+            cx.observe(&info_disclosure, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&info_disclosure, window, |this, _, event, window, cx| {
+                let DisclosureEvent::Toggle(open) = *event;
+                if let Some(session) = this.session.as_mut().filter(|s| s.is_active()) {
+                    if session.info_open() != open {
+                        session.toggle_info();
+                    }
+                }
+                this.after_change(window, cx);
+            }),
+            cx.subscribe_in(&category_filter, window, |_, _, event, _, cx| {
+                if *event == TextInputEvent::Changed {
+                    cx.notify();
+                }
+            }),
             cx.subscribe_in(&confirm_input, window, |this, input, event, window, cx| {
                 if *event != TextInputEvent::Changed {
                     return;
@@ -536,6 +597,9 @@ impl LightboxView {
         ];
         // A view that goes away with its window shows no poster any more.
         cx.on_release(|this: &mut Self, cx| {
+            if let Some(layer) = this.confirm_layer.take() {
+                layers::forget(layer, cx);
+            }
             this.thumbnails
                 .update(cx, |thumbnails, _| thumbnails.sync_poster(None));
         })
@@ -558,17 +622,34 @@ impl LightboxView {
             category_fields: Vec::new(),
             group_key,
             group_order,
+            category_filter,
             confirm_input,
+            group_disclosure,
+            info_disclosure,
+            last_disclosure_asset: None,
+            collapsed_buckets: HashSet::new(),
             sidebar_close_focus: cx.focus_handle().tab_stop(true),
             trigger_focus: cx.focus_handle().tab_stop(true),
             delete_focus: cx.focus_handle().tab_stop(true),
             sidebar_focus,
+            confirm_popover_focus,
+            confirm_layer: None,
+            confirm_presence: ModalPresence::new(
+                false,
+                motion::effective_reduce_motion(cx),
+                ModalMotion::POPOVER,
+                Duration::ZERO,
+            ),
+            confirm_timer: None,
+            sidebar_was_open: false,
+            delete_button_bounds: Rc::default(),
+            rail_bounds: Rc::default(),
             sidebar_scroll: ScrollArea::new(),
-            confirm_scroll: ScrollArea::new(),
             started: cx.background_executor().now(),
             timer: None,
             timer_at: None,
             pressed_faded: false,
+            pressed_faded_rail: false,
             stage_bounds: Rc::default(),
             window_cursor: Rc::default(),
             script: None,
@@ -696,15 +777,19 @@ impl LightboxView {
         }
     }
 
-    /// The scroll state of the side panel's upper part (group, tags, file details), with
-    /// its bar.
+    /// The scroll state of the side panel's middle workspace, with its bar.
     pub fn sidebar_scroll(&self) -> &ScrollArea {
         &self.sidebar_scroll
     }
 
-    /// The scroll state of the delete confirmation, with its bar.
-    pub fn confirm_scroll(&self) -> &ScrollArea {
-        &self.confirm_scroll
+    /// Whether the Media Group disclosure is currently expanded.
+    pub fn group_disclosure_open(&self, cx: &App) -> bool {
+        self.group_disclosure.read(cx).is_open()
+    }
+
+    /// Whether the Information disclosure is currently expanded.
+    pub fn info_disclosure_open(&self, cx: &App) -> bool {
+        self.info_disclosure.read(cx).is_open()
     }
 
     /// Whether the focus is on something inside the side panel.
@@ -810,8 +895,8 @@ impl LightboxView {
         }
     }
 
-    /// Whether a text field of the side panel has the focus: a tag editor's or a
-    /// field of the media group.
+    /// Whether a text field of the side panel has the focus: a tag editor's, the
+    /// category filter, or a field of the media group.
     fn side_field_focused(&self, window: &Window, cx: &App) -> bool {
         self.editor.focus_handle(cx).is_focused(window)
             || self
@@ -820,6 +905,7 @@ impl LightboxView {
                 .any(|entry| entry.editor.focus_handle(cx).is_focused(window))
             || self.group_key.focus_handle(cx).is_focused(window)
             || self.group_order.focus_handle(cx).is_focused(window)
+            || self.category_filter.focus_handle(cx).is_focused(window)
     }
 
     /// The notice the dialog shows: that of an accepted deletion that had one (a
@@ -953,17 +1039,34 @@ impl LightboxView {
         if self.scripted {
             session.pin_controls();
         }
+        self.sidebar_was_open = session.sidebar().open();
         self.session = Some(session);
         self.opener = window.focused(cx).map(|focused| focused.downgrade());
+        self.last_disclosure_asset = None;
+        self.collapsed_buckets.clear();
+        self.category_filter
+            .update(cx, |input, cx| input.set_text("", cx));
         // The new session's viewer knows no viewport: a lightbox reopened while the
         // old one still fades out has its stage where it was, so the stage reports
         // its bounds again.
         self.stage_bounds.set(None);
+        self.delete_button_bounds.set(None);
+        self.rail_bounds.set(None);
         self.seen_draft.clear();
         self.editor
             .update(cx, |editor, cx| editor.set_draft("", window, cx));
         self.confirm_input
             .update(cx, |input, cx| input.set_text("", cx));
+        if let Some(layer) = self.confirm_layer.take() {
+            layers::release(layer, None, window, cx);
+        }
+        self.confirm_timer = None;
+        self.confirm_presence = ModalPresence::new(
+            false,
+            motion::effective_reduce_motion(cx),
+            ModalMotion::POPOVER,
+            now,
+        );
         self.modal
             .update(cx, |modal, cx| modal.set_open(true, window, cx));
         // A new opening plays its animation from the first frame, also over a
@@ -975,6 +1078,16 @@ impl LightboxView {
     /// The lightbox closed logically: it fades out showing what it showed last.
     fn close_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.now(cx);
+        if let Some(layer) = self.confirm_layer.take() {
+            layers::release(layer, None, window, cx);
+        }
+        self.confirm_timer = None;
+        self.confirm_presence = ModalPresence::new(
+            false,
+            motion::effective_reduce_motion(cx),
+            ModalMotion::POPOVER,
+            now,
+        );
         let Some(session) = &mut self.session else {
             return;
         };
@@ -997,11 +1110,19 @@ impl LightboxView {
         if self.session.is_none() && self.shown.is_none() {
             return;
         }
+        if let Some(layer) = self.confirm_layer.take() {
+            layers::forget(layer, cx);
+        }
+        self.confirm_timer = None;
         self.session = None;
         self.shown = None;
+        self.last_disclosure_asset = None;
+        self.collapsed_buckets.clear();
         self.timer = None;
         self.timer_at = None;
         self.stage_bounds.set(None);
+        self.delete_button_bounds.set(None);
+        self.rail_bounds.set(None);
         self.originals
             .update(cx, |originals, cx| originals.show(None, cx));
         self.animations.update(cx, |animations, cx| {
@@ -1104,6 +1225,10 @@ impl LightboxView {
             input.set_placeholder(i18n.t("lightbox.mediaGroupOrderPlaceholder"), cx);
             input.set_label(i18n.t("lightbox.mediaGroupOrderAria"), cx);
         });
+        self.category_filter.update(cx, |input, cx| {
+            input.set_placeholder(i18n.t("lightbox.filterCategoriesPlaceholder"), cx);
+            input.set_label(i18n.t("lightbox.filterCategoriesAria"), cx);
+        });
         let word = Params::new().with("value", i18n.t("lightbox.deleteConfirm.confirmWord"));
         self.confirm_input.update(cx, |input, cx| {
             input.set_placeholder(
@@ -1162,6 +1287,31 @@ impl LightboxView {
         if self.session.is_none() {
             return;
         }
+        let asset_id = shown.selected.id();
+        if self.last_disclosure_asset != Some(asset_id) {
+            self.last_disclosure_asset = Some(asset_id);
+            let has_group = shown
+                .selected
+                .summary
+                .media_group_key
+                .as_deref()
+                .is_some_and(|key| !key.trim().is_empty())
+                || !shown.group_key.trim().is_empty();
+            self.group_disclosure
+                .update(cx, |state, cx| state.reset(has_group, cx));
+            self.info_disclosure
+                .update(cx, |state, cx| state.reset(false, cx));
+            self.category_filter
+                .update(cx, |input, cx| input.set_text("", cx));
+        } else if let Some(session) = self.session.as_ref() {
+            let info_open = session.info_open();
+            if self.info_disclosure.read(cx).is_open() != info_open {
+                self.info_disclosure
+                    .update(cx, |state, cx| state.set_open(info_open, window, cx));
+            }
+        }
+        self.sync_confirm_layer(window, cx);
+        self.sync_sidebar_transition(cx);
         self.apply_tag_fields(&shown, active, language, i18n, window, cx);
         let Some(session) = self.session.as_ref() else {
             return;
@@ -1180,11 +1330,124 @@ impl LightboxView {
             }
             input.set_disabled(!active, window, cx);
         });
+        self.category_filter.update(cx, |input, cx| {
+            input.set_disabled(!active, window, cx);
+        });
         self.confirm_input.update(cx, |input, cx| {
             if input.text() != confirm_text {
                 input.set_text(&confirm_text, cx);
             }
             input.set_disabled(deleting || !active, window, cx);
+        });
+    }
+
+    /// Synchronizes the anchored Delete Confirmation popover's `ui::layers` registration
+    /// and `130ms`/`90ms` `Busy::UiTransition` presence with `Session::confirm()`.
+    fn sync_confirm_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.now(cx);
+        let (active, open, deleting) = self.session.as_ref().map_or((false, false, false), |s| {
+            (s.is_active(), s.confirm().is_open(), s.confirm().deleting())
+        });
+        let reduced = motion::effective_reduce_motion(cx);
+        self.confirm_presence.set_reduced_motion(reduced);
+        if active && open {
+            if self.confirm_layer.is_none() {
+                let view = cx.entity().downgrade();
+                let on_escape = move |window: &mut Window, cx: &mut App| {
+                    view.update(cx, |this, cx| this.close_delete_confirm(window, cx))
+                        .ok();
+                };
+                let mut options = if self.scripted {
+                    LayerOptions::nonmodal(on_escape)
+                } else {
+                    let mut opts =
+                        LayerOptions::modal(self.confirm_popover_focus.clone(), on_escape);
+                    opts.initial_focus = Some(self.confirm_input.focus_handle(cx));
+                    opts
+                };
+                options.close_on_escape = !deleting;
+                self.confirm_layer = Some(layers::register(options, window, cx));
+            } else if let Some(layer) = self.confirm_layer {
+                layers::set_close_on_escape(layer, !deleting, cx);
+            }
+            if let Some((generation, duration)) = self.confirm_presence.set_open(true, now) {
+                hooks::busy_for(Busy::UiTransition, duration);
+                self.confirm_timer = Some(cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor().timer(duration).await;
+                    this.update_in(cx, |view, window, cx| {
+                        if view.confirm_presence.finish(generation) {
+                            cx.notify();
+                            window.refresh();
+                        }
+                    })
+                    .ok();
+                }));
+            }
+        } else {
+            if let Some(layer) = self.confirm_layer.take() {
+                let restore = active.then(|| self.dialog_focus(cx));
+                if self.confirm_popover_focus.contains_focused(window, cx) && active {
+                    self.focus_dialog(window, cx);
+                }
+                layers::release(layer, restore, window, cx);
+            }
+            if !active {
+                self.confirm_timer = None;
+                self.confirm_presence =
+                    ModalPresence::new(false, reduced, ModalMotion::POPOVER, now);
+            } else if let Some((generation, duration)) = self.confirm_presence.set_open(false, now)
+            {
+                hooks::busy_for(Busy::UiTransition, duration);
+                self.confirm_timer = Some(cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor().timer(duration).await;
+                    this.update_in(cx, |view, window, cx| {
+                        if view.confirm_presence.finish(generation) {
+                            cx.notify();
+                            window.refresh();
+                        }
+                    })
+                    .ok();
+                }));
+            }
+        }
+    }
+
+    /// Registers `Busy::UiTransition` when the inspector opens or closes (`150ms`/`110ms`
+    /// drawer slide+opacity, `110ms` docked content fade; `0ms` under reduced motion).
+    fn sync_sidebar_transition(&mut self, cx: &App) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let open = session.sidebar().open();
+        let narrow = session.sidebar().narrow();
+        if open == self.sidebar_was_open {
+            return;
+        }
+        self.sidebar_was_open = open;
+        if motion::effective_reduce_motion(cx) {
+            return;
+        }
+        let duration = match (narrow, open) {
+            (true, true) => Some(DRAWER_ENTER),
+            (true, false) => Some(SIDEBAR_EXIT),
+            (false, true) => Some(DOCKED_CONTENT_FADE),
+            (false, false) => None,
+        };
+        if let Some(duration) = duration {
+            hooks::busy_for(Busy::UiTransition, duration);
+        }
+    }
+
+    /// Opens the anchored Delete Confirmation popover above `🗑`.
+    pub(super) fn open_delete_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_session(window, cx, |session, now| session.open_delete_confirm(now));
+    }
+
+    /// Closes the anchored Delete Confirmation popover (`Cancel` or `Esc`) and restores
+    /// focus to `dialog_focus` (ADR 0069).
+    pub(super) fn close_delete_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_session(window, cx, |session, now| {
+            session.close_delete_confirm(now);
         });
     }
 
@@ -1796,8 +2059,20 @@ impl LightboxView {
         self.after_change(window, cx);
     }
 
+    /// The "Copy full path" button of the Information section (`1600ms` confirmation).
+    pub(super) fn copy_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.now(cx);
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if let Some(path) = session.copy_path(now) {
+            cx.write_to_clipboard(ClipboardItem::new_string(path));
+        }
+        self.after_change(window, cx);
+    }
+
     /// Confirm of the delete confirmation.
-    fn submit_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn submit_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.now(cx);
         let word = self
             .runtime
@@ -1836,11 +2111,13 @@ impl LightboxView {
             return;
         };
         let before = session.controls_visible(now);
+        let before_rail = session.rail_visible(now);
         self.pressed_faded = !before;
+        self.pressed_faded_rail = !before_rail;
         // A press GPUI made of a touch (`pointerType === "touch"` in
         // `createLightboxActivity`): the controls stay from then on.
         session.pointer_pressed(window.last_input_was_touch(), now);
-        if before != session.controls_visible(now) {
+        if before != session.controls_visible(now) || before_rail != session.rail_visible(now) {
             cx.notify();
         }
         self.arm_timer(window, cx);
@@ -1853,6 +2130,12 @@ impl LightboxView {
     /// whether or not it is shown.
     fn floating_click_counts(&self, event: &ClickEvent) -> bool {
         matches!(event, ClickEvent::Keyboard(_)) || !self.pressed_faded
+    }
+
+    /// Whether a click on an Action Rail button counts: faded-out rail buttons ignore
+    /// pointer clicks (revealing the rail instead) while keyboard activation still works.
+    pub(super) fn rail_click_counts(&self, event: &ClickEvent) -> bool {
+        matches!(event, ClickEvent::Keyboard(_)) || !self.pressed_faded_rail
     }
 
     fn pointer_moved(
@@ -1960,7 +2243,17 @@ impl LightboxView {
             f32::from(window_box.size.height),
         );
         let session = self.session.as_mut()?;
-        if session.animate(now) || fading {
+        let confirm_animating = matches!(
+            self.confirm_presence.phase(),
+            media_tagger_client::overlay::Phase::Opening
+                | media_tagger_client::overlay::Phase::Closing
+        );
+        let rate_animating = matches!(
+            self.video.rate_presence.phase(),
+            media_tagger_client::overlay::Phase::Opening
+                | media_tagger_client::overlay::Phase::Closing
+        );
+        if session.animate(now) || fading || confirm_animating || rate_animating {
             window.request_animation_frame();
         }
         let fullscreen = session.is_fullscreen();
@@ -1980,19 +2273,27 @@ impl LightboxView {
             sidebar_open: session.sidebar().open(),
             sidebar_occupied: session.sidebar().occupied(now),
             sidebar_shift: session.sidebar_shift(now),
+            sidebar_opacity: session.sidebar_opacity(now),
             media_inert: session.media_inert(),
             rail_opacity: session.rail_opacity(now),
+            rail_visible: session.rail_visible(now),
             controls_opacity: session.controls_opacity(now),
             controls_visible: session.controls_visible(now),
+            zoom: session.controls().zoom(),
+            is_zoomed: session.controls().is_zoomed(),
             confirm_open: session.confirm().is_open(),
+            confirm_present: self.confirm_presence.is_present(),
+            confirm_opacity: self.confirm_presence.opacity(now),
+            confirm_offset_y: self.confirm_presence.translate_y(now),
             deleting: session.confirm().deleting(),
             can_confirm: session.confirm().can_confirm(&word),
             confirm_error: session.confirm().error_text(&i18n),
-            info_open: session.info_open(),
             tag_invalid: session.tag_invalid(),
             copy_confirmed: session.clipboard().confirmed(now),
             can_copy: session.clipboard().can_copy(),
             copy_title: i18n.t(session.clipboard().title_key(now)),
+            path_copy_confirmed: session.path_clipboard().confirmed(now),
+            can_copy_path: session.path_clipboard().can_copy(),
             content,
             image_rect: session.controls().image_rect(),
             stage_cursor: session.controls().stage_cursor(),
@@ -2103,21 +2404,26 @@ impl Render for LightboxView {
                         layout::shell::stage_fill(tokens)
                     }))
                 } else {
+                    let dialog_bg = if video {
+                        layout::video::surface(frame.theme)
+                    } else {
+                        layout::shell::stage_fill(tokens)
+                    };
                     dialog
                         .w(px(shell_width))
                         .h(px(shell_height))
                         .rounded(px(layout::shell::RADIUS))
                         .border_1()
-                        .shadow(box_shadows(tokens.shadows.lg))
+                        .shadow(shadows_beneath(tokens.shadows.lg, dialog_bg, opacity))
                         .map(|dialog| {
                             if video {
                                 dialog
                                     .border_color(color(layout::video::shell_border(frame.theme)))
-                                    .bg(color(layout::video::surface(frame.theme)))
+                                    .bg(color(dialog_bg))
                             } else {
                                 dialog
                                     .border_color(color(roles.border_subtle))
-                                    .bg(color(layout::shell::stage_fill(tokens)))
+                                    .bg(color(dialog_bg))
                             }
                         })
                 }
@@ -2187,11 +2493,13 @@ impl Render for LightboxView {
                 )
             })
             .child(dialog);
+        let delete_popover = self.delete_popover(&frame, cx);
         div()
             .child(
                 deferred(anchored().position(frame.window_origin).child(overlay))
                     .with_priority(crate::ui::layers::priority::LIGHTBOX),
             )
+            .children(delete_popover)
             .child(notice)
             .into_any_element()
     }

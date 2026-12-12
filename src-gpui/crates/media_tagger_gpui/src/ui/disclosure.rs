@@ -30,7 +30,7 @@ use super::{
     motion,
     theme::{self, color, focus_ring, weight, RingBorder},
 };
-use crate::control::hooks;
+use crate::control::hooks::{self, Target};
 
 /// Emitted by [`DisclosureState`] when toggled through [`DisclosureState::toggle`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +132,15 @@ impl DisclosureState {
         window.refresh();
     }
 
+    /// Immediately settles the disclosure in `open` without animating or signaling
+    /// `Busy::UiTransition` (used on `0ms` asset switches in the Lightbox).
+    pub fn reset(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.timer = None;
+        self.presence =
+            DisclosurePresence::new(open, motion::effective_reduce_motion(cx), self.now(cx));
+        cx.notify();
+    }
+
     /// Flips open state and emits [`DisclosureEvent::Toggle`].
     pub fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = !self.is_open();
@@ -151,6 +160,7 @@ pub struct Disclosure {
     style: DisclosureStyle,
     theme: Option<Theme>,
     trigger_selector: Option<SharedString>,
+    trigger_target: Option<SharedString>,
     panel_selector: Option<SharedString>,
     on_toggle: Option<ToggleHandler>,
     children: Vec<AnyElement>,
@@ -170,6 +180,7 @@ impl Disclosure {
             style: DisclosureStyle::default(),
             theme: None,
             trigger_selector: None,
+            trigger_target: None,
             panel_selector: None,
             on_toggle: None,
             children: Vec::new(),
@@ -195,6 +206,12 @@ impl Disclosure {
 
     pub fn trigger_selector(mut self, selector: impl Into<SharedString>) -> Self {
         self.trigger_selector = Some(selector.into());
+        self
+    }
+
+    /// Names the trigger button as an E2E `Target::Control(...)` for `locate`/`click`.
+    pub fn trigger_target(mut self, target: impl Into<SharedString>) -> Self {
+        self.trigger_target = Some(target.into());
         self
     }
 
@@ -320,6 +337,11 @@ impl RenderOnce for Disclosure {
                 Some(handler) => handler(!open, window, cx),
                 None => state_entity.update(cx, |state, cx| state.toggle(window, cx)),
             });
+
+        let trigger: AnyElement = match self.trigger_target {
+            Some(target) => hooks::target(Target::Control(&target), trigger).into_any_element(),
+            None => trigger.into_any_element(),
+        };
 
         div()
             .id(self.id)

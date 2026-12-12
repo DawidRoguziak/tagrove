@@ -11,26 +11,32 @@
 //! draws them and forwards what the user does to the session model
 //! (`VideoPlayback`).
 
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{
     canvas, deferred, div, img, point, prelude::*, px, AnyElement, App, Bounds, ClickEvent,
     Context, Corners, DispatchPhase, Div, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Role, SharedString, Stateful, Window,
+    MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Role, SharedString, Stateful, Task, Window,
 };
 use media_tagger_client::{
-    controls::{alert_visuals, AlertTone, SliderKey},
+    controls::{alert_visuals, AlertTone, SliderKey, TooltipContent, TooltipPlacement},
     gallery::layout::thumbnail_key,
+    i18n::Params,
+    icons::IconName,
     lightbox::{
         layout::stage,
         video::{
-            controls::{display_dimensions, seek_to, style, time_text, volume_percent, SEEK_STEP},
+            controls::{
+                display_dimensions, format_time, seek_to, style, time_text, volume_percent,
+                SEEK_STEP,
+            },
             controls_bounds, format_rate, mute_toggle, render_size, video_rect, volume_change,
             ControlLabels, PlayerCommand, VideoInput, VideoPhase, PLAYBACK_RATES,
         },
         ImageRect,
     },
-    overlay::LayerId,
+    overlay::{LayerId, ModalMotion, ModalPresence},
+    probe::Busy,
     shortcuts::KeyContext,
     theme::{Theme, ThemeName, TYPOGRAPHY},
 };
@@ -41,11 +47,13 @@ use crate::{
     thumbs::TilePicture,
     ui::{
         button::Button,
-        focus_visible, fonts, layers,
+        focus_visible, fonts,
+        icon::Icon,
+        layers,
         layers::LayerOptions,
-        slider,
-        theme::{self, color, weight},
-        tooltip::TooltipExt,
+        motion, slider,
+        theme::{self, color, shadows_beneath, weight},
+        tooltip::{TooltipExt, TooltipOptions},
     },
     video::VideoPlayback,
 };
@@ -112,6 +120,9 @@ pub struct VideoParts {
     pub rate_button: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The layer of the open speed menu.
     pub rate_menu: Option<LayerId>,
+    /// Popover open/close animation (`130ms`/`90ms`, `+4px -> 0`, `Busy::UiTransition`).
+    pub rate_presence: ModalPresence,
+    pub rate_timer: Option<Task<()>>,
     /// The open speed menu was opened by a pointer press: a focus inside it goes to
     /// the dialog when it closes, not back to the speed button.
     pub rate_menu_by_pointer: bool,
@@ -140,6 +151,8 @@ impl VideoParts {
             volume_track: Rc::default(),
             rate_button: Rc::default(),
             rate_menu: None,
+            rate_presence: ModalPresence::new(false, false, ModalMotion::POPOVER, Duration::ZERO),
+            rate_timer: None,
             rate_menu_by_pointer: false,
             render_size: None,
             scripted_pause: false,
@@ -179,7 +192,7 @@ impl LightboxView {
         };
         match wanted {
             Some(asset_id) if asset != Some(asset_id) || phase == VideoPhase::None => {
-                self.close_rate_menu(window, cx);
+                self.snap_rate_menu_closed(window, cx);
                 self.video.seek_drag.release();
                 self.video.volume_drag.release();
                 playback.update(cx, |playback, cx| {
@@ -187,13 +200,13 @@ impl LightboxView {
                 });
             }
             None if asset.is_some() || phase != VideoPhase::None => {
-                self.close_rate_menu(window, cx);
+                self.snap_rate_menu_closed(window, cx);
                 playback.update(cx, |playback, cx| playback.send(VideoInput::Deactivate, cx));
             }
             _ => {}
         }
         if phase == VideoPhase::Failed {
-            self.close_rate_menu(window, cx);
+            self.snap_rate_menu_closed(window, cx);
         }
         self.sync_render_size(window, cx);
         self.pause_scripted_video(cx);
@@ -446,6 +459,7 @@ impl LightboxView {
             window,
             cx,
         ));
+        self.drive_rate_presence(true, window, cx);
         // The entry of the rate that plays has the focus, as the popover takes it.
         let rate = self
             .video
@@ -468,12 +482,29 @@ impl LightboxView {
         self.close_rate_menu_by(false, window, cx);
     }
 
-    /// Closes the speed menu. A focus that was inside goes back to the speed button
-    /// after a key, and to the dialog after a pointer press, whose arrows then go to
-    /// the previous and next result.
-    fn close_rate_menu_by(&mut self, pointer: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// Closes the speed menu immediately without an exit fade (used on video switch,
+    /// failure, or deactivation) and without registering a spurious `Busy::UiTransition`.
+    fn snap_rate_menu_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.release_rate_menu_layer(false, window, cx);
+        self.video.rate_timer = None;
+        let now = self.now(cx);
+        self.video.rate_presence = ModalPresence::new(
+            false,
+            motion::effective_reduce_motion(cx),
+            ModalMotion::POPOVER,
+            now,
+        );
+    }
+
+    /// Releases the speed menu's layer and restores focus if it was inside.
+    fn release_rate_menu_layer(
+        &mut self,
+        pointer: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(layer) = self.video.rate_menu.take() else {
-            return;
+            return false;
         };
         let pointer = pointer || std::mem::take(&mut self.video.rate_menu_by_pointer);
         let inside = self
@@ -493,7 +524,42 @@ impl LightboxView {
             window,
             cx,
         );
+        true
+    }
+
+    /// Closes the speed menu. A focus that was inside goes back to the speed button
+    /// after a key, and to the dialog after a pointer press, whose arrows then go to
+    /// the previous and next result.
+    fn close_rate_menu_by(&mut self, pointer: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.release_rate_menu_layer(pointer, window, cx) {
+            return;
+        }
+        self.drive_rate_presence(false, window, cx);
         cx.notify();
+    }
+
+    fn drive_rate_presence(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.now(cx);
+        self.video
+            .rate_presence
+            .set_reduced_motion(motion::effective_reduce_motion(cx));
+        self.video.rate_timer =
+            self.video
+                .rate_presence
+                .set_open(open, now)
+                .map(|(generation, duration)| {
+                    hooks::busy_for(Busy::UiTransition, duration);
+                    cx.spawn_in(window, async move |this, cx| {
+                        cx.background_executor().timer(duration).await;
+                        this.update_in(cx, |this, window, cx| {
+                            if this.video.rate_presence.finish(generation) {
+                                cx.notify();
+                                window.refresh();
+                            }
+                        })
+                        .ok();
+                    })
+                });
     }
 
     fn rate_chosen(
@@ -718,18 +784,17 @@ impl LightboxView {
         stage_element
     }
 
-    /// A button of the bar: 42 px square (34 px content and 4 px padding), the glyph, the hover and the inset ring of
-    /// `NATIVE_CONTROLS_CSS`, a tooltip, and the arrows (`KeyContext::VideoControl`):
-    /// they seek unless `seeks` is false, and then they do nothing. Either way they stop
-    /// at the button and never reach the lightbox's previous and next (the controls of
-    /// `surface.rs` are GTK widgets, whose arrows never reach the webview).
+    /// A button of the video bar (`30px` square by default), with its glyph, hover
+    /// fill, focus ring, Precision Studio tooltip, and arrow-key seek binding
+    /// (`KeyContext::VideoControl`).
     #[allow(clippy::too_many_arguments)]
     fn video_button(
         &self,
         id: &'static str,
         focus: &FocusHandle,
         content: AnyElement,
-        tooltip: String,
+        aria_label: String,
+        tooltip: TooltipContent,
         seeks: bool,
         window: &Window,
         cx: &mut Context<Self>,
@@ -741,7 +806,7 @@ impl LightboxView {
             .id(id)
             .debug_selector(move || id.to_owned())
             .role(Role::Button)
-            .aria_label(SharedString::from(tooltip.clone()))
+            .aria_label(SharedString::from(aria_label))
             .relative()
             .flex()
             .flex_none()
@@ -781,7 +846,11 @@ impl LightboxView {
                         .border_color(color(style::highlight(theme))),
                 )
             })
-            .text_tooltip(tooltip, cx)
+            .tooltip_with_options(
+                tooltip,
+                TooltipOptions::new(TooltipPlacement::Top).focus_handle(focus.clone()),
+                cx,
+            )
     }
 
     fn glyph(path: &'static str, theme: Theme) -> AnyElement {
@@ -793,16 +862,15 @@ impl LightboxView {
             .into_any_element()
     }
 
-    /// A slider of the bar: the 6 px trough inset by the scale's 12 px padding, its
-    /// filled part 1 px taller on each side, and the 13 px knob centred on the trough
-    /// and on the value (its centre travels the trough from end to end).
+    /// A slider of the bar: the trough inset by `SLIDER_PADDING`, `accent` fill,
+    /// centered thumb knob, and Tier 3 live-drag tooltip (`TooltipPlacement::Top`).
     #[allow(clippy::too_many_arguments)]
     fn video_slider(
         &self,
         track: Track,
         fraction: f64,
         enabled: bool,
-        tooltip: String,
+        tooltip: TooltipContent,
         label: String,
         window: &Window,
         cx: &mut Context<Self>,
@@ -892,7 +960,13 @@ impl LightboxView {
                         .border_color(color(style::highlight(theme))),
                 )
             })
-            .text_tooltip(tooltip, cx);
+            .tooltip_with_options(
+                tooltip,
+                TooltipOptions::new(TooltipPlacement::Top)
+                    .focus_handle(focus.clone())
+                    .live_drag(dragging),
+                cx,
+            );
         if !enabled {
             return slider;
         }
@@ -996,21 +1070,37 @@ impl LightboxView {
         let fullscreen = frame.fullscreen;
         let rate = snapshot.as_ref().map_or(1.0, |snapshot| snapshot.rate);
 
+        let i18n = &frame.i18n;
+        let seek_seconds = snapshot
+            .as_ref()
+            .filter(|snapshot| snapshot.can_seek())
+            .map(|snapshot| progress * snapshot.duration);
+        let seek_label = match seek_seconds {
+            Some(seconds) => i18n.t_with(
+                "tooltips.seekValue",
+                &Params::new().with("time", format_time(seconds)),
+            ),
+            None => labels.seek.clone(),
+        };
+        let seek_tooltip =
+            TooltipContent::tier2(seek_label, i18n.t("tooltips.seekHint")).shortcut("← / →");
         let seek = self.video_slider(
             Track::Seek,
             progress,
             can_seek,
-            labels.seek.clone(),
+            seek_tooltip,
             labels.seek.clone(),
             window,
             cx,
         );
+        let play_label = labels.play_pause(snapshot.as_ref()).to_owned();
         let play = self
             .video_button(
                 VIDEO_PLAY_ID,
                 &self.video.play_focus,
                 Self::glyph(if paused { glyph::PLAY } else { glyph::PAUSE }, theme),
-                labels.play_pause(snapshot.as_ref()).to_owned(),
+                play_label.clone(),
+                TooltipContent::tier1(play_label).shortcut("Space"),
                 true,
                 window,
                 cx,
@@ -1018,12 +1108,14 @@ impl LightboxView {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.video_control(vec![PlayerCommand::TogglePause], cx)
             }));
+        let mute_label = labels.mute_unmute(snapshot.as_ref()).to_owned();
         let mute = self
             .video_button(
                 VIDEO_MUTE_ID,
                 &self.video.mute_focus,
                 Self::glyph(mute_glyph, theme),
-                labels.mute_unmute(snapshot.as_ref()).to_owned(),
+                mute_label.clone(),
+                TooltipContent::tier1(mute_label),
                 true,
                 window,
                 cx,
@@ -1034,12 +1126,16 @@ impl LightboxView {
                     this.video_control(mute_toggle(&snapshot), cx);
                 }
             }));
+        let volume_tooltip = TooltipContent::tier1(i18n.t_with(
+            "tooltips.volumeValue",
+            &Params::new().with("percent", format!("{volume_shown:.0}")),
+        ));
         let volume_slider = self
             .video_slider(
                 Track::Volume,
                 volume_shown / 100.0,
                 true,
-                labels.volume_tooltip(volume_shown),
+                volume_tooltip,
                 labels.volume.clone(),
                 window,
                 cx,
@@ -1058,12 +1154,22 @@ impl LightboxView {
             .text_color(color(style::time(theme)))
             .child(time_text(snapshot.as_ref()));
         let rate_bounds = self.video.rate_button.clone();
+        let rate_tooltip = TooltipContent::tier2(
+            i18n.t("tooltips.playbackSpeed"),
+            i18n.t("tooltips.playbackSpeedHint"),
+        );
         let rate_button = self
             .video_button(
                 VIDEO_RATE_ID,
                 &self.video.rate_focus,
                 div()
-                    .text_size(px(TYPOGRAPHY.label_sm.size))
+                    .px(px(6.))
+                    .h(px(style::SPEED_BUTTON_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .font_family(fonts::MONO)
+                    .text_size(px(TYPOGRAPHY.mono_sm.size))
                     .font_weight(weight(TYPOGRAPHY.weight_semibold))
                     .child(format_rate(rate))
                     .child(
@@ -1076,6 +1182,7 @@ impl LightboxView {
                     )
                     .into_any_element(),
                 labels.playback_rate.clone(),
+                rate_tooltip,
                 false,
                 window,
                 cx,
@@ -1088,6 +1195,11 @@ impl LightboxView {
                     this.open_rate_menu(pointer, window, cx);
                 }
             }));
+        let fullscreen_tip = if fullscreen {
+            i18n.t("tooltips.exitFullscreen")
+        } else {
+            i18n.t("tooltips.videoFullscreen")
+        };
         let fullscreen_button = self
             .video_button(
                 VIDEO_FULLSCREEN_ID,
@@ -1101,6 +1213,7 @@ impl LightboxView {
                     theme,
                 ),
                 labels.fullscreen(fullscreen).to_owned(),
+                TooltipContent::tier1(fullscreen_tip).shortcut("F"),
                 true,
                 window,
                 cx,
@@ -1169,22 +1282,27 @@ impl LightboxView {
                 gpui::linear_color_stop(color(style::gradient_end(theme)), 1.),
             ))
             .px(px(style::PADDING_X))
-            .py(px(style::PADDING_Y))
+            .pb(px(style::PADDING_Y))
             .flex()
             .flex_col()
             .justify_end()
+            .gap(px(2.))
             .child(seek.w_full().h(px(style::SEEK_HEIGHT)))
             .child(row);
         let mut element = div().child(controls);
-        if self.rate_menu_open() {
+        if self.video.rate_presence.is_present() {
             element = element.child(self.rate_menu(rate, window, cx));
         }
         element.into_any_element()
     }
 
-    /// The speed menu above its button, and the scrim that takes a press beside it:
-    /// such a press only closes the menu, down and up.
+    /// The speed menu above its button (`130ms`/`90ms` + `+4px -> 0` on
+    /// `LIGHTBOX_POPOVER`), and the scrim that takes a press beside it.
     fn rate_menu(&mut self, rate: f64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let now = self.now(cx);
+        let opacity = self.video.rate_presence.opacity(now);
+        let offset_y = self.video.rate_presence.translate_y(now);
+        let open = self.rate_menu_open();
         let viewport = window.viewport_size();
         let theme = theme::active(cx);
         let hover = style::hover(theme);
@@ -1192,38 +1310,49 @@ impl LightboxView {
             .video
             .rate_button
             .get()
-            .map(|bounds| point(bounds.origin.x + bounds.size.width, bounds.origin.y))
-            .unwrap_or_else(|| point(px(0.), px(0.)));
+            .map(|bounds| {
+                point(
+                    bounds.origin.x + bounds.size.width,
+                    bounds.origin.y - px(style::MENU_GAP_ANCHOR) + px(offset_y),
+                )
+            })
+            .unwrap_or_else(|| point(px(0.), px(offset_y)));
         let entries = PLAYBACK_RATES.iter().enumerate().map(|(index, choice)| {
             let choice = *choice;
+            let active = (choice - rate).abs() < 0.001;
             let focus = self.video.rate_entries[index].clone();
-            let ring = focus_visible::ring_shows(&focus, window, cx);
+            let ring = open && focus_visible::ring_shows(&focus, window, cx);
             let selector = rate_option_selector(choice);
             div()
                 .id(SharedString::from(selector.clone()))
-                .debug_selector(move || selector.clone())
+                .when(open, |entry| entry.debug_selector(move || selector.clone()))
                 .role(Role::MenuItem)
                 .relative()
                 .flex()
                 .items_center()
-                .justify_center()
+                .justify_between()
+                .px(px(8.))
                 .w(px(style::MENU_ENTRY_WIDTH))
                 .h(px(style::MENU_ENTRY_HEIGHT))
                 .rounded(px(style::MENU_ENTRY_RADIUS))
+                .font_family(fonts::MONO)
                 .text_color(color(style::foreground(theme)))
-                .text_size(px(TYPOGRAPHY.body_md.size))
-                // The current speed: `accent_text` on `accent_subtle`, as the active row
-                // of a suggestion list.
-                .when((choice - rate).abs() < 0.001, |entry| {
+                .text_size(px(TYPOGRAPHY.mono_sm.size))
+                // The current speed: `accent_text` on `accent_subtle`, with check mark.
+                .when(active, |entry| {
                     entry
                         .font_weight(weight(TYPOGRAPHY.weight_semibold))
                         .text_color(color(style::menu_active_text(theme)))
                         .bg(color(style::menu_active_background(theme)))
                 })
-                .cursor_pointer()
-                .hover(move |entry| entry.bg(color(hover)))
-                .track_focus(&focus)
                 .child(format_rate(choice))
+                .when(active, |entry| {
+                    entry.child(
+                        Icon::new(IconName::Check)
+                            .size(12.0)
+                            .color(color(style::menu_active_text(theme))),
+                    )
+                })
                 .when(ring, |entry| {
                     entry.child(
                         div()
@@ -1234,15 +1363,24 @@ impl LightboxView {
                             .border_color(color(style::highlight(theme))),
                     )
                 })
-                .on_click(cx.listener(move |this, event, window, cx| {
-                    this.rate_chosen(choice, event, window, cx)
-                }))
+                .when(open, |entry| {
+                    entry
+                        .cursor_pointer()
+                        .hover(move |entry| entry.bg(color(hover)))
+                        .track_focus(&focus)
+                        .on_click(cx.listener(move |this, event, window, cx| {
+                            this.rate_chosen(choice, event, window, cx)
+                        }))
+                })
         });
+        let menu_bg = style::menu_background(theme);
         let menu = div()
             .id(VIDEO_RATE_MENU_SELECTOR)
-            .debug_selector(|| VIDEO_RATE_MENU_SELECTOR.to_owned())
+            .when(open, |menu| {
+                menu.debug_selector(|| VIDEO_RATE_MENU_SELECTOR.to_owned())
+                    .occlude()
+            })
             .role(Role::Menu)
-            .occlude()
             .flex()
             .flex_col()
             .gap(px(style::MENU_GAP))
@@ -1250,41 +1388,44 @@ impl LightboxView {
             .rounded(px(style::MENU_RADIUS))
             .border_1()
             .border_color(color(style::menu_border(theme)))
-            .bg(color(style::menu_background(theme)))
-            .shadow(theme::box_shadows(style::menu_shadow(theme)))
+            .bg(color(menu_bg))
+            .shadow(shadows_beneath(style::menu_shadow(theme), menu_bg, opacity))
+            .opacity(opacity)
             // A deferred menu is painted with the window's defaults: the font is set
             // here.
             .font_family(fonts::SANS)
             .children(entries);
-        let scrim = div()
-            .id(VIDEO_RATE_SCRIM_SELECTOR)
-            .debug_selector(|| VIDEO_RATE_SCRIM_SELECTOR.to_owned())
-            .occlude()
-            .w(viewport.width)
-            .h(viewport.height)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.close_rate_menu_by(true, window, cx);
-                }),
-            )
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        deferred(
-            div()
-                .child(
-                    gpui::anchored()
-                        .position(point(px(0.), px(0.)))
-                        .child(scrim),
+        let mut layer = div();
+        if open {
+            let scrim = div()
+                .id(VIDEO_RATE_SCRIM_SELECTOR)
+                .debug_selector(|| VIDEO_RATE_SCRIM_SELECTOR.to_owned())
+                .occlude()
+                .w(viewport.width)
+                .h(viewport.height)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.close_rate_menu_by(true, window, cx);
+                    }),
                 )
-                .child(
-                    gpui::anchored()
-                        .position(anchor)
-                        .anchor(gpui::Anchor::BottomRight)
-                        .snap_to_window()
-                        .child(menu),
-                ),
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+            layer = layer.child(
+                gpui::anchored()
+                    .position(point(px(0.), px(0.)))
+                    .child(scrim),
+            );
+        }
+        deferred(
+            layer.child(
+                gpui::anchored()
+                    .position(anchor)
+                    .anchor(gpui::Anchor::BottomRight)
+                    .snap_to_window()
+                    .child(menu),
+            ),
         )
         .with_priority(crate::ui::layers::priority::LIGHTBOX_POPOVER)
         .into_any_element()

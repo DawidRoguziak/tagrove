@@ -21,13 +21,17 @@
 
 use std::time::Duration;
 
-use crate::search::text::js_trim;
+use crate::{search::text::js_trim, theme::MOTION};
 
 /// The controls fade after this long without activity.
-pub const ACTIVITY_TIMEOUT: Duration = Duration::from_millis(3000);
-/// The side panel keeps its column for this long while it slides out.
-pub const SIDEBAR_EXIT: Duration = Duration::from_millis(200);
-/// How long the copy button shows that the group name was copied.
+pub const ACTIVITY_TIMEOUT: Duration = MOTION.delays.lightbox_idle;
+/// The narrow overlay drawer enters over this duration (`150ms`).
+pub const DRAWER_ENTER: Duration = MOTION.durations.panel;
+/// The narrow overlay drawer keeps its layer while it slides out (`110ms`).
+pub const SIDEBAR_EXIT: Duration = MOTION.durations.snappy;
+/// Docked inspector content fades in over this duration when reopened (`110ms`).
+pub const DOCKED_CONTENT_FADE: Duration = MOTION.durations.snappy;
+/// How long the copy button shows that the group name or file path was copied.
 pub const COPY_CONFIRMATION: Duration = Duration::from_millis(1600);
 /// `(max-width: 767px)`: up to this window width the side panel is a drawer that
 /// starts closed.
@@ -107,15 +111,20 @@ impl Sidebar {
         }
     }
 
-    /// Applies a change and starts or ends the retention of the column.
+    /// Applies a change and starts or ends the retention of the panel.
+    ///
+    /// Docked mode (`!narrow`) snaps width immediately (zero column retention) to avoid
+    /// per-frame stage reflow; narrow overlay drawer mode retains its layer while sliding
+    /// out (`SIDEBAR_EXIT`, or `0ms` under reduced motion).
     fn change(&mut self, now: Duration, change: impl FnOnce(&mut Self)) {
         let before = self.open();
+        let was_narrow = self.narrow;
         change(self);
         let after = self.open();
         if after {
             self.retained = Retained::Yes;
         } else if before {
-            let exit = if self.reduced_motion {
+            let exit = if self.reduced_motion || (!self.narrow && !was_narrow) {
                 Duration::ZERO
             } else {
                 SIDEBAR_EXIT
@@ -379,6 +388,62 @@ impl GroupClipboard {
     }
 }
 
+/// The "Copy full path" button of the Information section: confirms a copy for
+/// [`COPY_CONFIRMATION`] (`1600ms`), unless the path or selected asset changed meanwhile.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PathClipboard {
+    path: String,
+    asset_id: i64,
+    confirmed_until: Option<Duration>,
+    disposed: bool,
+}
+
+impl PathClipboard {
+    pub fn new(path: impl Into<String>, asset_id: i64) -> Self {
+        Self {
+            path: path.into(),
+            asset_id,
+            confirmed_until: None,
+            disposed: false,
+        }
+    }
+
+    pub fn sync(&mut self, path: &str, asset_id: i64) {
+        if self.path == path && self.asset_id == asset_id {
+            return;
+        }
+        self.path = path.to_owned();
+        self.asset_id = asset_id;
+        self.confirmed_until = None;
+    }
+
+    pub fn can_copy(&self) -> bool {
+        !self.path.is_empty()
+    }
+
+    pub fn confirmed(&self, now: Duration) -> bool {
+        self.confirmed_until.is_some_and(|until| now < until)
+    }
+
+    pub fn deadline(&self, now: Duration) -> Option<Duration> {
+        self.confirmed_until.filter(|until| now < *until)
+    }
+
+    /// Marks the path copied and returns the text to place on the clipboard.
+    pub fn copy(&mut self, now: Duration) -> Option<String> {
+        if self.disposed || !self.can_copy() {
+            return None;
+        }
+        self.confirmed_until = Some(now + COPY_CONFIRMATION);
+        Some(self.path.clone())
+    }
+
+    pub fn dispose(&mut self) {
+        self.disposed = true;
+        self.confirmed_until = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -441,15 +506,15 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_follows_the_breakpoint_until_a_choice_and_keeps_its_column_while_closing() {
+    fn the_panel_follows_the_breakpoint_until_a_choice_and_drawer_retains_while_closing() {
         let mut sidebar = Sidebar::new(false, false);
         assert!(sidebar.open());
 
         sidebar.set_narrow(true, ms(0));
         assert!(!sidebar.open());
-        assert!(sidebar.occupied(ms(199)));
-        assert_eq!(sidebar.deadline(ms(199)), Some(ms(200)));
-        assert!(!sidebar.occupied(ms(200)));
+        assert!(sidebar.occupied(ms(109)));
+        assert_eq!(sidebar.deadline(ms(109)), Some(ms(110)));
+        assert!(!sidebar.occupied(ms(110)));
 
         sidebar.show(ms(300));
         sidebar.set_narrow(false, ms(400));
@@ -467,8 +532,17 @@ mod tests {
     }
 
     #[test]
-    fn reduced_motion_gives_the_column_back_at_once() {
-        let mut sidebar = Sidebar::new(false, true);
+    fn docked_sidebar_snaps_width_immediately_on_close() {
+        let mut sidebar = Sidebar::new(false, false);
+        sidebar.hide(ms(50));
+        assert!(!sidebar.occupied(ms(50)));
+        assert_eq!(sidebar.deadline(ms(50)), None);
+    }
+
+    #[test]
+    fn reduced_motion_gives_the_drawer_back_at_once() {
+        let mut sidebar = Sidebar::new(true, true);
+        sidebar.show(ms(10));
         sidebar.hide(ms(50));
         assert!(!sidebar.occupied(ms(50)));
     }
@@ -542,23 +616,25 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_has_no_deadline_once_its_column_is_given_back() {
-        let mut sidebar = Sidebar::new(false, false);
-        assert_eq!(sidebar.deadline(ms(0)), None, "an open panel");
+    fn the_panel_has_no_deadline_once_its_drawer_has_slid_out() {
+        let mut sidebar = Sidebar::new(true, false);
+        sidebar.show(ms(0));
+        assert_eq!(sidebar.deadline(ms(0)), None, "an open drawer");
 
         sidebar.hide(ms(100));
-        assert_eq!(sidebar.deadline(ms(100)), Some(ms(300)));
-        assert_eq!(sidebar.deadline(ms(299)), Some(ms(300)));
-        assert!(!sidebar.occupied(ms(300)));
-        assert_eq!(sidebar.deadline(ms(300)), None);
+        assert_eq!(sidebar.deadline(ms(100)), Some(ms(210)));
+        assert_eq!(sidebar.deadline(ms(209)), Some(ms(210)));
+        assert!(!sidebar.occupied(ms(210)));
+        assert_eq!(sidebar.deadline(ms(210)), None);
         assert_eq!(sidebar.deadline(ms(60_000)), None);
         assert_eq!(frames_until_quiet(ms(100), |now| sidebar.deadline(now)), 1);
 
         sidebar.show(ms(400));
         assert_eq!(sidebar.deadline(ms(400)), None, "opened again");
 
-        // With reduced motion the column is given back in the frame of the close.
-        let mut still = Sidebar::new(false, true);
+        // With reduced motion the drawer closes in the same frame.
+        let mut still = Sidebar::new(true, true);
+        still.show(ms(10));
         still.hide(ms(50));
         assert_eq!(still.deadline(ms(50)), None);
         assert_eq!(frames_until_quiet(ms(50), |now| still.deadline(now)), 0);
@@ -589,17 +665,22 @@ mod tests {
     }
 
     #[test]
-    fn reduced_motion_switched_on_while_open_gives_the_column_back_at_once() {
-        let mut sidebar = Sidebar::new(false, false);
+    fn reduced_motion_switched_on_while_open_gives_the_drawer_back_at_once() {
+        let mut sidebar = Sidebar::new(true, false);
+        sidebar.show(ms(0));
         sidebar.set_reduced_motion(true);
         sidebar.hide(ms(50));
         assert!(!sidebar.occupied(ms(50)));
         assert_eq!(sidebar.deadline(ms(50)), None);
 
-        let mut moving = Sidebar::new(false, true);
+        let mut moving = Sidebar::new(true, true);
+        moving.show(ms(0));
         moving.set_reduced_motion(false);
         moving.hide(ms(50));
-        assert!(moving.occupied(ms(50)), "the slide takes its time again");
+        assert!(
+            moving.occupied(ms(50)),
+            "the drawer slide takes its time again"
+        );
     }
 
     #[test]

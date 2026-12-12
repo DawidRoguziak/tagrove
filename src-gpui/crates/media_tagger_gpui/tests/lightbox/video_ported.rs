@@ -203,9 +203,10 @@ fn consumes_fullscreen_escape_without_closing_or_replacing_playback(cx: &mut Tes
 
 /// LightboxVideo.test.tsx, "consumes fullscreen Escape …", narrow=true, and "routes
 /// native Escape through confirmation, drawer and lightbox priority": in a narrow
-/// window the delete button opens the drawer with the confirmation over the playing
-/// video (nothing native hides, ADR 0057); Escape closes the confirmation, then the
-/// drawer, then the lightbox, which closes the session.
+/// window the delete button opens the anchored Delete Confirmation popover without
+/// opening the collapsed drawer (ADR 0086; nothing native hides, ADR 0057); Escape
+/// closes the confirmation first, then opening the drawer and pressing Escape closes
+/// the drawer before the lightbox, which closes the session.
 #[gpui::test]
 fn routes_escape_through_confirmation_drawer_and_lightbox_in_a_narrow_window(
     cx: &mut TestAppContext,
@@ -222,7 +223,10 @@ fn routes_escape_through_confirmation_drawer_and_lightbox_in_a_narrow_window(
 
     click(lightbox::DELETE_ID, &mut cx);
     settle(&fixture, &mut cx);
-    assert!(drawn(lightbox::SIDEBAR_SELECTOR, &mut cx));
+    assert!(
+        !drawn(lightbox::SIDEBAR_SELECTOR, &mut cx),
+        "Delete popover must not force the collapsed narrow drawer open"
+    );
     assert!(view.read_with(&cx, |view, _| view
         .session()
         .is_some_and(|session| session.confirm().is_open())));
@@ -233,10 +237,13 @@ fn routes_escape_through_confirmation_drawer_and_lightbox_in_a_narrow_window(
     assert!(view.read_with(&cx, |view, _| view
         .session()
         .is_some_and(|session| !session.confirm().is_open())));
-    assert!(
-        drawn(lightbox::SIDEBAR_SELECTOR, &mut cx),
-        "the drawer stays"
-    );
+    assert_eq!(selected_id(&window, &cx), Some(1));
+
+    click(lightbox::TRIGGER_ID, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    settle(&fixture, &mut cx);
+    assert!(drawn(lightbox::SIDEBAR_SELECTOR, &mut cx));
+
     cx.simulate_keystrokes("escape");
     // The drawer slides out.
     cx.executor().advance_clock(Duration::from_millis(300));

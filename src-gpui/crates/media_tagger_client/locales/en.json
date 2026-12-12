@@ -320,7 +320,18 @@
     "retryAssetDetails": "Retry loading details",
     "saveFailedTitle": "Could not save change",
     "favoriteSaveFailed": "The favorite change was not saved. Use the favorite button to retry.",
-    "mediaGroupSaveFailed": "The media group change was not saved. Your values remain available; choose Apply to retry."
+    "mediaGroupSaveFailed": "The media group change was not saved. Your values remain available; choose Apply to retry.",
+    "mediaGroupUnassigned": "Unassigned",
+    "tagCount_one": "{{formattedCount}} tag",
+    "tagCount_few": "{{formattedCount}} tags",
+    "tagCount_many": "{{formattedCount}} tags",
+    "tagCount_other": "{{formattedCount}} tags",
+    "collapseAll": "Collapse all",
+    "expandAll": "Expand all",
+    "filterCategoriesPlaceholder": "Filter categories or tags…",
+    "filterCategoriesAria": "Filter tag categories",
+    "generalCategory": "General",
+    "copyFullPath": "Copy full path"
   },
   "settings": {
     "page": {
@@ -818,6 +829,8 @@
     "exportBackup": "Full database backup",
     "exportBackupHint": "Snapshot of SQLite library and roots",
     "restoreBackup": "Restore database backup",
-    "restoreBackupHint": "Replaces library — asks confirmation first"
+    "restoreBackupHint": "Replaces library — asks confirmation first",
+    "fullscreen": "Fullscreen",
+    "exitFullscreen": "Exit fullscreen"
   }
 }

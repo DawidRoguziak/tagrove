@@ -320,7 +320,18 @@
     "retryAssetDetails": "Повторить загрузку сведений",
     "saveFailedTitle": "Не удалось сохранить изменение",
     "favoriteSaveFailed": "Изменение избранного не сохранено. Используйте кнопку избранного, чтобы повторить попытку.",
-    "mediaGroupSaveFailed": "Изменение медиагруппы не сохранено. Значения остались в полях; нажмите «Применить», чтобы повторить попытку."
+    "mediaGroupSaveFailed": "Изменение медиагруппы не сохранено. Значения остались в полях; нажмите «Применить», чтобы повторить попытку.",
+    "mediaGroupUnassigned": "Не назначена",
+    "tagCount_one": "{{formattedCount}} тег",
+    "tagCount_few": "{{formattedCount}} тега",
+    "tagCount_many": "{{formattedCount}} тегов",
+    "tagCount_other": "{{formattedCount}} тега",
+    "collapseAll": "Свернуть все",
+    "expandAll": "Развернуть все",
+    "filterCategoriesPlaceholder": "Фильтр категорий и тегов…",
+    "filterCategoriesAria": "Фильтр категорий тегов",
+    "generalCategory": "Общие",
+    "copyFullPath": "Копировать полный путь"
   },
   "settings": {
     "page": {
@@ -818,6 +829,8 @@
     "exportBackup": "Полная копия БД",
     "exportBackupHint": "Снимок базы SQLite и списка папок",
     "restoreBackup": "Восстановить копию БД",
-    "restoreBackupHint": "Заменяет библиотеку после подтверждения"
+    "restoreBackupHint": "Заменяет библиотеку после подтверждения",
+    "fullscreen": "Полный экран",
+    "exitFullscreen": "Выйти из полного экрана"
   }
 }

@@ -49,6 +49,15 @@ impl ModalMotion {
         exit_ease: MOTION.easings.ease_in,
         enter_slide_y: 0.0,
     };
+    /// Anchored popovers such as Lightbox Delete Confirmation and Video Speed menu
+    /// (`130ms out / 90ms in`, `+4px -> 0` upward settle).
+    pub const POPOVER: Self = Self {
+        entrance: MOTION.durations.popover_enter,
+        exit: Duration::from_millis(90),
+        ease: MOTION.easings.out,
+        exit_ease: MOTION.easings.ease_in,
+        enter_slide_y: MOTION.distances.popover_slide_y,
+    };
 }
 
 impl Default for ModalMotion {

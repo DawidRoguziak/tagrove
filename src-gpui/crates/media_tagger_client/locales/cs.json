@@ -320,7 +320,18 @@
     "retryAssetDetails": "Znovu načíst podrobnosti",
     "saveFailedTitle": "Změnu se nepodařilo uložit",
     "favoriteSaveFailed": "Změna oblíbených nebyla uložena. Zkuste to znovu tlačítkem oblíbených.",
-    "mediaGroupSaveFailed": "Změna skupiny médií nebyla uložena. Hodnoty zůstaly zachovány; zkuste znovu tlačítkem Použít."
+    "mediaGroupSaveFailed": "Změna skupiny médií nebyla uložena. Hodnoty zůstaly zachovány; zkuste znovu tlačítkem Použít.",
+    "mediaGroupUnassigned": "Nepřiřazeno",
+    "tagCount_one": "{{formattedCount}} štítek",
+    "tagCount_few": "{{formattedCount}} štítky",
+    "tagCount_many": "{{formattedCount}} štítku",
+    "tagCount_other": "{{formattedCount}} štítků",
+    "collapseAll": "Sbalit vše",
+    "expandAll": "Rozbalit vše",
+    "filterCategoriesPlaceholder": "Filtrovat kategorie nebo štítky…",
+    "filterCategoriesAria": "Filtrovat kategorie štítků",
+    "generalCategory": "Obecné",
+    "copyFullPath": "Kopírovat celou cestu"
   },
   "settings": {
     "page": {
@@ -818,6 +829,8 @@
     "exportBackup": "Úplná záloha databáze",
     "exportBackupHint": "Snímek SQLite knihovny a složek",
     "restoreBackup": "Obnovit zálohu databáze",
-    "restoreBackupHint": "Nahradí knihovnu — nejprve žádá potvrzení"
+    "restoreBackupHint": "Nahradí knihovnu — nejprve žádá potvrzení",
+    "fullscreen": "Celá obrazovka",
+    "exitFullscreen": "Ukončit celou obrazovku"
   }
 }

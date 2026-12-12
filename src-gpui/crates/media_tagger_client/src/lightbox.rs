@@ -66,8 +66,8 @@ pub use pan_zoom::{
     MAX_ZOOM_FACTOR, MIN_ZOOM_FACTOR, ZOOM_MULTIPLIER,
 };
 pub use presentation::{
-    is_narrow, Activity, CopyRequest, GroupClipboard, Sidebar, ACTIVITY_TIMEOUT, COPY_CONFIRMATION,
-    NARROW_MAX_WIDTH, SIDEBAR_EXIT,
+    is_narrow, Activity, CopyRequest, GroupClipboard, PathClipboard, Sidebar, ACTIVITY_TIMEOUT,
+    COPY_CONFIRMATION, DOCKED_CONTENT_FADE, DRAWER_ENTER, NARROW_MAX_WIDTH, SIDEBAR_EXIT,
 };
 pub use reduce::{
     decode_plan, file_plan, gif_plan, reduction_refusal, AreaReducer, Coding, DecodeBudget,
@@ -117,6 +117,13 @@ mod tests {
         "lightbox.addTag",
         "lightbox.tagInputPlaceholder",
         "lightbox.mediaGroup",
+        "lightbox.mediaGroupUnassigned",
+        "lightbox.collapseAll",
+        "lightbox.expandAll",
+        "lightbox.filterCategoriesPlaceholder",
+        "lightbox.filterCategoriesAria",
+        "lightbox.generalCategory",
+        "lightbox.copyFullPath",
         "lightbox.removeTagAria",
         "lightbox.infoHeading",
         "lightbox.type",

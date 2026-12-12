@@ -1,18 +1,17 @@
-//! The measures of the lightbox, in CSS pixels: the look of design v2 (plan
-//! new-design-v2, D19; `docs/design/mockups/media-detail.html`) over the layout and
-//! behaviour the lightbox had before it (`LightboxModal.tsx` and its parts).
+//! The measures of the lightbox, in CSS pixels: Precision Studio (Design System v3.1,
+//! `docs/design-v3/layouts.md` §2 & `docs/design-v3/prototypes/lightbox.html`).
 
 use super::media::StageKind;
 use crate::theme::Rgba;
 
-/// Tailwind's `sm` and `lg` breakpoints.
+/// Responsive breakpoints (`< 640px` compact, `>= 1024px` desktop).
 pub const BREAKPOINT_SM: f32 = 640.0;
 pub const BREAKPOINT_LG: f32 = 1024.0;
 
 /// The backdrop and the dialog on it.
 pub mod shell {
     use super::{Rgba, StageKind, BREAKPOINT_LG, BREAKPOINT_SM};
-    use crate::theme::ThemeTokens;
+    use crate::theme::{ThemeTokens, RADII};
 
     /// The stage behind a picture, which is the dialog's own fill (`stage_bg`).
     pub const fn stage_fill(tokens: &ThemeTokens) -> Rgba {
@@ -21,8 +20,8 @@ pub mod shell {
 
     /// The theme's scrim (`ThemeTokens::scrim`) at 62 %.
     pub const BACKDROP_PERCENT: u8 = 62;
-    /// The windowed dialog's corners (`RADII.lg`); a fullscreen dialog is square.
-    pub const RADIUS: f32 = 16.0;
+    /// The windowed dialog's corners (`RADII.lg = 12px`); a fullscreen dialog is square.
+    pub const RADIUS: f32 = RADII.lg;
     /// `w-[min(calc(100vw-40px),…)]` and `h-[min(calc(100dvh-40px),…)]`.
     pub const VIEWPORT_INSET: f32 = 40.0;
     pub const MAX_WIDTH: f32 = 1800.0;
@@ -61,8 +60,7 @@ pub mod shell {
     }
 }
 
-/// The video's surface: `--lightbox-video-surface` and the border of
-/// `.lightbox-shell--video`.
+/// The video's surface: dark `stage_bg` in both Light and Dark themes.
 pub mod video {
     use super::Rgba;
     use crate::theme::{Theme, ThemeName};
@@ -81,65 +79,61 @@ pub mod video {
             .text_primary
             .with_alpha_percent(14)
     }
-    /// `pt-11`: the strip above a windowed video that keeps the floating buttons
-    /// clear of the surface.
+    /// Strip above a windowed video keeping the floating buttons clear of the surface.
     pub const TOP_RESERVE: f32 = 44.0;
     /// The details notice sits above the player's controls: `bottom-[88px]`.
     pub const DETAILS_NOTICE_BOTTOM: f32 = 88.0;
 }
 
-/// The side panel (design v2, D19): 360 px with an `outline_variant` edge on its
-/// left, padding and gaps of 24.
+/// The collapsible right Inspector sidebar (Design v3.1): `328px` docked at `>= 768px`,
+/// overlay drawer below `768px`, `46px` header, Media Group & Information disclosures.
 pub mod sidebar {
     use super::Rgba;
-    use crate::theme::{TextStep, ThemeTokens, TYPOGRAPHY};
+    use crate::theme::{TextStep, ThemeTokens, CONTROL_HEIGHTS, LAYOUT, RADII, TYPOGRAPHY};
 
-    /// `grid-cols-[1fr_360px]` of `docs/design/mockups/media-detail.html`; a drawer
-    /// is `min(360px, 100%)` of the dialog.
-    pub const WIDTH: f32 = 360.0;
-    /// `p-gutter-xl`.
-    pub const PADDING: f32 = 24.0;
-    /// `gap-gutter-xl` between header, scrolling part and confirmation.
-    pub const GAP: f32 = 24.0;
-    /// The header: `gap-gutter-sm pb-gutter-lg border-b`, the file name in
-    /// `card-title` (14/20, 600).
+    /// Inspector width (`LAYOUT.lightbox_sidebar_width = 328px`).
+    pub const WIDTH: f32 = LAYOUT.lightbox_sidebar_width;
+    /// Header height (`46px`).
+    pub const HEADER_HEIGHT: f32 = 46.0;
+    pub const HEADER_PADDING_LEFT: f32 = 16.0;
+    pub const HEADER_PADDING_RIGHT: f32 = 12.0;
     pub const HEADER_GAP: f32 = 8.0;
-    pub const HEADER_PADDING_BOTTOM: f32 = 16.0;
-    pub const TITLE: TextStep = TYPOGRAPHY.card_title;
-    /// `gap-gutter-xs` between the header's round buttons, each `w-8 h-8`.
-    pub const HEADER_BUTTON_GAP: f32 = 4.0;
-    pub const BUTTON_SIZE: f32 = 32.0;
-    /// The section headings: `label-md` (13/18, 500).
-    pub const HEADING: TextStep = TYPOGRAPHY.label_md;
-    /// The scrolling part: `gap-gutter-xl` between the sections, and room for the
-    /// overlay scrollbar on the right.
-    pub const SECTION_GAP: f32 = 24.0;
+    pub const HEADER_BUTTON_GAP: f32 = 2.0;
+    pub const BUTTON_SIZE: f32 = CONTROL_HEIGHTS.sm;
+    pub const TITLE: TextStep = TYPOGRAPHY.label_md;
+    /// Section headings (`11/14 600` uppercase muted).
+    pub const HEADING: TextStep = TYPOGRAPHY.label_xs;
+    /// Scrollable middle workspace padding & gaps.
+    pub const PADDING_X: f32 = 14.0;
+    pub const PADDING_TOP: f32 = 12.0;
+    pub const PADDING_BOTTOM: f32 = 20.0;
+    pub const PADDING: f32 = 14.0;
+    pub const GAP: f32 = 0.0;
+    pub const SECTION_GAP: f32 = 14.0;
     pub const SCROLL_PADDING_RIGHT: f32 = 8.0;
-    /// A section: `gap-gutter-md` between its heading and its rows, `gap-gutter-sm`
-    /// inside a row.
-    pub const SECTION_INNER_GAP: f32 = 12.0;
-    pub const GROUP_GAP: f32 = 8.0;
-    /// The group fields and Apply: 36 px; the copy and generate buttons are 36 px
-    /// squares of radius 12 (`w-9 h-9 rounded-md`).
-    pub const FIELD_HEIGHT: f32 = 36.0;
-    pub const FIELD_BUTTON_SIZE: f32 = 36.0;
-    pub const FIELD_BUTTON_RADIUS: f32 = 12.0;
-    pub const FIELD_BUTTON_ICON: f32 = 18.0;
-    /// The tag section: `gap-gutter-md`.
-    pub const TAG_GAP: f32 = 12.0;
-    /// The Information toggle: `border-t pt-gutter-lg`, the heading and a chevron.
-    pub const INFO_TOGGLE_PADDING_TOP: f32 = 16.0;
-    pub const INFO_CHEVRON_SIZE: f32 = 18.0;
-    /// The drawer of a narrow window lies on the theme's scrim at 52 %.
+    pub const SECTION_INNER_GAP: f32 = 8.0;
+    pub const GROUP_GAP: f32 = 6.0;
+    pub const GROUP_BODY_PAD_TOP: f32 = 8.0;
+    /// Compact studio fields inside Media Group (`30px`) and square buttons (`30×30`, `r=6`).
+    pub const FIELD_HEIGHT: f32 = 30.0;
+    pub const FIELD_BUTTON_SIZE: f32 = 30.0;
+    pub const FIELD_BUTTON_RADIUS: f32 = RADII.sm;
+    pub const FIELD_BUTTON_ICON: f32 = 15.0;
+    /// Quick category filter height (`28px`).
+    pub const FILTER_HEIGHT: f32 = 28.0;
+    /// Tagging section gaps and bucket header height.
+    pub const TAG_GAP: f32 = 8.0;
+    pub const BUCKET_HEADER_HEIGHT: f32 = 30.0;
+    pub const BUCKET_PADDING_X: f32 = 9.0;
+    pub const BUCKET_BODY_PADDING_X: f32 = 8.0;
+    pub const BUCKET_BODY_PADDING_Y: f32 = 6.0;
+    /// Pinned bottom Information footer padding.
+    pub const INFO_FOOTER_PADDING_X: f32 = 10.0;
+    pub const INFO_FOOTER_PADDING_Y: f32 = 4.0;
+    /// Drawer scrim opacity percentage (`52%`).
     pub const SCRIM_PERCENT: u8 = 52;
-    /// `max-h-[calc(100dvh-100px)]` of the confirmation's box.
-    pub const CONFIRM_VIEWPORT_INSET: f32 = 100.0;
-
-    /// Below Tailwind's `sm` (a phone-sized window) the panel and its confirmation
-    /// keep the denser spacing the lightbox had before design v2, so that the drawer
-    /// still holds the header and the whole confirmation at 320 x 360.
+    /// Compact drawer horizontal padding (`16px` below `640px`).
     pub const COMPACT_PADDING: f32 = 16.0;
-    pub const COMPACT_GAP: f32 = 12.0;
 
     /// The panel's fill (`bg_surface`).
     pub const fn fill(tokens: &ThemeTokens) -> Rgba {
@@ -151,98 +145,103 @@ pub mod sidebar {
         WIDTH.min(shell_width).max(0.0)
     }
 
-    /// Whether a window `viewport_width` wide takes the denser spacing.
+    /// Whether a window `viewport_width` wide takes compact spacing (`< 640px`).
     pub fn compact(viewport_width: f32) -> bool {
         viewport_width < super::BREAKPOINT_SM
     }
 
-    /// The panel's padding in a window `viewport_width` wide.
-    pub fn padding(viewport_width: f32) -> f32 {
+    /// Horizontal padding of the sidebar body in a window `viewport_width` wide.
+    pub fn padding_x(viewport_width: f32) -> f32 {
         if compact(viewport_width) {
             COMPACT_PADDING
         } else {
-            PADDING
-        }
-    }
-
-    /// The gap between header, scrolling part and confirmation.
-    pub fn gap(viewport_width: f32) -> f32 {
-        if compact(viewport_width) {
-            COMPACT_GAP
-        } else {
-            GAP
+            PADDING_X
         }
     }
 }
 
-/// The Information rows: `grid-cols-[100px_1fr] gap-y-2`, labels in `body-sm` and
-/// values in `mono-sm`.
+/// The Information rows: 2-column table (`82px` label column + `mono_sm` values).
 pub mod info {
     use crate::theme::{TextStep, TYPOGRAPHY};
 
-    /// Between the toggle and the rows (`gap-gutter-sm`).
-    pub const GAP: f32 = 8.0;
-    pub const LABEL_WIDTH: f32 = 100.0;
-    pub const ROW_GAP: f32 = 8.0;
+    pub const GAP: f32 = 6.0;
+    pub const LABEL_WIDTH: f32 = 82.0;
+    pub const ROW_GAP: f32 = 6.0;
+    pub const CONTENT_PADDING_X: f32 = 6.0;
+    pub const CONTENT_PADDING_TOP: f32 = 8.0;
+    pub const CONTENT_PADDING_BOTTOM: f32 = 10.0;
     pub const LABEL: TextStep = TYPOGRAPHY.body_sm;
     pub const VALUE: TextStep = TYPOGRAPHY.mono_sm;
 }
 
-/// The delete confirmation: a card with an `error` edge on `error_container` at 30 %,
-/// as the settings' danger zone (D17).
+/// Anchored Delete Confirmation Popover (`280px`, positioned `8px` above `🗑`).
 pub mod confirm {
-    pub const GAP: f32 = 12.0;
-    pub const PADDING: f32 = 16.0;
-    pub const RADIUS: f32 = 12.0;
-    pub const BORDER_PERCENT: u8 = 60;
-    pub const BACKGROUND_PERCENT: u8 = 30;
-    /// `body-md`: 13/19.
-    pub const DESCRIPTION_SIZE: f32 = 13.0;
-    pub const DESCRIPTION_LINE_HEIGHT: f32 = 19.0 / 13.0;
-    /// Between the label and the field; the field is as high as the panel's.
-    pub const FIELD_GAP: f32 = 6.0;
-    pub const FIELD_HEIGHT: f32 = 36.0;
-    /// Between Cancel and Confirm.
+    use crate::theme::{LAYOUT, RADII, TYPOGRAPHY};
+
+    /// Popover width (`LAYOUT.lightbox_delete_popover_width = 280px`).
+    pub const WIDTH: f32 = LAYOUT.lightbox_delete_popover_width;
+    /// Vertical gap above the delete button (`8px`).
+    pub const ANCHOR_GAP: f32 = 8.0;
+    pub const RADIUS: f32 = RADII.md;
+    pub const PADDING_X: f32 = 14.0;
+    pub const PADDING_Y: f32 = 12.0;
+    pub const GAP: f32 = 10.0;
+    /// `body-md`: 13/19 (used for notice modal and readable confirmation descriptions).
+    pub const DESCRIPTION_SIZE: f32 = TYPOGRAPHY.body_md.size;
+    pub const DESCRIPTION_LINE_HEIGHT: f32 = TYPOGRAPHY.body_md.line_height;
+    /// Compact popover body copy (`body-sm`: 12/17).
+    pub const POPOVER_DESC_SIZE: f32 = TYPOGRAPHY.body_sm.size;
+    pub const POPOVER_DESC_LINE_HEIGHT: f32 =
+        TYPOGRAPHY.body_sm.size * TYPOGRAPHY.body_sm.line_height;
+    /// Between the label and the field (`4px`); `30px` compact input (`input-sm`).
+    pub const FIELD_GAP: f32 = 4.0;
+    pub const FIELD_HEIGHT: f32 = 30.0;
+    /// Between Cancel and Confirm (`8px`).
     pub const BUTTON_GAP: f32 = 8.0;
-    /// The denser box of a phone-sized window (`sidebar::compact`).
-    pub const COMPACT_GAP: f32 = 8.0;
-    pub const COMPACT_PADDING: f32 = 12.0;
 }
 
-/// The action rail: a pill (`rounded-full px-4 py-2 gap-gutter-sm`) of round 36 px
-/// buttons, with thin dividers between favourite and reset, the summary, and
-/// fullscreen and delete.
+/// Consolidated bottom Action Rail (`38px`, `RADII.md = 8px`, `bg_elevated`, `border_default`,
+/// `shadows.lg`): `[ ♥ ⊞ 155% ] | [ ‹ 3 / 30 › ] | [ ⛶ 🗑 ]`.
+/// Compact layout below `640px`: 2-row card (`RADII.lg = 12px`) with nav on row 1, actions on row 2.
 pub mod rail {
-    use crate::theme::{TextStep, TYPOGRAPHY};
+    use crate::theme::{TextStep, CONTROL_HEIGHTS, MOTION, RADII, TYPOGRAPHY};
 
-    /// The row the pill sits in: `padding: 12px 16px 16px`.
-    pub const ROW_PADDING_TOP: f32 = 12.0;
+    /// Rail card height in single-row mode (`38px`).
+    pub const HEIGHT: f32 = 38.0;
+    /// Outer row clearance so the stage reserves `72px` below media (`18 + 38 + 16 = 72`).
+    pub const ROW_PADDING_TOP: f32 = 18.0;
     pub const ROW_PADDING_X: f32 = 16.0;
     pub const ROW_PADDING_BOTTOM: f32 = 16.0;
-    pub const ISLAND_GAP: f32 = 8.0;
-    pub const ISLAND_PADDING_Y: f32 = 8.0;
-    pub const ISLAND_PADDING_X: f32 = 16.0;
-    pub const BUTTON_SIZE: f32 = 36.0;
-    /// `h-5 w-px mx-1` in `outline_variant`.
-    pub const DIVIDER_HEIGHT: f32 = 20.0;
-    pub const DIVIDER_MARGIN_X: f32 = 4.0;
-    /// The summary: `gap-gutter-sm px-2`, the numbers in `mono-sm` and the kind as a
-    /// pill badge.
-    pub const SUMMARY_GAP: f32 = 8.0;
-    pub const SUMMARY_PADDING_X: f32 = 8.0;
+    pub const ISLAND_GAP: f32 = 4.0;
+    pub const ISLAND_PADDING_X: f32 = 8.0;
+    pub const ISLAND_PADDING_Y: f32 = 4.0;
+    pub const RADIUS: f32 = RADII.md;
+    pub const COMPACT_RADIUS: f32 = RADII.lg;
+    /// Standard icon button side (`28×28`, `RADII.sm = 6px`).
+    pub const BUTTON_SIZE: f32 = CONTROL_HEIGHTS.sm;
+    /// Vertical separator `1px × 16px`.
+    pub const DIVIDER_HEIGHT: f32 = 16.0;
+    pub const DIVIDER_MARGIN_X: f32 = 2.0;
+    /// Center navigation cluster (`[ ‹ 3 / 30 › ]`).
+    pub const NAV_CLUSTER_GAP: f32 = 2.0;
+    pub const COUNTER_MIN_WIDTH: f32 = 52.0;
+    pub const COUNTER_HEIGHT: f32 = 26.0;
+    pub const COUNTER_PADDING_X: f32 = 6.0;
     pub const SUMMARY_TEXT: TextStep = TYPOGRAPHY.mono_sm;
-    /// `transition-opacity duration-200` of the rail and of the floating buttons.
-    pub const FADE_MS: u64 = 200;
-    /// `@media (max-width: 599px)`: up to this window width the rail is compact: the
-    /// row's padding is 8, the island's gap and padding are 4, the summary takes a row
-    /// of its own above the buttons, there are no dividers, and the two rows sit in a
-    /// card of radius 16 rather than a pill.
-    pub const COMPACT_MAX_WIDTH: f32 = 599.0;
+    /// Transient zoom badge (`155%`, visible only when `zoom > 100%`).
+    pub const ZOOM_BADGE_HEIGHT: f32 = 20.0;
+    pub const ZOOM_BADGE_PADDING_X: f32 = 6.0;
+    /// Auto-fade reveal (`120ms ease-out`) and fade-out (`180ms ease-in`).
+    pub const FADE_REVEAL_MS: u64 = MOTION.durations.idle_reveal.as_millis() as u64;
+    pub const FADE_OUT_MS: u64 = MOTION.durations.idle_fade.as_millis() as u64;
+    /// Compact 2-row card below `640px`.
+    pub const COMPACT_MAX_WIDTH: f32 = 639.0;
     pub const COMPACT_ROW_PADDING: f32 = 8.0;
     pub const COMPACT_ISLAND_GAP: f32 = 4.0;
-    pub const COMPACT_ISLAND_PADDING: f32 = 4.0;
+    pub const COMPACT_ISLAND_PADDING_X: f32 = 8.0;
+    pub const COMPACT_ISLAND_PADDING_Y: f32 = 6.0;
 
-    /// Whether the rail is compact in a window `viewport_width` wide.
+    /// Whether the rail uses the compact 2-row layout (`< 640px`).
     pub fn compact(viewport_width: f32) -> bool {
         viewport_width <= COMPACT_MAX_WIDTH
     }
@@ -250,27 +249,26 @@ pub mod rail {
 
 /// What floats over the media column.
 pub mod floating {
-    /// The reopen and close buttons: `right-3 top-1.5 gap-2`, each a 32 px circle on
-    /// `surface_container_high` at 90 % with an `outline_variant` edge.
-    pub const CONTROLS_RIGHT: f32 = 12.0;
-    pub const CONTROLS_TOP: f32 = 6.0;
-    pub const CONTROLS_GAP: f32 = 8.0;
+    use crate::theme::RADII;
+
+    /// Floating reopen & close pills (`32×32`, `RADII.sm = 6px`, `stage_control_*`).
+    pub const CONTROLS_RIGHT: f32 = 14.0;
+    pub const CONTROLS_TOP: f32 = 14.0;
+    pub const CONTROLS_GAP: f32 = 6.0;
     pub const CONTROL_SIZE: f32 = 32.0;
-    pub const CONTROL_FILL_PERCENT: u8 = 90;
-    /// The favorite and group failures: `left-3 top-3 gap-2
-    /// max-w-[min(28rem,calc(100%-6rem))]`.
+    pub const CONTROL_RADIUS: f32 = RADII.sm;
+    /// The favorite and group failures.
     pub const ALERTS_INSET: f32 = 12.0;
     pub const ALERTS_GAP: f32 = 8.0;
     pub const ALERTS_MAX_WIDTH: f32 = 448.0;
     pub const ALERTS_SIDE_RESERVE: f32 = 96.0;
-    /// The navigation notice: a card of radius 12 at the bottom left with the
-    /// island's fill and shadow, its Retry 12 px after the text.
+    /// The navigation notice: sits bottom-left above the action rail.
     pub const NOTICE_INSET: f32 = 12.0;
+    pub const NOTICE_BOTTOM: f32 = 76.0;
     pub const NOTICE_PADDING: f32 = 12.0;
-    pub const NOTICE_RADIUS: f32 = 12.0;
+    pub const NOTICE_RADIUS: f32 = RADII.md;
     pub const NOTICE_BUTTON_MARGIN: f32 = 12.0;
-    /// The details notice beside a shown medium: `left-4 bottom-4 gap-3 px-3 py-2`, a
-    /// warning alert (`controls::alert_visuals`).
+    /// The details notice beside a shown medium.
     pub const DETAILS_NOTICE_INSET: f32 = 16.0;
     pub const DETAILS_NOTICE_GAP: f32 = 12.0;
     pub const DETAILS_NOTICE_PADDING_X: f32 = 12.0;
@@ -284,25 +282,36 @@ pub mod floating {
     }
 }
 
-/// The media stage.
+/// The media stage: unobstructed darkroom canvas with zero side arrows (`16–20px` horizontal margin).
 pub mod stage {
-    /// The centred notices: `p-6` around, `px-5 py-4` inside, `gap-3` before a
-    /// button; their colours are those of a warning or error alert
-    /// (`controls::alert_visuals`).
+    /// Horizontal margin around media on normal viewports (`20px`, `16px` compact).
+    pub const MARGIN_X: f32 = 20.0;
+    pub const COMPACT_MARGIN_X: f32 = 16.0;
+    /// Top breathing room above media (`18px`).
+    pub const MARGIN_TOP: f32 = 18.0;
+    /// Reserved bottom clearance above the Action Rail (`72px` total with rail row).
+    pub const BOTTOM_CLEARANCE: f32 = 72.0;
+    /// Centred notices.
     pub const NOTICE_MARGIN: f32 = 24.0;
     pub const NOTICE_PADDING_X: f32 = 20.0;
     pub const NOTICE_PADDING_Y: f32 = 16.0;
     pub const NOTICE_GAP: f32 = 12.0;
-    /// The spinner while the details load: `h-[34px] w-[34px] border-[3px]`.
+    /// The spinner while the details load.
     pub const SPINNER_SIZE: f32 = 34.0;
-    /// The GIF chip sits this far from the stage's top left corner.
-    pub const CHIP_INSET: f32 = 12.0;
-    /// The video placeholder: the poster is at most this share of the stage, with
-    /// the label and the metadata lines under it.
+    /// The video placeholder.
     pub const POSTER_SHARE: f32 = 0.6;
     pub const PLACEHOLDER_GAP: f32 = 12.0;
     pub const PLACEHOLDER_LINE_GAP: f32 = 4.0;
     pub const PLACEHOLDER_TEXT_PERCENT: u8 = 72;
+
+    /// Horizontal stage margin for `viewport_width` (`16px` below 640px, `20px` otherwise).
+    pub fn margin_x(viewport_width: f32) -> f32 {
+        if viewport_width < super::BREAKPOINT_SM {
+            COMPACT_MARGIN_X
+        } else {
+            MARGIN_X
+        }
+    }
 
     /// The largest box of the poster in a stage of this size.
     pub fn poster_box(stage_width: f32, stage_height: f32) -> (f32, f32) {
@@ -333,6 +342,7 @@ pub mod stage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::RADII;
 
     #[test]
     fn the_dialog_keeps_twenty_pixels_around_itself_up_to_its_largest_size() {
@@ -354,25 +364,28 @@ mod tests {
         let line = confirm::DESCRIPTION_SIZE * confirm::DESCRIPTION_LINE_HEIGHT;
         assert!((line - body_md.line_height_px()).abs() < 1e-4, "{line}");
         assert!((line - 19.0).abs() < 1e-4, "{line}");
+        assert_eq!(confirm::WIDTH, 280.0);
+        assert_eq!(confirm::ANCHOR_GAP, 8.0);
+        assert_eq!(confirm::RADIUS, RADII.md);
     }
 
-    /// Design v2 (D19): the panel is 360 px wide beside the media from 768 px on, and
+    /// Design v3.1: the inspector is 328 px wide beside the media from 768 px on, and
     /// a drawer of at most the dialog's width below that.
     #[test]
     fn the_drawer_is_never_wider_than_the_dialog() {
-        assert_eq!(sidebar::WIDTH, 360.0);
+        assert_eq!(sidebar::WIDTH, 328.0);
+        assert_eq!(sidebar::HEADER_HEIGHT, 46.0);
         assert!(crate::lightbox::is_narrow(767.0) && !crate::lightbox::is_narrow(768.0));
-        assert_eq!(sidebar::width(1400.0), 360.0);
-        assert_eq!(sidebar::width(360.0), 360.0);
-        assert_eq!((sidebar::padding(640.0), sidebar::gap(640.0)), (24.0, 24.0));
-        assert_eq!((sidebar::padding(639.0), sidebar::gap(639.0)), (16.0, 12.0));
+        assert_eq!(sidebar::width(1400.0), 328.0);
+        assert_eq!(sidebar::width(328.0), 328.0);
+        assert_eq!(sidebar::padding_x(640.0), 14.0);
+        assert_eq!(sidebar::padding_x(639.0), 16.0);
         assert_eq!(sidebar::width(300.0), 300.0);
         assert_eq!(floating::alerts_max_width(1060.0), 448.0);
         assert_eq!(floating::alerts_max_width(400.0), 304.0);
     }
 
-    /// The stage and the panel are a step apart in both modes (the mockup's `main`
-    /// and `aside`).
+    /// The stage uses `stage_bg` and the inspector uses `bg_surface` across all 8 themes.
     #[test]
     fn the_stage_and_the_panel_take_the_mockups_containers() {
         use crate::theme::Theme;
@@ -383,7 +396,14 @@ mod tests {
             assert_eq!(shell::stage_fill(tokens), roles.stage_bg);
             assert_eq!(sidebar::fill(tokens), roles.bg_surface);
         }
-        assert_eq!(shell::RADIUS, 16.0);
+        assert_eq!(shell::RADIUS, RADII.lg);
+        assert_eq!(rail::HEIGHT, 38.0);
+        assert_eq!(rail::RADIUS, RADII.md);
+        assert_eq!(rail::COMPACT_RADIUS, RADII.lg);
+        assert_eq!(
+            rail::ROW_PADDING_TOP + rail::HEIGHT + rail::ROW_PADDING_BOTTOM,
+            stage::BOTTOM_CLEARANCE
+        );
     }
 
     #[test]
@@ -425,13 +445,15 @@ mod tests {
         assert_eq!(video::surface(indigo).to_rgb_u32(), 0x06070a);
     }
 
-    /// `@media (max-width: 599px)`.
+    /// Compact 2-row Action Rail below `640px`.
     #[test]
-    fn the_rail_is_compact_up_to_599_pixels() {
+    fn the_rail_is_compact_below_640_pixels() {
         assert!(rail::compact(320.0));
-        assert!(rail::compact(599.0));
-        assert!(!rail::compact(600.0));
+        assert!(rail::compact(639.0));
+        assert!(!rail::compact(640.0));
         assert!(!rail::compact(1440.0));
+        assert_eq!(stage::margin_x(639.0), 16.0);
+        assert_eq!(stage::margin_x(640.0), 20.0);
     }
 
     #[test]

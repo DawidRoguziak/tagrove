@@ -24,7 +24,7 @@ video in [the video](#the-video); animated pictures follow
 | --- | --- |
 | `model.rs` | `Lightbox` with `LightboxCommand`, `LightboxInput`, `LightboxEffect`, `LightboxEvent`, the selection `SelectedAsset` and the read view `LightboxView` |
 | `intents.rs` | tag intents, their rebase, and the pending writes |
-| `presentation.rs` | `Sidebar`, `Activity`, `GroupClipboard` |
+| `presentation.rs` | `Sidebar`, `Activity`, `GroupClipboard`, `PathClipboard` |
 | `delete_confirm.rs` | `DeleteConfirm`, `DeleteNotice` |
 | `bulk::parse_media_group_order` | the order draft, shared with the bulk dock |
 
@@ -104,11 +104,13 @@ video in [the video](#the-video); animated pictures follow
   return a moment after `now` or nothing: once the moment has come the state has changed
   (`occupied(now)`, `visible(now)` and `confirmed(now)` read the same clock) and no deadline
   is left until a call starts a new one, so a view that draws, asks with the time of that
-  frame and arms one timer for the earliest answer cannot spin. The panel
-  follows the 767 px breakpoint until an explicit choice and keeps its column for 200 ms while
-  it closes (0 with reduced motion); the controls hide 3 s after the last pointer movement,
-  press, wheel, scroll or key and stay on a touch device; a copy of the group name is confirmed
-  for 1600 ms. `DeleteConfirm` compares the typed text with
+  frame and arms one timer for the earliest answer cannot spin. The panel follows the
+  767 px breakpoint until an explicit choice (instant width + 110 ms content fade when
+  docked; 150 ms enter / 110 ms exit slide + opacity as a narrow drawer, 0 with reduced
+  motion); the controls hide 3 s after the last pointer movement, press, wheel, scroll or
+  key (120 ms ease-out reveal / 180 ms ease-in fade-out, paused while hovering the Action
+  Rail or while the Delete Popover is open, and staying on a touch device); copies of the
+  group name or file path are confirmed for 1600 ms. `DeleteConfirm` compares the typed text with
   `lightbox.deleteConfirm.confirmWord` trimmed and without regard to case; a running deletion
   locks its exits, a refusal keeps it open with
   `lightbox.deleteConfirm.failedMetadataPreserved` and the translated backend text, and
@@ -147,9 +149,9 @@ videos since epic E21 ([the video](#the-video)).
 | client `lightbox/image_controls.rs` | `ImageControls`, `Fullscreen` |
 | client `lightbox/media.rs`, `lightbox/reduce.rs`, `animation.rs` | what the stage shows (`StageContent`, `MediaSource`), the decode budget, the border of a small picture; a picture over the budget (`DecodeBudget`, `decode_plan`, `file_plan`, `AreaReducer`); the timing, loop counts, clock and frame budget of an animated picture |
 | client `lightbox/info.rs` | byte and duration formatting, the rail summary and the Information rows |
-| client `lightbox/layout.rs` | the measures and colours of the dialog (design v2: a dialog of radius 16 whose own fill is the stage, the panel's fill, the pill rail, the compact spacing below 640 px) |
-| adapter `views/lightbox.rs`, `views/lightbox/stage.rs` | the dialog, the media stage and the action rail |
-| adapter `views/lightbox/sidebar.rs` | the side panel: group setter, tag editor, Information, delete confirmation |
+| client `lightbox/layout.rs` | the measures and colours of the dialog (design v3.1 Precision Studio, [ADR 0086](../adr/0086-docked-header-split-settings-and-lightbox-popover.md): `RADII.lg` 12 px shell over `stage_bg`, `328 px` inspector sidebar, `38 px` bottom action rail, `280 px` anchored delete popover, compact layout below `640 px`) |
+| adapter `views/lightbox.rs`, `views/lightbox/stage.rs` | the dialog, the darkroom media stage, the consolidated action rail, and the anchored delete confirmation popover |
+| adapter `views/lightbox/sidebar.rs` | the `328 px` inspector sidebar: `46 px` header, Media Group `Disclosure`, Tagging with bucket filter/collapse, and pinned Information `Disclosure` |
 | adapter `media.rs` (`Originals`), `media/reduce.rs` | reading and decoding the original off the UI thread |
 | client `lightbox/video/`, adapter `video/` and `views/lightbox/video.rs` | the video ([the video](#the-video)) |
 
@@ -157,7 +159,7 @@ videos since epic E21 ([the video](#the-video)).
   is shown and sends `LightboxCommand::Select` for the gallery's `GalleryEvent::OpenAsset`
   (the row at the tile's global index, when it still holds that asset). The view draws
   nothing while nothing is selected. A selected asset makes a `Session` and opens the
-  dialog's layer (`ModalState` with the lightbox's motion, 75 ms in and 50 ms out); a
+  dialog's layer (`ModalState` with the lightbox's motion, 90 ms ease-out in and 70 ms ease-in out, 0 ms prev/next switches); a
   deselected one deactivates the session and closes the layer, and the view keeps drawing
   the last `Shown` values without taking input until the fade has ended, when the session,
   the values and the picture are dropped. A collapsed side panel stays collapsed during that
@@ -171,10 +173,11 @@ videos since epic E21 ([the video](#the-video)).
   else the lightbox, and does nothing while a deletion runs. A press on the backdrop closes
   the drawer or the lightbox unless a confirmation is open, a deletion runs, another layer
   lies above, or a gesture on the picture has just ended (240 to 500 ms). The focus goes to
-  the collapse arrow or the confirmation's field when the panel opens, to the reopen button
-  (keyboard collapse) or the dialog when it closes, to the field once per opening of the
-  confirmation and again after a refusal, and to the delete button (the collapse arrow in a
-  narrow window) when the confirmation closes; the view applies it one frame later.
+  the collapse arrow when the panel opens, to the reopen button
+  (keyboard collapse) or the dialog when it closes, to the confirmation input once per opening
+  of the Delete Popover and again after a refusal, and back to `dialog_focus` (`FocusTarget::Shell`)
+  when the Delete Popover closes ([ADR 0069](../adr/0069-gpui-lightbox-pointer-leaves-the-arrows-to-the-results.md),
+  [ADR 0086](../adr/0086-docked-header-split-settings-and-lightbox-popover.md)); the view applies it one frame later.
   A panel that slides out takes no focus: its
   controls are drawn until the slide has ended, and a focus that Tab brings into it goes
   on to the reopen button. A lightbox that fades out takes none either: a focus that Tab
@@ -186,26 +189,33 @@ videos since epic E21 ([the video](#the-video)).
   buttons, the action rail, then the side panel. The floating buttons are drawn above the
   stage and so after the rail; the stage, the rail and the panel are GPUI tab groups, whose
   stops come after the stops beside them, and the dialog is a group of its own.
-- **Look (design v2, plan new-design-v2 D19).** The dialog has a radius of 16 and is filled
-  with the stage's colour (`surface_container_lowest` dark, `surface_container_low` light;
-  the video's dark surface for a video); the media column and the stage draw no fill of their
-  own, and the side panel (`surface_container_low` dark, `surface` light) rounds the corners
-  it lies against, so no square corner covers the round ones (ADR 0070). A picture zoomed
-  into a corner is still clipped to a rectangle. The backdrop and the drawer's scrim are
-  `ThemeTokens::scrim`. The panel has a padding and gaps of 24 (16 and 12 below 640 px, so
-  that a 320 x 360 drawer still holds the whole delete confirmation), section headings in
-  `label-lg`, 36 px fields, square copy and generate buttons of radius 12 and a full-width
-  primary Apply. The tag chips of the shared `TagEditor` (also the bulk dock's) are pills in
-  `label-md`. In the panel they wrap in a row of their own (scrolling past 200 px) above a
-  36 px boxed field, `gap-gutter-md` apart, as the mockup's Tagging section without its
-  counters (`TagEditorVariant::separate_field`); the dock keeps chips and field in one
-  frame. Below the general field the panel has one field per tag category (plan "tags v2"),
-  described under **Tag fields by category**. Information sits at the foot of the panel (an auto top margin, so it follows the
-  sections once they fill the panel and it scrolls) and opens with a chevron into rows of a
-  100 px label column and `mono-sm` values. The action rail is a pill of round 36 px buttons with dividers between
-  favourite and reset, the summary (dimensions in `primary`, the kind as the tiles' badge)
-  and fullscreen and delete; a compact rail keeps two rows in a card. The video bar takes
-  the palette's dark roles in both modes (`lightbox::video::controls::style`).
+- **Look (design v3.1 Precision Studio, [ADR 0085](../adr/0085-design-v3-precision-studio-tokens-inter-and-motion.md), [ADR 0086](../adr/0086-docked-header-split-settings-and-lightbox-popover.md)).**
+  The dialog has `RADII.lg` (`12 px`) and is filled with `stage_bg` (high-contrast darkroom in
+  both Light and Dark modes); floating reopen/close buttons use `stage_control_*` tokens, and
+  the `328 px` inspector sidebar (`bg_surface`, with the pinned Information footer on
+  `bg_sidebar`) rounds the corners it lies against, so no square
+  corner covers the round ones (ADR 0070). A picture zoomed into a corner is still clipped to a
+  rectangle. The backdrop and the drawer's scrim are `ThemeTokens::scrim`. The sidebar header is
+  `46 px` high (truncated filename with Tier 3 mono tooltip + `[→]` collapse + `[×]` close).
+  Media Group sits on the shared `ui::disclosure::Disclosure` (`@control:lightbox-media-group-toggle`),
+  collapsed by default (`Media group · Unassigned`) when unassigned and expanded automatically
+  for grouped assets; inside are `30 px` key/order fields, `Copy` (`✓` `1600 ms`), `Generate UUID`
+  (`IconName::Sparkles`), and Primary `Apply`. Tagging renders a header with pluralized `N tags`
+  count and `Collapse all`/`Expand all` toggle (`>= 1` category), a `28 px` quick category filter
+  (`>= 2` categories), and collapsible buckets using `TagChipSize::Editor` (`24 px`). Information
+  is pinned at the sidebar foot (outside the scrollable workspace) on `DisclosureStyle::Flush`
+  (collapsed by default), opening into a 2-column mono table (`82 px` label column, Tier 3 mono
+  path tooltip) plus a `Copy full path` button (`1600 ms` confirmation). The consolidated bottom
+  Action Rail (`38 px`, `RADII.md: 8 px`, `bg_elevated`, `border_default`, `shadows.lg` via
+  `shadows_beneath`) holds `[Favorite, Reset zoom (disabled at 100% or on video), transient zoom badge]`
+  | `[‹, 3 / 30 (Tier 3 metadata tooltip), ›]` (pointer clicks preserve `dialog_focus`, ADR 0069)
+  | `[Fullscreen (hidden in video mode), Delete (DangerSubtle)]`, wrapping to a 2-row `RADII.lg`
+  card below `640 px`. Delete confirmation renders as an anchored `280 px` popover `8 px` above
+  `🗑` on `layers::priority::LIGHTBOX_POPOVER` (`130 ms`/`90 ms` + `Busy::UiTransition`), never
+  inside or forcing open the sidebar. The integrated `88 px` video bar sits at the bottom of the
+  video frame over `stage_video_scrim` + `stage_video_text` strictly above the `72 px` bottom
+  stage clearance reserved for the Action Rail, with an upward `130 ms`/`90 ms` Speed menu on
+  `layers::priority::LIGHTBOX_POPOVER` and the single `Video Fullscreen` button.
 - **Tag fields by category** (plan "tags v2", decisions 1 to 3). The general "Tags" field
   comes first and shows the chips of the tags without a category (and of a tag the
   vocabulary does not know yet); under it each category has a field in `position` order, with
@@ -228,12 +238,15 @@ videos since epic E21 ([the video](#the-video)).
   category and makes or drops them as the categories change; a field that stays keeps its
   editor, its focus and its draft. Tab goes through the fields in their order (each field's
   chip buttons, then its input), and after Enter the field that took the tag keeps the focus.
-- **Layout.** The dialog keeps 20 px to the window's edges up to 1920 x 1280 (`shell::size`).
-  At 768 px and wider the side panel is a 360 px column; below, it is a drawer over the
-  media with a scrim, closed until asked for. It slides out in 200 ms and keeps its place
-  until then; the action rail and the floating reopen and close buttons fade in 200 ms, three
-  seconds after the last pointer movement, press, wheel turn or key, and the rail stays
-  while the pointer rests on it. A key counts whether or not a binding takes it: the view
+- **Layout.** The dialog keeps 20 px to the window's edges up to 1920 x 1280 (`shell::size`),
+  with `20 px` (`16 px` compact) horizontal stage margins, `18 px` top margin, and `72 px`
+  bottom clearance above the Action Rail. At 768 px and wider the inspector sidebar is a fixed
+  `328 px` column (instant width + `110 ms` content fade); below, it is an overlay drawer over
+  the media with a scrim (`150 ms` enter / `110 ms` exit slide + opacity, `Busy::UiTransition`),
+  closed until asked for. The action rail and the floating reopen and close buttons fade
+  (`120 ms` reveal / `180 ms` fade-out, without `busy_for`) three seconds after the last pointer
+  movement, press, wheel turn or key; auto-fade pauses while hovering the Action Rail or while
+  the Delete Popover is open. A key counts whether or not a binding takes it: the view
   sees every keystroke of its window before it is dispatched (`intercept_keystrokes`).
   Reduced motion makes all of it immediate. A press that GPUI made of a touch keeps the
   controls shown until the lightbox closes, and a touch does not hold the rail as a hover
@@ -365,7 +378,8 @@ videos since epic E21 ([the video](#the-video)).
   about 0.4 GiB whatever its size. The sources and the measurement are in ADR 0051.
 - **The size the viewer uses** is the size of the picture in its file (`Originals::size`),
   not the number of pixels decoded (`Originals::pixel_size`): the fit, the zoom factor (1 to
-  12 times the fitted size; no percentage is shown anywhere) and the pan are those of the real
+  12 times the fitted size; a transient `mono_sm` percentage badge appears in the Action Rail
+  only while `zoom > 100%`) and the pan are those of the real
   picture, and the Information panel and the rail show the real dimensions and file size from
   the library. A reduced picture is stretched into the rectangle of the real one, so it is
   magnified past its own pixels at a lower zoom than the real picture would be (a picture of
@@ -405,20 +419,27 @@ videos since epic E21 ([the video](#the-video)).
   heading is the product's name, not the window's title (which carries the profile's suffix
   in a development or E2E build): GPUI tells a window's title on macOS only
   (`crates/gpui/src/platform.rs` of the pinned commit, line 1363).
-- **Scrollbars.** The panel's upper part (group, tags, file details) and the delete confirmation
-  scroll when the window is too low for them and then show the
-  [overlay scrollbar](../frontend/gpui-architecture.md);
-  a press on the bar leaves the focus in the field that has it. Both start at their top when
-  the panel is drawn again after it was gone.
-- **Tooltips.** The buttons show a tooltip while the pointer rests on them (the inventory is
-  `controls::TOOLTIP_SITES`), which for several is not the accessible name: the heart
-  `lightbox.favorite.on` or `.off`, reset `lightbox.reset`, fullscreen `lightbox.fullscreen` or
-  `lightbox.exitFullscreen`, delete `lightbox.deleteMedia`, the panel's collapse and close
-  buttons `lightbox.closePanel` and `common.close`, the copy button the text of
-  `GroupClipboard::title_key`, the UUID button `bulk.groupModal.generateUuid`, and the
-  floating buttons `lightbox.openPanel` and `common.close`. The file name in the panel's
-  header shows the whole name. A faded floating button and the action rail under the drawer
-  show none, as they take no pointer
+- **Scrollbars.** The inspector sidebar's scrollable workspace (`SIDEBAR_UPPER_SELECTOR`: Media
+  Group and Tagging) scrolls when the window is too low and then shows the
+  [overlay scrollbar](../frontend/gpui-architecture.md); a press on the bar leaves the focus in
+  the field that has it, and reopening the panel starts at the top. Information stays pinned at
+  the sidebar foot outside the scroll area, and Delete Confirmation lives in a compact
+  non-scrolling anchored popover over the Action Rail's `🗑` button (`stage.rs`,
+  [ADR 0086](../adr/0086-docked-header-split-settings-and-lightbox-popover.md)).
+- **Tooltips.** The controls show Precision Studio tooltips (`docs/design-v3/tooltips.md` §6.4;
+  inventory in `controls::TOOLTIP_SITES`): the heart `lightbox.favorite.add`/`remove`, reset
+  zoom `lightbox.resetZoom` + `tooltips.resetZoomHint` (`0`), prev/next `tooltips.previousItem`/
+  `nextItem` (`←`/`→`), position counter Tier 3 metadata (`W×H · size · KIND`) +
+  `tooltips.positionHint`, fullscreen `tooltips.fullscreen`/`exitFullscreen` (`F`), delete
+  `tooltips.deleteFromDisk` + `tooltips.deleteFromDiskHint`, sidebar collapse/close
+  `tooltips.hideInspector` and `tooltips.closePreview` (`Esc`), floating reopen/close
+  `tooltips.showInspector` and `tooltips.closePreview` (`Esc`), group copy/generate/order
+  `tooltips.copyGroupKey`/`copied`/`lightbox.copyMediaGroup.unavailable`,
+  `tooltips.generateGroupKey`, `tooltips.groupPosition`, category toggle
+  `tooltips.collapseAllCategories`/`expandAllCategories`, tag remove `tooltips.removeTag`,
+  filename and Information path Tier 3 mono overflow tooltips, and `Copy full path`
+  `tooltips.copyFilePath`/`copied`. Faded floating buttons, faded Action Rail controls, and
+  controls under a drawer omit tooltips and take no pointer
   ([tooltips](../frontend/gpui-architecture.md)).
 - **Scenarios.** `lightbox-image`, `lightbox-image-zoomed`, `lightbox-gif`, `lightbox-video`
   and `lightbox-delete-confirm` (`ScenarioLightbox`): the click on the tile is made once its
@@ -457,22 +478,23 @@ Epic E21 plays a video in the lightbox with libmpv and draws its frames as pictu
   the stored dimensions, else 16:9. The thumbnail is its poster until the first frame is
   drawn. Frames are rendered at the rectangle's size in device pixels, never above the
   video's own; a resize renders the current frame again, also when paused.
-- **Controls** (`lightbox/video/controls.rs`, design v2 D19): the bar is 88 px over the
-  bottom of the rectangle (cut to its height), with a gradient to the scrim at 82 %; the seek
-  bar lies over a row with play/pause, mute, the 0–100 % volume slider and
-  `current / duration` (`mono-sm`, 12 px), then the speed and fullscreen. The rows reach the
-  bar's edges; a button is a 34 + 2 × 4 = 42 px circle (a pill for the speed's text); a
-  slider has 12 px padding around the shared slider's track (the seek bar is 32 px high, the
-  80 px volume slider has a 56 px track). The bar always lies on a dark gradient, so its
-  colours are the roles of the palette's dark mode in either mode: glyphs `on_surface`, the
-  time `on_surface_variant`, a button under the pointer `on_surface` at 14 %, and a 2 px
-  `primary` ring when the focus is visible. Raising the volume unmutes, mute keeps the level, unmuting
-  at zero restores 100 %; seeking waits for a known duration; a snapshot does not move a
-  slider being dragged. The sliders keep their own keys (volume ±1 and ±10, the seek bar a
-  thousandth and a hundredth of the video, Home and End). The tooltips
-  (`lightbox.videoControls.*`, `lightbox.fullscreen`, `lightbox.exitFullscreen`; the volume
-  with its percent) follow the language without restarting playback. The glyphs are in
-  `assets/video/`. The bar does not fade.
+- **Controls** (`lightbox/video/controls.rs`, design v3.1 Precision Studio D12): the bar is
+  88 px over the bottom of the video rectangle (cut to its height), positioned strictly above
+  the 72 px bottom stage clearance reserved for the Action Rail, with a gradient over
+  `stage_video_scrim`; Row 1 holds the full-width seek slider (`24 px` high, `accent` fill) and
+  Row 2 holds play/pause, mute, the inline `64 px` volume slider (0–100 %), `current / duration`
+  (`mono-sm`, 12 px), the `26 px` mono speed pill (`1×`), and the single video fullscreen
+  button. A bar button is `30 × 30 px` (`RADII.sm`), sliders inset their tracks by `6 px`
+  (`SLIDER_PADDING`), and foreground/scrim tokens (`stage_video_text`, `stage_video_scrim`,
+  `accent` fill and focus ring) keep high contrast over the dark gradient in both Light and
+  Dark modes. Raising the volume unmutes, mute keeps the level, unmuting at zero restores
+  100 %; seeking waits for a known duration; a snapshot does not move a slider being dragged.
+  The sliders keep their own keys (volume ±1 and ±10, the seek bar a thousandth and a
+  hundredth of the video, Home and End). Tooltips (`lightbox.videoControls.*`,
+  `tooltips.volumeValue`, `tooltips.seekValue` + `seekHint`, `tooltips.playbackSpeed` +
+  `playbackSpeedHint`, `tooltips.videoFullscreen` / `exitFullscreen`, with Tier 3 `live_drag`
+  during active seek/volume drags) follow the language without restarting playback. The glyphs
+  are in `assets/video/`. The bar does not fade.
 - **Speed menu.** 0.5, 0.75, 1, 1.25, 1.5 and 2× above the speed button, a non-modal layer of
   the layer stack: Escape closes it first, a press beside it only closes it (the press and
   its release are eaten), a choice sets the speed and closes it. A focus that was in the menu
@@ -486,8 +508,9 @@ Epic E21 plays a video in the lightbox with libmpv and draws its frames as pictu
   right seek by five seconds and Space and Enter toggle the pause; the play, mute and
   fullscreen buttons (`KeyContext::VideoControl`) take the arrows too, on the speed button
   the arrows do nothing (they never reach the lightbox), and the sliders keep their own keys.
-  Elsewhere the arrows go to the previous or next result; the zoom keys do nothing for a video; `f` and both
-  fullscreen buttons toggle the video's fullscreen anywhere in the lightbox but a text field.
+  Elsewhere the arrows go to the previous or next result; the zoom keys do nothing for a video;
+  `f` and the video bar's single fullscreen button toggle video fullscreen anywhere in the
+  lightbox except a text field (the Action Rail hides its fullscreen button in video mode).
   Escape: the speed menu, then the video's fullscreen, then the delete confirmation, then the
   drawer of a narrow window, then the lightbox.
 - **Fullscreen.** The window goes fullscreen through `WindowFullscreen`; the backdrop's

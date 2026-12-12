@@ -531,3 +531,61 @@ fn a_category_field_creates_new_names_in_its_category_and_refuses_other_tags(
         })
     );
 }
+
+/// Regression (gpui-2): collapsible tagging bucket headers are keyboard-focusable
+/// tab stops that render a `:focus-visible` ring and toggle on keyboard activation.
+#[gpui::test]
+fn category_bucket_toggles_are_keyboard_focusable_with_focus_ring(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (_window, mut cx, _view) = open(&fixture, cx);
+
+    let people_heading = cx
+        .debug_bounds(leak(suffixed(
+            lightbox::TAG_FIELD_HEADING_SELECTOR,
+            Some(PEOPLE),
+        )))
+        .expect("People bucket heading is drawn");
+    let people_input_selector = leak(suffixed(tag_editor::INPUT_SELECTOR, Some(PEOPLE)));
+    assert!(cx.debug_bounds(people_input_selector).is_some());
+
+    // Tab until the focus ring lands on the People bucket header row.
+    let mut reached = false;
+    for _ in 0..32 {
+        cx.simulate_keystrokes("tab");
+        settle(&fixture, &mut cx);
+        if let Some(ring) = cx.debug_bounds(media_tagger_gpui::ui::theme::FOCUS_RING_SELECTOR) {
+            if ring.top() <= people_heading.top()
+                && ring.bottom() >= people_heading.bottom()
+                && ring.size.height <= gpui::px(40.0)
+            {
+                reached = true;
+                break;
+            }
+        }
+    }
+    assert!(
+        reached,
+        "Tab must reach the People collapsible bucket header with a visible focus ring"
+    );
+
+    // Keyboard Enter collapses the bucket, hiding its tag input; another Enter expands it.
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").expect("enter"),
+    });
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.debug_bounds(people_input_selector).is_none(),
+        "Enter on focused bucket header collapses its field"
+    );
+
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").expect("enter"),
+    });
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.debug_bounds(people_input_selector).is_some(),
+        "Enter again expands the bucket field"
+    );
+}

@@ -620,6 +620,7 @@ fn shown(id: i64, kind: &str) -> Shown {
             tags: vec!["cat".into()],
         },
         selected_index: Some(0),
+        total: 10,
         navigation: NavigationStatus::Ready,
         tags: vec!["cat".into()],
         buckets: Vec::new(),
@@ -693,19 +694,27 @@ fn follows_unsolicited_fullscreen_changes_in_both_directions() {
     assert!(!image.is_fullscreen());
 }
 
-/// LightboxVideo.test.tsx, "routes native Escape through confirmation, drawer and
-/// lightbox priority" (narrow window): Escape closes the confirmation, then the
-/// drawer, then the lightbox.
+/// Design v3.1 (D12): opening Delete Popover does not open a collapsed drawer; when
+/// both drawer and confirmation are open, Escape closes confirmation, then drawer, then lightbox.
 #[test]
 fn routes_escape_through_confirmation_drawer_and_lightbox() {
     let mut session = video_session(true);
     session.open_delete_confirm(MS(0));
-    assert!(session.confirm().is_open() && session.sidebar().open());
+    assert!(session.confirm().is_open());
+    assert!(
+        !session.sidebar().open(),
+        "opening delete popover must not open a collapsed drawer"
+    );
     assert_eq!(session.escape(false, MS(1)), Dismissal::ConfirmClosed);
+
+    session.open_sidebar(MS(2));
+    session.open_delete_confirm(MS(3));
+    assert!(session.confirm().is_open() && session.sidebar().open());
+    assert_eq!(session.escape(false, MS(4)), Dismissal::ConfirmClosed);
     assert!(session.sidebar().open());
-    assert_eq!(session.escape(false, MS(2)), Dismissal::SidebarClosed);
+    assert_eq!(session.escape(false, MS(5)), Dismissal::SidebarClosed);
     assert!(!session.sidebar().open());
-    assert_eq!(session.escape(false, MS(3)), Dismissal::Close);
+    assert_eq!(session.escape(false, MS(6)), Dismissal::Close);
 }
 
 /// LightboxVideo.test.tsx, "keeps pending deletion locked against native Escape".

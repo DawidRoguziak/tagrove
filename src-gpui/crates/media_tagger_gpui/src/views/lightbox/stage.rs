@@ -10,38 +10,46 @@
 //! animation has one. A video plays in the stage (`video.rs`, epic E21).
 
 use gpui::{
-    canvas, div, point, prelude::*, px, size, AnyElement, Bounds, ClickEvent, Context, Corners,
-    CursorStyle, MouseButton, MouseDownEvent, Pixels, Role, ScrollEvent, SharedString, Window,
+    anchored, canvas, deferred, div, point, prelude::*, px, size, Anchor, AnyElement, Bounds,
+    ClickEvent, Context, Corners, CursorStyle, MouseButton, MouseDownEvent, Pixels, Role,
+    ScrollEvent, SharedString, Window,
 };
 use media_tagger_client::{
-    controls::{alert_visuals, AlertTone, ChipTone, SpinnerSize, THUMBNAIL_LOADER},
+    controls::{
+        alert_visuals, AlertTone, ButtonSize, ButtonVariant, SpinnerSize, TooltipContent,
+        TooltipPlacement, THUMBNAIL_LOADER,
+    },
+    i18n::Params,
     icons::IconName,
     lightbox::{
         bordered_rect,
         image_controls::WHEEL_LINE,
-        layout::{floating, rail, stage, video},
+        layout::{confirm, floating, rail, stage, video},
         media_summary, ImageRect, LightboxCommand, NavigationStatus, StageContent, StageCursor,
-        StageKind, WheelMode,
+        WheelMode,
     },
     theme::{RADII, TYPOGRAPHY},
 };
 
 use super::{
-    measure_stage, Frame, LightboxView, DELETE_ID, DETAILS_ERROR_SELECTOR,
+    measure_stage, Frame, LightboxView, CONFIRM_CANCEL_ID, CONFIRM_ERROR_SELECTOR,
+    CONFIRM_INPUT_SELECTOR, CONFIRM_SELECTOR, CONFIRM_SUBMIT_ID, DELETE_ID, DETAILS_ERROR_SELECTOR,
     DETAILS_LOADING_SELECTOR, DETAILS_NOTICE_SELECTOR, FAVORITE_FAILED_SELECTOR, FAVORITE_ID,
     FLOATING_CLOSE_ID, FULLSCREEN_ID, GROUP_FAILED_SELECTOR, IMAGE_SELECTOR, MEDIA_COLUMN_SELECTOR,
     MEDIA_ERROR_SELECTOR, MEDIA_LOADING_SELECTOR, NAVIGATION_RETRY_ID, NAVIGATION_SELECTOR,
-    RAIL_SELECTOR, RESET_ZOOM_ID, RETRY_DETAILS_ID, STAGE_SELECTOR, SUMMARY_SELECTOR, TRIGGER_ID,
+    NEXT_ID, PREV_ID, RAIL_SELECTOR, RESET_ZOOM_ID, RETRY_DETAILS_ID, STAGE_SELECTOR,
+    SUMMARY_SELECTOR, TRIGGER_ID, ZOOM_BADGE_SELECTOR,
 };
 use crate::animations::Owner;
 use crate::control::hooks::{self, Target};
 use crate::ui::{
     alert::Alert,
     button::Button,
-    chip::Chip,
-    fonts,
+    fonts, layers,
     spinner::Spinner,
-    theme::{box_shadows, color, weight},
+    text_input::actions as field_actions,
+    theme::{box_shadows, color, shadows_beneath, weight},
+    tooltip::TooltipExt,
 };
 
 /// Where the texture of a picture is laid so that the picture covers `bounds`
@@ -194,6 +202,22 @@ impl LightboxView {
         // square corner covers its round ones (ADR 0070).
         let stage = self.stage(frame, window, cx);
         let rail = self.rail(frame, cx);
+        let stage_wrap = div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            .when(!frame.video_fullscreen, |wrap| {
+                let top = if is_video && !frame.fullscreen {
+                    video::TOP_RESERVE
+                } else {
+                    stage::MARGIN_TOP
+                };
+                wrap.px(px(stage::margin_x(frame.viewport_width)))
+                    .pt(px(top))
+            })
+            .child(stage);
 
         let mut column = div()
             .debug_selector(|| MEDIA_COLUMN_SELECTOR.to_owned())
@@ -204,31 +228,64 @@ impl LightboxView {
             .flex()
             .flex_col()
             .overflow_hidden()
-            // The strip that keeps the floating buttons clear of a video's surface.
-            .when(is_video && !frame.fullscreen, |column| {
-                column.pt(px(video::TOP_RESERVE))
-            })
-            .child(stage)
+            .child(stage_wrap)
             // A video in fullscreen keeps only its own controls.
             .when(!frame.video_fullscreen, |column| column.child(rail));
 
         if !frame.sidebar_open && !frame.video_fullscreen {
             // A faded button takes no pointer (`pointer-events: none`), so it shows no
-            // tooltip; an empty text is none.
+            // tooltip; outer drop shadows are stripped whenever `controls_opacity < 1.0`.
             let controls_visible = frame.controls_visible;
-            let floating_fill = roles
-                .bg_elevated
-                .with_alpha_percent(floating::CONTROL_FILL_PERCENT);
-            let floating_hover = roles
-                .bg_hover
-                .with_alpha_percent(floating::CONTROL_FILL_PERCENT);
-            let floating_tooltip = |key: &str| {
-                if controls_visible {
-                    i18n.t(key)
-                } else {
-                    String::new()
+            let pill_shadow = shadows_beneath(
+                tokens.shadows.md,
+                roles.stage_control_bg,
+                frame.controls_opacity,
+            );
+            let mut reopen = Button::icon(
+                TRIGGER_ID,
+                IconName::ArrowLeft,
+                i18n.t("lightbox.openPanel"),
+            )
+            .size(floating::CONTROL_SIZE)
+            .radius(floating::CONTROL_RADIUS)
+            .stage_control(true)
+            .track_focus(&self.trigger_focus)
+            .debug_selector(TRIGGER_ID)
+            .theme(frame.theme)
+            .on_click(cx.listener(|this, event, window, cx| {
+                if this.floating_click_counts(event) {
+                    this.update_session(window, cx, |session, now| session.open_sidebar(now))
                 }
-            };
+            }));
+            if controls_visible {
+                reopen = reopen
+                    .tooltip_content(TooltipContent::tier1(i18n.t("tooltips.showInspector")))
+                    .tooltip_placement(TooltipPlacement::Left);
+            }
+            let mut close = Button::icon(
+                FLOATING_CLOSE_ID,
+                IconName::Close,
+                i18n.t("lightbox.closePreview"),
+            )
+            .size(floating::CONTROL_SIZE)
+            .radius(floating::CONTROL_RADIUS)
+            .stage_control(true)
+            .debug_selector(FLOATING_CLOSE_ID)
+            .theme(frame.theme)
+            .disabled(frame.deleting)
+            .on_click(cx.listener(|this, event, _, cx| {
+                if this.floating_click_counts(event) {
+                    this.close(cx)
+                }
+            }));
+            if controls_visible {
+                close = close
+                    .tooltip_content(TooltipContent::with_shortcut(
+                        i18n.t("tooltips.closePreview"),
+                        "Esc",
+                    ))
+                    .tooltip_placement(TooltipPlacement::Left);
+            }
             column = column.child(
                 div()
                     .absolute()
@@ -237,56 +294,22 @@ impl LightboxView {
                     .flex()
                     .gap(px(floating::CONTROLS_GAP))
                     .opacity(frame.controls_opacity)
-                    // What floats over the stage is not the stage's child in the DOM:
-                    // a press or a click on it is not the picture's as well. GPUI
-                    // gives a click to every hitbox under the pointer down to the
-                    // first that blocks it, and a wheel turn to all of them until
-                    // a listener stops it. The faded buttons block nothing
-                    // (`pointer-events: none`).
-                    .when(frame.controls_visible, |controls| {
+                    .when(controls_visible, |controls| {
                         controls
                             .block_mouse_except_scroll()
                             .on_scroll(cx.listener(Self::floating_wheel))
                     })
                     .child(
-                        Button::icon(
-                            TRIGGER_ID,
-                            IconName::ArrowLeft,
-                            i18n.t("lightbox.openPanel"),
-                        )
-                        .size(floating::CONTROL_SIZE)
-                        .fill(floating_fill, floating_hover)
-                        .tooltip(floating_tooltip("lightbox.openPanel"))
-                        .track_focus(&self.trigger_focus)
-                        .debug_selector(TRIGGER_ID)
-                        .theme(frame.theme)
-                        .on_click(cx.listener(
-                            |this, event, window, cx| {
-                                if this.floating_click_counts(event) {
-                                    this.update_session(window, cx, |session, now| {
-                                        session.open_sidebar(now)
-                                    })
-                                }
-                            },
-                        )),
+                        div()
+                            .rounded(px(floating::CONTROL_RADIUS))
+                            .shadow(pill_shadow.clone())
+                            .child(reopen),
                     )
                     .child(
-                        Button::icon(
-                            FLOATING_CLOSE_ID,
-                            IconName::Close,
-                            i18n.t("lightbox.closePreview"),
-                        )
-                        .size(floating::CONTROL_SIZE)
-                        .fill(floating_fill, floating_hover)
-                        .tooltip(floating_tooltip("common.close"))
-                        .debug_selector(FLOATING_CLOSE_ID)
-                        .theme(frame.theme)
-                        .disabled(frame.deleting)
-                        .on_click(cx.listener(|this, event, _, cx| {
-                            if this.floating_click_counts(event) {
-                                this.close(cx)
-                            }
-                        })),
+                        div()
+                            .rounded(px(floating::CONTROL_RADIUS))
+                            .shadow(pill_shadow)
+                            .child(close),
                     ),
             );
         }
@@ -347,7 +370,7 @@ impl LightboxView {
                     .on_scroll(cx.listener(Self::floating_wheel))
                     .absolute()
                     .left(px(floating::NOTICE_INSET))
-                    .bottom(px(floating::NOTICE_INSET))
+                    .bottom(px(floating::NOTICE_BOTTOM))
                     .flex()
                     .items_center()
                     .gap(px(floating::NOTICE_BUTTON_MARGIN))
@@ -617,8 +640,11 @@ impl LightboxView {
         stage_element.into_any_element()
     }
 
-    /// The action rail under the stage: favorite and reset zoom, the summary, and
-    /// fullscreen and delete on one pill, the groups between thin dividers.
+    /// Consolidated bottom Action Rail (`38px`, `RADII.md = 8px`, `bg_elevated`,
+    /// `border_default`, `shadows.lg` via `shadows_beneath`):
+    /// `[ ♡ ⊞ (155%) ] | [ ‹  3 / 30  › ] | [ (⛶ if !video) 🗑 ]`.
+    /// Compact layout below `640px`: 2-row card (`RADII.lg = 12px`) with `[ ‹ 3 / 30 › ]`
+    /// on row 1 and actions on row 2.
     fn rail(&mut self, frame: &Frame, cx: &mut Context<Self>) -> AnyElement {
         let tokens = frame.theme.tokens();
         let roles = &tokens.roles;
@@ -626,164 +652,328 @@ impl LightboxView {
         let shown = &frame.shown;
         let compact = rail::compact(frame.viewport_width);
         let favorite = shown.selected.summary.is_favorite;
-
-        // The numbers in `mono-sm` (the dimensions in `primary`) and the kind as a
-        // pill badge, the gallery tiles' badge.
-        let mut parts = media_summary(&shown.selected, i18n);
-        let kind = parts.pop().unwrap_or_default();
-        let has_dimensions =
-            shown.selected.summary.width.is_some() && shown.selected.summary.height.is_some();
-        let tone = match frame.kind {
-            StageKind::Image => ChipTone::Default,
-            StageKind::Gif => ChipTone::Gif,
-            StageKind::Video => ChipTone::Video,
-        };
-        let summary = div()
-            .debug_selector(|| SUMMARY_SELECTOR.to_owned())
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_center()
-            .gap(px(rail::SUMMARY_GAP))
-            .px(px(rail::SUMMARY_PADDING_X))
-            .font_family(fonts::MONO)
-            .text_size(px(rail::SUMMARY_TEXT.size))
-            .line_height(px(rail::SUMMARY_TEXT.line_height_px()))
-            .font_weight(weight(TYPOGRAPHY.weight_medium))
-            .text_color(color(roles.text_secondary))
-            .when(compact, |summary| summary.w_full())
-            .children(parts.into_iter().enumerate().map(|(index, part)| {
-                div()
-                    .when(index == 0 && has_dimensions, |part| {
-                        part.text_color(color(roles.accent_text))
-                    })
-                    .child(part)
-            }))
-            .child(Chip::new(kind).tone(tone).theme(frame.theme));
+        let is_video = frame.kind.is_video();
+        let rail_interactive = frame.rail_visible && !frame.media_inert;
 
         let heart_label = if favorite {
             "lightbox.favorite.remove"
         } else {
             "lightbox.favorite.add"
         };
-        let heart = Button::icon(FAVORITE_ID, IconName::Heart, i18n.t(heart_label))
+        let mut heart = Button::icon(FAVORITE_ID, IconName::Heart, i18n.t(heart_label))
             .size(rail::BUTTON_SIZE)
             .borderless(true)
-            .tooltip(i18n.t(if favorite {
-                "lightbox.favorite.on"
-            } else {
-                "lightbox.favorite.off"
-            }))
-            // Filled and tinted with the favourite's ink (D22) while it is one.
             .active(favorite)
             .inert(frame.media_inert)
             .debug_selector(FAVORITE_ID)
             .theme(frame.theme)
             .disabled(shown.favorite_pending)
-            .on_click(
-                cx.listener(|this, _, _, cx| this.command(LightboxCommand::ToggleFavorite, cx)),
-            );
-        let reset = Button::icon(RESET_ZOOM_ID, IconName::Reset, i18n.t("lightbox.resetZoom"))
-            .size(rail::BUTTON_SIZE)
-            .borderless(true)
-            .tooltip(i18n.t("lightbox.reset"))
-            .inert(frame.media_inert)
-            .debug_selector(RESET_ZOOM_ID)
-            .theme(frame.theme)
-            .disabled(frame.kind.is_video())
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.update_session(window, cx, |session, _| session.controls_mut().reset())
+            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                if this.rail_click_counts(event) {
+                    this.command(LightboxCommand::ToggleFavorite, cx);
+                }
             }));
-        let fullscreen = Button::icon(
-            FULLSCREEN_ID,
-            IconName::Fullscreen,
-            i18n.t("lightbox.toggleFullscreen"),
+        if rail_interactive {
+            heart = heart
+                .tooltip_content(TooltipContent::tier1(i18n.t(heart_label)))
+                .tooltip_placement(TooltipPlacement::Top);
+        }
+
+        let mut reset = Button::icon(
+            RESET_ZOOM_ID,
+            IconName::ResetZoom,
+            i18n.t("lightbox.resetZoom"),
         )
         .size(rail::BUTTON_SIZE)
         .borderless(true)
-        .tooltip(i18n.t(if frame.fullscreen {
-            "lightbox.exitFullscreen"
-        } else {
-            "lightbox.fullscreen"
-        }))
-        .active(frame.fullscreen)
         .inert(frame.media_inert)
-        .debug_selector(FULLSCREEN_ID)
+        .debug_selector(RESET_ZOOM_ID)
         .theme(frame.theme)
-        .on_click(cx.listener(|this, _, window, cx| this.toggle_fullscreen(window, cx)));
-        let delete = Button::icon(DELETE_ID, IconName::Trash, i18n.t("lightbox.deleteMedia"))
+        .disabled(is_video || !frame.is_zoomed)
+        .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+            if this.rail_click_counts(event) {
+                this.update_session(window, cx, |session, _| session.controls_mut().reset());
+            }
+        }));
+        if rail_interactive {
+            reset = reset
+                .tooltip_content(TooltipContent::tier2_with_shortcut(
+                    i18n.t("lightbox.resetZoom"),
+                    i18n.t("tooltips.resetZoomHint"),
+                    "0",
+                ))
+                .tooltip_placement(TooltipPlacement::Top);
+        }
+
+        let zoom_badge = (frame.is_zoomed && !is_video).then(|| {
+            let pct = (frame.zoom * 100.0).round() as u32;
+            div()
+                .debug_selector(|| ZOOM_BADGE_SELECTOR.to_owned())
+                .flex()
+                .flex_none()
+                .items_center()
+                .h(px(rail::ZOOM_BADGE_HEIGHT))
+                .px(px(rail::ZOOM_BADGE_PADDING_X))
+                .rounded(px(RADII.xs))
+                .border_1()
+                .border_color(color(roles.accent_border))
+                .bg(color(roles.accent_subtle))
+                .font_family(fonts::MONO)
+                .text_size(px(rail::SUMMARY_TEXT.size))
+                .line_height(px(rail::SUMMARY_TEXT.line_height_px()))
+                .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                .text_color(color(roles.accent_text))
+                .child(format!("{pct}%"))
+        });
+
+        let nav_disabled = shown.total <= 1 || frame.deleting || frame.confirm_open;
+        let mut prev = Button::icon(
+            PREV_ID,
+            IconName::ChevronLeft,
+            i18n.t("tooltips.previousItem"),
+        )
+        .size(rail::BUTTON_SIZE)
+        .borderless(true)
+        .inert(frame.media_inert)
+        .debug_selector(PREV_ID)
+        .theme(frame.theme)
+        .disabled(nav_disabled)
+        .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+            if this.rail_click_counts(event) {
+                // ADR 0069: pointer clicks on `<`/`>` must keep `dialog_focus` so
+                // `←`/`→` keep navigating immediately.
+                if !matches!(event, ClickEvent::Keyboard(_)) {
+                    this.focus_dialog(window, cx);
+                }
+                this.command(LightboxCommand::Previous, cx);
+            }
+        }));
+        if rail_interactive {
+            prev = prev
+                .tooltip_content(TooltipContent::with_shortcut(
+                    i18n.t("tooltips.previousItem"),
+                    "←",
+                ))
+                .tooltip_placement(TooltipPlacement::Top);
+        }
+
+        let mut next = Button::icon(NEXT_ID, IconName::ChevronRight, i18n.t("tooltips.nextItem"))
             .size(rail::BUTTON_SIZE)
             .borderless(true)
-            .tooltip(i18n.t("lightbox.deleteMedia"))
-            .danger(true)
             .inert(frame.media_inert)
-            .track_focus(&self.delete_focus)
-            .debug_selector(DELETE_ID)
+            .debug_selector(NEXT_ID)
             .theme(frame.theme)
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.update_session(window, cx, |session, now| session.open_delete_confirm(now))
+            .disabled(nav_disabled)
+            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                if this.rail_click_counts(event) {
+                    if !matches!(event, ClickEvent::Keyboard(_)) {
+                        this.focus_dialog(window, cx);
+                    }
+                    this.command(LightboxCommand::Next, cx);
+                }
             }));
+        if rail_interactive {
+            next = next
+                .tooltip_content(TooltipContent::with_shortcut(
+                    i18n.t("tooltips.nextItem"),
+                    "→",
+                ))
+                .tooltip_placement(TooltipPlacement::Top);
+        }
+
+        let summary_label = media_summary(&shown.selected, i18n).join(" · ");
+        let position_text = shown.position_text().unwrap_or_else(|| "—".to_owned());
+        let hover_bg = color(roles.bg_hover);
+        let hover_fg = color(roles.text_primary);
+        let mut counter = div()
+            .id(SUMMARY_SELECTOR)
+            .debug_selector(|| SUMMARY_SELECTOR.to_owned())
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .min_w(px(rail::COUNTER_MIN_WIDTH))
+            .h(px(rail::COUNTER_HEIGHT))
+            .px(px(rail::COUNTER_PADDING_X))
+            .rounded(px(RADII.xs))
+            .font_family(fonts::MONO)
+            .text_size(px(rail::SUMMARY_TEXT.size))
+            .line_height(px(rail::SUMMARY_TEXT.line_height_px()))
+            .font_weight(weight(TYPOGRAPHY.weight_medium))
+            .text_color(color(roles.text_secondary))
+            .whitespace_nowrap()
+            .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+            .child(position_text);
+        if rail_interactive {
+            counter = counter.tooltip_content(
+                TooltipContent::live(summary_label, Some(i18n.t("tooltips.positionHint"))),
+                TooltipPlacement::Top,
+                cx,
+            );
+        }
+
+        let nav_cluster = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .gap(px(rail::NAV_CLUSTER_GAP))
+            .child(hooks::target(Target::Button("tooltips.previousItem"), prev))
+            .child(counter)
+            .child(hooks::target(Target::Button("tooltips.nextItem"), next));
+
+        // Fullscreen on the Action Rail is HIDDEN in video mode so two Fullscreen buttons
+        // never stack (the integrated video bar owns Video Fullscreen, D12).
+        let fullscreen = (!is_video).then(|| {
+            let fs_key = if frame.fullscreen {
+                "tooltips.exitFullscreen"
+            } else {
+                "tooltips.fullscreen"
+            };
+            let mut button = Button::icon(
+                FULLSCREEN_ID,
+                IconName::Fullscreen,
+                i18n.t("lightbox.toggleFullscreen"),
+            )
+            .size(rail::BUTTON_SIZE)
+            .borderless(true)
+            .active(frame.fullscreen)
+            .inert(frame.media_inert)
+            .debug_selector(FULLSCREEN_ID)
+            .theme(frame.theme)
+            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                if this.rail_click_counts(event) {
+                    this.toggle_fullscreen(window, cx);
+                }
+            }));
+            if rail_interactive {
+                button = button
+                    .tooltip_content(TooltipContent::with_shortcut(i18n.t(fs_key), "F"))
+                    .tooltip_placement(TooltipPlacement::Top);
+            }
+            button
+        });
+
+        let mut delete_btn =
+            Button::icon(DELETE_ID, IconName::Trash, i18n.t("lightbox.deleteMedia"))
+                .size(rail::BUTTON_SIZE)
+                .borderless(true)
+                .danger(true)
+                .inert(frame.media_inert)
+                .track_focus(&self.delete_focus)
+                .debug_selector(DELETE_ID)
+                .theme(frame.theme)
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                    if this.rail_click_counts(event) {
+                        this.open_delete_confirm(window, cx);
+                    }
+                }));
+        if rail_interactive {
+            delete_btn = delete_btn
+                .tooltip_content(TooltipContent::tier2(
+                    i18n.t("tooltips.deleteFromDisk"),
+                    i18n.t("tooltips.deleteFromDiskHint"),
+                ))
+                .tooltip_placement(TooltipPlacement::Top);
+        }
+        let delete_bounds = self.delete_button_bounds.clone();
+        let delete = div()
+            .relative()
+            .flex_none()
+            .child(hooks::target(
+                Target::Button("lightbox.deleteMedia"),
+                delete_btn,
+            ))
+            .child(
+                canvas(
+                    move |laid, _, _| delete_bounds.set(Some(laid)),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            );
+
         let divider = || {
             div()
                 .flex_none()
                 .w(px(1.0))
                 .h(px(rail::DIVIDER_HEIGHT))
                 .mx(px(rail::DIVIDER_MARGIN_X))
-                .bg(color(roles.border_subtle))
+                .bg(color(roles.border_default))
         };
 
+        let heart = hooks::target(Target::Button(heart_label), heart);
+        let rail_bounds = self.rail_bounds.clone();
         let island = div()
             .id(RAIL_SELECTOR)
             .debug_selector(|| RAIL_SELECTOR.to_owned())
             // After the floating buttons in the Tab order (`LightboxView::render`).
             .tab_group()
+            .relative()
             .flex()
-            .flex_wrap()
             .items_center()
             .justify_center()
             .max_w_full()
-            .gap(px(if compact {
-                rail::COMPACT_ISLAND_GAP
-            } else {
-                rail::ISLAND_GAP
-            }))
-            .px(px(if compact {
-                rail::COMPACT_ISLAND_PADDING
-            } else {
-                rail::ISLAND_PADDING_X
-            }))
-            .py(px(if compact {
-                rail::COMPACT_ISLAND_PADDING
-            } else {
-                rail::ISLAND_PADDING_Y
-            }))
             .border_1()
-            .border_color(color(roles.border_subtle))
-            // Two rows of a compact rail sit in a card, one row in a pill.
-            .rounded(px(if compact { RADII.lg } else { RADII.full }))
+            .border_color(color(roles.border_default))
             .bg(color(roles.bg_elevated))
-            .shadow(box_shadows(tokens.shadows.md))
+            .shadow(shadows_beneath(
+                tokens.shadows.lg,
+                roles.bg_elevated,
+                frame.rail_opacity,
+            ))
+            .child(
+                canvas(
+                    move |laid, _, _| rail_bounds.set(Some(laid)),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .when(frame.rail_visible, |island| {
+                island
+                    .block_mouse_except_scroll()
+                    .on_scroll(cx.listener(Self::floating_wheel))
+            })
             .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
                 this.rail_hover(*hovered, window, cx)
             }));
-        let heart = hooks::target(Target::Button(heart_label), heart);
-        let delete = hooks::target(Target::Button("lightbox.deleteMedia"), delete);
-        // In a compact rail the summary takes the first row (`order: -1`).
+
+        // Compact (< 640px): 2-row card (`RADII.lg = 12px`) with `[ ‹ 3 / 30 › ]` on row 1
+        // and actions on row 2.
         let island = if compact {
             island
-                .child(summary)
-                .child(heart)
-                .child(reset)
-                .child(fullscreen)
-                .child(delete)
+                .flex_col()
+                .gap(px(rail::COMPACT_ISLAND_GAP))
+                .px(px(rail::COMPACT_ISLAND_PADDING_X))
+                .py(px(rail::COMPACT_ISLAND_PADDING_Y))
+                .rounded(px(rail::COMPACT_RADIUS))
+                .child(nav_cluster)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(rail::COMPACT_ISLAND_GAP))
+                        .child(heart)
+                        .child(reset)
+                        .children(zoom_badge)
+                        .children(fullscreen)
+                        .child(delete),
+                )
         } else {
             island
+                .h(px(rail::HEIGHT))
+                .gap(px(rail::ISLAND_GAP))
+                .px(px(rail::ISLAND_PADDING_X))
+                .rounded(px(rail::RADIUS))
                 .child(heart)
                 .child(reset)
+                .children(zoom_badge)
                 .child(divider())
-                .child(summary)
+                .child(nav_cluster)
                 .child(divider())
-                .child(fullscreen)
+                .children(fullscreen)
                 .child(delete)
         };
 
@@ -800,6 +990,199 @@ impl LightboxView {
                 .pb(px(rail::ROW_PADDING_BOTTOM))
         };
         row.child(island).into_any_element()
+    }
+
+    /// Anchored `280px` Delete Confirmation popover (`RADII.md = 8px`, `bg_elevated`,
+    /// `border_strong`, `shadows.lg` via `shadows_beneath`, `130ms`/`90ms` + `Busy::UiTransition`),
+    /// positioned `8px` above `🗑` on `layers::priority::LIGHTBOX_POPOVER`.
+    pub(super) fn delete_popover(
+        &mut self,
+        frame: &Frame,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !frame.confirm_present {
+            return None;
+        }
+        let tokens = frame.theme.tokens();
+        let roles = &tokens.roles;
+        let i18n = &frame.i18n;
+        let file_name = frame.shown.selected.summary.file_name.clone();
+        let word = i18n.t("lightbox.deleteConfirm.confirmWord");
+        let label = i18n.t_with(
+            "lightbox.deleteConfirm.typeYesLabel",
+            &Params::new().with("value", &word),
+        );
+        let rail_top = self.rail_bounds.get().map(|rail| rail.origin.y);
+        let anchor = self
+            .delete_button_bounds
+            .get()
+            .map(|bounds| {
+                let top = rail_top.map_or(bounds.origin.y, |rail_y| bounds.origin.y.min(rail_y));
+                point(
+                    bounds.origin.x + bounds.size.width + px(4.0),
+                    top - px(confirm::ANCHOR_GAP),
+                )
+            })
+            .unwrap_or_else(|| {
+                point(
+                    frame.window_origin.x + px((frame.viewport_width + confirm::WIDTH) * 0.5),
+                    frame.window_origin.y
+                        + px((frame.viewport_height - stage::BOTTOM_CLEARANCE).max(0.0)),
+                )
+            });
+
+        let mut popover = div()
+            .id(CONFIRM_SELECTOR)
+            .when(frame.confirm_open, |el| {
+                el.debug_selector(|| CONFIRM_SELECTOR.to_owned())
+            })
+            .role(Role::Dialog)
+            .aria_label(SharedString::from(i18n.t("lightbox.deleteConfirm.heading")))
+            .track_focus(&self.confirm_popover_focus)
+            .occlude()
+            .relative()
+            .when(frame.confirm_offset_y != 0.0, |el| {
+                el.top(px(frame.confirm_offset_y))
+            })
+            .opacity(frame.confirm_opacity)
+            .w(px(confirm::WIDTH))
+            .max_w(px((frame.viewport_width - 16.0).max(0.0)))
+            .flex()
+            .flex_col()
+            .gap(px(confirm::GAP))
+            .px(px(confirm::PADDING_X))
+            .py(px(confirm::PADDING_Y))
+            .rounded(px(confirm::RADIUS))
+            .border_1()
+            .border_color(color(roles.border_strong))
+            .bg(color(roles.bg_elevated))
+            .shadow(shadows_beneath(
+                tokens.shadows.lg,
+                roles.bg_elevated,
+                frame.confirm_opacity,
+            ))
+            // Deferred popover paints outside ancestors' text styles: set font explicitly.
+            .font_family(fonts::SANS)
+            .text_color(color(roles.text_primary))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .text_size(px(TYPOGRAPHY.label_md.size))
+                    .line_height(px(TYPOGRAPHY.label_md.line_height_px()))
+                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                    .text_color(color(roles.text_primary))
+                    .child(i18n.t("lightbox.deleteConfirm.heading")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(fonts::MONO)
+                            .text_size(px(TYPOGRAPHY.mono_sm.size))
+                            .line_height(px(TYPOGRAPHY.mono_sm.line_height_px()))
+                            .font_weight(weight(TYPOGRAPHY.weight_medium))
+                            .text_color(color(roles.text_primary))
+                            .child(file_name),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(confirm::POPOVER_DESC_SIZE))
+                            .line_height(px(confirm::POPOVER_DESC_LINE_HEIGHT))
+                            .text_color(color(roles.text_secondary))
+                            .child(i18n.t("lightbox.deleteConfirm.description")),
+                    ),
+            );
+
+        if let Some(error) = frame.confirm_error.clone() {
+            popover = popover.child(
+                Alert::new(CONFIRM_ERROR_SELECTOR, error)
+                    .tone(AlertTone::Error)
+                    .theme(frame.theme)
+                    .debug_selector(CONFIRM_ERROR_SELECTOR),
+            );
+        }
+
+        popover = popover
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(confirm::FIELD_GAP))
+                    .child(
+                        div()
+                            .text_size(px(TYPOGRAPHY.label_xs.size))
+                            .line_height(px(TYPOGRAPHY.label_xs.line_height_px()))
+                            .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                            .text_color(color(roles.text_secondary))
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| CONFIRM_INPUT_SELECTOR.to_owned())
+                            .on_action(cx.listener(
+                                |this, _: &field_actions::Confirm, window, cx| {
+                                    this.submit_delete(window, cx);
+                                },
+                            ))
+                            .child(self.confirm_input.clone()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(confirm::BUTTON_GAP))
+                    .child(
+                        Button::new(CONFIRM_CANCEL_ID, i18n.t("common.cancel"))
+                            .variant(ButtonVariant::Secondary)
+                            .button_size(ButtonSize::Xs)
+                            .debug_selector(CONFIRM_CANCEL_ID)
+                            .theme(frame.theme)
+                            .disabled(frame.deleting)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_delete_confirm(window, cx);
+                            })),
+                    )
+                    .child(hooks::target(
+                        Target::Button("lightbox.deleteConfirm.confirm"),
+                        Button::new(CONFIRM_SUBMIT_ID, i18n.t("lightbox.deleteConfirm.confirm"))
+                            .variant(ButtonVariant::DangerSolid)
+                            .button_size(ButtonSize::Xs)
+                            .debug_selector(CONFIRM_SUBMIT_ID)
+                            .theme(frame.theme)
+                            .disabled(frame.deleting || !frame.can_confirm)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.submit_delete(window, cx)),
+                            ),
+                    )),
+            )
+            .when(!frame.confirm_open, |el| {
+                el.child(
+                    div()
+                        .id("lightbox-confirm-inert")
+                        .absolute()
+                        .inset_0()
+                        .occlude(),
+                )
+            });
+
+        Some(
+            deferred(
+                anchored()
+                    .position(anchor)
+                    .anchor(Anchor::BottomRight)
+                    .snap_to_window()
+                    .child(popover),
+            )
+            .with_priority(layers::priority::LIGHTBOX_POPOVER)
+            .into_any_element(),
+        )
     }
 }
 

@@ -320,7 +320,18 @@
     "retryAssetDetails": "Réessayer le chargement des détails",
     "saveFailedTitle": "Impossible d’enregistrer la modification",
     "favoriteSaveFailed": "La modification du favori n’a pas été enregistrée. Utilisez le bouton Favori pour réessayer.",
-    "mediaGroupSaveFailed": "La modification du groupe de médias n’a pas été enregistrée. Les valeurs sont conservées ; choisissez Appliquer pour réessayer."
+    "mediaGroupSaveFailed": "La modification du groupe de médias n’a pas été enregistrée. Les valeurs sont conservées ; choisissez Appliquer pour réessayer.",
+    "mediaGroupUnassigned": "Non assigné",
+    "tagCount_one": "{{formattedCount}} tag",
+    "tagCount_few": "{{formattedCount}} tags",
+    "tagCount_many": "{{formattedCount}} tags",
+    "tagCount_other": "{{formattedCount}} tags",
+    "collapseAll": "Tout réduire",
+    "expandAll": "Tout développer",
+    "filterCategoriesPlaceholder": "Filtrer catégories ou tags…",
+    "filterCategoriesAria": "Filtrer les catégories de tags",
+    "generalCategory": "Général",
+    "copyFullPath": "Copier le chemin complet"
   },
   "settings": {
     "page": {
@@ -818,6 +829,8 @@
     "exportBackup": "Sauvegarde complète BD",
     "exportBackupHint": "Instantané de la base SQLite et des dossiers",
     "restoreBackup": "Restaurer une sauvegarde",
-    "restoreBackupHint": "Remplace la bibliothèque — demande confirmation"
+    "restoreBackupHint": "Remplace la bibliothèque — demande confirmation",
+    "fullscreen": "Plein écran",
+    "exitFullscreen": "Quitter le plein écran"
   }
 }

@@ -19,7 +19,8 @@ use gpui::{
     FocusHandle, Focusable, MouseButton, Pixels, ScrollHandle, SharedString, Subscription, Window,
 };
 use media_tagger_client::{
-    controls::{tag_chip_colors, ButtonVariant, TagChipSize},
+    controls::{tag_chip_colors, ButtonVariant, TagChipSize, TooltipContent, TooltipPlacement},
+    i18n::Params,
     icons::IconName,
     runtime::RuntimeInput,
     search::{Combobox, ComboboxEffect, ComboboxKey, EditorId},
@@ -430,6 +431,7 @@ impl TagEditor {
         );
         let metrics = TagChipSize::Editor.metrics();
         let category = self.props.category;
+        let i18n = self.runtime.read(cx).i18n();
         let remove = self.props.remove_label.as_ref().map(|label| {
             let owned = tag.to_owned();
             let this = cx.entity().downgrade();
@@ -437,6 +439,7 @@ impl TagEditor {
                 TagEditorVariant::Lightbox => lightbox_field_target(category),
                 TagEditorVariant::Bulk => "dock-tag".to_owned(),
             };
+            let remove_tooltip = i18n.t_with("tooltips.removeTag", &Params::new().with("tag", tag));
             div()
                 .debug_selector(move || suffixed(&remove_selector(index), category))
                 .child(hooks::target(
@@ -449,6 +452,8 @@ impl TagEditor {
                         .transparent(true)
                         // A tag with ink of its own colours its ×.
                         .tint(colors.custom_text.then_some(colors.text))
+                        .tooltip_content(TooltipContent::tier1(remove_tooltip))
+                        .tooltip_placement(TooltipPlacement::Top)
                         .disabled(disabled)
                         .on_click(move |_, _, cx| {
                             this.update(cx, |this, cx| {

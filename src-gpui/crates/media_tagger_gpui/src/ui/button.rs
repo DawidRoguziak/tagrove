@@ -66,6 +66,7 @@ pub struct Button {
     borderless: bool,
     tint: Option<Rgba>,
     fill: Option<(Rgba, Rgba)>,
+    stage_control: bool,
     leading_icon_filled: bool,
     padding_x: Option<f32>,
     icon_size: Option<f32>,
@@ -103,6 +104,7 @@ impl Button {
             borderless: false,
             tint: None,
             fill: None,
+            stage_control: false,
             leading_icon_filled: false,
             padding_x: None,
             icon_size: None,
@@ -123,6 +125,13 @@ impl Button {
     /// lightbox's stage).
     pub fn fill(mut self, rest: Rgba, hover: Rgba) -> Self {
         self.fill = Some((rest, hover));
+        self
+    }
+
+    /// Styles the button with Precision Studio darkroom stage tokens (`stage_control_*`)
+    /// so floating stage controls stay high-contrast in both Light and Dark themes.
+    pub fn stage_control(mut self, enabled: bool) -> Self {
+        self.stage_control = enabled;
         self
     }
 
@@ -402,6 +411,20 @@ impl Button {
         }
         if let Some((rest, hover)) = self.fill {
             visuals.background = if hovered || pressed { hover } else { rest };
+        }
+        if self.stage_control {
+            let roles = &theme.tokens().roles;
+            visuals.background = if hovered || pressed {
+                roles.stage_control_hover
+            } else {
+                roles.stage_control_bg
+            };
+            visuals.border = if hovered || pressed {
+                roles.border_strong
+            } else {
+                roles.stage_control_border
+            };
+            visuals.text = roles.stage_control_text;
         }
         if let Some(ink) = self.tint {
             visuals.text = ink;

@@ -246,7 +246,7 @@ fn a_tile_opens_the_lightbox_with_its_decoded_picture_and_the_keys_zoom_and_navi
         dialog.right() - px(1.0),
         "inside the border"
     );
-    assert_eq!(sidebar.size.width, px(360.0));
+    assert_eq!(sidebar.size.width, px(328.0));
 
     // The picture was read from its file and decoded in the background.
     let (state, size) = view.read_with(&cx, |view, cx| {
@@ -655,7 +655,7 @@ fn a_narrow_window_has_a_drawer_that_escape_closes_before_the_lightbox(cx: &mut 
     rest(&fixture, &mut cx);
     let dialog = cx.debug_bounds(lightbox::DIALOG_SELECTOR).expect("dialog");
     let sidebar = cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).expect("drawer");
-    assert_eq!(sidebar.size.width, px(360.0));
+    assert_eq!(sidebar.size.width, px(328.0));
     assert!(sidebar.right() <= dialog.right());
     assert!(cx.debug_bounds(lightbox::SIDEBAR_SCRIM_SELECTOR).is_some());
     // The drawer covers the media: the viewer's keys are off.
@@ -861,11 +861,16 @@ fn the_side_panel_keeps_information_at_its_foot_and_the_tag_field_under_the_chip
             .unwrap_or_else(|| panic!("{selector} is drawn"))
     };
     let foot = |cx: &mut VisualTestContext| {
+        let sidebar = bounds(lightbox::SIDEBAR_SELECTOR, cx);
         let upper = bounds(lightbox::SIDEBAR_UPPER_SELECTOR, cx);
         let section = bounds(lightbox::INFO_SECTION_SELECTOR, cx);
         assert!(
-            (section.bottom() - upper.bottom()).abs() <= px(1.0),
-            "Information {section:?} ends where the panel's part {upper:?} ends"
+            (section.bottom() - sidebar.bottom()).abs() <= px(1.0),
+            "Information {section:?} ends at the sidebar's foot {sidebar:?}"
+        );
+        assert!(
+            (section.top() - upper.bottom()).abs() <= px(1.0),
+            "Information {section:?} sits directly below the scrollable upper workspace {upper:?}"
         );
         section
     };
@@ -898,12 +903,10 @@ fn the_side_panel_keeps_information_at_its_foot_and_the_tag_field_under_the_chip
     assert!(opened.top() < closed.top());
 }
 
-/// ui.redesign (T-LB-14; T-LB-15 is its theme repeat): at 600x400 and 320x360 the drawer
-/// lies inside the window with the delete confirmation open on top of it, the
-/// confirmation's field has the focus, and Escape closes the confirmation, then the
-/// drawer, then the lightbox. The pointer cannot press the delete button of a covered
-/// rail (it is inert under the drawer), so the confirmation is opened by the scenario's
-/// start state, as the Tauri spec clicked the button through the DOM.
+/// ui.redesign (T-LB-14; T-LB-15 is its theme repeat): at 600x400 and 320x360 the
+/// anchored Delete Confirmation popover lies inside the window without forcing the
+/// collapsed drawer open (ADR 0086); Escape closes the confirmation first, then opening
+/// the drawer and pressing Escape closes the drawer before the lightbox.
 #[gpui::test]
 fn a_narrow_drawer_with_the_delete_confirmation_closes_layer_by_layer_at_600_and_320(
     cx: &mut TestAppContext,
@@ -920,14 +923,9 @@ fn a_narrow_drawer_with_the_delete_confirmation_closes_layer_by_layer_at_600_and
         settle(&fixture, &mut cx);
         rest(&fixture, &mut cx);
         let viewport = cx.update(|window, _| window.viewport_size());
-        let drawer = cx
-            .debug_bounds(lightbox::SIDEBAR_SELECTOR)
-            .expect("the drawer");
         assert!(
-            drawer.left() >= px(0.0)
-                && drawer.right() <= viewport.width
-                && drawer.bottom() <= viewport.height,
-            "{width}: the drawer {drawer:?} lies in the window {viewport:?}"
+            cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none(),
+            "{width}: Delete popover must not force the collapsed narrow drawer open"
         );
         let confirm = cx
             .debug_bounds(lightbox::CONFIRM_SELECTOR)
@@ -958,11 +956,19 @@ fn a_narrow_drawer_with_the_delete_confirmation_closes_layer_by_layer_at_600_and
             cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_none(),
             "{width}: confirmation closed"
         );
-        assert!(
-            cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_some(),
-            "{width}: the drawer stays"
-        );
         assert!(view.read_with(&cx, |view, _| view.is_open()));
+
+        click_selector(lightbox::TRIGGER_ID, &mut cx);
+        rest(&fixture, &mut cx);
+        let drawer = cx
+            .debug_bounds(lightbox::SIDEBAR_SELECTOR)
+            .expect("the drawer");
+        assert!(
+            drawer.left() >= px(0.0)
+                && drawer.right() <= viewport.width
+                && drawer.bottom() <= viewport.height,
+            "{width}: the drawer {drawer:?} lies in the window {viewport:?}"
+        );
 
         cx.simulate_keystrokes("escape");
         rest(&fixture, &mut cx);
@@ -1142,11 +1148,12 @@ fn ringed(stops: &[&'static str], cx: &mut VisualTestContext) -> Option<&'static
 fn tab_goes_round_the_dialog_floating_buttons_first_then_the_rail_and_the_panel(
     cx: &mut TestAppContext,
 ) {
-    const CLOSED: [&str; 6] = [
+    const CLOSED: [&str; 7] = [
         lightbox::TRIGGER_ID,
         lightbox::FLOATING_CLOSE_ID,
         lightbox::FAVORITE_ID,
-        lightbox::RESET_ZOOM_ID,
+        lightbox::PREV_ID,
+        lightbox::NEXT_ID,
         lightbox::FULLSCREEN_ID,
         lightbox::DELETE_ID,
     ];
@@ -1177,7 +1184,9 @@ fn tab_goes_round_the_dialog_floating_buttons_first_then_the_rail_and_the_panel(
     let backward: Vec<_> = (0..CLOSED.len())
         .map(|_| press("shift-tab", &mut cx))
         .collect();
-    let expected: Vec<_> = [0, 5, 4, 3, 2, 1].map(|index| Some(CLOSED[index])).to_vec();
+    let expected: Vec<_> = [0, 6, 5, 4, 3, 2, 1]
+        .map(|index| Some(CLOSED[index]))
+        .to_vec();
     assert_eq!(backward, expected, "Shift+Tab");
     assert!(view.read_with(&cx, |view, _| view.is_open()));
     assert_eq!(selected_id(&window, &cx), Some(1), "Tab moved no picture");
@@ -1380,6 +1389,8 @@ fn the_fields_of_the_dialog_draw_their_text_in_the_line_height_around_them(
     let (window, mut cx) = open(&fixture, cx);
     open_tile(&fixture, 1, &mut cx);
     rest(&fixture, &mut cx);
+    click_selector(lightbox::GROUP_TOGGLE_ID, &mut cx);
+    rest(&fixture, &mut cx);
     let view = lightbox_view(&window, &cx);
 
     // `Window::line_height` rounds to whole pixels.
@@ -1498,28 +1509,32 @@ fn the_lightbox_buttons_and_the_file_name_show_their_tooltips(cx: &mut TestAppCo
     let (_window, mut cx) = open(&fixture, cx);
     open_tile(&fixture, 0, &mut cx);
     rest(&fixture, &mut cx);
+    // Expand Media Group disclosure so its Copy and Generate UUID buttons are visible.
+    click_selector(lightbox::GROUP_TOGGLE_ID, &mut cx);
+    rest(&fixture, &mut cx);
     let en = I18n::new(Language::En);
 
     for (selector, key) in [
-        (lightbox::FAVORITE_ID, "lightbox.favorite.off"),
-        (lightbox::RESET_ZOOM_ID, "lightbox.reset"),
-        (lightbox::FULLSCREEN_ID, "lightbox.fullscreen"),
-        (lightbox::DELETE_ID, "lightbox.deleteMedia"),
-        (lightbox::SIDEBAR_CLOSE_ID, "lightbox.closePanel"),
-        (lightbox::CLOSE_ID, "common.close"),
+        (lightbox::FAVORITE_ID, "lightbox.favorite.add"),
+        (lightbox::RESET_ZOOM_ID, "lightbox.resetZoom"),
+        (lightbox::PREV_ID, "tooltips.previousItem"),
+        (lightbox::NEXT_ID, "tooltips.nextItem"),
+        (lightbox::FULLSCREEN_ID, "tooltips.fullscreen"),
+        (lightbox::DELETE_ID, "tooltips.deleteFromDisk"),
+        (lightbox::SIDEBAR_CLOSE_ID, "tooltips.hideInspector"),
+        (lightbox::CLOSE_ID, "tooltips.closePreview"),
         // No group to copy: the button is disabled and says why.
         (
             lightbox::COPY_GROUP_ID,
             "lightbox.copyMediaGroup.unavailable",
         ),
-        (lightbox::GENERATE_GROUP_ID, "bulk.groupModal.generateUuid"),
+        (lightbox::GENERATE_GROUP_ID, "tooltips.generateGroupKey"),
     ] {
         assert!(
             tooltip_on(selector, &en.t(key), &fixture, &mut cx),
             "{selector} shows {key}"
         );
     }
-    assert_ne!(en.t("lightbox.favorite.off"), en.t("lightbox.favorite.add"));
     // The whole file name.
     assert!(tooltip_on(
         lightbox::FILE_NAME_SELECTOR,
@@ -1534,13 +1549,13 @@ fn the_lightbox_buttons_and_the_file_name_show_their_tooltips(cx: &mut TestAppCo
     assert!(cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none());
     assert!(tooltip_on(
         lightbox::TRIGGER_ID,
-        &en.t("lightbox.openPanel"),
+        &en.t("tooltips.showInspector"),
         &fixture,
         &mut cx
     ));
     assert!(tooltip_on(
         lightbox::FLOATING_CLOSE_ID,
-        &en.t("common.close"),
+        &en.t("tooltips.closePreview"),
         &fixture,
         &mut cx
     ));
@@ -1580,7 +1595,9 @@ fn the_side_panel_has_an_overlay_scrollbar_only_when_it_scrolls_and_it_takes_no_
     // The panel fits a window of the usual height: no bar and no strip.
     assert_eq!(bar(&mut cx), None);
 
-    cx.simulate_resize(size(px(1200.0), px(360.0)));
+    click_selector(lightbox::GROUP_TOGGLE_ID, &mut cx);
+    rest(&fixture, &mut cx);
+    cx.simulate_resize(size(px(1200.0), px(320.0)));
     settle(&fixture, &mut cx);
     rest(&fixture, &mut cx);
     let upper = cx
@@ -1828,4 +1845,315 @@ fn closing_the_lightbox_during_a_drag_leaves_no_cursor_behind(cx: &mut TestAppCo
     cx.simulate_mouse_move(stage, None, Modifiers::none());
     settle(&fixture, &mut cx);
     assert_eq!(held_pointer(&view, &cx), (None, false));
+}
+
+/// Design v3.1 Stage 4 (ADR 0069): clicking `<` / `>` in the consolidated Action Rail
+/// navigates between items AND preserves focus on `dialog_focus`, so `←` / `→` keyboard
+/// shortcuts continue working immediately without clicking the stage.
+#[gpui::test]
+fn clicking_rail_prev_and_next_navigates_and_preserves_dialog_focus(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(1));
+
+    let dialog = view.read_with(&cx, |view, cx| view.focus_handle_of(FocusTarget::Shell, cx));
+
+    click_selector(lightbox::NEXT_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(2));
+    assert!(
+        cx.update(|window, _| dialog.is_focused(window)),
+        "clicking Next in the Action Rail must keep dialog_focus (ADR 0069)"
+    );
+    cx.simulate_keystrokes("right");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        selected_id(&window, &cx),
+        Some(3),
+        "ArrowRight works immediately after clicking Next"
+    );
+
+    click_selector(lightbox::PREV_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(2));
+    assert!(
+        cx.update(|window, _| dialog.is_focused(window)),
+        "clicking Prev in the Action Rail must keep dialog_focus (ADR 0069)"
+    );
+    cx.simulate_keystrokes("left");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        selected_id(&window, &cx),
+        Some(1),
+        "ArrowLeft works immediately after clicking Prev"
+    );
+}
+
+/// Design v3.1 Stage 4 (ADR 0086): opening the anchored Delete Confirmation popover
+/// does NOT open a collapsed sidebar, and pressing Escape closes ONLY the popover and
+/// restores focus to `dialog_focus` so arrow keys work immediately.
+#[gpui::test]
+fn opening_delete_popover_does_not_open_collapsed_sidebar_and_escape_restores_dialog_focus(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+
+    // Collapse the inspector sidebar first.
+    click_selector(lightbox::SIDEBAR_CLOSE_ID, &mut cx);
+    rest(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none());
+
+    // Open the anchored Delete Popover.
+    click_selector(lightbox::DELETE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_some());
+    assert!(
+        cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none(),
+        "Delete Popover must not re-open a collapsed sidebar"
+    );
+    let confirm_input = view.read_with(&cx, |view, cx| {
+        view.focus_handle_of(FocusTarget::ConfirmInput, cx)
+    });
+    assert!(cx.update(|window, _| confirm_input.is_focused(window)));
+
+    // Escape closes ONLY the popover and restores `dialog_focus`.
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_none());
+    assert!(view.read_with(&cx, |view, _| view.is_open()));
+    let dialog = view.read_with(&cx, |view, cx| view.focus_handle_of(FocusTarget::Shell, cx));
+    assert!(
+        cx.update(|window, _| dialog.is_focused(window)),
+        "Escape from Delete Popover must restore dialog_focus"
+    );
+
+    // ArrowRight immediately navigates to the next item.
+    cx.simulate_keystrokes("right");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(2));
+}
+
+/// Design v3.1 Stage 4: Media Group Disclosure starts collapsed for an unassigned asset
+/// and automatically expands when switching to a grouped asset (and collapses again on
+/// an unassigned asset).
+#[gpui::test]
+fn media_group_disclosure_collapses_for_unassigned_and_expands_for_grouped_assets(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let grouped_rows: Vec<_> = (0..5)
+        .map(|index| {
+            let mut row = asset(index);
+            if index == 1 {
+                row.media_group_key = Some("trip-2026".to_owned());
+                row.media_group_order = Some(1.0);
+            }
+            row
+        })
+        .collect();
+    let rows_for_start = grouped_rows.clone();
+    fixture
+        .backend
+        .on_start_asset_query(move |_| {
+            Ok(StartAssetQueryResult::Ready {
+                session_id: 1,
+                revision: 1,
+                total: rows_for_start.len(),
+                offset: 0,
+                items: rows_for_start.clone(),
+            })
+        })
+        .on_get_asset_query_page(move |_, offset, _| {
+            let mut items = grouped_rows.clone();
+            let items = items.split_off(offset.min(items.len()));
+            Ok(AssetQueryPageResult::Ready {
+                session_id: 1,
+                revision: 1,
+                total: grouped_rows.len(),
+                offset,
+                items,
+            })
+        });
+    let (window, mut cx) = open(&fixture, cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+
+    // Unassigned asset 1: Disclosure collapsed by default.
+    assert!(cx.debug_bounds(lightbox::GROUP_TOGGLE_ID).is_some());
+    assert!(
+        cx.debug_bounds(lightbox::GROUP_PANEL_BODY_SELECTOR)
+            .is_none(),
+        "unassigned asset starts with Media Group collapsed"
+    );
+    assert!(cx.debug_bounds(lightbox::GROUP_KEY_SELECTOR).is_none());
+
+    // Switch to grouped asset 2: Disclosure automatically expands.
+    cx.simulate_keystrokes("right");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(2));
+    assert!(
+        cx.debug_bounds(lightbox::GROUP_PANEL_BODY_SELECTOR)
+            .is_some(),
+        "grouped asset expands Media Group automatically"
+    );
+    assert!(cx.debug_bounds(lightbox::GROUP_KEY_SELECTOR).is_some());
+
+    // Switch back to unassigned asset 1: Disclosure collapses again.
+    cx.simulate_keystrokes("left");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(1));
+    assert!(
+        cx.debug_bounds(lightbox::GROUP_PANEL_BODY_SELECTOR)
+            .is_none(),
+        "returning to unassigned asset collapses Media Group"
+    );
+}
+
+/// Design v3.1 Stage 4: hovering the Action Rail or opening the Delete Confirmation
+/// popover pauses the 3000ms auto-fade countdown.
+#[gpui::test]
+fn hovering_action_rail_and_opening_delete_popover_pause_auto_fade(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+
+    // Collapse sidebar so both floating controls and Action Rail are subject to auto-fade.
+    click_selector(lightbox::SIDEBAR_CLOSE_ID, &mut cx);
+    rest(&fixture, &mut cx);
+
+    // Hover the Action Rail and advance past 3000ms: rail stays visible.
+    let rail_center = center_of(lightbox::RAIL_SELECTOR, &mut cx);
+    cx.simulate_mouse_move(rail_center, None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(3500));
+    settle(&fixture, &mut cx);
+    let rail_visible = view.read_with(&cx, |view, cx| {
+        let now = view.now(cx);
+        view.session().unwrap().rail_visible(now)
+    });
+    assert!(rail_visible, "hovering Action Rail pauses rail auto-fade");
+
+    // Move pointer onto stage, open Delete Popover, advance past 3000ms: both stay visible.
+    let stage_center = center_of(lightbox::STAGE_SELECTOR, &mut cx);
+    cx.simulate_mouse_move(stage_center, None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    click_selector(lightbox::DELETE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(3500));
+    settle(&fixture, &mut cx);
+    let (controls_vis, rail_vis) = view.read_with(&cx, |view, cx| {
+        let now = view.now(cx);
+        let session = view.session().unwrap();
+        (session.controls_visible(now), session.rail_visible(now))
+    });
+    assert!(
+        controls_vis && rail_vis,
+        "open Delete Popover pauses auto-fade for both stage controls and Action Rail"
+    );
+
+    // Closing the popover restarts the 3000ms countdown.
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(3500));
+    settle(&fixture, &mut cx);
+    let (controls_vis, rail_vis) = view.read_with(&cx, |view, cx| {
+        let now = view.now(cx);
+        let session = view.session().unwrap();
+        (session.controls_visible(now), session.rail_visible(now))
+    });
+    assert!(
+        !controls_vis && !rail_vis,
+        "closing Delete Popover resumes auto-fade"
+    );
+}
+
+/// Regression (gpui-1): Action Rail `<` / `>` buttons are disabled while the Delete
+/// Confirmation popover is open or while a deletion is in flight, preventing navigation
+/// away from the item being deleted.
+#[gpui::test]
+fn rail_prev_and_next_are_locked_while_delete_popover_is_open_or_deletion_is_running(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(1));
+
+    // Open Delete Popover: `<` and `>` must not navigate.
+    click_selector(lightbox::DELETE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_some());
+    click_selector(lightbox::NEXT_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        selected_id(&window, &cx),
+        Some(1),
+        "Next is locked while Delete Popover is open"
+    );
+    click_selector(lightbox::PREV_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        selected_id(&window, &cx),
+        Some(1),
+        "Prev is locked while Delete Popover is open"
+    );
+
+    // Type confirmation word and submit without draining the executor so deletion is in flight.
+    cx.simulate_input("Yes");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    click_selector(lightbox::CONFIRM_SUBMIT_ID, &mut cx);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    let deleting = lightbox_view(&window, &cx).read_with(&cx, |view, _| {
+        view.session().is_some_and(|s| s.confirm().deleting())
+    });
+    assert!(deleting, "deletion is in flight");
+    click_selector(lightbox::NEXT_ID, &mut cx);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    assert_eq!(
+        selected_id(&window, &cx),
+        Some(1),
+        "Next stays locked while deletion is running"
+    );
+
+    settle(&fixture, &mut cx);
+    assert_eq!(fixture.deletions(), [1]);
+}
+
+/// Regression (gpui-3): in compact `< 640px` 2-row Action Rail mode, the anchored Delete
+/// Confirmation popover sits above the top edge of the Action Rail card so it clears Row 1
+/// (`[ ‹ 3 / 30 › ]`).
+#[gpui::test]
+fn compact_delete_popover_clears_action_rail_row_one(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (_window, mut cx) = open(&fixture, cx);
+    cx.simulate_resize(size(px(560.0), px(500.0)));
+    settle(&fixture, &mut cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+
+    click_selector(lightbox::DELETE_ID, &mut cx);
+    rest(&fixture, &mut cx);
+    let rail = cx
+        .debug_bounds(lightbox::RAIL_SELECTOR)
+        .expect("compact Action Rail is drawn");
+    let confirm = cx
+        .debug_bounds(lightbox::CONFIRM_SELECTOR)
+        .expect("Delete Popover is drawn");
+    assert!(
+        confirm.bottom() <= rail.top() - px(7.0),
+        "Delete Popover ({confirm:?}) must clear compact Action Rail Row 1 ({rail:?}) by ANCHOR_GAP"
+    );
 }

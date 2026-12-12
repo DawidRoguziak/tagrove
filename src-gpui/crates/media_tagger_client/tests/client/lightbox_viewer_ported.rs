@@ -59,6 +59,7 @@ fn shown_of(summary: AssetSummary, tags: &[&str]) -> Shown {
             tags: tags.clone(),
         },
         selected_index: Some(0),
+        total: 10,
         navigation: NavigationStatus::Ready,
         tags,
         buckets: Vec::new(),

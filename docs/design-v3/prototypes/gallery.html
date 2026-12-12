@@ -1,0 +1,943 @@
+<!doctype html>
+<html lang="en" data-palette="obsidian" data-mode="dark" data-reduced-motion="false">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tagrove v3 — Gallery</title>
+  <link rel="stylesheet" href="shared.css" />
+  <style>
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg-canvas);
+    }
+
+    /* Row 1: Primary Bar (44px, edge-to-edge) */
+    .bar-primary {
+      height: 44px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+    }
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      color: var(--text-primary);
+      font-size: 14px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    /* Tokenized Search Bar */
+    .search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      max-width: 600px;
+    }
+    .search-field {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 30px;
+      padding: 0 6px 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-default);
+      background: var(--bg-input);
+      transition:
+        border-color var(--dur-micro) var(--ease-out),
+        box-shadow var(--dur-micro) var(--ease-out);
+    }
+    .search-field:hover { border-color: var(--border-strong); }
+    .search-field:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-subtle);
+    }
+    .search-field input {
+      flex: 1;
+      min-width: 90px;
+      border: none;
+      background: transparent;
+      outline: none;
+      font-size: 12.5px;
+      color: var(--text-primary);
+    }
+    .search-field input::placeholder { color: var(--text-muted); }
+    .search-tokens { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+    .search-popover { top: calc(100% + 6px); left: 0; right: 72px; padding: 6px; }
+    .suggest-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: var(--radius-xs);
+      cursor: pointer;
+      font-size: 12.5px;
+      transition: background-color var(--dur-micro) var(--ease-out);
+    }
+    .suggest-item:hover { background: var(--bg-hover); }
+
+    /* Row 2: Filter & View Strip (36px, quiet chrome) */
+    .bar-toolbar {
+      position: relative;
+      min-height: 36px;
+      padding: 4px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      background: var(--bg-sidebar);
+      border-bottom: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+    }
+    .bar-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: nowrap;
+      white-space: nowrap;
+    }
+    .tile-size-ctrl {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding-left: 4px;
+      color: var(--text-muted);
+    }
+
+    /* Full-bleed Gallery Viewport */
+    .gallery-stage {
+      position: relative;
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 26px 260px 12px;
+    }
+    .gallery-grid {
+      --tile-size: 210px;
+      --tile-gap: 8px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(var(--tile-size), 1fr));
+      gap: var(--tile-gap);
+    }
+    .media-tile {
+      position: relative;
+      aspect-ratio: 4 / 3;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: var(--bg-surface);
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: border-color var(--dur-micro) var(--ease-out);
+    }
+    .media-tile:hover { border-color: var(--border-strong); }
+    .media-tile.is-selected { border-color: var(--accent); }
+    .tile-wash {
+      position: absolute;
+      inset: 0;
+      background: var(--accent);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--dur-micro) var(--ease-out);
+    }
+    .media-tile.is-selected .tile-wash { opacity: 0.12; }
+
+    .tile-hover-bar {
+      position: absolute;
+      inset: 0 0 auto 0;
+      padding: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0.48) 0%, transparent 100%);
+      opacity: 0;
+      transition: opacity var(--dur-micro) var(--ease-out);
+    }
+    .media-tile:hover .tile-hover-bar,
+    .media-tile.is-selected .tile-hover-bar,
+    .selection-mode .tile-hover-bar { opacity: 1; }
+    .tile-checkbox {
+      width: 20px;
+      height: 20px;
+      border-radius: var(--radius-xs);
+      border: 1.5px solid rgba(255, 255, 255, 0.78);
+      background: rgba(8, 9, 12, 0.50);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 0;
+      cursor: pointer;
+      transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+    }
+    .media-tile.is-selected .tile-checkbox { background: var(--accent); border-color: var(--accent); }
+    .tile-fav-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: var(--radius-xs);
+      border: none;
+      background: rgba(8, 9, 12, 0.48);
+      color: rgba(255, 255, 255, 0.85);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+    }
+    .tile-fav-btn:hover { background: rgba(8, 9, 12, 0.75); }
+    .tile-fav-btn.is-fav { color: var(--favorite); }
+
+    .tile-kind-badge {
+      position: absolute;
+      left: 7px;
+      bottom: 7px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: var(--radius-xs);
+      background: rgba(8, 9, 12, 0.74);
+      color: #F4F5F8;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      pointer-events: none;
+    }
+    .tile-fav-dot {
+      position: absolute;
+      right: 8px;
+      top: 8px;
+      width: 8px;
+      height: 8px;
+      border-radius: var(--radius-full);
+      background: var(--favorite);
+      box-shadow: 0 0 0 2px rgba(8, 9, 12, 0.55);
+      pointer-events: none;
+      transition: opacity var(--dur-micro) var(--ease-out);
+    }
+    .media-tile:hover .tile-fav-dot,
+    .selection-mode .tile-fav-dot { opacity: 0; }
+
+    /* End of results footer & Empty state */
+    .grid-end-footer {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+      font-size: 12px;
+    }
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 96px 24px;
+      gap: 10px;
+    }
+    .empty-icon-tile {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+
+    /* Timeline Rail */
+    .timeline-rail {
+      position: fixed;
+      right: 10px;
+      top: 96px;
+      bottom: 24px;
+      width: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding: 8px 0;
+      z-index: 15;
+    }
+    .timeline-tick {
+      width: 6px;
+      height: 2px;
+      border-radius: 1px;
+      background: var(--border-strong);
+      position: relative;
+      cursor: pointer;
+      transition: width var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+    }
+    .timeline-rail:hover .timeline-tick { width: 10px; }
+    .timeline-tick:hover { background: var(--accent); }
+    .timeline-label {
+      position: absolute;
+      right: 18px;
+      top: -8px;
+      padding: 2px 6px;
+      border-radius: var(--radius-xs);
+      background: var(--tooltip-bg);
+      color: var(--tooltip-text);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--dur-micro) var(--ease-out);
+    }
+    .timeline-rail:hover .timeline-tick:hover .timeline-label,
+    .timeline-rail:hover .timeline-tick.is-major .timeline-label { opacity: 1; }
+
+    /* ==================== REAL 2-TAB EXPANDABLE BULK DOCK ==================== */
+    .bulk-dock {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      z-index: 25;
+      width: min(640px, calc(100vw - 32px));
+      border-radius: var(--radius-lg);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+      transform: translate(-50%, 14px);
+      opacity: 0;
+      pointer-events: none;
+      transition:
+        opacity var(--dur-snappy) var(--ease-in),
+        transform var(--dur-snappy) var(--ease-in);
+    }
+    .bulk-dock.is-open {
+      opacity: 1;
+      transform: translate(-50%, 0);
+      pointer-events: auto;
+      transition:
+        opacity var(--dur-panel) var(--ease-out),
+        transform var(--dur-panel) var(--ease-out);
+    }
+    .dock-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .dock-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      height: 34px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .dock-tab-btn {
+      height: 34px;
+      padding: 0 10px;
+      border: none;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+    }
+    .dock-tab-btn:hover { color: var(--text-primary); }
+    .dock-tab-btn.is-active {
+      color: var(--text-primary);
+      font-weight: 600;
+      border-bottom-color: var(--accent);
+    }
+    .dock-body {
+      padding: 12px;
+    }
+    .order-cards {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-top: 8px;
+    }
+    .order-card {
+      width: 118px;
+      flex-shrink: 0;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      overflow: hidden;
+    }
+    .order-card-thumb { height: 68px; overflow: hidden; }
+    .order-card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 5px 6px;
+      font-size: 11px;
+    }
+
+    /* Tri-state Tag List Modal Chips */
+    .tri-chip {
+      height: 26px;
+      padding: 0 9px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-default);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+    }
+    .tri-chip:hover { border-color: var(--border-strong); }
+    .tri-chip.is-include {
+      background: var(--accent-subtle);
+      border-color: var(--accent-border);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .tri-chip.is-exclude {
+      background: var(--danger-subtle);
+      border-color: var(--danger-border);
+      color: var(--danger);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Row 1: Primary Bar (44px) -->
+    <header class="bar-primary">
+      <a class="brand-link" href="index.html" title="Tagrove Design System Hub">
+        <span data-brand-logo="20"></span>
+        <span>Tagrove</span>
+      </a>
+
+      <div class="search-wrap">
+        <div class="search-field" id="search-box">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--text-muted);flex-shrink:0;"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <div class="search-tokens" id="search-tokens"></div>
+          <input id="search-input" type="text" placeholder="Tags: alpine winter -blur…" autocomplete="off" />
+          <span class="kbd" id="search-kbd">Ctrl K</span>
+          <button class="icon-btn" id="search-refresh" title="Refresh query" type="button" style="width:22px;height:22px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
+        </div>
+        <button class="btn btn-primary btn-sm" id="search-submit" type="button" style="height:30px;">Search</button>
+
+        <!-- Search Autocomplete Popover -->
+        <div class="popover search-popover" id="search-popover">
+          <div style="padding:4px 8px 6px;font-size:11px;font-weight:600;color:var(--text-muted);">SUGGESTED TAGS · CLICK TO ADD</div>
+          <div id="suggest-list"></div>
+        </div>
+      </div>
+
+      <div class="bar-group">
+        <a class="icon-btn" href="settings.html" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </a>
+        <span class="v-divider"></span>
+        <div class="window-controls">
+          <button class="icon-btn" title="Minimize" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10"/></svg></button>
+          <button class="icon-btn" title="Maximize" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2"/></svg></button>
+          <button class="icon-btn is-close" title="Close" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Row 2: Quiet Filter & View Strip (36px) -->
+    <div class="bar-toolbar">
+      <div class="bar-group">
+        <div class="segmented" id="media-filter-seg" style="height:26px;">
+          <div class="segmented-indicator"></div>
+          <button class="segmented-btn is-active" data-value="all" type="button" style="height:20px;">All</button>
+          <button class="segmented-btn" data-value="image" type="button" style="height:20px;">Images</button>
+          <button class="segmented-btn" data-value="gif" type="button" style="height:20px;">GIF</button>
+          <button class="segmented-btn" data-value="video" type="button" style="height:20px;">Video</button>
+        </div>
+
+        <span class="v-divider" style="height:14px;"></span>
+
+        <button class="btn btn-ghost btn-sm" id="taglist-btn" type="button" style="height:26px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1.5"/></svg>
+          <span>Tag list</span>
+        </button>
+
+        <button class="btn btn-ghost btn-sm" id="fav-filter-btn" type="button" style="height:26px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+          <span>Favorites only</span>
+        </button>
+      </div>
+
+      <div class="bar-group">
+        <span class="mono text-muted" id="result-count" style="font-size:11px;padding-right:4px;">30 items</span>
+        <span class="v-divider" style="height:14px;"></span>
+        <button class="btn btn-ghost btn-sm" id="bulk-toggle-btn" type="button" style="height:26px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="6" height="6" rx="1"/><path d="m4.5 8 1 1 2-2"/><path d="M13 8h8M13 16h8"/><rect x="3" y="13" width="6" height="6" rx="1"/></svg>
+          <span>Bulk actions</span>
+        </button>
+
+        <div class="tile-size-ctrl" title="Tile size">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/></svg>
+          <input class="slider" id="tile-size-slider" type="range" min="130" max="320" value="210" style="width:86px;" aria-label="Tile size" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Full-Bleed Gallery Grid -->
+    <main class="gallery-stage" id="gallery-stage">
+      <div class="gallery-grid" id="gallery-grid"></div>
+      <div id="grid-footer-slot"></div>
+    </main>
+
+    <!-- Timeline Rail -->
+    <aside class="timeline-rail" aria-label="Timeline scrubber">
+      <div class="timeline-tick is-major"><span class="timeline-label">2026 Dec</span></div>
+      <div class="timeline-tick"><span class="timeline-label">2026 Oct</span></div>
+      <div class="timeline-tick"><span class="timeline-label">2026 Aug</span></div>
+      <div class="timeline-tick"><span class="timeline-label">2026 May</span></div>
+      <div class="timeline-tick is-major"><span class="timeline-label">2025 Dec</span></div>
+      <div class="timeline-tick"><span class="timeline-label">2025 Jul</span></div>
+      <div class="timeline-tick is-major"><span class="timeline-label">2024 Nov</span></div>
+    </aside>
+
+    <!-- Real 2-Tab Expandable Bulk Dock (sized cleanly to content!) -->
+    <div class="bulk-dock" id="bulk-dock" role="region" aria-label="Bulk selection panel">
+      <div class="dock-top">
+        <input class="input" id="dock-tag-input" type="text" placeholder="Type to add tag to selected items…" style="flex:1;height:30px;font-size:12.5px;" />
+        <button class="icon-btn" id="bulk-fav" title="Toggle favorite on selected" type="button" style="border:1px solid var(--border-default);background:var(--bg-surface);">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+        </button>
+        <button class="btn btn-secondary btn-sm mono" id="bulk-close" title="Exit selection mode (Esc)" type="button" style="height:30px;">
+          <span id="bulk-count">0</span>
+          <span>×</span>
+        </button>
+      </div>
+
+      <div class="dock-tabs">
+        <div style="display:flex;gap:4px;">
+          <button class="dock-tab-btn is-active" data-dock-tab="tags" type="button">Tags</button>
+          <button class="dock-tab-btn" data-dock-tab="group" type="button">Group &amp; order</button>
+        </div>
+        <button class="btn btn-ghost btn-xs" id="bulk-select-all" type="button">Select all visible</button>
+      </div>
+
+      <!-- Tab 1: Tags + Category Selector -->
+      <div class="dock-body" id="dock-pane-tags">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+          <span class="text-muted" style="font-size:11.5px;">Category for new tags:</span>
+          <div style="display:flex;gap:4px;">
+            <button class="btn btn-ghost btn-xs is-active" data-dock-cat="none" type="button">General</button>
+            <button class="btn btn-ghost btn-xs" data-dock-cat="locations" type="button">Locations</button>
+            <button class="btn btn-ghost btn-xs" data-dock-cat="lighting" type="button">Lighting</button>
+            <button class="btn btn-ghost btn-xs" data-dock-cat="style" type="button">Style</button>
+          </div>
+        </div>
+        <div id="dock-shared-tags" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+      </div>
+
+      <!-- Tab 2: Group & Order (with inline thumbnail order cards!) -->
+      <div class="dock-body" id="dock-pane-group" style="display:none;">
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;">
+          <input class="input mono" id="dock-group-key" type="text" value="winter-trip" placeholder="Group key (uuid or custom)" style="flex:1;height:30px;font-size:12px;" />
+          <button class="icon-btn" id="dock-gen-uuid" title="Generate UUID" type="button" style="border:1px solid var(--border-default);background:var(--bg-surface);">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
+          <button class="btn btn-primary btn-sm" id="dock-apply-group" type="button" style="height:30px;">Apply group</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <div style="font-size:12px;font-weight:600;">Group order</div>
+            <div class="text-muted" style="font-size:11px;">Click a card handle or use arrows to reorder items in this group.</div>
+          </div>
+          <button class="btn btn-secondary btn-xs" id="dock-large-sort" type="button">Sort in larger view</button>
+        </div>
+        <div class="order-cards" id="dock-order-cards"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Real 3-State Tag List Modal (Neutral -> + Include -> - Exclude) -->
+  <div class="modal-backdrop" id="taglist-modal">
+    <div class="modal-dialog" style="max-width:500px;">
+      <div class="modal-header">
+        <h3 class="modal-title">Tag list</h3>
+        <button class="icon-btn" id="tl-close" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <input class="input" id="tl-filter" type="text" placeholder="Type to filter tags…" style="width:100%;margin-bottom:10px;" />
+        <div class="mono text-secondary" id="tl-stats" style="font-size:11.5px;margin-bottom:10px;">Included: 0 · Excluded: 0 · click chip to cycle</div>
+        <div id="tl-chips" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary btn-sm" id="tl-cancel" type="button">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="tl-apply" type="button">Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="shared.js"></script>
+  <script>
+    TagroveV3.mountProtoBar('gallery');
+    TagroveV3.applyState({});
+
+    const TAG_CATALOG = [
+      { name: 'alpine', color: '#60A5FA', count: 14 },
+      { name: 'dusk', color: '#F59E0B', count: 11 },
+      { name: 'fjord', color: '#2DD4BF', count: 9 },
+      { name: 'winter-trip', color: '#818CF8', count: 16 },
+      { name: 'minimal', color: '#94A3B8', count: 8 },
+      { name: 'neon', color: '#FB7185', count: 6 },
+      { name: 'forest', color: '#34D399', count: 10 },
+      { name: 'architecture', color: '#C084FC', count: 5 }
+    ];
+
+    const ITEMS = Array.from({ length: 30 }, (_, i) => {
+      const kind = i % 7 === 0 ? 'video' : (i % 5 === 0 ? 'gif' : 'image');
+      return {
+        id: i + 1,
+        title: `${TagroveV3.ART_PRESETS[i % TagroveV3.ART_PRESETS.length].name} #${i + 1}`,
+        kind,
+        duration: kind === 'video' ? `0:${String(18 + ((i * 7) % 41)).padStart(2, '0')}` : null,
+        favorite: i % 4 === 0,
+        tags: [TAG_CATALOG[i % TAG_CATALOG.length].name, TAG_CATALOG[(i + 3) % TAG_CATALOG.length].name]
+      };
+    });
+
+    const state = {
+      mediaType: 'all',
+      favoritesOnly: false,
+      queryTags: [],
+      selectionMode: false,
+      selected: new Set()
+    };
+
+    const gridEl = document.getElementById('gallery-grid');
+    const footerSlot = document.getElementById('grid-footer-slot');
+    const stageEl = document.getElementById('gallery-stage');
+    const countEl = document.getElementById('result-count');
+    const dockEl = document.getElementById('bulk-dock');
+    const bulkCountEl = document.getElementById('bulk-count');
+    const bulkBtn = document.getElementById('bulk-toggle-btn');
+
+    function filteredItems() {
+      return ITEMS.filter((item) => {
+        if (state.mediaType !== 'all' && item.kind !== state.mediaType) return false;
+        if (state.favoritesOnly && !item.favorite) return false;
+        if (state.queryTags.length) {
+          for (const t of state.queryTags) {
+            const negated = t.startsWith('-');
+            const name = negated ? t.slice(1) : t;
+            const has = item.tags.includes(name);
+            if (negated ? has : !has) return false;
+          }
+        }
+        return true;
+      });
+    }
+
+    function renderDockContents() {
+      const ids = Array.from(state.selected);
+      const selectedItems = ids.map((id) => ITEMS.find((x) => x.id === id)).filter(Boolean);
+      const sharedEl = document.getElementById('dock-shared-tags');
+      if (!selectedItems.length) {
+        sharedEl.innerHTML = `<span class="text-muted" style="font-size:12px;">Click tiles in the grid to select items for bulk tagging or grouping.</span>`;
+      } else {
+        const tagSet = new Set(selectedItems.flatMap((it) => it.tags));
+        sharedEl.innerHTML = Array.from(tagSet).slice(0, 6).map((name) => {
+          const info = TAG_CATALOG.find((x) => x.name === name);
+          return `<span class="tag-chip size-editor"><span class="tag-dot" style="background:${info?.color || '#60A5FA'}"></span>${name}</span>`;
+        }).join('');
+      }
+
+      const cardsEl = document.getElementById('dock-order-cards');
+      const previewList = selectedItems.length ? selectedItems : ITEMS.slice(0, 3);
+      cardsEl.innerHTML = previewList.slice(0, 6).map((it, idx) => `
+        <div class="order-card">
+          <div class="order-card-thumb">${TagroveV3.artworkSvg(it.id - 1)}</div>
+          <div class="order-card-foot">
+            <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${idx + 1} ${it.title.toLowerCase().slice(0, 9)}…</span>
+            <span class="text-muted" style="cursor:grab;">⋮⋮</span>
+          </div>
+        </div>`).join('');
+    }
+
+    function renderGrid() {
+      const items = filteredItems();
+      countEl.textContent = `${items.length} ${items.length === 1 ? 'item' : 'items'}`;
+      const dockOpen = state.selectionMode || state.selected.size > 0;
+      stageEl.classList.toggle('selection-mode', dockOpen);
+      dockEl.classList.toggle('is-open', dockOpen);
+      bulkBtn.classList.toggle('is-active', dockOpen);
+      bulkCountEl.textContent = String(state.selected.size);
+
+      if (!items.length) {
+        gridEl.innerHTML = '';
+        footerSlot.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon-tile">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </div>
+            <div style="font-size:15px;font-weight:600;">No matching media</div>
+            <div class="text-secondary" style="font-size:12.5px;">Try removing a tag filter or switching media type.</div>
+            <button class="btn btn-primary btn-sm" id="empty-reset-btn" type="button" style="margin-top:6px;">Clear filters</button>
+          </div>`;
+        document.getElementById('empty-reset-btn').addEventListener('click', () => {
+          state.queryTags = [];
+          state.favoritesOnly = false;
+          favBtn.classList.remove('is-favorite');
+          renderSearchTokens();
+          renderGrid();
+        });
+        renderDockContents();
+        return;
+      }
+
+      gridEl.innerHTML = items.map((item) => {
+        const isSel = state.selected.has(item.id);
+        const badge = item.kind === 'video'
+          ? `<span class="tile-kind-badge">▶ ${item.duration}</span>`
+          : (item.kind === 'gif' ? `<span class="tile-kind-badge">GIF</span>` : '');
+        const favDot = item.favorite ? `<span class="tile-fav-dot"></span>` : '';
+        return `
+          <div class="media-tile ${isSel ? 'is-selected' : ''}" data-id="${item.id}" title="${item.title}">
+            ${TagroveV3.artworkSvg(item.id - 1)}
+            <div class="tile-wash"></div>
+            ${favDot}
+            ${badge}
+            <div class="tile-hover-bar">
+              <button class="tile-checkbox" data-action="select" type="button" aria-label="Select">${isSel ? '✓' : ''}</button>
+              <button class="tile-fav-btn ${item.favorite ? 'is-fav' : ''}" data-action="fav" type="button" aria-label="Favorite">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="${item.favorite ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+
+      footerSlot.innerHTML = `
+        <div class="grid-end-footer">
+          <span class="status-dot"></span>
+          <span>End of results</span>
+          <span class="mono">· ${items.length} items</span>
+        </div>`;
+
+      renderDockContents();
+    }
+
+    gridEl.addEventListener('click', (e) => {
+      const tile = e.target.closest('.media-tile');
+      if (!tile) return;
+      const id = Number(tile.dataset.id);
+      const actionEl = e.target.closest('[data-action]');
+      if (actionEl?.dataset.action === 'fav') {
+        const item = ITEMS.find((x) => x.id === id);
+        if (item) { item.favorite = !item.favorite; renderGrid(); TagroveV3.toast(item.favorite ? 'Added to favorites' : 'Removed from favorites'); }
+        return;
+      }
+      if (actionEl?.dataset.action === 'select' || state.selectionMode || state.selected.size > 0) {
+        if (state.selected.has(id)) state.selected.delete(id);
+        else state.selected.add(id);
+        renderGrid();
+        return;
+      }
+      window.location.href = `lightbox.html?item=${id}`;
+    });
+
+    // Search tokens & autocomplete
+    const searchTokensEl = document.getElementById('search-tokens');
+    const searchInput = document.getElementById('search-input');
+    const searchKbd = document.getElementById('search-kbd');
+    const searchPop = document.getElementById('search-popover');
+    const suggestList = document.getElementById('suggest-list');
+
+    function renderSearchTokens() {
+      searchKbd.style.display = (state.queryTags.length || searchInput.value) ? 'none' : 'inline-flex';
+      searchTokensEl.innerHTML = state.queryTags.map((t) => {
+        const neg = t.startsWith('-');
+        const info = TAG_CATALOG.find((x) => x.name === (neg ? t.slice(1) : t));
+        return `<span class="tag-chip size-search ${neg ? 'is-negated' : ''}">
+          ${!neg && info ? `<span class="tag-dot" style="background:${info.color}"></span>` : ''}${t}
+          <button class="chip-x" data-remove="${t}" type="button">×</button>
+        </span>`;
+      }).join('');
+    }
+    function addQueryTag(tag) {
+      if (!tag || state.queryTags.includes(tag)) return;
+      state.queryTags.push(tag);
+      searchInput.value = '';
+      renderSearchTokens();
+      renderGrid();
+    }
+    searchTokensEl.addEventListener('click', (e) => {
+      if (e.target.dataset.remove) {
+        state.queryTags = state.queryTags.filter((t) => t !== e.target.dataset.remove);
+        renderSearchTokens();
+        renderGrid();
+      }
+    });
+    function renderSuggestions(filter = '') {
+      const q = filter.trim().toLowerCase().replace(/^-/, '');
+      const matches = TAG_CATALOG.filter((t) => !q || t.name.includes(q)).slice(0, 6);
+      suggestList.innerHTML = matches.map((t) => `
+        <div class="suggest-item" data-tag="${t.name}">
+          <span style="display:inline-flex;align-items:center;gap:8px;"><span class="tag-dot" style="background:${t.color}"></span>${t.name}</span>
+          <span class="mono text-muted" style="font-size:11px;">${t.count}</span>
+        </div>`).join('');
+    }
+    searchInput.addEventListener('focus', () => { renderSuggestions(searchInput.value); searchPop.classList.add('is-open'); });
+    searchInput.addEventListener('input', () => { renderSuggestions(searchInput.value); renderSearchTokens(); });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && searchInput.value.trim()) { addQueryTag(searchInput.value.trim()); searchPop.classList.remove('is-open'); }
+      if (e.key === 'Backspace' && !searchInput.value && state.queryTags.length) { state.queryTags.pop(); renderSearchTokens(); renderGrid(); }
+    });
+    suggestList.addEventListener('click', (e) => {
+      const row = e.target.closest('[data-tag]');
+      if (row) { addQueryTag(row.dataset.tag); searchPop.classList.remove('is-open'); }
+    });
+    document.getElementById('search-submit').addEventListener('click', () => {
+      if (searchInput.value.trim()) addQueryTag(searchInput.value.trim());
+      searchPop.classList.remove('is-open');
+      TagroveV3.toast('Library query applied');
+    });
+    document.getElementById('search-refresh').addEventListener('click', () => TagroveV3.toast('Library refreshed'));
+
+    // Real 3-State Tag List Modal
+    const tlModal = document.getElementById('taglist-modal');
+    const tlFilter = document.getElementById('tl-filter');
+    const tlChips = document.getElementById('tl-chips');
+    const tlStats = document.getElementById('tl-stats');
+    const triState = new Map(); // name -> 'include' | 'exclude'
+
+    function renderTagListModal() {
+      const q = tlFilter.value.trim().toLowerCase();
+      let inc = 0, exc = 0;
+      triState.forEach((v) => { if (v === 'include') inc++; if (v === 'exclude') exc++; });
+      tlStats.textContent = `Included: ${inc} · Excluded: ${exc} · click chip to cycle`;
+      tlChips.innerHTML = TAG_CATALOG.filter((t) => !q || t.name.includes(q)).map((t) => {
+        const st = triState.get(t.name);
+        const cls = st === 'include' ? 'is-include' : (st === 'exclude' ? 'is-exclude' : '');
+        const prefix = st === 'include' ? '+ ' : (st === 'exclude' ? '− ' : '');
+        return `<button class="tri-chip ${cls}" data-tl-tag="${t.name}" type="button"><span class="tag-dot" style="background:${t.color}"></span>${prefix}${t.name}</button>`;
+      }).join('');
+    }
+    document.getElementById('taglist-btn').addEventListener('click', () => {
+      triState.clear();
+      state.queryTags.forEach((t) => {
+        if (t.startsWith('-')) triState.set(t.slice(1), 'exclude');
+        else triState.set(t, 'include');
+      });
+      tlFilter.value = '';
+      renderTagListModal();
+      tlModal.classList.add('is-open');
+    });
+    tlFilter.addEventListener('input', renderTagListModal);
+    tlChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tl-tag]');
+      if (!btn) return;
+      const name = btn.dataset.tlTag;
+      const cur = triState.get(name);
+      if (!cur) triState.set(name, 'include');
+      else if (cur === 'include') triState.set(name, 'exclude');
+      else triState.delete(name);
+      renderTagListModal();
+    });
+    const closeTl = () => tlModal.classList.remove('is-open');
+    document.getElementById('tl-close').addEventListener('click', closeTl);
+    document.getElementById('tl-cancel').addEventListener('click', closeTl);
+    document.getElementById('tl-apply').addEventListener('click', () => {
+      state.queryTags = [];
+      triState.forEach((v, k) => state.queryTags.push(v === 'exclude' ? `-${k}` : k));
+      closeTl();
+      renderSearchTokens();
+      renderGrid();
+    });
+
+    // Media filter, Favorites, Tile Size
+    TagroveV3.initSegmented(document.getElementById('media-filter-seg'), (val) => { state.mediaType = val; renderGrid(); });
+    const favBtn = document.getElementById('fav-filter-btn');
+    favBtn.addEventListener('click', () => { state.favoritesOnly = !state.favoritesOnly; favBtn.classList.toggle('is-favorite', state.favoritesOnly); renderGrid(); });
+    const slider = document.getElementById('tile-size-slider');
+    slider.addEventListener('input', () => {
+      const size = Number(slider.value);
+      gridEl.style.setProperty('--tile-size', `${size}px`);
+      gridEl.style.setProperty('--tile-gap', `${size < 170 ? 6 : (size > 260 ? 10 : 8)}px`);
+    });
+
+    // Bulk Dock Tabs & Actions
+    bulkBtn.addEventListener('click', () => {
+      state.selectionMode = !state.selectionMode;
+      if (!state.selectionMode) state.selected.clear();
+      renderGrid();
+    });
+    document.querySelectorAll('[data-dock-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.dockTab;
+        document.querySelectorAll('[data-dock-tab]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        document.getElementById('dock-pane-tags').style.display = t === 'tags' ? 'block' : 'none';
+        document.getElementById('dock-pane-group').style.display = t === 'group' ? 'block' : 'none';
+      });
+    });
+    document.querySelectorAll('[data-dock-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-dock-cat]').forEach((b) => b.classList.toggle('is-active', b === btn));
+      });
+    });
+    document.getElementById('dock-tag-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.value.trim()) {
+        TagroveV3.toast(`Added tag "${e.target.value.trim()}" to ${state.selected.size || 1} item(s)`, 'success');
+        e.target.value = '';
+      }
+    });
+    document.getElementById('bulk-select-all').addEventListener('click', () => { filteredItems().forEach((i) => state.selected.add(i.id)); renderGrid(); });
+    document.getElementById('bulk-fav').addEventListener('click', () => {
+      state.selected.forEach((id) => { const it = ITEMS.find((x) => x.id === id); if (it) it.favorite = true; });
+      renderGrid();
+      TagroveV3.toast(`Updated favorites for ${state.selected.size} item(s)`, 'success');
+    });
+    document.getElementById('dock-gen-uuid').addEventListener('click', () => { document.getElementById('dock-group-key').value = 'grp-7a2c-91f0-trip'; });
+    document.getElementById('dock-apply-group').addEventListener('click', () => TagroveV3.toast('Applied media group & order', 'success'));
+    document.getElementById('dock-large-sort').addEventListener('click', () => TagroveV3.toast('Opened Order Media Board modal'));
+    document.getElementById('bulk-close').addEventListener('click', () => { state.selectionMode = false; state.selected.clear(); renderGrid(); });
+
+    document.addEventListener('click', (e) => { if (!e.target.closest('.search-wrap')) searchPop.classList.remove('is-open'); });
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); searchInput.focus(); }
+      if (e.key === 'Escape') {
+        searchPop.classList.remove('is-open');
+        closeTl();
+        if (state.selectionMode || state.selected.size) { state.selectionMode = false; state.selected.clear(); renderGrid(); }
+      }
+    });
+
+    renderSearchTokens();
+    renderGrid();
+  </script>
+</body>
+</html>

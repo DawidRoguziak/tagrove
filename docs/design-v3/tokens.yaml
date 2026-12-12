@@ -1,0 +1,501 @@
+# Tagrove Design System v3 — Canonical Tokens (Precision Studio)
+# Machine-readable source of truth for prototypes and future GPUI implementation.
+# Every hex color is sRGB; alpha tokens use 8-digit #RRGGBBAA (matching gpui::rgba).
+
+version: 3
+name: "Tagrove Precision Studio"
+
+# ==============================================================================
+# 1. TYPOGRAPHY
+# GPUI note: letter-spacing is NOT supported by the pinned GPUI text engine.
+# All sizes and weights are tuned to look crisp at letterSpacing: 0.
+# ==============================================================================
+typography:
+  families:
+    ui: ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Noto Sans", "sans-serif"]
+    mono: ["JetBrains Mono", "Noto Sans Mono", "ui-monospace", "monospace"]
+  bundled_static_weights:
+    Inter: [400, 500, 600, 700]
+    JetBrainsMono: [400, 500, 600]
+  scale:
+    page-title:
+      family: ui
+      size: 20px
+      weight: 600
+      lineHeight: 26px
+    section-title:
+      family: ui
+      size: 15px
+      weight: 600
+      lineHeight: 20px
+    card-title:
+      family: ui
+      size: 14px
+      weight: 600
+      lineHeight: 20px
+    body-md:
+      family: ui
+      size: 13px
+      weight: 400
+      lineHeight: 19px
+    body-sm:
+      family: ui
+      size: 12px
+      weight: 400
+      lineHeight: 17px
+    label-md:
+      family: ui
+      size: 13px
+      weight: 500
+      lineHeight: 18px
+    label-sm:
+      family: ui
+      size: 12px
+      weight: 500
+      lineHeight: 16px
+    label-xs:
+      family: ui
+      size: 11px
+      weight: 600
+      lineHeight: 14px
+    mono-md:
+      family: mono
+      size: 12px
+      weight: 400
+      lineHeight: 17px
+      tabularNums: true
+    mono-sm:
+      family: mono
+      size: 11px
+      weight: 500
+      lineHeight: 15px
+      tabularNums: true
+
+# ==============================================================================
+# 2. SPACING & LAYOUT METRICS (strict 4px grid)
+# ==============================================================================
+spacing:
+  space-0: 0px
+  space-1: 4px
+  space-2: 8px
+  space-3: 12px
+  space-4: 16px
+  space-5: 20px
+  space-6: 24px
+  space-8: 32px
+  space-10: 40px
+  space-12: 48px
+
+layout:
+  header-primary-height: 44px
+  header-toolbar-height: 36px
+  header-total-height: 80px
+  header-padding-x: 12px
+  gallery-inset-x: 12px
+  gallery-inset-y: 12px
+  gallery-gutter-default: 8px
+  gallery-gutter-min: 6px
+  gallery-gutter-max: 10px
+  settings-sidebar-width: 232px
+  settings-content-max-width: 740px
+  settings-content-padding-x: 40px
+  settings-content-padding-y: 32px
+  lightbox-sidebar-width: 312px
+  lightbox-topbar-height: 48px
+  bulk-dock-bottom-offset: 16px
+  bulk-dock-max-width: 780px
+
+control-heights:
+  xs: 24px   # micro buttons, inline tag chip actions, kbd badges
+  sm: 28px   # toolbar controls, segmented tabs, window controls, row actions
+  md: 32px   # default desktop button, text input, search bar, settings nav item
+  lg: 36px   # primary form inputs, modal action buttons when emphasized
+
+# ==============================================================================
+# 3. CORNER RADII (Precision Studio Ladder)
+# Rule: Full pills (9999px) are ONLY for switches, status dots, and icon discs.
+# ==============================================================================
+radii:
+  xs: 4px     # kbd hint, micro badges, scrollbar thumb, tight tag chips
+  sm: 6px     # buttons, text inputs, nav items, segmented thumb, medium tag chips
+  md: 8px     # gallery tiles, cards, segmented shell, popovers, list rows
+  lg: 12px    # modals, dialogs, floating bulk dock, large preview cards
+  full: 9999px # switch track/thumb, status dots, circular avatars/icon discs
+
+# ==============================================================================
+# 4. Z-INDEX / OVERLAY LAYERS (maps to media_tagger_gpui::ui::layers)
+# ==============================================================================
+layers:
+  base: 0
+  sticky-chrome: 10
+  floating-dock: 20
+  popover: 30
+  lightbox: 40
+  modal: 50
+  toast: 60
+  tooltip: 70
+
+# ==============================================================================
+# 5. CRISP TACTILE MOTION
+# Fast, interruptible, ease-out curves only. Zero bouncy springs.
+# ==============================================================================
+motion:
+  reduced-motion-default: false
+  durations:
+    instant: 0ms
+    micro: 80ms      # button hover/press, tile hover reveal, border highlight
+    snappy: 110ms    # switch thumb, segmented indicator glide, exit fades
+    panel: 150ms     # popover enter, modal enter, bulk dock slide, lightbox sidebar
+    lightbox: 90ms   # lightbox open/close scrim & media crossfade
+    spinner: 750ms   # linear infinite rotation (only active loading indicator)
+  easings:
+    out: "cubic-bezier(0.16, 1, 0.3, 1)"     # fast deceleration (enter & state change)
+    in: "cubic-bezier(0.4, 0, 1, 1)"         # clean acceleration (exit)
+    linear: "linear"                         # progress / spinner only
+  distances:
+    popover-slide-y: 4px
+    modal-slide-y: 6px
+    dock-slide-y: 12px
+    sidebar-slide-x: 16px
+    press-scale: 0.985
+
+# ==============================================================================
+# 6. PALETTES (4 palettes x Light / Dark = 8 themes)
+#
+# Surface elevation ladder (from deepest to highest):
+#   bg-canvas       : main app / gallery canvas
+#   bg-sidebar      : settings left rail, secondary chrome band
+#   bg-surface      : elevated cards, row containers, primary header bar
+#   bg-elevated     : secondary buttons, popovers, active inputs, floating dock
+#   bg-hover        : interactive hover fill
+#   bg-active       : pressed / selected subtle fill
+#   bg-input        : recessed input field background
+#
+# Hairline borders:
+#   border-subtle   : structural dividers, inactive rows
+#   border-default  : cards, inputs, secondary buttons
+#   border-strong   : hover border, emphasized dividers
+# ==============================================================================
+palettes:
+  # ----------------------------------------------------------------------------
+  # 1. INDIGO & AMBER (Default Studio Graphite + Alabaster Paper)
+  # ----------------------------------------------------------------------------
+  indigo:
+    label: "Indigo & Amber"
+    description: "Balanced neutral studio graphite with crisp Indigo accent and warm Amber favorites."
+    swatches: ["#6366F1", "#F59E0B", "#16171D"]
+    light:
+      bg-canvas: "#F6F7F9"
+      bg-sidebar: "#EFEFF3"
+      bg-surface: "#FFFFFF"
+      bg-elevated: "#FFFFFF"
+      bg-hover: "#ECEEF2"
+      bg-active: "#E2E5EC"
+      bg-input: "#FFFFFF"
+      border-subtle: "#E6E8EE"
+      border-default: "#D6DAE3"
+      border-strong: "#BDC3D0"
+      text-primary: "#111318"
+      text-secondary: "#525866"
+      text-muted: "#7D8596"
+      accent: "#4F46E5"
+      accent-hover: "#4338CA"
+      accent-subtle: "#4F46E51A"
+      accent-border: "#4F46E54D"
+      on-accent: "#FFFFFF"
+      favorite: "#D97706"
+      favorite-subtle: "#D977061C"
+      success: "#16A34A"
+      success-subtle: "#16A34A1A"
+      warning: "#D97706"
+      warning-subtle: "#D977061A"
+      danger: "#DC2626"
+      danger-hover: "#B91C1C"
+      danger-subtle: "#DC262617"
+      danger-border: "#DC262642"
+      on-danger: "#FFFFFF"
+      scrim: "#0B0D128A"
+      tooltip-bg: "#181A20"
+      tooltip-text: "#F4F5F8"
+      shadow-sm: "0 1px 2px rgba(15, 18, 28, 0.06)"
+      shadow-md: "0 8px 24px rgba(15, 18, 28, 0.12), 0 1px 3px rgba(15, 18, 28, 0.06)"
+      shadow-lg: "0 20px 48px rgba(15, 18, 28, 0.18), 0 2px 8px rgba(15, 18, 28, 0.08)"
+    dark:
+      bg-canvas: "#0E0F13"
+      bg-sidebar: "#121318"
+      bg-surface: "#16181F"
+      bg-elevated: "#1E2029"
+      bg-hover: "#252834"
+      bg-active: "#2E3240"
+      bg-input: "#111218"
+      border-subtle: "#FFFFFF10"
+      border-default: "#FFFFFF1A"
+      border-strong: "#FFFFFF29"
+      text-primary: "#F0F1F5"
+      text-secondary: "#9BA1B0"
+      text-muted: "#6B7180"
+      accent: "#6366F1"
+      accent-hover: "#7477F4"
+      accent-subtle: "#6366F124"
+      accent-border: "#6366F166"
+      on-accent: "#FFFFFF"
+      favorite: "#F59E0B"
+      favorite-subtle: "#F59E0B24"
+      success: "#22C55E"
+      success-subtle: "#22C55E1F"
+      warning: "#F59E0B"
+      warning-subtle: "#F59E0B1F"
+      danger: "#F87171"
+      danger-hover: "#DC2626"
+      danger-subtle: "#EF444424"
+      danger-border: "#EF444452"
+      on-danger: "#FFFFFF"
+      scrim: "#050608B8"
+      tooltip-bg: "#262936"
+      tooltip-text: "#F4F5F8"
+      shadow-sm: "0 1px 2px rgba(0, 0, 0, 0.35)"
+      shadow-md: "0 10px 28px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.30)"
+      shadow-lg: "0 24px 56px rgba(0, 0, 0, 0.60), 0 4px 12px rgba(0, 0, 0, 0.35)"
+
+  # ----------------------------------------------------------------------------
+  # 2. PRIMER (Developer Neutral Slate + Primer Blue & Emerald)
+  # ----------------------------------------------------------------------------
+  primer:
+    label: "Primer"
+    description: "Developer-grade neutral charcoal and crisp paper with Primer Blue and Emerald accents."
+    swatches: ["#2F81F7", "#3FB950", "#161B22"]
+    light:
+      bg-canvas: "#F6F8FA"
+      bg-sidebar: "#EEF2F6"
+      bg-surface: "#FFFFFF"
+      bg-elevated: "#FFFFFF"
+      bg-hover: "#EAEFF4"
+      bg-active: "#DFE6EE"
+      bg-input: "#FFFFFF"
+      border-subtle: "#E5EAF0"
+      border-default: "#D0D7DE"
+      border-strong: "#B6C0CB"
+      text-primary: "#1F2328"
+      text-secondary: "#59636E"
+      text-muted: "#7D8793"
+      accent: "#0969DA"
+      accent-hover: "#0757BA"
+      accent-subtle: "#0969DA18"
+      accent-border: "#0969DA4D"
+      on-accent: "#FFFFFF"
+      favorite: "#1A7F37"
+      favorite-subtle: "#1A7F371A"
+      success: "#1A7F37"
+      success-subtle: "#1A7F371A"
+      warning: "#BF8700"
+      warning-subtle: "#BF87001A"
+      danger: "#CF222E"
+      danger-hover: "#A40E26"
+      danger-subtle: "#CF222E17"
+      danger-border: "#CF222E42"
+      on-danger: "#FFFFFF"
+      scrim: "#0D11178A"
+      tooltip-bg: "#1F2328"
+      tooltip-text: "#F6F8FA"
+      shadow-sm: "0 1px 2px rgba(31, 35, 40, 0.06)"
+      shadow-md: "0 8px 24px rgba(31, 35, 40, 0.12), 0 1px 3px rgba(31, 35, 40, 0.06)"
+      shadow-lg: "0 20px 48px rgba(31, 35, 40, 0.18), 0 2px 8px rgba(31, 35, 40, 0.08)"
+    dark:
+      bg-canvas: "#0D1117"
+      bg-sidebar: "#11161E"
+      bg-surface: "#161B22"
+      bg-elevated: "#1E252F"
+      bg-hover: "#252E3A"
+      bg-active: "#2E3846"
+      bg-input: "#0F141B"
+      border-subtle: "#FFFFFF10"
+      border-default: "#FFFFFF1B"
+      border-strong: "#FFFFFF2B"
+      text-primary: "#E6EDF3"
+      text-secondary: "#8D96A0"
+      text-muted: "#656D76"
+      accent: "#2F81F7"
+      accent-hover: "#4992F8"
+      accent-subtle: "#2F81F724"
+      accent-border: "#2F81F766"
+      on-accent: "#FFFFFF"
+      favorite: "#3FB950"
+      favorite-subtle: "#3FB95022"
+      success: "#3FB950"
+      success-subtle: "#3FB9501F"
+      warning: "#D29922"
+      warning-subtle: "#D299221F"
+      danger: "#F85149"
+      danger-hover: "#DA3633"
+      danger-subtle: "#F8514924"
+      danger-border: "#F8514952"
+      on-danger: "#FFFFFF"
+      scrim: "#010409BD"
+      tooltip-bg: "#262F3B"
+      tooltip-text: "#E6EDF3"
+      shadow-sm: "0 1px 2px rgba(0, 0, 0, 0.35)"
+      shadow-md: "0 10px 28px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.30)"
+      shadow-lg: "0 24px 56px rgba(0, 0, 0, 0.60), 0 4px 12px rgba(0, 0, 0, 0.35)"
+
+  # ----------------------------------------------------------------------------
+  # 3. OBSIDIAN (Cinema Darkroom Obsidian + Electric Cobalt & Ruby)
+  # Fixed from v2: legible tonal elevation over true darkroom canvas (#08080B)
+  # instead of flat #040406 boxes with harsh grey borders.
+  # ----------------------------------------------------------------------------
+  obsidian:
+    label: "Obsidian"
+    description: "Cinema darkroom obsidian with legible tonal steps, Cobalt primary, and Ruby favorites."
+    swatches: ["#4F7CFF", "#FB7185", "#09090C"]
+    light:
+      bg-canvas: "#F7F7F9"
+      bg-sidebar: "#EFEFF2"
+      bg-surface: "#FFFFFF"
+      bg-elevated: "#FFFFFF"
+      bg-hover: "#ECECF0"
+      bg-active: "#E2E2E8"
+      bg-input: "#FFFFFF"
+      border-subtle: "#E6E6EC"
+      border-default: "#D5D5DF"
+      border-strong: "#BDBDCA"
+      text-primary: "#101014"
+      text-secondary: "#525260"
+      text-muted: "#7D7D8C"
+      accent: "#1D4ED8"
+      accent-hover: "#1E40AF"
+      accent-subtle: "#1D4ED818"
+      accent-border: "#1D4ED84D"
+      on-accent: "#FFFFFF"
+      favorite: "#BE123C"
+      favorite-subtle: "#BE123C1A"
+      success: "#16A34A"
+      success-subtle: "#16A34A1A"
+      warning: "#D97706"
+      warning-subtle: "#D977061A"
+      danger: "#DC2626"
+      danger-hover: "#B91C1C"
+      danger-subtle: "#DC262617"
+      danger-border: "#DC262642"
+      on-danger: "#FFFFFF"
+      scrim: "#09090C8F"
+      tooltip-bg: "#16161B"
+      tooltip-text: "#F5F5F8"
+      shadow-sm: "0 1px 2px rgba(10, 10, 15, 0.06)"
+      shadow-md: "0 8px 24px rgba(10, 10, 15, 0.12), 0 1px 3px rgba(10, 10, 15, 0.06)"
+      shadow-lg: "0 20px 48px rgba(10, 10, 15, 0.18), 0 2px 8px rgba(10, 10, 15, 0.08)"
+    dark:
+      bg-canvas: "#08080B"
+      bg-sidebar: "#0E0E13"
+      bg-surface: "#13131A"
+      bg-elevated: "#1B1B24"
+      bg-hover: "#23232F"
+      bg-active: "#2B2B39"
+      bg-input: "#0C0C10"
+      border-subtle: "#FFFFFF0F"
+      border-default: "#FFFFFF18"
+      border-strong: "#FFFFFF28"
+      text-primary: "#F2F2F6"
+      text-secondary: "#9C9CAA"
+      text-muted: "#6B6B7A"
+      accent: "#4F7CFF"
+      accent-hover: "#668EFF"
+      accent-subtle: "#4F7CFF24"
+      accent-border: "#4F7CFF66"
+      on-accent: "#FFFFFF"
+      favorite: "#FB7185"
+      favorite-subtle: "#FB718524"
+      success: "#22C55E"
+      success-subtle: "#22C55E1F"
+      warning: "#F59E0B"
+      warning-subtle: "#F59E0B1F"
+      danger: "#FB7185"
+      danger-hover: "#E11D48"
+      danger-subtle: "#F43F5E24"
+      danger-border: "#F43F5E52"
+      on-danger: "#FFFFFF"
+      scrim: "#020204C7"
+      tooltip-bg: "#23232E"
+      tooltip-text: "#F5F5F8"
+      shadow-sm: "0 1px 2px rgba(0, 0, 0, 0.45)"
+      shadow-md: "0 10px 28px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.35)"
+      shadow-lg: "0 24px 56px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.45)"
+
+  # ----------------------------------------------------------------------------
+  # 4. TEAL & CORAL (Nordic Neutral Slate + Teal & Coral Rose)
+  # Fixed from v2: removes heavy #031427 navy blue cast so media stays true-color.
+  # ----------------------------------------------------------------------------
+  teal-coral:
+    label: "Teal & Coral"
+    description: "Clean cool-slate neutrals with Nordic Teal primary and Coral Rose highlights."
+    swatches: ["#14B8A6", "#FB7185", "#141A1F"]
+    light:
+      bg-canvas: "#F6F8F9"
+      bg-sidebar: "#EDF1F3"
+      bg-surface: "#FFFFFF"
+      bg-elevated: "#FFFFFF"
+      bg-hover: "#E8EEF0"
+      bg-active: "#DEE6E9"
+      bg-input: "#FFFFFF"
+      border-subtle: "#E3EAEB"
+      border-default: "#CED9DC"
+      border-strong: "#B3C3C7"
+      text-primary: "#111A1E"
+      text-secondary: "#4B5B61"
+      text-muted: "#74858C"
+      accent: "#0D9488"
+      accent-hover: "#0F766E"
+      accent-subtle: "#0D948818"
+      accent-border: "#0D94884D"
+      on-accent: "#FFFFFF"
+      favorite: "#E11D48"
+      favorite-subtle: "#E11D481A"
+      success: "#16A34A"
+      success-subtle: "#16A34A1A"
+      warning: "#D97706"
+      warning-subtle: "#D977061A"
+      danger: "#DC2626"
+      danger-hover: "#B91C1C"
+      danger-subtle: "#DC262617"
+      danger-border: "#DC262642"
+      on-danger: "#FFFFFF"
+      scrim: "#0B12158A"
+      tooltip-bg: "#162024"
+      tooltip-text: "#F3F7F8"
+      shadow-sm: "0 1px 2px rgba(15, 25, 30, 0.06)"
+      shadow-md: "0 8px 24px rgba(15, 25, 30, 0.12), 0 1px 3px rgba(15, 25, 30, 0.06)"
+      shadow-lg: "0 20px 48px rgba(15, 25, 30, 0.18), 0 2px 8px rgba(15, 25, 30, 0.08)"
+    dark:
+      bg-canvas: "#0C1013"
+      bg-sidebar: "#10161A"
+      bg-surface: "#151C21"
+      bg-elevated: "#1C252B"
+      bg-hover: "#232F36"
+      bg-active: "#2C3A43"
+      bg-input: "#0F1418"
+      border-subtle: "#FFFFFF10"
+      border-default: "#FFFFFF1A"
+      border-strong: "#FFFFFF2A"
+      text-primary: "#EEF3F5"
+      text-secondary: "#94A3AB"
+      text-muted: "#64737B"
+      accent: "#14B8A6"
+      accent-hover: "#2DD4BF"
+      accent-subtle: "#14B8A624"
+      accent-border: "#14B8A666"
+      on-accent: "#042220"
+      favorite: "#FB7185"
+      favorite-subtle: "#FB718524"
+      success: "#22C55E"
+      success-subtle: "#22C55E1F"
+      warning: "#F59E0B"
+      warning-subtle: "#F59E0B1F"
+      danger: "#F87171"
+      danger-hover: "#DC2626"
+      danger-subtle: "#EF444424"
+      danger-border: "#EF444452"
+      on-danger: "#FFFFFF"
+      scrim: "#04080ABF"
+      tooltip-bg: "#212D34"
+      tooltip-text: "#EEF3F5"
+      shadow-sm: "0 1px 2px rgba(0, 0, 0, 0.35)"
+      shadow-md: "0 10px 28px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.30)"
+      shadow-lg: "0 24px 56px rgba(0, 0, 0, 0.60), 0 4px 12px rgba(0, 0, 0, 0.35)"

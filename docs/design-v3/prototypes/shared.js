@@ -1,0 +1,255 @@
+/* Tagrove Design System v3 — Interactive Prototype Engine
+ * Manages live 8-theme switching (4 palettes x Light/Dark), Reduced Motion,
+ * Tagrove SVG logos, sliding segmented controls, toasts, and synthetic artwork.
+ */
+
+window.TagroveV3 = (() => {
+  const PALETTES = {
+    indigo: {
+      name: 'Indigo & Amber',
+      frame: ['#818CF8', '#4F46E5'],
+      tag: ['#FBBF24', '#D97706'],
+      swatches: ['#6366F1', '#F59E0B', '#16181F']
+    },
+    primer: {
+      name: 'Primer',
+      frame: ['#58A6FF', '#0969DA'],
+      tag: ['#56D364', '#1A7F37'],
+      swatches: ['#2F81F7', '#3FB950', '#161B22']
+    },
+    obsidian: {
+      name: 'Obsidian',
+      frame: ['#60A5FA', '#1D4ED8'],
+      tag: ['#F43F5E', '#9F1239'],
+      swatches: ['#4F7CFF', '#FB7185', '#08080B']
+    },
+    'teal-coral': {
+      name: 'Teal & Coral',
+      frame: ['#2DD4BF', '#0F766E'],
+      tag: ['#FB7185', '#E11D48'],
+      swatches: ['#14B8A6', '#FB7185', '#151C21']
+    }
+  };
+
+  function logoSvg(paletteKey, size = 20) {
+    const p = PALETTES[paletteKey] || PALETTES.indigo;
+    const uid = `tg-${paletteKey}-${Math.random().toString(36).slice(2, 7)}`;
+    return `
+      <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 512 512" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="${uid}-f" x1="72" y1="88" x2="360" y2="376" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="${p.frame[0]}"/>
+            <stop offset="100%" stop-color="${p.frame[1]}"/>
+          </linearGradient>
+          <linearGradient id="${uid}-t" x1="242" y1="204" x2="444" y2="412" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="${p.tag[0]}"/>
+            <stop offset="100%" stop-color="${p.tag[1]}"/>
+          </linearGradient>
+          <mask id="${uid}-m">
+            <rect width="512" height="512" fill="white"/>
+            <path d="M254 208h92c9 0 17.6 3.6 24 10l64 64c13.2 13.2 13.2 34.8 0 48l-68 68c-13.2 13.2-34.8 13.2-48 0l-64-64c-6.4-6.4-10-15-10-24v-92c0-5.5 4.5-10 10-10Z" fill="black" stroke="black" stroke-width="26" stroke-linejoin="round"/>
+          </mask>
+        </defs>
+        <g mask="url(#${uid}-m)">
+          <rect x="74" y="90" width="284" height="284" rx="56" stroke="url(#${uid}-f)" stroke-width="22"/>
+          <g transform="translate(64 88) scale(0.22)">
+            <path fill="url(#${uid}-f)" fill-rule="evenodd" d="M276 256h204l-56 168H276a84 84 0 1 1 0-168Zm0 55a29 29 0 1 0 0 58 29 29 0 0 0 0-58ZM544 256h204a84 84 0 1 1 0 168H600l-56-168Zm204 55a29 29 0 1 0 0 58 29 29 0 0 0 0-58ZM428 468l84-28 84 28v224a84 84 0 1 1-168 0V468Zm84 195a29 29 0 1 0 0 58 29 29 0 0 0 0-58Z"/>
+          </g>
+        </g>
+        <path fill="url(#${uid}-t)" fill-rule="evenodd" d="M254 208h92c9 0 17.6 3.6 24 10l64 64c13.2 13.2 13.2 34.8 0 48l-68 68c-13.2 13.2-34.8 13.2-48 0l-64-64c-6.4-6.4-10-15-10-24v-92c0-5.5 4.5-10 10-10Zm40 42a18 18 0 1 0 0 36 18 18 0 0 0 0-36Z"/>
+      </svg>`;
+  }
+
+  function getState() {
+    const params = new URLSearchParams(window.location.search);
+    return {
+      palette: params.get('palette') || localStorage.getItem('tg_v3_palette') || 'obsidian',
+      mode: params.get('mode') || localStorage.getItem('tg_v3_mode') || 'dark',
+      reducedMotion: localStorage.getItem('tg_v3_reduced_motion') === 'true'
+    };
+  }
+
+  function applyState(next) {
+    const state = { ...getState(), ...next };
+    if (!PALETTES[state.palette]) state.palette = 'obsidian';
+    if (state.mode !== 'light' && state.mode !== 'dark') state.mode = 'dark';
+
+    document.documentElement.setAttribute('data-palette', state.palette);
+    document.documentElement.setAttribute('data-mode', state.mode);
+    document.documentElement.setAttribute('data-reduced-motion', String(state.reducedMotion));
+
+    localStorage.setItem('tg_v3_palette', state.palette);
+    localStorage.setItem('tg_v3_mode', state.mode);
+    localStorage.setItem('tg_v3_reduced_motion', String(state.reducedMotion));
+
+    document.querySelectorAll('[data-brand-logo]').forEach((el) => {
+      const size = Number(el.getAttribute('data-brand-logo')) || 20;
+      el.innerHTML = logoSvg(state.palette, size);
+    });
+
+    const palSel = document.getElementById('proto-palette-select');
+    if (palSel) palSel.value = state.palette;
+    const modeBtn = document.getElementById('proto-mode-btn');
+    if (modeBtn) modeBtn.textContent = state.mode === 'dark' ? 'Dark' : 'Light';
+    const rmBtn = document.getElementById('proto-rm-btn');
+    if (rmBtn) {
+      rmBtn.classList.toggle('is-on', state.reducedMotion);
+      rmBtn.textContent = state.reducedMotion ? 'Motion: Off' : 'Motion: On';
+    }
+
+    window.dispatchEvent(new CustomEvent('tagrove:theme', { detail: state }));
+  }
+
+  function mountProtoBar(currentPage) {
+    const bar = document.createElement('div');
+    bar.className = 'proto-bar';
+    bar.innerHTML = `
+      <span style="font-weight:600;color:var(--text-primary);padding:0 4px;">v3</span>
+      <a href="index.html" class="${currentPage === 'index' ? 'is-current' : ''}">Design Kit</a>
+      <a href="gallery.html" class="${currentPage === 'gallery' ? 'is-current' : ''}">Gallery</a>
+      <a href="lightbox.html" class="${currentPage === 'lightbox' ? 'is-current' : ''}">Lightbox</a>
+      <a href="settings.html" class="${currentPage === 'settings' ? 'is-current' : ''}">Settings</a>
+      <span class="v-divider" style="height:14px;margin:0 2px;"></span>
+      <select id="proto-palette-select" class="proto-select" aria-label="Palette">
+        <option value="indigo">Indigo & Amber</option>
+        <option value="primer">Primer</option>
+        <option value="obsidian">Obsidian</option>
+        <option value="teal-coral">Teal & Coral</option>
+      </select>
+      <button id="proto-mode-btn" class="proto-pill-btn" type="button">Dark</button>
+      <button id="proto-rm-btn" class="proto-pill-btn" type="button">Motion: On</button>
+    `;
+    document.body.appendChild(bar);
+
+    bar.querySelector('#proto-palette-select').addEventListener('change', (e) => {
+      applyState({ palette: e.target.value });
+    });
+    bar.querySelector('#proto-mode-btn').addEventListener('click', () => {
+      const cur = getState().mode;
+      applyState({ mode: cur === 'dark' ? 'light' : 'dark' });
+    });
+    bar.querySelector('#proto-rm-btn').addEventListener('click', () => {
+      applyState({ reducedMotion: !getState().reducedMotion });
+    });
+  }
+
+  function initSegmented(container, onChange) {
+    const indicator = container.querySelector('.segmented-indicator');
+    const buttons = Array.from(container.querySelectorAll('.segmented-btn'));
+
+    function position(btn, instant = false) {
+      if (!indicator || !btn) return;
+      if (instant) indicator.style.transition = 'none';
+      indicator.style.width = `${btn.offsetWidth}px`;
+      indicator.style.transform = `translateX(${btn.offsetLeft - 2}px)`;
+      if (instant) {
+        indicator.getBoundingClientRect();
+        indicator.style.transition = '';
+      }
+    }
+
+    const active = buttons.find((b) => b.classList.contains('is-active')) || buttons[0];
+    requestAnimationFrame(() => position(active, true));
+
+    buttons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        buttons.forEach((b) => b.classList.remove('is-active'));
+        btn.classList.add('is-active');
+        position(btn, false);
+        if (onChange) onChange(btn.dataset.value, btn);
+      });
+    });
+
+    window.addEventListener('resize', () => {
+      const cur = buttons.find((b) => b.classList.contains('is-active'));
+      position(cur, true);
+    });
+  }
+
+  function initSwitches(root = document) {
+    root.querySelectorAll('.switch').forEach((sw) => {
+      if (sw.dataset.bound) return;
+      sw.dataset.bound = '1';
+      sw.addEventListener('click', () => {
+        const next = sw.getAttribute('aria-checked') !== 'true';
+        sw.setAttribute('aria-checked', String(next));
+        sw.dispatchEvent(new CustomEvent('switch:change', { detail: next }));
+      });
+    });
+  }
+
+  let toastContainer;
+  function toast(message, tone = 'info') {
+    if (!toastContainer) {
+      toastContainer = document.createElement('div');
+      toastContainer.className = 'toast-stack';
+      document.body.appendChild(toastContainer);
+    }
+    const el = document.createElement('div');
+    el.className = `toast ${tone}`;
+    el.textContent = message;
+    toastContainer.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(6px)';
+      el.style.transition = 'opacity 110ms ease-in, transform 110ms ease-in';
+      setTimeout(() => el.remove(), 120);
+    }, 2400);
+  }
+
+  /* Procedural offline photographic/artistic SVG scenes (zero external links, zero private images) */
+  const ART_PRESETS = [
+    { name: 'Alpine Moonrise', sky: ['#1B314C', '#436486'], sun: '#F2E7CA', m1: '#15253A', m2: '#0B1522', fg: '#1E2D3D', glow: 'rgba(242,231,202,0.28)' },
+    { name: 'Desert Dusk', sky: ['#2B1B3D', '#C25B4A'], sun: '#FFD08A', m1: '#5C2C3B', m2: '#2A1421', fg: '#190C16', glow: 'rgba(255,190,110,0.3)' },
+    { name: 'Nordic Fjord', sky: ['#122634', '#2F6673'], sun: '#B4F0E0', m1: '#163847', m2: '#0D222D', fg: '#08151D', glow: 'rgba(130,235,210,0.22)' },
+    { name: 'Autumn Ridge', sky: ['#3D281E', '#B86B35'], sun: '#FFE2B3', m1: '#6E3721', m2: '#3B1C14', fg: '#21100C', glow: 'rgba(255,180,95,0.25)' },
+    { name: 'Glacier Mist', sky: ['#243447', '#89A7BF'], sun: '#FFFFFF', m1: '#3E556B', m2: '#243547', fg: '#15212E', glow: 'rgba(255,255,255,0.26)' },
+    { name: 'Neon Rain', sky: ['#121329', '#3B1E54'], sun: '#FF5D8F', m1: '#1D1A3D', m2: '#0E0D24', fg: '#090818', glow: 'rgba(255,93,143,0.3)' },
+    { name: 'Pine Valley', sky: ['#172B26', '#4E7A69'], sun: '#E5F2D9', m1: '#1F3F36', m2: '#112620', fg: '#0A1713', glow: 'rgba(229,242,217,0.22)' },
+    { name: 'Coastal Fog', sky: ['#2A313D', '#6F7B8F'], sun: '#E2E8F0', m1: '#3C4657', m2: '#232A36', fg: '#141921', glow: 'rgba(226,232,240,0.22)' },
+    { name: 'Crimson Horizon', sky: ['#21111B', '#8C2D46'], sun: '#FF9E9E', m1: '#4A192B', m2: '#260D17', fg: '#14070D', glow: 'rgba(255,120,140,0.28)' },
+    { name: 'Cobalt Twilight', sky: ['#0F1B3D', '#2F55A4'], sun: '#C7DCFF', m1: '#162959', m2: '#0B1633', fg: '#060C1F', glow: 'rgba(150,195,255,0.28)' },
+    { name: 'Sandstone Mesa', sky: ['#3B291E', '#D4945B'], sun: '#FFF0CC', m1: '#8F4D28', m2: '#4F2816', fg: '#29140B', glow: 'rgba(255,220,160,0.25)' },
+    { name: 'Emerald Aurora', sky: ['#0C1C26', '#184E59'], sun: '#7CF5C7', m1: '#113038', m2: '#091D24', fg: '#061318', glow: 'rgba(92,245,190,0.3)' }
+  ];
+
+  function artworkSvg(index, seedOffset = 0) {
+    const p = ART_PRESETS[(index + seedOffset) % ART_PRESETS.length];
+    const uid = `art-${index}-${seedOffset}`;
+    const sunX = 110 + ((index * 53) % 180);
+    const sunY = 58 + ((index * 29) % 52);
+    const ridgeShift = (index * 19) % 40;
+    return `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;display:block;">
+        <defs>
+          <linearGradient id="${uid}-sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${p.sky[0]}"/>
+            <stop offset="100%" stop-color="${p.sky[1]}"/>
+          </linearGradient>
+          <radialGradient id="${uid}-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="${p.glow}"/>
+            <stop offset="100%" stop-color="transparent"/>
+          </radialGradient>
+        </defs>
+        <rect width="400" height="300" fill="url(#${uid}-sky)"/>
+        <circle cx="${sunX}" cy="${sunY}" r="76" fill="url(#${uid}-glow)"/>
+        <circle cx="${sunX}" cy="${sunY}" r="${12 + (index % 7)}" fill="${p.sun}" opacity="0.92"/>
+        <path d="M0 215 Q ${90 + ridgeShift} ${140 - (index % 25)} 200 ${178 + (index % 15)} T 400 165 L 400 300 L 0 300 Z" fill="${p.m1}"/>
+        <path d="M0 245 Q ${130 - ridgeShift} ${175 + (index % 20)} 240 ${215 - (index % 18)} T 400 205 L 400 300 L 0 300 Z" fill="${p.m2}"/>
+        <path d="M0 272 Q 160 ${240 + (index % 15)} 300 264 T 400 258 L 400 300 L 0 300 Z" fill="${p.fg}"/>
+      </svg>`;
+  }
+
+  return {
+    PALETTES,
+    logoSvg,
+    getState,
+    applyState,
+    mountProtoBar,
+    initSegmented,
+    initSwitches,
+    toast,
+    artworkSvg,
+    ART_PRESETS
+  };
+})();

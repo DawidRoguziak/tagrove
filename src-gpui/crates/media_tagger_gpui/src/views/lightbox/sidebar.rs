@@ -283,6 +283,7 @@ impl LightboxView {
                     i18n.t("lightbox.mediaGroup"),
                 )
                 .theme(frame.theme)
+                .fade_surface(sidebar::fill(tokens))
                 .trigger_selector(GROUP_TOGGLE_ID)
                 .trigger_target(GROUP_TOGGLE_ID)
                 .panel_selector(GROUP_PANEL_BODY_SELECTOR)
@@ -859,6 +860,7 @@ impl LightboxView {
                 )
                 .style(DisclosureStyle::Flush)
                 .theme(frame.theme)
+                .fade_surface(roles.bg_sidebar)
                 .trigger_selector(INFO_TOGGLE_ID)
                 .panel_selector(INFO_PANEL_SELECTOR)
                 .summary(info_summary, false)

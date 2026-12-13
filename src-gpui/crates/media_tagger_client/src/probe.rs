@@ -273,8 +273,9 @@ pub enum Target<'a> {
     /// letters, digits and dashes: a tag's row on the tags page (`tags-row-<name>`, its
     /// buttons `tags-row-<name>-edit` and `-gallery`), a category's pencil and its rename
     /// field (`tags-category-<id>-rename`, `tags-category-<id>-rename-field`), the
-    /// category choices of its modal (`tag-category-none`, `tag-category-<id>`), the two
-    /// segments of its colour switch (`tag-color-slot-text`, `tag-color-slot-background`),
+    /// category choices of its modal (`tag-category-none`, `tag-category-<id>`), its
+    /// `tag-editor-advanced` disclosure toggle, the two
+    /// segments of its colour switch (`tag-color-slot-background`, `tag-color-slot-text`),
     /// its `tag-color-default` and `tag-editor-close` buttons, the hex fields of its two
     /// pickers (`tag-text-hex`, `tag-background-hex`) and the category
     /// switch of the bulk dock (`bulk-category-switch`, `bulk-category-button`,
@@ -1602,6 +1603,10 @@ mod tests {
             (
                 "control:tag-category-none",
                 Target::Control("tag-category-none"),
+            ),
+            (
+                "control:tag-editor-advanced",
+                Target::Control("tag-editor-advanced"),
             ),
         ] {
             assert_eq!(Target::parse(name), Some(target), "{name}");

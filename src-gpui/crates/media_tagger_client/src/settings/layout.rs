@@ -94,28 +94,9 @@ pub mod group_card {
     pub const SECTION_TITLE: TextStep = TYPOGRAPHY.label_xs;
     pub const ROW_TITLE: TextStep = TYPOGRAPHY.label_md;
     pub const ROW_DESCRIPTION: TextStep = TYPOGRAPHY.body_sm;
-}
-
-/// Vertical gap between top-level section blocks (`24px` — kept for `tags.rs` until Stage 6).
-pub const SECTIONS_GAP: f32 = 24.0;
-
-/// Legacy card measures retained for `views/settings/tags.rs` (rebuilt in Stage 6).
-pub mod card {
-    use crate::theme::{TextStep, RADII, TYPOGRAPHY};
-
-    pub const PADDING: f32 = 20.0;
-    pub const GAP: f32 = 16.0;
-    pub const RADIUS: f32 = RADII.md;
-    pub const BORDER: f32 = 1.0;
-    pub const HEADING: TextStep = TYPOGRAPHY.section_title;
-    pub const DESCRIPTION: TextStep = TYPOGRAPHY.body_sm;
-    pub const HEADER_GAP: f32 = 16.0;
-    pub const SCAN_TEXT_MAX_WIDTH: f32 = 680.0;
     pub const HIGHLIGHT_BORDER_PERCENT: u8 = 60;
     pub const HIGHLIGHT_RING: f32 = 3.0;
     pub const HIGHLIGHT_RING_PERCENT: u8 = 16;
-    pub const LABEL: TextStep = TYPOGRAPHY.label_sm;
-    pub const LABEL_GAP: f32 = 8.0;
 }
 
 /// The scan section's primary CTA ("Choose folder").
@@ -150,17 +131,6 @@ pub mod roots {
 pub mod footer {
     pub const BADGES_GAP: f32 = 6.0;
     pub const ACTIONS_GAP: f32 = 6.0;
-}
-
-/// An operation row inside a card (retained for `tags.rs` / shared helpers).
-pub mod operation {
-    use crate::theme::{TextStep, RADII, TYPOGRAPHY};
-
-    pub const GAP: f32 = 16.0;
-    pub const PADDING: f32 = 12.0;
-    pub const RADIUS: f32 = RADII.md;
-    pub const TEXT: TextStep = TYPOGRAPHY.body_sm;
-    pub const ACTIONS_GAP: f32 = 8.0;
 }
 
 /// Inline operation status block (`bg_surface`, `1px border_subtle`, `RADII.md`).
@@ -365,73 +335,96 @@ pub mod confirm {
     pub const BUTTONS_GAP: f32 = 8.0;
 }
 
-/// The tags page: retained for Stage 6 rework.
+/// Tags & Categories page (`740px` Split-Pane canvas) and compact `460px` Basic +
+/// Advanced Tag Editor (`docs/design-v3/layouts.md` §3, `docs/design-v3/components.md`).
 pub mod tags {
-    use crate::theme::{TextStep, TYPOGRAPHY};
+    use crate::theme::{TextStep, RADII, TYPOGRAPHY};
 
-    pub const GAP: f32 = 12.0;
-    pub const CONTROLS_GAP: f32 = 8.0;
-    pub const FIELD_HEIGHT: f32 = 36.0;
-    pub const FIELD_MIN_WIDTH: f32 = 200.0;
-    pub const FIELD_MAX_WIDTH: f32 = 360.0;
+    pub const GAP: f32 = 10.0;
+    pub const CONTROLS_GAP: f32 = 6.0;
+    /// Inline add-category / add-tag field (`180px × 28px`, paired with `ButtonSize::Sm`).
+    pub const HEADER_FIELD_WIDTH: f32 = 180.0;
+    pub const HEADER_FIELD_HEIGHT: f32 = 28.0;
+    pub const HEADER_TEXT_MIN_WIDTH: f32 = 220.0;
 
-    pub const HEADER_FIELD_WIDTH: f32 = 220.0;
-    pub const HEADER_TEXT_MIN_WIDTH: f32 = 260.0;
-
-    pub const CATEGORY_TILE_PADDING: f32 = 10.0;
-    pub const CATEGORY_TILE_GAP: f32 = 12.0;
-    pub const CATEGORY_TILE_HEIGHT: f32 = 48.0;
-    pub const CATEGORY_ACTION_HEIGHT: f32 = 28.0;
-    pub const CATEGORY_ICON_SIZE: f32 = 28.0;
-    pub const CATEGORY_ICON_GLYPH: f32 = 16.0;
+    /// Category rows inside the Categories grouped card (`min_h: 44px`, `14px 8px`).
+    pub const CATEGORY_ROW_HEIGHT: f32 = 44.0;
+    pub const CATEGORY_ROW_PADDING_X: f32 = 14.0;
+    pub const CATEGORY_ROW_PADDING_Y: f32 = 8.0;
+    pub const CATEGORY_ROW_GAP: f32 = 10.0;
+    pub const CATEGORY_DOT_SIZE: f32 = 10.0;
+    pub const CATEGORY_ACTION_SIZE: f32 = 28.0;
+    pub const CATEGORY_ACTION_GLYPH: f32 = 14.0;
     pub const TILE_BUTTONS_GAP: f32 = 4.0;
-    pub const CATEGORY_RENAME_FIELD_HEIGHT: f32 = 32.0;
-    pub const CATEGORY_SWATCH: f32 = 14.0;
+    pub const CATEGORY_RENAME_FIELD_HEIGHT: f32 = 28.0;
+    pub const CATEGORY_DRAWER_PADDING_X: f32 = 14.0;
+    pub const CATEGORY_DRAWER_PADDING_Y: f32 = 12.0;
     pub const CATEGORY_PICKER_WIDTH: f32 = 280.0;
 
-    pub const FILTER_BAR_PADDING: f32 = 8.0;
-    pub const FILTER_BAR_RADIUS: f32 = 12.0;
-    pub const FILTER_FIELD_MIN_WIDTH: f32 = 220.0;
+    /// All-tags filter bar (`bg_sidebar`, `14px 10px`, `204px` search + wrapping pills).
+    pub const FILTER_BAR_PADDING_X: f32 = 14.0;
+    pub const FILTER_BAR_PADDING_Y: f32 = 10.0;
+    pub const FILTER_BAR_GAP: f32 = 10.0;
+    pub const FILTER_FIELD_WIDTH: f32 = 204.0;
+    pub const FILTER_FIELD_HEIGHT: f32 = 28.0;
+    pub const FILTER_PILL_HEIGHT: f32 = 24.0;
+    pub const FILTER_PILL_PADDING_X: f32 = 9.0;
+    pub const FILTER_PILL_GAP: f32 = 5.0;
+    pub const FILTER_DOT_SIZE: f32 = 8.0;
 
-    pub const TABLE_HEADER_HEIGHT: f32 = 40.0;
-    pub const TABLE_RADIUS: f32 = 12.0;
+    /// 5-column virtualized tag table inside the All-tags grouped card.
+    pub const TABLE_HEADER_HEIGHT: f32 = 32.0;
+    pub const ROW_PADDING_X: f32 = 14.0;
+    pub const ROW_GAP: f32 = 10.0;
     pub const ROW_ACTION_SIZE: f32 = 28.0;
-    pub const ROW_ACTION_GLYPH: f32 = 16.0;
+    pub const ROW_ACTION_GLYPH: f32 = 14.0;
+    pub const CATEGORY_BADGE_HEIGHT: f32 = 22.0;
+    pub const CATEGORY_BADGE_PADDING_X: f32 = 8.0;
+    pub const COLUMN_CATEGORY: f32 = 136.0;
+    pub const COLUMN_MEDIA: f32 = 64.0;
+    pub const COLUMN_META: f32 = 74.0;
     pub const COLUMN_ACTIONS: f32 = 72.0;
-
     pub const LIST_ROWS: f32 = 10.0;
     pub const LIST_HEIGHT: f32 = LIST_ROWS * super::super::tags::TAG_ROW_HEIGHT;
     pub const LIST_OVERDRAW: f32 = 3.0 * super::super::tags::TAG_ROW_HEIGHT;
-    pub const ROW_PADDING_X: f32 = 16.0;
-    pub const ROW_GAP: f32 = 12.0;
-    pub const CATEGORY_BADGE_PADDING_X: f32 = 8.0;
-    pub const CATEGORY_BADGE_PADDING_Y: f32 = 2.0;
-    pub const CHIP_MAX_SHARE: f32 = 0.45;
-    pub const COLUMN_CATEGORY: f32 = 150.0;
-    pub const COLUMN_COUNT: f32 = 88.0;
     pub const COLUMN_TEXT: TextStep = TYPOGRAPHY.body_sm;
-    pub const HEADER_TEXT: TextStep = TYPOGRAPHY.label_sm;
+    pub const HEADER_TEXT: TextStep = TYPOGRAPHY.label_xs;
     pub const SKELETON_WIDTH: f32 = 140.0;
     pub const SKELETON_HEIGHT: f32 = 14.0;
-    pub const EMPTY_PADDING: f32 = 12.0;
+    pub const EMPTY_PADDING: f32 = 14.0;
 
-    pub const EDITOR_HEIGHT_SHARE: f32 = 0.9;
-    pub const EDITOR_MAX_HEIGHT: f32 = 860.0;
-    pub const EDITOR_GAP: f32 = 16.0;
-    pub const EDITOR_SECTION_GAP: f32 = 8.0;
-    pub const EDITOR_BAND_PADDING_X: f32 = 24.0;
-    pub const EDITOR_BAND_PADDING_Y: f32 = 14.0;
-    pub const EDITOR_COLUMN_PADDING: f32 = 24.0;
-    pub const EDITOR_STACK_BELOW: f32 = 820.0;
-    pub const EDITOR_BUTTON_ICON: f32 = 16.0;
-    pub const PREVIEW_PADDING: f32 = 12.0;
-    pub const PREVIEW_RADIUS: f32 = 12.0;
-    pub const PREVIEW_GAP: f32 = 8.0;
-    pub const ICON_PREVIEW_GAP: f32 = 12.0;
+    /// Compact 1-column Tag Editor modal (`ModalSize::Small` = `460px`, `max-h: min(82vh, 680px)`).
+    pub const EDITOR_HEIGHT_SHARE: f32 = 0.82;
+    pub const EDITOR_MAX_HEIGHT: f32 = 680.0;
+    pub const EDITOR_HEADER_PADDING_X: f32 = 18.0;
+    pub const EDITOR_HEADER_PADDING_Y: f32 = 14.0;
+    pub const EDITOR_STATUS_PADDING_X: f32 = 18.0;
+    pub const EDITOR_STATUS_PADDING_Y: f32 = 8.0;
+    pub const EDITOR_BODY_PADDING_X: f32 = 18.0;
+    pub const EDITOR_BODY_PADDING_Y: f32 = 16.0;
+    pub const EDITOR_GAP: f32 = 14.0;
+    pub const EDITOR_SECTION_GAP: f32 = 6.0;
+    pub const EDITOR_NAME_HEIGHT: f32 = 32.0;
+    pub const EDITOR_ICON_WELL_HEIGHT: f32 = 44.0;
+    pub const EDITOR_ICON_WELL_PADDING_X: f32 = 10.0;
+    pub const EDITOR_ICON_WELL_PADDING_Y: f32 = 7.0;
+    pub const EDITOR_ICON_THUMB_SIZE: f32 = 28.0;
+    pub const EDITOR_ICON_PLACEHOLDER_GLYPH: f32 = 14.0;
+    pub const EDITOR_BUTTON_ICON: f32 = 14.0;
+    pub const EDITOR_KBD_HEIGHT: f32 = 18.0;
+    pub const EDITOR_KBD_PADDING_X: f32 = 5.0;
+    pub const EDITOR_ADV_TOP_PADDING: f32 = 12.0;
+    pub const EDITOR_BELONGS_PADDING_X: f32 = 10.0;
+    pub const EDITOR_BELONGS_PADDING_Y: f32 = 8.0;
+    pub const EDITOR_BELONGS_RADIUS: f32 = RADII.sm;
 
-    pub fn editor_stacked(dialog_width: f32) -> bool {
-        dialog_width < EDITOR_STACK_BELOW
-    }
+    /// Anchored Tag Delete Confirmation popover (`260px`, `8px` above `Delete tag`).
+    pub const DELETE_POPOVER_WIDTH: f32 = 260.0;
+    pub const DELETE_POPOVER_ANCHOR_GAP: f32 = 8.0;
+    pub const DELETE_POPOVER_PADDING_X: f32 = 14.0;
+    pub const DELETE_POPOVER_PADDING_Y: f32 = 12.0;
+    pub const DELETE_POPOVER_GAP: f32 = 8.0;
+    pub const DELETE_POPOVER_RADIUS: f32 = RADII.md;
 
     pub fn editor_height(viewport_height: f32) -> f32 {
         (viewport_height * EDITOR_HEIGHT_SHARE).min(EDITOR_MAX_HEIGHT)
@@ -493,16 +486,6 @@ mod tests {
         assert!((text * resolver::INPUT_DISABLED_OPACITY - 0.22).abs() < 1e-6);
     }
 
-    #[test]
-    fn the_edit_modal_stacks_its_columns_in_a_narrow_dialog() {
-        use crate::overlay::ModalSize;
-        assert!(tags::editor_stacked(819.0));
-        assert!(!tags::editor_stacked(820.0));
-        assert!(tags::editor_stacked(ModalSize::Large.width(900.0)));
-        assert!(!tags::editor_stacked(ModalSize::Large.width(930.0)));
-        assert!(!tags::editor_stacked(ModalSize::Large.width(1280.0)));
-    }
-
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-3
     }
@@ -517,10 +500,13 @@ mod tests {
 
     #[test]
     fn the_edit_modal_takes_its_share_of_a_small_viewport_and_stops_at_its_maximum() {
-        assert!(close(tags::editor_height(600.0), 540.0));
-        assert!(close(tags::editor_height(800.0), 720.0));
-        assert_eq!(tags::editor_height(1000.0), 860.0);
-        assert_eq!(tags::editor_height(4000.0), 860.0);
+        use crate::overlay::ModalSize;
+        assert_eq!(ModalSize::Small.width(1440.0), 460.0);
+        assert!(close(tags::editor_height(600.0), 492.0));
+        assert!(close(tags::editor_height(800.0), 656.0));
+        assert_eq!(tags::editor_height(900.0), 680.0);
+        assert_eq!(tags::editor_height(4000.0), 680.0);
+        assert_eq!(tags::DELETE_POPOVER_WIDTH, 260.0);
     }
 
     #[test]

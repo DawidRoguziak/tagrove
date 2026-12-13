@@ -138,6 +138,10 @@ pub struct UiLayers {
     /// The containers of released modals. One counts while it is still drawn, which is
     /// as long as its dialog fades out: its tab stops are `inert` then.
     released: Vec<WeakFocusHandle>,
+    /// Containers temporarily marked `inert` while collapsing (such as a `Disclosure`
+    /// panel during its `110ms` exit transition), skipped by `Tab`/`Shift+Tab` inside
+    /// and outside modals.
+    inert: Vec<WeakFocusHandle>,
 }
 
 impl Global for UiLayers {}
@@ -168,6 +172,7 @@ pub fn init(cx: &mut App) {
             entries: HashMap::new(),
             root,
             released: Vec::new(),
+            inert: Vec::new(),
         });
     }
     cx.bind_keys(key_bindings());
@@ -421,9 +426,41 @@ pub fn move_focus(forward: bool, window: &mut Window, cx: &mut App) {
     }
 }
 
+/// Marks or unmarks a focus subtree as `inert` for keyboard Tab navigation (used by
+/// collapsing `Disclosure` panels during their `110ms` exit fade).
+pub fn set_inert(container: &FocusHandle, inert: bool, cx: &mut App) {
+    if !cx.has_global::<UiLayers>() {
+        return;
+    }
+    let weak = container.downgrade();
+    cx.update_global::<UiLayers, _>(|layers, _| {
+        layers.inert.retain(|entry| entry.upgrade().is_some());
+        if inert {
+            if !layers.inert.contains(&weak) {
+                layers.inert.push(weak);
+            }
+        } else {
+            layers.inert.retain(|entry| entry != &weak);
+        }
+    });
+}
+
+fn inert_containers(cx: &App) -> Vec<FocusHandle> {
+    cx.try_global::<UiLayers>()
+        .map(|layers| {
+            layers
+                .inert
+                .iter()
+                .filter_map(WeakFocusHandle::upgrade)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Inside a modal the focus wraps from its last tab stop to its first and back, and
 /// comes back into it from anywhere outside. Without a modal the tab stops of a dialog
-/// that fades out are passed over.
+/// that fades out are passed over. Any container marked `inert` (e.g. a collapsing
+/// `Disclosure`) is skipped in both modes.
 fn walk_tab_stops(forward: bool, window: &mut Window, cx: &mut App) {
     let step = |window: &mut Window, cx: &mut App| {
         if forward {
@@ -432,12 +469,14 @@ fn walk_tab_stops(forward: bool, window: &mut Window, cx: &mut App) {
             window.focus_prev(cx);
         }
     };
+    let explicit_inert = inert_containers(cx);
     let container = cx.try_global::<UiLayers>().and_then(|layers| {
         let modal = layers.stack.top_modal()?;
         layers.entries.get(&modal)?.container.clone()
     });
     let Some(container) = container else {
-        let fading = fading_containers(window, cx);
+        let mut fading = fading_containers(window, cx);
+        fading.extend(explicit_inert);
         if fading.is_empty() {
             step(window, cx);
             return;
@@ -467,15 +506,18 @@ fn walk_tab_stops(forward: bool, window: &mut Window, cx: &mut App) {
         }
         return;
     };
-    // Walk the window's tab order until a stop inside the modal comes up; the stops
-    // outside are inert.
+    // Walk the window's tab order until a stop inside the modal (and not inside an inert
+    // collapsing subtree) comes up; stops outside are inert.
     let mut seen = Vec::new();
     loop {
         step(window, cx);
         let Some(focused) = window.focused(cx) else {
             break;
         };
-        if focused != container && container.contains(&focused, window) {
+        let in_inert = explicit_inert
+            .iter()
+            .any(|inert| inert == &focused || inert.contains(&focused, window));
+        if focused != container && container.contains(&focused, window) && !in_inert {
             return;
         }
         if seen.contains(&focused) {

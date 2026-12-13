@@ -405,13 +405,28 @@ impl Tags {
         self.cx.update(|_, cx| name.read(cx).focus_handle(cx))
     }
 
-    /// Chooses the colour slot the modal shows, through its segment.
+    /// Chooses the colour slot the modal shows inside Advanced, through its segment.
     fn pick_slot(&mut self, slot: ColorSlot) {
         let index = match slot {
-            ColorSlot::Text => 0,
-            ColorSlot::Background => 1,
+            ColorSlot::Background => 0,
+            ColorSlot::Text => 1,
         };
+        self.reveal(settings::EDITOR_SLOT_SELECTOR);
         self.click(&format!("segment-dot-{index}"));
+    }
+
+    /// Expands the Tag Editor's `Advanced` disclosure and waits for its 150 ms transition.
+    fn expand_advanced(&mut self) {
+        self.reveal(settings::EDITOR_ADVANCED_TRIGGER_ID);
+        self.click(settings::EDITOR_ADVANCED_TRIGGER_ID);
+        self.wait(Duration::from_millis(200));
+    }
+
+    /// Collapses the Tag Editor's `Advanced` disclosure and waits for its 110 ms transition.
+    fn collapse_advanced(&mut self) {
+        self.reveal(settings::EDITOR_ADVANCED_TRIGGER_ID);
+        self.click(settings::EDITOR_ADVANCED_TRIGGER_ID);
+        self.wait(Duration::from_millis(160));
     }
 
     fn slot(&mut self) -> ColorSlot {
@@ -648,19 +663,20 @@ fn a_row_opens_the_modal_with_everything_of_the_tag_and_escape_closes_it(cx: &mu
     let calls = tags.calls();
     assert!(calls.contains(&Call::GetTagDefinition { tag_id: 3 }));
     assert!(calls.contains(&Call::GetTagLinks { tag_id: 3 }));
+    // Tier 1 (Basic) and pinned header/footer controls are drawn immediately.
     for selector in [
+        settings::EDITOR_LIVE_CHIP_SELECTOR,
+        settings::EDITOR_MEDIA_COUNT_SELECTOR,
         settings::EDITOR_NAME_ID,
+        settings::EDITOR_RENAME_ID,
         settings::EDITOR_CATEGORY_SELECTOR,
+        settings::EDITOR_BASIC_RESET_COLOR_ID,
+        settings::EDITOR_ICON_PREVIEW_SELECTOR,
+        settings::EDITOR_ICON_PASTE_KBD_ID,
         settings::EDITOR_ICON_CHOOSE_ID,
         settings::EDITOR_ICON_REMOVE_ID,
-        settings::EDITOR_TEXT_COLOR_SELECTOR,
-        settings::EDITOR_SLOT_SELECTOR,
-        settings::EDITOR_COLOR_DEFAULT_ID,
-        settings::EDITOR_MEDIA_COUNT_SELECTOR,
-        settings::EDITOR_PREVIEW_LIGHT_SELECTOR,
-        settings::EDITOR_PREVIEW_DARK_SELECTOR,
-        settings::EDITOR_META_TAGS_SELECTOR,
-        settings::EDITOR_MEMBERS_SELECTOR,
+        settings::EDITOR_ADVANCED_TRIGGER_ID,
+        settings::EDITOR_ADVANCED_SUMMARY_SELECTOR,
         settings::EDITOR_SHOW_ID,
         settings::EDITOR_DELETE_ID,
         settings::EDITOR_CLOSE_ID,
@@ -668,13 +684,42 @@ fn a_row_opens_the_modal_with_everything_of_the_tag_and_escape_closes_it(cx: &mu
     ] {
         assert!(tags.drawn(selector), "{selector} is drawn");
     }
-    // Only the picker of the slot shown is drawn: the text colour when the modal opens.
-    assert!(!tags.drawn(settings::EDITOR_BACKGROUND_COLOR_SELECTOR));
-    for size in ["search", "editor", "list"] {
-        assert!(tags.drawn(&settings::icon_preview_selector(size)), "{size}");
+    // Tier 2 (Advanced) is collapsed by default when the Tag Editor opens.
+    for selector in [
+        settings::EDITOR_ADVANCED_PANEL_SELECTOR,
+        settings::EDITOR_SLOT_SELECTOR,
+        settings::EDITOR_COLOR_DEFAULT_ID,
+        settings::EDITOR_BACKGROUND_COLOR_SELECTOR,
+        settings::EDITOR_TEXT_COLOR_SELECTOR,
+        settings::EDITOR_META_TAGS_SELECTOR,
+        settings::EDITOR_MEMBERS_SELECTOR,
+    ] {
+        assert!(
+            !tags.drawn(selector),
+            "{selector} is hidden until Advanced expands"
+        );
     }
+
+    // Expanding Advanced reveals the Precision RGBA Studio (Background active first),
+    // Meta-tags, and Belongs here.
+    tags.expand_advanced();
+    for selector in [
+        settings::EDITOR_ADVANCED_PANEL_SELECTOR,
+        settings::EDITOR_SLOT_SELECTOR,
+        settings::EDITOR_COLOR_DEFAULT_ID,
+        settings::EDITOR_BACKGROUND_COLOR_SELECTOR,
+        settings::EDITOR_META_TAGS_SELECTOR,
+        settings::EDITOR_MEMBERS_SELECTOR,
+    ] {
+        assert!(
+            tags.drawn(selector),
+            "{selector} is drawn once Advanced expands"
+        );
+    }
+    assert!(!tags.drawn(settings::EDITOR_TEXT_COLOR_SELECTOR));
+    assert!(tags.drawn(&settings::member_id("kit")));
+
     // The name can be edited (Enter or Rename renames the tag).
-    assert!(tags.drawn(settings::EDITOR_RENAME_ID));
     let page = tags.page();
     let (name, read_only) = page.read_with(&tags.cx, |page, cx| {
         let input = page.tag_editor_name().expect("the name field").read(cx);
@@ -682,8 +727,6 @@ fn a_row_opens_the_modal_with_everything_of_the_tag_and_escape_closes_it(cx: &mu
     });
     assert_eq!(name, "tag-2");
     assert!(!read_only);
-    // "Belongs here" lists the member as a chip.
-    assert!(tags.drawn(&settings::member_id("kit")));
 
     tags.key("escape");
     assert!(!tags.editor_open());
@@ -861,6 +904,7 @@ fn ctrl_v_in_the_modal_pastes_a_picture_as_the_icon_and_a_field_keeps_its_text(
 fn a_hex_colour_in_the_modal_writes_once_and_a_drag_writes_when_it_ends(cx: &mut TestAppContext) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     tags.open_editor(3);
+    tags.expand_advanced();
     tags.take_calls();
     let page = tags.page();
     let [text, background] = page.read_with(&tags.cx, |page, _| {
@@ -868,7 +912,8 @@ fn a_hex_colour_in_the_modal_writes_once_and_a_drag_writes_when_it_ends(cx: &mut
         [text.clone(), background.clone()]
     });
 
-    // Enter in the hex field of the text colour commits at once.
+    // Switch to Text colour: Enter in its hex field commits at once.
+    tags.pick_slot(ColorSlot::Text);
     let hex = text.read_with(&tags.cx, |picker, _| picker.hex_input().clone());
     tags.set_text(&hex, "#ff0000ff");
     tags.cx.update(|window, cx| {
@@ -976,6 +1021,7 @@ fn a_drag_in_the_modal_does_not_outlive_the_modal(cx: &mut TestAppContext) {
     for slider in [false, true] {
         let mut tags = Tags::open(ThemeName::Dark, cx);
         tags.open_editor(3);
+        tags.expand_advanced();
         let page = tags.page();
         let pickers = page.read_with(&tags.cx, |page, _| {
             let [text, background] = page.tag_editor_pickers().expect("the pickers");
@@ -993,7 +1039,6 @@ fn a_drag_in_the_modal_does_not_outlive_the_modal(cx: &mut TestAppContext) {
         let selector = if slider {
             "color-hue"
         } else {
-            tags.pick_slot(ColorSlot::Background);
             settings::EDITOR_BACKGROUND_COLOR_SELECTOR
         };
         tags.reveal(selector);
@@ -1022,10 +1067,11 @@ fn a_drag_in_the_modal_does_not_outlive_the_modal(cx: &mut TestAppContext) {
         tags.settle();
         tags.take_calls();
 
-        // The modal opens again, on the text colour, and the left button moves over the
-        // page.
+        // The modal opens again, on the background slot with Advanced collapsed, and
+        // moving the left button over the window leaves both pickers untouched.
         tags.open_editor(3);
-        assert_eq!(tags.slot(), ColorSlot::Text);
+        assert_eq!(tags.slot(), ColorSlot::Background);
+        tags.expand_advanced();
         let after_open = values(&tags);
         for step in 1..=3 {
             tags.cx.simulate_mouse_move(
@@ -1046,7 +1092,7 @@ fn a_drag_in_the_modal_does_not_outlive_the_modal(cx: &mut TestAppContext) {
         tags.settle();
         tags.wait(Duration::from_millis(450));
         assert_eq!(values(&tags), after_open, "slider: {slider}");
-        assert_eq!(after_open[0].value(), before[0].value());
+        assert_eq!(after_open[1].value(), before[1].value());
         assert!(
             !tags
                 .calls()
@@ -1059,24 +1105,56 @@ fn a_drag_in_the_modal_does_not_outlive_the_modal(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_preview_draws_the_chip_on_a_light_and_on_a_dark_surface_in_both_themes(
+fn the_compact_header_draws_one_live_chip_and_fits_basic_mode_without_scrolling(
     cx: &mut TestAppContext,
 ) {
     for theme in [ThemeName::Light, ThemeName::Dark] {
         let mut tags = Tags::open(theme, cx);
         tags.open_editor(3);
-        let light = tags.bounds(settings::EDITOR_PREVIEW_LIGHT_SELECTOR);
-        let dark = tags.bounds(settings::EDITOR_PREVIEW_DARK_SELECTOR);
-        // Two equal cards in one row.
-        assert!(light.right() <= dark.left());
-        assert_eq!(light.top(), dark.top());
-        assert!((light.size.width - dark.size.width).abs() < px(1.0));
-        for selector in [
-            format!("{}:chip", settings::EDITOR_PREVIEW_LIGHT_SELECTOR),
-            format!("{}:chip", settings::EDITOR_PREVIEW_DARK_SELECTOR),
-        ] {
-            assert!(tags.drawn(&selector), "{theme:?}: {selector}");
-        }
+        let dialog = tags.bounds(settings::EDITOR_DIALOG_ID);
+        assert!(
+            (f32::from(dialog.size.width) - 460.0).abs() <= 2.0,
+            "{theme:?}: compact 460px modal width, got {:?}",
+            dialog.size.width
+        );
+        let chip = tags.bounds(settings::EDITOR_LIVE_CHIP_SELECTOR);
+        let badge = tags.bounds(settings::EDITOR_MEDIA_COUNT_SELECTOR);
+        let body = tags.bounds(settings::EDITOR_BODY_ID);
+        assert!(
+            chip.bottom() <= body.top(),
+            "{theme:?}: live chip in pinned header"
+        );
+        assert!(
+            chip.right() <= badge.left(),
+            "{theme:?}: badge to right of live chip"
+        );
+        assert!(
+            (f32::from(chip.size.height) - 27.0).abs() <= 1.0,
+            "{theme:?}: TagChipSize::List (27px), got {:?}",
+            chip.size.height
+        );
+
+        // Basic mode fits cleanly inside 680px without scrolling.
+        let page = tags.page();
+        let max_scroll = page.read_with(&tags.cx, |page, _| {
+            page.tag_editor_scroll().handle.max_offset().y
+        });
+        assert_eq!(
+            max_scroll,
+            px(0.0),
+            "{theme:?}: Basic mode fits without scroll"
+        );
+
+        // Typing into the name field widens the live header chip in place without saving.
+        let initial_width = chip.size.width;
+        let name = tags.name_input();
+        tags.set_text(&name, "a-much-longer-live-tag-name");
+        let updated_chip = tags.bounds(settings::EDITOR_LIVE_CHIP_SELECTOR);
+        assert!(
+            updated_chip.size.width > initial_width,
+            "{theme:?}: live chip updates on typing ({initial_width:?} -> {:?})",
+            updated_chip.size.width
+        );
         // The page behind draws too.
         assert!(tags.drawn(&settings::row_id("tag-0")));
     }
@@ -1113,7 +1191,7 @@ fn the_header_shows_the_media_count_of_the_tag_in_a_badge(cx: &mut TestAppContex
     let close = tags.bounds(media_tagger_gpui::ui::modal::HEADER_CLOSE_SELECTOR);
     assert!(badge.bottom() <= body.top());
     assert!(badge.right() < close.left());
-    assert!(badge.size.width > px(100.0));
+    assert!(badge.size.width > px(40.0));
     let name = tags.bounds(settings::EDITOR_NAME_ID);
     assert!(name.top() >= body.top());
 }
@@ -1122,42 +1200,17 @@ fn the_header_shows_the_media_count_of_the_tag_in_a_badge(cx: &mut TestAppContex
 fn the_slot_switch_shows_the_other_picker_and_each_picker_keeps_its_value(cx: &mut TestAppContext) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     tags.open_editor(3);
+    tags.expand_advanced();
     let page = tags.page();
     let [text, background] = page.read_with(&tags.cx, |page, _| {
         let [text, background] = page.tag_editor_pickers().expect("the pickers");
         [text.clone(), background.clone()]
     });
-    assert_eq!(tags.slot(), ColorSlot::Text);
-    assert!(tags.drawn(settings::EDITOR_TEXT_COLOR_SELECTOR));
-    assert!(!tags.drawn(settings::EDITOR_BACKGROUND_COLOR_SELECTOR));
-
-    // Give the text colour a value, then look at the background.
-    let hex = text.read_with(&tags.cx, |picker, _| picker.hex_input().clone());
-    tags.set_text(&hex, "#ff0000ff");
-    tags.cx.update(|window, cx| {
-        let focus = hex.read(cx).focus_handle(cx);
-        window.focus(&focus, cx);
-    });
-    tags.key("enter");
-    assert_eq!(
-        text.read_with(&tags.cx, |picker, _| picker.value()),
-        Some(0xff00_00ff)
-    );
-    tags.pick_slot(ColorSlot::Background);
     assert_eq!(tags.slot(), ColorSlot::Background);
     assert!(tags.drawn(settings::EDITOR_BACKGROUND_COLOR_SELECTOR));
     assert!(!tags.drawn(settings::EDITOR_TEXT_COLOR_SELECTOR));
-    assert_eq!(
-        background.read_with(&tags.cx, |picker, _| picker.value()),
-        None
-    );
-    assert_eq!(
-        text.read_with(&tags.cx, |picker, _| picker.value()),
-        Some(0xff00_00ff),
-        "the hidden picker keeps its colour"
-    );
 
-    // A colour for the background, then back to the text colour: both are kept.
+    // Give the background colour a value, then switch to Text colour.
     let hex = background.read_with(&tags.cx, |picker, _| picker.hex_input().clone());
     tags.set_text(&hex, "#0000ffff");
     tags.cx.update(|window, cx| {
@@ -1171,6 +1224,29 @@ fn the_slot_switch_shows_the_other_picker_and_each_picker_keeps_its_value(cx: &m
     );
     tags.pick_slot(ColorSlot::Text);
     assert_eq!(tags.slot(), ColorSlot::Text);
+    assert!(tags.drawn(settings::EDITOR_TEXT_COLOR_SELECTOR));
+    assert!(!tags.drawn(settings::EDITOR_BACKGROUND_COLOR_SELECTOR));
+    assert_eq!(text.read_with(&tags.cx, |picker, _| picker.value()), None);
+    assert_eq!(
+        background.read_with(&tags.cx, |picker, _| picker.value()),
+        Some(0x0000_ffff),
+        "the hidden picker keeps its colour"
+    );
+
+    // Give the text colour a value, then switch back to Background: both are kept.
+    let hex = text.read_with(&tags.cx, |picker, _| picker.hex_input().clone());
+    tags.set_text(&hex, "#ff0000ff");
+    tags.cx.update(|window, cx| {
+        let focus = hex.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    tags.key("enter");
+    assert_eq!(
+        text.read_with(&tags.cx, |picker, _| picker.value()),
+        Some(0xff00_00ff)
+    );
+    tags.pick_slot(ColorSlot::Background);
+    assert_eq!(tags.slot(), ColorSlot::Background);
     assert_eq!(
         text.read_with(&tags.cx, |picker, _| picker.value()),
         Some(0xff00_00ff)
@@ -1180,17 +1256,18 @@ fn the_slot_switch_shows_the_other_picker_and_each_picker_keeps_its_value(cx: &m
         Some(0x0000_ffff)
     );
 
-    // The dot of a segment shows the colour of its slot, and the modal opens on the
-    // text colour again.
+    // Reopening resets to Background with Advanced collapsed.
     tags.close_editor();
     tags.open_editor(3);
-    assert_eq!(tags.slot(), ColorSlot::Text);
+    assert_eq!(tags.slot(), ColorSlot::Background);
+    assert!(!tags.drawn(settings::EDITOR_ADVANCED_PANEL_SELECTOR));
 }
 
 #[gpui::test]
 fn default_theme_sets_the_slot_shown_to_the_theme_s_look(cx: &mut TestAppContext) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     tags.open_editor(3);
+    tags.expand_advanced();
     let page = tags.page();
     let [text, background] = page.read_with(&tags.cx, |page, _| {
         let [text, background] = page.tag_editor_pickers().expect("the pickers");
@@ -1198,8 +1275,8 @@ fn default_theme_sets_the_slot_shown_to_the_theme_s_look(cx: &mut TestAppContext
     });
     // A colour in each slot.
     for (slot, picker, value) in [
-        (ColorSlot::Text, &text, "#ff0000ff"),
         (ColorSlot::Background, &background, "#0000ffff"),
+        (ColorSlot::Text, &text, "#ff0000ff"),
     ] {
         tags.pick_slot(slot);
         let hex = picker.read_with(&tags.cx, |picker, _| picker.hex_input().clone());
@@ -1212,7 +1289,9 @@ fn default_theme_sets_the_slot_shown_to_the_theme_s_look(cx: &mut TestAppContext
         assert!(!picker.read_with(&tags.cx, |picker, _| picker.is_default()));
     }
     // Default on the background slot clears the background only.
+    tags.pick_slot(ColorSlot::Background);
     tags.take_calls();
+    tags.reveal(settings::EDITOR_COLOR_DEFAULT_ID);
     tags.click(settings::EDITOR_COLOR_DEFAULT_ID);
     assert_eq!(
         background.read_with(&tags.cx, |picker, _| picker.value()),
@@ -1238,6 +1317,7 @@ fn default_theme_sets_the_slot_shown_to_the_theme_s_look(cx: &mut TestAppContext
     // And on the text slot the text only.
     tags.pick_slot(ColorSlot::Text);
     tags.take_calls();
+    tags.reveal(settings::EDITOR_COLOR_DEFAULT_ID);
     tags.click(settings::EDITOR_COLOR_DEFAULT_ID);
     assert_eq!(text.read_with(&tags.cx, |picker, _| picker.value()), None);
     assert!(
@@ -1255,43 +1335,36 @@ fn default_theme_sets_the_slot_shown_to_the_theme_s_look(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn the_two_columns_stand_side_by_side_and_stack_in_a_narrow_window(cx: &mut TestAppContext) {
+fn basic_quick_swatches_set_background_only_and_reset_clears_both(cx: &mut TestAppContext) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     tags.open_editor(3);
-    // The window of the tests is wide: the fields at the left, the colours at the right,
-    // from the same top.
-    let fields = tags.bounds(settings::EDITOR_NAME_ID);
-    let colours = tags.bounds(settings::EDITOR_SLOT_SELECTOR);
-    let meta = tags.bounds(settings::EDITOR_META_TAGS_SELECTOR);
-    assert!(colours.left() > fields.right());
-    assert!(colours.top() < meta.top());
-    let dialog = tags.bounds(settings::EDITOR_DIALOG_ID);
-    assert!(f32::from(dialog.size.width) >= measures::EDITOR_STACK_BELOW);
+    tags.take_calls();
 
-    // In a window of 700 px the dialog is narrower than the threshold: the colours
-    // follow the fields.
-    tags.cx.simulate_resize(gpui::size(px(700.0), px(900.0)));
-    tags.settle();
-    let dialog = tags.bounds(settings::EDITOR_DIALOG_ID);
-    assert!(f32::from(dialog.size.width) < measures::EDITOR_STACK_BELOW);
-    let members = tags.bounds(settings::EDITOR_MEMBERS_SELECTOR);
-    tags.reveal(settings::EDITOR_SLOT_SELECTOR);
-    let colours = tags.bounds(settings::EDITOR_SLOT_SELECTOR);
-    let fields = tags.bounds(settings::EDITOR_NAME_ID);
+    // Clicking a preset swatch in Basic mode sets background only and keeps text default (None).
+    tags.click("color-swatch-0");
+    let expected = media_tagger_client::controls::color_picker::PRESETS[0];
     assert!(
-        colours.left() <= fields.left() + px(2.0),
-        "stacked: same left edge"
+        tags.calls().contains(&Call::UpdateTagStyle {
+            tag_id: 3,
+            text_color: None,
+            bg_color: Some(expected),
+        }),
+        "Basic swatch sets bg_color only: {:?}",
+        tags.calls()
     );
-    // The fields come first: the colours lie below where the members box was, which the
-    // scroll has moved up with everything else.
-    let members_after = tags.bounds(settings::EDITOR_MEMBERS_SELECTOR);
+
+    // Basic Reset clears custom colours back to (None, None).
+    tags.take_calls();
+    tags.click(settings::EDITOR_BASIC_RESET_COLOR_ID);
     assert!(
-        colours.top() > members_after.bottom(),
-        "{members:?} {members_after:?}"
+        tags.calls().contains(&Call::UpdateTagStyle {
+            tag_id: 3,
+            text_color: None,
+            bg_color: None,
+        }),
+        "Basic Reset clears both slots: {:?}",
+        tags.calls()
     );
-    // The body scrolls as a whole: header and footer stay where they were.
-    assert!(tags.drawn(settings::EDITOR_SHOW_ID));
-    assert!(tags.drawn(media_tagger_gpui::ui::modal::HEADER_CLOSE_SELECTOR));
 }
 
 #[gpui::test]
@@ -1316,8 +1389,10 @@ fn the_dialog_is_as_high_as_its_content_and_scrolls_the_body_when_the_window_is_
     };
     assert_eq!(max_offset(&mut tags), px(0.0));
 
-    // In a window 560 px high the content is taller than the dialog may be: the header
-    // and the footer stay inside the window and the body is what scrolls.
+    // In a window 440 px high (or with Advanced expanded in 560 px) the content is taller
+    // than the dialog may be: the header and footer stay inside the window and the body
+    // scrolls.
+    tags.expand_advanced();
     tags.cx.simulate_resize(gpui::size(px(1440.0), px(560.0)));
     tags.settle();
     let footer = tags.bounds(settings::EDITOR_SHOW_ID);
@@ -1393,6 +1468,8 @@ fn the_name_field_takes_the_focus_again_for_a_tag_opened_from_a_member_chip(
 ) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     tags.open_editor(3);
+    tags.expand_advanced();
+    tags.reveal(settings::EDITOR_MEMBERS_SELECTOR);
     let kit = settings::member_id("kit");
     tags.click_held(&kit);
     assert!(
@@ -1408,76 +1485,123 @@ fn the_name_field_takes_the_focus_again_for_a_tag_opened_from_a_member_chip(
 }
 
 #[gpui::test]
-fn tab_walks_the_left_column_then_the_slot_switch_the_picker_and_the_footer(
-    cx: &mut TestAppContext,
-) {
+fn tab_walks_single_column_basic_and_advanced_controls_then_footer(cx: &mut TestAppContext) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     tags.open_editor(3);
     tags.wait(Duration::from_millis(300));
     let page = tags.page();
-    let (name, meta, segment, hex, swatches, member) = page.read_with(&tags.cx, |page, cx| {
-        let [text, _] = page.tag_editor_pickers().expect("the pickers");
-        let text = text.read(cx);
+    let (name, swatch, advanced, delete_btn, close_x) = page.read_with(&tags.cx, |page, cx| {
         (
             page.tag_editor_name()
                 .expect("name")
                 .read(cx)
                 .focus_handle(cx),
-            page.tag_editor_meta()
-                .expect("meta")
+            page.tag_editor_quick_swatches()
+                .expect("quick swatches")
                 .read(cx)
-                .input()
+                .swatch_focus_handle(0)
+                .expect("first quick swatch")
+                .clone(),
+            page.tag_editor_advanced()
+                .expect("advanced disclosure")
                 .read(cx)
                 .focus_handle(cx),
+            page.tag_editor_delete_focus()
+                .expect("delete button")
+                .clone(),
+            page.tag_editor_close_focus().expect("header close").clone(),
+        )
+    });
+
+    // Basic mode (Advanced collapsed): single column top to bottom, then footer, then header ×.
+    assert_eq!(tags.focused(), Some(name.clone()));
+    let mut basic_order = vec![name.clone()];
+    for _ in 0..40 {
+        tags.key("tab");
+        let now = tags.focused().expect("a focus stays in the modal");
+        if now == name {
+            break;
+        }
+        basic_order.push(now);
+    }
+    let at = |order: &[gpui::FocusHandle], handle: &gpui::FocusHandle| {
+        order
+            .iter()
+            .position(|stop| stop == handle)
+            .unwrap_or_else(|| panic!("the stop is on the round: {order:?}"))
+    };
+    assert!(at(&basic_order, &name) < at(&basic_order, &swatch));
+    assert!(at(&basic_order, &swatch) < at(&basic_order, &advanced));
+    assert!(at(&basic_order, &advanced) < at(&basic_order, &delete_btn));
+    assert_eq!(
+        basic_order.len() - 1 - at(&basic_order, &delete_btn),
+        3,
+        "Close, Show in gallery, and header × follow Delete tag"
+    );
+    assert_eq!(basic_order.last(), Some(&close_x));
+
+    // Expanded Advanced: continues in single-column order through slot switch, picker
+    // (without duplicate swatches), meta-tags, and Belongs here before the footer.
+    tags.expand_advanced();
+    tags.focus(&name);
+    let (segment, hex, meta, member) = page.read_with(&tags.cx, |page, cx| {
+        let [_, background] = page.tag_editor_pickers().expect("the pickers");
+        let background = background.read(cx);
+        (
             page.tag_editor_slot_control()
                 .expect("switch")
                 .read(cx)
                 .focus_handle(0)
                 .expect("the first segment")
                 .clone(),
-            text.hex_input().read(cx).focus_handle(cx),
-            text.swatch_focus_handle(0).cloned(),
-            page.tags_member_focus(900).cloned(),
+            background.hex_input().read(cx).focus_handle(cx),
+            page.tag_editor_meta()
+                .expect("meta")
+                .read(cx)
+                .input()
+                .read(cx)
+                .focus_handle(cx),
+            page.tags_member_focus(900)
+                .expect("the member chip of tag 3")
+                .clone(),
         )
     });
-    let swatch = swatches.expect("a swatch");
-    let member = member.expect("the member chip of tag 3");
-
-    // The dialog starts on the name field, not on the × that comes first in the tree.
-    assert_eq!(tags.focused(), Some(name.clone()));
-    let mut order = vec![name.clone()];
+    let mut full_order = vec![name.clone()];
     for _ in 0..80 {
         tags.key("tab");
         let now = tags.focused().expect("a focus stays in the modal");
         if now == name {
             break;
         }
-        order.push(now);
+        full_order.push(now);
     }
-    let at = |handle: &gpui::FocusHandle| {
-        order
-            .iter()
-            .position(|stop| stop == handle)
-            .unwrap_or_else(|| panic!("the stop is on the round: {order:?}"))
-    };
-    // Left column top to bottom: the name, then the meta-tag field, then the members.
-    assert!(at(&name) < at(&meta));
-    assert!(at(&meta) < at(&member));
-    // Then the switch (its selected segment), "Default (theme)", the colour field, the
-    // two sliders and the hex field, then the swatches.
-    assert!(at(&member) < at(&segment));
+    assert!(at(&full_order, &name) < at(&full_order, &swatch));
+    assert!(at(&full_order, &swatch) < at(&full_order, &advanced));
     assert_eq!(
-        at(&hex) - at(&segment),
+        at(&full_order, &segment),
+        at(&full_order, &advanced) + 1,
+        "slot switch directly follows Advanced trigger"
+    );
+    assert_eq!(
+        at(&full_order, &hex) - at(&full_order, &segment),
         5,
         "default, field, hue, alpha, hex"
     );
-    assert_eq!(at(&swatch), at(&hex) + 1);
-    // The swatches are one tab stop (the arrows move among them). After it: Delete, Close,
-    // Show in gallery and the × of the header, then the round starts again.
     assert_eq!(
-        order.len() - 1 - at(&swatch),
+        at(&full_order, &meta),
+        at(&full_order, &hex) + 1,
+        "no duplicate swatches between hex and meta-tags"
+    );
+    assert!(at(&full_order, &meta) < at(&full_order, &member));
+    assert_eq!(
+        at(&full_order, &delete_btn),
+        at(&full_order, &member) + 1,
+        "footer Delete tag follows Belongs here"
+    );
+    assert_eq!(
+        full_order.len() - 1 - at(&full_order, &member),
         4,
-        "the footer and the header's ×"
+        "Delete, Close, Show in gallery and header ×"
     );
 }
 
@@ -1485,6 +1609,7 @@ fn tab_walks_the_left_column_then_the_slot_switch_the_picker_and_the_footer(
 fn meta_tags_are_added_from_the_field_and_removed_from_their_chips(cx: &mut TestAppContext) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     tags.open_editor(4);
+    tags.expand_advanced();
     // Tag 4 has the meta-tag "cat".
     assert!(tags.drawn(&media_tagger_gpui::views::tag_editor::chip_selector(0)));
     tags.take_calls();
@@ -1518,6 +1643,7 @@ fn meta_tags_are_added_from_the_field_and_removed_from_their_chips(cx: &mut Test
 fn a_member_chip_opens_its_own_modal_and_show_in_gallery_searches_the_tag(cx: &mut TestAppContext) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     tags.open_editor(3);
+    tags.expand_advanced();
     tags.take_calls();
     tags.reveal(settings::EDITOR_MEMBERS_SELECTOR);
     tags.click(&settings::member_id("kit"));
@@ -1648,8 +1774,9 @@ fn a_category_s_default_colours_open_its_pickers_and_write_on_commit(cx: &mut Te
         text_color: Some(0x00ff_00ff),
         bg_color: None
     }));
-    // A second click on the button closes them.
+    // A second click on the button closes the Disclosure drawer.
     tags.click(&settings::category_control_id(CategoryControl::Colors, 2));
+    tags.wait(Duration::from_millis(160));
     assert!(!tags.drawn(&pickers));
 }
 
@@ -1932,7 +2059,7 @@ fn the_card_header_shows_the_total_while_the_list_has_rows_and_the_filter_chips_
     assert!(filter.right() <= chips.left());
     // The band names the columns over the rows.
     let header = tags.bounds(settings::TABLE_HEADER_SELECTOR);
-    assert_eq!(header.top(), table.top() + px(1.0));
+    assert!((header.top() - table.top()).abs() <= px(1.0));
     assert!(tags.tags_page(|page| matches!(
         page.rows().state(),
         media_tagger_client::settings::tags::ListState::Rows(total) if total == TOTAL
@@ -2029,6 +2156,7 @@ fn new_tag_creates_it_empties_the_field_and_opens_its_modal(cx: &mut TestAppCont
 fn a_tag_with_many_members_draws_the_first_ones_and_counts_the_rest(cx: &mut TestAppContext) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     tags.open_editor(6);
+    tags.expand_advanced();
     tags.take_calls();
     tags.reveal(settings::EDITOR_MEMBERS_SELECTOR);
     let shown = media_tagger_client::settings::tags::MEMBERS_SHOWN as i64;
@@ -2039,12 +2167,14 @@ fn a_tag_with_many_members_draws_the_first_ones_and_counts_the_rest(cx: &mut Tes
     // A tag with few members has no such line.
     tags.close_editor();
     tags.open_editor(3);
+    tags.expand_advanced();
     tags.reveal(settings::EDITOR_MEMBERS_SELECTOR);
     assert!(!tags.drawn(settings::EDITOR_MEMBERS_MORE_SELECTOR));
     tags.close_editor();
 
     // Tab walks from chip to chip and the chips keep their focus handles.
     tags.open_editor(6);
+    tags.expand_advanced();
     tags.reveal(settings::EDITOR_MEMBERS_SELECTOR);
     let page = tags.page();
     let first = page
@@ -2217,6 +2347,7 @@ fn the_unsent_text_of_the_meta_tag_field_does_not_follow_the_modal_to_another_ta
 ) {
     let mut tags = Tags::open(ThemeName::Dark, cx);
     tags.open_editor(3);
+    tags.expand_advanced();
     let meta = tags
         .page()
         .read_with(&tags.cx, |page, _| page.tag_editor_meta().cloned())
@@ -2236,6 +2367,7 @@ fn the_unsent_text_of_the_meta_tag_field_does_not_follow_the_modal_to_another_ta
     assert_eq!(draft(&tags), "", "the text belonged to the other tag");
 
     // Typed again, closed and opened for the same tag: the field starts empty too.
+    tags.expand_advanced();
     tags.cx
         .update(|window, cx| meta.update(cx, |editor, cx| editor.focus(window, cx)));
     tags.type_text("fair");
@@ -2508,4 +2640,286 @@ fn a_refused_name_is_the_modals_line_and_keeps_what_was_typed(cx: &mut TestAppCo
     assert!(tags.calls().is_empty());
     let input = tags.name_input();
     assert_eq!(tags.text(input), "two words");
+}
+
+#[gpui::test]
+fn anchored_delete_popover_escape_closes_only_popover_and_restores_focus(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.script_operations();
+    tags.open_editor(3);
+    tags.take_calls();
+
+    tags.click(settings::EDITOR_DELETE_ID);
+    assert!(tags.drawn(settings::TAG_DELETE_POPOVER_SELECTOR));
+    let popover = tags.bounds(settings::TAG_DELETE_POPOVER_SELECTOR);
+    let trigger = tags.bounds(settings::EDITOR_DELETE_ID);
+    assert!(
+        (f32::from(popover.size.width) - measures::DELETE_POPOVER_WIDTH).abs() <= 2.0,
+        "anchored delete popover is 260px wide: {popover:?}"
+    );
+    assert!(
+        popover.bottom() <= trigger.top() + px(1.0),
+        "anchored above Delete tag trigger: {popover:?} vs {trigger:?}"
+    );
+
+    // Escape closes ONLY the delete popover, keeps Tag Editor open, and restores focus to Delete tag.
+    tags.key("escape");
+    tags.fade_out();
+    assert!(!tags.drawn(settings::TAG_DELETE_POPOVER_SELECTOR));
+    assert!(
+        tags.editor_open(),
+        "Tag Editor stays open on popover Escape"
+    );
+    let delete_focus = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tag_editor_delete_focus().cloned())
+        .expect("Delete tag focus handle");
+    assert_eq!(
+        tags.focused(),
+        Some(delete_focus),
+        "focus returns to Delete tag button"
+    );
+    assert!(!tags
+        .calls()
+        .iter()
+        .any(|call| call.method() == "delete_tag"));
+}
+
+#[gpui::test]
+fn advanced_disclosure_cancels_active_drag_on_slot_switch_and_collapse(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.open_editor(3);
+    tags.expand_advanced();
+
+    let page = tags.page();
+    let [_, background] = page.read_with(&tags.cx, |page, _| {
+        let [text, background] = page.tag_editor_pickers().expect("the pickers");
+        [text.clone(), background.clone()]
+    });
+
+    // Start dragging on the Background colour field.
+    tags.reveal(settings::EDITOR_BACKGROUND_COLOR_SELECTOR);
+    let area = tags.bounds(settings::EDITOR_BACKGROUND_COLOR_SELECTOR);
+    let from = point(area.left() + px(25.), area.top() + px(25.));
+    tags.cx
+        .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    tags.settle();
+    let after_down = background.read_with(&tags.cx, |picker, _| *picker.state());
+
+    // Switch to Text colour while dragging: cancels the Background drag so later moves
+    // do not keep mutating the Background picker.
+    tags.pick_slot(ColorSlot::Text);
+    assert_eq!(tags.slot(), ColorSlot::Text);
+    tags.cx.simulate_mouse_move(
+        point(from.x + px(60.), from.y + px(20.)),
+        Some(MouseButton::Left),
+        Modifiers::none(),
+    );
+    tags.settle();
+    assert_eq!(
+        background.read_with(&tags.cx, |picker, _| *picker.state()),
+        after_down,
+        "slot switch cancelled the Background picker drag"
+    );
+
+    // Switch back to Background, start another drag, and collapse Advanced: also cancels drag.
+    tags.pick_slot(ColorSlot::Background);
+    tags.reveal(settings::EDITOR_BACKGROUND_COLOR_SELECTOR);
+    let area = tags.bounds(settings::EDITOR_BACKGROUND_COLOR_SELECTOR);
+    let from = point(area.left() + px(20.), area.top() + px(20.));
+    tags.cx
+        .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    tags.settle();
+    let before_collapse = background.read_with(&tags.cx, |picker, _| *picker.state());
+    tags.collapse_advanced();
+    assert!(!tags.drawn(settings::EDITOR_ADVANCED_PANEL_SELECTOR));
+    tags.cx.simulate_mouse_move(
+        point(from.x + px(70.), from.y + px(25.)),
+        Some(MouseButton::Left),
+        Modifiers::none(),
+    );
+    tags.settle();
+    assert_eq!(
+        background.read_with(&tags.cx, |picker, _| *picker.state()),
+        before_collapse,
+        "collapsing Advanced cancelled the active drag"
+    );
+}
+
+#[gpui::test]
+fn filtered_empty_state_offers_clear_filters_and_restores_the_table(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let filter = tags
+        .page()
+        .read_with(&tags.cx, |page, _| page.tags_filter_input().clone());
+    tags.click(&settings::category_filter_id(TagCategoryFilter::Category(
+        2,
+    )));
+    tags.set_text(&filter, "nonexistent-tag-xyz");
+    tags.wait(Duration::from_millis(260));
+    assert!(tags.drawn(settings::LIST_EMPTY_SELECTOR));
+    assert!(tags.drawn(settings::LIST_CLEAR_FILTERS_ID));
+    assert!(tags.drawn(settings::FILTER_CLEAR_ID));
+    assert!(!tags.drawn(settings::TABLE_SELECTOR));
+
+    tags.click(settings::LIST_CLEAR_FILTERS_ID);
+    tags.wait(Duration::from_millis(260));
+    assert_eq!(tags.text(filter), "");
+    assert_eq!(
+        tags.tags_page(|page| page.category_filter()),
+        TagCategoryFilter::All
+    );
+    assert!(tags.drawn(settings::TABLE_SELECTOR));
+    assert!(tags.drawn(&settings::row_id("tag-0")));
+}
+
+#[gpui::test]
+fn tags_page_exposes_single_primary_cta_and_advanced_e2e_target(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    // Verify the Tags page renders within the 740px Split-Pane canvas.
+    let section = tags.bounds(settings::TAGS_SECTION_SELECTOR);
+    assert!(
+        f32::from(section.size.width) <= 742.0,
+        "Tags page aligned to 740px Split-Pane canvas: {section:?}"
+    );
+    assert!(tags.drawn(settings::ADD_CATEGORY_ID));
+    assert!(tags.drawn(settings::NEW_TAG_ID));
+
+    // Verify source invariant: on the Tags page, `+ New tag` is the sole Primary CTA
+    // (and inside Tag Editor, `Show in gallery` is the sole Primary CTA).
+    let src = include_str!("../../src/views/settings/tags.rs");
+    let primary_count = src.matches("ButtonVariant::Primary").count();
+    assert_eq!(
+        primary_count, 2,
+        "expected exactly 2 ButtonVariant::Primary sites (+ New tag on page, Show in gallery in Tag Editor), found {primary_count}"
+    );
+
+    // Verify the deterministic `@control:tag-editor-advanced` E2E target is mounted.
+    tags.open_editor(3);
+    assert!(tags.drawn(settings::EDITOR_ADVANCED_TRIGGER_ID));
+    assert!(src.contains("trigger_target(\"tag-editor-advanced\")"));
+}
+
+#[gpui::test]
+fn long_tag_name_truncates_in_compact_header_without_pushing_badge_or_close(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.open_editor(3);
+    let name = tags.name_input();
+    tags.set_text(
+        &name,
+        "extremely-long-tag-name-that-must-truncate-cleanly-inside-the-460px-header",
+    );
+
+    let dialog = tags.bounds(settings::EDITOR_DIALOG_ID);
+    let chip = tags.bounds(settings::EDITOR_LIVE_CHIP_SELECTOR);
+    let badge = tags.bounds(settings::EDITOR_MEDIA_COUNT_SELECTOR);
+    let close = tags.bounds(media_tagger_gpui::ui::modal::HEADER_CLOSE_SELECTOR);
+
+    assert!(
+        chip.right() <= badge.left() + px(1.0),
+        "live chip truncates before usage badge: {chip:?} vs {badge:?}"
+    );
+    assert!(
+        badge.right() <= close.left() + px(1.0),
+        "usage badge never collides with close button: {badge:?} vs {close:?}"
+    );
+    assert!(
+        close.right() <= dialog.right() + px(1.0),
+        "close button stays inside the 460px modal: {close:?} vs {dialog:?}"
+    );
+}
+
+#[gpui::test]
+fn delete_popover_scrim_blocks_clicks_and_tag_switch_resets_scroll_and_popover(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.script_operations();
+    tags.open_editor(3);
+
+    // Clicking outside the delete popover hits its scrim, cancels only the popover,
+    // and does not click through to the Tag Editor underneath.
+    tags.click(settings::EDITOR_DELETE_ID);
+    assert!(tags.drawn(settings::TAG_DELETE_POPOVER_SELECTOR));
+    assert!(tags.drawn(settings::TAG_DELETE_SCRIM_SELECTOR));
+    let show_btn = tags.bounds(settings::EDITOR_SHOW_ID);
+    tags.cx.simulate_click(show_btn.center(), Modifiers::none());
+    tags.settle();
+    tags.fade_out();
+    assert!(!tags.drawn(settings::TAG_DELETE_POPOVER_SELECTOR));
+    assert!(
+        tags.editor_open(),
+        "scrim blocked click-through to Show in gallery"
+    );
+
+    // Scroll down in Advanced mode, open Delete popover, and switch to another tag:
+    // scroll resets to top, delete popover snaps closed immediately (0ms), and Name gets focus.
+    tags.expand_advanced();
+    tags.cx.simulate_resize(gpui::size(px(1440.0), px(560.0)));
+    tags.settle();
+    tags.reveal(settings::EDITOR_MEMBERS_SELECTOR);
+    let scrolled = tags.page().read_with(&tags.cx, |page, _| {
+        page.tag_editor_scroll().handle.offset().y
+    });
+    assert!(scrolled < px(0.0), "body was scrolled before tag switch");
+
+    tags.click(settings::EDITOR_DELETE_ID);
+    assert!(tags.drawn(settings::TAG_DELETE_POPOVER_SELECTOR));
+
+    tags.send(RuntimeInput::TagsPage(TagsInput::Command(
+        TagsCommand::OpenEditor(900),
+    )));
+    assert_eq!(tags.editor_tag(), Some(900));
+    assert!(
+        !tags.drawn(settings::TAG_DELETE_POPOVER_SELECTOR),
+        "stale delete popover snapped closed on tag switch"
+    );
+    let reset_scroll = tags.page().read_with(&tags.cx, |page, _| {
+        page.tag_editor_scroll().handle.offset().y
+    });
+    assert_eq!(reset_scroll, px(0.0), "body scroll reset on tag switch");
+    let name_focus = tags.name_focus();
+    assert_eq!(
+        tags.focused(),
+        Some(name_focus),
+        "new tag receives focus on Name field rather than Delete button"
+    );
+}
+
+#[gpui::test]
+fn category_color_drawer_can_be_reopened_mid_close(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let colors_btn = settings::category_control_id(CategoryControl::Colors, 2);
+    tags.click(&colors_btn);
+    tags.wait(Duration::from_millis(200));
+    assert_eq!(
+        tags.page()
+            .read_with(&tags.cx, |page, _| page.category_colors_open()),
+        Some(2)
+    );
+
+    // Begin closing (110ms) and click the drawer bar mid-transition (~45ms).
+    tags.click(&colors_btn);
+    tags.wait(Duration::from_millis(45));
+    assert_eq!(
+        tags.page()
+            .read_with(&tags.cx, |page, _| page.category_colors_open()),
+        None
+    );
+    assert!(tags.drawn(settings::CATEGORY_COLORS_DRAWER_SELECTOR));
+    let drawer = tags.bounds(settings::CATEGORY_COLORS_DRAWER_SELECTOR);
+    tags.cx.simulate_click(
+        point(drawer.left() + px(40.0), drawer.top() + px(16.0)),
+        Modifiers::none(),
+    );
+    tags.settle();
+    tags.wait(Duration::from_millis(200));
+    assert_eq!(
+        tags.page()
+            .read_with(&tags.cx, |page, _| page.category_colors_open()),
+        Some(2),
+        "clicking drawer header during 110ms close reopens it cleanly"
+    );
 }

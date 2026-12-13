@@ -323,8 +323,10 @@ pub enum IconButtonKind {
     /// `active`: tinted `accent_subtle` / `accent_border` / `accent_text`; the heart uses
     /// `favorite_subtle` / `favorite_border` / `favorite`.
     Active { heart: bool },
-    /// `danger`: quiet `text_muted` / `danger` at rest, `danger_subtle` + `danger` on hover.
+    /// `danger`: red `danger` icon at rest, `danger_subtle` + `danger_border` on hover.
     Danger,
+    /// `danger_subtle`: calm `text_muted` icon at rest, `danger` + `danger_subtle` on hover/press.
+    DangerSubtle,
 }
 
 /// `UiIconButton`: a square `RADII.sm` (6 px) icon button without horizontal padding.
@@ -348,7 +350,7 @@ pub fn icon_button_visuals_for(
         IconButtonKind::Plain => ButtonVariant::Ghost,
         IconButtonKind::Active { heart: false } => ButtonVariant::GhostActive,
         IconButtonKind::Active { heart: true } => ButtonVariant::GhostFavorite,
-        IconButtonKind::Danger => ButtonVariant::DangerSubtle,
+        IconButtonKind::Danger | IconButtonKind::DangerSubtle => ButtonVariant::DangerSubtle,
     };
     let mut visuals = button_visuals_for(tokens, variant, size, state);
     visuals.padding_x = 0.0;
@@ -438,6 +440,17 @@ mod tests {
             let danger_subtle_hover = button_visuals(tokens, ButtonVariant::DangerSubtle, HOVER);
             assert_eq!(
                 (danger_subtle_hover.background, danger_subtle_hover.text),
+                (roles.danger_subtle, roles.danger)
+            );
+            let icon_subtle_rest = icon_button_visuals(tokens, IconButtonKind::DangerSubtle, REST);
+            assert_eq!(
+                (icon_subtle_rest.background, icon_subtle_rest.text),
+                (Rgba::TRANSPARENT, roles.text_muted)
+            );
+            let icon_subtle_hover =
+                icon_button_visuals(tokens, IconButtonKind::DangerSubtle, HOVER);
+            assert_eq!(
+                (icon_subtle_hover.background, icon_subtle_hover.text),
                 (roles.danger_subtle, roles.danger)
             );
 

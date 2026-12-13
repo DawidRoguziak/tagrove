@@ -17,18 +17,21 @@ use gpui::{
     Focusable, Role, SharedString, Task, Toggled, Window,
 };
 use media_tagger_client::{
-    controls::{disclosure_visuals, DisclosurePresence, DisclosureStyle},
+    controls::{
+        disclosure_visuals, DisclosurePresence, DisclosureStyle, TooltipContent, TooltipPlacement,
+    },
     icons::IconName,
     overlay::Phase,
     probe::Busy,
-    theme::Theme,
+    theme::{Rgba, Theme},
 };
 
 use super::{
     focus_visible, fonts,
     icon::Icon,
-    motion,
+    layers, motion,
     theme::{self, color, focus_ring, weight, RingBorder},
+    tooltip::{TooltipExt, TooltipOptions},
 };
 use crate::control::hooks::{self, Target};
 
@@ -42,6 +45,7 @@ pub enum DisclosureEvent {
 pub struct DisclosureState {
     presence: DisclosurePresence,
     focus_handle: FocusHandle,
+    panel_focus: FocusHandle,
     origin: std::time::Instant,
     timer: Option<Task<()>>,
 }
@@ -65,6 +69,7 @@ impl DisclosureState {
                 Duration::ZERO,
             ),
             focus_handle: cx.focus_handle().tab_stop(true),
+            panel_focus: cx.focus_handle(),
             origin,
             timer: None,
         }
@@ -115,12 +120,23 @@ impl DisclosureState {
             .set_reduced_motion(motion::effective_reduce_motion(cx));
         let now = self.now(cx);
         let timer = self.presence.set_open(open, now);
+        if !open {
+            if self.panel_focus.contains_focused(window, cx) {
+                window.focus(&self.focus_handle, cx);
+            }
+            layers::set_inert(&self.panel_focus, self.presence.is_present(), cx);
+        } else {
+            layers::set_inert(&self.panel_focus, false, cx);
+        }
         self.timer = timer.map(|(generation, duration)| {
             hooks::busy_for(Busy::UiTransition, duration);
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(duration).await;
                 this.update_in(cx, |state, window, cx| {
                     if state.presence.finish(generation) {
+                        if !state.presence.is_present() {
+                            layers::set_inert(&state.panel_focus, false, cx);
+                        }
                         cx.notify();
                         window.refresh();
                     }
@@ -136,6 +152,7 @@ impl DisclosureState {
     /// `Busy::UiTransition` (used on `0ms` asset switches in the Lightbox).
     pub fn reset(&mut self, open: bool, cx: &mut Context<Self>) {
         self.timer = None;
+        layers::set_inert(&self.panel_focus, false, cx);
         self.presence =
             DisclosurePresence::new(open, motion::effective_reduce_motion(cx), self.now(cx));
         cx.notify();
@@ -165,8 +182,12 @@ pub struct Disclosure {
     summary: Option<(SharedString, bool)>,
     style: DisclosureStyle,
     theme: Option<Theme>,
+    fade_surface: Option<Rgba>,
     trigger_selector: Option<SharedString>,
+    summary_selector: Option<SharedString>,
     trigger_target: Option<TriggerTarget>,
+    tooltip: Option<TooltipContent>,
+    tooltip_placement: TooltipPlacement,
     panel_selector: Option<SharedString>,
     on_toggle: Option<ToggleHandler>,
     children: Vec<AnyElement>,
@@ -185,8 +206,12 @@ impl Disclosure {
             summary: None,
             style: DisclosureStyle::default(),
             theme: None,
+            fade_surface: None,
             trigger_selector: None,
+            summary_selector: None,
             trigger_target: None,
+            tooltip: None,
+            tooltip_placement: TooltipPlacement::Top,
             panel_selector: None,
             on_toggle: None,
             children: Vec::new(),
@@ -210,8 +235,21 @@ impl Disclosure {
         self
     }
 
+    /// Surface colour painted on the non-interactive fade veil during the `150ms`/`110ms`
+    /// expand/collapse transition so descendants with outer shadows never bleed through
+    /// `fs_shadow`. Defaults to `theme.tokens().roles.bg_surface`.
+    pub fn fade_surface(mut self, surface: Rgba) -> Self {
+        self.fade_surface = Some(surface);
+        self
+    }
+
     pub fn trigger_selector(mut self, selector: impl Into<SharedString>) -> Self {
         self.trigger_selector = Some(selector.into());
+        self
+    }
+
+    pub fn summary_selector(mut self, selector: impl Into<SharedString>) -> Self {
+        self.summary_selector = Some(selector.into());
         self
     }
 
@@ -224,6 +262,18 @@ impl Disclosure {
     /// Names the trigger button as an E2E `Target::Button(...)` for `locate`/`click`.
     pub fn trigger_button_target(mut self, key: impl Into<SharedString>) -> Self {
         self.trigger_target = Some(TriggerTarget::Button(key.into()));
+        self
+    }
+
+    /// Structured Precision Studio tooltip attached to the trigger button.
+    pub fn tooltip_content(mut self, content: impl Into<TooltipContent>) -> Self {
+        self.tooltip = Some(content.into());
+        self
+    }
+
+    /// Preferred side for the trigger tooltip (`Top` by default).
+    pub fn tooltip_placement(mut self, placement: TooltipPlacement) -> Self {
+        self.tooltip_placement = placement;
         self
     }
 
@@ -257,6 +307,8 @@ impl RenderOnce for Disclosure {
         let offset_y = state.offset_y(cx);
         let chevron_turn = state.chevron_turn(cx);
         let focus_handle = state.focus_handle.clone();
+        let panel_focus = state.panel_focus.clone();
+        let fade_surface = self.fade_surface.unwrap_or(theme.tokens().roles.bg_surface);
         if state.is_animating(cx) {
             window.request_animation_frame();
         }
@@ -325,6 +377,9 @@ impl RenderOnce for Disclosure {
                     div()
                         .min_w_0()
                         .overflow_hidden()
+                        .when_some(self.summary_selector, |el, selector| {
+                            el.debug_selector(move || selector.to_string())
+                        })
                         .font_family(fonts::MONO)
                         .text_size(px(visuals.summary_size))
                         .line_height(px(visuals.summary_line_height))
@@ -350,6 +405,15 @@ impl RenderOnce for Disclosure {
                 None => state_entity.update(cx, |state, cx| state.toggle(window, cx)),
             });
 
+        let trigger = match self.tooltip {
+            Some(content) => trigger.tooltip_with_options(
+                content,
+                TooltipOptions::new(self.tooltip_placement).focus_handle(focus_handle),
+                cx,
+            ),
+            None => trigger,
+        };
+
         let trigger: AnyElement = match self.trigger_target {
             Some(TriggerTarget::Control(target)) => {
                 hooks::target(Target::Control(&target), trigger).into_any_element()
@@ -367,16 +431,26 @@ impl RenderOnce for Disclosure {
             .w_full()
             .child(trigger)
             .when(present, |container| {
+                // Keep `self.children` at full opacity so outer shadows on descendants
+                // (`SegmentedControl`, `Button::Secondary`, `ColorPicker`) never bleed
+                // through `fs_shadow`; fade a veil matching the underlying surface instead.
                 let panel = div()
                     .relative()
+                    .track_focus(&panel_focus)
                     .when(offset_y != 0.0, |panel| panel.top(px(offset_y)))
-                    .opacity(opacity)
                     .when_some(self.panel_selector, |panel, selector| {
                         panel.debug_selector(move || selector.to_string())
                     })
                     .children(self.children)
-                    .when(!open, |panel| {
-                        panel.child(div().id("disclosure-inert").absolute().inset_0().occlude())
+                    .when(opacity < 1.0 || !open, |panel| {
+                        let veil = div().absolute().inset_0().when(opacity < 1.0, |el| {
+                            el.bg(color(fade_surface)).opacity(1.0 - opacity)
+                        });
+                        if !open {
+                            panel.child(veil.id("disclosure-inert").occlude())
+                        } else {
+                            panel.child(veil)
+                        }
                     });
                 container.child(panel)
             })
@@ -407,6 +481,7 @@ mod tests {
     struct Board {
         surface: Entity<DisclosureState>,
         flush: Entity<DisclosureState>,
+        inner_focus: gpui::FocusHandle,
     }
 
     impl Board {
@@ -414,6 +489,7 @@ mod tests {
             Self {
                 surface: cx.new(|cx| DisclosureState::new(false, cx)),
                 flush: cx.new(|cx| DisclosureState::new(true, cx)),
+                inner_focus: cx.focus_handle().tab_stop(true),
             }
         }
     }
@@ -430,7 +506,13 @@ mod tests {
                         .summary("2 meta-tags", true)
                         .trigger_selector("adv-trigger")
                         .panel_selector("adv-panel")
-                        .child(div().h(px(40.)).child("Advanced body")),
+                        .child(
+                            div()
+                                .id("adv-inner-control")
+                                .track_focus(&self.inner_focus)
+                                .h(px(40.))
+                                .child("Advanced body"),
+                        ),
                 )
                 .child(
                     Disclosure::new("info", &self.flush, "Information")
@@ -594,6 +676,58 @@ mod tests {
         assert!(
             cx.debug_bounds("adv-panel").is_none(),
             "timer-settled collapse must refresh the window and unmount the panel"
+        );
+    }
+
+    #[gpui::test]
+    fn closing_disclosure_returns_focus_to_trigger_and_skips_panel_on_tab(cx: &mut TestAppContext) {
+        let (board, mut cx) = open(cx);
+        let (state, inner_focus, trigger_focus, flush_focus) = board.read_with(&cx, |b, cx| {
+            (
+                b.surface.clone(),
+                b.inner_focus.clone(),
+                b.surface.read(cx).focus_handle.clone(),
+                b.flush.read(cx).focus_handle.clone(),
+            )
+        });
+
+        // Open and focus the control inside the panel.
+        cx.update(|window, cx| {
+            state.update(cx, |s, cx| s.set_open(true, window, cx));
+        });
+        cx.executor().advance_clock(Duration::from_millis(160));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.focus(&inner_focus, cx));
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|window, cx| window.focused(cx)),
+            Some(inner_focus.clone())
+        );
+
+        // Start collapsing (110ms): focus must immediately return to the trigger, and Tab
+        // while still Closing must skip `inner_focus` and move straight to `flush_focus`.
+        cx.update(|window, cx| {
+            state.update(cx, |s, cx| s.set_open(false, window, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Closing);
+        assert_eq!(
+            cx.update(|window, cx| window.focused(cx)),
+            Some(trigger_focus.clone()),
+            "focus moves from collapsing panel back to trigger"
+        );
+
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        assert_ne!(
+            cx.update(|window, cx| window.focused(cx)),
+            Some(inner_focus),
+            "Tab must never enter a Closing disclosure panel"
+        );
+        assert_eq!(
+            cx.update(|window, cx| window.focused(cx)),
+            Some(flush_focus),
+            "Tab advances past the Closing panel to the next control"
         );
     }
 }

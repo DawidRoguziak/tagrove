@@ -48,6 +48,7 @@ pub struct Button {
     focus_handle: Option<FocusHandle>,
     aria_label: Option<SharedString>,
     leading_icon: Option<(IconName, f32)>,
+    leading_dot: Option<Rgba>,
     gap: Option<f32>,
     pressed: Option<bool>,
     debug_selector: Option<SharedString>,
@@ -86,6 +87,7 @@ impl Button {
             focus_handle: None,
             aria_label: None,
             leading_icon: None,
+            leading_dot: None,
             gap: None,
             pressed: None,
             debug_selector: None,
@@ -152,6 +154,12 @@ impl Button {
     /// Fills the leading icon (the heart of an active favourites toggle).
     pub fn leading_icon_filled(mut self, filled: bool) -> Self {
         self.leading_icon_filled = filled;
+        self
+    }
+
+    /// Shows an `8px` circular colour dot before the label (category pills & chips).
+    pub fn leading_dot(mut self, dot: Option<Rgba>) -> Self {
+        self.leading_dot = dot;
         self
     }
 
@@ -281,7 +289,7 @@ impl Button {
     /// colour.
     pub fn active(mut self, active: bool) -> Self {
         if let Content::Icon { icon, kind } = &mut self.content {
-            if *kind != IconButtonKind::Danger {
+            if !matches!(*kind, IconButtonKind::Danger | IconButtonKind::DangerSubtle) {
                 *kind = if active {
                     IconButtonKind::Active {
                         heart: *icon == IconName::Heart,
@@ -299,6 +307,19 @@ impl Button {
         if let Content::Icon { kind, .. } = &mut self.content {
             *kind = if danger {
                 IconButtonKind::Danger
+            } else {
+                IconButtonKind::Plain
+            };
+        }
+        self
+    }
+
+    /// Calm row-level destructive icon button (`text_muted` at rest, `danger` +
+    /// `danger_subtle` on hover/press).
+    pub fn danger_subtle(mut self, danger_subtle: bool) -> Self {
+        if let Content::Icon { kind, .. } = &mut self.content {
+            *kind = if danger_subtle {
+                IconButtonKind::DangerSubtle
             } else {
                 IconButtonKind::Plain
             };
@@ -534,6 +555,17 @@ impl RenderOnce for Button {
             });
         let button = match self.content {
             Content::Label(label) => button
+                .when_some(self.leading_dot, |button, dot_color| {
+                    button.child(
+                        div()
+                            .flex_none()
+                            .size(px(8.0))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(color(theme.tokens().roles.border_default))
+                            .bg(color(dot_color)),
+                    )
+                })
                 .when_some(self.leading_icon, |button, (icon, size)| {
                     button.child(
                         Icon::new(icon)

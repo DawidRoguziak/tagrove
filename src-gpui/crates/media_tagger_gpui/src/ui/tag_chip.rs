@@ -153,6 +153,7 @@ pub struct TagChip {
     size: TagChipSize,
     colors: TagChipColors,
     mono: bool,
+    truncate: bool,
     icon: Option<TagChipIcon>,
     remove: Option<AnyElement>,
     border: Option<Rgba>,
@@ -174,6 +175,7 @@ impl TagChip {
             size,
             colors,
             mono: false,
+            truncate: false,
             icon: None,
             remove: None,
             border: None,
@@ -185,6 +187,13 @@ impl TagChip {
     /// The label in the mono family (an operator of the search).
     pub fn mono(mut self, mono: bool) -> Self {
         self.mono = mono;
+        self
+    }
+
+    /// Shrinks the chip inside a narrow flex row and ellipsizes its label instead of
+    /// overflowing neighbours (used by the compact `460px` Tag Editor live header).
+    pub fn truncate(mut self, truncate: bool) -> Self {
+        self.truncate = truncate;
         self
     }
 
@@ -222,7 +231,8 @@ impl TagChip {
         let chip = div()
             .id(self.id)
             .flex()
-            .flex_none()
+            .when(self.truncate, |chip| chip.flex_shrink(1.0).min_w_0())
+            .when(!self.truncate, |chip| chip.flex_none())
             .items_center()
             .min_h(px(metrics.height))
             .gap(px(metrics.gap))
@@ -257,7 +267,12 @@ impl TagChip {
             self.icon
                 .map(|icon| icon_element(icon, metrics.icon, theme, selector)),
         )
-        .child(div().min_w_0().child(self.label))
+        .child(
+            div()
+                .min_w_0()
+                .when(self.truncate, |label| label.truncate())
+                .child(self.label),
+        )
         .children(self.remove)
     }
 }

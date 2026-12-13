@@ -1419,20 +1419,164 @@ pub const TOOLTIP_SITES: &[TooltipSite] = &[
         Top,
         2,
     ),
+    // Settings → Tags & Categories + Tag Editor (`docs/design-v3/tooltips.md` §6.5)
     site(
         "views/settings/tags.rs",
-        "tag-and-category-actions",
-        Keys(&[
-            "settings.tags.categories.rename",
-            "settings.tags.categories.colors",
-            "settings.tags.categories.moveUp",
-            "settings.tags.categories.moveDown",
-            "settings.tags.categories.delete",
-            "settings.tags.list.edit",
-            "settings.tags.list.showInGallery",
-            "settings.tags.editor.membersHint",
-        ]),
+        "category-rename",
+        Keys(&["tooltips.renameCategory"]),
+        None,
+        Top,
+        1,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "category-colors",
+        Keys(&["tooltips.categoryColors"]),
+        Some("tooltips.categoryColorsHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "category-move-up",
+        Keys(&["tooltips.moveCategoryUp"]),
+        Some("tooltips.moveCategoryHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "category-move-down",
+        Keys(&["tooltips.moveCategoryDown"]),
+        Some("tooltips.moveCategoryHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "category-delete",
+        Keys(&["settings.tags.categories.delete"]),
+        Some("tooltips.deleteCategoryHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "filter-clear",
+        Keys(&["settings.tags.list.clearFilter"]),
+        None,
+        Top,
+        1,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "tag-row-edit",
+        Keys(&["settings.tags.list.edit"]),
+        None,
+        Top,
+        1,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "tag-row-gallery",
+        Keys(&["settings.tags.list.showInGallery"]),
+        Some("tooltips.showInGalleryHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-usage-badge",
+        Keys(&["tooltips.tagUsageCount"]),
+        Some("tooltips.tagUsageHint"),
+        Bottom,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-close",
+        Keys(&["common.close"]),
+        None,
+        Bottom,
+        1,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-rename",
+        Keys(&["tooltips.renameTag"]),
+        Some("tooltips.renameTagHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-color-reset",
+        Keys(&["tooltips.defaultThemeColor"]),
+        Some("tooltips.defaultThemeColorHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-icon-paste",
+        Keys(&["tooltips.pasteIcon"]),
+        Some("tooltips.pasteIconHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-icon-choose",
+        Keys(&["tooltips.pickIconImage"]),
+        Some("tooltips.pickIconImageHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-icon-remove",
+        Keys(&["tooltips.removeIcon", "tooltips.noCustomIcon"]),
+        None,
+        Top,
+        1,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-advanced",
+        Keys(&["tooltips.advancedOptions"]),
+        Some("tooltips.advancedOptionsHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-meta-tags",
+        Keys(&["settings.tags.editor.metaTags"]),
+        Some("tooltips.metaTagsHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-belongs-here",
+        Keys(&["settings.tags.editor.members"]),
         Some("tooltips.belongsHereHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-delete",
+        Keys(&["settings.tags.editor.deleteTag"]),
+        Some("tooltips.deleteTagHint"),
+        Top,
+        2,
+    ),
+    site(
+        "views/settings/tags.rs",
+        "editor-show-in-gallery",
+        Keys(&["settings.tags.editor.showInGallery"]),
+        Some("tooltips.showInGalleryHint"),
         Top,
         2,
     ),
@@ -1843,7 +1987,7 @@ mod tests {
     #[test]
     fn every_listed_text_is_a_key_of_the_locale_files() {
         let i18n = I18n::new(Language::default());
-        let params = Params::new().with_count(2);
+        let params = Params::new().with_count(2).with("formattedCount", "2");
         for site in TOOLTIP_SITES {
             if let TooltipText::Keys(keys) = site.text {
                 assert!(!keys.is_empty(), "{}/{}: no key", site.gpui, site.control);
@@ -1872,6 +2016,7 @@ mod tests {
         let en = I18n::new(Language::En);
         let params = Params::new()
             .with_count(12)
+            .with("formattedCount", "12")
             .with("size", "180")
             .with("percent", "75")
             .with("time", "01:23")

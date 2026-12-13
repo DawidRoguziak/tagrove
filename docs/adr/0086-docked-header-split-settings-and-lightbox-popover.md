@@ -1,6 +1,6 @@
 # 0086: Docked 2-row gallery header, split settings, and lightbox popover inspector
 
-- Status: Accepted (Gallery & Chrome implemented in Stage 3; Lightbox implemented in Stage 4; Settings Split-Pane implemented in Stage 5)
+- Status: Accepted (Gallery & Chrome implemented in Stage 3; Lightbox implemented in Stage 4; Settings Split-Pane implemented in Stage 5; Tags page & compact 460px Tag Editor implemented in Stage 6)
 - Date: 2026-12-12
 - Areas: GPUI interface, window decorations, gallery, search, bulk dock, lightbox, settings
 - Related: [ADR 0069](0069-gpui-lightbox-pointer-leaves-the-arrows-to-the-results.md), [ADR 0070](0070-gpui-floating-header-and-rounded-window.md), [ADR 0075](0075-settings-show-one-page-at-a-time.md), [ADR 0085](0085-design-v3-precision-studio-tokens-inter-and-motion.md), [gpui-architecture.md](../frontend/gpui-architecture.md), [library-query-and-gallery.md](../subsystems/library-query-and-gallery.md), [lightbox.md](../subsystems/lightbox.md), [settings-operations.md](../subsystems/settings-operations.md)
@@ -13,7 +13,7 @@ With Design System v3.1 (Precision Studio, [ADR 0085](0085-design-v3-precision-s
 
 1. **Gallery header & chrome.** A floating island with horizontal margins wastes vertical space above the first row, requires a separate `drag_strip` and `GridGeometry::cover` offset accounting across layout, scrollbar, timeline, and rectangle selection, and bundles `Settings` into a shared pill (`workspace-cluster`) alongside window controls.
 2. **1:1 gallery density & direct hover actions.** Wide `16px` tile gaps and `24px` margins reduce gallery density, while requiring users to enter bulk mode or open the lightbox just to select or favorite a single item adds friction.
-3. **Lightbox (Stage 4) & Settings (Stage 5).** Stage 4 replaces the Lightbox's v2 chrome and sidebar-embedded delete confirmation with a darkroom stage, consolidated bottom Action Rail, integrated video bar, anchored Delete Confirmation popover, and `328px` disclosure-driven Inspector sidebar; Stage 5 replaces the three floating Settings cards with a full-height Split-Pane (`232px` grouped rail + `740px` fluid canvas), adds the Motion preference switch in Appearance, moves Language to a 2-column 11-language grid, and aligns all seven non-Tags settings pages to v3.1 action hierarchy.
+3. **Lightbox (Stage 4), Settings (Stage 5) & Tags / Tag Editor (Stage 6).** Stage 4 replaces the Lightbox's v2 chrome and sidebar-embedded delete confirmation with a darkroom stage, consolidated bottom Action Rail, integrated video bar, anchored Delete Confirmation popover, and `328px` disclosure-driven Inspector sidebar; Stage 5 replaces the three floating Settings cards with a full-height Split-Pane (`232px` grouped rail + `740px` fluid canvas), adds the Motion preference switch in Appearance, moves Language to a 2-column 11-language grid, and aligns all seven non-Tags settings pages to v3.1 action hierarchy; Stage 6 aligns the Tags page to the `740px` canvas (`+ New tag` as sole Primary CTA) and simplifies the Tag Editor from a `1088px` two-column modal with Light/Dark preview cards to a compact `460px` single-column Basic + `Advanced` disclosure modal with an anchored `260px` Delete Confirmation popover.
 
 ## Options considered
 
@@ -85,6 +85,20 @@ With Design System v3.1 (Precision Studio, [ADR 0085](0085-design-v3-precision-s
   - **Danger zone:** `danger_border` + `danger_subtle` card with `DangerSolid` `Clear library` -> flush confirmation modal.
   - **About:** Brand header, 3 metadata rows, external link buttons preserving `opener` ([ADR 0052](0052-gpui-about-links-open-through-an-opener-that-answers.md)) with full-width `Alert` fallback, and 2 legal sections (`License`, `Privacy`) migrated from private `disclosure_marker` to shared `ui::disclosure::Disclosure` while preserving `@button:settings.about.{fullLicense,privacy}`.
 
+### Tags page & compact `460px` Basic + Advanced Tag Editor (Stage 6)
+
+- **Tags page alignment (`views/settings/tags.rs`, `settings/layout.rs`, D13):**
+  - Legacy v2 `settings/layout.rs` card/operation helpers and `views/settings.rs` v2 builders are removed; `Tags` aligns cleanly to the `740px` Split-Pane canvas with grouped hairline cards (`rounded_t`/`rounded_b(RADII.md)` on boundary rows).
+  - Single Primary CTA on the page: **`+ New tag`** (`+ Add category` is `Secondary`, active category filter pills use `GhostActive`, category delete uses `DangerSubtle`).
+  - Category colour editing expands beneath the category rows via shared `ui::disclosure::Disclosure` (`150ms`/`110ms` + `Busy::UiTransition`).
+  - Virtualized 5-column tag table (`TagChipSize::List`, category badge, mono counts, `✎` / `↗`) pairs with distinct `EmptyState` views for empty library vs. filtered-empty (`Clear filters`).
+- **Compact `460px` Tag Editor (`views/settings/tags.rs`, `ui/{button,color_picker,disclosure}.rs`, D7/D8):**
+  - Resized from `ModalSize::Large (1088px)` two-column to `ModalSize::Small (460px)` single-column (`RADII.lg`, `max-h: min(82vh, 680px)`, internal `OverlayScrollbar`). Legacy Light/Dark preview cards (`EDITOR_PREVIEW_LIGHT_SELECTOR`, `EDITOR_PREVIEW_DARK_SELECTOR`) and 3-size icon preview strip (`icon_preview_selector`) are removed.
+  - **Pinned live header:** single live `TagChipSize::List (27px)` updating in place at 60 fps (`0ms` while typing or dragging sliders) + quiet mono usage `Badge` (`N items`) + `×`, with a `0px`-idle conditional status strip below the divider.
+  - **Tier 1 (Basic, fits without scrolling):** Name + `Secondary sm` `Rename` (disabled when unchanged; collisions open a flush Merge Confirmation modal), wrapping Category chips with colour dots, 16-preset `2×8` `QuickSwatches` (sets `Background` only, preserving default text colour) + `Ghost xs` `Reset`, and a 1-row `44px` Icon well (`28×28` circular preview/placeholder, `Choose image…`, `Remove`, `Ctrl+V` pill + capture-phase `PasteIcon`).
+  - **Tier 2 (`Advanced`, shared `ui::disclosure::Disclosure`, collapsed by default, `@control:tag-editor-advanced`):** dynamic right summary (`accent_text` when overrides exist, muted `RGBA · Meta-tags` otherwise); expands (`150ms`/`110ms` + `Busy::UiTransition`) to Precision RGBA Studio (`SegmentedControl` `Background | Text colour` starting on `Background` + `Default (theme)` + `ColorPicker` without duplicate swatches, calling `cancel_drag` on slot switch/collapse), Meta-tags (`TagChipSize::Editor`), and `Belongs here` member chips.
+  - **Pinned `bg_sidebar` footer:** left `DangerSubtle` `Delete tag` opens an anchored `260px` Delete Confirmation popover (`layers::priority::MODAL_POPOVER`, `ModalMotion::POPOVER` `130ms`/`90ms` + `Busy::UiTransition`, `shadows_beneath`, media count + "Files on disk are never deleted", `Esc` closes only the popover and restores focus to `Delete tag`, `DangerSolid` confirms); right `Secondary sm` `Close` + `Primary sm` `Show in gallery`.
+
 ## Consequences
 
 - [ADR 0070](0070-gpui-floating-header-and-rounded-window.md) is **partially superseded**: its floating header and `GridGeometry::cover` band are replaced by the docked 2-row header; its rounded window shape (`WindowShape::ROUNDED`, `12px` radius, `10px` `client_inset`, `resize_grips`) remains accepted and active.
@@ -95,3 +109,4 @@ With Design System v3.1 (Precision Studio, [ADR 0085](0085-design-v3-precision-s
 - The Media Group section exposes `@control:lightbox-media-group-toggle` so E2E tests and users can expand unassigned items cleanly while grouped items auto-expand on selection.
 - `shell::settings_header` and the Language combobox are removed; the Language page exposes 11 deterministic `@control:settings-language-<code>` targets, while `Target::LanguageField` stays in `probe.rs` until Stage 7 updates the E2E `appearance` spec.
 - Both Split-Pane columns (`sidebar` and `canvas`) explicitly round their outer corners (`rounded_tl`/`rounded_bl` on the rail, `rounded_tr`/`rounded_br` on the canvas) whenever `WindowShape::ROUNDED` is active.
+- The Tags Editor exposes `@control:tag-editor-advanced` so Stage 7's `tags-v2` E2E spec can deterministically expand Tier 2 controls (Precision RGBA Studio, Meta-tags, Belongs here) without guessing scroll offsets; `QuickSwatches` owns Basic preset selection while Advanced `ColorPicker` hides duplicate swatches (`show_swatches = false`).

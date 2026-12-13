@@ -7,7 +7,8 @@
 //! Sub-modules:
 //! - [`import_export`]: Metadata (ZIP/CSV) and Full database backup sections + overwrite modal.
 //! - [`duplicates`]: Duplicate manager page, `780px` Resolver modal, and delete confirmation.
-//! - [`tags`]: Tags & Categories page and Tag Editor modal (reworked in Stage 6).
+//! - [`tags`]: Tags & Categories page (`740px` canvas, 1 Primary CTA) and compact `460px`
+//!   Basic + Advanced Tag Editor modal with anchored `260px` delete popover.
 //!
 //! The page is a non-modal layer of the layer stack while it is shown, so Escape closes it;
 //! the shell registers and releases that layer, because it outlives the page and knows
@@ -100,23 +101,26 @@ pub use import_export::{
     IMPORT_OVERWRITE_CONFIRM_ID,
 };
 pub use tags::{
-    category_choice_id, category_control_id, category_filter_id, icon_preview_selector, member_id,
-    row_edit_id, row_gallery_id, row_id, CategoryControl, ADD_CATEGORY_ID,
-    CATEGORIES_CARD_SELECTOR, CATEGORIES_ERROR_SELECTOR, CATEGORIES_LOADER_SELECTOR,
-    CATEGORIES_NOTICE_SELECTOR, CATEGORIES_RETRY_ID, CATEGORY_DELETE_CANCEL_ID,
-    CATEGORY_DELETE_CONFIRM_ID, CATEGORY_FILTER_SELECTOR, EDITOR_BACKGROUND_COLOR_SELECTOR,
-    EDITOR_BODY_ID, EDITOR_CATEGORY_SELECTOR, EDITOR_CLOSE_ID, EDITOR_CLOSE_X_ID,
-    EDITOR_COLOR_DEFAULT_ID, EDITOR_DELETE_ID, EDITOR_DIALOG_ID, EDITOR_ICON_CHOOSE_ID,
-    EDITOR_ICON_REMOVE_ID, EDITOR_LOADER_SELECTOR, EDITOR_MEDIA_COUNT_SELECTOR,
-    EDITOR_MEMBERS_LABEL_ID, EDITOR_MEMBERS_MORE_SELECTOR, EDITOR_MEMBERS_SELECTOR,
-    EDITOR_META_TAGS_SELECTOR, EDITOR_NAME_ID, EDITOR_NOTICE_SELECTOR, EDITOR_OPERATION_SELECTOR,
-    EDITOR_PREVIEW_DARK_SELECTOR, EDITOR_PREVIEW_LIGHT_SELECTOR, EDITOR_RENAME_ID, EDITOR_SHOW_ID,
-    EDITOR_SLOT_SELECTOR, EDITOR_TEXT_COLOR_SELECTOR, FILTER_BAR_SELECTOR, FILTER_FIELD_ID,
-    LIST_EMPTY_SELECTOR, LIST_ERROR_SELECTOR, LIST_LOADER_SELECTOR, LIST_NOTICE_SELECTOR,
-    LIST_RETRY_ID, LIST_SELECTOR, MAINTENANCE_NOTICE_SELECTOR, MERGE_CANCEL_ID, MERGE_CONFIRM_ID,
-    MERGE_MESSAGE_SELECTOR, NEW_CATEGORY_FIELD_ID, NEW_TAG_FIELD_ID, NEW_TAG_ID,
-    TABLE_HEADER_SELECTOR, TABLE_SELECTOR, TAGS_CARD_SELECTOR, TAGS_SECTION_SELECTOR,
-    TAGS_STATUS_SELECTOR, TAG_DELETE_CANCEL_ID, TAG_DELETE_CONFIRM_ID, TAG_DELETE_MESSAGE_SELECTOR,
+    category_choice_id, category_control_id, category_filter_id, member_id, row_edit_id,
+    row_gallery_id, row_id, CategoryControl, ADD_CATEGORY_ID, CATEGORIES_CARD_SELECTOR,
+    CATEGORIES_ERROR_SELECTOR, CATEGORIES_LOADER_SELECTOR, CATEGORIES_NOTICE_SELECTOR,
+    CATEGORIES_RETRY_ID, CATEGORY_COLORS_DRAWER_SELECTOR, CATEGORY_DELETE_CANCEL_ID,
+    CATEGORY_DELETE_CONFIRM_ID, CATEGORY_FILTER_SELECTOR, EDITOR_ADVANCED_PANEL_SELECTOR,
+    EDITOR_ADVANCED_SUMMARY_SELECTOR, EDITOR_ADVANCED_TRIGGER_ID, EDITOR_BACKGROUND_COLOR_SELECTOR,
+    EDITOR_BASIC_RESET_COLOR_ID, EDITOR_BODY_ID, EDITOR_CATEGORY_SELECTOR, EDITOR_CLOSE_ID,
+    EDITOR_CLOSE_X_ID, EDITOR_COLOR_DEFAULT_ID, EDITOR_DELETE_ID, EDITOR_DIALOG_ID,
+    EDITOR_ICON_CHOOSE_ID, EDITOR_ICON_PASTE_KBD_ID, EDITOR_ICON_PREVIEW_SELECTOR,
+    EDITOR_ICON_REMOVE_ID, EDITOR_LIVE_CHIP_SELECTOR, EDITOR_LOADER_SELECTOR,
+    EDITOR_MEDIA_COUNT_SELECTOR, EDITOR_MEMBERS_LABEL_ID, EDITOR_MEMBERS_MORE_SELECTOR,
+    EDITOR_MEMBERS_SELECTOR, EDITOR_META_TAGS_SELECTOR, EDITOR_NAME_ID, EDITOR_NOTICE_SELECTOR,
+    EDITOR_OPERATION_SELECTOR, EDITOR_RENAME_ID, EDITOR_SHOW_ID, EDITOR_SLOT_SELECTOR,
+    EDITOR_TEXT_COLOR_SELECTOR, FILTER_BAR_SELECTOR, FILTER_CLEAR_ID, FILTER_FIELD_ID,
+    LIST_CLEAR_FILTERS_ID, LIST_EMPTY_SELECTOR, LIST_ERROR_SELECTOR, LIST_LOADER_SELECTOR,
+    LIST_NOTICE_SELECTOR, LIST_RETRY_ID, LIST_SELECTOR, MAINTENANCE_NOTICE_SELECTOR,
+    MERGE_CANCEL_ID, MERGE_CONFIRM_ID, MERGE_MESSAGE_SELECTOR, NEW_CATEGORY_FIELD_ID,
+    NEW_TAG_FIELD_ID, NEW_TAG_ID, TABLE_HEADER_SELECTOR, TABLE_SELECTOR, TAGS_CARD_SELECTOR,
+    TAGS_SECTION_SELECTOR, TAGS_STATUS_SELECTOR, TAG_DELETE_CANCEL_ID, TAG_DELETE_CONFIRM_ID,
+    TAG_DELETE_MESSAGE_SELECTOR, TAG_DELETE_POPOVER_SELECTOR, TAG_DELETE_SCRIM_SELECTOR,
     TOTAL_BADGE_SELECTOR,
 };
 
@@ -433,9 +437,11 @@ impl SettingsView {
             }),
         ];
         subscriptions.extend(tag_subscriptions);
-        // A page that goes away with the resolver open asks for no preview any more.
+        // A page that goes away with the resolver or tag delete popover open releases
+        // its previews and layers cleanly.
         cx.on_release(|view: &mut Self, cx| {
             duplicates::forget_previews(view, cx);
+            tags::cleanup_layers(view, cx);
         })
         .detach();
         let mut view = Self {
@@ -1035,49 +1041,11 @@ fn row_label(theme: Theme, title: String, desc: String) -> gpui::Div {
         )
 }
 
-/// Legacy section card helper retained for `views/settings/tags.rs` (rebuilt in Stage 6).
-fn card(theme: Theme) -> gpui::Div {
-    let tokens = theme.tokens();
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(layout::card::GAP))
-        .rounded(px(layout::card::RADIUS))
-        .border_1()
-        .border_color(color(tokens.roles.border_subtle))
-        .bg(color(layout::card_fill(tokens)))
-        .p(px(layout::card::PADDING))
-}
-
-/// Section heading helper retained for `views/settings/tags.rs`.
-fn heading(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
-    text_step(layout::card::HEADING)
-        .font_family(fonts::SANS)
-        .font_weight(weight(TYPOGRAPHY.heading_weight))
-        .text_color(color(theme.tokens().roles.text_primary))
-        .child(text.into())
-}
-
-/// Section description helper retained for `views/settings/tags.rs`.
-fn description(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
-    text_step(layout::card::DESCRIPTION)
-        .text_color(color(theme.tokens().roles.text_secondary))
-        .child(text.into())
-}
-
-/// Group label helper retained for `views/settings/tags.rs`.
-fn group_label(theme: Theme, text: impl Into<SharedString>) -> gpui::Div {
-    text_step(layout::card::LABEL)
-        .font_weight(weight(TYPOGRAPHY.weight_semibold))
-        .text_color(color(theme.tokens().roles.text_secondary))
-        .child(text.into())
-}
-
-/// Nested row helper retained for `views/settings/tags.rs` and `duplicates.rs`.
+/// Nested row helper used by `duplicates.rs` (`RESOLVER_EMPTY_SELECTOR`).
 fn row(theme: Theme) -> gpui::Div {
     let tokens = theme.tokens();
     div()
-        .rounded(px(layout::operation::RADIUS))
+        .rounded(px(layout::group_card::RADIUS))
         .border_1()
         .border_color(color(tokens.roles.border_subtle))
         .bg(color(layout::row_fill(tokens)))
@@ -1088,14 +1056,6 @@ fn confirm_text(theme: Theme, text: String) -> gpui::Div {
     text_step(layout::confirm::DESCRIPTION)
         .text_color(color(theme.tokens().roles.text_secondary))
         .child(text)
-}
-
-/// Row of confirmation buttons retained for `views/settings/tags.rs`.
-fn confirm_buttons() -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(layout::confirm::BUTTONS_GAP))
 }
 
 /// Inline operation status card: spinner while running, translated status line, and `4px`
@@ -1632,16 +1592,16 @@ impl SettingsView {
         };
         let roots_card_el: AnyElement = if highlighted {
             let highlight_ring = FocusRing {
-                width: layout::card::HIGHLIGHT_RING,
+                width: layout::group_card::HIGHLIGHT_RING,
                 offset: 0.0,
                 color: roles
                     .accent
-                    .with_alpha_percent(layout::card::HIGHLIGHT_RING_PERCENT),
+                    .with_alpha_percent(layout::group_card::HIGHLIGHT_RING_PERCENT),
             };
             let card = roots_card.border_color(color(
                 roles
                     .accent
-                    .with_alpha_percent(layout::card::HIGHLIGHT_BORDER_PERCENT),
+                    .with_alpha_percent(layout::group_card::HIGHLIGHT_BORDER_PERCENT),
             ));
             div()
                 .relative()
@@ -2515,6 +2475,7 @@ impl SettingsView {
             .trigger_selector(legal_summary_id(text))
             .trigger_button_target(text.summary_key())
             .theme(theme)
+            .fade_surface(roles.bg_canvas)
             .on_toggle(move |next_open, window, cx| {
                 if next_open {
                     reset_scroll.set_offset(point(px(0.0), px(0.0)));
@@ -2817,9 +2778,12 @@ impl Render for SettingsView {
         dialogs.push(self.duplicate_delete_dialog(&i18n, theme, cx));
         dialogs.push(self.import_overwrite_dialog(&i18n, theme, cx));
         dialogs.push(self.tag_editor_dialog(&i18n, theme, window, cx));
-        // The confirmations of a rename (a merge) and a delete lie over the modal.
+        // The confirmations of a rename (a merge) and an anchored delete popover lie over
+        // the Tag Editor modal.
         dialogs.push(self.tag_merge_dialog(&i18n, theme, cx));
-        dialogs.push(self.tag_delete_dialog(&i18n, theme, cx));
+        if let Some(popover) = self.tag_delete_popover(&i18n, theme, window, cx) {
+            dialogs.push(popover);
+        }
         dialogs.push(self.category_delete_dialog(&i18n, theme, cx));
 
         div()

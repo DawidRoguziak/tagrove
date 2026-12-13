@@ -107,8 +107,12 @@ pub mod layout {
     pub const LIGHTBOX_MAX_HEIGHT: f32 = 200.0;
     pub const LIGHTBOX_FIELD_HEIGHT: f32 = 36.0;
     pub const LIGHTBOX_FIELD_GAP: f32 = 12.0;
-    /// Bulk dock: `max-h-36`.
+    /// Bulk dock: `max-h-36`; vertical padding + `24px` input matches the `32px` header buttons
+    /// (`24 + 2*3 + 2*1 = 32`).
     pub const BULK_MAX_HEIGHT: f32 = 144.0;
+    pub const BULK_MIN_HEIGHT: f32 = 32.0;
+    pub const BULK_PADDING_Y: f32 = 3.0;
+    pub const BULK_INPUT_HEIGHT: f32 = 24.0;
     /// The chips are [`crate::controls::TagChipSize::Editor`] (design v2, D19; 24 px
     /// high, 16 px icon and ×).
     /// The field's box: `flex-[1_1_9rem] max-w-full`; the input `h-8`.
@@ -143,7 +147,7 @@ pub fn editor_visuals(tokens: &ThemeTokens, variant: TagEditorVariant) -> Editor
         chip_text: roles.text_primary,
         status_text: roles.text_secondary,
         max_height: layout::BULK_MAX_HEIGHT,
-        min_height: 0.0,
+        min_height: layout::BULK_MIN_HEIGHT,
         status_padding_x: 0.0,
     };
     match variant {
@@ -264,7 +268,7 @@ mod tests {
         assert_eq!((lightbox.max_height, lightbox.min_height), (200.0, 0.0));
         assert!(TagEditorVariant::Lightbox.separate_field());
         assert!(!TagEditorVariant::Bulk.separate_field());
-        assert_eq!((bulk.max_height, bulk.min_height), (144.0, 0.0));
+        assert_eq!((bulk.max_height, bulk.min_height), (144.0, 32.0));
         // The lightbox's status text (loading, no tags) keeps `px-1` from the panel's
         // edge; the dock's sits flush on its island.
         assert_eq!(

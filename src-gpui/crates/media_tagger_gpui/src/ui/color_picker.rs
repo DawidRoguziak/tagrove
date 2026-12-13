@@ -679,39 +679,39 @@ impl ColorPicker {
             )
             .on_action(cx.listener(|this, _: &FieldHome, _, cx| this.field_key(FieldKey::Home, cx)))
             .on_action(cx.listener(|this, _: &FieldEnd, _, cx| this.field_key(FieldKey::End, cx)))
-            .when(self.dragging, |field| {
-                // A drag goes on outside the field, so it listens on the window.
-                field.child(
-                    canvas(
-                        |_, _, _| {},
-                        move |_, _, window, _| {
-                            let moved = entity.clone();
-                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                                if phase != DispatchPhase::Bubble {
-                                    return;
-                                }
-                                if event.dragging() {
-                                    moved.update(cx, |this, cx| this.field_at(event.position, cx));
-                                } else {
-                                    // The release was missed (the control was not drawn
-                                    // when it came): the drag is over, and nothing changes.
-                                    moved.update(cx, |this, cx| this.end_drag(cx));
-                                }
-                            });
-                            let released = entity.clone();
-                            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Bubble
-                                    && event.button == MouseButton::Left
-                                {
-                                    released.update(cx, |this, cx| this.end_drag(cx));
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
+            // Register window-wide drag listeners on every frame so a fast click whose
+            // MouseUp arrives before the next render still ends the drag and commits.
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        let moved = entity.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                            if phase != DispatchPhase::Bubble || !moved.read(cx).dragging {
+                                return;
+                            }
+                            if event.dragging() {
+                                moved.update(cx, |this, cx| this.field_at(event.position, cx));
+                            } else {
+                                // The release was missed (the control was not drawn
+                                // when it came): the drag is over, and nothing changes.
+                                moved.update(cx, |this, cx| this.end_drag(cx));
+                            }
+                        });
+                        let released = entity.clone();
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture
+                                && event.button == MouseButton::Left
+                                && released.read(cx).dragging
+                            {
+                                released.update(cx, |this, cx| this.end_drag(cx));
+                            }
+                        });
+                    },
                 )
-            })
+                .absolute()
+                .size_0(),
+            )
     }
 
     fn preview(&self, theme: Theme) -> impl IntoElement {

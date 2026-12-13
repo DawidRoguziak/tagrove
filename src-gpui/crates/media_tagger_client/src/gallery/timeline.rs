@@ -515,11 +515,13 @@ pub mod visuals {
     /// A year tick: `h-px w-2` at the rail's right edge.
     pub const TICK_WIDTH: f32 = 8.0;
     pub const TICK_HEIGHT: f32 = 1.0;
-    /// The year beside a tick: `right-3 -top-1.5 font-mono text-[10px] leading-none`,
-    /// shown while the pointer is over the rail.
+    /// The year beside a tick: compact mono scrim pill shown while hovering the rail so
+    /// year labels stay legible over both dark and bright gallery photos in every theme.
     pub const TICK_LABEL_RIGHT: f32 = 12.0;
-    pub const TICK_LABEL_TOP: f32 = -6.0;
+    pub const TICK_LABEL_TOP: f32 = -7.0;
     pub const TICK_LABEL_SIZE: f32 = 10.0;
+    pub const TICK_LABEL_PADDING_X: f32 = 4.0;
+    pub const TICK_LABEL_PADDING_Y: f32 = 1.0;
     /// The month label: a pill `right-5` of the rail, centred on its `y`, `px-2.5 py-1
     /// label-md` with a 1 px border.
     pub const LABEL_RIGHT: f32 = 20.0;
@@ -577,8 +579,10 @@ pub mod visuals {
         pub marker: Rgba,
         /// `on_surface_variant` at 40 %.
         pub tick: Rgba,
-        /// `on_surface_variant`.
+        /// Year tick label ink and scrim backing.
         pub tick_label: Rgba,
+        pub tick_label_bg: Rgba,
+        pub tick_label_border: Rgba,
         /// The month label: a pill on `surface_container_high` with an `outline_variant`
         /// edge and `on_surface` text.
         pub label_border: Rgba,
@@ -595,7 +599,9 @@ pub mod visuals {
             rail_hover: roles.text_primary.with_alpha_percent(5),
             marker: roles.accent,
             tick: roles.text_secondary.with_alpha_percent(40),
-            tick_label: roles.text_secondary,
+            tick_label: roles.text_primary,
+            tick_label_bg: roles.bg_elevated.with_alpha_percent(92),
+            tick_label_border: roles.border_subtle,
             label_border: roles.tooltip_border,
             label_fill: roles.tooltip_bg,
             label_text: roles.tooltip_text,

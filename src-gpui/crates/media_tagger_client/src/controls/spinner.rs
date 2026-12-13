@@ -75,6 +75,19 @@ pub const THUMBNAIL_LOADER: DelayedReveal = DelayedReveal {
 };
 
 impl DelayedReveal {
+    /// Returns this reveal configured for `reduce_motion`: preserves the anti-flicker
+    /// `delay` so cached items never flash a loader, while collapsing the `fade` to `0ms`.
+    pub const fn with_reduce_motion(self, reduce_motion: bool) -> Self {
+        if reduce_motion {
+            Self {
+                fade: Duration::ZERO,
+                ..self
+            }
+        } else {
+            self
+        }
+    }
+
     /// The whole time until fully visible.
     pub fn total(self) -> Duration {
         self.delay + self.fade
@@ -95,6 +108,9 @@ impl DelayedReveal {
     /// The opacity at `progress` (0..=1) of [`Self::total`]: what an animation that
     /// runs for the whole time draws.
     pub fn opacity_at_progress(self, progress: f32) -> f32 {
+        if progress >= 1.0 || self.total().is_zero() {
+            return 1.0;
+        }
         self.opacity(self.total().mul_f32(progress.clamp(0.0, 1.0)))
     }
 }
@@ -117,6 +133,20 @@ mod tests {
         assert_eq!(reveal.opacity(Duration::from_secs(5)), 1.0);
         assert_eq!(reveal.total(), Duration::from_millis(450));
         assert_eq!(reveal.opacity_at_progress(0.5), 0.0);
+        assert_eq!(reveal.opacity_at_progress(1.0), 1.0);
+    }
+
+    #[test]
+    fn reduce_motion_preserves_delay_and_skips_fade() {
+        let reveal = THUMBNAIL_LOADER.with_reduce_motion(true);
+        assert_eq!(reveal.delay, Duration::from_millis(300));
+        assert_eq!(reveal.fade, Duration::ZERO);
+        assert_eq!(reveal.total(), Duration::from_millis(300));
+        assert_eq!(reveal.opacity(Duration::ZERO), 0.0);
+        assert_eq!(reveal.opacity(Duration::from_millis(299)), 0.0);
+        assert_eq!(reveal.opacity(Duration::from_millis(300)), 1.0);
+        assert_eq!(reveal.opacity_at_progress(0.0), 0.0);
+        assert_eq!(reveal.opacity_at_progress(0.95), 0.0);
         assert_eq!(reveal.opacity_at_progress(1.0), 1.0);
     }
 

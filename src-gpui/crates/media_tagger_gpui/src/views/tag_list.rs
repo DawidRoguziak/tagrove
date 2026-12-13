@@ -729,15 +729,6 @@ impl TagListModal {
                 inset: true,
             });
         }
-        if focus_visible {
-            rings.push(BoxShadow {
-                color: color(visuals.focus_ring),
-                offset: point(px(0.), px(0.)),
-                blur_radius: px(0.),
-                spread_radius: px(chip::FOCUS_RING_WIDTH),
-                inset: false,
-            });
-        }
         let chip_hint = self.runtime.read(cx).i18n().t("tooltips.tagListChipHint");
         let chip = TagChip::new(
             ("tag-list-chip", index),
@@ -750,6 +741,7 @@ impl TagListModal {
         .icon_selector(chip_icon_selector(index))
         .border_color(Some(border))
         .element()
+        .relative()
         .debug_selector(move || chip_selector(index))
         .key_context(CHIP_KEY_CONTEXT)
         .role(Role::Button)
@@ -760,6 +752,13 @@ impl TagListModal {
             Toggled::False
         })
         .when(!rings.is_empty(), |chip| chip.shadow(rings))
+        .when(focus_visible, |chip| {
+            chip.child(crate::ui::theme::focus_ring(
+                visuals.focus_ring,
+                TagChipSize::List.metrics().radius,
+                crate::ui::theme::RingBorder::all(chip::BORDER),
+            ))
+        })
         // A disabled button shows its tooltip as well.
         .tooltip_with_options(
             TooltipContent::tier2(row.title.as_ref(), chip_hint),

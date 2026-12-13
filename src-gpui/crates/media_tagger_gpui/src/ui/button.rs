@@ -439,12 +439,24 @@ impl Button {
                 visuals.background = Rgba::TRANSPARENT;
             }
         }
+        let darken_press = |c: Rgba| {
+            let rgb = c.mix_srgb(86, Rgba::hex(0x000000));
+            Rgba { a: c.a, ..rgb }
+        };
         if let Some((rest, hover)) = self.fill {
-            visuals.background = if hovered || pressed { hover } else { rest };
+            visuals.background = if pressed {
+                darken_press(hover)
+            } else if hovered {
+                hover
+            } else {
+                rest
+            };
         }
         if self.stage_control {
             let roles = &theme.tokens().roles;
-            visuals.background = if hovered || pressed {
+            visuals.background = if pressed {
+                darken_press(roles.stage_control_hover)
+            } else if hovered {
                 roles.stage_control_hover
             } else {
                 roles.stage_control_bg
@@ -458,8 +470,20 @@ impl Button {
         }
         if let Some(ink) = self.tint {
             visuals.text = ink;
-            visuals.background = ink.with_alpha_percent(12);
-            visuals.border = ink.with_alpha_percent(40);
+            visuals.background = if pressed {
+                ink.with_alpha_percent(28)
+            } else if hovered {
+                ink.with_alpha_percent(20)
+            } else {
+                ink.with_alpha_percent(12)
+            };
+            visuals.border = if pressed {
+                ink.with_alpha_percent(65)
+            } else if hovered {
+                ink.with_alpha_percent(55)
+            } else {
+                ink.with_alpha_percent(40)
+            };
         }
         if let Some(radius) = self.radius {
             visuals.radius = radius;

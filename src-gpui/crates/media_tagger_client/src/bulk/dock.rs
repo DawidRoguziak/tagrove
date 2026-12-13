@@ -250,9 +250,25 @@ impl Dock {
         Self::controls_disabled(view) || view.group_applying()
     }
 
-    /// Apply group takes no click.
+    /// Whether any selected item currently belongs to a media group (or the selection is
+    /// range-based so grouped items may be present in the range).
+    pub fn any_selected_has_group(view: &BulkView<'_>) -> bool {
+        view.selection_ranged()
+            || view.selected_assets().iter().any(|asset| {
+                asset
+                    .media_group_key
+                    .as_deref()
+                    .is_some_and(|key| !key.trim().is_empty())
+            })
+    }
+
+    /// Apply group takes no click: locked, loading/failed metadata, or an empty key when
+    /// none of the selected items belong to any group.
     pub fn apply_group_disabled(view: &BulkView<'_>) -> bool {
-        Self::group_controls_disabled(view) || view.metadata_loading() || view.metadata_failed()
+        Self::group_controls_disabled(view)
+            || view.metadata_loading()
+            || view.metadata_failed()
+            || (Self::normalized_group_key(view).is_empty() && !Self::any_selected_has_group(view))
     }
 
     pub fn normalized_group_key<'a>(view: &BulkView<'a>) -> &'a str {
@@ -316,7 +332,9 @@ impl Dock {
     pub fn apply_group_label_key(view: &BulkView<'_>) -> &'static str {
         if view.group_applying() {
             "bulk.groupModal.applyInProgress"
-        } else if !Self::normalized_group_key(view).is_empty() {
+        } else if !Self::normalized_group_key(view).is_empty()
+            || !Self::any_selected_has_group(view)
+        {
             "bulk.groupModal.applyGroup"
         } else if view.bulk.summaries().loaded_count() == 1 {
             "bulk.panel.removeGroup"
@@ -325,9 +343,10 @@ impl Dock {
         }
     }
 
-    /// Primary with a key, danger for the removal an empty key means.
+    /// Primary with a key (or when nothing is grouped yet), danger only for removing
+    /// an existing group.
     pub fn apply_group_variant(view: &BulkView<'_>) -> ButtonVariant {
-        if Self::normalized_group_key(view).is_empty() {
+        if Self::normalized_group_key(view).is_empty() && Self::any_selected_has_group(view) {
             ButtonVariant::Danger
         } else {
             ButtonVariant::Primary

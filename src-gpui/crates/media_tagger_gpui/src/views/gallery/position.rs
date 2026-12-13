@@ -429,8 +429,8 @@ impl GalleryView {
                 .h(px(timeline_visuals::TICK_HEIGHT))
                 .bg(color(visuals.tick))
         });
-        // `group-hover:block`: the years, left of their ticks (`right-3 -top-1.5` of a
-        // tick at the rail's right edge), while the pointer is over the rail.
+        // `group-hover:block`: the years, left of their ticks on a readable scrim pill
+        // while the pointer is over the rail.
         let years = year_ticks.iter().filter(|_| hovered).map(|tick| {
             let year = tick.year;
             div()
@@ -438,6 +438,12 @@ impl GalleryView {
                 .absolute()
                 .right(px(timeline_visuals::TICK_LABEL_RIGHT))
                 .top(px(tick.y as f32 + timeline_visuals::TICK_LABEL_TOP))
+                .px(px(timeline_visuals::TICK_LABEL_PADDING_X))
+                .py(px(timeline_visuals::TICK_LABEL_PADDING_Y))
+                .rounded(px(RADII.xs))
+                .border_1()
+                .border_color(color(visuals.tick_label_border))
+                .bg(color(visuals.tick_label_bg))
                 .whitespace_nowrap()
                 .font_family(fonts::MONO)
                 .text_size(px(timeline_visuals::TICK_LABEL_SIZE))
@@ -447,7 +453,9 @@ impl GalleryView {
                 .into_any_element()
         });
 
-        let label = timeline.label(focused).map(|label| {
+        let month_label = timeline.label(focused);
+        let month_pill_visible = month_label.is_some();
+        let label = month_label.map(|label| {
             let text = timeline.month_text(label.month, language, &no_date);
             // `-translate-y-1/2`: centred on `y`.
             let height = timeline_visuals::label_height();
@@ -483,6 +491,14 @@ impl GalleryView {
         );
 
         let rail_hover: Hsla = color(visuals.rail_hover);
+        let rail_tooltip = if month_pill_visible {
+            TooltipContent::tier1("")
+        } else {
+            TooltipContent::tier2(
+                i18n.t("tooltips.jumpToMonth"),
+                i18n.t("tooltips.jumpToMonthHint"),
+            )
+        };
         let rail = div()
             .id(TIMELINE_SELECTOR)
             .debug_selector(|| TIMELINE_SELECTOR.to_owned())
@@ -494,10 +510,7 @@ impl GalleryView {
             .aria_numeric_value(timeline.value_now() as f64)
             .aria_value(SharedString::from(current_text))
             .tooltip_with_options(
-                TooltipContent::tier2(
-                    i18n.t("tooltips.jumpToMonth"),
-                    i18n.t("tooltips.jumpToMonthHint"),
-                ),
+                rail_tooltip,
                 TooltipOptions::new(TooltipPlacement::Left)
                     .focus_handle(self.timeline_focus.clone()),
                 cx,

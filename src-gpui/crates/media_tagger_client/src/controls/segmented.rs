@@ -98,6 +98,20 @@ impl HighlightTrack {
         selected: Option<usize>,
         animate: bool,
     ) -> Measure {
+        self.measure_from(bounds, labels, selected, animate, None)
+    }
+
+    /// Like [`Self::measure`], starting an interrupted slide from `current` (the live
+    /// interpolated rectangle of an in-flight slide) instead of jumping to the previous
+    /// discrete target.
+    pub fn measure_from(
+        &mut self,
+        bounds: &[Rect],
+        labels: &[&str],
+        selected: Option<usize>,
+        animate: bool,
+        current: Option<Rect>,
+    ) -> Measure {
         let Some(target) = selected.and_then(|index| bounds.get(index)).copied() else {
             self.previous = None;
             return Measure::Hidden;
@@ -111,7 +125,8 @@ impl HighlightTrack {
         if same_layout && previous_target == Some(target) {
             return Measure::Unchanged;
         }
-        let outcome = match previous_target {
+        let from = current.or(previous_target);
+        let outcome = match from {
             Some(from) if animate && same_layout => Measure::Slide { from, to: target },
             _ => Measure::Snap(target),
         };
@@ -383,6 +398,38 @@ mod tests {
                 width: 20.0,
                 height: 20.0
             }
+        );
+    }
+
+    #[test]
+    fn interrupted_slide_starts_from_in_flight_rect_instead_of_discrete_target() {
+        let mut track = HighlightTrack::new();
+        let bounds = rects(70.0);
+        assert_eq!(
+            track.measure_from(&bounds, &LABELS, Some(0), true, None),
+            Measure::Snap(bounds[0])
+        );
+        assert_eq!(
+            track.measure_from(&bounds, &LABELS, Some(2), true, Some(bounds[0])),
+            Measure::Slide {
+                from: bounds[0],
+                to: bounds[2]
+            }
+        );
+        // Interrupted mid-flight (<110ms) back to segment 0: starts from interpolated `mid`.
+        let mid = bounds[0].lerp(bounds[2], 0.4);
+        assert_eq!(
+            track.measure_from(&bounds, &LABELS, Some(0), true, Some(mid)),
+            Measure::Slide {
+                from: mid,
+                to: bounds[0]
+            }
+        );
+        // Layout resize still snaps cleanly.
+        let wide = rects(80.0);
+        assert_eq!(
+            track.measure_from(&wide, &LABELS, Some(0), true, Some(mid)),
+            Measure::Snap(wide[0])
         );
     }
 }

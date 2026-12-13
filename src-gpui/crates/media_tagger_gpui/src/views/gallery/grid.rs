@@ -291,15 +291,34 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
         .border_1()
         .border_color(color(roles.border_subtle))
         .bg(color(roles.bg_surface))
-        .overflow_hidden()
         .cursor_pointer()
         .on_hover(on_hover)
         .on_click(on_click);
-    // A selected tile has the accent edge and 2px ring around it; unselected tiles show
-    // the accent border on hover.
+    // A selected tile has the accent edge and 2px ring around it (animating in over 90ms
+    // ease-out per motion.md); unselected tiles show the accent border on hover.
     let tile = if selected {
-        tile.border_color(hover_edge)
-            .shadow(vec![box_shadow(&selection_ring(theme))])
+        let ring = div()
+            .absolute()
+            .top(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
+            .left(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
+            .right(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
+            .bottom(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
+            .rounded(px(radius + tile_layout::SELECTION_RING_WIDTH))
+            .border_2()
+            .border_color(hover_edge);
+        let tile = tile.border_color(hover_edge);
+        if reduce_motion {
+            tile.shadow(vec![box_shadow(&selection_ring(theme))])
+        } else {
+            tile.child(
+                ring.with_animation(
+                    ("gallery-tile-select-ring", asset.id as u64),
+                    Animation::new(std::time::Duration::from_millis(90))
+                        .with_easing(|t| MOTION.easings.out.sample(t)),
+                    |el, progress| el.opacity(progress),
+                ),
+            )
+        }
     } else {
         tile.hover(move |style| style.border_color(hover_edge))
     };
@@ -344,15 +363,13 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
                         .with_alpha_percent(tile_layout::LOADER_VEIL_PERCENT),
                 ))
                 .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme));
-            if crate::ui::motion::effective_reduce_motion(cx) {
-                tile.child(veil)
-            } else {
-                tile.child(veil.with_animation(
-                    (loader, "veil"),
-                    Animation::new(THUMBNAIL_LOADER.total()),
-                    |veil, progress| veil.opacity(THUMBNAIL_LOADER.opacity_at_progress(progress)),
-                ))
-            }
+            let reveal =
+                THUMBNAIL_LOADER.with_reduce_motion(crate::ui::motion::effective_reduce_motion(cx));
+            tile.child(veil.with_animation(
+                (loader, "veil"),
+                Animation::new(reveal.total()),
+                move |veil, progress| veil.opacity(reveal.opacity_at_progress(progress)),
+            ))
         }
         TilePicture::Empty => tile,
     };
@@ -389,19 +406,29 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
         ),
         None => tile,
     };
-    // Subtle 10% accent wash over selected tiles.
+    // Subtle 10% accent wash over selected tiles (80ms ease-out, instant on reduce motion).
     let tile = if selected {
-        tile.child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(px(inner_radius))
-                .bg(color(
-                    roles
-                        .accent
-                        .with_alpha_percent(tile_layout::SELECTION_WASH_PERCENT),
-                )),
-        )
+        let wash = div()
+            .absolute()
+            .inset_0()
+            .rounded(px(inner_radius))
+            .bg(color(
+                roles
+                    .accent
+                    .with_alpha_percent(tile_layout::SELECTION_WASH_PERCENT),
+            ));
+        if reduce_motion {
+            tile.child(wash)
+        } else {
+            tile.child(
+                wash.with_animation(
+                    ("gallery-tile-select-wash", asset.id as u64),
+                    Animation::new(MOTION.durations.micro)
+                        .with_easing(|t| MOTION.easings.out.sample(t)),
+                    |el, progress| el.opacity(progress),
+                ),
+            )
+        }
     } else {
         tile
     };
@@ -425,11 +452,6 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
             } else {
                 Toggled::False
             })
-            .tooltip_content(
-                TooltipContent::tier2(checkbox_label, i18n.t("tooltips.selectItemHint")),
-                TooltipPlacement::Top,
-                cx,
-            )
             .absolute()
             .left(px(tile_layout::SELECTION_MARK_INSET))
             .top(px(tile_layout::SELECTION_MARK_INSET))
@@ -441,18 +463,38 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
             .cursor_pointer()
             .map(|box_el| {
                 if selected {
-                    box_el.bg(color(roles.accent)).child(
-                        div()
-                            .debug_selector(move || selection_mark_selector(index))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                Icon::new(IconName::Check)
-                                    .size(tile_layout::SELECTION_MARK_ICON_SIZE)
-                                    .color(color(roles.on_accent)),
+                    let fill = div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(tile_layout::SELECTION_MARK_RADIUS))
+                        .bg(color(roles.accent))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .debug_selector(move || selection_mark_selector(index))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    Icon::new(IconName::Check)
+                                        .size(tile_layout::SELECTION_MARK_ICON_SIZE)
+                                        .color(color(roles.on_accent)),
+                                ),
+                        );
+                    if reduce_motion {
+                        box_el.child(fill)
+                    } else {
+                        box_el.bg(color(overlay.checkbox_scrim)).child(
+                            fill.with_animation(
+                                ("gallery-tile-select-check", asset.id as u64),
+                                Animation::new(MOTION.durations.micro)
+                                    .with_easing(|t| MOTION.easings.out.sample(t)),
+                                |el, progress| el.opacity(progress),
                             ),
-                    )
+                        )
+                    }
                 } else {
                     box_el
                         .bg(color(overlay.checkbox_scrim))
@@ -461,6 +503,11 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
                         .hover(move |style| style.border_color(color(roles.accent)))
                 }
             })
+            .tooltip_content(
+                TooltipContent::tier2(checkbox_label, i18n.t("tooltips.selectItemHint")),
+                TooltipPlacement::Top,
+                cx,
+            )
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 cx.stop_propagation();
             })
@@ -681,11 +728,6 @@ pub fn group_plate(
     div()
         .id(("gallery-group-plate", first_index))
         .debug_selector(move || group_plate_selector(first_index))
-        .tooltip_content(
-            TooltipContent::tier2(title, i18n.t("tooltips.mediaGroupHint")),
-            TooltipPlacement::Top,
-            cx,
-        )
         .absolute()
         .w(px(width))
         .h(px(size + 2.0 * outset))
@@ -693,6 +735,11 @@ pub fn group_plate(
         .bg(color(roles.accent_subtle))
         .border_1()
         .border_color(color(roles.accent_border))
+        .tooltip_content(
+            TooltipContent::tier2(title, i18n.t("tooltips.mediaGroupHint")),
+            TooltipPlacement::Top,
+            cx,
+        )
 }
 
 /// The quiet single-line footer at the end of the gallery (`End of results · N items`).

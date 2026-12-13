@@ -1041,3 +1041,28 @@ fn quick_swatches_renders_two_rows_of_eight_and_emits_change_and_commit(cx: &mut
         "Basic swatch after reset to None must use full opacity PRESETS[0]"
     );
 }
+
+#[gpui::test]
+fn fast_click_on_color_field_commits_immediately_without_mouse_move(cx: &mut TestAppContext) {
+    let mut f = Fixture::open(Some(COLOR), cx);
+    let field = f.bounds("color-field");
+    let at = point(
+        field.origin.x + field.size.width * 0.25,
+        field.origin.y + field.size.height * 0.25,
+    );
+    // Simulate a fast single click where MouseDown and MouseUp arrive back-to-back
+    // with no intermediate render frame and no subsequent MouseMove.
+    f.cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    f.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    f.cx.run_until_parked();
+    assert!(
+        !f.picker
+            .read_with(&f.cx, |picker, cx| picker.is_dragging(cx)),
+        "fast click must end drag immediately on MouseUp"
+    );
+    assert_eq!(
+        f.owner.read_with(&f.cx, |owner, _| owner.commits),
+        1,
+        "fast click must emit ColorPickerCommit immediately without waiting for MouseMove"
+    );
+}

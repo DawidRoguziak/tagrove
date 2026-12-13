@@ -865,7 +865,7 @@ impl SearchBar {
             .border_t_1()
             .border_color(color(roles.border_subtle))
             .bg(color(roles.bg_sidebar))
-            .rounded_b(px(RADII.md))
+            .rounded_b(px(RADII.md - 1.0))
             .children(SYNTAX_HINTS.iter().map(|hint| {
                 let this = this.clone();
                 let insert = hint.insert;
@@ -930,11 +930,12 @@ impl SearchBar {
             deferred(
                 div()
                     .absolute()
-                    .left_0()
-                    .right_0()
+                    // Flush with FRAME_ID's outer 1px border box across its full width.
+                    .left(px(-1.))
+                    .right(px(-1.))
                     .min_w(px(list::MIN_WIDTH))
                     .top(relative(1.))
-                    .mt(px(list::GAP))
+                    .mt(px(list::GAP + 1.0))
                     .child(popover),
             )
             .with_priority(crate::ui::layers::priority::POPOVER)
@@ -1169,8 +1170,8 @@ impl Render for SearchBar {
         let runtime = self.runtime.downgrade();
         let this = cx.entity().downgrade();
 
-        // The list hangs below the input's own box (`SearchTagator`'s `relative`
-        // wrapper), not below the whole field.
+        // The popover anchors to the full search field frame (`FRAME_ID`), so adding
+        // chips never shifts it right or lets it protrude under the Search button.
         let decor = if self.combobox.popup() {
             option_decor(
                 &self.runtime,
@@ -1224,8 +1225,7 @@ impl Render for SearchBar {
                     this.run(effects, window, cx);
                 }),
             )
-            .child(self.input.clone())
-            .children(list);
+            .child(self.input.clone());
 
         // The chips stand before the input on one line. When they do not fit, their box
         // gives way down to nothing and shows their end, so the last chips and the
@@ -1357,16 +1357,8 @@ impl Render for SearchBar {
 
         let frame = div()
             .id(FRAME_ID)
-            .tooltip_with_options(
-                TooltipContent::tier2_with_shortcut(
-                    i18n.t("tooltips.searchByTags"),
-                    i18n.t("tooltips.searchByTagsHint"),
-                    shortcut_hint::TEXT,
-                ),
-                TooltipOptions::new(TooltipPlacement::Bottom)
-                    .focus_handle(self.input.focus_handle(cx)),
-                cx,
-            )
+            .debug_selector(|| FRAME_ID.to_owned())
+            .relative()
             .track_focus(&self.frame_focus)
             .flex()
             .flex_1()
@@ -1385,6 +1377,16 @@ impl Render for SearchBar {
                 roles.border_default
             }))
             .bg(color(roles.bg_input))
+            .tooltip_with_options(
+                TooltipContent::tier2_with_shortcut(
+                    i18n.t("tooltips.searchByTags"),
+                    i18n.t("tooltips.searchByTagsHint"),
+                    shortcut_hint::TEXT,
+                ),
+                TooltipOptions::new(TooltipPlacement::Bottom)
+                    .focus_handle(self.input.focus_handle(cx)),
+                cx,
+            )
             .child(
                 Icon::new(IconName::Search)
                     .size(field::ICON_SIZE)
@@ -1393,7 +1395,8 @@ impl Render for SearchBar {
             .child(tokens)
             .children(retry)
             .children(hint)
-            .children(clear);
+            .children(clear)
+            .children(list);
 
         // The field and adjacent Search button are no drag surface of the header around
         // them; empty Row 1 space beside them moves and maximises the window.

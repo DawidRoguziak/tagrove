@@ -150,11 +150,6 @@ impl RenderOnce for WindowButton {
             .group(group.clone())
             .role(Role::Button)
             .aria_label(label.clone())
-            .tooltip_with_options(
-                TooltipContent::tier1(label.as_ref()),
-                TooltipOptions::new(TooltipPlacement::Bottom).focus_handle(focus_handle.clone()),
-                cx,
-            )
             .track_focus(&focus_handle)
             .relative()
             .flex()
@@ -166,6 +161,11 @@ impl RenderOnce for WindowButton {
             .bg(color(rest.background))
             .cursor_pointer()
             .hover(move |style| style.bg(color(hover.background)))
+            .tooltip_with_options(
+                TooltipContent::tier1(label.as_ref()),
+                TooltipOptions::new(TooltipPlacement::Bottom).focus_handle(focus_handle.clone()),
+                cx,
+            )
             // A press on a button never starts a window move.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, window, _| activate(control, window))

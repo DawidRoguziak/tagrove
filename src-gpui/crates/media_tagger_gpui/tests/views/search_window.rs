@@ -534,6 +534,7 @@ fn the_input_and_the_list_start_31_pixels_into_the_field(cx: &mut TestAppContext
     type_text(&fixture, "ca", &mut cx);
 
     let field = cx.debug_bounds(search::FIELD_SELECTOR).expect("the field");
+    let frame = cx.debug_bounds(search::FRAME_ID).expect("the frame");
     let input = cx.debug_bounds(search::INPUT_SELECTOR).expect("the input");
     let list = cx.debug_bounds(search::LIST_SELECTOR).expect("the list");
     // The search slot is at most 560 pixels wide (Design System v3.1).
@@ -544,11 +545,16 @@ fn the_input_and_the_list_start_31_pixels_into_the_field(cx: &mut TestAppContext
         offset,
         media_tagger_client::search::layout::field::input_left()
     );
+    // The popover aligns to the full search field frame (`FRAME_ID`), not the shrinking input.
     assert!(
-        (f32::from(list.origin.x) - f32::from(input.origin.x)).abs() <= 1.0,
-        "list={list:?}, input={input:?}"
+        (f32::from(list.origin.x) - f32::from(frame.origin.x)).abs() <= 1.5,
+        "list={list:?}, frame={frame:?}"
     );
-    assert!(list.origin.y >= input.bottom());
+    assert!(
+        (f32::from(list.right()) - f32::from(frame.right())).abs() <= 1.5,
+        "list={list:?}, frame={frame:?}"
+    );
+    assert!(list.origin.y >= frame.bottom());
     assert!(f32::from(list.size.width) >= 240.0, "{list:?}");
 }
 
@@ -973,15 +979,22 @@ fn a_picked_suggestion_becomes_a_chip_without_a_submit(cx: &mut TestAppContext) 
     key(&fixture, "ctrl-k", &mut cx);
     type_text(&fixture, "dog ca", &mut cx);
     assert_eq!(options(&mut cx), 3);
-    // The list hangs below the input, which starts after the chip, and keeps a width
-    // of its own.
+    // The list aligns to the full search frame (`FRAME_ID`) regardless of chips before the input.
+    let frame = cx.debug_bounds(search::FRAME_ID).expect("the frame");
     let input = cx.debug_bounds(search::INPUT_SELECTOR).expect("the input");
     let chip = cx
         .debug_bounds(selector(search::chip_selector(0)))
         .expect("the chip");
     let list = cx.debug_bounds(search::LIST_SELECTOR).expect("the list");
+    let submit = cx
+        .debug_bounds(search::SUBMIT_ID)
+        .expect("the submit button");
     assert!(chip.right() < input.left());
-    assert!((f32::from(list.left()) - f32::from(input.left())).abs() <= 1.0);
+    assert!((f32::from(list.left()) - f32::from(frame.left())).abs() <= 1.5);
+    assert!(
+        list.right() <= submit.left(),
+        "autocomplete popover must not protrude under the Search button: list={list:?}, submit={submit:?}"
+    );
     assert!(f32::from(list.size.width) >= 240.0, "{list:?}");
 
     key(&fixture, "down", &mut cx);

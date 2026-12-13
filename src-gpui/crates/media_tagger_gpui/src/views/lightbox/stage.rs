@@ -47,7 +47,7 @@ use crate::ui::{
     fonts, layers,
     spinner::Spinner,
     text_input::actions as field_actions,
-    theme::{box_shadows, color, fading_shadows, weight},
+    theme::{color, fading_shadows, weight},
     tooltip::TooltipExt,
 };
 
@@ -647,7 +647,11 @@ impl LightboxView {
                     .text_size(px(TYPOGRAPHY.label_sm.size))
                     .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
                     .text_color(color(roles.text_primary))
-                    .shadow(box_shadows(tokens.shadows.md))
+                    .shadow(fading_shadows(
+                        tokens.shadows.md,
+                        roles.bg_elevated,
+                        self.modal.read(cx).opacity(cx),
+                    ))
                     .child(i18n.t("lightbox.assetDetailsLoadFailed"))
                     .child(
                         Button::new(RETRY_DETAILS_ID, i18n.t("lightbox.retryAssetDetails"))
@@ -880,7 +884,7 @@ impl LightboxView {
             Button::icon(DELETE_ID, IconName::Trash, i18n.t("lightbox.deleteMedia"))
                 .size(rail::BUTTON_SIZE)
                 .borderless(true)
-                .danger(true)
+                .danger_subtle(true)
                 .inert(frame.media_inert)
                 .track_focus(&self.delete_focus)
                 .debug_selector(DELETE_ID)
@@ -1020,6 +1024,7 @@ impl LightboxView {
     pub(super) fn delete_popover(
         &mut self,
         frame: &Frame,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if !frame.confirm_present {
@@ -1120,13 +1125,18 @@ impl LightboxView {
                     ),
             );
 
-        if let Some(error) = frame.confirm_error.clone() {
-            popover = popover.child(
+        if let Some(error_alert) = Alert::animated_slot(
+            "lightbox-confirm-error-slot",
+            frame.confirm_error.clone().map(|error| {
                 Alert::new(CONFIRM_ERROR_SELECTOR, error)
                     .tone(AlertTone::Error)
                     .theme(frame.theme)
-                    .debug_selector(CONFIRM_ERROR_SELECTOR),
-            );
+                    .debug_selector(CONFIRM_ERROR_SELECTOR)
+            }),
+            window,
+            cx,
+        ) {
+            popover = popover.child(error_alert);
         }
 
         popover = popover

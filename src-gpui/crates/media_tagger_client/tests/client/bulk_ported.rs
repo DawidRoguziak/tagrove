@@ -3021,25 +3021,34 @@ fn saving_the_order_waits_for_an_inline_group_write() {
     assert_eq!(fx.group_calls().len(), 1, "no second write");
 }
 
-/// The Apply button says what it does, and is dangerous only for the removal.
+/// The Apply button says what it does, stays disabled (Primary) when nothing is grouped
+/// and the key is empty, and becomes Danger removal only when removing an existing group.
 #[test]
 fn the_apply_button_names_what_it_does() {
     let mut fx = Fx::new(2);
     fx.select(&[1]);
     let view = fx.runtime().bulk();
-    assert_eq!(Dock::apply_group_label_key(&view), "bulk.panel.removeGroup");
-    assert_eq!(Dock::apply_group_variant(&view), ButtonVariant::Danger);
+    assert!(!Dock::any_selected_has_group(&view));
+    assert!(Dock::apply_group_disabled(&view));
+    assert_eq!(
+        Dock::apply_group_label_key(&view),
+        "bulk.groupModal.applyGroup"
+    );
+    assert_eq!(Dock::apply_group_variant(&view), ButtonVariant::Primary);
 
     fx.select(&[2]);
     let view = fx.runtime().bulk();
+    assert!(!Dock::any_selected_has_group(&view));
+    assert!(Dock::apply_group_disabled(&view));
     assert_eq!(
         Dock::apply_group_label_key(&view),
-        "bulk.panel.removeGroups"
+        "bulk.groupModal.applyGroup"
     );
-    assert_eq!(Dock::apply_group_variant(&view), ButtonVariant::Danger);
+    assert_eq!(Dock::apply_group_variant(&view), ButtonVariant::Primary);
 
     fx.draft("trip");
     let view = fx.runtime().bulk();
+    assert!(!Dock::apply_group_disabled(&view));
     assert_eq!(
         Dock::apply_group_label_key(&view),
         "bulk.groupModal.applyGroup"
@@ -3058,4 +3067,24 @@ fn the_apply_button_names_what_it_does() {
         Dock::apply_group_label_key(&fx.runtime().bulk()),
         "bulk.groupModal.applyGroup"
     );
+
+    // Clearing the key when selected items belong to a group offers Danger removal.
+    fx.draft("");
+    let view = fx.runtime().bulk();
+    assert!(Dock::any_selected_has_group(&view));
+    assert!(!Dock::apply_group_disabled(&view));
+    assert_eq!(
+        Dock::apply_group_label_key(&view),
+        "bulk.panel.removeGroups"
+    );
+    assert_eq!(Dock::apply_group_variant(&view), ButtonVariant::Danger);
+
+    // Selecting a single grouped item and clearing offers singular Remove from group.
+    fx.select(&[1]);
+    fx.draft("");
+    let view = fx.runtime().bulk();
+    assert!(Dock::any_selected_has_group(&view));
+    assert!(!Dock::apply_group_disabled(&view));
+    assert_eq!(Dock::apply_group_label_key(&view), "bulk.panel.removeGroup");
+    assert_eq!(Dock::apply_group_variant(&view), ButtonVariant::Danger);
 }

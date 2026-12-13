@@ -1074,6 +1074,7 @@ fn the_group_key_row_keeps_a_fixed_track_for_the_generate_button(cx: &mut TestAp
             "{what}: {left:?}, expected {right}"
         );
     };
+    // With ungrouped items and an empty key, Generate renders as a prominent labeled button.
     near(
         key.left(),
         f32::from(panel.left()),
@@ -1084,15 +1085,14 @@ fn the_group_key_row_keeps_a_fixed_track_for_the_generate_button(cx: &mut TestAp
         group_layout::ROW_GAP,
         "the gap after the field",
     );
-    near(
-        generate.size.width,
-        group_layout::KEY_BUTTON_TRACK,
-        "the button's width",
+    assert!(
+        f32::from(generate.size.width) > group_layout::KEY_BUTTON_TRACK,
+        "prominent Generate button should be wider than the compact 32px icon track: {generate:?}"
     );
     near(
-        apply.left() - generate.left(),
-        group_layout::KEY_BUTTON_TRACK + group_layout::ROW_GAP,
-        "the button's track and the gap after it",
+        apply.left() - generate.right(),
+        group_layout::ROW_GAP,
+        "the gap before Apply",
     );
     near(
         apply.right(),
@@ -1104,7 +1104,25 @@ fn the_group_key_row_keeps_a_fixed_track_for_the_generate_button(cx: &mut TestAp
         group_layout::INPUT_HEIGHT,
         "the field's height",
     );
-    // `items-center`.
+    near(key.center().y, f32::from(generate.center().y), "centred");
+    near(apply.center().y, f32::from(generate.center().y), "centred");
+
+    // Once a group key is generated, Generate compacts into the fixed 32px track so the
+    // UUID input keeps full width.
+    click(bulk_dock::GENERATE_KEY_ID, &fixture, &mut cx);
+    let key = shown(bulk_dock::GROUP_KEY_SELECTOR, &mut cx);
+    let generate = shown(bulk_dock::GENERATE_KEY_ID, &mut cx);
+    let apply = shown(bulk_dock::APPLY_GROUP_ID, &mut cx);
+    near(
+        generate.size.width,
+        group_layout::KEY_BUTTON_TRACK,
+        "the compact button's width",
+    );
+    near(
+        apply.left() - generate.left(),
+        group_layout::KEY_BUTTON_TRACK + group_layout::ROW_GAP,
+        "the button's track and the gap after it",
+    );
     near(key.center().y, f32::from(generate.center().y), "centred");
     near(apply.center().y, f32::from(generate.center().y), "centred");
 }

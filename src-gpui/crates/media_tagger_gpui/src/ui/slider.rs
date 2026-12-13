@@ -347,37 +347,37 @@ impl Render for Slider {
             .on_action(cx.listener(|this, _: &PageDown, _, cx| this.key(SliderKey::PageDown, cx)))
             .on_action(cx.listener(|this, _: &Home, _, cx| this.key(SliderKey::Home, cx)))
             .on_action(cx.listener(|this, _: &End, _, cx| this.key(SliderKey::End, cx)))
-            .when(self.dragging, |slider| {
-                // A drag goes on outside the slider, so it listens on the window.
-                slider.child(
-                    canvas(
-                        |_, _, _| {},
-                        move |_, _, window, _| {
-                            let moved = entity.clone();
-                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                                if phase != DispatchPhase::Bubble {
-                                    return;
-                                }
-                                if event.dragging() {
-                                    moved.update(cx, |this, cx| this.input_at(event.position, cx));
-                                } else {
-                                    // The release was missed: the drag is over.
-                                    moved.update(cx, |this, cx| this.cancel_drag(cx));
-                                }
-                            });
-                            let released = entity.clone();
-                            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Bubble
-                                    && event.button == MouseButton::Left
-                                {
-                                    released.update(cx, |this, cx| this.cancel_drag(cx));
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
+            // Register window-wide drag listeners on every enabled frame so a fast click
+            // whose MouseUp arrives before the next render still releases the drag.
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        let moved = entity.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                            if phase != DispatchPhase::Bubble || !moved.read(cx).dragging {
+                                return;
+                            }
+                            if event.dragging() {
+                                moved.update(cx, |this, cx| this.input_at(event.position, cx));
+                            } else {
+                                // The release was missed: the drag is over.
+                                moved.update(cx, |this, cx| this.cancel_drag(cx));
+                            }
+                        });
+                        let released = entity.clone();
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture
+                                && event.button == MouseButton::Left
+                                && released.read(cx).dragging
+                            {
+                                released.update(cx, |this, cx| this.cancel_drag(cx));
+                            }
+                        });
+                    },
                 )
-            })
+                .absolute()
+                .size_0(),
+            )
     }
 }

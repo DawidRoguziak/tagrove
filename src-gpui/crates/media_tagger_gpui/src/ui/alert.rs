@@ -1,10 +1,14 @@
 //! `UiAlert`: a message with an optional title, announced as an alert.
 
+use std::time::{Duration, Instant};
+
 use gpui::{
-    div, point, prelude::*, px, AnyElement, App, BoxShadow, ElementId, Role, SharedString, Window,
+    div, point, prelude::*, px, AnyElement, App, BoxShadow, ElementId, Role, SharedString, Task,
+    Window,
 };
 use media_tagger_client::{
     controls::{alert_visuals, AlertTone},
+    overlay::{ModalMotion, ModalPresence},
     theme::{Theme, MOTION},
 };
 
@@ -12,6 +16,21 @@ use super::{
     motion::effective_reduce_motion,
     theme::{self, color, weight},
 };
+
+#[derive(Clone)]
+struct AlertSnapshot {
+    tone: AlertTone,
+    title: Option<SharedString>,
+    message: SharedString,
+    theme: Option<Theme>,
+}
+
+struct AlertSlotState {
+    presence: ModalPresence,
+    origin: Instant,
+    snapshot: Option<AlertSnapshot>,
+    timer: Option<Task<()>>,
+}
 
 #[derive(IntoElement)]
 pub struct Alert {
@@ -44,6 +63,102 @@ impl Alert {
             animate_enter: true,
             children: Vec::new(),
         }
+    }
+
+    /// Renders an optional inline [`Alert`] with Precision Studio toast/alert enter
+    /// (`140ms ease-out`, `+8px -> 0`) and exit (`100ms ease-in` opacity fade, `0ms` under
+    /// reduced motion). Returns `None` once closed so parent flex containers reserve zero
+    /// gap when idle; drops `debug_selector` and interactive children immediately while
+    /// fading out.
+    pub fn animated_slot(
+        slot_id: impl Into<ElementId>,
+        alert: Option<Self>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        let slot_id = slot_id.into();
+        let reduced = effective_reduce_motion(cx);
+        let now_instant = cx.background_executor().now();
+        let state =
+            window.use_keyed_state((slot_id.clone(), "alert-slot"), cx, |_, _| AlertSlotState {
+                presence: ModalPresence::new(false, reduced, ModalMotion::TOAST, Duration::ZERO),
+                origin: now_instant,
+                snapshot: None,
+                timer: None,
+            });
+        let open = alert.is_some();
+        let (present, opacity, offset_y, settled, closing_snapshot) =
+            state.update(cx, |slot, cx| {
+                if let Some(ref current) = alert {
+                    slot.snapshot = Some(AlertSnapshot {
+                        tone: current.tone,
+                        title: current.title.clone(),
+                        message: current.message.clone(),
+                        theme: current.theme,
+                    });
+                }
+                let elapsed = now_instant.saturating_duration_since(slot.origin);
+                slot.presence.set_reduced_motion(reduced);
+                if slot.presence.is_open() != open {
+                    let timer = slot.presence.set_open(open, elapsed);
+                    slot.timer = timer.map(|(generation, duration)| {
+                        cx.spawn_in(window, async move |this, cx| {
+                            cx.background_executor().timer(duration).await;
+                            this.update_in(cx, |slot, window, cx| {
+                                if slot.presence.finish(generation) {
+                                    if !slot.presence.is_present() {
+                                        slot.snapshot = None;
+                                    }
+                                    cx.notify();
+                                    window.refresh();
+                                }
+                            })
+                            .ok();
+                        })
+                    });
+                }
+                let present = slot.presence.is_present();
+                if !present {
+                    slot.snapshot = None;
+                }
+                (
+                    present,
+                    slot.presence.opacity(elapsed),
+                    slot.presence.translate_y(elapsed),
+                    slot.presence.is_settled(elapsed),
+                    (!open).then(|| slot.snapshot.clone()).flatten(),
+                )
+            });
+        if !present {
+            return None;
+        }
+        if !settled {
+            window.request_animation_frame();
+        }
+        let body: AnyElement = match alert {
+            Some(alert) => alert.animate_enter(false).into_any_element(),
+            None => {
+                let snap = closing_snapshot?;
+                let mut fading = Alert::new((slot_id, "closing"), snap.message)
+                    .tone(snap.tone)
+                    .animate_enter(false);
+                if let Some(title) = snap.title {
+                    fading = fading.title(title);
+                }
+                if let Some(theme) = snap.theme {
+                    fading = fading.theme(theme);
+                }
+                fading.into_any_element()
+            }
+        };
+        Some(
+            div()
+                .relative()
+                .when(offset_y != 0.0, |el| el.top(px(offset_y)))
+                .opacity(opacity)
+                .child(body)
+                .into_any_element(),
+        )
     }
 
     /// Disables the default `140ms` enter animation (when a parent `ModalPresence`

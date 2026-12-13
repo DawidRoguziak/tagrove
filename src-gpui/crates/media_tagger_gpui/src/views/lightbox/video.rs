@@ -1024,40 +1024,61 @@ impl LightboxView {
                         }
                     }))
             })
-            .when(dragging, |slider| {
-                // A drag goes on outside the slider: the window's pointer.
-                slider.child(
-                    canvas(
-                        |_, _, _| {},
-                        move |_, _, window, _| {
-                            let moved = view.clone();
-                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Bubble && event.dragging() {
-                                    moved
-                                        .update(cx, |this, cx| {
-                                            if let Some(fraction) =
-                                                this.track_fraction(track, event.position.x)
-                                            {
-                                                this.track_input(track, fraction, cx);
-                                            }
-                                        })
-                                        .ok();
-                                }
-                            });
-                            let released = view.clone();
-                            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                                if phase == DispatchPhase::Bubble
-                                    && event.button == MouseButton::Left
-                                {
-                                    released.update(cx, |this, cx| this.track_released(cx)).ok();
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
+            // Register window-wide drag listeners on every frame while enabled so a fast
+            // click whose MouseUp arrives before the next render still releases the drag.
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        let moved = view.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                            if phase != DispatchPhase::Bubble {
+                                return;
+                            }
+                            let is_dragging = moved
+                                .read_with(cx, |this, _| match track {
+                                    Track::Seek => this.video.seek_drag.is_dragging(),
+                                    Track::Volume => this.video.volume_drag.is_dragging(),
+                                })
+                                .unwrap_or(false);
+                            if !is_dragging {
+                                return;
+                            }
+                            if event.dragging() {
+                                moved
+                                    .update(cx, |this, cx| {
+                                        if let Some(fraction) =
+                                            this.track_fraction(track, event.position.x)
+                                        {
+                                            this.track_input(track, fraction, cx);
+                                        }
+                                    })
+                                    .ok();
+                            } else {
+                                moved.update(cx, |this, cx| this.track_released(cx)).ok();
+                            }
+                        });
+                        let released = view.clone();
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                            if phase != DispatchPhase::Capture || event.button != MouseButton::Left
+                            {
+                                return;
+                            }
+                            let is_dragging = released
+                                .read_with(cx, |this, _| match track {
+                                    Track::Seek => this.video.seek_drag.is_dragging(),
+                                    Track::Volume => this.video.volume_drag.is_dragging(),
+                                })
+                                .unwrap_or(false);
+                            if is_dragging {
+                                released.update(cx, |this, cx| this.track_released(cx)).ok();
+                            }
+                        });
+                    },
                 )
-            })
+                .absolute()
+                .size_0(),
+            )
     }
 
     /// The bar over the bottom of the video's rectangle.

@@ -1047,6 +1047,7 @@ fn build_tooltip_box(
             div()
                 .flex_1()
                 .min_w_0()
+                .when(content.mono_overflow, |el| el.overflow_hidden())
                 .font_family(label_family)
                 .font_weight(weight(label_weight))
                 .text_size(px(label_size))

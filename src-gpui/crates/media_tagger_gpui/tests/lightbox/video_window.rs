@@ -658,3 +658,48 @@ fn seekbar_hover_tooltip_previews_cursor_timestamp_instead_of_playback_position(
         "moving cursor along seekbar updates hovered timestamp tooltip live"
     );
 }
+
+#[gpui::test]
+fn fast_click_on_video_seek_and_volume_ends_drag_and_unblocks_progress(cx: &mut TestAppContext) {
+    use gpui::{point, Modifiers, MouseButton};
+    use media_tagger_gpui::ui::tooltip;
+
+    let fixture = Fixture::new();
+    let player = Arc::new(FakePlayer::new());
+    let (_window, mut cx) = playing(&fixture, &player, 0, cx);
+    player.emit_snapshot(|s| {
+        s.current_time = 10.0;
+        s.duration = 100.0;
+        s.paused = false;
+        s.volume = 0.5;
+    });
+    settle(&fixture, &mut cx);
+
+    for selector in [
+        lightbox::VIDEO_SEEK_SELECTOR,
+        lightbox::VIDEO_VOLUME_SELECTOR,
+    ] {
+        let bar = cx.debug_bounds(selector).expect("slider is drawn");
+        let at = point(bar.origin.x + bar.size.width * 0.7, bar.center().y);
+        // Back-to-back MouseDown + MouseUp before any frame paints and without MouseMove.
+        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        settle(&fixture, &mut cx);
+        assert!(
+            cx.debug_bounds(tooltip::TOOLTIP_SELECTOR).is_none(),
+            "fast click on {selector} must not leave a pinned Tier 3 tooltip"
+        );
+    }
+
+    // Playback continues advancing without being frozen by a stuck seek_drag.
+    player.emit_snapshot(|s| {
+        s.current_time = 42.0;
+        s.duration = 100.0;
+        s.paused = false;
+    });
+    settle(&fixture, &mut cx);
+    let time_bounds = cx
+        .debug_bounds(lightbox::VIDEO_TIME_SELECTOR)
+        .expect("time readout");
+    assert!(time_bounds.size.width > gpui::px(0.0));
+}

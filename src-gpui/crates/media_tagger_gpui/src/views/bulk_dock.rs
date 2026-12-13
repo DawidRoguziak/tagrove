@@ -1009,10 +1009,30 @@ impl BulkDock {
             .text_color(color(roles.text_secondary))
             .child(label.clone());
         if switch == CategorySwitch::Segmented {
+            let focus_handle = {
+                let control = self.category_control.read(cx);
+                control
+                    .selected()
+                    .and_then(|index| control.focus_handle(index).cloned())
+            };
+            let mut opts = TooltipOptions::new(TooltipPlacement::Top);
+            if let Some(handle) = focus_handle {
+                opts = opts.focus_handle(handle);
+            }
             return Some(
                 row.child(hooks::target(
                     Target::Control("bulk-category-switch"),
-                    self.category_control.clone(),
+                    div()
+                        .id("bulk-category-segmented")
+                        .tooltip_with_options(
+                            TooltipContent::tier2(
+                                i18n.t("tooltips.tagCategory"),
+                                i18n.t("tooltips.tagCategoryHint"),
+                            ),
+                            opts,
+                            cx,
+                        )
+                        .child(self.category_control.clone()),
                 ))
                 .into_any_element(),
             );
@@ -1389,7 +1409,19 @@ impl BulkDock {
             .debug_selector(|| CLEAR_ID.to_owned())
             .role(Role::Button)
             .aria_label(label.clone())
-            // Also while it is disabled, as a tooltip.
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .gap(px(header::COUNT_GAP))
+            .h(px(header::COUNT_HEIGHT))
+            .min_w(px(header::COUNT_MIN_WIDTH))
+            .px(px(header::COUNT_PADDING_X))
+            .rounded(px(RADII.sm))
+            .border_1()
+            // Also while it is disabled, as a tooltip (after `.border_1()` so BorderOutset
+            // captures the 1px border width).
             .tooltip_with_options(
                 TooltipContent::with_shortcut(label.as_ref(), "Esc"),
                 {
@@ -1402,17 +1434,6 @@ impl BulkDock {
                 },
                 cx,
             )
-            .relative()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .gap(px(header::COUNT_GAP))
-            .h(px(header::COUNT_HEIGHT))
-            .min_w(px(header::COUNT_MIN_WIDTH))
-            .px(px(header::COUNT_PADDING_X))
-            .rounded(px(RADII.sm))
-            .border_1()
             .border_color(color(roles.border_subtle))
             .bg(color(roles.bg_hover))
             .text_color(color(roles.accent_text))
@@ -1714,6 +1735,7 @@ impl BulkDock {
             apply_disabled: bool,
             apply_label: &'static str,
             apply_variant: ButtonVariant,
+            prominent_generate: bool,
             conflicting: bool,
             group_failed: bool,
             metadata_loading: bool,
@@ -1728,6 +1750,8 @@ impl BulkDock {
             apply_disabled: Dock::apply_group_disabled(view),
             apply_label: Dock::apply_group_label_key(view),
             apply_variant: Dock::apply_group_variant(view),
+            prominent_generate: Dock::normalized_group_key(view).is_empty()
+                && !Dock::any_selected_has_group(view),
             conflicting: view.has_conflicting_groups(),
             group_failed: view.group_failed(),
             metadata_loading: view.metadata_loading(),
@@ -1737,6 +1761,53 @@ impl BulkDock {
             open_disabled: Dock::open_order_modal_disabled(view),
             order_locked: Dock::order_locked(view),
         });
+
+        let generate_btn: AnyElement = if shown.prominent_generate {
+            Button::new(GENERATE_KEY_ID, i18n.t("tooltips.generateGroupKey"))
+                .variant(ButtonVariant::Secondary)
+                .height(group::INPUT_HEIGHT)
+                .leading_icon(IconName::Sparkles, 14.0)
+                .gap(6.0)
+                .tooltip_content(TooltipContent::tier2(
+                    i18n.t("tooltips.generateGroupKey"),
+                    i18n.t("tooltips.generateGroupKeyHint"),
+                ))
+                .tooltip_placement(TooltipPlacement::Top)
+                .debug_selector(GENERATE_KEY_ID)
+                .disabled(shown.controls_disabled)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let effects = this.dock.generate_group_key();
+                    this.run(effects, window, cx);
+                }))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_none()
+                .w(px(group::KEY_BUTTON_TRACK))
+                .child(
+                    Button::new(GENERATE_KEY_ID, "")
+                        .variant(ButtonVariant::Secondary)
+                        .height(group::KEY_BUTTON_TRACK)
+                        .padding_x(0.0)
+                        .full_width(true)
+                        .leading_icon(IconName::Sparkles, 15.0)
+                        .gap(0.0)
+                        .aria_label(i18n.t("bulk.groupModal.generateGroupAria"))
+                        .tooltip_content(TooltipContent::tier2(
+                            i18n.t("tooltips.generateGroupKey"),
+                            i18n.t("tooltips.generateGroupKeyHint"),
+                        ))
+                        .tooltip_placement(TooltipPlacement::Top)
+                        .debug_selector(GENERATE_KEY_ID)
+                        .disabled(shown.controls_disabled)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let effects = this.dock.generate_group_key();
+                            this.run(effects, window, cx);
+                        })),
+                )
+                .into_any_element()
+        };
 
         let key_row = div()
             .flex()
@@ -1753,31 +1824,7 @@ impl BulkDock {
                         self.group_key.clone(),
                     )),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .w(px(group::KEY_BUTTON_TRACK))
-                    .child(
-                        Button::icon(
-                            GENERATE_KEY_ID,
-                            IconName::Sparkles,
-                            i18n.t("bulk.groupModal.generateGroupAria"),
-                        )
-                        .size(group::KEY_BUTTON_TRACK)
-                        .tooltip_content(TooltipContent::tier2(
-                            i18n.t("tooltips.generateGroupKey"),
-                            i18n.t("tooltips.generateGroupKeyHint"),
-                        ))
-                        .tooltip_placement(TooltipPlacement::Top)
-                        .debug_selector(GENERATE_KEY_ID)
-                        .disabled(shown.controls_disabled)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let effects = this.dock.generate_group_key();
-                            this.run(effects, window, cx);
-                        })),
-                    ),
-            )
+            .child(generate_btn)
             .child(hooks::target(
                 Target::Button(shown.apply_label),
                 Button::new(APPLY_GROUP_ID, i18n.t(shown.apply_label))
@@ -2361,16 +2408,21 @@ impl Render for BulkDock {
             .flex_col()
             .gap(px(dock_layout::GAP))
             .p(px(dock_layout::PADDING))
-            .children(shown.notice.map(|description| {
-                Self::alert(
-                    NOTICE_SELECTOR,
-                    AlertTone::Warning,
-                    Some(i18n.t("bulk.panel.selectionClearedTitle")),
-                    i18n.t(description),
-                    theme,
-                )
-                .debug_selector(NOTICE_SELECTOR)
-            }))
+            .children(Alert::animated_slot(
+                "bulk-dock-notice-slot",
+                shown.notice.map(|description| {
+                    Self::alert(
+                        NOTICE_SELECTOR,
+                        AlertTone::Warning,
+                        Some(i18n.t("bulk.panel.selectionClearedTitle")),
+                        i18n.t(description),
+                        theme,
+                    )
+                    .debug_selector(NOTICE_SELECTOR)
+                }),
+                window,
+                cx,
+            ))
             .child(header)
             .children(category_switch)
             .children(self.feedback(&i18n, theme, cx))

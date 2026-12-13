@@ -442,6 +442,7 @@ impl LightboxView {
 
         let tagging_header = div()
             .flex()
+            .flex_wrap()
             .flex_none()
             .items_center()
             .justify_between()
@@ -449,12 +450,15 @@ impl LightboxView {
             .child(
                 div()
                     .flex()
+                    .min_w_0()
                     .items_center()
                     .gap(px(8.))
-                    .child(section_label(i18n.t("lightbox.taggingHeading"), roles))
+                    .child(section_label(i18n.t("lightbox.taggingHeading"), roles).min_w_0())
                     .child(
                         div()
                             .debug_selector(|| TAG_COUNT_SELECTOR.to_owned())
+                            .flex_none()
+                            .whitespace_nowrap()
                             .font_family(fonts::MONO)
                             .text_size(px(TYPOGRAPHY.mono_sm.size))
                             .line_height(px(TYPOGRAPHY.mono_sm.line_height_px()))

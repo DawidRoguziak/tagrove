@@ -51,9 +51,6 @@ pub mod chip {
     pub const PADDING_Y: f32 = 4.0;
     /// `border`.
     pub const BORDER: f32 = 1.0;
-    /// `focus-visible:ring-2 focus-visible:ring-primary/35`.
-    pub const FOCUS_RING_WIDTH: f32 = 2.0;
-    pub const FOCUS_RING_PERCENT: u8 = 35;
 }
 
 /// The headers of the sections (tags v2, stage 10): a fixed-height row of the packed
@@ -81,14 +78,14 @@ pub struct ChipVisuals {
     pub text: Rgba,
     pub hover_border: Rgba,
     pub hover_background: Rgba,
-    pub focus_ring: Rgba,
+    pub focus_ring: crate::controls::FocusRing,
 }
 
 /// The colours of a tag button: included tinted `primary`, excluded tinted `error`,
 /// neither on `surface_container` with an `outline_variant` edge.
 pub fn chip_visuals(tokens: &ThemeTokens, mode: Option<TagSelectionMode>) -> ChipVisuals {
     let roles = &tokens.roles;
-    let focus_ring = roles.accent.with_alpha_percent(chip::FOCUS_RING_PERCENT);
+    let focus_ring = crate::controls::FocusRing::base(tokens);
     match mode {
         Some(TagSelectionMode::Include) => ChipVisuals {
             border: roles.accent_border,
@@ -189,12 +186,18 @@ mod tests {
             let include = chip_visuals(tokens, Some(TagSelectionMode::Include));
             assert_eq!(include.text, roles.accent_text);
             assert_eq!(include.background, roles.accent_subtle);
+            assert_eq!(include.focus_ring, crate::controls::FocusRing::base(tokens));
             let exclude = chip_visuals(tokens, Some(TagSelectionMode::Exclude));
             assert_eq!(exclude.text, roles.danger);
+            assert_eq!(exclude.focus_ring, crate::controls::FocusRing::base(tokens));
             let inactive = chip_visuals(tokens, None);
             assert_eq!(
                 (inactive.background, inactive.border, inactive.text),
                 (roles.bg_elevated, roles.border_default, roles.text_primary)
+            );
+            assert_eq!(
+                inactive.focus_ring,
+                crate::controls::FocusRing::base(tokens)
             );
         }
         assert_eq!(state_key(None), "tagList.states.inactive");

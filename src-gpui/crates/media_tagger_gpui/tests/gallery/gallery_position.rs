@@ -685,10 +685,25 @@ fn the_rail_s_layer_is_cut_at_the_viewport(cx: &mut TestAppContext) {
     let year = bounds(first, &mut cx).expect("the first year");
     let tick = bounds(tick, &mut cx).expect("its tick");
     assert_eq!(f(tick.top()), f(rail.top()));
-    assert_eq!(f(year.top()), f(tick.top()) - 6.0);
+    assert_eq!(f(year.top()), f(tick.top()) - 7.0);
     assert_eq!(f(year.right()), f(rail.right()) - 12.0);
-    assert_eq!(f(viewport.top()) - f(year.top()), 2.0);
-    assert_eq!(f(year.size.height), 10.0);
+    assert_eq!(f(viewport.top()) - f(year.top()), 3.0);
+    assert_eq!(f(year.size.height), 14.0);
+
+    // While the month pill is visible on hover, the "Jump to month" tooltip stays hidden
+    // so it never collides with or covers the active month label.
+    cx.executor().advance_clock(
+        media_tagger_client::controls::TOOLTIP_SHOW_DELAY + Duration::from_millis(50),
+    );
+    next_frame(&mut cx);
+    assert!(
+        bounds(gallery::TIMELINE_LABEL_SELECTOR, &mut cx).is_some(),
+        "month pill is visible while hovering the rail"
+    );
+    assert!(
+        bounds(ui::tooltip::TOOLTIP_SELECTOR, &mut cx).is_none(),
+        "Jump to month tooltip must not collide with the visible month pill"
+    );
 }
 
 /// The rail's layer covers the viewport and takes no input: a press on a tile under it

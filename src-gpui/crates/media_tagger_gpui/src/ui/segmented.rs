@@ -7,11 +7,11 @@
 //! stop; the arrows move the focus around the group (wrapping) and ask for the segment
 //! they land on.
 
-use std::rc::Rc;
+use std::{rc::Rc, time::Instant};
 
 use gpui::{
-    actions, div, prelude::*, px, Animation, AnimationExt as _, App, Bounds, Context, EventEmitter,
-    FocusHandle, KeyBinding, Pixels, Role, SharedString, Window,
+    actions, div, prelude::*, px, App, Bounds, Context, EventEmitter, FocusHandle, KeyBinding,
+    Pixels, Role, SharedString, Window,
 };
 use media_tagger_client::{
     controls::{segmented_visuals, HighlightTrack, Measure, Rect, SegmentedKey},
@@ -132,8 +132,33 @@ enum Highlight {
     Sliding {
         from: Rect,
         to: Rect,
+        started_at: Instant,
         generation: u64,
     },
+}
+
+impl Highlight {
+    fn sample(self, now: Instant, reduce_motion: bool) -> Option<(Rect, bool)> {
+        match self {
+            Self::Hidden => None,
+            Self::At(rect) => Some((rect, false)),
+            Self::Sliding {
+                from,
+                to,
+                started_at,
+                ..
+            } => {
+                if reduce_motion || MOTION.durations.snappy.is_zero() {
+                    return Some((to, false));
+                }
+                let elapsed = now.saturating_duration_since(started_at);
+                let raw =
+                    (elapsed.as_secs_f32() / MOTION.durations.snappy.as_secs_f32()).clamp(0.0, 1.0);
+                let eased = MOTION.easings.out.sample(raw);
+                Some((from.lerp(to, eased), raw < 1.0))
+            }
+        }
+    }
 }
 
 pub struct SegmentedControl {
@@ -284,9 +309,17 @@ impl SegmentedControl {
             .map(|option| option.label.as_ref())
             .collect();
         let selected = self.selected();
-        let animate =
-            std::mem::take(&mut self.changed) && !super::motion::effective_reduce_motion(cx);
-        let next = match self.track.measure(&rects, &labels, selected, animate) {
+        let reduce_motion = super::motion::effective_reduce_motion(cx);
+        let now = cx.background_executor().now();
+        let current = self
+            .highlight
+            .sample(now, reduce_motion)
+            .map(|(rect, _)| rect);
+        let animate = std::mem::take(&mut self.changed) && !reduce_motion;
+        let next = match self
+            .track
+            .measure_from(&rects, &labels, selected, animate, current)
+        {
             Measure::Unchanged => return,
             Measure::Hidden => Highlight::Hidden,
             Measure::Snap(rect) => Highlight::At(rect),
@@ -295,6 +328,7 @@ impl SegmentedControl {
                 Highlight::Sliding {
                     from,
                     to,
+                    started_at: now,
                     generation: self.slides,
                 }
             }
@@ -330,6 +364,7 @@ impl Render for SegmentedControl {
         let keyboard = focus_visible::is_visible(window, cx);
 
         let reduce_motion = super::motion::effective_reduce_motion(cx);
+        let now = cx.background_executor().now();
         let highlight_base = div()
             .debug_selector(|| "segmented-highlight".into())
             .absolute()
@@ -342,24 +377,17 @@ impl Render for SegmentedControl {
                 visuals.highlight,
                 1.0,
             ));
-        let highlight = match self.highlight {
-            Highlight::Hidden => div().absolute().size_0().into_any_element(),
-            Highlight::At(rect) => place(highlight_base, rect).into_any_element(),
-            Highlight::Sliding { to, .. } if reduce_motion => {
-                place(highlight_base, to).into_any_element()
+        let highlight = match self.highlight.sample(now, reduce_motion) {
+            None => div().absolute().size_0().into_any_element(),
+            Some((rect, still_sliding)) => {
+                if still_sliding {
+                    let view = cx.entity_id();
+                    window.on_next_frame(move |_, cx| cx.notify(view));
+                } else if let Highlight::Sliding { to, .. } = self.highlight {
+                    self.highlight = Highlight::At(to);
+                }
+                place(highlight_base, rect).into_any_element()
             }
-            Highlight::Sliding {
-                from,
-                to,
-                generation,
-            } => place(highlight_base, to)
-                .with_animation(
-                    ("segmented-slide", generation),
-                    Animation::new(MOTION.durations.snappy)
-                        .with_easing(|t| MOTION.easings.out.sample(t)),
-                    move |highlight, progress| place(highlight, from.lerp(to, progress)),
-                )
-                .into_any_element(),
         };
 
         let container_height = self.height.unwrap_or(visuals.height);

@@ -255,6 +255,8 @@ impl GalleryView {
                     runtime.send(RuntimeInput::SetTileSize(value), cx)
                 });
             }),
+            // Keep the live Tier 3 drag tooltip in sync when the slider starts or ends a drag.
+            cx.observe(&tile_size, |_, _, cx| cx.notify()),
             cx.observe_in(&runtime, window, |this, runtime, window, cx| {
                 let (size, label) = {
                     let runtime = runtime.read(cx);
@@ -916,6 +918,7 @@ impl GalleryView {
             .gap(px(tools_row::GAP))
             .min_h(px(gallery_header::ROW2_HEIGHT))
             .px(px(gallery_header::PADDING_X))
+            .py(px(4.0))
             .bg(color(roles.bg_sidebar))
             .border_b_1()
             .border_color(color(roles.border_subtle))
@@ -925,6 +928,7 @@ impl GalleryView {
                 div()
                     .ml_auto()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(tools_row::GAP))
                     .child(

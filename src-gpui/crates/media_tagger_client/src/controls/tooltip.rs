@@ -912,6 +912,14 @@ pub const TOOLTIP_SITES: &[TooltipSite] = &[
     ),
     site(
         "views/bulk_dock.rs",
+        "collapsed-chip-close",
+        Keys(&["bulk.dock.closeMode"]),
+        None,
+        Top,
+        1,
+    ),
+    site(
+        "views/bulk_dock.rs",
         "favorite-toggle",
         Keys(&["tooltips.favoriteSelected", "tooltips.unfavoriteSelected"]),
         Some("tooltips.favoriteSelectedHint"),

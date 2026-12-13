@@ -31,8 +31,22 @@ struct SwitchAnim {
     to_track: Rgba,
     from_border: Rgba,
     to_border: Rgba,
+    from_hover_track: Rgba,
+    to_hover_track: Rgba,
+    from_hover_border: Rgba,
+    to_hover_border: Rgba,
     started_at: Instant,
     animating: bool,
+}
+
+#[derive(Clone, Copy)]
+struct SwitchSample {
+    knob_x: f32,
+    track: Rgba,
+    border: Rgba,
+    hover_track: Rgba,
+    hover_border: Rgba,
+    still_animating: bool,
 }
 
 fn mix_rgba(from: Rgba, to: Rgba, eased: f32) -> Rgba {
@@ -44,17 +58,28 @@ fn mix_rgba(from: Rgba, to: Rgba, eased: f32) -> Rgba {
 }
 
 impl SwitchAnim {
-    fn sample(&self, now: Instant, reduce_motion: bool) -> (f32, Rgba, Rgba, bool) {
+    fn sample(&self, now: Instant, reduce_motion: bool) -> SwitchSample {
         if !self.animating || reduce_motion || MOTION.durations.snappy.is_zero() {
-            return (self.to_x, self.to_track, self.to_border, false);
+            return SwitchSample {
+                knob_x: self.to_x,
+                track: self.to_track,
+                border: self.to_border,
+                hover_track: self.to_hover_track,
+                hover_border: self.to_hover_border,
+                still_animating: false,
+            };
         }
         let elapsed = now.saturating_duration_since(self.started_at);
         let raw = (elapsed.as_secs_f32() / MOTION.durations.snappy.as_secs_f32()).clamp(0.0, 1.0);
         let eased = MOTION.easings.out.sample(raw);
-        let x = self.from_x + (self.to_x - self.from_x) * eased;
-        let track = mix_rgba(self.from_track, self.to_track, eased);
-        let border = mix_rgba(self.from_border, self.to_border, eased);
-        (x, track, border, raw < 1.0)
+        SwitchSample {
+            knob_x: self.from_x + (self.to_x - self.from_x) * eased,
+            track: mix_rgba(self.from_track, self.to_track, eased),
+            border: mix_rgba(self.from_border, self.to_border, eased),
+            hover_track: mix_rgba(self.from_hover_track, self.to_hover_track, eased),
+            hover_border: mix_rgba(self.from_hover_border, self.to_hover_border, eased),
+            still_animating: raw < 1.0,
+        }
     }
 }
 
@@ -164,39 +189,55 @@ impl RenderOnce for Switch {
                 to_track: visuals.track,
                 from_border: visuals.border,
                 to_border: visuals.border,
+                from_hover_track: hover.track,
+                to_hover_track: hover.track,
+                from_hover_border: hover.border,
+                to_hover_border: hover.border,
                 started_at: now,
                 animating: false,
             });
-        let (knob_x, track_color, border_color, still_animating) =
-            anim_state.update(cx, |anim, _| {
-                if anim.checked != self.checked {
-                    // Start an interrupted toggle from the current interpolated position and
-                    // colour instead of snapping back to the extreme end.
-                    let (cur_x, cur_track, cur_border, _) = anim.sample(now, reduce_motion);
-                    anim.from_x = cur_x;
-                    anim.to_x = target_x;
-                    anim.from_track = cur_track;
-                    anim.to_track = visuals.track;
-                    anim.from_border = cur_border;
-                    anim.to_border = visuals.border;
-                    anim.started_at = now;
-                    anim.checked = self.checked;
-                    anim.animating = !reduce_motion;
-                } else if !anim.animating {
-                    anim.from_x = target_x;
-                    anim.to_x = target_x;
-                    anim.from_track = visuals.track;
-                    anim.to_track = visuals.track;
-                    anim.from_border = visuals.border;
-                    anim.to_border = visuals.border;
-                }
-                let sampled = anim.sample(now, reduce_motion);
-                if !sampled.3 {
-                    anim.animating = false;
-                }
-                sampled
-            });
-        if still_animating {
+        let sampled = anim_state.update(cx, |anim, _| {
+            if anim.checked != self.checked {
+                // Start an interrupted toggle from the current interpolated position and
+                // colour (for both rest and hover palettes) instead of snapping.
+                let cur = anim.sample(now, reduce_motion);
+                anim.from_x = cur.knob_x;
+                anim.to_x = target_x;
+                anim.from_track = cur.track;
+                anim.to_track = visuals.track;
+                anim.from_border = cur.border;
+                anim.to_border = visuals.border;
+                anim.from_hover_track = cur.hover_track;
+                anim.to_hover_track = hover.track;
+                anim.from_hover_border = cur.hover_border;
+                anim.to_hover_border = hover.border;
+                anim.started_at = now;
+                anim.checked = self.checked;
+                anim.animating = !reduce_motion;
+            } else if !anim.animating {
+                anim.from_x = target_x;
+                anim.to_x = target_x;
+                anim.from_track = visuals.track;
+                anim.to_track = visuals.track;
+                anim.from_border = visuals.border;
+                anim.to_border = visuals.border;
+                anim.from_hover_track = hover.track;
+                anim.to_hover_track = hover.track;
+                anim.from_hover_border = hover.border;
+                anim.to_hover_border = hover.border;
+            }
+            let sampled = anim.sample(now, reduce_motion);
+            if !sampled.still_animating {
+                anim.animating = false;
+            }
+            sampled
+        });
+        let knob_x = sampled.knob_x;
+        let track_color = sampled.track;
+        let border_color = sampled.border;
+        let hover_track_color = sampled.hover_track;
+        let hover_border_color = sampled.hover_border;
+        if sampled.still_animating {
             window.request_animation_frame();
         }
 
@@ -227,8 +268,8 @@ impl RenderOnce for Switch {
             .when(!self.disabled, |track| {
                 track.hover(move |style| {
                     style
-                        .bg(color(hover.track))
-                        .border_color(color(hover.border))
+                        .bg(color(hover_track_color))
+                        .border_color(color(hover_border_color))
                 })
             })
             .child(knob)

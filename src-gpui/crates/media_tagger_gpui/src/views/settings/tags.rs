@@ -450,6 +450,13 @@ pub(super) struct TagsState {
     last_editor: Option<TagModal>,
     parts: Option<EditorParts>,
     live_chip_anim: Option<LiveChipColorAnim>,
+    /// Tracks a `Ctrl+V` icon paste (`(tag_id, previous_icon_version)`) so a `120ms`
+    /// accent pulse ring plays once the new icon version lands.
+    icon_paste_pending: Option<(i64, Option<i64>)>,
+    /// Active `120ms` accent pulse ring `(tag_id, started_at)` after `Ctrl+V` icon paste.
+    icon_paste_pulse: Option<(i64, Instant)>,
+    /// Internal scroll area for the Tag Editor category strip when `>8` categories exist.
+    category_strip_scroll: ScrollArea,
     body_scroll: ScrollArea,
     language: Option<Language>,
 }
@@ -627,6 +634,9 @@ impl TagsState {
             last_editor: None,
             parts: None,
             live_chip_anim: None,
+            icon_paste_pending: None,
+            icon_paste_pulse: None,
+            category_strip_scroll: ScrollArea::new(),
             body_scroll: ScrollArea::new(),
             language: Some(i18n.language()),
         };
@@ -2065,12 +2075,19 @@ impl SettingsView {
                 let is_this_open = open == Some(cat_id);
                 let title = format!("{} · {}", i18n.t("tooltips.categoryColors"), cat_name);
                 let view_handle = cx.entity().downgrade();
-                let (drawer_open, drawer_animating, drawer_opacity, drawer_measured) = {
+                let (
+                    drawer_open,
+                    drawer_animating,
+                    drawer_opacity,
+                    drawer_chevron_turn,
+                    drawer_measured,
+                ) = {
                     let state = self.tags.category_colors_disclosure.read(cx);
                     (
                         state.is_open(),
                         state.is_animating(cx),
                         state.opacity(cx),
+                        state.chevron_turn(cx),
                         state.measured_height(),
                     )
                 };
@@ -2114,7 +2131,7 @@ impl SettingsView {
                     .child(
                         Icon::new(IconName::ChevronRight)
                             .size(12.0)
-                            .rotate_turns(0.25 * drawer_opacity)
+                            .rotate_turns(drawer_chevron_turn)
                             .color(color(roles.text_muted)),
                     )
                     .child(
@@ -2823,6 +2840,7 @@ impl SettingsView {
                     colors,
                     theme,
                 )
+                .truncate(true)
                 .icon(icon)
                 .icon_selector(format!("tags-page:row-icon:{}", tag.name))
                 .element();
@@ -2973,12 +2991,16 @@ impl SettingsView {
                     .child(actions)
                     .when(focused, |row| {
                         row.child(focus_ring(
-                            ring,
-                            0.0,
-                            RingBorder {
-                                bottom: if last { 0.0 } else { 1.0 },
-                                ..RingBorder::NONE
+                            FocusRing {
+                                offset: -ring.width,
+                                ..ring
                             },
+                            if last {
+                                layout::group_card::RADIUS
+                            } else {
+                                0.0
+                            },
+                            RingBorder::NONE,
                         ))
                     });
                 hooks::target(Target::Control(&format!("tags-row-{}", tag.name)), row)
@@ -3516,6 +3538,38 @@ impl SettingsView {
                 text: shown_text,
                 ..target_colors
             };
+            if let Some((pending_tag, prev_version)) = self.tags.icon_paste_pending {
+                if pending_tag == tag.id && tag.icon_version != prev_version {
+                    self.tags.icon_paste_pending = None;
+                    if !motion::effective_reduce_motion(cx) {
+                        self.tags.icon_paste_pulse = Some((tag.id, chip_now));
+                    }
+                } else if pending_tag != tag.id {
+                    self.tags.icon_paste_pending = None;
+                }
+            }
+            let paste_pulse_alpha = match self.tags.icon_paste_pulse {
+                Some((pulse_tag, started_at))
+                    if pulse_tag == tag.id && !motion::effective_reduce_motion(cx) =>
+                {
+                    let elapsed = chip_now.saturating_duration_since(started_at);
+                    let pulse_duration = Duration::from_millis(120);
+                    if elapsed < pulse_duration {
+                        window.request_animation_frame();
+                        let raw =
+                            (elapsed.as_secs_f32() / pulse_duration.as_secs_f32()).clamp(0.0, 1.0);
+                        Some((1.0 - MOTION.easings.out.sample(raw)).clamp(0.0, 1.0))
+                    } else {
+                        self.tags.icon_paste_pulse = None;
+                        None
+                    }
+                }
+                Some(_) => {
+                    self.tags.icon_paste_pulse = None;
+                    None
+                }
+                None => None,
+            };
             let live_chip = TagChip::new(
                 "tag-editor-live-chip",
                 live_label,
@@ -3527,7 +3581,22 @@ impl SettingsView {
             .icon(current_icon.clone())
             .icon_selector(format!("{EDITOR_LIVE_CHIP_SELECTOR}:icon"))
             .element()
-            .debug_selector(|| EDITOR_LIVE_CHIP_SELECTOR.to_owned());
+            .relative()
+            .debug_selector(|| EDITOR_LIVE_CHIP_SELECTOR.to_owned())
+            .when_some(paste_pulse_alpha, |chip, alpha| {
+                chip.child(
+                    div()
+                        .absolute()
+                        .top(px(-3.0))
+                        .left(px(-3.0))
+                        .right(px(-3.0))
+                        .bottom(px(-3.0))
+                        .rounded(px(TagChipSize::List.metrics().radius + 2.0))
+                        .border_2()
+                        .border_color(color(roles.accent))
+                        .opacity(alpha),
+                )
+            });
 
             let media = editor.media_count().unwrap_or_default();
             let formatted_media = i18n.format_count(media);
@@ -3641,6 +3710,45 @@ impl SettingsView {
                         .on_click(self.tags_click(move || TagsCommand::SetTagCategory(category))),
                 )
             };
+            let category_pills_scroll = categories.len() > 8;
+            let category_strip = div()
+                .id(EDITOR_CATEGORY_SELECTOR)
+                .debug_selector(|| EDITOR_CATEGORY_SELECTOR.to_owned())
+                .role(Role::Group)
+                .aria_label(SharedString::from(editor_text(
+                    "settings.tags.editor.category",
+                )))
+                .flex()
+                .flex_wrap()
+                .gap(px(measures::FILTER_PILL_GAP))
+                .child(cat_choice(
+                    None,
+                    editor_text("settings.tags.editor.noCategory"),
+                    None,
+                ))
+                .children(categories.iter().map(|category| {
+                    cat_choice(
+                        Some(category.id),
+                        category.name.clone(),
+                        category.bg_color.or(category.text_color),
+                    )
+                }));
+            let category_strip: AnyElement = if category_pills_scroll {
+                let two_rows = 2.0 * measures::FILTER_PILL_HEIGHT + measures::FILTER_PILL_GAP + 4.0;
+                div()
+                    .id("tag-editor-category-scroll")
+                    .relative()
+                    .w_full()
+                    .max_h(px(two_rows))
+                    .track_scroll(&self.tags.category_strip_scroll.handle)
+                    .overflow_y_scroll()
+                    .pr(px(6.0))
+                    .child(category_strip)
+                    .child(self.tags.category_strip_scroll.bar_element())
+                    .into_any_element()
+            } else {
+                category_strip.into_any_element()
+            };
             let category_sec = div()
                 .flex()
                 .flex_col()
@@ -3649,30 +3757,7 @@ impl SettingsView {
                     theme,
                     editor_text("settings.tags.editor.category"),
                 ))
-                .child(
-                    div()
-                        .id(EDITOR_CATEGORY_SELECTOR)
-                        .debug_selector(|| EDITOR_CATEGORY_SELECTOR.to_owned())
-                        .role(Role::Group)
-                        .aria_label(SharedString::from(editor_text(
-                            "settings.tags.editor.category",
-                        )))
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(measures::FILTER_PILL_GAP))
-                        .child(cat_choice(
-                            None,
-                            editor_text("settings.tags.editor.noCategory"),
-                            None,
-                        ))
-                        .children(categories.iter().map(|category| {
-                            cat_choice(
-                                Some(category.id),
-                                category.name.clone(),
-                                category.bg_color.or(category.text_color),
-                            )
-                        })),
-                );
+                .child(category_strip);
 
             // 3. Color (Quick Swatches: 2x8 PRESETS + Ghost xs Reset).
             let (cur_text_color, cur_bg_color) = editor.colors();
@@ -4287,6 +4372,16 @@ impl SettingsView {
             .key_context(EDITOR_KEY_CONTEXT)
             .on_action(cx.listener(|view, _: &PasteIcon, _, cx| {
                 let source = icon_source(cx.read_from_clipboard().as_ref());
+                if source != IconSource::Empty {
+                    let current = view
+                        .runtime
+                        .read(cx)
+                        .model()
+                        .tags_page()
+                        .editor()
+                        .and_then(|ed| ed.tag().map(|t| (t.id, t.icon_version)));
+                    view.tags.icon_paste_pending = current;
+                }
                 view.tags_command(TagsCommand::PasteIcon(source), cx);
             }))
             // Capture-phase paste: an image-only clipboard pastes as the tag icon even
@@ -4299,6 +4394,14 @@ impl SettingsView {
                 let source = icon_source(Some(&item));
                 if source != IconSource::Empty {
                     cx.stop_propagation();
+                    let current = view
+                        .runtime
+                        .read(cx)
+                        .model()
+                        .tags_page()
+                        .editor()
+                        .and_then(|ed| ed.tag().map(|t| (t.id, t.icon_version)));
+                    view.tags.icon_paste_pending = current;
                     view.tags_command(TagsCommand::PasteIcon(source), cx);
                 }
             }))

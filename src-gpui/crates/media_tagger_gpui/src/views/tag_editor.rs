@@ -200,7 +200,7 @@ impl TagEditor {
                 input.set_height(Some(layout::LIGHTBOX_FIELD_HEIGHT), cx);
             } else {
                 input.set_chrome(FieldChrome::Bare, cx);
-                input.set_height(Some(layout::INPUT_HEIGHT), cx);
+                input.set_height(Some(layout::BULK_INPUT_HEIGHT), cx);
             }
             input
         });
@@ -847,9 +847,10 @@ impl Render for TagEditor {
             .overflow_y_scroll()
             .flex()
             .flex_wrap()
-            .items_start()
+            .items_center()
             .gap(px(layout::GAP))
-            .p(px(layout::PADDING))
+            .px(px(layout::PADDING))
+            .py(px(layout::BULK_PADDING_Y))
             .min_h(px(visuals.min_height))
             .max_h(px(visuals.max_height))
             .rounded(px(layout::RADIUS))

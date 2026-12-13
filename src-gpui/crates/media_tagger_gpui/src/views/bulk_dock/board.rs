@@ -792,16 +792,13 @@ fn thumbnail(
                         .with_alpha_percent(measures::LOADER_VEIL_PERCENT),
                 ))
                 .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme));
-            if reduce_motion {
-                veil.into_any_element()
-            } else {
-                veil.with_animation(
-                    (loader, "veil"),
-                    Animation::new(THUMBNAIL_LOADER.total()),
-                    |veil, progress| veil.opacity(THUMBNAIL_LOADER.opacity_at_progress(progress)),
-                )
-                .into_any_element()
-            }
+            let reveal = THUMBNAIL_LOADER.with_reduce_motion(reduce_motion);
+            veil.with_animation(
+                (loader, "veil"),
+                Animation::new(reveal.total()),
+                move |veil, progress| veil.opacity(reveal.opacity_at_progress(progress)),
+            )
+            .into_any_element()
         }
         TilePicture::Empty => div().into_any_element(),
     }

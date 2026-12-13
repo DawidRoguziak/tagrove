@@ -1139,12 +1139,14 @@ impl SettingsView {
         move |_, _, cx| runtime::send(&runtime, input(), cx)
     }
 
-    /// Left `232px` Split-Pane navigation rail: `44px` top drag strip with `← Back to
-    /// library`, followed by 3 groups (`General`, `Library`, `System`).
+    /// Split-Pane navigation rail: `232px` on desktop (`>= 768px`), compressed `184px` on
+    /// narrow (`640..768px`), and a compact full-width top navigation strip below `640px`.
     fn sidebar(
         &self,
         i18n: &I18n<'_>,
         theme: Theme,
+        compact: bool,
+        narrow: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1157,12 +1159,24 @@ impl SettingsView {
             div()
                 .flex_none()
                 .h(px(layout::nav::TOPBAR_HEIGHT))
-                .px(px(layout::nav::TOPBAR_PADDING_X))
+                .pl(px(layout::nav::TOPBAR_PADDING_X))
+                .pr(px(if compact {
+                    116.0
+                } else {
+                    layout::nav::TOPBAR_PADDING_X
+                }))
                 .flex()
                 .items_center()
                 .border_b_1()
                 .border_color(color(roles.border_subtle))
-                .when(shape.is_rounded(), |bar| bar.rounded_tl(px(shape.radius))),
+                .when(shape.is_rounded(), |bar| {
+                    let bar = bar.rounded_tl(px(shape.radius));
+                    if compact {
+                        bar.rounded_tr(px(shape.radius))
+                    } else {
+                        bar
+                    }
+                }),
             &self.drag,
         )
         .child(
@@ -1190,22 +1204,24 @@ impl SettingsView {
 
         let mut nav_items: Vec<AnyElement> = Vec::new();
         for (group_index, group) in SettingsGroup::ALL.into_iter().enumerate() {
-            let top_pad = if group_index == 0 {
-                layout::nav::GROUP_LABEL_TOP_FIRST
-            } else {
-                layout::nav::GROUP_LABEL_TOP
-            };
-            nav_items.push(
-                text_step(layout::nav::GROUP_LABEL)
-                    .debug_selector(move || nav_group_selector(group).to_owned())
-                    .pt(px(top_pad))
-                    .pb(px(layout::nav::GROUP_LABEL_BOTTOM))
-                    .px(px(layout::nav::GROUP_LABEL_PADDING_X))
-                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                    .text_color(color(roles.text_muted))
-                    .child(i18n.t(group.label_key()).to_uppercase())
-                    .into_any_element(),
-            );
+            if !compact {
+                let top_pad = if group_index == 0 {
+                    layout::nav::GROUP_LABEL_TOP_FIRST
+                } else {
+                    layout::nav::GROUP_LABEL_TOP
+                };
+                nav_items.push(
+                    text_step(layout::nav::GROUP_LABEL)
+                        .debug_selector(move || nav_group_selector(group).to_owned())
+                        .pt(px(top_pad))
+                        .pb(px(layout::nav::GROUP_LABEL_BOTTOM))
+                        .px(px(layout::nav::GROUP_LABEL_PADDING_X))
+                        .font_weight(weight(TYPOGRAPHY.weight_semibold))
+                        .text_color(color(roles.text_muted))
+                        .child(i18n.t(group.label_key()).to_uppercase())
+                        .into_any_element(),
+                );
+            }
             for &section in group.sections() {
                 let current = section == active;
                 let label = i18n.t(section.label_key());
@@ -1225,25 +1241,28 @@ impl SettingsView {
                 } else {
                     roles.accent
                 };
-                let nav_hover_group = (!current && !danger)
-                    .then(|| SharedString::from(format!("settings-nav-{}", section.id())));
+                let nav_hover_group = SharedString::from(format!("settings-nav-{}", section.id()));
                 let mut icon = Icon::new(section.icon())
                     .size(layout::nav::ICON_SIZE)
                     .color(color(icon_color));
-                if let Some(group_name) = nav_hover_group.clone() {
-                    icon = icon.group_hover_color(group_name, color(roles.text_primary));
+                if !current && !danger {
+                    icon =
+                        icon.group_hover_color(nav_hover_group.clone(), color(roles.text_primary));
                 }
                 let link =
                     text_step(layout::nav::LINK_TEXT)
-                        .id(nav_link_id(section))
+                        .id((nav_link_id(section), usize::from(current)))
                         .debug_selector(move || nav_link_id(section).to_string())
                         .role(Role::Link)
                         .track_focus(handle)
                         .relative()
                         .overflow_hidden()
-                        .w_full()
-                        .h(px(layout::nav::LINK_HEIGHT))
-                        .mb(px(layout::nav::GAP))
+                        .when(!compact, |link| {
+                            link.w_full()
+                                .h(px(layout::nav::LINK_HEIGHT))
+                                .mb(px(layout::nav::GAP))
+                        })
+                        .when(compact, |link| link.h(px(28.0)))
                         .px(px(layout::nav::LINK_PADDING_X))
                         .flex()
                         .items_center()
@@ -1252,7 +1271,7 @@ impl SettingsView {
                         .border_1()
                         .font_weight(weight(TYPOGRAPHY.weight_medium))
                         .cursor_pointer()
-                        .when_some(nav_hover_group, |link, group_name| link.group(group_name))
+                        .group(nav_hover_group)
                         .on_click(cx.listener(move |view, _, window, cx| {
                             view.activate_section(section, window, cx)
                         }))
@@ -1311,14 +1330,17 @@ impl SettingsView {
                             ))
                         });
                 let link = if current {
+                    let active_bg = color(roles.bg_elevated);
+                    let active_text = color(if danger {
+                        roles.danger
+                    } else {
+                        roles.text_primary
+                    });
                     link.aria_selected(true)
-                        .bg(color(roles.bg_elevated))
+                        .bg(active_bg)
                         .border_color(color(roles.border_subtle))
-                        .text_color(color(if danger {
-                            roles.danger
-                        } else {
-                            roles.text_primary
-                        }))
+                        .text_color(active_text)
+                        .hover(move |style| style.bg(active_bg).text_color(active_text))
                 } else if danger {
                     let hover = color(roles.danger_subtle);
                     link.border_color(gpui::transparent_black())
@@ -1343,30 +1365,49 @@ impl SettingsView {
             .aria_label(SharedString::from(i18n.t("workspace.settingsNavigation")))
             .track_scroll(&self.nav_scroll)
             .overflow_y_scroll()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .px(px(layout::nav::PADDING_X))
-            .pt(px(layout::nav::PADDING_TOP))
-            .pb(px(layout::nav::PADDING_BOTTOM))
+            .when(!compact, |nav| {
+                nav.flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .px(px(layout::nav::PADDING_X))
+                    .pt(px(layout::nav::PADDING_TOP))
+                    .pb(px(layout::nav::PADDING_BOTTOM))
+            })
+            .when(compact, |nav| {
+                nav.max_h(px(104.0))
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(4.0))
+                    .px(px(layout::nav::PADDING_X))
+                    .py(px(8.0))
+            })
             .children(nav_items)
             .child(self.nav_scroll_bar.element(&self.nav_scroll));
 
+        let sidebar_width = if narrow { 184.0 } else { layout::SIDEBAR_WIDTH };
         div()
             .debug_selector(|| SIDEBAR_SELECTOR.to_owned())
             .flex_none()
-            .w(px(layout::SIDEBAR_WIDTH))
-            .h_full()
+            .when(!compact, |rail| {
+                rail.w(px(sidebar_width))
+                    .h_full()
+                    .border_r_1()
+                    .when(shape.is_rounded(), |rail| {
+                        rail.rounded_tl(px(shape.radius))
+                            .rounded_bl(px(shape.radius))
+                    })
+            })
+            .when(compact, |rail| {
+                rail.w_full().border_b_1().when(shape.is_rounded(), |rail| {
+                    rail.rounded_tl(px(shape.radius))
+                        .rounded_tr(px(shape.radius))
+                })
+            })
             .flex()
             .flex_col()
             .bg(color(roles.bg_sidebar))
-            .border_r_1()
             .border_color(color(roles.border_subtle))
-            .when(shape.is_rounded(), |rail| {
-                rail.rounded_tl(px(shape.radius))
-                    .rounded_bl(px(shape.radius))
-            })
             .child(back_topbar)
             .child(nav)
             .into_any_element()
@@ -1993,6 +2034,7 @@ impl SettingsView {
                 focus_visible,
                 theme,
             )
+            .min_w(px(180.0))
             .on_click(move |_, _, cx| runtime::send(&runtime, RuntimeInput::SetTheme(choice), cx))
             .child(preview)
             .child(Self::choice_label(
@@ -2032,6 +2074,7 @@ impl SettingsView {
                 focus_visible,
                 theme,
             )
+            .min_w(px(140.0))
             .on_click(move |_, _, cx| {
                 runtime::send(&runtime, RuntimeInput::SetPalette(palette), cx)
             })
@@ -2073,6 +2116,7 @@ impl SettingsView {
                 }),
             )
             .flex()
+            .flex_wrap()
             .gap(px(measures::GAP))
             .children(
                 mode_cards
@@ -2096,6 +2140,7 @@ impl SettingsView {
                     view.step_palette(false, window, cx)
                 }))
                 .flex()
+                .flex_wrap()
                 .gap(px(measures::PALETTE_GAP))
                 .children(
                     palette_cards
@@ -2409,7 +2454,7 @@ impl SettingsView {
         &self,
         i18n: &I18n<'_>,
         theme: Theme,
-        _window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = theme.tokens();
@@ -2507,8 +2552,9 @@ impl SettingsView {
                     view.open_link(link, window, cx);
                 }))
         });
-        let open_error = self.link_opening.failed_url().map(|_| {
-            div().mt(px(10.0)).child(
+        let open_error = Alert::animated_slot(
+            "settings-about-open-error-slot",
+            self.link_opening.failed_url().map(|_| {
                 Alert::new(ABOUT_OPEN_ERROR_SELECTOR, "")
                     .debug_selector(ABOUT_OPEN_ERROR_SELECTOR)
                     .tone(media_tagger_client::controls::AlertTone::Error)
@@ -2527,9 +2573,12 @@ impl SettingsView {
                                     .child(i18n.t(about::OPEN_ERROR_KEY)),
                             )
                             .child(self.link_address.clone()),
-                    ),
-            )
-        });
+                    )
+            }),
+            window,
+            cx,
+        )
+        .map(|alert| div().mt(px(10.0)).child(alert));
         let links_body = div()
             .flex()
             .flex_col()
@@ -2758,7 +2807,10 @@ impl Render for SettingsView {
         let roles = &tokens.roles;
         let shape = window_frame::shape(window, cx);
 
-        let sidebar = self.sidebar(&i18n, theme, window, cx);
+        let viewport_width = f32::from(window.viewport_size().width);
+        let compact = viewport_width < 640.0;
+        let narrow = !compact && viewport_width < 768.0;
+        let sidebar = self.sidebar(&i18n, theme, compact, narrow, window, cx);
 
         // Only the active page is rendered.
         let page = self.page(cx);
@@ -2822,6 +2874,13 @@ impl Render for SettingsView {
             &self.drag,
         );
 
+        let content_padding_x = if compact {
+            16.0
+        } else if narrow {
+            20.0
+        } else {
+            layout::CONTENT_PADDING_X
+        };
         let body = div()
             .id(BODY_SELECTOR)
             .debug_selector(|| BODY_SELECTOR.to_owned())
@@ -2829,34 +2888,34 @@ impl Render for SettingsView {
             .overflow_y_scroll()
             .flex_1()
             .min_h_0()
-            .px(px(layout::CONTENT_PADDING_X))
+            .px(px(content_padding_x))
             .pt(px(layout::CONTENT_PADDING_TOP))
             .pb(px(layout::PAGE_PADDING_BOTTOM))
             .child(page_element)
             .child(self.scroll_bar.element(&self.scroll));
 
-        // Window controls overlay sits over the top-right of the 44 px canvas drag bar,
-        // drawn after `body` so Tab moves from Sidebar -> Page controls -> Window controls.
         let canvas = div()
             .relative()
             .flex_1()
             .min_w_0()
-            .h_full()
+            .when(!compact, |canvas| canvas.h_full())
+            .when(compact, |canvas| canvas.min_h_0().w_full())
             .flex()
             .flex_col()
             .bg(color(roles.bg_canvas))
             .when(shape.is_rounded(), |canvas| {
-                canvas
-                    .rounded_tr(px(shape.radius))
-                    .rounded_br(px(shape.radius))
+                if compact {
+                    canvas
+                        .rounded_bl(px(shape.radius))
+                        .rounded_br(px(shape.radius))
+                } else {
+                    canvas
+                        .rounded_tr(px(shape.radius))
+                        .rounded_br(px(shape.radius))
+                }
             })
-            .child(topbar)
-            .child(body)
-            .child(chrome::window_controls_overlay(
-                &i18n,
-                theme,
-                chrome::window_state(window),
-            ));
+            .when(!compact, |canvas| canvas.child(topbar))
+            .child(body);
 
         let mut dialogs: Vec<AnyElement> = self.dialogs(&i18n, theme, cx).into();
         // The resolver before the delete confirmation that lies over it.
@@ -2872,13 +2931,22 @@ impl Render for SettingsView {
         }
         dialogs.push(self.category_delete_dialog(&i18n, theme, cx));
 
+        // Window controls overlay sits at the top-right corner of the window across both
+        // desktop split-pane and compact stacked layouts, drawn after `canvas` so Tab
+        // moves from Sidebar -> Page controls -> Window controls.
         div()
             .key_context(KeyContext::Settings.name())
             .relative()
             .size_full()
             .flex()
+            .when(compact, |root| root.flex_col())
             .child(sidebar)
             .child(canvas)
+            .child(chrome::window_controls_overlay(
+                &i18n,
+                theme,
+                chrome::window_state(window),
+            ))
             // In a box of no size: the dialogs draw themselves over the window.
             .child(div().absolute().size_0().children(dialogs))
     }

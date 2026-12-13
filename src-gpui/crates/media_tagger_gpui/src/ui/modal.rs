@@ -153,9 +153,10 @@ impl ModalState {
             hooks::busy_for(Busy::ModalFade, duration);
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(duration).await;
-                this.update(cx, |state, cx| {
+                this.update_in(cx, |state, window, cx| {
                     if state.presence.finish(generation) {
                         cx.notify();
+                        window.refresh();
                     }
                 })
                 .ok();
@@ -179,6 +180,7 @@ impl ModalState {
             layers::release(layer, self.restore_focus.clone(), window, cx);
         }
         cx.notify();
+        window.refresh();
     }
 
     /// `closeOnEscape` (default true).

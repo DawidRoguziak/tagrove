@@ -1479,3 +1479,335 @@ mod v3_primitives {
         assert!(cx.debug_bounds("empty-cta").is_some());
     }
 }
+
+mod qa_audit_regressions {
+    use std::time::Duration;
+
+    use gpui::{
+        div, prelude::*, px, Context, Entity, Modifiers, MouseButton, TestAppContext,
+        VisualTestContext, Window,
+    };
+    use media_tagger_client::{
+        controls::{AlertTone, SliderRange},
+        prefs::MotionPreference,
+        theme::ThemeName,
+    };
+    use media_tagger_gpui::ui::{
+        self,
+        alert::Alert,
+        button::Button,
+        layers,
+        modal::{Modal, ModalState},
+        motion,
+        segmented::{SegmentedControl, SegmentedOption},
+        slider::{Slider, SliderEvent},
+        theme::app_root,
+    };
+
+    struct FastClickSliderHost {
+        slider: Entity<Slider>,
+        values: Vec<f64>,
+    }
+
+    impl FastClickSliderHost {
+        fn new(cx: &mut Context<Self>) -> Self {
+            let slider = cx.new(|cx| Slider::new(SliderRange::new(0.0, 100.0), 20.0, "v", cx));
+            cx.subscribe(&slider, |this, _, event: &SliderEvent, cx| {
+                let SliderEvent::Input(v) = *event;
+                this.values.push(v);
+                this.slider.update(cx, |s, cx| s.set_value(v, cx));
+            })
+            .detach();
+            Self {
+                slider,
+                values: Vec::new(),
+            }
+        }
+    }
+
+    impl Render for FastClickSliderHost {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            app_root(layers::root(cx), ThemeName::Dark).child(
+                div()
+                    .debug_selector(|| "fast-slider-wrap".into())
+                    .w(px(200.0))
+                    .p(px(20.0))
+                    .child(self.slider.clone()),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn fast_click_on_slider_ends_drag_immediately_without_mouse_move(cx: &mut TestAppContext) {
+        cx.update(ui::init);
+        let window = cx.add_window(|_, cx| FastClickSliderHost::new(cx));
+        let host = window.root(cx).expect("host");
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+
+        let wrap = cx.debug_bounds("fast-slider-wrap").expect("wrap");
+        let at = gpui::point(wrap.origin.x + px(120.0), wrap.center().y);
+        cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+
+        assert!(
+            !host.read_with(&cx, |h, cx| h.slider.read(cx).is_dragging()),
+            "Slider::is_dragging() must clear immediately on fast-click MouseUp"
+        );
+        assert!(
+            !host.read_with(&cx, |h, _| h.values.is_empty()),
+            "fast click still commits the clicked slider value"
+        );
+    }
+
+    /// An owner that does NOT `cx.observe(&modal)` must still have its closing modal
+    /// unmount cleanly after the 110ms fade timer fires, without leaving a dead `.occlude()`.
+    struct UnobservedModalHost {
+        modal: Entity<ModalState>,
+        under_clicks: usize,
+    }
+
+    impl UnobservedModalHost {
+        fn new(cx: &mut Context<Self>) -> Self {
+            Self {
+                modal: cx.new(ModalState::new),
+                under_clicks: 0,
+            }
+        }
+    }
+
+    impl Render for UnobservedModalHost {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            app_root(layers::root(cx), ThemeName::Dark)
+                .child(
+                    Button::new("under-btn", "Under")
+                        .debug_selector("under-btn")
+                        .on_click(cx.listener(|this, _, _, _| this.under_clicks += 1)),
+                )
+                .child(
+                    Modal::new("unobserved-modal", &self.modal)
+                        .label("Test")
+                        .child(
+                            div()
+                                .debug_selector(|| "unobserved-modal-body".into())
+                                .child("body"),
+                        ),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn unobserved_modal_unmounts_after_close_timer_and_never_leaves_dead_occlude(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            ui::init(cx);
+            motion::set_active(MotionPreference::Full, cx);
+        });
+        let window = cx.add_window(|_, cx| UnobservedModalHost::new(cx));
+        let host = window.root(cx).expect("host");
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+
+        cx.update(|window, cx| {
+            host.update(cx, |h, cx| {
+                h.modal.update(cx, |m, cx| m.set_open(true, window, cx));
+            });
+        });
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("unobserved-modal-body").is_some());
+
+        // Close the modal and advance past the 110ms exit timer without calling cx.notify() on host.
+        cx.update(|window, cx| {
+            host.update(cx, |h, cx| {
+                h.modal.update(cx, |m, cx| m.set_open(false, window, cx));
+            });
+        });
+        cx.executor().advance_clock(Duration::from_millis(160));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+
+        assert!(
+            cx.debug_bounds("unobserved-modal-body").is_none(),
+            "closing modal must unmount cleanly even when owner does not observe ModalState"
+        );
+        let under = cx.debug_bounds("under-btn").expect("under-btn");
+        cx.simulate_click(under.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            host.read_with(&cx, |h, _| h.under_clicks),
+            1,
+            "clicks under the closed modal must not be swallowed by a stale .occlude()"
+        );
+    }
+
+    struct SegmentedInterruptHost {
+        control: Entity<SegmentedControl>,
+    }
+
+    impl SegmentedInterruptHost {
+        fn new(cx: &mut Context<Self>) -> Self {
+            let options = vec![
+                SegmentedOption::new("a", "Alpha"),
+                SegmentedOption::new("b", "Beta"),
+                SegmentedOption::new("c", "Gamma"),
+            ];
+            let control =
+                cx.new(|cx| SegmentedControl::new("group", options, Some("a".into()), cx));
+            Self { control }
+        }
+    }
+
+    impl Render for SegmentedInterruptHost {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            app_root(layers::root(cx), ThemeName::Dark)
+                .child(div().p(px(16.0)).child(self.control.clone()))
+        }
+    }
+
+    #[gpui::test]
+    fn segmented_control_reverses_from_in_flight_position_when_interrupted(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            ui::init(cx);
+            motion::set_active(MotionPreference::Full, cx);
+        });
+        let window = cx.add_window(|_, cx| SegmentedInterruptHost::new(cx));
+        let host = window.root(cx).expect("host");
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+
+        let at_a = f32::from(
+            cx.debug_bounds("segmented-highlight")
+                .expect("highlight at A")
+                .origin
+                .x,
+        );
+
+        // Start sliding A -> C.
+        host.update(&mut cx, |h, cx| {
+            h.control
+                .update(cx, |c, cx| c.set_value(Some("c".into()), cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+
+        // Advance 25ms (<110ms): highlight is partway between A and C.
+        cx.executor().advance_clock(Duration::from_millis(25));
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+        let mid_x = f32::from(
+            cx.debug_bounds("segmented-highlight")
+                .expect("highlight mid-flight")
+                .origin
+                .x,
+        );
+        assert!(
+            mid_x > at_a,
+            "highlight moved right from A: at_a={at_a}, mid_x={mid_x}"
+        );
+
+        // Interrupt back to A before reaching C.
+        host.update(&mut cx, |h, cx| {
+            h.control
+                .update(cx, |c, cx| c.set_value(Some("a".into()), cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+        let after_interrupt_x = f32::from(
+            cx.debug_bounds("segmented-highlight")
+                .expect("highlight after interrupt")
+                .origin
+                .x,
+        );
+        assert!(
+            after_interrupt_x <= mid_x + 1.0,
+            "interrupted A->C->A must reverse from mid-flight ({mid_x}), not jump forward to C ({after_interrupt_x})"
+        );
+    }
+
+    struct AlertSlotHost {
+        shown: bool,
+    }
+
+    impl Render for AlertSlotHost {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let slot = Alert::animated_slot(
+                "slot-test",
+                self.shown.then(|| {
+                    Alert::new("slot-alert", "Something went wrong")
+                        .tone(AlertTone::Error)
+                        .debug_selector("slot-alert")
+                }),
+                window,
+                cx,
+            );
+            app_root(layers::root(cx), ThemeName::Dark).child(
+                div()
+                    .debug_selector(|| "slot-wrapper".into())
+                    .children(slot),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn inline_alert_slot_fades_out_over_100ms_and_snaps_on_reduce_motion(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            ui::init(cx);
+            motion::set_active(MotionPreference::Full, cx);
+        });
+        let window = cx.add_window(|_, _| AlertSlotHost { shown: true });
+        let host = window.root(cx).expect("host");
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("slot-alert").is_some());
+        let open_h = f32::from(cx.debug_bounds("slot-wrapper").expect("wrap").size.height);
+        assert!(open_h > 20.0);
+
+        // Dismiss: selector drops immediately, fading copy stays present during 100ms exit.
+        host.update(&mut cx, |h, cx| {
+            h.shown = false;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("slot-alert").is_none());
+        let mid_h = f32::from(cx.debug_bounds("slot-wrapper").expect("wrap").size.height);
+        assert!(mid_h > 20.0, "fading alert stays mounted during 100ms exit");
+
+        // After 100ms exit finishes, slot collapses cleanly to 0px.
+        cx.executor().advance_clock(Duration::from_millis(120));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+        let closed_h = f32::from(cx.debug_bounds("slot-wrapper").expect("wrap").size.height);
+        assert_eq!(
+            closed_h, 0.0,
+            "slot must collapse to 0px once exit fade completes"
+        );
+
+        // Under Reduce motion, dismissal collapses in 0ms immediately.
+        cx.update(|_, cx| motion::set_active(MotionPreference::Reduce, cx));
+        host.update(&mut cx, |h, cx| {
+            h.shown = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("slot-alert").is_some());
+        host.update(&mut cx, |h, cx| {
+            h.shown = false;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let instant_h = f32::from(cx.debug_bounds("slot-wrapper").expect("wrap").size.height);
+        assert_eq!(instant_h, 0.0, "reduce motion must collapse alert in 0ms");
+    }
+}

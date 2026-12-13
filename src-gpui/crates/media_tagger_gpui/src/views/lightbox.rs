@@ -1148,6 +1148,8 @@ impl LightboxView {
             ModalMotion::POPOVER,
             now,
         );
+        self.scripted = false;
+        self.script = None;
         let Some(session) = &mut self.session else {
             return;
         };
@@ -1174,6 +1176,8 @@ impl LightboxView {
             layers::forget(layer, cx);
         }
         self.confirm_timer = None;
+        self.scripted = false;
+        self.script = None;
         self.session = None;
         self.shown = None;
         self.last_disclosure_asset = None;
@@ -2720,7 +2724,7 @@ impl Render for LightboxView {
                 )
             })
             .child(dialog);
-        let delete_popover = self.delete_popover(&frame, cx);
+        let delete_popover = self.delete_popover(&frame, window, cx);
         div()
             .child(
                 deferred(anchored().position(frame.window_origin).child(overlay))

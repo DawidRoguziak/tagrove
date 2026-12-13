@@ -366,8 +366,8 @@ impl RenderOnce for Disclosure {
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
-                    .min_w_0()
                     .gap(px(visuals.left_gap))
                     .child(
                         Icon::new(IconName::ChevronRight)
@@ -377,7 +377,7 @@ impl RenderOnce for Disclosure {
                     )
                     .child(
                         div()
-                            .min_w_0()
+                            .flex_none()
                             .font_family(fonts::SANS)
                             .text_size(px(visuals.title_size))
                             .line_height(px(visuals.title_line_height))
@@ -391,7 +391,8 @@ impl RenderOnce for Disclosure {
                 trigger.child(
                     div()
                         .min_w_0()
-                        .overflow_hidden()
+                        .flex_shrink(1.0)
+                        .truncate()
                         .when_some(self.summary_selector, |el, selector| {
                             el.debug_selector(move || selector.to_string())
                         })
@@ -404,7 +405,6 @@ impl RenderOnce for Disclosure {
                         } else {
                             visuals.summary
                         }))
-                        .whitespace_nowrap()
                         .child(summary),
                 )
             })

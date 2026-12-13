@@ -439,6 +439,12 @@ impl ColorPicker {
         }
     }
 
+    /// Whether the user is actively dragging the 2D saturation/value field or the hue/alpha
+    /// slider. Consumers skip colour-transition animations (`0ms`) while this returns `true`.
+    pub fn is_dragging(&self, cx: &App) -> bool {
+        self.dragging || self.hue.read(cx).is_dragging() || self.alpha.read(cx).is_dragging()
+    }
+
     /// Drops a drag in progress, of the field or of a slider, without a change and
     /// without a commit. The owner calls it when it hides the picker or reuses it for
     /// something else: the release of a drag that began before may come while the picker

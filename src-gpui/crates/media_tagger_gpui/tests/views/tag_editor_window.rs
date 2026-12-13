@@ -27,6 +27,7 @@ use media_tagger_gpui::{
 };
 
 struct Host {
+    runtime: Entity<Runtime>,
     editor: Entity<TagEditor>,
     events: Vec<TagEditorEvent>,
 }
@@ -38,13 +39,14 @@ impl Host {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let editor = cx.new(|cx| TagEditor::new(runtime, props, window, cx));
+        let editor = cx.new(|cx| TagEditor::new(runtime.clone(), props, window, cx));
         cx.subscribe(&editor, |host, _, event, cx| {
             host.events.push(event.clone());
             cx.notify();
         })
         .detach();
         Self {
+            runtime,
             editor,
             events: Vec::new(),
         }
@@ -500,4 +502,82 @@ fn only_a_focused_field_is_scrolled_into_view(cx: &mut TestAppContext) {
     fx.settle();
     assert!(fx.input_focused());
     assert!(field_in_view(&mut fx), "the focused field is revealed");
+}
+
+/// Regression (Priority 1): TagEditor autocomplete popover animates enter (130ms) and exit
+/// (90ms), settles to zero idle animation frames, and snaps in 0ms under Reduced Motion.
+#[gpui::test]
+fn tag_editor_autocomplete_popover_animates_enter_exit_and_honors_reduced_motion(
+    cx: &mut TestAppContext,
+) {
+    use media_tagger_client::prefs::MotionPreference;
+    use std::time::Duration;
+
+    let mut fx = Fixture::new(props(&[]), cx);
+    let editor = fx.editor();
+
+    // Focus and type to open autocomplete popover: animates enter for 130ms.
+    fx.cx.update(|window, cx| {
+        let handle = editor.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    });
+    fx.settle();
+    fx.type_text("ca");
+    assert_eq!(fx.suggestions(), ["cat", "car"]);
+    assert!(
+        fx.cx.update(|_, cx| editor.read(cx).popup_animating(cx)),
+        "autocomplete popover animates on enter"
+    );
+    fx.cx.executor().advance_clock(Duration::from_millis(140));
+    fx.settle();
+    assert!(
+        !fx.cx.update(|_, cx| editor.read(cx).popup_animating(cx)),
+        "enter animation settles after 130ms"
+    );
+
+    // Escape closes popover with a 90ms exit fade.
+    fx.key("escape");
+    assert!(
+        fx.cx.update(|_, cx| editor.read(cx).popup_present()),
+        "popover stays mounted while fading out"
+    );
+    assert!(
+        fx.cx.update(|_, cx| editor.read(cx).popup_animating(cx)),
+        "popover animates on exit"
+    );
+    assert!(
+        fx.cx.debug_bounds(tag_editor::LIST_SELECTOR).is_none(),
+        "closing popover drops debug selector immediately"
+    );
+    fx.cx.executor().advance_clock(Duration::from_millis(100));
+    fx.settle();
+    assert!(
+        !fx.cx.update(|_, cx| editor.read(cx).popup_present()),
+        "popover unmounts once 90ms exit settles"
+    );
+
+    // Reduced motion: 0ms enter and exit with zero animation frames.
+    let runtime = fx
+        .window
+        .read_with(&fx.cx, |host, _| host.runtime.clone())
+        .unwrap();
+    fx.cx.update(|_, cx| {
+        runtime.update(cx, |rt, cx| {
+            rt.send(
+                RuntimeInput::SetMotionPreference(MotionPreference::Reduce),
+                cx,
+            )
+        });
+    });
+    fx.settle();
+    fx.type_text("t");
+    assert!(
+        !fx.cx.update(|_, cx| editor.read(cx).popup_animating(cx)),
+        "reduced motion opens popover instantaneously"
+    );
+    fx.key("escape");
+    assert!(
+        !fx.cx.update(|_, cx| editor.read(cx).popup_present()),
+        "reduced motion closes popover instantaneously"
+    );
 }

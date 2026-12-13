@@ -1962,7 +1962,17 @@ fn collapses_for_an_empty_selection_and_is_tall_only_on_the_group_tab() {
         "bulk.panel.tagsMultipleDescription"
     );
     dock.select_tab(DockTab::Group);
-    assert!(dock.tall(&fx.runtime().bulk()));
+    assert!(
+        !dock.tall(&fx.runtime().bulk()),
+        "group tab stays compact while group key is empty"
+    );
+    let effects = dock.set_group_key("trip".into());
+    fx.run_dock(effects);
+    fx.sync_dock(&mut dock);
+    assert!(
+        dock.tall(&fx.runtime().bulk()),
+        "group tab becomes tall once a group key exposes the inline order board"
+    );
 }
 
 /// "clears the selection from the counter"
@@ -2041,7 +2051,7 @@ fn a_tab_picked_while_a_notice_shows_an_empty_selection_stays() {
     fx.sync_dock(&mut dock);
     assert_eq!(dock.tab(), DockTab::Group);
     let view = fx.runtime().bulk();
-    assert!(dock.tall(&view));
+    assert!(!dock.tall(&view));
     assert!(Dock::group_controls_disabled(&view) && Dock::apply_group_disabled(&view));
     dock.tab_key(DockTab::Group, TabKey::Right);
     fx.sync_dock(&mut dock);

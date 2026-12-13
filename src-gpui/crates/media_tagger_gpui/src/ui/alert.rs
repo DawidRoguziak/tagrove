@@ -5,10 +5,13 @@ use gpui::{
 };
 use media_tagger_client::{
     controls::{alert_visuals, AlertTone},
-    theme::Theme,
+    theme::{Theme, MOTION},
 };
 
-use super::theme::{self, color, weight};
+use super::{
+    motion::effective_reduce_motion,
+    theme::{self, color, weight},
+};
 
 #[derive(IntoElement)]
 pub struct Alert {
@@ -18,6 +21,7 @@ pub struct Alert {
     message: SharedString,
     theme: Option<Theme>,
     debug_selector: Option<&'static str>,
+    animate_enter: bool,
     /// What follows the message inside the alert (a Retry button).
     children: Vec<AnyElement>,
 }
@@ -37,8 +41,16 @@ impl Alert {
             message: message.into(),
             theme: None,
             debug_selector: None,
+            animate_enter: true,
             children: Vec::new(),
         }
+    }
+
+    /// Disables the default `140ms` enter animation (when a parent `ModalPresence`
+    /// already drives enter/exit opacity and slide).
+    pub fn animate_enter(mut self, animate: bool) -> Self {
+        self.animate_enter = animate;
+        self
     }
 
     pub fn tone(mut self, tone: AlertTone) -> Self {
@@ -64,18 +76,19 @@ impl Alert {
 }
 
 impl RenderOnce for Alert {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme.unwrap_or_else(|| theme::active(cx));
         let visuals = alert_visuals(theme.tokens(), self.tone);
         let has_title = self.title.is_some();
         let has_message = !self.message.is_empty();
         let has_children = !self.children.is_empty();
-        div()
-            .id(self.id)
+        let alert = div()
+            .id(self.id.clone())
             .role(Role::Alert)
             .when_some(self.debug_selector, |alert, selector| {
                 alert.debug_selector(move || selector.to_owned())
             })
+            .relative()
             .flex()
             .flex_col()
             .rounded(px(visuals.radius))
@@ -114,6 +127,25 @@ impl RenderOnce for Alert {
                         .when(has_message, |body| body.child(self.message))
                         .children(self.children),
                 )
-            })
+            });
+        if self.animate_enter
+            && !effective_reduce_motion(cx)
+            && !MOTION.durations.toast_enter.is_zero()
+        {
+            let now = cx.background_executor().now();
+            let started = *window
+                .use_keyed_state((self.id, "alert-enter"), cx, |_, _| now)
+                .read(cx);
+            let raw = (now.saturating_duration_since(started).as_secs_f32()
+                / MOTION.durations.toast_enter.as_secs_f32())
+            .clamp(0.0, 1.0);
+            if raw < 1.0 {
+                window.request_animation_frame();
+                let progress = MOTION.easings.out.sample(raw);
+                let slide = MOTION.distances.toast_slide_y * (1.0 - progress);
+                return alert.opacity(progress).top(px(slide)).into_any_element();
+            }
+        }
+        alert.into_any_element()
     }
 }

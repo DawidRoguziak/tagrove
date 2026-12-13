@@ -4,15 +4,12 @@
 //!
 //! It is controlled: it asks the owner with `on_change` and shows `checked` as given.
 
-use std::rc::Rc;
+use std::{rc::Rc, time::Instant};
 
-use gpui::{
-    div, prelude::*, px, Animation, AnimationExt as _, App, ElementId, Role, SharedString, Toggled,
-    Window,
-};
+use gpui::{div, prelude::*, px, App, ElementId, Role, SharedString, Toggled, Window};
 use media_tagger_client::{
-    controls::{switch_visuals, SwitchState},
-    theme::{Theme, MOTION},
+    controls::{switch_visuals, SwitchState, TooltipContent, TooltipPlacement},
+    theme::{Rgba, Theme, MOTION},
 };
 
 use super::focus_visible;
@@ -20,6 +17,7 @@ use super::{
     button::keyed_focus_handle,
     motion,
     theme::{self, color, focus_ring, shadows_beneath, RingBorder},
+    tooltip::{TooltipExt, TooltipOptions},
 };
 
 type ChangeHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
@@ -29,7 +27,35 @@ struct SwitchAnim {
     checked: bool,
     from_x: f32,
     to_x: f32,
-    generation: u64,
+    from_track: Rgba,
+    to_track: Rgba,
+    from_border: Rgba,
+    to_border: Rgba,
+    started_at: Instant,
+    animating: bool,
+}
+
+fn mix_rgba(from: Rgba, to: Rgba, eased: f32) -> Rgba {
+    let pct = (eased * 100.0).round().clamp(0.0, 100.0) as u8;
+    let rgb = to.mix_srgb(pct, from);
+    let a = ((u32::from(to.a) * u32::from(pct) + u32::from(from.a) * (100 - u32::from(pct)) + 50)
+        / 100) as u8;
+    Rgba { a, ..rgb }
+}
+
+impl SwitchAnim {
+    fn sample(&self, now: Instant, reduce_motion: bool) -> (f32, Rgba, Rgba, bool) {
+        if !self.animating || reduce_motion || MOTION.durations.snappy.is_zero() {
+            return (self.to_x, self.to_track, self.to_border, false);
+        }
+        let elapsed = now.saturating_duration_since(self.started_at);
+        let raw = (elapsed.as_secs_f32() / MOTION.durations.snappy.as_secs_f32()).clamp(0.0, 1.0);
+        let eased = MOTION.easings.out.sample(raw);
+        let x = self.from_x + (self.to_x - self.from_x) * eased;
+        let track = mix_rgba(self.from_track, self.to_track, eased);
+        let border = mix_rgba(self.from_border, self.to_border, eased);
+        (x, track, border, raw < 1.0)
+    }
 }
 
 #[derive(IntoElement)]
@@ -41,6 +67,8 @@ pub struct Switch {
     text: Option<SharedString>,
     theme: Option<Theme>,
     debug_selector: Option<SharedString>,
+    tooltip: Option<TooltipContent>,
+    tooltip_placement: TooltipPlacement,
     on_change: Option<ChangeHandler>,
 }
 
@@ -55,6 +83,8 @@ impl Switch {
             text: None,
             theme: None,
             debug_selector: None,
+            tooltip: None,
+            tooltip_placement: TooltipPlacement::Top,
             on_change: None,
         }
     }
@@ -79,6 +109,17 @@ impl Switch {
     /// test builds.
     pub fn debug_selector(mut self, selector: impl Into<SharedString>) -> Self {
         self.debug_selector = Some(selector.into());
+        self
+    }
+
+    /// Attaches a Precision Studio tooltip bound to the switch's keyboard focus handle.
+    pub fn tooltip_content(mut self, content: TooltipContent) -> Self {
+        self.tooltip = Some(content);
+        self
+    }
+
+    pub fn tooltip_placement(mut self, placement: TooltipPlacement) -> Self {
+        self.tooltip_placement = placement;
         self
     }
 
@@ -112,31 +153,57 @@ impl RenderOnce for Switch {
         let focus_visible = !self.disabled && focus_visible::ring_shows(&focus_handle, window, cx);
 
         let target_x = visuals.knob_x;
+        let reduce_motion = motion::effective_reduce_motion(cx);
+        let now = cx.background_executor().now();
         let anim_state =
             window.use_keyed_state((self.id.clone(), "switch-anim"), cx, |_, _| SwitchAnim {
                 checked: self.checked,
                 from_x: target_x,
                 to_x: target_x,
-                generation: 0,
+                from_track: visuals.track,
+                to_track: visuals.track,
+                from_border: visuals.border,
+                to_border: visuals.border,
+                started_at: now,
+                animating: false,
             });
-        let anim = anim_state.update(cx, |anim, _| {
-            if anim.checked != self.checked {
-                anim.from_x = if anim.checked {
-                    visuals.knob_offset_on
-                } else {
-                    visuals.knob_offset_off
-                };
-                anim.to_x = target_x;
-                anim.checked = self.checked;
-                anim.generation += 1;
-            }
-            *anim
-        });
+        let (knob_x, track_color, border_color, still_animating) =
+            anim_state.update(cx, |anim, _| {
+                if anim.checked != self.checked {
+                    // Start an interrupted toggle from the current interpolated position and
+                    // colour instead of snapping back to the extreme end.
+                    let (cur_x, cur_track, cur_border, _) = anim.sample(now, reduce_motion);
+                    anim.from_x = cur_x;
+                    anim.to_x = target_x;
+                    anim.from_track = cur_track;
+                    anim.to_track = visuals.track;
+                    anim.from_border = cur_border;
+                    anim.to_border = visuals.border;
+                    anim.started_at = now;
+                    anim.checked = self.checked;
+                    anim.animating = !reduce_motion;
+                } else if !anim.animating {
+                    anim.from_x = target_x;
+                    anim.to_x = target_x;
+                    anim.from_track = visuals.track;
+                    anim.to_track = visuals.track;
+                    anim.from_border = visuals.border;
+                    anim.to_border = visuals.border;
+                }
+                let sampled = anim.sample(now, reduce_motion);
+                if !sampled.3 {
+                    anim.animating = false;
+                }
+                sampled
+            });
+        if still_animating {
+            window.request_animation_frame();
+        }
 
-        let reduce_motion = motion::effective_reduce_motion(cx);
-        let knob_base = div()
+        let knob = div()
             .absolute()
             .top(px(visuals.knob_y))
+            .left(px(knob_x))
             .size(px(visuals.knob_size))
             .rounded(px(visuals.knob_radius))
             .bg(color(visuals.knob))
@@ -145,29 +212,6 @@ impl RenderOnce for Switch {
                 visuals.knob,
                 visuals.opacity,
             ));
-        let knob = if reduce_motion
-            || anim.generation == 0
-            || (anim.from_x - anim.to_x).abs() < f32::EPSILON
-        {
-            knob_base.left(px(target_x)).into_any_element()
-        } else {
-            let (from_x, to_x) = (anim.from_x, anim.to_x);
-            knob_base
-                .left(px(to_x))
-                .with_animation(
-                    (
-                        self.id.clone(),
-                        SharedString::from(format!("switch-knob-{}", anim.generation)),
-                    ),
-                    Animation::new(MOTION.durations.snappy)
-                        .with_easing(|t| MOTION.easings.out.sample(t)),
-                    move |knob, progress| {
-                        let x = from_x + (to_x - from_x) * progress;
-                        knob.left(px(x))
-                    },
-                )
-                .into_any_element()
-        };
 
         let track_radius = visuals.radius.min(visuals.height / 2.0);
         let track = div()
@@ -177,8 +221,8 @@ impl RenderOnce for Switch {
             .h(px(visuals.height))
             .rounded(px(visuals.radius))
             .border_1()
-            .border_color(color(visuals.border))
-            .bg(color(visuals.track))
+            .border_color(color(border_color))
+            .bg(color(track_color))
             .opacity(visuals.opacity)
             .when(!self.disabled, |track| {
                 track.hover(move |style| {
@@ -196,6 +240,8 @@ impl RenderOnce for Switch {
                 ))
             });
         let checked = self.checked;
+        let tooltip_placement = self.tooltip_placement;
+        let tooltip_focus = (!self.disabled).then_some(focus_handle.clone());
         let row = div()
             .id(self.id)
             .role(Role::Switch)
@@ -212,6 +258,13 @@ impl RenderOnce for Switch {
             .when_some(self.text, |row, text| row.child(text))
             .when_some(self.debug_selector, |row, selector| {
                 row.debug_selector(move || selector.to_string())
+            })
+            .when_some(self.tooltip, |row, content| {
+                let mut options = TooltipOptions::new(tooltip_placement);
+                if let Some(handle) = tooltip_focus {
+                    options = options.focus_handle(handle);
+                }
+                row.tooltip_with_options(content, options, cx)
             });
         if self.disabled {
             return row.cursor_not_allowed();

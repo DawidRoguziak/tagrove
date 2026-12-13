@@ -446,7 +446,8 @@
       "queueDelete": "削除をキュー",
       "unmarkDelete": "削除マークを解除",
       "clearAction": "操作をクリア",
-      "lastScanTitle": "前回の重複スキャン"
+      "lastScanTitle": "前回の重複スキャン",
+      "openResolver": "解決画面を開く"
     },
     "dialogs": {
       "clearLibrary": {

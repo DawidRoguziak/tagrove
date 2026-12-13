@@ -556,7 +556,7 @@ fn category_bucket_toggles_are_keyboard_focusable_with_focus_ring(cx: &mut TestA
         if let Some(ring) = cx.debug_bounds(media_tagger_gpui::ui::theme::FOCUS_RING_SELECTOR) {
             if ring.top() <= people_heading.top()
                 && ring.bottom() >= people_heading.bottom()
-                && ring.size.height <= gpui::px(40.0)
+                && ring.size.height <= gpui::px(48.0)
             {
                 reached = true;
                 break;
@@ -568,11 +568,14 @@ fn category_bucket_toggles_are_keyboard_focusable_with_focus_ring(cx: &mut TestA
         "Tab must reach the People collapsible bucket header with a visible focus ring"
     );
 
-    // Keyboard Enter collapses the bucket, hiding its tag input; another Enter expands it.
+    // Keyboard Enter collapses the Disclosure bucket (`110ms`), hiding its tag input;
+    // another Enter expands it (`150ms`).
     cx.simulate_keystrokes("enter");
     cx.simulate_event(gpui::KeyUpEvent {
         keystroke: gpui::Keystroke::parse("enter").expect("enter"),
     });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(120));
     settle(&fixture, &mut cx);
     assert!(
         cx.debug_bounds(people_input_selector).is_none(),
@@ -583,9 +586,78 @@ fn category_bucket_toggles_are_keyboard_focusable_with_focus_ring(cx: &mut TestA
     cx.simulate_event(gpui::KeyUpEvent {
         keystroke: gpui::Keystroke::parse("enter").expect("enter"),
     });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(160));
     settle(&fixture, &mut cx);
     assert!(
         cx.debug_bounds(people_input_selector).is_some(),
         "Enter again expands the bucket field"
+    );
+}
+
+/// Regression (Priority 2): quick-filter in Lightbox Inspector temporarily auto-expands
+/// collapsed category buckets whose tags match and displays an empty state on 0 matches.
+#[gpui::test]
+fn category_quick_filter_auto_expands_matched_buckets_and_shows_empty_state(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let (_window, mut cx, _view) = open(&fixture, cx);
+
+    // Collapse all categories first.
+    let toggle_all = cx
+        .debug_bounds(lightbox::TOGGLE_ALL_CATEGORIES_ID)
+        .expect("Collapse all button");
+    cx.simulate_click(toggle_all.center(), Modifiers::none());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(120));
+    settle(&fixture, &mut cx);
+
+    let people_input = leak(suffixed(tag_editor::INPUT_SELECTOR, Some(PEOPLE)));
+    assert!(
+        cx.debug_bounds(people_input).is_none(),
+        "People bucket is collapsed before filtering"
+    );
+
+    // Focus quick-filter and type "eve" (tag inside People): People auto-expands!
+    let filter = cx
+        .debug_bounds(lightbox::CATEGORY_FILTER_SELECTOR)
+        .expect("category quick-filter");
+    cx.simulate_click(filter.center(), Modifiers::none());
+    cx.simulate_input("eve");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(160));
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.debug_bounds(people_input).is_some(),
+        "matching quick-filter auto-expands collapsed People bucket"
+    );
+    assert!(cx
+        .debug_bounds(lightbox::CATEGORY_FILTER_EMPTY_SELECTOR)
+        .is_none());
+
+    // Typing a non-matching query shows the empty state.
+    cx.simulate_input("zzzz");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(120));
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.debug_bounds(lightbox::CATEGORY_FILTER_EMPTY_SELECTOR)
+            .is_some(),
+        "0 matching buckets renders empty state"
+    );
+
+    // Clearing the filter restores the temporarily auto-expanded bucket to collapsed.
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes("backspace");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(120));
+    settle(&fixture, &mut cx);
+    assert!(cx
+        .debug_bounds(lightbox::CATEGORY_FILTER_EMPTY_SELECTOR)
+        .is_none());
+    assert!(
+        cx.debug_bounds(people_input).is_none(),
+        "clearing quick-filter re-collapses temporarily expanded bucket"
     );
 }

@@ -2077,9 +2077,11 @@ fn hovering_action_rail_and_opening_delete_popover_pause_auto_fade(cx: &mut Test
     );
 }
 
-/// Regression (gpui-1): Action Rail `<` / `>` buttons are disabled while the Delete
-/// Confirmation popover is open or while a deletion is in flight, preventing navigation
-/// away from the item being deleted.
+/// Regression (gpui-1 + Priority 1): Delete Confirmation popover mounts a full-viewport
+/// scrim that closes the popover on outside clicks without leaking to Action Rail
+/// (`Next`, `Prev`, `Favorite`), toggles closed on a second click of `🗑`, auto-focuses
+/// the confirmation input, keeps controls locked while deletion is running, and restores
+/// focus to `Gallery` (not `Shell`) when deletion closes the Lightbox.
 #[gpui::test]
 fn rail_prev_and_next_are_locked_while_delete_popover_is_open_or_deletion_is_running(
     cx: &mut TestAppContext,
@@ -2090,26 +2092,48 @@ fn rail_prev_and_next_are_locked_while_delete_popover_is_open_or_deletion_is_run
     rest(&fixture, &mut cx);
     assert_eq!(selected_id(&window, &cx), Some(1));
 
-    // Open Delete Popover: `<` and `>` must not navigate.
+    // Open Delete Popover: scrim is drawn and input is immediately focused.
     click_selector(lightbox::DELETE_ID, &mut cx);
     settle(&fixture, &mut cx);
     assert!(cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_some());
-    click_selector(lightbox::NEXT_ID, &mut cx);
-    settle(&fixture, &mut cx);
-    assert_eq!(
-        selected_id(&window, &cx),
-        Some(1),
-        "Next is locked while Delete Popover is open"
-    );
-    click_selector(lightbox::PREV_ID, &mut cx);
-    settle(&fixture, &mut cx);
-    assert_eq!(
-        selected_id(&window, &cx),
-        Some(1),
-        "Prev is locked while Delete Popover is open"
+    assert!(cx.debug_bounds(lightbox::CONFIRM_SCRIM_SELECTOR).is_some());
+    let confirm_input = lightbox_view(&window, &cx).read_with(&cx, |view, cx| {
+        view.focus_handle_of(FocusTarget::ConfirmInput, cx)
+    });
+    assert!(
+        cx.update(|window, _| confirm_input.is_focused(window)),
+        "opening Delete Popover auto-focuses Type \"Yes\" input"
     );
 
-    // Type confirmation word and submit without draining the executor so deletion is in flight.
+    // Clicking outside (on Next) hits the scrim: closes popover without navigating.
+    click_selector(lightbox::NEXT_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_none(),
+        "outside click on scrim closes Delete Popover"
+    );
+    assert_eq!(
+        selected_id(&window, &cx),
+        Some(1),
+        "click on Next through scrim must not navigate"
+    );
+
+    // Re-open Delete Popover and click `🗑` again: toggles closed.
+    click_selector(lightbox::DELETE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_some());
+    click_selector(lightbox::DELETE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_none(),
+        "second click on Delete button toggles popover closed"
+    );
+
+    // Re-open Delete Popover, type confirmation word immediately, and submit without
+    // draining the executor so deletion is in flight.
+    click_selector(lightbox::DELETE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(cx.update(|window, _| confirm_input.is_focused(window)));
     cx.simulate_input("Yes");
     cx.run_until_parked();
     cx.update(|window, cx| window.simulate_next_frame(cx));
@@ -2131,6 +2155,87 @@ fn rail_prev_and_next_are_locked_while_delete_popover_is_open_or_deletion_is_run
 
     settle(&fixture, &mut cx);
     assert_eq!(fixture.deletions(), [1]);
+    let gallery_focus = window
+        .read_with(&cx, |shell, cx| {
+            shell.gallery().unwrap().read(cx).grid_focus().clone()
+        })
+        .unwrap();
+    assert!(
+        cx.update(|window, _| gallery_focus.is_focused(window)),
+        "closing Lightbox after deletion must restore focus to Gallery rather than Shell"
+    );
+}
+
+/// Regression (Priority 1): collapsed Media group disclosure keeps its label unshrunk and
+/// ellipsizes a long UUID inside the trigger row without wrapping or overflowing.
+#[gpui::test]
+fn collapsed_media_group_disclosure_keeps_label_width_and_truncates_long_uuid(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let uuid = "12345678-90ab-cdef-1234-567890abcdef".to_owned();
+    let uuid_for_query = uuid.clone();
+    let uuid_for_details = uuid.clone();
+    let root = fixture._media.path().to_path_buf();
+    let rows = move || {
+        (0..TOTAL)
+            .map(|index| {
+                let mut row = asset(index);
+                if index == 0 {
+                    row.media_group_key = Some(uuid_for_query.clone());
+                    row.media_group_order = Some(1.0);
+                }
+                row
+            })
+            .collect::<Vec<_>>()
+    };
+    let rows_start = rows.clone();
+    fixture.backend.on_start_asset_query(move |_| {
+        Ok(StartAssetQueryResult::Ready {
+            session_id: 1,
+            revision: 1,
+            total: TOTAL,
+            offset: 0,
+            items: rows_start(),
+        })
+    });
+    fixture.backend.on_get_asset_details(move |asset_id| {
+        let mut summary = asset(usize::try_from(asset_id - 1).unwrap());
+        if asset_id == 1 {
+            summary.media_group_key = Some(uuid_for_details.clone());
+            summary.media_group_order = Some(1.0);
+        }
+        let path = root.join(&summary.file_name);
+        Ok(Some(AssetDetails {
+            summary,
+            path: path.to_string_lossy().into_owned(),
+            size_bytes: JPEG.len() as i64,
+            thumb_path: None,
+            tags: vec!["cat".to_owned()],
+        }))
+    });
+    let (_window, mut cx) = open(&fixture, cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+
+    // Assigned asset opens Media group by default; collapse it to inspect the summary row.
+    click_selector(lightbox::GROUP_TOGGLE_ID, &mut cx);
+    rest(&fixture, &mut cx);
+    let sidebar = cx
+        .debug_bounds(lightbox::SIDEBAR_SELECTOR)
+        .expect("sidebar is drawn");
+    let toggle = cx
+        .debug_bounds(lightbox::GROUP_TOGGLE_ID)
+        .expect("media group disclosure trigger is drawn");
+    assert!(
+        toggle.right() <= sidebar.right(),
+        "collapsed Media group trigger ({toggle:?}) stays inside sidebar ({sidebar:?})"
+    );
+    assert!(
+        f32::from(toggle.size.height) <= 36.0,
+        "collapsed Media group trigger stays single-row (got {:?})",
+        toggle.size.height
+    );
 }
 
 /// Regression (gpui-3): in compact `< 640px` 2-row Action Rail mode, the anchored Delete

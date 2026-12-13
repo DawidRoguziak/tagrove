@@ -433,6 +433,7 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
                 view.update(cx, |view, cx| view.open_link(AboutLink::Source, window, cx));
             })
             .expect("the window is open");
+        headless.cx.advance_clock(Duration::from_millis(150));
         headless.settle();
         let text = headless.cx.update(|cx| {
             view.read(cx)

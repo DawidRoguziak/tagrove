@@ -48,8 +48,8 @@ use gpui::{
 use media_tagger_client::{
     controls::{
         category_badge_colors, color_picker::ColorPickerTexts, rgba_of, tag_chip_colors,
-        ButtonSize, ButtonVariant, DisclosureStyle, FocusRing, SpinnerSize, TagChipSize,
-        TooltipContent, TooltipPlacement,
+        ButtonSize, ButtonVariant, FocusRing, SpinnerSize, TagChipSize, TooltipContent,
+        TooltipPlacement,
     },
     i18n::{I18n, Language, Params},
     icons::IconName,
@@ -69,7 +69,7 @@ use media_tagger_client::{
     },
     tagging::{SuggestionPlacement, TagEditorVariant},
     text::FieldChrome,
-    theme::{Theme, RADII, TYPOGRAPHY},
+    theme::{Rgba, Theme, MOTION, RADII, TYPOGRAPHY},
 };
 use media_tagger_core::models::{TagCategory, TagCategoryFilter, TagCategoryMove, TagInfo};
 
@@ -368,6 +368,44 @@ struct CategoryRename {
     input: Entity<TextInput>,
 }
 
+/// Active `80ms` discrete colour settle for the Tag Editor header's Live Tag Chip
+/// (`docs/design/motion.md` §2: `0ms` during slider drag / typing / reduced motion).
+#[derive(Clone, Copy)]
+struct LiveChipColorAnim {
+    tag_id: i64,
+    from_bg: Rgba,
+    to_bg: Rgba,
+    from_text: Rgba,
+    to_text: Rgba,
+    started_at: Instant,
+    animating: bool,
+}
+
+impl LiveChipColorAnim {
+    fn mix(from: Rgba, to: Rgba, eased: f32) -> Rgba {
+        let pct = (eased * 100.0).round().clamp(0.0, 100.0) as u8;
+        let rgb = to.mix_srgb(pct, from);
+        let a =
+            ((u32::from(to.a) * u32::from(pct) + u32::from(from.a) * (100 - u32::from(pct)) + 50)
+                / 100) as u8;
+        Rgba { a, ..rgb }
+    }
+
+    fn sample(&self, now: Instant, instant: bool) -> (Rgba, Rgba, bool) {
+        if !self.animating || instant || MOTION.durations.micro.is_zero() {
+            return (self.to_bg, self.to_text, false);
+        }
+        let elapsed = now.saturating_duration_since(self.started_at);
+        let raw = (elapsed.as_secs_f32() / MOTION.durations.micro.as_secs_f32()).clamp(0.0, 1.0);
+        let eased = MOTION.easings.out.sample(raw);
+        (
+            Self::mix(self.from_bg, self.to_bg, eased),
+            Self::mix(self.from_text, self.to_text, eased),
+            raw < 1.0,
+        )
+    }
+}
+
 /// What the page keeps of the tags page.
 pub(super) struct TagsState {
     new_category: Entity<TextInput>,
@@ -411,6 +449,7 @@ pub(super) struct TagsState {
     /// The editor the modal showed last, for the dialog that fades out.
     last_editor: Option<TagModal>,
     parts: Option<EditorParts>,
+    live_chip_anim: Option<LiveChipColorAnim>,
     body_scroll: ScrollArea,
     language: Option<Language>,
 }
@@ -587,6 +626,7 @@ impl TagsState {
             tag_delete_snapshot: ModalSnapshot::new(),
             last_editor: None,
             parts: None,
+            live_chip_anim: None,
             body_scroll: ScrollArea::new(),
             language: Some(i18n.language()),
         };
@@ -1518,8 +1558,10 @@ impl SettingsView {
     }
 
     /// Basic-mode "Reset" colour button: clears custom background and text colour so the
-    /// tag returns cleanly to its category/theme default.
-    fn reset_editor_colors(&mut self, cx: &mut Context<Self>) {
+    /// tag returns cleanly to its category/theme default. Because resetting disables the
+    /// Reset button itself, move focus onto the dialog container so focus stays trapped
+    /// inside `TagEditorDialog` instead of falling out to the shell.
+    fn reset_editor_colors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tags_command(
             TagsCommand::SetTagColor {
                 slot: ColorSlot::Background,
@@ -1535,6 +1577,8 @@ impl SettingsView {
             cx,
         );
         self.tags_command(TagsCommand::CommitTagColors, cx);
+        let modal_focus = self.tags.modal.focus_handle(cx);
+        window.focus(&modal_focus, cx);
     }
 
     fn toggle_category_colors(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
@@ -1745,14 +1789,6 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self
-            .tags
-            .rename
-            .as_ref()
-            .is_some_and(|rename| !rename.input.read(cx).focus_handle(cx).is_focused(window))
-        {
-            self.tags.rename = None;
-        }
         self.publish_tags_viewport(cx);
         self.keep_tag_rows_sized(window, cx);
         let maintenance = self.runtime.read(cx).model().tags_page().maintenance();
@@ -1865,6 +1901,20 @@ impl SettingsView {
                                 view.cancel_category_rename(id, window, cx)
                             },
                         ))
+                        // Cancel inline rename on pointer clicks outside the input inside the
+                        // window, without relying on `is_focused(window)` in `render()` (which
+                        // would discard edits on OS window deactivation / `Alt+Tab`).
+                        .on_mouse_down_out(cx.listener(move |view, _, _, cx| {
+                            if view
+                                .tags
+                                .rename
+                                .as_ref()
+                                .is_some_and(|rename| rename.id == id)
+                            {
+                                view.tags.rename = None;
+                                cx.notify();
+                            }
+                        }))
                         .child(hooks::target(
                             Target::Control(&format!("tags-category-{id}-rename-field")),
                             input,
@@ -2002,7 +2052,10 @@ impl SettingsView {
             })
             .collect();
 
-        // Category default colour drawer below the list, animated with shared `Disclosure`.
+        // Category default colour drawer below the list: animate the entire drawer (header +
+        // pickers) together inside one height-clipped container driven by
+        // `category_colors_disclosure` so closing collapses smoothly to 0px with zero 34px
+        // header jump.
         let drawer = drawer_present
             .then(|| {
                 let (cat_id, cat_name) = self.tags.colors_snapshot.clone()?;
@@ -2012,6 +2065,67 @@ impl SettingsView {
                 let is_this_open = open == Some(cat_id);
                 let title = format!("{} · {}", i18n.t("tooltips.categoryColors"), cat_name);
                 let view_handle = cx.entity().downgrade();
+                let (drawer_open, drawer_animating, drawer_opacity, drawer_measured) = {
+                    let state = self.tags.category_colors_disclosure.read(cx);
+                    (
+                        state.is_open(),
+                        state.is_animating(cx),
+                        state.opacity(cx),
+                        state.measured_height(),
+                    )
+                };
+                if drawer_animating {
+                    window.request_animation_frame();
+                }
+                let header_bar = div()
+                    .id("tags-category-colors-disclosure")
+                    .role(Role::Button)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(8.0))
+                    .h(px(34.0))
+                    .px(px(measures::CATEGORY_DRAWER_PADDING_X))
+                    .cursor_pointer()
+                    .hover({
+                        let hover_bg = color(roles.bg_hover);
+                        move |el| el.bg(hover_bg)
+                    })
+                    .on_click(move |_, window, cx| {
+                        view_handle
+                            .update(cx, |view, cx| {
+                                let next_open = !is_this_open;
+                                if next_open {
+                                    view.tags.colors_open = Some(cat_id);
+                                    view.tags
+                                        .category_colors_disclosure
+                                        .update(cx, |s, cx| s.set_open(true, window, cx));
+                                } else {
+                                    view.tags.colors_open = None;
+                                    view.tags
+                                        .category_colors_disclosure
+                                        .update(cx, |s, cx| s.set_open(false, window, cx));
+                                }
+                                view.sync_tags(window, cx);
+                                cx.notify();
+                            })
+                            .ok();
+                    })
+                    .child(
+                        Icon::new(IconName::ChevronRight)
+                            .size(12.0)
+                            .rotate_turns(0.25 * drawer_opacity)
+                            .color(color(roles.text_muted)),
+                    )
+                    .child(
+                        text_step(TYPOGRAPHY.label_md)
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(weight(TYPOGRAPHY.weight_medium))
+                            .text_color(color(roles.text_primary))
+                            .child(title),
+                    );
                 let pickers_panel = div()
                     .when(is_this_open, |el| {
                         el.debug_selector({
@@ -2042,65 +2156,61 @@ impl SettingsView {
                                 .child(picker)
                         }),
                     );
-                let drawer_opacity = self.tags.category_colors_disclosure.read(cx).opacity(cx);
+                let measure_cell = drawer_measured.clone();
+                let measure = canvas(
+                    move |laid, _, _| {
+                        let h = f32::from(laid.size.height);
+                        if h > 0.0 {
+                            measure_cell.set(Some(h));
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0();
                 let fade_bg = if is_this_open {
                     roles.bg_sidebar
                 } else {
                     roles.bg_surface
                 };
+                let inner = div()
+                    .relative()
+                    .flex_none()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(header_bar)
+                    .child(pickers_panel)
+                    .when(drawer_opacity < 1.0, |el| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .bg(color(fade_bg))
+                                .opacity(1.0 - drawer_opacity),
+                        )
+                    })
+                    .child(measure);
                 Some(
                     div()
                         .debug_selector(|| CATEGORY_COLORS_DRAWER_SELECTOR.to_owned())
                         .relative()
                         .w_full()
+                        .flex()
+                        .flex_col()
                         .border_t_1()
                         .border_color(color(roles.border_subtle))
                         .bg(color(roles.bg_sidebar))
                         .rounded_b(px(layout::group_card::RADIUS))
-                        .child(
-                            Disclosure::new(
-                                "tags-category-colors-disclosure",
-                                &self.tags.category_colors_disclosure,
-                                title,
-                            )
-                            .style(DisclosureStyle::Flush)
-                            .fade_surface(fade_bg)
-                            .theme(theme)
-                            .on_toggle(move |next_open, window, cx| {
-                                view_handle
-                                    .update(cx, |view, cx| {
-                                        if next_open {
-                                            view.tags.colors_open = Some(cat_id);
-                                            view.tags
-                                                .category_colors_disclosure
-                                                .update(cx, |s, cx| s.set_open(true, window, cx));
-                                        } else {
-                                            view.tags.colors_open = None;
-                                            view.tags
-                                                .category_colors_disclosure
-                                                .update(cx, |s, cx| s.set_open(false, window, cx));
-                                        }
-                                        view.sync_tags(window, cx);
-                                        cx.notify();
-                                    })
-                                    .ok();
-                            })
-                            .child(pickers_panel),
+                        .when(
+                            (drawer_animating || !drawer_open) && drawer_opacity < 1.0,
+                            |el| {
+                                let target = drawer_measured.get().unwrap_or(0.0);
+                                el.h(px((target * drawer_opacity).round()))
+                                    .overflow_hidden()
+                            },
                         )
-                        // Dissolve the drawer header bar seamlessly into the card while closing
-                        // without blocking clicks that re-open it mid-transition.
-                        .when(!is_this_open && drawer_opacity < 1.0, |el| {
-                            el.child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .right_0()
-                                    .h(px(34.0))
-                                    .bg(color(roles.bg_surface))
-                                    .opacity(1.0 - drawer_opacity),
-                            )
-                        }),
+                        .child(inner),
                 )
             })
             .flatten();
@@ -3356,12 +3466,56 @@ impl SettingsView {
             } else {
                 draft_name_trimmed.to_owned()
             };
-            let chip_colors = tag_chip_colors(
+            let target_colors = tag_chip_colors(
                 preview_style,
                 roles,
                 (roles.bg_elevated, roles.text_primary),
                 roles.bg_surface,
             );
+            let picker_dragging = self.tags.parts.as_ref().is_some_and(|p| {
+                p.background.read(cx).is_dragging(cx) || p.text.read(cx).is_dragging(cx)
+            });
+            let instant_chip = picker_dragging || motion::effective_reduce_motion(cx);
+            let chip_now = cx.background_executor().now();
+            let (shown_bg, shown_text, chip_animating) = match self.tags.live_chip_anim.as_mut() {
+                Some(anim) if anim.tag_id == tag.id => {
+                    if anim.to_bg != target_colors.background || anim.to_text != target_colors.text
+                    {
+                        let (cur_bg, cur_text, _) = anim.sample(chip_now, instant_chip);
+                        anim.from_bg = cur_bg;
+                        anim.to_bg = target_colors.background;
+                        anim.from_text = cur_text;
+                        anim.to_text = target_colors.text;
+                        anim.started_at = chip_now;
+                        anim.animating = !instant_chip;
+                    }
+                    let sampled = anim.sample(chip_now, instant_chip);
+                    if !sampled.2 {
+                        anim.animating = false;
+                    }
+                    sampled
+                }
+                _ => {
+                    self.tags.live_chip_anim = Some(LiveChipColorAnim {
+                        tag_id: tag.id,
+                        from_bg: target_colors.background,
+                        to_bg: target_colors.background,
+                        from_text: target_colors.text,
+                        to_text: target_colors.text,
+                        started_at: chip_now,
+                        animating: false,
+                    });
+                    (target_colors.background, target_colors.text, false)
+                }
+            };
+            if chip_animating {
+                window.request_animation_frame();
+            }
+            let chip_colors = media_tagger_client::controls::TagChipColors {
+                background: shown_bg,
+                text: shown_text,
+                ..target_colors
+            };
             let live_chip = TagChip::new(
                 "tag-editor-live-chip",
                 live_label,
@@ -3553,7 +3707,9 @@ impl SettingsView {
                                 i18n.t("tooltips.defaultThemeColorHint"),
                             ))
                             .tooltip_placement(TooltipPlacement::Top)
-                            .on_click(cx.listener(|view, _, _, cx| view.reset_editor_colors(cx))),
+                            .on_click(cx.listener(
+                                |view, _, window, cx| view.reset_editor_colors(window, cx),
+                            )),
                         )),
                 )
                 .children(

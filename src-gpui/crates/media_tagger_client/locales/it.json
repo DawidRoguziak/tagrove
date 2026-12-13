@@ -446,7 +446,8 @@
       "queueDelete": "Accoda eliminazione",
       "unmarkDelete": "Annulla eliminazione",
       "clearAction": "Cancella azione",
-      "lastScanTitle": "Ultima scansione duplicati"
+      "lastScanTitle": "Ultima scansione duplicati",
+      "openResolver": "Apri risolutore"
     },
     "dialogs": {
       "clearLibrary": {

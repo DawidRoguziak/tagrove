@@ -399,8 +399,17 @@ impl Button {
             disabled: self.disabled,
         };
         let size = self.resolved_size();
+        let effective_variant = if self.pressed == Some(true)
+            && matches!(
+                self.variant,
+                ButtonVariant::Default | ButtonVariant::Ghost | ButtonVariant::Secondary
+            ) {
+            ButtonVariant::GhostActive
+        } else {
+            self.variant
+        };
         let mut visuals = match self.content {
-            Content::Label(_) => button_visuals_for(theme.tokens(), self.variant, size, state),
+            Content::Label(_) => button_visuals_for(theme.tokens(), effective_variant, size, state),
             Content::Icon { kind, .. } => {
                 icon_button_visuals_for(theme.tokens(), kind, size, state)
             }

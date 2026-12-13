@@ -58,6 +58,14 @@ impl ModalMotion {
         exit_ease: MOTION.easings.ease_in,
         enter_slide_y: MOTION.distances.popover_slide_y,
     };
+    /// Non-blocking toast and alert banners (`140ms out / 100ms in`, `+8px -> 0` slide).
+    pub const TOAST: Self = Self {
+        entrance: MOTION.durations.toast_enter,
+        exit: Duration::from_millis(100),
+        ease: MOTION.easings.out,
+        exit_ease: MOTION.easings.ease_in,
+        enter_slide_y: MOTION.distances.toast_slide_y,
+    };
 }
 
 impl Default for ModalMotion {

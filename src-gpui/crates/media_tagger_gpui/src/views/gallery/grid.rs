@@ -228,6 +228,9 @@ pub struct TileParams<'a> {
     pub selected: bool,
     pub hovered: bool,
     pub hover_generation: u64,
+    /// Non-interactive opacity (`0.0..=1.0`) while quick-action controls fade out over
+    /// `80ms` after pointer leave (`None` when settled).
+    pub hover_exit_opacity: Option<f32>,
     pub i18n: &'a I18n<'a>,
     pub theme: Theme,
     pub on_hover: HoverHandler,
@@ -251,6 +254,7 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
         selected,
         hovered,
         hover_generation,
+        hover_exit_opacity,
         i18n,
         theme,
         on_hover,
@@ -324,31 +328,31 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
         // starts the delay again.
         TilePicture::Loading => {
             let loader = ElementId::NamedInteger("gallery-tile-loader".into(), asset.id as u64);
-            tile.child(
-                div()
-                    .debug_selector(move || loader_selector(index))
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(inner_radius))
-                    .bg(color(
-                        roles
-                            .bg_input
-                            .with_alpha_percent(tile_layout::LOADER_VEIL_PERCENT),
-                    ))
-                    .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme))
-                    .with_animation(
-                        (loader, "veil"),
-                        Animation::new(THUMBNAIL_LOADER.total()),
-                        |veil, progress| {
-                            veil.opacity(THUMBNAIL_LOADER.opacity_at_progress(progress))
-                        },
-                    ),
-            )
+            let veil = div()
+                .debug_selector(move || loader_selector(index))
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(inner_radius))
+                .bg(color(
+                    roles
+                        .bg_input
+                        .with_alpha_percent(tile_layout::LOADER_VEIL_PERCENT),
+                ))
+                .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme));
+            if crate::ui::motion::effective_reduce_motion(cx) {
+                tile.child(veil)
+            } else {
+                tile.child(veil.with_animation(
+                    (loader, "veil"),
+                    Animation::new(THUMBNAIL_LOADER.total()),
+                    |veil, progress| veil.opacity(THUMBNAIL_LOADER.opacity_at_progress(progress)),
+                ))
+            }
         }
         TilePicture::Empty => tile,
     };
@@ -402,9 +406,9 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
         tile
     };
 
-    // Top-left 20×20 checkbox quick action (persistent when selected; mounted only when
-    // selected or hovered so unhovered tiles keep no invisible hitboxes or `TitleKeeper`s;
-    // 80ms opacity fade on hover, zero scale/translate, never calling `busy_for`).
+    // Top-left 20×20 checkbox quick action (persistent when selected; mounted when
+    // selected, hovered, or fading out over `80ms` after hover leave; fading-out elements
+    // carry no hitboxes or tooltips).
     let checkbox: Option<AnyElement> = if selected || hovered {
         let checkbox_label = i18n.t(if selected {
             "tooltips.deselectItem"
@@ -477,12 +481,23 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
                 .into_any_element()
         })
     } else {
-        None
+        hover_exit_opacity.map(|fade| {
+            div()
+                .absolute()
+                .left(px(tile_layout::SELECTION_MARK_INSET))
+                .top(px(tile_layout::SELECTION_MARK_INSET))
+                .size(px(tile_layout::SELECTION_MARK_SIZE))
+                .rounded(px(tile_layout::SELECTION_MARK_RADIUS))
+                .bg(color(overlay.checkbox_scrim))
+                .border_1()
+                .border_color(color(overlay.checkbox_border))
+                .opacity(fade)
+                .into_any_element()
+        })
     };
 
     // Top-right 24×24 favorite button quick action (persistent filled heart when favorited;
-    // mounted only when favorited or hovered so unhovered tiles keep no invisible hitboxes
-    // or `TitleKeeper`s; 80ms opacity fade on hover, zero scale/translate, no `busy_for`).
+    // mounted when favorited, hovered, or fading out over `80ms` after hover leave).
     let is_favorite = asset.is_favorite;
     let favorite: Option<AnyElement> = if is_favorite || hovered {
         let favorite_label = i18n.t(if is_favorite {
@@ -558,7 +573,26 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
                 .into_any_element()
         })
     } else {
-        None
+        hover_exit_opacity.map(|fade| {
+            div()
+                .absolute()
+                .right(px(tile_layout::CHIP_INSET))
+                .top(px(tile_layout::CHIP_INSET))
+                .size(px(tile_layout::FAVORITE_BUTTON_SIZE))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(tile_layout::FAVORITE_BUTTON_RADIUS))
+                .bg(color(overlay.favorite_scrim))
+                .opacity(fade)
+                .child(
+                    Icon::new(IconName::Heart)
+                        .size(tile_layout::FAVORITE_ICON_SIZE)
+                        .filled(false)
+                        .color(color(overlay.favorite_idle_icon)),
+                )
+                .into_any_element()
+        })
     };
 
     let tile = tile.children(checkbox).children(favorite);
@@ -626,9 +660,11 @@ pub fn placeholder(
 /// The backplate behind a run of `lanes` adjacent tiles of one media group: `+4px` outset,
 /// `r=12px` (`RADII.lg`), `accent_subtle` fill + `1px accent_border`, with Tier 2 tooltip
 /// on the exposed rim (`docs/design/tooltips.md` §6.3).
+#[allow(clippy::too_many_arguments)]
 pub fn group_plate(
     first_index: usize,
     lanes: usize,
+    group_total: usize,
     size: f32,
     gap: f32,
     i18n: &I18n<'_>,
@@ -640,7 +676,7 @@ pub fn group_plate(
     let width = lanes as f32 * size + lanes.saturating_sub(1) as f32 * gap + 2.0 * outset;
     let title = i18n.t_with(
         "tooltips.mediaGroupCount",
-        &Params::new().with("count", lanes.to_string()),
+        &Params::new().with("count", group_total.to_string()),
     );
     div()
         .id(("gallery-group-plate", first_index))
@@ -793,7 +829,7 @@ impl RenderOnce for RetryButton {
             .items_center()
             .h(px(error_banner::BUTTON_HEIGHT))
             .px(px(rest.padding_x))
-            .rounded(px(error_banner::BUTTON_HEIGHT / 2.0))
+            .rounded(px(RADII.sm))
             .border_1()
             .border_color(color(rest.border))
             .bg(color(rest.background))
@@ -811,7 +847,7 @@ impl RenderOnce for RetryButton {
             .when(focus_visible, |button| {
                 button.child(focus_ring(
                     rest.focus_ring,
-                    error_banner::BUTTON_HEIGHT / 2.0,
+                    RADII.sm,
                     RingBorder::all(rest.border_width),
                 ))
             })

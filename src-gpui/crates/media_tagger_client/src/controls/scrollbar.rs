@@ -185,6 +185,7 @@ struct Showing {
 pub struct OverlayScrollbar {
     scrollable: bool,
     dragging: bool,
+    reduced_motion: bool,
     showing: Option<Showing>,
 }
 
@@ -218,6 +219,12 @@ impl OverlayScrollbar {
 
     pub fn dragging(&self) -> bool {
         self.dragging
+    }
+
+    /// Under reduced motion, appear and fade transitions collapse to `0ms` while keeping
+    /// the [`OVERLAY_HOLD`] visibility window after activity.
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        self.reduced_motion = reduced;
     }
 
     /// The content was scrolled, or the pointer moved over the scroller. Returns
@@ -275,13 +282,20 @@ impl OverlayScrollbar {
         let Some(showing) = self.showing.filter(|_| self.scrollable) else {
             return 0.0;
         };
+        let rest = now.saturating_sub(showing.active);
+        if self.reduced_motion {
+            return if self.dragging || rest < OVERLAY_HOLD {
+                1.0
+            } else {
+                0.0
+            };
+        }
         let progress = ease_out_cubic(ratio(now.saturating_sub(showing.since), OVERLAY_APPEAR));
         let appeared = if progress >= 1.0 {
             1.0
         } else {
             showing.from + (1.0 - showing.from) * progress
         };
-        let rest = now.saturating_sub(showing.active);
         let opacity = if self.dragging || rest <= OVERLAY_HOLD {
             appeared
         } else {
@@ -305,8 +319,15 @@ impl OverlayScrollbar {
     /// bar costs neither.
     pub fn deadline(&self, now: Duration) -> Option<OverlayWake> {
         let showing = self.showing.filter(|_| self.scrollable)?;
-        let appearing = showing.from < 1.0 && now.saturating_sub(showing.since) < OVERLAY_APPEAR;
         let rest = now.saturating_sub(showing.active);
+        if self.reduced_motion {
+            return if self.dragging || rest >= OVERLAY_HOLD {
+                None
+            } else {
+                Some(OverlayWake::At(showing.active + OVERLAY_HOLD))
+            };
+        }
+        let appearing = showing.from < 1.0 && now.saturating_sub(showing.since) < OVERLAY_APPEAR;
         if self.dragging || rest < OVERLAY_HOLD {
             return if appearing {
                 Some(OverlayWake::NextFrame)
@@ -749,5 +770,18 @@ mod tests {
                 crate::gallery::scrollbar::visuals::scrollbar_visuals(theme.tokens()).thumb
             );
         }
+    }
+
+    #[test]
+    fn reduced_motion_snaps_overlay_scrollbar_without_animation_frames() {
+        let mut bar = OverlayScrollbar::new();
+        bar.set_scrollable(true);
+        bar.set_reduced_motion(true);
+        let t0 = Duration::from_millis(100);
+        assert!(bar.activity(t0));
+        assert_eq!(bar.opacity(t0), 1.0);
+        assert_eq!(bar.deadline(t0), Some(OverlayWake::At(t0 + OVERLAY_HOLD)));
+        assert_eq!(bar.opacity(t0 + OVERLAY_HOLD), 0.0);
+        assert_eq!(bar.deadline(t0 + OVERLAY_HOLD), None);
     }
 }

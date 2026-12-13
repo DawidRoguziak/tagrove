@@ -19,17 +19,22 @@
 //! The view lives as long as the gallery view; its session state (focus, open list,
 //! active item) goes with it, the draft stays in the runtime.
 
-use std::{rc::Rc, sync::Arc};
+use std::{
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
-    actions, deferred, div, prelude::*, px, relative, Animation, AnimationExt as _, AnyElement,
-    App, Context, Div, Entity, FocusHandle, Focusable, FontWeight, HighlightStyle, KeyBinding,
-    MouseButton, Role, SharedString, Stateful, StyledText, Subscription, WeakEntity, Window,
+    actions, deferred, div, prelude::*, px, relative, AnyElement, App, Context, Div, Entity,
+    FocusHandle, Focusable, FontWeight, HighlightStyle, KeyBinding, MouseButton, Role,
+    SharedString, Stateful, StyledText, Subscription, Task, WeakEntity, Window,
 };
 use media_tagger_client::{
     controls::{AlertTone, ButtonVariant, TagChipSize, TooltipContent, TooltipPlacement},
     i18n::{I18n, Language, Params},
     icons::IconName,
+    overlay::{ModalMotion, ModalPresence},
     probe::Busy,
     runtime::RuntimeInput,
     search::{
@@ -43,7 +48,7 @@ use media_tagger_client::{
     shell::{search_row, tools_row},
     shortcuts::{ShortcutCommand, SHORTCUTS},
     text::{Edit, FieldChrome},
-    theme::{Theme, MOTION, RADII, TYPOGRAPHY},
+    theme::{Theme, RADII, TYPOGRAPHY},
 };
 
 use super::tag_list::TagListModal;
@@ -64,8 +69,8 @@ use crate::{
             TagLook,
         },
         text_input::{actions as field_actions, TextInput, TextInputEvent},
-        theme::{self, box_shadows, color, fading_shadows},
-        tooltip::TooltipExt,
+        theme::{self, color, fading_shadows},
+        tooltip::{TooltipExt, TooltipOptions},
     },
 };
 
@@ -153,6 +158,19 @@ pub fn init(cx: &mut App) {
     cx.bind_keys(key_bindings());
 }
 
+struct SearchPopupSnapshot {
+    items: Arc<[TagSuggestion]>,
+    decor: Vec<OptionDecor>,
+    active: Option<usize>,
+}
+
+#[derive(Clone)]
+struct ValidationSnapshot {
+    selector: &'static str,
+    tone: AlertTone,
+    message: String,
+}
+
 pub struct SearchBar {
     runtime: Entity<Runtime>,
     input: Entity<TextInput>,
@@ -168,10 +186,15 @@ pub struct SearchBar {
     language: Language,
     /// The draft has chips, so the input shows no placeholder.
     chips_shown: bool,
-    /// Tracks popover open transitions to trigger the 130ms entrance animation and
-    /// `Busy::UiTransition`.
-    popup_was_open: bool,
-    popup_enter_generation: u64,
+    /// Popover open/close animation (`130ms`/`90ms`, `-4px -> 0`, `Busy::UiTransition`).
+    popup_presence: ModalPresence,
+    popup_started: Instant,
+    popup_timer: Option<Task<()>>,
+    popup_snapshot: Option<SearchPopupSnapshot>,
+    /// Validation/notice banner enter/exit animation (`140ms`/`100ms`, `+8px -> 0`).
+    validation_presence: ModalPresence,
+    validation_timer: Option<Task<()>>,
+    validation_snapshot: Option<ValidationSnapshot>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -298,6 +321,8 @@ impl SearchBar {
             }
         })
         .detach();
+        let started = cx.background_executor().now();
+        let reduced = effective_reduce_motion(cx);
         Self {
             runtime,
             input,
@@ -308,8 +333,23 @@ impl SearchBar {
             frame_focus: cx.focus_handle(),
             language,
             chips_shown,
-            popup_was_open: false,
-            popup_enter_generation: 0,
+            popup_presence: ModalPresence::new(
+                false,
+                reduced,
+                ModalMotion::POPOVER,
+                Duration::ZERO,
+            ),
+            popup_started: started,
+            popup_timer: None,
+            popup_snapshot: None,
+            validation_presence: ModalPresence::new(
+                false,
+                reduced,
+                ModalMotion::TOAST,
+                Duration::ZERO,
+            ),
+            validation_timer: None,
+            validation_snapshot: None,
             _subscriptions: subscriptions,
         }
     }
@@ -457,16 +497,80 @@ impl SearchBar {
         self.run(effects, window, cx);
     }
 
+    fn popup_now(&self, cx: &App) -> Duration {
+        cx.background_executor()
+            .now()
+            .saturating_duration_since(self.popup_started)
+    }
+
+    /// Whether the search autocomplete popover is currently drawn (open or fading out).
+    pub fn popup_present(&self) -> bool {
+        self.popup_presence.is_present()
+    }
+
+    /// Whether the search autocomplete popover is animating in or out.
+    pub fn popup_animating(&self, cx: &App) -> bool {
+        self.popup_presence.is_present() && !self.popup_presence.is_settled(self.popup_now(cx))
+    }
+
+    fn sync_popup_presence(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.popup_now(cx);
+        let open = self.combobox.popup();
+        self.popup_presence
+            .set_reduced_motion(effective_reduce_motion(cx));
+        if let Some((generation, duration)) = self.popup_presence.set_open(open, now) {
+            hooks::busy_for(Busy::UiTransition, duration);
+            self.popup_timer = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(duration).await;
+                this.update_in(cx, |view, window, cx| {
+                    if view.popup_presence.finish(generation) {
+                        if !view.popup_presence.is_present() {
+                            view.popup_snapshot = None;
+                        }
+                        cx.notify();
+                        window.refresh();
+                    }
+                })
+                .ok();
+            }));
+        }
+        if !self.popup_presence.is_present() {
+            self.popup_snapshot = None;
+        }
+    }
+
+    fn sync_validation_presence(
+        &mut self,
+        open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let now = self.popup_now(cx);
+        self.validation_presence
+            .set_reduced_motion(effective_reduce_motion(cx));
+        if let Some((generation, duration)) = self.validation_presence.set_open(open, now) {
+            self.validation_timer = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(duration).await;
+                this.update_in(cx, |view, window, cx| {
+                    if view.validation_presence.finish(generation) {
+                        if !view.validation_presence.is_present() {
+                            view.validation_snapshot = None;
+                        }
+                        cx.notify();
+                        window.refresh();
+                    }
+                })
+                .ok();
+            }));
+        }
+        if !self.validation_presence.is_present() {
+            self.validation_snapshot = None;
+        }
+    }
+
     /// Runs what the combobox asks for.
     fn run(&mut self, effects: Vec<ComboboxEffect>, window: &mut Window, cx: &mut Context<Self>) {
-        let open_now = self.combobox.popup();
-        if open_now && !self.popup_was_open {
-            self.popup_enter_generation = self.popup_enter_generation.wrapping_add(1);
-            if !effective_reduce_motion(cx) {
-                hooks::busy_for(Busy::UiTransition, MOTION.durations.popover_enter);
-            }
-        }
-        self.popup_was_open = open_now;
+        self.sync_popup_presence(window, cx);
         for effect in effects {
             match effect {
                 ComboboxEffect::Suggest(input) => self.send(RuntimeInput::Suggestions(input), cx),
@@ -626,72 +730,119 @@ impl SearchBar {
     }
 
     /// The validation message at the bottom of the island, while a submit was refused;
-    /// else the search's notice until the draft changes.
-    pub fn validation(&self, i18n: &I18n<'_>, cx: &App) -> Option<AnyElement> {
-        let search = self.runtime.read(cx).model().search();
-        let Some(error) = search.validation_error() else {
-            let SearchNotice::TagRemoved { name } = search.notice()?;
-            return Some(
-                div()
-                    .debug_selector(|| NOTICE_SELECTOR.to_owned())
-                    .pt(px(layout::alert::PADDING_TOP))
-                    .child(
-                        Alert::new(
-                            NOTICE_SELECTOR,
-                            i18n.t_with(
-                                "search.notices.tagRemoved",
-                                &Params::new().with("name", name),
-                            ),
-                        )
-                        .tone(AlertTone::Info),
-                    )
-                    .into_any_element(),
-            );
+    /// else the search's notice until the draft changes. Animates enter (`140ms`) and
+    /// exit (`100ms`) with `toast_slide_y` (`+8px -> 0`).
+    pub fn validation(
+        &mut self,
+        i18n: &I18n<'_>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let current = {
+            let search = self.runtime.read(cx).model().search();
+            if let Some(error) = search.validation_error() {
+                Some(ValidationSnapshot {
+                    selector: VALIDATION_SELECTOR,
+                    tone: AlertTone::Error,
+                    message: i18n.t(error.i18n_key()),
+                })
+            } else {
+                search
+                    .notice()
+                    .map(|SearchNotice::TagRemoved { name }| ValidationSnapshot {
+                        selector: NOTICE_SELECTOR,
+                        tone: AlertTone::Info,
+                        message: i18n.t_with(
+                            "search.notices.tagRemoved",
+                            &Params::new().with("name", name),
+                        ),
+                    })
+            }
         };
+        let open = current.is_some();
+        if let Some(snapshot) = current {
+            self.validation_snapshot = Some(snapshot);
+        }
+        self.sync_validation_presence(open, window, cx);
+        if !self.validation_presence.is_present() {
+            return None;
+        }
+        let snapshot = self.validation_snapshot.as_ref()?;
+        let now = self.popup_now(cx);
+        let opacity = self.validation_presence.opacity(now);
+        let offset_y = self.validation_presence.translate_y(now);
+        if !self.validation_presence.is_settled(now) {
+            window.request_animation_frame();
+        }
+        let selector = snapshot.selector;
         Some(
             div()
-                .debug_selector(|| VALIDATION_SELECTOR.to_owned())
+                .relative()
+                .when(open, |el| el.debug_selector(move || selector.to_owned()))
+                .when(offset_y != 0.0, |el| el.top(px(offset_y)))
+                .opacity(opacity)
                 .pt(px(layout::alert::PADDING_TOP))
                 .child(
-                    Alert::new(VALIDATION_SELECTOR, i18n.t(error.i18n_key()))
-                        .tone(AlertTone::Error),
+                    Alert::new(selector, snapshot.message.clone())
+                        .tone(snapshot.tone)
+                        .animate_enter(false),
                 )
                 .into_any_element(),
         )
     }
 
     fn suggestion_list(
-        &self,
+        &mut self,
         decor: Vec<OptionDecor>,
         theme: Theme,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> AnyElement {
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.popup_presence.is_present() {
+            return None;
+        }
+        let now = self.popup_now(cx);
+        let open = self.combobox.popup() && self.popup_presence.is_open();
+        if open {
+            self.popup_snapshot = Some(SearchPopupSnapshot {
+                items: self.combobox.items().clone(),
+                decor,
+                active: self.combobox.active(),
+            });
+        }
+        let snapshot = self.popup_snapshot.as_ref()?;
+        let opacity = self.popup_presence.opacity(now);
+        let offset_y = self.popup_presence.translate_y(now);
+        if !self.popup_presence.is_settled(now) {
+            window.request_animation_frame();
+        }
         let this = cx.entity().downgrade();
         let max_height = list::max_height(f32::from(window.viewport_size().height));
         let tokens = theme.tokens();
         let roles = &tokens.roles;
-        let reduce_motion = effective_reduce_motion(cx);
         let body = suggestion_list_body(
             SuggestionListIds {
                 label: self.suggestion_list_label(cx),
                 list: LIST_SELECTOR,
                 option: "search-suggestion",
                 option_selector,
+                open,
             },
-            self.combobox.items(),
-            decor,
-            self.combobox.active(),
+            &snapshot.items,
+            snapshot.decor.clone(),
+            snapshot.active,
             theme,
             &self.suggestions_scroll,
             Rc::new({
                 let this = this.clone();
                 move |index, window, cx| {
-                    this.update(cx, |this, cx| {
-                        let effects = this.combobox.pick_at(index);
-                        this.run(effects, window, cx);
-                    })
-                    .ok();
+                    if open {
+                        this.update(cx, |this, cx| {
+                            let effects = this.combobox.pick_at(index);
+                            this.run(effects, window, cx);
+                        })
+                        .ok();
+                    }
                 }
             }),
         )
@@ -702,7 +853,9 @@ impl SearchBar {
 
         let syntax_bar = div()
             .id(SYNTAX_BAR_SELECTOR)
-            .debug_selector(|| SYNTAX_BAR_SELECTOR.to_owned())
+            .when(open, |el| {
+                el.debug_selector(|| SYNTAX_BAR_SELECTOR.to_owned())
+            })
             .flex()
             .flex_wrap()
             .items_center()
@@ -721,7 +874,9 @@ impl SearchBar {
                 let hover_border = roles.border_strong;
                 div()
                     .id(SharedString::from(format!("search-syntax-hint-{id}")))
-                    .debug_selector(move || syntax_hint_selector(id))
+                    .when(open, |el| {
+                        el.debug_selector(move || syntax_hint_selector(id))
+                    })
                     .role(Role::Button)
                     .px(px(6.0))
                     .py(px(2.0))
@@ -733,64 +888,58 @@ impl SearchBar {
                     .text_size(px(TYPOGRAPHY.mono_sm.size))
                     .line_height(px(TYPOGRAPHY.mono_sm.line_height_px()))
                     .text_color(color(roles.text_secondary))
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(color(hover_bg)).border_color(color(hover_border)))
-                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                        window.prevent_default();
-                        cx.stop_propagation();
-                        this.update(cx, |this, cx| this.insert_syntax_hint(insert, window, cx))
-                            .ok();
+                    .when(open, |el| {
+                        el.cursor_pointer()
+                            .hover(move |style| {
+                                style.bg(color(hover_bg)).border_color(color(hover_border))
+                            })
+                            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                window.prevent_default();
+                                cx.stop_propagation();
+                                this.update(cx, |this, cx| {
+                                    this.insert_syntax_hint(insert, window, cx)
+                                })
+                                .ok();
+                            })
                     })
                     .child(hint.label)
             }));
 
+        let slide = -offset_y;
         let popover = div()
             .id("search-popover")
-            .occlude()
+            .when(open, |el| el.occlude())
+            .relative()
+            .when(slide != 0.0, |el| el.top(px(slide)))
+            .opacity(opacity)
             .flex()
             .flex_col()
             .rounded(px(RADII.md))
             .border_1()
             .border_color(color(roles.border_default))
             .bg(color(roles.bg_elevated))
+            .shadow(fading_shadows(
+                tokens.shadows.md,
+                roles.bg_elevated,
+                opacity,
+            ))
             .child(body)
             .child(syntax_bar);
 
-        let popover: AnyElement = if reduce_motion {
-            popover
-                .shadow(box_shadows(tokens.shadows.md))
-                .into_any_element()
-        } else {
-            let shadows = tokens.shadows.md;
-            let fill = roles.bg_elevated;
-            popover
-                .with_animation(
-                    ("search-popover-enter", self.popup_enter_generation),
-                    Animation::new(MOTION.durations.popover_enter)
-                        .with_easing(|t| MOTION.easings.out.sample(t)),
-                    move |popover, progress| {
-                        let slide = -MOTION.distances.popover_slide_y * (1.0 - progress);
-                        popover
-                            .opacity(progress)
-                            .mt(px(slide))
-                            .shadow(fading_shadows(shadows, fill, progress))
-                    },
-                )
-                .into_any_element()
-        };
-
-        deferred(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .min_w(px(list::MIN_WIDTH))
-                .top(relative(1.))
-                .mt(px(list::GAP))
-                .child(popover),
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .min_w(px(list::MIN_WIDTH))
+                    .top(relative(1.))
+                    .mt(px(list::GAP))
+                    .child(popover),
+            )
+            .with_priority(crate::ui::layers::priority::POPOVER)
+            .into_any_element(),
         )
-        .with_priority(crate::ui::layers::priority::POPOVER)
-        .into_any_element()
     }
 }
 
@@ -886,6 +1035,9 @@ pub(crate) struct SuggestionListIds {
     pub option: &'static str,
     /// The debug selector of the option at an index.
     pub option_selector: fn(usize) -> String,
+    /// Whether the popup is logically open (`false` while fading out: non-interactive
+    /// and without debug selectors).
+    pub open: bool,
 }
 
 /// A suggestion list (`SearchSuggestionsList` with its options) without its place: the
@@ -907,6 +1059,7 @@ pub(crate) fn suggestion_list_body(
         font_weight: Some(FontWeight::BOLD),
         ..HighlightStyle::default()
     };
+    let open = ids.open;
     let option_selector = ids.option_selector;
     let options = items.iter().enumerate().map(|(index, item)| {
         let decor = decor.get(index).cloned().unwrap_or_default();
@@ -923,7 +1076,7 @@ pub(crate) fn suggestion_list_body(
         let on_pick = on_pick.clone();
         div()
             .id((ids.option, index))
-            .debug_selector(move || option_selector(index))
+            .when(open, |el| el.debug_selector(move || option_selector(index)))
             .role(Role::ListBoxOption)
             .aria_selected(is_active)
             .w_full()
@@ -934,11 +1087,11 @@ pub(crate) fn suggestion_list_body(
             .py(px(list::OPTION_PADDING_Y))
             .rounded(px(RADII.sm))
             .text_color(color(roles.text_primary))
-            .cursor_pointer()
+            .when(open, |el| el.cursor_pointer())
             .map(|option| {
                 if is_active {
                     option.bg(color(roles.accent_subtle))
-                } else {
+                } else if open {
                     option.hover(|style| {
                         style.bg(color(
                             roles
@@ -946,12 +1099,16 @@ pub(crate) fn suggestion_list_body(
                                 .with_alpha_percent(list::HOVER_FILL_PERCENT),
                         ))
                     })
+                } else {
+                    option
                 }
             })
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.prevent_default();
-                cx.stop_propagation();
-                on_pick(index, window, cx);
+            .when(open, |option| {
+                option.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    on_pick(index, window, cx);
+                })
             })
             // The icon of a tag that has one, the text, and a dot in the tag's colour.
             .children(
@@ -976,15 +1133,20 @@ pub(crate) fn suggestion_list_body(
     let list_selector = ids.list;
     div()
         .id(ids.list)
-        .debug_selector(move || list_selector.to_owned())
+        .when(open, |el| {
+            el.debug_selector(move || list_selector.to_owned())
+        })
         .role(Role::ListBox)
         .aria_label(ids.label)
-        .occlude()
+        .when(open, |el| {
+            el.occlude()
+                .track_scroll(&scroll.handle)
+                .overflow_y_scroll()
+        })
+        .when(!open, |el| el.overflow_hidden())
         // A deferred list is painted with the window's defaults: the font is set here.
         .font_family(fonts::SANS)
         .text_size(px(TYPOGRAPHY.body_size))
-        .track_scroll(&scroll.handle)
-        .overflow_y_scroll()
         .flex()
         .flex_col()
         .gap(px(list::ITEM_GAP))
@@ -995,7 +1157,7 @@ pub(crate) fn suggestion_list_body(
         .bg(color(roles.bg_elevated))
         .shadow(theme::box_shadows(tokens.shadows.md))
         .children(options)
-        .child(scroll.bar_element())
+        .when(open, |el| el.child(scroll.bar_element()))
 }
 
 impl Render for SearchBar {
@@ -1019,10 +1181,7 @@ impl Render for SearchBar {
         } else {
             Vec::new()
         };
-        let list = self
-            .combobox
-            .popup()
-            .then(|| self.suggestion_list(decor, theme, window, cx));
+        let list = self.suggestion_list(decor, theme, window, cx);
         let input = div()
             .debug_selector(|| INPUT_SELECTOR.to_owned())
             .relative()
@@ -1139,7 +1298,14 @@ impl Render for SearchBar {
                 .child(shortcut_hint::TEXT)
         });
 
-        let clear = {
+        let show_clear = !draft.is_empty()
+            || self
+                .runtime
+                .read(cx)
+                .model()
+                .search()
+                .has_clearable_filters();
+        let clear = show_clear.then(|| {
             let runtime = runtime.clone();
             let this = this.clone();
             Button::icon(CLEAR_ID, IconName::Close, i18n.t("search.clearFilters"))
@@ -1159,7 +1325,7 @@ impl Render for SearchBar {
                         window.focus(&handle, cx);
                     }
                 })
-        };
+        });
 
         let submit = Button::new(SUBMIT_ID, i18n.t("workspace.search"))
             .variant(ButtonVariant::Primary)
@@ -1191,13 +1357,14 @@ impl Render for SearchBar {
 
         let frame = div()
             .id(FRAME_ID)
-            .tooltip_content(
+            .tooltip_with_options(
                 TooltipContent::tier2_with_shortcut(
                     i18n.t("tooltips.searchByTags"),
                     i18n.t("tooltips.searchByTagsHint"),
                     shortcut_hint::TEXT,
                 ),
-                TooltipPlacement::Bottom,
+                TooltipOptions::new(TooltipPlacement::Bottom)
+                    .focus_handle(self.input.focus_handle(cx)),
                 cx,
             )
             .track_focus(&self.frame_focus)
@@ -1226,7 +1393,7 @@ impl Render for SearchBar {
             .child(tokens)
             .children(retry)
             .children(hint)
-            .child(clear);
+            .children(clear);
 
         // The field and adjacent Search button are no drag surface of the header around
         // them; empty Row 1 space beside them moves and maximises the window.

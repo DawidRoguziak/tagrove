@@ -25,7 +25,7 @@ use std::{
 use gpui::{
     actions, anchored, canvas, deferred, div, prelude::*, px, AnyElement, App, ClickEvent, Context,
     Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, Role,
-    SharedString, Size, Subscription, Window,
+    SharedString, Size, Subscription, Task, Window,
 };
 use media_tagger_client::{
     bulk::{
@@ -37,7 +37,7 @@ use media_tagger_client::{
     gallery::{Interaction, SelectionInput, TileRequest},
     i18n::{I18n, Language, Params},
     icons::IconName,
-    overlay::{LayerId, ModalSize},
+    overlay::{LayerId, ModalMotion, ModalPresence, ModalSize},
     probe::Busy,
     runtime::RuntimeInput,
     scenario::ScenarioDock,
@@ -63,13 +63,13 @@ use crate::{
         fonts,
         icon::Icon,
         layers::{self, LayerOptions},
-        modal::{Modal, ModalEvent, ModalState},
+        modal::{self, Modal, ModalEvent, ModalState},
         motion::effective_reduce_motion,
         scrollbar::{OverlayScrollbar, ScrollArea},
         segmented::{SegmentedControl, SegmentedEvent, SegmentedOption},
         text_input::{TextInput, TextInputEvent},
-        theme::{self, box_shadows, color, focus_ring, square_focus_ring, weight, RingBorder},
-        tooltip::TooltipExt,
+        theme::{self, color, fading_shadows, focus_ring, square_focus_ring, weight, RingBorder},
+        tooltip::{TooltipExt, TooltipOptions},
     },
 };
 
@@ -120,6 +120,7 @@ pub const RETRY_METADATA_ID: &str = "bulk-retry-metadata";
 pub const ORDER_PANEL_SELECTOR: &str = "bulk-group-order-panel";
 pub const OPEN_ORDER_MODAL_ID: &str = "bulk-open-order-modal";
 pub const ORDER_MODAL_ID: &str = "bulk-order-modal";
+pub const ORDER_MODAL_CLOSE_ID: &str = "bulk-order-close";
 pub const ORDER_MODAL_CANCEL_ID: &str = "bulk-order-cancel";
 pub const ORDER_MODAL_SAVE_ID: &str = "bulk-order-save";
 pub const ORDER_MODAL_RESULT_SELECTOR: &str = "bulk-order-result";
@@ -210,6 +211,9 @@ struct DockMode {
     expanded: bool,
     tab: DockTab,
     tall: bool,
+    /// Inline order-board height bucket: `0` without an inline board, row count when
+    /// it fits naturally, or `u32::MAX` once capped at `tall_height`.
+    board_bucket: u32,
 }
 
 /// Which region receives a non-interactive surface veil while a dock transition runs
@@ -272,6 +276,10 @@ pub struct BulkDock {
     category_options: (Vec<(Option<i64>, String)>, Option<Language>),
     /// The open list of the category switch with more than four categories.
     category_layer: Option<LayerId>,
+    /// Popover open/close animation for the >4 category dropdown (`130ms`/`90ms`, `+4px -> 0`).
+    category_presence: ModalPresence,
+    category_started: Instant,
+    category_timer: Option<Task<()>>,
     /// The scroll state of that list, which shows at most [`CATEGORY_LIST_ROWS`] options.
     category_scroll: ScrollArea,
     /// A tab stop per option of the open list, and the subscriptions that bring a
@@ -304,6 +312,9 @@ pub struct BulkDock {
     /// What stands for the page's body: the focus of the gallery's grid, which a press
     /// on a part of the dock that cannot be focused gives the focus to.
     body_focus: FocusHandle,
+    /// Container focus handle tracked on the dock's surface so collapsing from expanded
+    /// (`>0` selection) back to the `0-sel` chip returns focus cleanly to `body_focus`.
+    dock_focus: FocusHandle,
     language: Language,
     /// The dock steps of a comparison scenario that are still to be made.
     scripted: Option<ScenarioDock>,
@@ -313,6 +324,10 @@ pub struct BulkDock {
     measured_content: Rc<Cell<Option<Size<Pixels>>>>,
     /// Active size transition (`None` at rest — zero animation frames).
     transition: Option<DockTransition>,
+    /// Mount/unmount presence state supplied by `GalleryView` (drives `fading_shadows`
+    /// and disables selectors/interaction while sliding out on Bulk Mode OFF).
+    mount_open: bool,
+    mount_opacity: f32,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -424,6 +439,14 @@ impl BulkDock {
             category_control,
             category_options: (Vec::new(), None),
             category_layer: None,
+            category_presence: ModalPresence::new(
+                false,
+                effective_reduce_motion(cx),
+                ModalMotion::POPOVER,
+                Duration::ZERO,
+            ),
+            category_started: cx.background_executor().now(),
+            category_timer: None,
             category_scroll: ScrollArea::new(),
             category_focus: Vec::new(),
             category_focus_subscriptions: Vec::new(),
@@ -443,11 +466,14 @@ impl BulkDock {
             board_tiles: Vec::new(),
             viewport: None,
             body_focus,
+            dock_focus: cx.focus_handle(),
             language,
             scripted: None,
             last_mode: None,
             measured_content: Rc::default(),
             transition: None,
+            mount_open: true,
+            mount_opacity: 1.0,
             _subscriptions: subscriptions,
         };
         dock.sync(window, cx);
@@ -457,6 +483,48 @@ impl BulkDock {
     /// Whether the bulk dock is currently animating a size transition.
     pub fn is_animating(&self) -> bool {
         self.transition.is_some()
+    }
+
+    /// Updates mount/unmount opacity and logical openness supplied by `GalleryView`.
+    pub fn set_mount_state(&mut self, open: bool, opacity: f32) {
+        self.mount_open = open;
+        self.mount_opacity = opacity.clamp(0.0, 1.0);
+    }
+
+    fn category_now(&self, cx: &App) -> Duration {
+        cx.background_executor()
+            .now()
+            .saturating_duration_since(self.category_started)
+    }
+
+    /// Whether the >4 category dropdown popover is currently animating in or out.
+    pub fn category_list_animating(&self, cx: &App) -> bool {
+        self.category_presence.is_present()
+            && !self.category_presence.is_settled(self.category_now(cx))
+    }
+
+    /// Whether the >4 category dropdown popover is currently drawn (open or fading out).
+    pub fn category_list_present(&self) -> bool {
+        self.category_presence.is_present()
+    }
+
+    fn sync_category_presence(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.category_now(cx);
+        self.category_presence
+            .set_reduced_motion(effective_reduce_motion(cx));
+        if let Some((generation, duration)) = self.category_presence.set_open(open, now) {
+            hooks::busy_for(Busy::UiTransition, duration);
+            self.category_timer = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(duration).await;
+                this.update_in(cx, |view, window, cx| {
+                    if view.category_presence.finish(generation) {
+                        cx.notify();
+                        window.refresh();
+                    }
+                })
+                .ok();
+            }));
+        }
     }
 
     /// Detects structural layout transitions (`0 <-> >=1`, `Tags <-> Group & order`,
@@ -496,6 +564,8 @@ impl BulkDock {
             mode.expanded
         } else if prev.tall != mode.tall {
             mode.tall
+        } else if prev.board_bucket != mode.board_bucket {
+            mode.board_bucket > prev.board_bucket
         } else {
             mode.tab == DockTab::Group
         };
@@ -691,6 +761,7 @@ impl BulkDock {
         if let Some(handle) = current_handle {
             window.focus(handle, cx);
         }
+        self.sync_category_presence(true, window, cx);
         cx.notify();
     }
 
@@ -699,6 +770,7 @@ impl BulkDock {
             self.category_focus.clear();
             self.category_focus_subscriptions.clear();
             layers::release(layer, None, window, cx);
+            self.sync_category_presence(false, window, cx);
             cx.notify();
         }
     }
@@ -915,6 +987,7 @@ impl BulkDock {
         &self,
         i18n: &I18n<'_>,
         theme: Theme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let options = &self.category_options.0;
@@ -963,32 +1036,41 @@ impl BulkDock {
                 .on_click(cx.listener(|this, event, window, cx| {
                     this.click_category_button(event, window, cx)
                 }));
-        let list = open.then(|| {
+        let list = self.category_presence.is_present().then(|| {
+            let now = self.category_now(cx);
+            let opacity = self.category_presence.opacity(now);
+            let offset_y = self.category_presence.translate_y(now);
+            if !self.category_presence.is_settled(now) {
+                window.request_animation_frame();
+            }
             let focus = &self.category_focus;
             let options = options
                 .iter()
                 .enumerate()
                 .map(|(index, (category, label))| {
                     let category = *category;
-                    let button = Button::new(category_option_id(category), label.clone());
-                    let button = match focus.get(index) {
-                        Some(handle) => button.track_focus(handle),
-                        None => button,
-                    };
+                    let mut button = Button::new(category_option_id(category), label.clone())
+                        .variant(ButtonVariant::Ghost)
+                        .theme(theme)
+                        .full_width(true)
+                        .pressed(category == current)
+                        .inert(!open);
+                    if open {
+                        if let Some(handle) = focus.get(index) {
+                            button = button.track_focus(handle);
+                        }
+                        button = button
+                            .debug_selector(category_option_id(category))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.select_category(category, window, cx)
+                            }));
+                    }
                     hooks::target(
                         Target::Control(&format!(
                             "bulk-category-option-{}",
                             category_value(category)
                         )),
-                        button
-                            .variant(ButtonVariant::Ghost)
-                            .debug_selector(category_option_id(category))
-                            .theme(theme)
-                            .full_width(true)
-                            .pressed(category == current)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.select_category(category, window, cx)
-                            })),
+                        button,
                     )
                 });
             // Above the field, as its suggestions: the dock sits at the window's foot. The
@@ -1001,10 +1083,20 @@ impl BulkDock {
                         .child(
                             div()
                                 .id(CATEGORY_LIST_SELECTOR)
-                                .debug_selector(|| CATEGORY_LIST_SELECTOR.to_owned())
+                                .when(open, |el| {
+                                    el.debug_selector(|| CATEGORY_LIST_SELECTOR.to_owned())
+                                        .occlude()
+                                        .on_mouse_down_out(cx.listener(
+                                            |this, event, window, cx| {
+                                                this.press_out_of_category_list(event, window, cx)
+                                            },
+                                        ))
+                                })
                                 .role(Role::ListBox)
                                 .aria_label(SharedString::from(label))
-                                .occlude()
+                                .relative()
+                                .when(offset_y != 0.0, |el| el.top(px(offset_y)))
+                                .opacity(opacity)
                                 .track_scroll(&self.category_scroll.handle)
                                 .overflow_y_scroll()
                                 .max_h(px(CATEGORY_LIST_MAX_HEIGHT))
@@ -1016,11 +1108,12 @@ impl BulkDock {
                                 .border_1()
                                 .border_color(color(roles.border_subtle))
                                 .bg(color(roles.bg_elevated))
-                                .shadow(box_shadows(tokens.shadows.md))
+                                .shadow(fading_shadows(
+                                    tokens.shadows.md,
+                                    roles.bg_elevated,
+                                    opacity,
+                                ))
                                 .font_family(fonts::SANS)
-                                .on_mouse_down_out(cx.listener(|this, event, window, cx| {
-                                    this.press_out_of_category_list(event, window, cx)
-                                }))
                                 .children(options)
                                 .child(self.category_scroll.bar_element()),
                         ),
@@ -1058,14 +1151,29 @@ impl BulkDock {
         };
         let language_changed = std::mem::replace(&mut self.language, language) != language;
 
+        let (viewport_width, viewport_height) = self
+            .viewport
+            .map(|size| (f32::from(size.width), f32::from(size.height)))
+            .unwrap_or_else(|| {
+                let size = window.viewport_size();
+                (f32::from(size.width), f32::from(size.height))
+            });
         let (mode, stamp, group_draft, group_disabled, modal_open, modal_blocked) =
             self.with_view(cx, |dock, view| {
                 let mode = view.tag_mode();
+                let tall = dock.tall(view);
+                let (_, board_bucket) = Self::inline_board_sizing(
+                    dock.inline_order().len(),
+                    tall,
+                    viewport_width,
+                    viewport_height,
+                );
                 (
                     DockMode {
                         expanded: Dock::expanded(view),
                         tab: dock.tab(),
-                        tall: dock.tall(view),
+                        tall,
+                        board_bucket,
                     },
                     EditorStamp {
                         tags: Dock::displayed_tags(view).to_vec(),
@@ -1197,6 +1305,8 @@ impl BulkDock {
             .icon_size(12.0)
             .transparent(true)
             .owns_pointer(true)
+            .tooltip_content(TooltipContent::tier1(i18n.t("bulk.dock.closeMode")))
+            .tooltip_placement(TooltipPlacement::Top)
             .debug_selector(EXIT_MODE_ID)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.send(RuntimeInput::Selection(SelectionInput::ToggleMode), cx);
@@ -1205,10 +1315,9 @@ impl BulkDock {
             .id(CHIP_SELECTOR)
             .debug_selector(|| CHIP_SELECTOR.to_owned())
             .tooltip_content(
-                TooltipContent::tier2_with_shortcut(
+                TooltipContent::tier2(
                     i18n.t("tooltips.bulkModeActive"),
                     i18n.t("tooltips.bulkModeActiveHint"),
-                    "Esc",
                 ),
                 TooltipPlacement::Top,
                 cx,
@@ -1281,9 +1390,16 @@ impl BulkDock {
             .role(Role::Button)
             .aria_label(label.clone())
             // Also while it is disabled, as a tooltip.
-            .tooltip_content(
+            .tooltip_with_options(
                 TooltipContent::with_shortcut(label.as_ref(), "Esc"),
-                TooltipPlacement::Top,
+                {
+                    let opts = TooltipOptions::new(TooltipPlacement::Top);
+                    if disabled {
+                        opts
+                    } else {
+                        opts.focus_handle(focus.clone())
+                    }
+                },
                 cx,
             )
             .relative()
@@ -1551,8 +1667,42 @@ impl BulkDock {
     }
 
     /// The group tab: the key row, its feedback and the inline order board.
+    /// Computes `(inline_fixed_board_height, board_bucket)` for the inline order board:
+    /// - When `!tall` (empty group key, <2 items, or larger modal open): `(None, 0)`.
+    /// - When the board fits naturally within `tall_height`: `(Some(natural_height), row_count)`.
+    /// - When the board outgrows `tall_height`: `(None, u32::MAX)` so the dock caps at
+    ///   `tall_height` and the board scrolls internally.
+    fn inline_board_sizing(
+        item_count: usize,
+        tall: bool,
+        viewport_width: f32,
+        viewport_height: f32,
+    ) -> (Option<f32>, u32) {
+        if !tall {
+            return (None, 0);
+        }
+        let content_width = (dock_layout::expanded_width(viewport_width) - DOCK_BORDER_PX).max(0.0);
+        let content_tall_height =
+            (dock_layout::tall_height(viewport_height) - DOCK_BORDER_PX).max(0.0);
+        let board_width =
+            (content_width - 2.0 * dock_layout::PADDING).max(group::INLINE_MIN_TILE_WIDTH);
+        let layout = media_tagger_client::bulk::BoardLayout::new(
+            board_width,
+            group::INLINE_MIN_TILE_WIDTH,
+            item_count,
+        );
+        let natural = layout.total_height();
+        if dock_layout::inline_board_capped(natural, content_tall_height) {
+            (None, u32::MAX)
+        } else {
+            (Some(natural), layout.row_count() as u32)
+        }
+    }
+
     fn group_panel(
         &mut self,
+        capped_tall: bool,
+        inline_board_height: Option<f32>,
         i18n: &I18n<'_>,
         theme: Theme,
         window: &mut Window,
@@ -1646,8 +1796,8 @@ impl BulkDock {
             .role(Role::TabPanel)
             .flex()
             .flex_col()
-            .flex_1()
-            .min_h_0()
+            .when(capped_tall, |el| el.flex_1().min_h_0())
+            .when(!capped_tall, |el| el.flex_none())
             .gap(px(group::GAP))
             .child(key_row);
         if shown.conflicting {
@@ -1753,13 +1903,14 @@ impl BulkDock {
         // The larger view and the inline board are never shown together.
         let board = if shown.modal_open {
             self.inline.drag.cancel();
-            div().flex_1().min_h_0().into_any_element()
+            div().flex_none().into_any_element()
         } else {
             let order = self.dock.inline_order().to_vec();
             self.board(
                 BoardKind::Inline,
                 &order,
                 shown.order_locked,
+                inline_board_height,
                 i18n,
                 theme,
                 window,
@@ -1772,8 +1923,10 @@ impl BulkDock {
                     .debug_selector(|| ORDER_PANEL_SELECTOR.to_owned())
                     .flex()
                     .flex_col()
-                    .flex_1()
-                    .min_h(px(group::ORDER_PANEL_MIN_HEIGHT))
+                    .when(capped_tall, |el| {
+                        el.flex_1().min_h(px(group::ORDER_PANEL_MIN_HEIGHT))
+                    })
+                    .when(!capped_tall, |el| el.flex_none())
                     .gap(px(group::ROW_GAP))
                     .child(heading)
                     .child(board),
@@ -1805,17 +1958,24 @@ impl BulkDock {
                 &Params::new().with_count(order.len() as i64)
             )
         );
-        let heading = div()
+        let close_x = modal::close_button(ORDER_MODAL_CLOSE_ID, theme, i18n.t("common.close"))
+            .disabled(blocked)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.with_view(cx, |dock, view| dock.close_order_modal(view));
+                this.sync(window, cx);
+            }));
+        let header = modal::header_band(
+            theme,
+            Some(IconName::Group),
+            i18n.t("bulk.orderModal.title"),
+            None,
+            Some(close_x),
+        );
+        let subheader = div()
             .flex()
             .flex_col()
             .flex_none()
-            .child(
-                div()
-                    .text_size(px(TYPOGRAPHY.card_title.size))
-                    .line_height(px(TYPOGRAPHY.card_title.line_height_px()))
-                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                    .child(i18n.t("bulk.orderModal.title")),
-            )
+            .gap(px(4.0))
             .child(
                 div()
                     .id(ORDER_SUMMARY_SELECTOR)
@@ -1831,7 +1991,6 @@ impl BulkDock {
             )
             .child(
                 div()
-                    .mt(px(4.0))
                     .text_size(px(TYPOGRAPHY.label_sm.size))
                     .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
                     .text_color(color(roles.text_secondary))
@@ -1841,6 +2000,7 @@ impl BulkDock {
             BoardKind::Larger,
             &order,
             blocked || !open,
+            None,
             i18n,
             theme,
             window,
@@ -1876,56 +2036,52 @@ impl BulkDock {
             ),
             Some(GroupSaveResult::Saved) | None => None,
         };
-        let footer = div()
+        let body = div()
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
-            .flex_none()
-            .gap(px(order_modal::FOOTER_GAP))
-            .pt(px(order_modal::FOOTER_PADDING_TOP))
-            .border_t_1()
-            .border_color(color(roles.border_subtle))
-            .children(outcome)
+            .gap(px(order_modal::GAP))
+            .px(px(18.0))
+            .py(px(14.0))
+            .overflow_hidden()
+            .child(subheader)
+            .child(board)
+            .children(outcome);
+        let footer = modal::footer_band(theme)
             .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(order_modal::BUTTON_GAP))
-                    .child(
-                        Button::new(ORDER_MODAL_CANCEL_ID, i18n.t("common.cancel"))
-                            .debug_selector(ORDER_MODAL_CANCEL_ID)
-                            .disabled(blocked)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.with_view(cx, |dock, view| dock.close_order_modal(view));
-                                this.sync(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new(
-                            ORDER_MODAL_SAVE_ID,
-                            i18n.t(if saving {
-                                "bulk.groupModal.applyInProgress"
-                            } else {
-                                "bulk.orderModal.save"
-                            }),
-                        )
-                        .variant(ButtonVariant::Primary)
-                        .debug_selector(ORDER_MODAL_SAVE_ID)
-                        .disabled(save_disabled)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let effects =
-                                this.with_view(cx, |dock, view| dock.save_order_modal(view));
-                            this.run(effects, window, cx);
-                        })),
-                    ),
+                Button::new(ORDER_MODAL_CANCEL_ID, i18n.t("common.cancel"))
+                    .debug_selector(ORDER_MODAL_CANCEL_ID)
+                    .disabled(blocked)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.with_view(cx, |dock, view| dock.close_order_modal(view));
+                        this.sync(window, cx);
+                    })),
+            )
+            .child(
+                Button::new(
+                    ORDER_MODAL_SAVE_ID,
+                    i18n.t(if saving {
+                        "bulk.groupModal.applyInProgress"
+                    } else {
+                        "bulk.orderModal.save"
+                    }),
+                )
+                .variant(ButtonVariant::Primary)
+                .debug_selector(ORDER_MODAL_SAVE_ID)
+                .disabled(save_disabled)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let effects = this.with_view(cx, |dock, view| dock.save_order_modal(view));
+                    this.run(effects, window, cx);
+                })),
             );
         div()
             .size_full()
             .flex()
             .flex_col()
-            .gap(px(order_modal::GAP))
             .overflow_hidden()
-            .child(heading)
-            .child(board)
+            .child(header)
+            .child(body)
             .child(footer)
             .into_any_element()
     }
@@ -1980,6 +2136,7 @@ impl Render for BulkDock {
         let modal = Modal::new(ORDER_MODAL_ID, &self.modal)
             .label(i18n.t("bulk.orderModal.title"))
             .size(ModalSize::XLarge)
+            .flush(true)
             .max_width(order_modal::MAX_WIDTH)
             .height(order_modal::height(
                 f32::from(window_size.height),
@@ -1989,11 +2146,25 @@ impl Render for BulkDock {
             .children(modal_content);
 
         let now = cx.background_executor().now();
+        let (inline_board_height, board_bucket) = Self::inline_board_sizing(
+            self.dock.inline_order().len(),
+            shown.tall,
+            viewport_width,
+            viewport_height,
+        );
+        let capped_tall = shown.tall && inline_board_height.is_none();
         let mode = DockMode {
             expanded: shown.expanded,
             tab: self.dock.tab(),
             tall: shown.tall,
+            board_bucket,
         };
+        if self.last_mode.is_some_and(|prev| prev.expanded)
+            && !shown.expanded
+            && self.dock_focus.contains_focused(window, cx)
+        {
+            window.focus(&self.body_focus, cx);
+        }
         self.sync_transition(mode, cx);
         let animated = self.sample_transition(now, window, cx);
 
@@ -2009,10 +2180,12 @@ impl Render for BulkDock {
 
         let surface = div()
             .id("bulk-dock")
-            .debug_selector(|| PANEL_SELECTOR.to_owned())
+            .track_focus(&self.dock_focus)
+            .when(self.mount_open, |el| {
+                el.debug_selector(|| PANEL_SELECTOR.to_owned()).occlude()
+            })
             .aria_label(SharedString::from(i18n.t("bulk.panel.ariaLabel")))
             .key_context("BulkDock")
-            .occlude()
             .relative()
             .flex()
             .flex_col()
@@ -2022,9 +2195,13 @@ impl Render for BulkDock {
             .border_1()
             .border_color(color(roles.border_strong))
             .bg(color(roles.bg_elevated))
-            // Keep the outer dock card at 100% opacity with its full shadow from frame 0
-            // through frame N so the shadow never pops in after a transition finishes.
-            .shadow(box_shadows(tokens.shadows.lg))
+            // Keep full shadow during internal size transitions (`mount_opacity == 1.0`),
+            // and ramp smoothly during Bulk Mode enter/exit fade (`fading_shadows`).
+            .shadow(fading_shadows(
+                tokens.shadows.lg,
+                roles.bg_elevated,
+                self.mount_opacity,
+            ))
             // A press or the wheel on the dock is none on the grid beneath it. A press
             // that no control of the dock took (a blank part, a text, a disabled
             // button) takes the focus out of the dock's field, as a press on a part of
@@ -2120,7 +2297,7 @@ impl Render for BulkDock {
             )
             .child(self.counter(shown.count, &i18n, theme, window, cx));
         // A choice of the switch writes nothing: it stays usable while the field waits.
-        let category_switch = self.category_switch(&i18n, theme, cx);
+        let category_switch = self.category_switch(&i18n, theme, window, cx);
 
         let panel = match self.dock.tab() {
             DockTab::Tags => {
@@ -2136,7 +2313,9 @@ impl Render for BulkDock {
                     .child(i18n.t(shown.tags_description))
                     .into_any_element()
             }
-            DockTab::Group => self.group_panel(&i18n, theme, window, cx),
+            DockTab::Group => {
+                self.group_panel(capped_tall, inline_board_height, &i18n, theme, window, cx)
+            }
         };
         let panel = if let Some((_, _, DockVeil::Panel, opacity)) =
             animated.filter(|(_, _, _, opacity)| *opacity > 0.0)
@@ -2145,8 +2324,8 @@ impl Render for BulkDock {
                 .relative()
                 .flex()
                 .flex_col()
-                .when(shown.tall, |el| el.flex_1().min_h_0())
-                .when(!shown.tall, |el| el.flex_none())
+                .when(capped_tall, |el| el.flex_1().min_h_0())
+                .when(!capped_tall, |el| el.flex_none())
                 .child(panel)
                 .child(
                     div()
@@ -2166,11 +2345,16 @@ impl Render for BulkDock {
             (dock_layout::max_height(viewport_height) - DOCK_BORDER_PX).max(0.0);
         let content_tall_height =
             (dock_layout::tall_height(viewport_height) - DOCK_BORDER_PX).max(0.0);
+        let scroller_max_height = if shown.tall {
+            content_tall_height
+        } else {
+            content_max_height
+        };
         let scroller = div()
             .id("bulk-dock-scroll")
             .w_full()
-            .when(shown.tall, |el| el.flex_1().min_h_0())
-            .when(!shown.tall, |el| el.max_h(px(content_max_height)))
+            .when(capped_tall, |el| el.flex_1().min_h_0())
+            .when(!capped_tall, |el| el.max_h(px(scroller_max_height)))
             .track_scroll(&self.surface_scroll.handle)
             .overflow_y_scroll()
             .flex()
@@ -2207,8 +2391,8 @@ impl Render for BulkDock {
             .relative()
             .flex_none()
             .w(px(content_width))
-            .when(shown.tall, |el| el.h(px(content_tall_height)))
-            .max_h(px(content_max_height))
+            .when(capped_tall, |el| el.h(px(content_tall_height)))
+            .max_h(px(scroller_max_height))
             .flex()
             .flex_col()
             .child(scroller)

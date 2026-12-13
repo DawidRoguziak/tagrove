@@ -612,3 +612,49 @@ fn video_mode_renders_exactly_one_fullscreen_button_in_video_bar_only(cx: &mut T
     settle(&fixture, &mut cx);
     assert!(fullscreen(&mut cx));
 }
+
+#[gpui::test]
+fn seekbar_hover_tooltip_previews_cursor_timestamp_instead_of_playback_position(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{point, px, Modifiers};
+    use media_tagger_client::controls::TOOLTIP_SHOW_DELAY;
+    use media_tagger_gpui::ui::tooltip;
+    use std::time::Duration;
+
+    let fixture = Fixture::new();
+    let player = Arc::new(FakePlayer::new());
+    let (_window, mut cx) = playing(&fixture, &player, 0, cx);
+    // Playback is at 0:00 of a 100s video (01:40).
+    player.emit_snapshot(|s| {
+        s.current_time = 0.0;
+        s.duration = 100.0;
+        s.paused = true;
+    });
+    settle(&fixture, &mut cx);
+
+    let seek = cx
+        .debug_bounds(lightbox::VIDEO_SEEK_SELECTOR)
+        .expect("seekbar is drawn");
+    // Hover the exact horizontal center of the seekbar -> 50% of 100s = 0:50.
+    let mid = point(seek.center().x, seek.center().y);
+    cx.simulate_mouse_move(mid, None, Modifiers::none());
+    cx.executor()
+        .advance_clock(TOOLTIP_SHOW_DELAY + Duration::from_millis(50));
+    settle(&fixture, &mut cx);
+    let mid_selector: &'static str =
+        Box::leak(tooltip::tooltip_selector("Seek · 0:50").into_boxed_str());
+    assert!(
+        cx.debug_bounds(mid_selector).is_some(),
+        "seekbar hover tooltip must preview hovered timestamp 0:50 rather than playback 0:00"
+    );
+
+    // Moving near the right edge previews a later timestamp (near 1:40).
+    let near_end = point(seek.right() - px(2.0), seek.center().y);
+    cx.simulate_mouse_move(near_end, None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.debug_bounds(mid_selector).is_none(),
+        "moving cursor along seekbar updates hovered timestamp tooltip live"
+    );
+}

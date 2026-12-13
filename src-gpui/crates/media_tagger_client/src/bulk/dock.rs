@@ -211,9 +211,13 @@ impl Dock {
         view.selected_count() > 0 || view.selection_notice().is_some()
     }
 
-    /// The dock has the fixed tall height of the group tab.
+    /// The dock shows the inline order board on the group tab: a non-empty group key
+    /// is set with at least two ordered items and the larger order modal is closed.
     pub fn tall(&self, view: &BulkView<'_>) -> bool {
-        Self::expanded(view) && self.tab == DockTab::Group
+        Self::expanded(view)
+            && self.tab == DockTab::Group
+            && Self::has_order_panel(view)
+            && !self.order_modal_open(view)
     }
 
     /// The chips of the tag field: the single asset's tags, or what was added to

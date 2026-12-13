@@ -446,7 +446,8 @@
       "queueDelete": "Dodaj usunięcie",
       "unmarkDelete": "Cofnij usunięcie",
       "clearAction": "Wyczyść akcje",
-      "lastScanTitle": "Ostatnie skanowanie duplikatów"
+      "lastScanTitle": "Ostatnie skanowanie duplikatów",
+      "openResolver": "Otwórz narzędzie"
     },
     "dialogs": {
       "clearLibrary": {

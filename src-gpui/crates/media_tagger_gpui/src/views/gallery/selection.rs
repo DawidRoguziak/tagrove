@@ -118,6 +118,8 @@ impl GalleryView {
                     });
                 }
                 GestureEffect::Open { asset_id, index } => {
+                    self.hovered_tile = None;
+                    self.exiting_hover_tile = None;
                     cx.emit(GalleryEvent::OpenAsset { asset_id, index });
                 }
                 GestureEffect::LongPressTimer { token, delay } => {
@@ -311,9 +313,14 @@ impl GalleryView {
             (true, None) => {
                 let view = cx.weak_entity();
                 self.selection_layer = Some(layers::register(
-                    LayerOptions::nonmodal(move |_, cx| {
+                    LayerOptions::nonmodal(move |window, cx| {
                         view.update(cx, |view, cx| {
+                            let had_selection =
+                                view.runtime.read(cx).model().selection().count() > 0;
                             view.gesture_input(GestureInput::Escape, cx);
+                            if had_selection {
+                                window.focus(&view.grid_focus, cx);
+                            }
                         })
                         .ok();
                     }),

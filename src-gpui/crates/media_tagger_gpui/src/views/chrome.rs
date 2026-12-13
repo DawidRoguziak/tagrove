@@ -30,7 +30,7 @@ use crate::ui::focus_visible;
 use crate::ui::{
     button::keyed_focus_handle,
     theme::{color, focus_ring, RingBorder},
-    tooltip::TooltipExt,
+    tooltip::{TooltipExt, TooltipOptions},
 };
 
 /// Debug selector of a window button (`VisualTestContext::debug_bounds`).
@@ -150,9 +150,9 @@ impl RenderOnce for WindowButton {
             .group(group.clone())
             .role(Role::Button)
             .aria_label(label.clone())
-            .tooltip_content(
+            .tooltip_with_options(
                 TooltipContent::tier1(label.as_ref()),
-                TooltipPlacement::Bottom,
+                TooltipOptions::new(TooltipPlacement::Bottom).focus_handle(focus_handle.clone()),
                 cx,
             )
             .track_focus(&focus_handle)

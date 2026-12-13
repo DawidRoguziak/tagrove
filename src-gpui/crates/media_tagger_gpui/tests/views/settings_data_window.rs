@@ -1434,3 +1434,63 @@ fn the_resolver_s_list_has_an_overlay_scrollbar_for_all_its_groups(cx: &mut Test
         "{shown:?}"
     );
 }
+
+#[gpui::test]
+fn open_resolver_reopens_cached_groups_without_rescan_and_escape_restores_settings_focus(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    fixture.backend.on_find_duplicate_assets(|| Ok(groups(2)));
+    let (window, mut cx) = open_settings(&fixture, cx);
+    let page = view(&window, &cx);
+    show(&window, SettingsSection::Duplicates, &mut cx);
+
+    assert!(
+        !drawn(settings::OPEN_DUPLICATES_RESOLVER_ID, &mut cx),
+        "Open resolver is absent before any scan finds groups"
+    );
+
+    click(settings::START_DUPLICATES_ID, &fixture, &mut cx);
+    assert_eq!(fixture.calls("find_duplicate_assets"), 1);
+    assert!(page.read_with(&cx, |page, cx| page.resolver_modal().read(cx).is_open()));
+
+    // Pressing Escape closes the resolver and restores focus into Settings (not Shell).
+    cx.simulate_keystrokes("escape");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(150));
+    settle(&fixture, &mut cx);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    settle(&fixture, &mut cx);
+    assert!(!page.read_with(&cx, |page, cx| page.resolver_modal().read(cx).is_open()));
+    let page_focused =
+        cx.update(|window, cx| page.read(cx).page_focus().contains_focused(window, cx));
+    assert!(
+        page_focused,
+        "closing Duplicate Resolver with Escape must restore focus to Settings"
+    );
+
+    // Open resolver reopens the last scan's groups without starting a new backend scan.
+    assert!(
+        drawn(settings::OPEN_DUPLICATES_RESOLVER_ID, &mut cx),
+        "Open resolver button appears on the last-scan card"
+    );
+    click(settings::OPEN_DUPLICATES_RESOLVER_ID, &fixture, &mut cx);
+    assert_eq!(
+        fixture.calls("find_duplicate_assets"),
+        1,
+        "Open resolver must reuse cached duplicate results without re-scanning"
+    );
+    assert!(page.read_with(&cx, |page, cx| page.resolver_modal().read(cx).is_open()));
+    assert!(drawn(&settings::group_selector(0), &mut cx));
+
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    settle(&fixture, &mut cx);
+    let page_focused_again =
+        cx.update(|window, cx| page.read(cx).page_focus().contains_focused(window, cx));
+    assert!(
+        page_focused_again,
+        "Escape from reopened Duplicate Resolver keeps focus inside Settings"
+    );
+}

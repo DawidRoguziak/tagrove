@@ -1736,6 +1736,68 @@ fn opening_tag_list_modal_does_not_shift_search_field_or_submit_button(cx: &mut 
     );
 }
 
+/// Regression: closing the Tag list modal must keep the loaded chips, counts, filter text,
+/// and list height frozen throughout its `110ms` exit fade instead of replacing the list
+/// with "No tags" and shrinking the dialog on the first closing frame.
+#[gpui::test]
+fn closing_tag_list_modal_keeps_chips_and_height_frozen_during_exit_fade(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&[
+        "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa",
+        "lambda", "mu",
+    ]);
+    let (window, mut cx) = open(&fixture, cx);
+
+    open_list(&fixture, &mut cx);
+    assert!(is_open(&window, &mut cx));
+    let list_entity = crate::support::gallery_view(&window, &cx).read_with(&cx, |gallery, cx| {
+        gallery.search().read(cx).tag_list().clone()
+    });
+    let list_open = cx
+        .debug_bounds(tag_list::LIST_SELECTOR)
+        .expect("tag list body is drawn while open");
+    let open_chips = list_entity.read_with(&cx, |view, _| view.drawn_chips());
+    assert!(open_chips > 0, "chips are rendered while open");
+
+    // Start closing via Cancel and inspect mid-fade (50ms into the 110ms exit fade).
+    let cancel = cx
+        .debug_bounds(tag_list::CANCEL_ID)
+        .expect("Cancel button")
+        .center();
+    cx.simulate_click(cancel, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_millis(50));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+
+    let (modal_open, modal_present) = list_entity.read_with(&cx, |view, cx| {
+        let modal = view.modal().read(cx);
+        (modal.is_open(), modal.is_present())
+    });
+    assert!(!modal_open, "modal is closing");
+    assert!(modal_present, "modal is still mid-fade at 50ms");
+    assert!(
+        cx.debug_bounds(tag_list::MESSAGE_SELECTOR).is_none(),
+        "closing modal must NOT swap the chip list for a 'No tags' placeholder mid-fade"
+    );
+    let mid_chips = list_entity.read_with(&cx, |view, _| view.drawn_chips());
+    assert_eq!(
+        mid_chips, open_chips,
+        "all visible chips remain drawn during the exit fade"
+    );
+    let list_mid = cx
+        .debug_bounds(tag_list::LIST_SELECTOR)
+        .expect("tag list body remains drawn during exit fade");
+    assert_eq!(
+        list_mid.size.height, list_open.size.height,
+        "tag list height must not shrink while fading out ({list_open:?} vs {list_mid:?})"
+    );
+
+    // Finish the 110ms fade-out: the modal unmounts cleanly.
+    cx.executor().advance_clock(Duration::from_millis(80));
+    settle(&fixture, &mut cx);
+    let present_after = list_entity.read_with(&cx, |view, cx| view.modal().read(cx).is_present());
+    assert!(!present_after, "modal unmounts once exit fade completes");
+}
+
 /// Measurements, built only with the feature `measure` (ignored; they print numbers).
 #[cfg(feature = "measure")]
 mod measure {

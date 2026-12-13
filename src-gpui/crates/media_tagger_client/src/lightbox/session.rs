@@ -665,9 +665,10 @@ impl Session {
     }
 
     /// The media column and the action rail take no input: the drawer of a narrow
-    /// window lies over them.
+    /// window or the anchored delete confirmation popover lies over them.
     pub fn media_inert(&self) -> bool {
-        !self.video_fullscreen() && self.sidebar.narrow() && self.sidebar.open()
+        self.confirm.is_open()
+            || (!self.video_fullscreen() && self.sidebar.narrow() && self.sidebar.open())
     }
 
     /// The reopen button over the media.

@@ -694,6 +694,10 @@ fn the_header_controls_show_their_tooltips(cx: &mut TestAppContext) {
     assert_eq!(en.t("topBar.openSettings"), "Open settings");
     assert_eq!(en.t("search.syntaxHint").lines().count(), 4);
 
+    assert!(
+        cx.debug_bounds(search::CLEAR_ID).is_none(),
+        "clear button stays hidden when search bar and filters are completely empty"
+    );
     for (selector, key) in [
         (gallery::IDENTITY_SELECTOR, "tooltips.brandLibrary"),
         (gallery::OPEN_SETTINGS_ID, "tooltips.settings"),
@@ -704,7 +708,6 @@ fn the_header_controls_show_their_tooltips(cx: &mut TestAppContext) {
         (search::INPUT_SELECTOR, "tooltips.searchByTags"),
         (search::HINT_SELECTOR, "tooltips.searchByTags"),
         (search::SUBMIT_ID, "tooltips.runSearch"),
-        (search::CLEAR_ID, "tooltips.clearSearch"),
         (search::FAVORITES_ID, "search.favoritesOnly.label"),
         (tag_list::LAUNCHER_ID, "tooltips.browseAllTags"),
         (gallery::BULK_TOGGLE_ID, "tooltips.bulkSelectionMode"),
@@ -714,7 +717,12 @@ fn the_header_controls_show_their_tooltips(cx: &mut TestAppContext) {
             "{selector} shows {key}"
         );
     }
-    // The tooltip over the clear button is the button's alone.
+
+    // The titles that follow a state; enabling favorites also reveals the Clear button
+    // whose tooltip is the button's alone.
+    let at = cx.debug_bounds(search::FAVORITES_ID).unwrap().center();
+    cx.simulate_click(at, Modifiers::none());
+    settle(&fixture, &mut cx);
     let hint: &'static str = Box::leak(
         media_tagger_gpui::ui::tooltip::tooltip_selector(&en.t("tooltips.searchByTags"))
             .into_boxed_str(),
@@ -726,8 +734,9 @@ fn the_header_controls_show_their_tooltips(cx: &mut TestAppContext) {
         &mut cx
     ));
     assert!(cx.debug_bounds(hint).is_none());
-
-    // The titles that follow a state.
+    let at = cx.debug_bounds(search::FAVORITES_ID).unwrap().center();
+    cx.simulate_click(at, Modifiers::none());
+    settle(&fixture, &mut cx);
     let at = cx.debug_bounds(search::FAVORITES_ID).unwrap().center();
     cx.simulate_click(at, Modifiers::none());
     settle(&fixture, &mut cx);

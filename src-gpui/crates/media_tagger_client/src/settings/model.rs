@@ -126,6 +126,9 @@ pub enum SettingsCommand {
     ConfirmImportDbOverwrite,
     /// "Start" of the duplicate section: opens the resolver and scans.
     StartDuplicates,
+    /// "Open resolver" on the last-scan card: opens the resolver with the last scan's
+    /// groups without starting a new scan.
+    OpenDuplicateDialog,
     /// "Rescan" of the resolver.
     RescanDuplicates,
     CloseDuplicateDialog,
@@ -1079,6 +1082,12 @@ impl Settings {
                 // The resolver opens even when the scan is refused.
                 self.duplicate_dialog_open = true;
                 self.scan_duplicates()
+            }
+            SettingsCommand::OpenDuplicateDialog => {
+                if !self.duplicate_groups().is_empty() && !self.is_locked() {
+                    self.duplicate_dialog_open = true;
+                }
+                Vec::new()
             }
             SettingsCommand::RescanDuplicates => self.scan_duplicates(),
             SettingsCommand::CloseDuplicateDialog => {

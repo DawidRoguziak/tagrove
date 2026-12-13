@@ -25,20 +25,19 @@ use media_tagger_client::{
         bordered_rect,
         image_controls::WHEEL_LINE,
         layout::{confirm, floating, rail, stage, video},
-        media_summary, ImageRect, LightboxCommand, NavigationStatus, StageContent, StageCursor,
-        WheelMode,
+        media_summary, ImageRect, LightboxCommand, StageContent, StageCursor, WheelMode,
     },
     theme::{RADII, TYPOGRAPHY},
 };
 
 use super::{
     measure_stage, Frame, LightboxView, CONFIRM_CANCEL_ID, CONFIRM_ERROR_SELECTOR,
-    CONFIRM_INPUT_SELECTOR, CONFIRM_SELECTOR, CONFIRM_SUBMIT_ID, DELETE_ID, DETAILS_ERROR_SELECTOR,
-    DETAILS_LOADING_SELECTOR, DETAILS_NOTICE_SELECTOR, FAVORITE_FAILED_SELECTOR, FAVORITE_ID,
-    FLOATING_CLOSE_ID, FULLSCREEN_ID, GROUP_FAILED_SELECTOR, IMAGE_SELECTOR, MEDIA_COLUMN_SELECTOR,
-    MEDIA_ERROR_SELECTOR, MEDIA_LOADING_SELECTOR, NAVIGATION_RETRY_ID, NAVIGATION_SELECTOR,
-    NEXT_ID, PREV_ID, RAIL_SELECTOR, RESET_ZOOM_ID, RETRY_DETAILS_ID, STAGE_SELECTOR,
-    SUMMARY_SELECTOR, TRIGGER_ID, ZOOM_BADGE_SELECTOR,
+    CONFIRM_INPUT_SELECTOR, CONFIRM_SCRIM_SELECTOR, CONFIRM_SELECTOR, CONFIRM_SUBMIT_ID, DELETE_ID,
+    DETAILS_ERROR_SELECTOR, DETAILS_LOADING_SELECTOR, DETAILS_NOTICE_SELECTOR,
+    FAVORITE_FAILED_SELECTOR, FAVORITE_ID, FLOATING_CLOSE_ID, FULLSCREEN_ID, GROUP_FAILED_SELECTOR,
+    IMAGE_SELECTOR, MEDIA_COLUMN_SELECTOR, MEDIA_ERROR_SELECTOR, MEDIA_LOADING_SELECTOR,
+    NAVIGATION_RETRY_ID, NAVIGATION_SELECTOR, NEXT_ID, PREV_ID, RAIL_SELECTOR, RESET_ZOOM_ID,
+    RETRY_DETAILS_ID, STAGE_SELECTOR, SUMMARY_SELECTOR, TRIGGER_ID, ZOOM_BADGE_SELECTOR,
 };
 use crate::animations::Owner;
 use crate::control::hooks::{self, Target};
@@ -48,7 +47,7 @@ use crate::ui::{
     fonts, layers,
     spinner::Spinner,
     text_input::actions as field_actions,
-    theme::{box_shadows, color, fading_shadows, shadows_beneath, weight},
+    theme::{box_shadows, color, fading_shadows, weight},
     tooltip::TooltipExt,
 };
 
@@ -236,7 +235,7 @@ impl LightboxView {
             // A faded button takes no pointer (`pointer-events: none`), so it shows no
             // tooltip; outer drop shadows are stripped whenever `controls_opacity < 1.0`.
             let controls_visible = frame.controls_visible;
-            let pill_shadow = shadows_beneath(
+            let pill_shadow = fading_shadows(
                 tokens.shadows.md,
                 roles.stage_control_bg,
                 frame.controls_opacity,
@@ -314,87 +313,110 @@ impl LightboxView {
             );
         }
 
-        let shown = &frame.shown;
-        if shown.favorite_failed || shown.group_failed {
-            let column_width = self
-                .stage_bounds
-                .get()
-                .map(|bounds| f32::from(bounds.size.width))
-                .unwrap_or(frame.shell_width);
-            let alert = |selector: &'static str, message: &str| {
-                div()
-                    .rounded(px(RADII.md))
-                    .bg(color(roles.bg_surface))
-                    .shadow(box_shadows(tokens.shadows.lg))
-                    .child(
-                        Alert::new(selector, i18n.t(message))
-                            .tone(AlertTone::Error)
-                            .title(i18n.t("lightbox.saveFailedTitle"))
-                            .theme(frame.theme)
-                            .debug_selector(selector),
-                    )
-            };
-            column = column.child(
-                div()
-                    .absolute()
-                    .left(px(floating::ALERTS_INSET))
-                    .top(px(floating::ALERTS_INSET))
-                    .flex()
-                    .flex_col()
-                    .gap(px(floating::ALERTS_GAP))
-                    .max_w(px(floating::alerts_max_width(column_width)))
-                    .block_mouse_except_scroll()
-                    .on_scroll(cx.listener(Self::floating_wheel))
-                    .when(shown.favorite_failed, |alerts| {
-                        alerts.child(alert(
-                            FAVORITE_FAILED_SELECTOR,
-                            "lightbox.favoriteSaveFailed",
-                        ))
-                    })
-                    .when(shown.group_failed, |alerts| {
-                        alerts.child(alert(
-                            GROUP_FAILED_SELECTOR,
-                            "lightbox.mediaGroupSaveFailed",
-                        ))
-                    }),
-            );
+        let now = self.now(cx);
+        if self.save_alerts_presence.is_present() {
+            let (fav_failed, group_failed) = self.save_alerts_snapshot;
+            if fav_failed || group_failed {
+                let open = self.save_alerts_presence.is_open();
+                let opacity = self.save_alerts_presence.opacity(now);
+                let offset_y = self.save_alerts_presence.translate_y(now);
+                let column_width = self
+                    .stage_bounds
+                    .get()
+                    .map(|bounds| f32::from(bounds.size.width))
+                    .unwrap_or(frame.shell_width);
+                let alert = |selector: &'static str, message: &str| {
+                    let mut inner = Alert::new(selector, i18n.t(message))
+                        .tone(AlertTone::Error)
+                        .title(i18n.t("lightbox.saveFailedTitle"))
+                        .theme(frame.theme)
+                        .animate_enter(false);
+                    if open {
+                        inner = inner.debug_selector(selector);
+                    }
+                    div()
+                        .rounded(px(RADII.md))
+                        .bg(color(roles.bg_surface))
+                        .shadow(fading_shadows(tokens.shadows.lg, roles.bg_surface, opacity))
+                        .child(inner)
+                };
+                column = column.child(
+                    div()
+                        .absolute()
+                        .left(px(floating::ALERTS_INSET))
+                        .top(px(floating::ALERTS_INSET + offset_y))
+                        .opacity(opacity)
+                        .flex()
+                        .flex_col()
+                        .gap(px(floating::ALERTS_GAP))
+                        .max_w(px(floating::alerts_max_width(column_width)))
+                        .when(open, |el| {
+                            el.block_mouse_except_scroll()
+                                .on_scroll(cx.listener(Self::floating_wheel))
+                        })
+                        .when(fav_failed, |alerts| {
+                            alerts.child(alert(
+                                FAVORITE_FAILED_SELECTOR,
+                                "lightbox.favoriteSaveFailed",
+                            ))
+                        })
+                        .when(group_failed, |alerts| {
+                            alerts.child(alert(
+                                GROUP_FAILED_SELECTOR,
+                                "lightbox.mediaGroupSaveFailed",
+                            ))
+                        }),
+                );
+            }
         }
 
-        if let Some(key) = shown.navigation.notice_key() {
-            column = column.child(
-                div()
-                    .id(NAVIGATION_SELECTOR)
-                    .debug_selector(|| NAVIGATION_SELECTOR.to_owned())
-                    .role(Role::Status)
-                    .block_mouse_except_scroll()
-                    .on_scroll(cx.listener(Self::floating_wheel))
-                    .absolute()
-                    .left(px(floating::NOTICE_INSET))
-                    .bottom(px(floating::NOTICE_BOTTOM))
-                    .flex()
-                    .items_center()
-                    .gap(px(floating::NOTICE_BUTTON_MARGIN))
-                    .rounded(px(floating::NOTICE_RADIUS))
-                    .border_1()
-                    .border_color(color(roles.border_subtle))
-                    .bg(color(roles.bg_elevated))
-                    .p(px(floating::NOTICE_PADDING))
-                    .shadow(box_shadows(tokens.shadows.md))
-                    .text_size(px(TYPOGRAPHY.body_md.size))
-                    .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
-                    .text_color(color(roles.text_primary))
-                    .child(i18n.t(key))
-                    .when(shown.navigation == NavigationStatus::Failed, |notice| {
-                        notice.child(
-                            Button::new(NAVIGATION_RETRY_ID, i18n.t("gallery.retry"))
-                                .debug_selector(NAVIGATION_RETRY_ID)
-                                .theme(frame.theme)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.command(LightboxCommand::RetryNavigation, cx)
-                                })),
-                        )
-                    }),
-            );
+        if self.nav_notice_presence.is_present() {
+            if let Some((key, failed)) = self.nav_notice_snapshot {
+                let open = self.nav_notice_presence.is_open();
+                let opacity = self.nav_notice_presence.opacity(now);
+                let offset_y = self.nav_notice_presence.translate_y(now);
+                column = column.child(
+                    div()
+                        .id(NAVIGATION_SELECTOR)
+                        .when(open, |el| {
+                            el.debug_selector(|| NAVIGATION_SELECTOR.to_owned())
+                                .block_mouse_except_scroll()
+                                .on_scroll(cx.listener(Self::floating_wheel))
+                        })
+                        .role(Role::Status)
+                        .absolute()
+                        .left(px(floating::NOTICE_INSET))
+                        .bottom(px(floating::NOTICE_BOTTOM - offset_y))
+                        .opacity(opacity)
+                        .flex()
+                        .items_center()
+                        .gap(px(floating::NOTICE_BUTTON_MARGIN))
+                        .rounded(px(floating::NOTICE_RADIUS))
+                        .border_1()
+                        .border_color(color(roles.border_subtle))
+                        .bg(color(roles.bg_elevated))
+                        .p(px(floating::NOTICE_PADDING))
+                        .shadow(fading_shadows(
+                            tokens.shadows.md,
+                            roles.bg_elevated,
+                            opacity,
+                        ))
+                        .text_size(px(TYPOGRAPHY.body_md.size))
+                        .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
+                        .text_color(color(roles.text_primary))
+                        .child(i18n.t(key))
+                        .when(failed && open, |notice| {
+                            notice.child(
+                                Button::new(NAVIGATION_RETRY_ID, i18n.t("gallery.retry"))
+                                    .debug_selector(NAVIGATION_RETRY_ID)
+                                    .theme(frame.theme)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.command(LightboxCommand::RetryNavigation, cx)
+                                    })),
+                            )
+                        }),
+                );
+            }
         }
         column.into_any_element()
     }
@@ -865,7 +887,7 @@ impl LightboxView {
                 .theme(frame.theme)
                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                     if this.rail_click_counts(event) {
-                        this.open_delete_confirm(window, cx);
+                        this.toggle_delete_confirm(window, cx);
                     }
                 }));
         if rail_interactive {
@@ -917,7 +939,7 @@ impl LightboxView {
             .border_1()
             .border_color(color(roles.border_default))
             .bg(color(roles.bg_elevated))
-            .shadow(shadows_beneath(
+            .shadow(fading_shadows(
                 tokens.shadows.lg,
                 roles.bg_elevated,
                 frame.rail_opacity,
@@ -1172,13 +1194,38 @@ impl LightboxView {
                 )
             });
 
+        let mut layer = div();
+        if frame.confirm_open {
+            let deleting = frame.deleting;
+            let scrim = div()
+                .id(CONFIRM_SCRIM_SELECTOR)
+                .debug_selector(|| CONFIRM_SCRIM_SELECTOR.to_owned())
+                .occlude()
+                .w(px(frame.viewport_width))
+                .h(px(frame.viewport_height))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        if !deleting {
+                            this.close_delete_confirm(window, cx);
+                        }
+                    }),
+                )
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+            layer = layer.child(anchored().position(frame.window_origin).child(scrim));
+        }
+
         Some(
             deferred(
-                anchored()
-                    .position(anchor)
-                    .anchor(Anchor::BottomRight)
-                    .snap_to_window()
-                    .child(popover),
+                layer.child(
+                    anchored()
+                        .position(anchor)
+                        .anchor(Anchor::BottomRight)
+                        .snap_to_window()
+                        .child(popover),
+                ),
             )
             .with_priority(layers::priority::LIGHTBOX_POPOVER)
             .into_any_element(),

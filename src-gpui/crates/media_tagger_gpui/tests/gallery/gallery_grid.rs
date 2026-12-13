@@ -2029,3 +2029,38 @@ fn grouped_tile_interior_suppresses_group_plate_tooltip_while_exposed_rim_shows_
         "moving onto the tile interior closes the group plate tooltip"
     );
 }
+
+#[gpui::test]
+fn group_plate_tooltip_reports_total_group_size_across_wrapped_rows(cx: &mut TestAppContext) {
+    use media_tagger_client::controls::TOOLTIP_SHOW_DELAY;
+    use media_tagger_gpui::ui::tooltip;
+
+    // 10 grouped items wrap across multiple rows in the default viewport width; hovering the
+    // first row's plate rim must report all 10 items, not just the number of lanes on row 0.
+    let fixture = Fixture::library_of(12, |index| {
+        let mut item = asset(index);
+        if index < 10 {
+            item.media_group_key = Some("multi-row-group".to_owned());
+            item.media_group_order = Some((index + 1) as f64);
+        }
+        item
+    });
+    let (window, mut cx) = open(&fixture, cx);
+    let columns = gallery_view(&window, &cx).read_with(&cx, |g, _| g.grid().layout().columns);
+    assert!(
+        columns < 10,
+        "test requires 10 grouped items to wrap onto at least 2 rows (columns={columns})"
+    );
+
+    let plate = bounds(gallery::group_plate_selector(0), &mut cx).expect("row-0 group plate");
+    let rim = point(plate.left() + px(2.0), plate.top() + px(2.0));
+    cx.simulate_mouse_move(rim, None, Modifiers::none());
+    cx.executor()
+        .advance_clock(TOOLTIP_SHOW_DELAY + Duration::from_millis(50));
+    settle(&fixture, &mut cx);
+    let expected = tooltip::tooltip_selector("Media group (10 items)");
+    assert!(
+        bounds(expected, &mut cx).is_some(),
+        "wrapped media group plate tooltip must show total group size (10), not single-row lanes ({columns})"
+    );
+}

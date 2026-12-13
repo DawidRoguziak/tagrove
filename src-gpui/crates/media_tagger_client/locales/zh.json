@@ -446,7 +446,8 @@
       "queueDelete": "排队删除",
       "unmarkDelete": "取消删除标记",
       "clearAction": "清除操作",
-      "lastScanTitle": "上次重复项扫描"
+      "lastScanTitle": "上次重复项扫描",
+      "openResolver": "打开处理窗口"
     },
     "dialogs": {
       "clearLibrary": {

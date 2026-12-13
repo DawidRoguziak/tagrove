@@ -18,14 +18,13 @@
 //! (`stage.rs`, ADR 0086), never inside the sidebar.
 
 use gpui::{
-    div, prelude::*, px, AnyElement, ClickEvent, Context, ElementId, MouseButton, Role,
+    div, prelude::*, px, AnyElement, ClickEvent, Context, Focusable as _, MouseButton, Role,
     SharedString, Window,
 };
 use media_tagger_client::{
     bulk::dock::{random_bits, uuid_v4},
     controls::{
-        AlertTone, ButtonSize, ButtonVariant, DisclosureStyle, FocusRing, TooltipContent,
-        TooltipPlacement,
+        AlertTone, ButtonSize, ButtonVariant, DisclosureStyle, TooltipContent, TooltipPlacement,
     },
     i18n::Params,
     icons::IconName,
@@ -38,24 +37,24 @@ use media_tagger_client::{
 };
 
 use super::{
-    Frame, LightboxView, APPLY_GROUP_ID, CATEGORY_FILTER_SELECTOR, CLOSE_ID, COPY_GROUP_ID,
-    COPY_PATH_ID, FILE_NAME_SELECTOR, GENERATE_GROUP_ID, GROUP_KEY_SELECTOR, GROUP_ORDER_SELECTOR,
-    GROUP_PANEL_BODY_SELECTOR, GROUP_PANEL_SELECTOR, GROUP_TOGGLE_ID, INFO_PANEL_SELECTOR,
-    INFO_SECTION_SELECTOR, INFO_TOGGLE_ID, RETRY_TAGS_ID, RETRY_TAG_DETAILS_ID, SIDEBAR_CLOSE_ID,
-    SIDEBAR_SCRIM_SELECTOR, SIDEBAR_SELECTOR, SIDEBAR_UPPER_SELECTOR, TAG_COUNT_SELECTOR,
-    TAG_DETAILS_FAILED_SELECTOR, TAG_DETAILS_LOADING_SELECTOR, TAG_ELSEWHERE_SELECTOR,
-    TAG_FAILED_SELECTOR, TAG_FIELD_HEADING_SELECTOR, TAG_FIELD_SELECTOR, TAG_INVALID_SELECTOR,
-    TAG_PANEL_SELECTOR, TAG_SAVING_SELECTOR, TOGGLE_ALL_CATEGORIES_ID,
+    Frame, LightboxView, APPLY_GROUP_ID, CATEGORY_FILTER_EMPTY_SELECTOR, CATEGORY_FILTER_SELECTOR,
+    CLOSE_ID, COPY_GROUP_ID, COPY_PATH_ID, FILE_NAME_SELECTOR, GENERATE_GROUP_ID,
+    GROUP_KEY_SELECTOR, GROUP_ORDER_SELECTOR, GROUP_PANEL_BODY_SELECTOR, GROUP_PANEL_SELECTOR,
+    GROUP_TOGGLE_ID, INFO_PANEL_SELECTOR, INFO_SECTION_SELECTOR, INFO_TOGGLE_ID, RETRY_TAGS_ID,
+    RETRY_TAG_DETAILS_ID, SIDEBAR_CLOSE_ID, SIDEBAR_SCRIM_SELECTOR, SIDEBAR_SELECTOR,
+    SIDEBAR_UPPER_SELECTOR, TAG_COUNT_SELECTOR, TAG_DETAILS_FAILED_SELECTOR,
+    TAG_DETAILS_LOADING_SELECTOR, TAG_ELSEWHERE_SELECTOR, TAG_FAILED_SELECTOR,
+    TAG_FIELD_HEADING_SELECTOR, TAG_FIELD_SELECTOR, TAG_INVALID_SELECTOR, TAG_PANEL_SELECTOR,
+    TAG_SAVING_SELECTOR, TOGGLE_ALL_CATEGORIES_ID,
 };
 use crate::control::hooks::{self, Target};
 use crate::ui::{
     alert::Alert,
-    button::{keyed_focus_handle, Button},
+    button::Button,
     disclosure::Disclosure,
-    focus_visible, fonts,
-    icon::Icon,
-    theme::{color, focus_ring, weight, RingBorder},
-    tooltip::TooltipExt,
+    fonts,
+    theme::{color, weight},
+    tooltip::{TooltipExt, TooltipOptions},
 };
 use crate::views::tag_editor::suffixed;
 
@@ -106,14 +105,25 @@ impl LightboxView {
                 .into_any_element()];
         }
         let mut layers = Vec::new();
-        if frame.sidebar_open {
+        if frame.sidebar_occupied {
             layers.push(
                 div()
                     .id(SIDEBAR_SCRIM_SELECTOR)
-                    .debug_selector(|| SIDEBAR_SCRIM_SELECTOR.to_owned())
+                    .when(frame.sidebar_open, |el| {
+                        el.debug_selector(|| SIDEBAR_SCRIM_SELECTOR.to_owned())
+                            .occlude()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.update_session(window, cx, |session, now| {
+                                        session.close_sidebar(true, now)
+                                    });
+                                }),
+                            )
+                    })
                     .absolute()
                     .inset_0()
-                    .occlude()
                     .bg(color(
                         tokens
                             .roles
@@ -121,15 +131,6 @@ impl LightboxView {
                             .with_alpha_percent(sidebar::SCRIM_PERCENT),
                     ))
                     .opacity(frame.sidebar_opacity)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.update_session(window, cx, |session, now| {
-                                session.close_sidebar(true, now)
-                            });
-                        }),
-                    )
                     .into_any_element(),
             );
         }
@@ -158,7 +159,7 @@ impl LightboxView {
     fn sidebar_panel(
         &mut self,
         frame: &Frame,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = frame.theme.tokens();
@@ -275,24 +276,30 @@ impl LightboxView {
             TooltipContent::tier1(frame.copy_title.clone())
         };
 
+        let mut group_disclosure = Disclosure::new(
+            "lightbox-media-group",
+            &self.group_disclosure,
+            i18n.t("lightbox.mediaGroup"),
+        )
+        .theme(frame.theme)
+        .fade_surface(sidebar::fill(tokens))
+        .trigger_selector(GROUP_TOGGLE_ID)
+        .trigger_target(GROUP_TOGGLE_ID)
+        .panel_selector(GROUP_PANEL_BODY_SELECTOR)
+        .summary(group_summary.clone(), has_group);
+        if has_group && !self.group_disclosure.read(cx).is_open() {
+            group_disclosure = group_disclosure
+                .tooltip_content(TooltipContent::mono(group_summary))
+                .tooltip_placement(TooltipPlacement::Left);
+        }
+
         let group = div()
             .debug_selector(|| GROUP_PANEL_SELECTOR.to_owned())
             .flex()
             .flex_col()
             .flex_none()
             .child(
-                Disclosure::new(
-                    "lightbox-media-group",
-                    &self.group_disclosure,
-                    i18n.t("lightbox.mediaGroup"),
-                )
-                .theme(frame.theme)
-                .fade_surface(sidebar::fill(tokens))
-                .trigger_selector(GROUP_TOGGLE_ID)
-                .trigger_target(GROUP_TOGGLE_ID)
-                .panel_selector(GROUP_PANEL_BODY_SELECTOR)
-                .summary(group_summary, has_group)
-                .child(
+                group_disclosure.child(
                     div()
                         .flex()
                         .flex_col()
@@ -375,12 +382,13 @@ impl LightboxView {
                                         .debug_selector(|| GROUP_ORDER_SELECTOR.to_owned())
                                         .flex_1()
                                         .min_w_0()
-                                        .tooltip_content(
+                                        .tooltip_with_options(
                                             TooltipContent::tier2(
                                                 i18n.t("tooltips.groupPosition"),
                                                 i18n.t("tooltips.groupPositionHint"),
                                             ),
-                                            TooltipPlacement::Top,
+                                            TooltipOptions::new(TooltipPlacement::Top)
+                                                .focus_handle(self.group_order.focus_handle(cx)),
                                             cx,
                                         )
                                         .child(hooks::target(
@@ -421,10 +429,11 @@ impl LightboxView {
         let has_categories = shown.buckets.len() >= 2;
         let show_category_filter = shown.buckets.len() >= 3;
         let all_collapsed = has_categories
-            && shown
-                .buckets
-                .iter()
-                .all(|bucket| self.collapsed_buckets.contains(&bucket.field));
+            && shown.buckets.iter().all(|bucket| {
+                self.bucket_disclosures
+                    .get(&bucket.field)
+                    .is_some_and(|(state, _)| !state.read(cx).is_open())
+            });
         let filter_query = if show_category_filter {
             self.category_filter.read(cx).text().trim().to_lowercase()
         } else {
@@ -474,11 +483,12 @@ impl LightboxView {
                         .tooltip_placement(TooltipPlacement::Left)
                         .debug_selector(TOGGLE_ALL_CATEGORIES_ID)
                         .theme(frame.theme)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if all_collapsed {
-                                this.collapsed_buckets.clear();
-                            } else {
-                                this.collapsed_buckets.extend(bucket_fields.iter().copied());
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let target_open = all_collapsed;
+                            this.filter_expanded_buckets.clear();
+                            for field in &bucket_fields {
+                                let state = this.bucket_disclosure(*field, cx);
+                                state.update(cx, |s, cx| s.set_open(target_open, window, cx));
                             }
                             cx.notify();
                         })),
@@ -516,7 +526,9 @@ impl LightboxView {
                 );
             }
         } else {
-            // Collapsible buckets (General + each category in `position` order).
+            // Collapsible buckets (General + each category in `position` order) powered
+            // by the shared `Disclosure` primitive (`150ms`/`110ms`, `Busy::UiTransition`).
+            let mut matched_buckets = 0usize;
             for bucket in &shown.buckets {
                 let (bucket_id, title, heading_selector, field_selector, editor) =
                     match bucket.field {
@@ -550,8 +562,9 @@ impl LightboxView {
                         continue;
                     }
                 }
+                matched_buckets += 1;
                 let field = bucket.field;
-                let collapsed = self.collapsed_buckets.contains(&field);
+                let disclosure_state = self.bucket_disclosure(field, cx);
                 let bucket_count = bucket.tags.len();
                 let notice = match field {
                     TagField::General => frame.tag_invalid.then(|| {
@@ -594,72 +607,37 @@ impl LightboxView {
                         }),
                 };
 
-                let toggle_id = ElementId::from(bucket_id);
-                let toggle_focus = keyed_focus_handle(&toggle_id, window, cx);
-                let toggle_ring = focus_visible::ring_shows(&toggle_focus, window, cx);
-                let bucket_toggle = div()
-                    .id(toggle_id)
-                    .role(Role::Button)
-                    .aria_expanded(!collapsed)
-                    .track_focus(&toggle_focus)
-                    .relative()
+                let view_weak = cx.entity().downgrade();
+                let state_for_toggle = disclosure_state.clone();
+                let mut disclosure = Disclosure::new(bucket_id, &disclosure_state, title)
+                    .style(DisclosureStyle::Flush)
+                    .theme(frame.theme)
+                    .fade_surface(sidebar::fill(tokens))
+                    .summary(bucket_count.to_string(), false)
+                    .on_toggle(move |next, window, cx| {
+                        let _ = view_weak.update(cx, |this, _| {
+                            this.filter_expanded_buckets.remove(&field);
+                        });
+                        state_for_toggle.update(cx, |s, cx| s.set_open(next, window, cx));
+                    });
+                if let Some(sel) = heading_selector {
+                    disclosure = disclosure.trigger_selector(sel);
+                }
+
+                let bucket_body = div()
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(6.))
-                    .px(px(6.))
-                    .h(px(26.))
-                    .rounded(px(RADII.sm))
-                    .cursor_pointer()
-                    .hover(|el| el.bg(color(roles.bg_hover)))
-                    .when(toggle_ring, |el| {
-                        el.child(focus_ring(
-                            FocusRing::base(tokens),
-                            RADII.sm,
-                            RingBorder::NONE,
-                        ))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.collapsed_buckets.remove(&field) {
-                            this.collapsed_buckets.insert(field);
-                        }
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .min_w_0()
-                            .child(
-                                Icon::new(IconName::ChevronRight)
-                                    .size(12.0)
-                                    .rotate_turns(if collapsed { 0.0 } else { 0.25 })
-                                    .color(color(roles.text_muted)),
-                            )
-                            .child(
-                                div()
-                                    .when_some(heading_selector, |el, sel| {
-                                        el.debug_selector(move || sel.clone())
-                                    })
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(TYPOGRAPHY.label_sm.size))
-                                    .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
-                                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                                    .text_color(color(roles.text_secondary))
-                                    .child(title),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_family(fonts::MONO)
-                            .text_size(px(TYPOGRAPHY.mono_sm.size))
-                            .line_height(px(TYPOGRAPHY.mono_sm.line_height_px()))
-                            .text_color(color(roles.text_muted))
-                            .child(bucket_count.to_string()),
-                    );
+                    .flex_col()
+                    .gap(px(sidebar::TAG_GAP))
+                    .pt(px(4.))
+                    .child(editor)
+                    .children(notice.map(|(selector, text)| {
+                        let id = SharedString::from(selector.clone());
+                        div().debug_selector(move || selector.clone()).child(
+                            Alert::new(id, text)
+                                .tone(AlertTone::Error)
+                                .theme(frame.theme),
+                        )
+                    }));
 
                 let bucket_container = div()
                     .when_some(field_selector, |el, sel| {
@@ -668,19 +646,19 @@ impl LightboxView {
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .gap(px(sidebar::TAG_GAP))
-                    .child(bucket_toggle)
-                    .when(!collapsed, |el| {
-                        el.child(editor).children(notice.map(|(selector, text)| {
-                            let id = SharedString::from(selector.clone());
-                            div().debug_selector(move || selector.clone()).child(
-                                Alert::new(id, text)
-                                    .tone(AlertTone::Error)
-                                    .theme(frame.theme),
-                            )
-                        }))
-                    });
+                    .child(disclosure.child(bucket_body));
                 tags = tags.child(bucket_container);
+            }
+            if !filter_query.is_empty() && matched_buckets == 0 {
+                tags = tags.child(
+                    div()
+                        .debug_selector(|| CATEGORY_FILTER_EMPTY_SELECTOR.to_owned())
+                        .py(px(8.))
+                        .text_size(px(TYPOGRAPHY.body_sm.size))
+                        .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+                        .text_color(color(roles.text_muted))
+                        .child(i18n.t("tagList.noMatches")),
+                );
             }
         }
 

@@ -446,7 +446,8 @@
       "queueDelete": "Queue delete",
       "unmarkDelete": "Unmark delete",
       "clearAction": "Clear action",
-      "lastScanTitle": "Last duplicate scan"
+      "lastScanTitle": "Last duplicate scan",
+      "openResolver": "Open resolver"
     },
     "dialogs": {
       "clearLibrary": {

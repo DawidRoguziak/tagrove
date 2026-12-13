@@ -446,7 +446,8 @@
       "queueDelete": "Поставить удаление в очередь",
       "unmarkDelete": "Снять отметку удаления",
       "clearAction": "Очистить действие",
-      "lastScanTitle": "Последний поиск дубликатов"
+      "lastScanTitle": "Последний поиск дубликатов",
+      "openResolver": "Открыть разрешение"
     },
     "dialogs": {
       "clearLibrary": {

@@ -52,7 +52,7 @@ use media_tagger_client::{
 
 use super::{
     focus_visible, fonts, layers, motion,
-    theme::{self, color, shadows_beneath, weight},
+    theme::{self, color, fading_shadows, weight},
     window_frame,
 };
 use crate::control::hooks;
@@ -1032,13 +1032,10 @@ fn build_tooltip_box(
     let panel_width =
         visuals.width_for_content(row1_width.max(hint_width), has_hint, content.mono_overflow);
 
-    // Strip outer drop shadows whenever `opacity < 1.0` or during exit fade so GPUI's
-    // `fs_shadow` never darkens the surface (`shadows_beneath`).
-    let shadows = if is_closing {
-        Vec::new()
-    } else {
-        shadows_beneath(visuals.shadows, visuals.background, opacity)
-    };
+    // Ramp outer drop shadows smoothly with opacity during enter/exit fade via
+    // `fading_shadows` so tooltip edges never snap at `t == 1.0`.
+    let shadows = fading_shadows(visuals.shadows, visuals.background, opacity);
+    let _ = is_closing;
 
     let label_text: SharedString = content.label.clone().into();
     let row1 = div()

@@ -172,7 +172,8 @@ Synced across Gallery, Lightbox, Bulk Dock, Tag Editor, and all 8 Settings pages
 | Timeline scrubber rail | 2 | `Jump to month` | `Drag along timeline to scrub by date` | — | `left` |
 | Tag List modal close (`×`) | 1 | `Close tag list` | — | `Esc` | `bottom` |
 | Tag List chip | 2 | `{tag} ({state})` | `Click to include · double-click to exclude` | — | `top` |
-| Collapsed Bulk chip (`Select items · 0`) | 2 | `Bulk mode active` | `Click tiles to start selecting` | `Esc` | `top` |
+| Collapsed Bulk chip (`Select items · 0`) | 2 | `Bulk mode active` | `Click tiles to start selecting` | — | `top` |
+| Collapsed Bulk exit (`×`) | 1 | `Exit bulk mode` | — | — | `top` |
 | Bulk favorite toggle | 2 | `Favorite selected` / `Unfavorite selected` | `Applies to all selected items` | — | `top` |
 | Bulk clear selection (`×`) | 1 | `Clear selection ({N})` | — | `Esc` | `top` |
 | Bulk category selector | 2 | `Tag category` | `Filter suggestions to one tag category` | — | `top` |

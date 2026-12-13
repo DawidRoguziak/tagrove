@@ -446,7 +446,8 @@
       "queueDelete": "Poner eliminación en cola",
       "unmarkDelete": "Desmarcar eliminación",
       "clearAction": "Borrar acción",
-      "lastScanTitle": "Último análisis de duplicados"
+      "lastScanTitle": "Último análisis de duplicados",
+      "openResolver": "Abrir resolutor"
     },
     "dialogs": {
       "clearLibrary": {

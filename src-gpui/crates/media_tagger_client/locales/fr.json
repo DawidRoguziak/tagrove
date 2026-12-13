@@ -446,7 +446,8 @@
       "queueDelete": "Mettre suppression en file",
       "unmarkDelete": "Annuler la suppression",
       "clearAction": "Effacer l’action",
-      "lastScanTitle": "Dernière analyse des doublons"
+      "lastScanTitle": "Dernière analyse des doublons",
+      "openResolver": "Ouvrir le résolveur"
     },
     "dialogs": {
       "clearLibrary": {

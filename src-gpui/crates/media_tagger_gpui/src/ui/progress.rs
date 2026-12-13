@@ -2,7 +2,7 @@
 //! `danger_solid`) and its label beside it. Pauses the indeterminate sweep when
 //! `still` is set or `ui::motion::effective_reduce_motion(cx)` is `true`.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     div, linear, prelude::*, px, relative, Animation, AnimationExt as _, App, ElementId, Role,
@@ -10,13 +10,34 @@ use gpui::{
 };
 use media_tagger_client::{
     controls::{progress_visuals_for, ProgressTone, ProgressValue},
-    theme::Theme,
+    theme::{Theme, MOTION},
 };
 
 use super::{
     motion,
     theme::{self, color},
 };
+
+#[derive(Clone, Copy)]
+struct ProgressAnim {
+    from: f32,
+    to: f32,
+    started_at: Instant,
+    animating: bool,
+}
+
+impl ProgressAnim {
+    fn sample(&self, now: Instant, instant: bool) -> (f32, bool) {
+        if !self.animating || instant || MOTION.durations.snappy.is_zero() {
+            return (self.to, false);
+        }
+        let elapsed = now.saturating_duration_since(self.started_at);
+        let raw = (elapsed.as_secs_f32() / MOTION.durations.snappy.as_secs_f32()).clamp(0.0, 1.0);
+        let eased = MOTION.easings.out.sample(raw);
+        let value = self.from + (self.to - self.from) * eased;
+        (value, raw < 1.0)
+    }
+}
 
 #[derive(IntoElement)]
 pub struct ProgressBar {
@@ -66,11 +87,11 @@ impl ProgressBar {
 }
 
 impl RenderOnce for ProgressBar {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme.unwrap_or_else(|| theme::active(cx));
         let visuals = progress_visuals_for(theme.tokens(), self.tone);
         let fill = color(visuals.fill);
-        let pause_indeterminate = self.still || motion::effective_reduce_motion(cx);
+        let instant = self.still || motion::effective_reduce_motion(cx);
         let track = div()
             .id(self.id.clone())
             .role(Role::ProgressIndicator)
@@ -83,20 +104,50 @@ impl RenderOnce for ProgressBar {
             .bg(color(visuals.track))
             .when_some(self.label.clone(), |track, label| track.aria_label(label));
         let track = match (self.value, self.value.fraction()) {
-            (ProgressValue::Determinate { value, max }, Some(fraction)) => track
-                .aria_numeric_value(value)
-                .aria_min_numeric_value(0.0)
-                .aria_max_numeric_value(max)
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left_0()
-                        .w(relative(fraction as f32))
-                        .rounded(px(visuals.radius))
-                        .bg(fill),
-                ),
+            (ProgressValue::Determinate { value, max }, Some(fraction)) => {
+                let target = (fraction as f32).clamp(0.0, 1.0);
+                let now = cx.background_executor().now();
+                let anim_state =
+                    window.use_keyed_state((self.id.clone(), "progress-anim"), cx, |_, _| {
+                        ProgressAnim {
+                            from: target,
+                            to: target,
+                            started_at: now,
+                            animating: false,
+                        }
+                    });
+                let (shown_fraction, still_animating) = anim_state.update(cx, |anim, _| {
+                    if (anim.to - target).abs() > 1e-4 {
+                        let (cur, _) = anim.sample(now, instant);
+                        anim.from = cur;
+                        anim.to = target;
+                        anim.started_at = now;
+                        anim.animating = !instant;
+                    }
+                    let sampled = anim.sample(now, instant);
+                    if !sampled.1 {
+                        anim.animating = false;
+                    }
+                    sampled
+                });
+                if still_animating {
+                    window.request_animation_frame();
+                }
+                track
+                    .aria_numeric_value(value)
+                    .aria_min_numeric_value(0.0)
+                    .aria_max_numeric_value(max)
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .w(relative(shown_fraction))
+                            .rounded(px(visuals.radius))
+                            .bg(fill),
+                    )
+            }
             _ => {
                 let width = visuals.stripe_width;
                 let at = move |progress: f32| relative(-width + progress * (1.0 + width));
@@ -107,7 +158,7 @@ impl RenderOnce for ProgressBar {
                     .w(relative(width))
                     .rounded(px(visuals.radius))
                     .bg(fill);
-                if pause_indeterminate {
+                if instant {
                     track.child(stripe.left(at(0.5)))
                 } else {
                     track.child(

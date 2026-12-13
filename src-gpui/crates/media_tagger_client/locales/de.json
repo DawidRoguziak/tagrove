@@ -446,7 +446,8 @@
       "queueDelete": "Löschen vormerken",
       "unmarkDelete": "Löschen-Markierung entfernen",
       "clearAction": "Aktion löschen",
-      "lastScanTitle": "Letzter Duplikat-Scan"
+      "lastScanTitle": "Letzter Duplikat-Scan",
+      "openResolver": "Resolver öffnen"
     },
     "dialogs": {
       "clearLibrary": {

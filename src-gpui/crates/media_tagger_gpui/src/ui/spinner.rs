@@ -113,14 +113,14 @@ impl RenderOnce for Spinner {
             })
             .child(arc);
         match self.reveal {
-            Some(reveal) => spinner
+            Some(reveal) if !super::motion::effective_reduce_motion(cx) => spinner
                 .with_animation(
                     (self.id, "reveal"),
                     Animation::new(reveal.total()),
                     move |spinner, progress| spinner.opacity(reveal.opacity_at_progress(progress)),
                 )
                 .into_any_element(),
-            None => spinner.into_any_element(),
+            _ => spinner.into_any_element(),
         }
     }
 }

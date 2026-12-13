@@ -2985,3 +2985,56 @@ fn tag_editor_modal_height_and_position_stay_fixed_while_saving_color_or_categor
     assert_eq!(after_cat.origin.y, before.origin.y);
     assert_eq!(after_cat.size.height, before.size.height);
 }
+
+#[gpui::test]
+fn reset_color_keeps_focus_in_tag_editor_modal_and_inline_rename_survives_window_deactivation(
+    cx: &mut TestAppContext,
+) {
+    use gpui::Focusable as _;
+
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+
+    // 1. Inline category rename must survive OS window deactivation (`Alt+Tab`), and still
+    //    cancel on Escape or outside click inside the window.
+    let (pencil, name, _label) = rename_ids(2);
+    tags.click(&pencil);
+    tags.type_text("draft-name");
+    assert_eq!(tags.renaming(), Some(2));
+    tags.cx.update(|window, cx| {
+        window.blur(cx);
+        window.refresh();
+    });
+    tags.settle();
+    assert_eq!(
+        tags.renaming(),
+        Some(2),
+        "inline category rename must stay open across window deactivation / blur"
+    );
+    assert!(tags.drawn(&name));
+    let rename_input = tags.rename_input();
+    tags.cx.update(|window, cx| {
+        let handle = rename_input.focus_handle(cx);
+        window.focus(&handle, cx);
+    });
+    tags.settle();
+    tags.key("escape");
+    assert_eq!(tags.renaming(), None);
+
+    // 2. Clicking Reset color inside Tag Editor disables the Reset button, yet focus must
+    //    stay inside TagEditorDialog rather than dropping to the shell.
+    tags.open_editor(3);
+    tags.click("color-swatch-0");
+    assert!(tags.drawn(settings::EDITOR_BASIC_RESET_COLOR_ID));
+    tags.click(settings::EDITOR_BASIC_RESET_COLOR_ID);
+    let page = tags.page();
+    let modal_focused = tags.cx.update(|window, cx| {
+        page.read(cx)
+            .tag_editor_modal()
+            .focus_handle(cx)
+            .contains_focused(window, cx)
+    });
+    assert!(
+        modal_focused,
+        "clicking Reset color must keep focus inside TagEditorDialog"
+    );
+}

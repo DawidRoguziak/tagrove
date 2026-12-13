@@ -35,12 +35,25 @@ pub mod dock {
         (viewport_height - 2.0 * MARGIN).max(0.0)
     }
 
-    /// The fixed height of the dock on the group tab, never more than
-    /// [`max_height`].
+    /// Maximum height of the dock on the group tab when the inline order board is
+    /// shown, never more than [`max_height`].
     pub fn tall_height(viewport_height: f32) -> f32 {
         (TALL_SHARE * viewport_height)
             .min(TALL_MAX_HEIGHT)
             .min(max_height(viewport_height))
+    }
+
+    /// Approximate vertical chrome above the inline order board (header, tabs,
+    /// group-key row, order heading, padding and gaps) used to decide when the inline
+    /// board outgrows [`tall_height`] and must cap and scroll internally.
+    pub const INLINE_CHROME_RESERVE: f32 = 256.0;
+
+    /// Returns whether an inline order board of `natural_board_height` needs to cap at
+    /// `content_tall_height` and scroll internally, or fits at its natural height.
+    pub fn inline_board_capped(natural_board_height: f32, content_tall_height: f32) -> bool {
+        let available =
+            (content_tall_height - INLINE_CHROME_RESERVE).max(super::group::ORDER_PANEL_MIN_HEIGHT);
+        natural_board_height > available
     }
 }
 

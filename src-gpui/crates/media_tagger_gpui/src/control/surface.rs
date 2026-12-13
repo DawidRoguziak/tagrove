@@ -945,6 +945,18 @@ mod tests {
         let field = session.text("tooltips.searchByTags", &mut cx);
         let clear = session.text("tooltips.clearSearch", &mut cx);
 
+        // Reveal the Clear button inside the search field with a local draft edit (no
+        // backend query; on a completely empty search bar the Clear button stays hidden).
+        runtime_of(&session, &mut cx).update(&mut cx, |runtime, cx| {
+            runtime.send(
+                media_tagger_client::runtime::RuntimeInput::Search(
+                    media_tagger_client::search::SearchCommand::Change("a".to_owned()),
+                ),
+                cx,
+            );
+        });
+        session.frame(&mut cx);
+
         // The input inside the field frame has no tooltip of its own, so it shows the
         // field frame's tooltip.
         session.move_to(INPUT_SELECTOR, &mut cx);

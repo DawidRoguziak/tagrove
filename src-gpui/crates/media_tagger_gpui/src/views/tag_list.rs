@@ -62,7 +62,7 @@ use crate::{
         tag_chip::{icon_of, look_of, looks_of, show_icons, TagChip, TagChipIcon, TagLook},
         text_input::{outside_text_input, TextInput, TextInputEvent},
         theme::{self, color, weight},
-        tooltip::TooltipExt,
+        tooltip::{TooltipExt, TooltipOptions},
     },
     views::gallery::{LineDown, LineUp, PageDown, PageUp, ScrollEnd, ScrollStart},
 };
@@ -218,6 +218,18 @@ struct ChipDecor {
     icon: Option<TagChipIcon>,
 }
 
+/// Snapshot of the modal's open summary, filter text, and placeholder kept frozen during
+/// the `110ms` exit fade so closing the modal fades the whole list out smoothly instead of
+/// clearing the chips to "No tags" and shrinking the dialog on the first closing frame.
+#[derive(Debug, Clone, Default)]
+struct ClosingSnapshot {
+    placeholder: Option<&'static str>,
+    loading_more: bool,
+    included: usize,
+    excluded: usize,
+    filter_text: SharedString,
+}
+
 pub struct TagListModal {
     runtime: Entity<Runtime>,
     modal: Entity<ModalState>,
@@ -261,6 +273,8 @@ pub struct TagListModal {
     /// The tag whose button takes the focus once it is drawn (a comparison scenario
     /// whose Tauri steps end with a click on it).
     scripted_focus: Option<String>,
+    /// Last open list state frozen while the dialog fades out (`!is_open && is_present`).
+    closing: ClosingSnapshot,
     language: Language,
     _subscriptions: Vec<Subscription>,
 }
@@ -306,6 +320,11 @@ impl TagListModal {
                     this.send(TagListInput::Close, cx);
                 }
             }),
+            cx.observe_in(&modal, window, |this, _, window, cx| {
+                if !this.modal.read(cx).is_present() {
+                    this.sync(window, cx);
+                }
+            }),
             // A decoded tag icon draws on the next frame.
             cx.observe(&runtime.read(cx).tag_icon_images().clone(), |_, _, cx| {
                 cx.notify()
@@ -349,6 +368,7 @@ impl TagListModal {
             drawn_chips: 0,
             label_builds: 0,
             scripted_focus: None,
+            closing: ClosingSnapshot::default(),
             language,
             _subscriptions: subscriptions,
         };
@@ -472,13 +492,14 @@ impl TagListModal {
                 modal.set_open(open, window, cx);
             }
         });
+        let fading_out = !open && self.modal.read(cx).is_present();
         self.input.update(cx, |input, cx| {
             if input.text() != query {
                 input.set_text(&query, cx);
             }
             input.set_disabled(applying, window, cx);
         });
-        if resets != self.seen_resets {
+        if !fading_out && resets != self.seen_resets {
             self.seen_resets = resets;
             self.scroll.set_offset(point(px(0.), px(0.)));
         }
@@ -497,7 +518,7 @@ impl TagListModal {
             {
                 self.scripted_focus = Some(tag.to_owned());
             }
-        } else {
+        } else if !fading_out {
             self.chip_focus.clear();
             self.focused_chip = None;
             self.scripted_focus = None;
@@ -740,9 +761,16 @@ impl TagListModal {
         })
         .when(!rings.is_empty(), |chip| chip.shadow(rings))
         // A disabled button shows its tooltip as well.
-        .tooltip_content(
+        .tooltip_with_options(
             TooltipContent::tier2(row.title.as_ref(), chip_hint),
-            TooltipPlacement::Top,
+            {
+                let opts = TooltipOptions::new(TooltipPlacement::Top);
+                if disabled {
+                    opts
+                } else {
+                    opts.focus_handle(focus.clone())
+                }
+            },
             cx,
         );
         if disabled {
@@ -942,19 +970,48 @@ impl Render for TagListModal {
         let theme = theme::active(cx);
         let roles = &theme.tokens().roles;
         let i18n = self.runtime.read(cx).i18n();
-        let (applying, placeholder, loading_more, included, excluded) = {
-            let list = self.runtime.read(cx).model().tag_list();
-            (
-                list.applying(),
-                list.placeholder_key(),
-                list.loading_more(),
-                list.selections().included_count(),
-                list.selections().excluded_count(),
-            )
+        let (modal_open, modal_present) = {
+            let modal = self.modal.read(cx);
+            (modal.is_open(), modal.is_present())
         };
-        if !self.modal.read(cx).is_present() {
+        if !modal_present {
+            // Once the exit fade has finished, release focus handles and drop any stale
+            // draft/scroll state left frozen for the closing animation.
+            if !self.chip_focus.is_empty() || self.focused_chip.is_some() {
+                self.chip_focus.clear();
+                self.focused_chip = None;
+                self.scripted_focus = None;
+            }
             return div().into_any_element();
         }
+        let (applying, placeholder, loading_more, included, excluded) = if modal_open {
+            let list = self.runtime.read(cx).model().tag_list();
+            let filter_text = SharedString::from(self.input.read(cx).text().to_owned());
+            let snapshot = ClosingSnapshot {
+                placeholder: list.placeholder_key(),
+                loading_more: list.loading_more(),
+                included: list.selections().included_count(),
+                excluded: list.selections().excluded_count(),
+                filter_text,
+            };
+            let values = (
+                list.applying(),
+                snapshot.placeholder,
+                snapshot.loading_more,
+                snapshot.included,
+                snapshot.excluded,
+            );
+            self.closing = snapshot;
+            values
+        } else {
+            (
+                false,
+                self.closing.placeholder,
+                self.closing.loading_more,
+                self.closing.included,
+                self.closing.excluded,
+            )
+        };
         let viewport = window.viewport_size();
         let max_height = content_max_height(f32::from(viewport.width), f32::from(viewport.height));
         let muted = color(roles.text_secondary);
@@ -985,8 +1042,12 @@ impl Render for TagListModal {
             Some(close_btn),
         );
 
-        let filter_focused = self.input.focus_handle(cx).is_focused(window);
-        let filter_has_text = !self.input.read(cx).text().is_empty();
+        let filter_focused = modal_open && self.input.focus_handle(cx).is_focused(window);
+        let filter_has_text = if modal_open {
+            !self.input.read(cx).text().is_empty()
+        } else {
+            !self.closing.filter_text.is_empty()
+        };
         let clear_filter = filter_has_text.then(|| {
             let this = cx.entity().downgrade();
             Button::icon(
@@ -1034,7 +1095,21 @@ impl Render for TagListModal {
                     .min_w_0()
                     .text_size(px(TYPOGRAPHY.body_sm.size))
                     .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
-                    .child(self.input.clone()),
+                    .child(if modal_open {
+                        self.input.clone().into_any_element()
+                    } else if self.closing.filter_text.is_empty() {
+                        div()
+                            .truncate()
+                            .text_color(color(roles.text_muted))
+                            .child(i18n.t("tagList.filterPlaceholder"))
+                            .into_any_element()
+                    } else {
+                        div()
+                            .truncate()
+                            .text_color(color(roles.text_primary))
+                            .child(self.closing.filter_text.clone())
+                            .into_any_element()
+                    }),
             )
             .children(clear_filter);
 
@@ -1080,15 +1155,17 @@ impl Render for TagListModal {
                 .into_any_element()
             }
             None => {
-                self.refresh_rows(window, cx);
+                if modal_open {
+                    self.refresh_rows(window, cx);
+                }
                 let width = content_width(&self.scroll);
                 let packed = width > 0.0;
-                if packed {
+                if packed && modal_open {
                     let runtime = self.runtime.clone();
                     let known = runtime.read(cx).model().library().vocabulary();
                     self.pack_rows(width, known, window);
                 }
-                packed_width = Some(packed.then_some(width));
+                packed_width = modal_open.then_some(packed.then_some(width));
                 let rows = std::mem::take(&mut self.rows);
                 let focused = self.focused_index(&rows, window);
                 let focused_tag = focused.map(|index| rows[index].tag.clone());
@@ -1265,7 +1342,9 @@ impl Render for TagListModal {
                     LOADING_MORE_SELECTOR,
                 ))
             })
-            .child(self.measure(packed_width, cx))
+            .when(modal_open, |list| {
+                list.child(self.measure(packed_width, cx))
+            })
             // The list's content is as high as all its rows, drawn or not, so the bar
             // shows the whole list.
             .child(self.scroll_bar.element(&self.scroll));

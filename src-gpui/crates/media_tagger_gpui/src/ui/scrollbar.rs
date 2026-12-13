@@ -493,8 +493,10 @@ impl<S: ScrollSource> Element for ScrollbarElement<S> {
         let track = bounds_of(frame.layout.track, origin);
         let thumb = bounds_of(frame.layout.thumb, origin);
 
+        let reduced = super::motion::effective_reduce_motion(cx);
         let (opacity, wide, active, wake) = {
             let mut state = self.state.0.borrow_mut();
+            state.bar.set_reduced_motion(reduced);
             let opacity = state.bar.opacity(frame.now);
             let wide = state.in_zone || state.drag.is_some();
             state.frame = Some(BarFrame {

@@ -44,8 +44,8 @@ use std::{
 
 use gpui::{
     canvas, div, prelude::*, px, AnyElement, ClickEvent, Context, Entity, EventEmitter,
-    FocusHandle, MouseButton, MouseDownEvent, Pixels, ScrollEvent, SharedString, Size,
-    Subscription, Task, Window,
+    FocusHandle, Focusable as _, MouseButton, MouseDownEvent, Pixels, ScrollEvent, SharedString,
+    Size, Subscription, Task, Window,
 };
 use media_tagger_client::{
     controls::{ButtonVariant, SliderRange, TooltipContent, TooltipPlacement},
@@ -62,7 +62,7 @@ use media_tagger_client::{
     i18n::{I18n, Params},
     library::{QueryInput, Viewport},
     model::Model as _,
-    overlay::LayerId,
+    overlay::{LayerId, ModalMotion, ModalPresence},
     probe::Busy,
     runtime::{RuntimeInput, TILE_SIZE_MAX, TILE_SIZE_MIN, TILE_SIZE_STEP},
     search::SearchCommand,
@@ -70,7 +70,7 @@ use media_tagger_client::{
         empty_state, gallery_header, identity, search_row, tools_row, EmptyState, PRODUCT_NAME,
     },
     shortcuts::KeyContext,
-    theme::{Theme, TYPOGRAPHY},
+    theme::{Theme, MOTION, TYPOGRAPHY},
     window_chrome::{DragSurface, CONTROL_RADIUS},
 };
 
@@ -127,6 +127,16 @@ pub const CLEAR_FILTERS_ID: &str = "gallery-clear-filters";
 
 /// What the thumbnails were last told: the cache version of the rows, the range and
 /// the pause flag. The tiles are collected again only when one of them changed.
+/// Enter/exit motion for mounting and unmounting the Floating Bulk Dock
+/// (`150ms ease-out` / `110ms ease-in`, `+12px` slide).
+const DOCK_MOUNT_MOTION: ModalMotion = ModalMotion {
+    entrance: MOTION.durations.panel,
+    exit: MOTION.durations.snappy,
+    ease: MOTION.easings.out,
+    exit_ease: MOTION.easings.ease_in,
+    enter_slide_y: MOTION.distances.dock_slide_y,
+};
+
 type DemandStamp = (u64, Option<LibraryRange>, bool);
 
 pub struct GalleryView {
@@ -150,7 +160,10 @@ pub struct GalleryView {
     /// Currently hovered tile `(index, generation)` for 80ms opacity-only hover quick
     /// actions (checkbox + heart).
     hovered_tile: Option<(usize, u64)>,
+    /// Tile `(index, left_at)` whose hover quick actions are fading out over `80ms`.
+    exiting_hover_tile: Option<(usize, Instant)>,
     hover_generation: u64,
+    last_query_epoch: u64,
     /// When the view was made, on the executor's clock: scroll steps are timed from
     /// it, so tests time them with the test clock.
     started: Instant,
@@ -195,8 +208,10 @@ pub struct GalleryView {
     control_pressed: Rc<Cell<bool>>,
     /// The layer of selection mode in the window's layer stack, while the mode is on.
     selection_layer: Option<LayerId>,
-    /// The bulk dock, while selection mode is on.
+    /// The bulk dock, while selection mode is on (or while sliding out on exit).
     dock: Option<Entity<BulkDock>>,
+    dock_presence: ModalPresence,
+    dock_timer: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -306,6 +321,14 @@ impl GalleryView {
                 },
             )
         };
+        let selection_open = gesture_stamp.mode;
+        let reduced = crate::ui::motion::effective_reduce_motion(cx);
+        let mut dock_presence =
+            ModalPresence::new(selection_open, reduced, DOCK_MOUNT_MOTION, Duration::ZERO);
+        if selection_open {
+            // Returning from Settings with selection mode already on shows the dock settled.
+            dock_presence.finish(dock_presence.generation());
+        }
         let mut view = Self {
             runtime,
             thumbnails,
@@ -318,7 +341,9 @@ impl GalleryView {
             grid: VirtualGrid::new(),
             viewport_size: None,
             hovered_tile: None,
+            exiting_hover_tile: None,
             hover_generation: 0,
+            last_query_epoch: gesture_stamp.query_epoch,
             started: cx.background_executor().now(),
             idle_timer: None,
             motion: 0,
@@ -343,6 +368,8 @@ impl GalleryView {
             control_pressed: Rc::default(),
             selection_layer: None,
             dock: None,
+            dock_presence,
+            dock_timer: None,
             _subscriptions: subscriptions,
         };
         // Selection mode outlives the view: one made while it is on (back from the
@@ -354,28 +381,52 @@ impl GalleryView {
 
     /// The bulk dock, while selection mode is on.
     pub fn dock(&self) -> Option<&Entity<BulkDock>> {
-        self.dock.as_ref()
+        self.dock.as_ref().filter(|_| self.dock_presence.is_open())
     }
 
-    /// Shows the bulk dock exactly while selection mode is on
-    /// (`selection.enabled ? <BulkDock/> : null`).
+    /// Whether the bulk dock mount/unmount transition is currently running.
+    pub fn dock_mount_animating(&self, cx: &App) -> bool {
+        self.dock_presence.is_present() && !self.dock_presence.is_settled(self.now(cx))
+    }
+
+    /// Shows the bulk dock while selection mode is on, animating enter (`150ms`) and
+    /// exit (`110ms`) with `dock_slide_y` (`12px`) and `Busy::UiTransition`.
     fn sync_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match (self.selection_enabled(cx), self.dock.is_some()) {
-            (true, false) => {
-                let runtime = self.runtime.clone();
-                let viewport = self.viewport_size;
-                // The grid stands for the page's body to the dock.
-                let grid_focus = self.grid_focus.clone();
-                self.dock = Some(cx.new(|cx| {
-                    let mut dock = BulkDock::new(runtime, grid_focus, window, cx);
-                    if let Some(size) = viewport {
-                        dock.set_viewport(size, cx);
+        let enabled = self.selection_enabled(cx);
+        let now = self.now(cx);
+        let reduced = crate::ui::motion::effective_reduce_motion(cx);
+        self.dock_presence.set_reduced_motion(reduced);
+        if enabled && self.dock.is_none() {
+            let runtime = self.runtime.clone();
+            let viewport = self.viewport_size;
+            // The grid stands for the page's body to the dock.
+            let grid_focus = self.grid_focus.clone();
+            self.dock = Some(cx.new(|cx| {
+                let mut dock = BulkDock::new(runtime, grid_focus, window, cx);
+                if let Some(size) = viewport {
+                    dock.set_viewport(size, cx);
+                }
+                dock
+            }));
+        }
+        if let Some((generation, duration)) = self.dock_presence.set_open(enabled, now) {
+            crate::control::hooks::busy_for(Busy::UiTransition, duration);
+            self.dock_timer = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(duration).await;
+                this.update_in(cx, |view, window, cx| {
+                    if view.dock_presence.finish(generation) {
+                        if !view.dock_presence.is_present() {
+                            view.dock = None;
+                        }
+                        cx.notify();
+                        window.refresh();
                     }
-                    dock
-                }));
-            }
-            (false, true) => self.dock = None,
-            _ => {}
+                })
+                .ok();
+            }));
+        }
+        if !enabled && !self.dock_presence.is_present() {
+            self.dock = None;
         }
     }
 
@@ -434,7 +485,15 @@ impl GalleryView {
     /// query model and the thumbnails what changed for them, and asks for a redraw.
     /// Everything that changes what the grid shows ends here; rendering only reads.
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let (total, tile_size, load_failed, selection_mode, page_failure_epoch, version) = {
+        let (
+            total,
+            tile_size,
+            load_failed,
+            selection_mode,
+            page_failure_epoch,
+            query_epoch,
+            version,
+        ) = {
             let model = self.runtime.read(cx).model();
             let query = model.query();
             (
@@ -443,9 +502,15 @@ impl GalleryView {
                 model.gallery_load_failed(),
                 model.selection().enabled(),
                 query.page_failure_epoch(),
+                query.query_epoch(),
                 query.version(),
             )
         };
+        if query_epoch != self.last_query_epoch {
+            self.last_query_epoch = query_epoch;
+            self.hovered_tile = None;
+            self.exiting_hover_tile = None;
+        }
         if let Some(size) = self.viewport_size {
             let width = gallery_layout::tile_area_width(f32::from(size.width));
             self.grid.handle(GridInput::Layout {
@@ -682,8 +747,8 @@ impl GalleryView {
         total: usize,
         i18n: &I18n<'_>,
         theme: Theme,
-        window: &Window,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
@@ -784,15 +849,18 @@ impl GalleryView {
         )
         .child(right_controls);
 
-        let validation = self.search.read(cx).validation(i18n, cx).map(|strip| {
-            div()
-                .px(px(gallery_header::PADDING_X))
-                .py(px(4.0))
-                .bg(color(roles.bg_surface))
-                .border_b_1()
-                .border_color(color(roles.border_subtle))
-                .child(strip)
-        });
+        let validation = self
+            .search
+            .update(cx, |search, cx| search.validation(i18n, window, cx))
+            .map(|strip| {
+                div()
+                    .px(px(gallery_header::PADDING_X))
+                    .py(px(4.0))
+                    .bg(color(roles.bg_surface))
+                    .border_b_1()
+                    .border_color(color(roles.border_subtle))
+                    .child(strip)
+            });
 
         let tile_size_value = i18n.t_with(
             "tooltips.tileSizeValue",
@@ -830,7 +898,9 @@ impl GalleryView {
                             tile_size_value,
                             Some(i18n.t("tooltips.tileSizeHint")),
                         ),
-                        TooltipOptions::new(TooltipPlacement::Bottom).live_drag(slider_dragging),
+                        TooltipOptions::new(TooltipPlacement::Bottom)
+                            .live_drag(slider_dragging)
+                            .focus_handle(self.tile_size.focus_handle(cx)),
                         cx,
                     )
                     .child(self.tile_size.clone()),
@@ -984,12 +1054,33 @@ impl GalleryView {
     /// The rendered rows, the footer and the load error banner, each placed relative
     /// to the top of the viewport.
     fn grid_body(
-        &self,
+        &mut self,
         load_failed: bool,
         i18n: &I18n<'_>,
         theme: Theme,
+        window: &mut Window,
         cx: &Context<Self>,
     ) -> Vec<AnyElement> {
+        let now = cx.background_executor().now();
+        let reduce_motion = crate::ui::motion::effective_reduce_motion(cx);
+        let exiting_hover = match self.exiting_hover_tile {
+            Some((exit_idx, started_at)) if !reduce_motion => {
+                let raw = (now.saturating_duration_since(started_at).as_secs_f32()
+                    / MOTION.durations.micro.as_secs_f32())
+                .clamp(0.0, 1.0);
+                if raw >= 1.0 {
+                    self.exiting_hover_tile = None;
+                    None
+                } else {
+                    window.request_animation_frame();
+                    Some((exit_idx, 1.0 - MOTION.easings.out.sample(raw)))
+                }
+            }
+            _ => {
+                self.exiting_hover_tile = None;
+                None
+            }
+        };
         let model = self.runtime.read(cx).model();
         let query = model.query();
         let selection = model.selection();
@@ -1024,11 +1115,37 @@ impl GalleryView {
                 for (from, to) in
                     group_plates(assets.iter().map(|asset| asset.and_then(media_group)))
                 {
+                    let group_total = if let Some(key) = assets[from].and_then(media_group) {
+                        let mut left = first + from;
+                        while left > 0
+                            && query.asset_at(left - 1).and_then(media_group) == Some(key)
+                        {
+                            left -= 1;
+                        }
+                        let mut right = first + to;
+                        while right + 1 < layout.count
+                            && query.asset_at(right + 1).and_then(media_group) == Some(key)
+                        {
+                            right += 1;
+                        }
+                        right - left + 1
+                    } else {
+                        to - from + 1
+                    };
                     elements.push(
-                        grid::group_plate(first + from, to - from + 1, size, gap, i18n, theme, cx)
-                            .left(px(area::PADDING_LEFT + from as f32 * stride - outset))
-                            .top(px(y - outset))
-                            .into_any_element(),
+                        grid::group_plate(
+                            first + from,
+                            to - from + 1,
+                            group_total,
+                            size,
+                            gap,
+                            i18n,
+                            theme,
+                            cx,
+                        )
+                        .left(px(area::PADDING_LEFT + from as f32 * stride - outset))
+                        .top(px(y - outset))
+                        .into_any_element(),
                     );
                 }
                 for (lane, asset) in assets.into_iter().enumerate() {
@@ -1043,6 +1160,9 @@ impl GalleryView {
                                 }
                                 _ => (false, 0),
                             };
+                            let hover_exit_opacity = exiting_hover
+                                .filter(|(exit_idx, _)| *exit_idx == index && !hovered)
+                                .map(|(_, opacity)| opacity);
                             hooks::target(
                                 hooks::Target::Tile(index),
                                 grid::tile(
@@ -1055,14 +1175,30 @@ impl GalleryView {
                                         selected: selected(index, Some(asset_id)),
                                         hovered,
                                         hover_generation,
+                                        hover_exit_opacity,
                                         i18n,
                                         theme,
                                         on_hover: Box::new(cx.listener(
                                             move |this, is_hovered: &bool, _, cx| {
+                                                let reduce =
+                                                    crate::ui::motion::effective_reduce_motion(cx);
                                                 if *is_hovered {
-                                                    if this.hovered_tile.map(|(i, _)| i)
-                                                        != Some(index)
-                                                    {
+                                                    let prev = this.hovered_tile.map(|(i, _)| i);
+                                                    if prev != Some(index) {
+                                                        if let Some(prev_idx) = prev {
+                                                            if !reduce {
+                                                                this.exiting_hover_tile = Some((
+                                                                    prev_idx,
+                                                                    cx.background_executor().now(),
+                                                                ));
+                                                            }
+                                                        }
+                                                        if this
+                                                            .exiting_hover_tile
+                                                            .is_some_and(|(i, _)| i == index)
+                                                        {
+                                                            this.exiting_hover_tile = None;
+                                                        }
                                                         this.hover_generation =
                                                             this.hover_generation.wrapping_add(1);
                                                         this.hovered_tile =
@@ -1073,6 +1209,12 @@ impl GalleryView {
                                                     == Some(index)
                                                 {
                                                     this.hovered_tile = None;
+                                                    if !reduce {
+                                                        this.exiting_hover_tile = Some((
+                                                            index,
+                                                            cx.background_executor().now(),
+                                                        ));
+                                                    }
                                                     cx.notify();
                                                 }
                                             },
@@ -1112,7 +1254,7 @@ impl GalleryView {
                             .child(grid::placeholder(
                                 index,
                                 size,
-                                !paused,
+                                !paused && !crate::ui::motion::effective_reduce_motion(cx),
                                 selected(index, None),
                                 theme,
                             ))
@@ -1200,7 +1342,7 @@ impl Render for GalleryView {
                 let mut body: Vec<AnyElement> = Vec::new();
                 body.extend(self.scrollbar(&i18n, theme, window, cx));
                 body.extend(self.timeline_rail(&i18n, theme, window, cx));
-                body.extend(self.grid_body(load_failed, &i18n, theme, cx));
+                body.extend(self.grid_body(load_failed, &i18n, theme, window, cx));
                 body
             }
         };
@@ -1299,16 +1441,32 @@ impl Render for GalleryView {
                     .children(body)
                     // The dock, centred above the viewport's bottom edge. The strip
                     // around it takes no input: only the dock itself covers the grid.
-                    .children(self.dock.clone().map(|dock| {
-                        div()
-                            .absolute()
-                            .left_0()
-                            .right_0()
-                            .bottom(px(media_tagger_client::bulk::layout::dock::MARGIN))
-                            .flex()
-                            .justify_center()
-                            .child(dock)
-                    })),
+                    .children(
+                        self.dock
+                            .clone()
+                            .filter(|_| self.dock_presence.is_present())
+                            .map(|dock| {
+                                let now = self.now(cx);
+                                let open = self.dock_presence.is_open();
+                                let opacity = self.dock_presence.opacity(now);
+                                if !self.dock_presence.is_settled(now) {
+                                    window.request_animation_frame();
+                                }
+                                let slide_y = (1.0 - opacity) * MOTION.distances.dock_slide_y;
+                                dock.update(cx, |dock, _| dock.set_mount_state(open, opacity));
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .right_0()
+                                    .bottom(px(
+                                        media_tagger_client::bulk::layout::dock::MARGIN - slide_y
+                                    ))
+                                    .opacity(opacity)
+                                    .flex()
+                                    .justify_center()
+                                    .child(dock)
+                            }),
+                    ),
             )
     }
 }

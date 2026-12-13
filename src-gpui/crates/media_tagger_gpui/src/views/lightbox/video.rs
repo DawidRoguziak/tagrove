@@ -52,7 +52,7 @@ use crate::{
         layers,
         layers::LayerOptions,
         motion, slider,
-        theme::{self, color, shadows_beneath, weight},
+        theme::{self, color, fading_shadows, weight},
         tooltip::{TooltipExt, TooltipOptions},
     },
     video::VideoPlayback,
@@ -112,6 +112,9 @@ pub struct VideoParts {
     pub fullscreen_focus: FocusHandle,
     pub rate_entries: Vec<FocusHandle>,
     pub seek_drag: media_tagger_client::lightbox::video::SliderDrag,
+    /// Pointer hover fraction (`0.0..=1.0`) along the seekbar track so the seekbar
+    /// tooltip previews the timestamp under the cursor rather than the current playback time.
+    pub seek_hover: Option<f64>,
     pub volume_drag: media_tagger_client::lightbox::video::SliderDrag,
     /// The tracks of the sliders and the speed button, as the last frame laid them
     /// out in the window.
@@ -146,6 +149,7 @@ impl VideoParts {
             fullscreen_focus: stop(cx),
             rate_entries: PLAYBACK_RATES.iter().map(|_| stop(cx)).collect(),
             seek_drag: Default::default(),
+            seek_hover: None,
             volume_drag: Default::default(),
             seek_track: Rc::default(),
             volume_track: Rc::default(),
@@ -194,6 +198,7 @@ impl LightboxView {
             Some(asset_id) if asset != Some(asset_id) || phase == VideoPhase::None => {
                 self.snap_rate_menu_closed(window, cx);
                 self.video.seek_drag.release();
+                self.video.seek_hover = None;
                 self.video.volume_drag.release();
                 playback.update(cx, |playback, cx| {
                     playback.send(VideoInput::Activate { asset_id }, cx)
@@ -201,6 +206,7 @@ impl LightboxView {
             }
             None if asset.is_some() || phase != VideoPhase::None => {
                 self.snap_rate_menu_closed(window, cx);
+                self.video.seek_hover = None;
                 playback.update(cx, |playback, cx| playback.send(VideoInput::Deactivate, cx));
             }
             _ => {}
@@ -998,6 +1004,26 @@ impl LightboxView {
                     this.track_pressed(track, event, window, cx)
                 }),
             )
+            .when(track == Track::Seek, |slider| {
+                slider
+                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                        let next = this.track_fraction(Track::Seek, event.position.x);
+                        let changed = match (this.video.seek_hover, next) {
+                            (Some(prev), Some(curr)) => (prev - curr).abs() > 1e-4,
+                            (None, None) => false,
+                            _ => true,
+                        };
+                        if changed {
+                            this.video.seek_hover = next;
+                            cx.notify();
+                        }
+                    }))
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if !*hovered && this.video.seek_hover.take().is_some() {
+                            cx.notify();
+                        }
+                    }))
+            })
             .when(dragging, |slider| {
                 // A drag goes on outside the slider: the window's pointer.
                 slider.child(
@@ -1071,10 +1097,15 @@ impl LightboxView {
         let rate = snapshot.as_ref().map_or(1.0, |snapshot| snapshot.rate);
 
         let i18n = &frame.i18n;
+        let seek_fraction = if self.video.seek_drag.is_dragging() {
+            progress
+        } else {
+            self.video.seek_hover.unwrap_or(progress)
+        };
         let seek_seconds = snapshot
             .as_ref()
             .filter(|snapshot| snapshot.can_seek())
-            .map(|snapshot| progress * snapshot.duration);
+            .map(|snapshot| seek_fraction * snapshot.duration);
         let seek_label = match seek_seconds {
             Some(seconds) => i18n.t_with(
                 "tooltips.seekValue",
@@ -1389,7 +1420,7 @@ impl LightboxView {
             .border_1()
             .border_color(color(style::menu_border(theme)))
             .bg(color(menu_bg))
-            .shadow(shadows_beneath(style::menu_shadow(theme), menu_bg, opacity))
+            .shadow(fading_shadows(style::menu_shadow(theme), menu_bg, opacity))
             .opacity(opacity)
             // A deferred menu is painted with the window's defaults: the font is set
             // here.

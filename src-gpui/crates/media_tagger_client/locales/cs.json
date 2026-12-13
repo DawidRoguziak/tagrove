@@ -446,7 +446,8 @@
       "queueDelete": "Zařadit smazání",
       "unmarkDelete": "Zrušit označení smazání",
       "clearAction": "Vymazat akci",
-      "lastScanTitle": "Poslední sken duplicit"
+      "lastScanTitle": "Poslední sken duplicit",
+      "openResolver": "Otevřít řešení"
     },
     "dialogs": {
       "clearLibrary": {

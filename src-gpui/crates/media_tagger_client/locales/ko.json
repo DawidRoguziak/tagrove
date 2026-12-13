@@ -446,7 +446,8 @@
       "queueDelete": "삭제 대기열에 추가",
       "unmarkDelete": "삭제 표시 해제",
       "clearAction": "작업 지우기",
-      "lastScanTitle": "마지막 중복 스캔"
+      "lastScanTitle": "마지막 중복 스캔",
+      "openResolver": "해결기 열기"
     },
     "dialogs": {
       "clearLibrary": {

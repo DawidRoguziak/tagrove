@@ -99,6 +99,17 @@ impl Search {
         self.validation_error
     }
 
+    /// Whether the search bar has any text, active filter toggle, applied filter, or
+    /// validation error that the inline `×` Clear button can reset
+    /// (`docs/design/layouts.md`).
+    pub fn has_clearable_filters(&self) -> bool {
+        !self.draft.filter_input.is_empty()
+            || self.draft.media_kind.is_some()
+            || self.draft.favorites_only
+            || self.validation_error.is_some()
+            || self.applied != FilterDescriptor::default()
+    }
+
     /// What the search was told that is not an error; cleared by every change of the
     /// draft.
     pub fn notice(&self) -> Option<&SearchNotice> {

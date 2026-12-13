@@ -42,7 +42,7 @@ use crate::{
         icon::Icon,
         scrollbar::OverlayScrollbar,
         spinner::Spinner,
-        theme::{box_shadows, color, focus_ring, weight, RingBorder},
+        theme::{color, fading_shadows, focus_ring, weight, RingBorder},
         tooltip::TooltipExt,
     },
 };
@@ -136,12 +136,22 @@ impl BoardState {
     }
 
     /// The list's width and height as last laid out, or the sizes assumed before.
-    fn size(&self) -> (f32, f32) {
+    fn size(&self, kind: BoardKind) -> (f32, f32) {
         match self.bounds.get() {
             Some(bounds) if bounds.size.width > px(0.) => {
                 (f32::from(bounds.size.width), f32::from(bounds.size.height))
             }
-            _ => (measures::INITIAL_WIDTH, measures::INITIAL_VIEWPORT),
+            _ => {
+                let fallback_width = match kind {
+                    BoardKind::Inline => {
+                        media_tagger_client::bulk::layout::dock::MAX_WIDTH
+                            - 2.0
+                            - 2.0 * media_tagger_client::bulk::layout::dock::PADDING
+                    }
+                    BoardKind::Larger => measures::INITIAL_WIDTH,
+                };
+                (fallback_width, measures::INITIAL_VIEWPORT)
+            }
         }
     }
 
@@ -150,7 +160,7 @@ impl BoardState {
     }
 
     fn layout(&self, kind: BoardKind, count: usize) -> BoardLayout {
-        BoardLayout::new(self.size().0, kind.min_tile_width(), count)
+        BoardLayout::new(self.size(kind).0, kind.min_tile_width(), count)
     }
 
     fn scroll_to(&self, top: f32) {
@@ -242,7 +252,7 @@ impl BulkDock {
         let order = self.board_order(kind);
         let layout = state.layout(kind, order.len());
         let scroll_top = state.scroll_top();
-        let rows = layout.visible_rows(scroll_top, state.size().1);
+        let rows = layout.visible_rows(scroll_top, state.size(kind).1);
         let x = f32::from(position.x - bounds.origin.x);
         let y = f32::from(position.y - bounds.origin.y) + scroll_top;
         order.get(layout.drop_target(x, y, rows)?).copied()
@@ -383,7 +393,7 @@ impl BulkDock {
         let Some((next, row)) = layout.key_move(&order, id, key) else {
             return;
         };
-        state.scroll_to(layout.reveal_row(row, state.scroll_top(), state.size().1));
+        state.scroll_to(layout.reveal_row(row, state.scroll_top(), state.size(kind).1));
         if let Some(handle) = state.handles.get(&id) {
             window.focus(handle, cx);
         }
@@ -435,6 +445,7 @@ impl BulkDock {
         kind: BoardKind,
         order: &[i64],
         blocked: bool,
+        fixed_height: Option<f32>,
         i18n: &I18n<'_>,
         theme: Theme,
         window: &mut Window,
@@ -445,10 +456,11 @@ impl BulkDock {
         let larger = kind == BoardKind::Larger;
         let (layout, scroll_top, viewport_height) = {
             let state = self.board_state(kind);
+            let (_, measured_height) = state.size(kind);
             (
                 state.layout(kind, order.len()),
                 state.scroll_top(),
-                state.size().1,
+                fixed_height.unwrap_or(measured_height),
             )
         };
         let rows = layout.visible_rows(scroll_top, viewport_height);
@@ -508,6 +520,7 @@ impl BulkDock {
         self.board_state_mut(kind).handles = handles;
 
         let keyboard = focus_visible::is_visible(window, cx);
+        let reduce_motion = crate::ui::motion::effective_reduce_motion(cx);
         let count = order.len();
         let mut content: Vec<AnyElement> = Vec::with_capacity(tiles.len() + 1);
         for tile in tiles {
@@ -653,7 +666,12 @@ impl BulkDock {
                             .relative()
                             .flex_none()
                             .h(px(layout.preview_height))
-                            .child(thumbnail((kind.prefix(), id), tile.picture, theme)),
+                            .child(thumbnail(
+                                (kind.prefix(), id),
+                                tile.picture,
+                                theme,
+                                reduce_motion,
+                            )),
                     )
                     .child(caption)
                     .into_any_element(),
@@ -696,11 +714,16 @@ impl BulkDock {
                             .border_color(color(roles.accent))
                             .bg(color(roles.bg_surface))
                             .opacity(measures::GHOST_OPACITY)
-                            .shadow(box_shadows(tokens.shadows.md))
+                            .shadow(fading_shadows(
+                                tokens.shadows.md,
+                                roles.bg_surface,
+                                measures::GHOST_OPACITY,
+                            ))
                             .child(thumbnail(
                                 ("bulk-order-ghost", id),
                                 ghost_picture.clone().unwrap_or(TilePicture::Empty),
                                 theme,
+                                reduce_motion,
                             )),
                     ),
             )
@@ -710,8 +733,8 @@ impl BulkDock {
         let state = self.board_state(kind);
         div()
             .relative()
-            .flex_1()
-            .min_h_0()
+            .when_some(fixed_height, |el, height| el.flex_none().h(px(height)))
+            .when(fixed_height.is_none(), |el| el.flex_1().min_h_0())
             .child(
                 div()
                     .id(kind.prefix())
@@ -738,7 +761,12 @@ impl BulkDock {
 
 /// The thumbnail of an order tile, whole inside its box (`object-contain`), or the
 /// delayed loader while it is on its way.
-fn thumbnail(id: (&'static str, i64), picture: TilePicture, theme: Theme) -> AnyElement {
+fn thumbnail(
+    id: (&'static str, i64),
+    picture: TilePicture,
+    theme: Theme,
+    reduce_motion: bool,
+) -> AnyElement {
     let roles = &theme.tokens().roles;
     match picture {
         TilePicture::Ready(picture) => img(picture)
@@ -750,7 +778,7 @@ fn thumbnail(id: (&'static str, i64), picture: TilePicture, theme: Theme) -> Any
             .into_any_element(),
         TilePicture::Loading => {
             let loader = ElementId::NamedInteger(id.0.into(), id.1 as u64);
-            div()
+            let veil = div()
                 .absolute()
                 .top_0()
                 .left_0()
@@ -763,13 +791,17 @@ fn thumbnail(id: (&'static str, i64), picture: TilePicture, theme: Theme) -> Any
                         .bg_canvas
                         .with_alpha_percent(measures::LOADER_VEIL_PERCENT),
                 ))
-                .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme))
-                .with_animation(
+                .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme));
+            if reduce_motion {
+                veil.into_any_element()
+            } else {
+                veil.with_animation(
                     (loader, "veil"),
                     Animation::new(THUMBNAIL_LOADER.total()),
                     |veil, progress| veil.opacity(THUMBNAIL_LOADER.opacity_at_progress(progress)),
                 )
                 .into_any_element()
+            }
         }
         TilePicture::Empty => div().into_any_element(),
     }

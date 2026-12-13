@@ -60,7 +60,7 @@ use crate::ui::focus_visible;
 use crate::ui::{
     fonts,
     theme::{box_shadows, color, focus_ring, weight, RingBorder},
-    tooltip::TooltipExt,
+    tooltip::{TooltipExt, TooltipOptions},
 };
 
 /// Debug selectors (`VisualTestContext::debug_bounds`).
@@ -464,7 +464,7 @@ impl GalleryView {
                 .text_color(color(visuals.label_text))
                 .px(px(timeline_visuals::LABEL_PADDING_X))
                 .py(px(timeline_visuals::LABEL_PADDING_Y))
-                .font_family(fonts::SANS)
+                .font_family(fonts::MONO)
                 .font_weight(weight(TYPOGRAPHY.weight_semibold))
                 .text_size(px(TYPOGRAPHY.label_sm.size))
                 .line_height(px(timeline_visuals::label_line_height()))
@@ -493,12 +493,13 @@ impl GalleryView {
             .aria_max_numeric_value(timeline.value_max() as f64)
             .aria_numeric_value(timeline.value_now() as f64)
             .aria_value(SharedString::from(current_text))
-            .tooltip_content(
+            .tooltip_with_options(
                 TooltipContent::tier2(
                     i18n.t("tooltips.jumpToMonth"),
                     i18n.t("tooltips.jumpToMonthHint"),
                 ),
-                TooltipPlacement::Left,
+                TooltipOptions::new(TooltipPlacement::Left)
+                    .focus_handle(self.timeline_focus.clone()),
                 cx,
             )
             .track_focus(&self.timeline_focus)

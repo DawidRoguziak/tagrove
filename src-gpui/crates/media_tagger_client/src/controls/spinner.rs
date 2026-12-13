@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use crate::theme::{CubicBezier, Rgba, ThemeTokens};
+use crate::theme::{CubicBezier, Rgba, ThemeTokens, MOTION};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpinnerSize {
@@ -35,14 +35,14 @@ pub struct SpinnerVisuals {
 }
 
 pub fn spinner_visuals(tokens: &ThemeTokens, size: SpinnerSize) -> SpinnerVisuals {
+    let period = MOTION.durations.spinner;
     match size {
         SpinnerSize::ExtraSmall => SpinnerVisuals {
             size: 16.0,
             stroke: 2.0,
             track: Rgba::TRANSPARENT,
             arc: Some(tokens.roles.accent),
-            // The mask's animateTransform turns once every 2s.
-            period: Duration::from_secs(2),
+            period,
         },
         SpinnerSize::Stage => SpinnerVisuals {
             size: 34.0,
@@ -53,8 +53,7 @@ pub fn spinner_visuals(tokens: &ThemeTokens, size: SpinnerSize) -> SpinnerVisual
             stroke: 3.0,
             track: tokens.roles.border_default,
             arc: Some(tokens.roles.accent),
-            // Tailwind's animate-spin: spin 1s linear infinite.
-            period: Duration::from_secs(1),
+            period,
         },
     }
 }
@@ -127,9 +126,11 @@ mod tests {
         assert_eq!((tile.size, tile.stroke), (26.0, 3.0));
         assert_eq!(tile.track, DARK.roles.border_default);
         assert_eq!(tile.arc, Some(DARK.roles.accent));
+        assert_eq!(tile.period, MOTION.durations.spinner);
         let small = spinner_visuals(&DARK, SpinnerSize::ExtraSmall);
         assert_eq!(small.size, 16.0);
         assert_eq!(small.arc, Some(DARK.roles.accent));
+        assert_eq!(small.period, MOTION.durations.spinner);
         // The stage's loader is the tile's ring, larger.
         let stage = spinner_visuals(&DARK, SpinnerSize::Stage);
         assert_eq!(stage.size, 34.0);

@@ -12,21 +12,29 @@
 //! The list is drawn over the window next to the field (the `viewport` strategy), so
 //! the frame's own scrolling never clips it.
 
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     canvas, deferred, div, prelude::*, px, AnyElement, App, Bounds, Context, Entity, EventEmitter,
-    FocusHandle, Focusable, MouseButton, Pixels, ScrollHandle, SharedString, Subscription, Window,
+    FocusHandle, Focusable, MouseButton, Pixels, ScrollHandle, SharedString, Subscription, Task,
+    Window,
 };
 use media_tagger_client::{
     controls::{tag_chip_colors, ButtonVariant, TagChipSize, TooltipContent, TooltipPlacement},
     i18n::Params,
     icons::IconName,
+    overlay::{ModalMotion, ModalPresence},
+    probe::Busy,
     runtime::RuntimeInput,
-    search::{Combobox, ComboboxEffect, ComboboxKey, EditorId},
+    search::{Combobox, ComboboxEffect, ComboboxKey, EditorId, TagSuggestion},
     tagging::{
         editing_disabled, editor_content, editor_visuals, layout, list_placement, EditorContent,
-        Rect, SuggestionPlacement, TagEditorVariant, TAG_EDITOR_COMBOBOX,
+        ListPlacement, Rect, SuggestionPlacement, TagEditorVariant, TAG_EDITOR_COMBOBOX,
     },
     text::FieldChrome,
     theme::{Shadow, TYPOGRAPHY},
@@ -40,10 +48,11 @@ use crate::{
     runtime::Runtime,
     ui::{
         button::Button,
+        motion,
         scrollbar::{OverlayScrollbar, ScrollArea},
         tag_chip::{icon_of, looks_of, option_decor, show_icons, OptionDecor, TagChip, TagLook},
         text_input::{actions as field_actions, TextInput, TextInputEvent},
-        theme::{self, box_shadows, color},
+        theme::{self, box_shadows, color, fading_shadows},
     },
 };
 
@@ -140,6 +149,13 @@ pub fn remove_selector(index: usize) -> String {
     format!("tag-editor-remove-{index}")
 }
 
+struct PopupSnapshot {
+    items: Arc<[TagSuggestion]>,
+    decor: Vec<OptionDecor>,
+    active: Option<usize>,
+    placement: ListPlacement,
+}
+
 pub struct TagEditor {
     runtime: Entity<Runtime>,
     input: Entity<TextInput>,
@@ -151,6 +167,11 @@ pub struct TagEditor {
     suggestions_scroll: ScrollArea,
     /// Where the field's box was last laid out, for the suggestion list.
     anchor: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Popover open/close animation (`130ms`/`90ms`, `±4px`, `Busy::UiTransition`).
+    popup_presence: ModalPresence,
+    popup_started: Instant,
+    popup_timer: Option<Task<()>>,
+    popup_snapshot: Option<PopupSnapshot>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -243,6 +264,15 @@ impl TagEditor {
             scroll_bar: OverlayScrollbar::new(),
             suggestions_scroll: ScrollArea::new(),
             anchor: Rc::default(),
+            popup_presence: ModalPresence::new(
+                false,
+                motion::effective_reduce_motion(cx),
+                ModalMotion::POPOVER,
+                Duration::ZERO,
+            ),
+            popup_started: cx.background_executor().now(),
+            popup_timer: None,
+            popup_snapshot: None,
             _subscriptions: subscriptions,
         };
         editor.set_props(props, window, cx);
@@ -364,7 +394,50 @@ impl TagEditor {
             .update(cx, |runtime, cx| runtime.send(input, cx));
     }
 
+    fn popup_now(&self, cx: &App) -> Duration {
+        cx.background_executor()
+            .now()
+            .saturating_duration_since(self.popup_started)
+    }
+
+    /// Whether the autocomplete popover is currently animating in or out.
+    pub fn popup_animating(&self, cx: &App) -> bool {
+        self.popup_presence.is_present() && !self.popup_presence.is_settled(self.popup_now(cx))
+    }
+
+    /// Whether the autocomplete popover is currently drawn (open or fading out).
+    pub fn popup_present(&self) -> bool {
+        self.popup_presence.is_present()
+    }
+
+    fn sync_popup_presence(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.popup_now(cx);
+        let open = self.combobox.popup();
+        let reduced = motion::effective_reduce_motion(cx);
+        self.popup_presence.set_reduced_motion(reduced);
+        if let Some((generation, duration)) = self.popup_presence.set_open(open, now) {
+            hooks::busy_for(Busy::UiTransition, duration);
+            self.popup_timer = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(duration).await;
+                this.update_in(cx, |view, window, cx| {
+                    if view.popup_presence.finish(generation) {
+                        if !view.popup_presence.is_present() {
+                            view.popup_snapshot = None;
+                        }
+                        cx.notify();
+                        window.refresh();
+                    }
+                })
+                .ok();
+            }));
+        }
+        if !self.popup_presence.is_present() {
+            self.popup_snapshot = None;
+        }
+    }
+
     fn run(&mut self, effects: Vec<ComboboxEffect>, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_popup_presence(window, cx);
         for effect in effects {
             match effect {
                 ComboboxEffect::Suggest(input) => self.send(RuntimeInput::Suggestions(input), cx),
@@ -484,27 +557,49 @@ impl TagEditor {
     }
 
     fn suggestion_list(
-        &self,
+        &mut self,
         decor: Vec<OptionDecor>,
-        window: &Window,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.combobox.popup() {
+        if !self.popup_presence.is_present() {
             return None;
         }
-        let anchor = self.anchor.get()?;
-        let viewport = window.viewport_size();
-        let placement = list_placement(
-            Rect {
-                left: f32::from(anchor.origin.x),
-                top: f32::from(anchor.origin.y),
-                width: f32::from(anchor.size.width),
-                height: f32::from(anchor.size.height),
-            },
-            f32::from(viewport.width),
-            f32::from(viewport.height),
-            self.props.placement,
-        );
+        let now = self.popup_now(cx);
+        let open = self.combobox.popup() && self.popup_presence.is_open();
+        if open {
+            let anchor = self.anchor.get()?;
+            let viewport = window.viewport_size();
+            let placement = list_placement(
+                Rect {
+                    left: f32::from(anchor.origin.x),
+                    top: f32::from(anchor.origin.y),
+                    width: f32::from(anchor.size.width),
+                    height: f32::from(anchor.size.height),
+                },
+                f32::from(viewport.width),
+                f32::from(viewport.height),
+                self.props.placement,
+            );
+            self.popup_snapshot = Some(PopupSnapshot {
+                items: self.combobox.items().clone(),
+                decor,
+                active: self.combobox.active(),
+                placement,
+            });
+        }
+        let snapshot = self.popup_snapshot.as_ref()?;
+        let opacity = self.popup_presence.opacity(now);
+        let offset_y = self.popup_presence.translate_y(now);
+        if !self.popup_presence.is_settled(now) {
+            window.request_animation_frame();
+        }
+        let slide_y = match snapshot.placement.placement {
+            SuggestionPlacement::Below => -offset_y,
+            SuggestionPlacement::Above => offset_y,
+        };
+        let theme = theme::active(cx);
+        let tokens = theme.tokens();
         let this = cx.entity().downgrade();
         let body = suggestion_list_body(
             SuggestionListIds {
@@ -512,11 +607,12 @@ impl TagEditor {
                 list: LIST_SELECTOR,
                 option: "tag-editor-suggestion",
                 option_selector,
+                open,
             },
-            self.combobox.items(),
-            decor,
-            self.combobox.active(),
-            theme::active(cx),
+            &snapshot.items,
+            snapshot.decor.clone(),
+            snapshot.active,
+            theme,
             &self.suggestions_scroll,
             Rc::new(move |index, window, cx| {
                 this.update(cx, |this, cx| {
@@ -526,11 +622,19 @@ impl TagEditor {
                 .ok();
             }),
         )
-        .w(px(placement.width))
-        .max_h(px(placement.max_height));
+        .relative()
+        .when(slide_y != 0.0, |el| el.top(px(slide_y)))
+        .opacity(opacity)
+        .shadow(fading_shadows(
+            tokens.shadows.md,
+            tokens.roles.bg_elevated,
+            opacity,
+        ))
+        .w(px(snapshot.placement.width))
+        .max_h(px(snapshot.placement.max_height));
         // The top edge of a list below the field, the bottom edge of one above it.
-        let position = gpui::point(px(placement.left), px(placement.edge));
-        let anchor_corner = match placement.placement {
+        let position = gpui::point(px(snapshot.placement.left), px(snapshot.placement.edge));
+        let anchor_corner = match snapshot.placement.placement {
             SuggestionPlacement::Below => gpui::Anchor::TopLeft,
             SuggestionPlacement::Above => gpui::Anchor::BottomLeft,
         };

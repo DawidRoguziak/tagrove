@@ -76,6 +76,7 @@ use crate::{
 pub const DUPLICATES_SECTION_SELECTOR: &str = "duplicates-settings-section";
 pub const DUPLICATES_LOADER_SELECTOR: &str = "duplicates-section-loader";
 pub const START_DUPLICATES_ID: &str = "settings-duplicates-start";
+pub const OPEN_DUPLICATES_RESOLVER_ID: &str = "settings-duplicates-open-resolver";
 /// The line with the result of the last scan that found groups.
 pub const DUPLICATES_LAST_RESULT_SELECTOR: &str = "settings-duplicates-last-result";
 
@@ -210,7 +211,7 @@ fn small_muted(theme: Theme) -> gpui::Div {
 
 /// The preview of an asset, covering its box, or the delayed loader while it is on
 /// its way.
-fn preview(asset_id: i64, picture: TilePicture, theme: Theme) -> AnyElement {
+fn preview(asset_id: i64, picture: TilePicture, theme: Theme, reduce_motion: bool) -> AnyElement {
     let roles = &theme.tokens().roles;
     match picture {
         TilePicture::Ready(picture) => img(picture)
@@ -223,7 +224,7 @@ fn preview(asset_id: i64, picture: TilePicture, theme: Theme) -> AnyElement {
         TilePicture::Loading => {
             let loader =
                 ElementId::NamedInteger("duplicates-preview-loader".into(), asset_id as u64);
-            div()
+            let veil = div()
                 .absolute()
                 .top_0()
                 .left_0()
@@ -236,13 +237,17 @@ fn preview(asset_id: i64, picture: TilePicture, theme: Theme) -> AnyElement {
                         .bg_surface
                         .with_alpha_percent(measures::LOADER_VEIL_PERCENT),
                 ))
-                .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme))
-                .with_animation(
+                .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme));
+            if reduce_motion {
+                veil.into_any_element()
+            } else {
+                veil.with_animation(
                     (loader, "veil"),
                     Animation::new(THUMBNAIL_LOADER.total()),
                     |veil, progress| veil.opacity(THUMBNAIL_LOADER.opacity_at_progress(progress)),
                 )
                 .into_any_element()
+            }
         }
         TilePicture::Empty => div().into_any_element(),
     }
@@ -538,27 +543,45 @@ impl SettingsView {
                         counted("settings.duplicates.lastResultAssets", assets),
                     ),
             );
+            let open_resolver =
+                hooks::target(
+                    Target::Button("settings.duplicates.openResolver"),
+                    Button::new(
+                        OPEN_DUPLICATES_RESOLVER_ID,
+                        i18n.t("settings.duplicates.openResolver"),
+                    )
+                    .debug_selector(OPEN_DUPLICATES_RESOLVER_ID)
+                    .variant(ButtonVariant::Secondary)
+                    .button_size(ButtonSize::Sm)
+                    .disabled(locked)
+                    .on_click(self.send_on_click(|| {
+                        RuntimeInput::settings(SettingsCommand::OpenDuplicateDialog)
+                    })),
+                );
             group_card(theme).child(
-                group_row(theme, true, true).child(
-                    div()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .child(
-                            text_step(layout::group_card::ROW_TITLE)
-                                .font_weight(weight(TYPOGRAPHY.weight_medium))
-                                .text_color(color(roles.text_primary))
-                                .child(i18n.t("settings.duplicates.lastScanTitle")),
-                        )
-                        .child(
-                            text_step(layout::data::RESULT)
-                                .debug_selector(|| DUPLICATES_LAST_RESULT_SELECTOR.to_owned())
-                                .font_family(fonts::MONO)
-                                .text_color(color(roles.text_secondary))
-                                .child(summary),
-                        ),
-                ),
+                group_row(theme, true, true)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                text_step(layout::group_card::ROW_TITLE)
+                                    .font_weight(weight(TYPOGRAPHY.weight_medium))
+                                    .text_color(color(roles.text_primary))
+                                    .child(i18n.t("settings.duplicates.lastScanTitle")),
+                            )
+                            .child(
+                                text_step(layout::data::RESULT)
+                                    .debug_selector(|| DUPLICATES_LAST_RESULT_SELECTOR.to_owned())
+                                    .font_family(fonts::MONO)
+                                    .text_color(color(roles.text_secondary))
+                                    .child(summary),
+                            ),
+                    )
+                    .child(div().flex_none().child(open_resolver)),
             )
         });
         let start_cta = hooks::target(
@@ -855,7 +878,12 @@ impl SettingsView {
             .border_1()
             .border_color(color(roles.border_subtle))
             .bg(color(roles.bg_hover))
-            .child(preview(asset_id, picture, theme));
+            .child(preview(
+                asset_id,
+                picture,
+                theme,
+                crate::ui::motion::effective_reduce_motion(cx),
+            ));
         let mut pending_badge = Badge::new(pending)
             .debug_selector(id(AssetControl::Pending))
             .theme(theme);

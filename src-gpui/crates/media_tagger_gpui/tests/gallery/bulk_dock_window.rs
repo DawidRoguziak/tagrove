@@ -745,14 +745,32 @@ fn the_tabs_follow_clicks_and_keys_and_the_group_tab_is_tall(cx: &mut TestAppCon
     let viewport = shown(gallery::VIEWPORT_SELECTOR, &mut cx);
 
     click(DockTab::Group.test_id(), &fixture, &mut cx);
-    let tall = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    let group_empty = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
     assert!(cx.debug_bounds(bulk_dock::GROUP_PANEL_SELECTOR).is_some());
     assert!(cx.debug_bounds(bulk_dock::TAGS_PANEL_SELECTOR).is_none());
-    // Laid out on whole pixels.
-    let expected = dock_layout::tall_height(f32::from(viewport.size.height));
-    assert!((f32::from(tall.size.height) - expected).abs() < 1.0);
-    assert!(tall.size.height > compact.size.height);
-    assert_eq!(tall.bottom(), compact.bottom());
+    let tall_cap = dock_layout::tall_height(f32::from(viewport.size.height));
+    assert!(
+        f32::from(group_empty.size.height) < tall_cap - 100.0,
+        "Group & order stays compact when groupKey is empty (height={:?}, cap={tall_cap})",
+        group_empty.size.height
+    );
+    assert_eq!(group_empty.bottom(), compact.bottom());
+
+    // Entering a group key exposes the 1-row inline order board and grows to fit content
+    // without forcing the full 72% tall cap.
+    click(bulk_dock::GENERATE_KEY_ID, &fixture, &mut cx);
+    let group_one_row = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    assert!(
+        group_one_row.size.height > group_empty.size.height
+            && f32::from(group_one_row.size.height) < tall_cap,
+        "1-row inline board fits content dynamically: empty={:?} one_row={:?} cap={tall_cap}",
+        group_empty.size.height,
+        group_one_row.size.height
+    );
+    assert_eq!(group_one_row.bottom(), compact.bottom());
+
+    // Return focus to the Group tab button for keyboard tablist checks.
+    click(DockTab::Group.test_id(), &fixture, &mut cx);
 
     // Arrow left wraps to Tags and moves the focus with the selection.
     let grid_top = |cx: &VisualTestContext| {
@@ -1488,8 +1506,8 @@ fn bulk_dock_animates_smoothly_across_modes_keeps_shadow_and_snaps_under_reduced
         "BulkDock must not hide its shadow via shadows_beneath during transitions"
     );
     assert!(
-        src.contains(".shadow(box_shadows(tokens.shadows.lg))"),
-        "BulkDock keeps tokens.shadows.lg unconditionally on its outer surface"
+        src.contains("fading_shadows(") && src.contains("tokens.shadows.lg"),
+        "BulkDock keeps tokens.shadows.lg via fading_shadows on its outer surface"
     );
 
     // 0-selected pill at rest.
@@ -1531,34 +1549,50 @@ fn bulk_dock_animates_smoothly_across_modes_keeps_shadow_and_snaps_under_reduced
     let expanded = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
     assert_eq!(f32::from(expanded.size.width), dock_layout::MAX_WIDTH);
 
-    // Select a second tile so switching to Group & order grows into the tall dock.
+    // Select a second tile and switch to Group & order (empty key stays compact, then
+    // generating a UUID grows smoothly to the 1-row inline board height).
     let tile1 = bounds(gallery::tile_selector(1), &mut cx).expect("tile 1");
     cx.simulate_click(tile1.center(), ctrl());
     settle(&fixture, &mut cx);
     let tags_tab = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
 
-    // Tags -> Group & order (150ms grow to tall height).
     let group_tab_btn = shown(DockTab::Group.test_id(), &mut cx).center();
     cx.simulate_click(group_tab_btn, Modifiers::none());
+    settle(&fixture, &mut cx);
+    let empty_group = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    let viewport = shown(gallery::VIEWPORT_SELECTOR, &mut cx);
+    let expected_tall = dock_layout::tall_height(f32::from(viewport.size.height));
+    assert!(
+        f32::from(empty_group.size.height) < expected_tall - 100.0,
+        "empty Group & order tab must not force tall cap: height={:?} cap={expected_tall}",
+        empty_group.size.height
+    );
+
+    // Generating a UUID exposes the 1-row inline board and animates smoothly over 150ms.
+    let gen_btn = shown(bulk_dock::GENERATE_KEY_ID, &mut cx).center();
+    cx.simulate_click(gen_btn, Modifiers::none());
     settle_instant(&fixture, &mut cx);
     assert!(dock.read_with(&cx, |dock, _| dock.is_animating()));
     cx.executor().advance_clock(Duration::from_millis(75));
     settle_instant(&fixture, &mut cx);
     let mid_group = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
-    let viewport = shown(gallery::VIEWPORT_SELECTOR, &mut cx);
-    let expected_tall = dock_layout::tall_height(f32::from(viewport.size.height));
-    assert!(
-        mid_group.size.height > tags_tab.size.height
-            && f32::from(mid_group.size.height) < expected_tall,
-        "Tags -> Group animates height smoothly: tags={:?} mid={:?} target={expected_tall}",
-        tags_tab.size.height,
-        mid_group.size.height
-    );
     cx.executor().advance_clock(Duration::from_millis(85));
     settle_instant(&fixture, &mut cx);
     assert!(!dock.read_with(&cx, |dock, _| dock.is_animating()));
     let group_tab = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
-    assert!((f32::from(group_tab.size.height) - expected_tall).abs() <= 1.0);
+    assert!(
+        mid_group.size.height > empty_group.size.height
+            && mid_group.size.height < group_tab.size.height,
+        "inline board animates height smoothly: empty={:?} mid={:?} target={:?}",
+        empty_group.size.height,
+        mid_group.size.height,
+        group_tab.size.height
+    );
+    assert!(
+        f32::from(group_tab.size.height) < expected_tall,
+        "1-row inline board stays below 72% cap: height={:?} cap={expected_tall}",
+        group_tab.size.height
+    );
 
     // Group & order -> Tags (110ms shrink).
     let tags_tab_btn = shown(DockTab::Tags.test_id(), &mut cx).center();
@@ -1618,5 +1652,38 @@ fn bulk_dock_animates_smoothly_across_modes_keeps_shadow_and_snaps_under_reduced
     assert_eq!(
         f32::from(shown(bulk_dock::PANEL_SELECTOR, &mut cx).size.width),
         dock_layout::MAX_WIDTH
+    );
+}
+
+#[gpui::test]
+fn escape_collapsing_bulk_dock_restores_focus_to_gallery(cx: &mut TestAppContext) {
+    let fixture = Fixture::library();
+    let (window, mut cx) = open(&fixture, cx);
+
+    click(gallery::BULK_TOGGLE_ID, &fixture, &mut cx);
+    let tile0 = bounds(gallery::tile_selector(0), &mut cx).expect("tile 0");
+    cx.simulate_click(tile0.center(), Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(bulk_dock::CLEAR_ID).is_some());
+
+    // Focus the dock's tag editor field, then press Escape to clear selection and collapse
+    // the dock back to the 0-sel chip.
+    let editor_focus = dock(&window, &cx).read_with(&cx, |dock, cx| {
+        dock.editor().read(cx).input().focus_handle(cx)
+    });
+    cx.update(|window, cx| window.focus(&editor_focus, cx));
+    settle(&fixture, &mut cx);
+
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.debug_bounds(bulk_dock::CHIP_SELECTOR).is_some(),
+        "Escape collapses the bulk dock to the 0-sel chip"
+    );
+    let view = gallery_view(&window, &cx);
+    let grid_focused = cx.update(|window, cx| view.read(cx).grid_focus().is_focused(window));
+    assert!(
+        grid_focused,
+        "Escape collapsing the bulk dock must restore focus to Gallery"
     );
 }

@@ -90,10 +90,10 @@ mod tags;
 pub use duplicates::{
     asset_control_id, group_ready_selector, group_selector, rename_outline_selector, AssetControl,
     DUPLICATES_LAST_RESULT_SELECTOR, DUPLICATES_LOADER_SELECTOR, DUPLICATES_SECTION_SELECTOR,
-    DUPLICATE_DELETE_CANCEL_ID, DUPLICATE_DELETE_CONFIRM_ID, RESOLVER_CLOSE_ID,
-    RESOLVER_DISCARD_ID, RESOLVER_EMPTY_SELECTOR, RESOLVER_HINT_SELECTOR, RESOLVER_LIST_SELECTOR,
-    RESOLVER_LOADER_SELECTOR, RESOLVER_RESCAN_ID, RESOLVER_SAVE_ID, RESOLVER_SUMMARY_SELECTOR,
-    START_DUPLICATES_ID,
+    DUPLICATE_DELETE_CANCEL_ID, DUPLICATE_DELETE_CONFIRM_ID, OPEN_DUPLICATES_RESOLVER_ID,
+    RESOLVER_CLOSE_ID, RESOLVER_DISCARD_ID, RESOLVER_EMPTY_SELECTOR, RESOLVER_HINT_SELECTOR,
+    RESOLVER_LIST_SELECTOR, RESOLVER_LOADER_SELECTOR, RESOLVER_RESCAN_ID, RESOLVER_SAVE_ID,
+    RESOLVER_SUMMARY_SELECTOR, START_DUPLICATES_ID,
 };
 pub use import_export::{
     EXPORT_CSV_ID, EXPORT_DB_BUNDLE_ID, IMPORT_CSV_ID, IMPORT_DB_BUNDLE_ID,
@@ -369,9 +369,14 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub fn new(runtime: Entity<Runtime>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let page_focus = cx.focus_handle();
         let remove_modal = cx.new(ModalState::new);
         let clear_modal = cx.new(ModalState::new);
-        let resolver_modal = cx.new(ModalState::new);
+        let resolver_modal = cx.new(|cx| {
+            let mut modal = ModalState::new(cx);
+            modal.set_restore_focus(Some(page_focus.clone()));
+            modal
+        });
         let duplicate_delete_modal = cx.new(ModalState::new);
         let import_overwrite_modal = cx.new(ModalState::new);
         let thumbnails = runtime.read(cx).thumbnails().clone();
@@ -467,7 +472,7 @@ impl SettingsView {
             link_opening: about::LinkOpening::new(),
             link_address,
             link_focus_return: None,
-            page_focus: cx.focus_handle(),
+            page_focus,
             nav_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             theme_focus: std::array::from_fn(|_| cx.focus_handle()),
             palette_focus: std::array::from_fn(|_| cx.focus_handle()),
@@ -1477,36 +1482,30 @@ impl SettingsView {
                         .justify_end()
                         .gap(px(layout::roots::ACTIONS_GAP))
                         .child(
-                            div()
-                                .id(("settings-root-auto-scan-tip", index))
-                                .tooltip_content(
-                                    TooltipContent::tier2(
-                                        i18n.t("tooltips.scanOnStartup"),
-                                        i18n.t("tooltips.scanOnStartupHint"),
-                                    ),
-                                    TooltipPlacement::Top,
-                                    cx,
-                                )
-                                .child(
-                                    text_step(layout::roots::SWITCH_TEXT)
-                                        .text_color(color(roles.text_secondary))
-                                        .child(hooks::target(
-                                            Target::Button(&format!(
-                                                "settings.scan.autoScan.{index}"
-                                            )),
-                                            Switch::new(
-                                                root_switch_id(index),
-                                                enabled,
-                                                i18n.t_with(
-                                                    "settings.scan.autoScanLabel",
-                                                    &Params::new().with("path", &path),
-                                                ),
-                                            )
-                                            .text(i18n.t("settings.scan.autoScan"))
-                                            .debug_selector(root_switch_id(index))
-                                            .disabled(locked)
-                                            .theme(theme)
-                                            .on_change(move |enabled, _, cx| {
+                            div().id(("settings-root-auto-scan-tip", index)).child(
+                                text_step(layout::roots::SWITCH_TEXT)
+                                    .text_color(color(roles.text_secondary))
+                                    .child(hooks::target(
+                                        Target::Button(&format!("settings.scan.autoScan.{index}")),
+                                        Switch::new(
+                                            root_switch_id(index),
+                                            enabled,
+                                            i18n.t_with(
+                                                "settings.scan.autoScanLabel",
+                                                &Params::new().with("path", &path),
+                                            ),
+                                        )
+                                        .text(i18n.t("settings.scan.autoScan"))
+                                        .debug_selector(root_switch_id(index))
+                                        .tooltip_content(TooltipContent::tier2(
+                                            i18n.t("tooltips.scanOnStartup"),
+                                            i18n.t("tooltips.scanOnStartupHint"),
+                                        ))
+                                        .tooltip_placement(TooltipPlacement::Top)
+                                        .disabled(locked)
+                                        .theme(theme)
+                                        .on_change(
+                                            move |enabled, _, cx| {
                                                 runtime::send(
                                                     &runtime,
                                                     RuntimeInput::settings(
@@ -1517,9 +1516,10 @@ impl SettingsView {
                                                     ),
                                                     cx,
                                                 )
-                                            }),
-                                        )),
-                                ),
+                                            },
+                                        ),
+                                    )),
+                            ),
                         )
                         .child(
                             row_action(

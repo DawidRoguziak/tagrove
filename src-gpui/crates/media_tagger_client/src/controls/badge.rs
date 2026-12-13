@@ -1,4 +1,4 @@
-//! Status badges (`docs/design-v3/components.md` §12): `22px` height, `RADII.xs` (4 px),
+//! Status badges (`docs/design/components.md` §12): `22px` height, `RADII.xs` (4 px),
 //! `mono_sm` (`11/15 500`), `bg_elevated`, `1px border_subtle`, `text_secondary`, with an
 //! optional `6px` semantic dot or `12px` leading icon.
 

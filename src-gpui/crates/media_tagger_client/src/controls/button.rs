@@ -1,5 +1,5 @@
 //! `UiButton` and `UiIconButton` in the look of Design System v3.1 — Precision Studio
-//! (`docs/design-v3/components.md` §1): rounded rectangles (`RADII.sm` 6 px; `RADII.xs` 4 px
+//! (`docs/design/components.md` §1): rounded rectangles (`RADII.sm` 6 px; `RADII.xs` 4 px
 //! for `xs`), typed sizes (`Xs`, `Sm`, `Md`, `Lg`), calm `DangerSubtle` and solid
 //! `DangerSolid` destructive variants, `GhostActive` / `GhostFavorite` toggles, and
 //! pressed/disabled states.

@@ -2923,3 +2923,65 @@ fn category_color_drawer_can_be_reopened_mid_close(cx: &mut TestAppContext) {
         "clicking drawer header during 110ms close reopens it cleanly"
     );
 }
+
+/// Regression: clicking a quick color swatch or category chip in Tag Editor keeps the
+/// transient `Saving…` indicator inline in the fixed-height header, so the vertically
+/// centered modal's `origin.y` and `size.height` never shift (`0.0px`) during or after save.
+#[gpui::test]
+fn tag_editor_modal_height_and_position_stay_fixed_while_saving_color_or_category(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.open_editor(3);
+    let before = tags.bounds(settings::EDITOR_DIALOG_ID);
+
+    // Click a quick color swatch while holding the backend reply (`writing == true`).
+    tags.click_held("color-swatch-0");
+    assert!(
+        tags.tags_page(|page| page.writing()),
+        "swatch click enters writing state"
+    );
+    assert!(
+        tags.drawn(settings::EDITOR_LOADER_SELECTOR),
+        "inline saving indicator is still shown in the header"
+    );
+    let during_color = tags.bounds(settings::EDITOR_DIALOG_ID);
+    assert_eq!(
+        during_color.origin.y, before.origin.y,
+        "modal origin.y must not shift during color save ({before:?} vs {during_color:?})"
+    );
+    assert_eq!(
+        during_color.size.height, before.size.height,
+        "modal height must not grow during color save ({before:?} vs {during_color:?})"
+    );
+
+    tags.settle();
+    assert!(!tags.tags_page(|page| page.writing()));
+    assert!(!tags.drawn(settings::EDITOR_LOADER_SELECTOR));
+    let after_color = tags.bounds(settings::EDITOR_DIALOG_ID);
+    assert_eq!(after_color.origin.y, before.origin.y);
+    assert_eq!(after_color.size.height, before.size.height);
+
+    // Click a category chip while holding the backend reply (`writing == true`).
+    let cat_id = settings::category_choice_id(Some(2));
+    tags.click_held(&cat_id);
+    assert!(
+        tags.tags_page(|page| page.writing()),
+        "category click enters writing state"
+    );
+    assert!(tags.drawn(settings::EDITOR_LOADER_SELECTOR));
+    let during_cat = tags.bounds(settings::EDITOR_DIALOG_ID);
+    assert_eq!(
+        during_cat.origin.y, before.origin.y,
+        "modal origin.y must not shift during category save ({before:?} vs {during_cat:?})"
+    );
+    assert_eq!(
+        during_cat.size.height, before.size.height,
+        "modal height must not grow during category save ({before:?} vs {during_cat:?})"
+    );
+
+    tags.settle();
+    let after_cat = tags.bounds(settings::EDITOR_DIALOG_ID);
+    assert_eq!(after_cat.origin.y, before.origin.y);
+    assert_eq!(after_cat.size.height, before.size.height);
+}

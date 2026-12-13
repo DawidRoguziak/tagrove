@@ -24,7 +24,7 @@ use media_tagger_gpui::{
     profile,
     runtime::RuntimeParts,
     ui::text_input,
-    views::{shell::ShellView, tag_list},
+    views::{search, shell::ShellView, tag_list},
     window::{init_application, open_main_window, open_main_window_started, ShellStart},
 };
 
@@ -1689,6 +1689,50 @@ fn tags_that_load_above_the_view_do_not_move_it(cx: &mut TestAppContext) {
     assert!(
         (now - at).abs() < px(0.5),
         "the tag stayed at {at:?}, now {now:?}"
+    );
+}
+
+/// Regression: opening the `Tag list` modal must not shift the main search field or
+/// `Search` submit button in the docked header behind it (the modal lives in a
+/// zero-size absolute wrapper outside `search-field-slot`'s flex flow).
+#[gpui::test]
+fn opening_tag_list_modal_does_not_shift_search_field_or_submit_button(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&["camera", "car", "cat"]);
+    let (window, mut cx) = open(&fixture, cx);
+
+    let field_before = cx
+        .debug_bounds(search::FIELD_SELECTOR)
+        .expect("search field slot is drawn");
+    let submit_before = cx
+        .debug_bounds(search::SUBMIT_ID)
+        .expect("search submit button is drawn");
+
+    open_list(&fixture, &mut cx);
+    assert!(is_open(&window, &mut cx));
+    assert!(cx.debug_bounds(tag_list::LIST_SELECTOR).is_some());
+
+    let field_open = cx
+        .debug_bounds(search::FIELD_SELECTOR)
+        .expect("search field slot stays drawn");
+    let submit_open = cx
+        .debug_bounds(search::SUBMIT_ID)
+        .expect("search submit button stays drawn");
+
+    assert_eq!(
+        field_open.origin.x, field_before.origin.x,
+        "search field origin.x shifted when Tag list opened ({field_before:?} vs {field_open:?})"
+    );
+    assert_eq!(
+        field_open.size.width, field_before.size.width,
+        "search field width changed when Tag list opened ({field_before:?} vs {field_open:?})"
+    );
+    assert_eq!(
+        submit_open.origin.x, submit_before.origin.x,
+        "Search button origin.x shifted when Tag list opened ({submit_before:?} vs {submit_open:?})"
+    );
+    assert_eq!(
+        submit_open.size.width, submit_before.size.width,
+        "Search button width changed when Tag list opened ({submit_before:?} vs {submit_open:?})"
     );
 }
 

@@ -1,5 +1,5 @@
 //! `UiAlert`: an inline message with an optional title in Design System v3.1 — Precision Studio
-//! (`docs/design-v3/components.md` §12): opaque `bg_elevated`, `1px border_default`, `3px` left
+//! (`docs/design/components.md` §12): opaque `bg_elevated`, `1px border_default`, `3px` left
 //! semantic accent bar (`accent` / `success` / `warning` / `danger`), `RADII.md` (8 px).
 
 use crate::theme::{Rgba, ThemeTokens, RADII, TYPOGRAPHY};

@@ -1,6 +1,6 @@
 //! The `kit` board (epic E05, updated for Design System v3.1 — `--scenario kit` in the
 //! E2E build): every shared control in the dark mode on the left and the light mode on the
-//! right, in one palette at a time, for review against `docs/design-v3/`. The palette
+//! right, in one palette at a time, for review against `docs/design/`. The palette
 //! switcher at the top of the left column shows the board in each of the four palettes, and
 //! the board scrolls vertically with an [`OverlayScrollbar`] so nothing is clipped. The
 //! controls work: the owner accepts what the slider, the segmented controls, the switches
@@ -908,7 +908,13 @@ impl Render for KitView {
                     )
                     .child(self.scroll_bar.element(&self.scroll)),
             )
-            .child(dark_modal)
-            .child(light_modal)
+            // In a box of no size: the modals draw themselves over the window.
+            .child(
+                div()
+                    .absolute()
+                    .size_0()
+                    .child(dark_modal)
+                    .child(light_modal),
+            )
     }
 }

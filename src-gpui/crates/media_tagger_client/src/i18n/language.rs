@@ -78,7 +78,7 @@ impl Language {
     }
 
     /// The English name of the language, shown as the muted subtitle in the 2-column
-    /// Language settings grid (`docs/design-v3/layouts.md` §3).
+    /// Language settings grid (`docs/design/layouts.md` §3).
     pub const fn english_label(self) -> &'static str {
         match self {
             Self::En => "English",

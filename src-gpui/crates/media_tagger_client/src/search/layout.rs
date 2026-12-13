@@ -1,5 +1,5 @@
 //! Measures of the search field in the gallery header and of its suggestion popover,
-//! in CSS pixels (Design System v3.1, `docs/design-v3/layouts.md` §1).
+//! in CSS pixels (Design System v3.1, `docs/design/layouts.md` §1).
 
 /// The search field box (`30px`, `RADII.sm`, `bg_input`) and its adjacent Primary
 /// `Search` button (`gap: 6px`).
@@ -110,7 +110,7 @@ pub mod shortcut_hint {
 }
 
 /// One clickable syntax mini-chip in the quiet bottom bar of the search autocomplete
-/// popover (`docs/design-v3/layouts.md` §1).
+/// popover (`docs/design/layouts.md` §1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SyntaxHint {
     /// Short identifier for debug selectors and element IDs.

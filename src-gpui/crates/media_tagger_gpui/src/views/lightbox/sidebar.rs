@@ -1,6 +1,7 @@
-//! The Inspector sidebar of the lightbox (`docs/design-v3/layouts.md` §3):
-//! - Fixed `328px` docked column (`>= 768px`, instant width + `110ms` content fade) or
-//!   overlay drawer (`< 768px`, slide + opacity `150ms`/`110ms` + `Busy::UiTransition`).
+//! The Inspector sidebar of the lightbox (`docs/design/layouts.md` §3):
+//! - Fixed `328px` docked column (`>= 768px`, slides in `150ms` / out `110ms` +
+//!   `Busy::UiTransition` with fixed inner width so text never reflows) or overlay drawer
+//!   (`< 768px`, slide + opacity `150ms`/`110ms` + `Busy::UiTransition`).
 //! - `46px` header with truncated filename (full filename in Tier 3 mono tooltip),
 //!   collapse `[→]` and close `[×]` icon buttons.
 //! - Scrollable middle workspace with:
@@ -72,7 +73,8 @@ fn section_label(text: String, roles: &ColorRoles) -> gpui::Div {
 
 impl LightboxView {
     /// The side panel in its place: nothing once closed (`!frame.sidebar_occupied`).
-    /// - Docked (`>= 768px`): instant `328px` column width; inner content fades in `110ms`.
+    /// - Docked (`>= 768px`): outer slot slides `328px <-> 0px` (`150ms ease-out` in /
+    ///   `110ms ease-in` out) at full opacity over a fixed-width `328px` inner panel.
     /// - Drawer (`< 768px`): slide + opacity (`150ms`/`110ms`) over a translucent scrim.
     pub(super) fn sidebar(
         &mut self,
@@ -91,15 +93,16 @@ impl LightboxView {
         };
         let panel = self.sidebar_panel(frame, window, cx);
         if !frame.narrow {
-            // Docked inspector: fixed `328px` width (never animated per frame), with
-            // inner content faded via `frame.sidebar_opacity` (`110ms ease-out`).
+            // Docked inspector: outer slot slides cleanly (`328px <-> 0px`) while the
+            // inner panel keeps a fixed `328px` width so content never wraps mid-slide.
+            let visible_width = (width * (1.0 - frame.sidebar_shift)).round().max(0.0);
             return vec![div()
                 .relative()
                 .flex_none()
-                .w(px(width))
+                .w(px(visible_width))
                 .h_full()
                 .overflow_hidden()
-                .child(panel)
+                .child(div().flex_none().w(px(width)).h_full().child(panel))
                 .into_any_element()];
         }
         let mut layers = Vec::new();
@@ -874,13 +877,12 @@ impl LightboxView {
                 .child(info_rows_body),
             );
 
-        // Inner content column fades in `110ms` when docked; drawer fades the whole sheet.
+        // Docked panel slides at full opacity; drawer fades the whole sheet in `sidebar()`.
         let content_column = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
-            .when(!frame.narrow, |el| el.opacity(frame.sidebar_opacity))
             .child(header)
             .child(upper)
             .child(information);

@@ -1,4 +1,4 @@
-//! Universal tooltip architecture (Design System v3.1, `docs/design-v3/tooltips.md`):
+//! Universal tooltip architecture (Design System v3.1, `docs/design/tooltips.md`):
 //!
 //! - [`TooltipContent`]: structured 3-tier content (Tier 1 label + optional keycap,
 //!   Tier 2 label + 1-line behavior hint + optional keycap, Tier 3 mono path/filename
@@ -857,7 +857,7 @@ pub enum TooltipText {
     Data(&'static str),
 }
 
-/// One tooltip site in the GPUI interface (`docs/design-v3/tooltips.md` §6).
+/// One tooltip site in the GPUI interface (`docs/design/tooltips.md` §6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TooltipSite {
     /// Source file below `media_tagger_gpui/src`.
@@ -1419,7 +1419,7 @@ pub const TOOLTIP_SITES: &[TooltipSite] = &[
         Top,
         2,
     ),
-    // Settings → Tags & Categories + Tag Editor (`docs/design-v3/tooltips.md` §6.5)
+    // Settings → Tags & Categories + Tag Editor (`docs/design/tooltips.md` §6.5)
     site(
         "views/settings/tags.rs",
         "category-rename",

@@ -1,5 +1,5 @@
 //! What a text field looks like in each state, from the theme tokens, in the look of
-//! Design System v3.1 — Precision Studio (`docs/design-v3/components.md` §2):
+//! Design System v3.1 — Precision Studio (`docs/design/components.md` §2):
 //! `RADII.sm` (6 px), heights `32px` (`md`) / `30px` (`sm`), recessed `bg_input` (lifting
 //! to `bg_elevated` on focus in Light mode), `1px border_default` → `border_strong` hover
 //! → `accent` focus + `accent_subtle` ring, and `is_invalid` (`danger` + `danger_subtle` ring).

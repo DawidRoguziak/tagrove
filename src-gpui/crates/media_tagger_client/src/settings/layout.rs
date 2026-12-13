@@ -1,6 +1,6 @@
 //! The measures of the settings Split-Pane and its pages, in CSS pixels: Design System
-//! v3.1 — Precision Studio (`docs/design-v3/layouts.md` §3, `docs/design-v3/components.md`,
-//! `docs/design-v3/motion.md`, ADR 0086).
+//! v3.1 — Precision Studio (`docs/design/layouts.md` §3, `docs/design/components.md`,
+//! `docs/design/motion.md`, ADR 0086).
 
 use std::time::Duration;
 
@@ -21,7 +21,7 @@ pub const PAGE_PADDING_BOTTOM: f32 = 64.0;
 /// Where a page's content starts from the top of the window (`44 + 12 = 56px`).
 pub const PAGE_TOP: f32 = TOPBAR_HEIGHT + CONTENT_PADDING_TOP;
 
-/// Page-switch cross-reveal animation (`docs/design-v3/motion.md` §2):
+/// Page-switch cross-reveal animation (`docs/design/motion.md` §2):
 /// `110ms ease-out`, `opacity 0.6 -> 1.0`, `translateY(+3px -> 0)`.
 pub const PAGE_TRANSITION_DURATION: Duration = MOTION.durations.snappy;
 pub const PAGE_TRANSITION_START_OPACITY: f32 = 0.6;
@@ -76,7 +76,7 @@ pub mod nav {
     pub const ACCENT_BAR_INSET_Y: f32 = 7.0;
 }
 
-/// Grouped hairline cards and page rhythm (`docs/design-v3/components.md` §9).
+/// Grouped hairline cards and page rhythm (`docs/design/components.md` §9).
 pub mod group_card {
     use crate::theme::{TextStep, RADII, TYPOGRAPHY};
 
@@ -196,7 +196,7 @@ pub mod appearance {
     }
 }
 
-/// The 11-language 2-column grid in a single grouped card (`docs/design-v3/layouts.md` §3).
+/// The 11-language 2-column grid in a single grouped card (`docs/design/layouts.md` §3).
 pub mod language {
     use crate::theme::{TextStep, TYPOGRAPHY};
 
@@ -227,7 +227,7 @@ pub mod data {
 pub mod resolver {
     use crate::theme::{Rgba, ThemeTokens, RADII};
 
-    /// Maximum modal width (`780px`, `docs/design-v3/layouts.md` §3).
+    /// Maximum modal width (`780px`, `docs/design/layouts.md` §3).
     pub const MAX_WIDTH: f32 = 780.0;
     /// Card radius (`RADII.md = 8px`).
     pub const RADIUS: f32 = RADII.md;
@@ -336,7 +336,7 @@ pub mod confirm {
 }
 
 /// Tags & Categories page (`740px` Split-Pane canvas) and compact `460px` Basic +
-/// Advanced Tag Editor (`docs/design-v3/layouts.md` §3, `docs/design-v3/components.md`).
+/// Advanced Tag Editor (`docs/design/layouts.md` §3, `docs/design/components.md`).
 pub mod tags {
     use crate::theme::{TextStep, RADII, TYPOGRAPHY};
 

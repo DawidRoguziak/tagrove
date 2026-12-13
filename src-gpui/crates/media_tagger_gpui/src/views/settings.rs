@@ -1,4 +1,4 @@
-//! The settings Split-Pane (`docs/design-v3/layouts.md` §3, ADR 0086): a full-height
+//! The settings Split-Pane (`docs/design/layouts.md` §3, ADR 0086): a full-height
 //! 232 px left navigation rail (Back to library + 3 groups: General, Library, System)
 //! beside a fluid scrollable right canvas (`max-width: 740px`) with top-right window
 //! controls overlay and `110ms` page-switch cross-reveal (`Busy::UiTransition`, `0ms`
@@ -23,9 +23,9 @@
 use std::{cell::Cell, rc::Rc, time::Instant};
 
 use gpui::{
-    actions, div, point, prelude::*, px, relative, AnyElement, App, Context, Entity, FocusHandle,
-    Focusable as _, KeyBinding, Role, ScrollHandle, SharedString, Subscription, Task, Toggled,
-    Window,
+    actions, canvas, div, point, prelude::*, px, relative, AnyElement, App, Context, Entity,
+    FocusHandle, Focusable as _, KeyBinding, Role, ScrollHandle, SharedString, Subscription, Task,
+    Toggled, Window,
 };
 use media_tagger_client::{
     controls::{
@@ -319,6 +319,8 @@ pub struct SettingsView {
     /// The overlay bar of the right canvas scroller.
     scroll_bar: OverlayScrollbar,
     roots_expanded: bool,
+    /// Expand/collapse height transition for scan roots beyond `COLLAPSED_ROOTS`.
+    roots_disclosure: Entity<DisclosureState>,
     /// Last page seen by the view, for scroll-to-top and `110ms` page cross-reveal.
     last_page: SettingsSection,
     page_transition_generation: u64,
@@ -384,6 +386,7 @@ impl SettingsView {
                 cx,
             )
         });
+        let roots_disclosure = cx.new(|cx| DisclosureState::new(false, cx));
         let legal_disclosure = [
             cx.new(|cx| DisclosureState::new(false, cx)),
             cx.new(|cx| DisclosureState::new(false, cx)),
@@ -422,6 +425,7 @@ impl SettingsView {
                     view.command(SettingsCommand::CancelImportDbOverwrite, cx);
                 }
             }),
+            cx.observe(&roots_disclosure, |_, _, cx| cx.notify()),
             cx.observe_in(&runtime, window, |view, _, window, cx| {
                 view.sync(window, cx)
             }),
@@ -452,6 +456,7 @@ impl SettingsView {
             scroll: ScrollHandle::new(),
             scroll_bar: OverlayScrollbar::new(),
             roots_expanded: false,
+            roots_disclosure,
             last_page: initial_page,
             page_transition_generation: 0,
             page_transition_started: None,
@@ -1362,7 +1367,13 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn scan_section(&self, i18n: &I18n<'_>, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn scan_section(
+        &self,
+        i18n: &I18n<'_>,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
         let model = self.runtime.read(cx).model();
@@ -1386,8 +1397,26 @@ impl SettingsView {
         )
         .into_any_element();
 
-        let visible = visible_roots(roots, self.roots_expanded);
         let expand_toggle = has_expand_toggle(roots);
+        let base_roots = visible_roots(roots, false);
+        let extra_roots = if roots.len() > base_roots.len() {
+            &roots[base_roots.len()..]
+        } else {
+            &[]
+        };
+        let (extra_present, extra_open, extra_animating, extra_opacity, extra_measured) = {
+            let state = self.roots_disclosure.read(cx);
+            (
+                state.is_present(),
+                state.is_open(),
+                state.is_animating(cx),
+                state.opacity(cx),
+                state.measured_height(),
+            )
+        };
+        if extra_animating && !extra_roots.is_empty() {
+            window.request_animation_frame();
+        }
         let row_action = |button: Button| {
             button
                 .button_size(ButtonSize::Sm)
@@ -1395,114 +1424,106 @@ impl SettingsView {
                 .padding_x(layout::roots::ACTION_PADDING_X)
                 .disabled(locked)
         };
-        let rows: Vec<AnyElement> = visible
-            .iter()
-            .enumerate()
-            .map(|(index, root)| {
-                let first = index == 0;
-                let last = index + 1 == visible.len() && !expand_toggle;
-                let path = root.path.clone();
-                let enabled = root.auto_scan_on_startup;
-                let runtime = self.runtime.downgrade();
-                let switch_path = path.clone();
-                let rescan_path = path.clone();
-                let remove_path = path.clone();
-                group_row(theme, first, last)
-                    .px(px(layout::roots::ROW_PADDING_X))
-                    .py(px(layout::roots::ROW_PADDING_Y))
-                    .gap(px(layout::roots::ROW_GAP))
-                    .child(
-                        div()
-                            .flex_none()
-                            .size(px(layout::roots::TILE_SIZE))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(layout::roots::TILE_RADIUS))
-                            .border_1()
-                            .border_color(color(roles.border_subtle))
-                            .bg(color(roles.bg_elevated))
-                            .child(
-                                Icon::new(IconName::Folder)
-                                    .size(layout::roots::ICON_SIZE)
-                                    .color(color(roles.text_secondary)),
-                            ),
-                    )
-                    .child(
-                        text_step(layout::roots::PATH)
-                            .id(("settings-root-path", index))
-                            .debug_selector(move || root_path_selector(index))
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_family(fonts::MONO)
-                            .font_weight(weight(TYPOGRAPHY.weight_medium))
-                            .text_color(color(roles.text_primary))
-                            .tooltip_content(
-                                TooltipContent::mono(path.clone()),
-                                TooltipPlacement::Top,
-                                cx,
-                            )
-                            .child(path.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_end()
-                            .gap(px(layout::roots::ACTIONS_GAP))
-                            .child(
-                                div()
-                                    .id(("settings-root-auto-scan-tip", index))
-                                    .tooltip_content(
-                                        TooltipContent::tier2(
-                                            i18n.t("tooltips.scanOnStartup"),
-                                            i18n.t("tooltips.scanOnStartupHint"),
-                                        ),
-                                        TooltipPlacement::Top,
-                                        cx,
-                                    )
-                                    .child(
-                                        text_step(layout::roots::SWITCH_TEXT)
-                                            .text_color(color(roles.text_secondary))
-                                            .child(hooks::target(
-                                                Target::Button(&format!(
-                                                    "settings.scan.autoScan.{index}"
-                                                )),
-                                                Switch::new(
-                                                    root_switch_id(index),
-                                                    enabled,
-                                                    i18n.t_with(
-                                                        "settings.scan.autoScanLabel",
-                                                        &Params::new().with("path", &path),
-                                                    ),
-                                                )
-                                                .text(i18n.t("settings.scan.autoScan"))
-                                                .debug_selector(root_switch_id(index))
-                                                .disabled(locked)
-                                                .theme(theme)
-                                                .on_change(move |enabled, _, cx| {
-                                                    runtime::send(
-                                                        &runtime,
-                                                        RuntimeInput::settings(
-                                                            SettingsCommand::SetAutoScan {
-                                                                path: switch_path.clone(),
-                                                                enabled,
-                                                            },
-                                                        ),
-                                                        cx,
-                                                    )
-                                                }),
-                                            )),
+        let build_root_row = |index: usize, path: &str, enabled: bool, last: bool| {
+            let first = index == 0;
+            let path = path.to_owned();
+            let runtime = self.runtime.downgrade();
+            let switch_path = path.clone();
+            let rescan_path = path.clone();
+            let remove_path = path.clone();
+            group_row(theme, first, last)
+                .px(px(layout::roots::ROW_PADDING_X))
+                .py(px(layout::roots::ROW_PADDING_Y))
+                .gap(px(layout::roots::ROW_GAP))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(layout::roots::TILE_SIZE))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(layout::roots::TILE_RADIUS))
+                        .border_1()
+                        .border_color(color(roles.border_subtle))
+                        .bg(color(roles.bg_elevated))
+                        .child(
+                            Icon::new(IconName::Folder)
+                                .size(layout::roots::ICON_SIZE)
+                                .color(color(roles.text_secondary)),
+                        ),
+                )
+                .child(
+                    text_step(layout::roots::PATH)
+                        .id(("settings-root-path", index))
+                        .debug_selector(move || root_path_selector(index))
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(fonts::MONO)
+                        .font_weight(weight(TYPOGRAPHY.weight_medium))
+                        .text_color(color(roles.text_primary))
+                        .tooltip_content(
+                            TooltipContent::mono(path.clone()),
+                            TooltipPlacement::Top,
+                            cx,
+                        )
+                        .child(path.clone()),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(layout::roots::ACTIONS_GAP))
+                        .child(
+                            div()
+                                .id(("settings-root-auto-scan-tip", index))
+                                .tooltip_content(
+                                    TooltipContent::tier2(
+                                        i18n.t("tooltips.scanOnStartup"),
+                                        i18n.t("tooltips.scanOnStartupHint"),
                                     ),
-                            )
-                            .child(
-                                row_action(
-                                    Button::new(
-                                        root_rescan_id(index),
-                                        i18n.t("settings.scan.rescan"),
-                                    )
+                                    TooltipPlacement::Top,
+                                    cx,
+                                )
+                                .child(
+                                    text_step(layout::roots::SWITCH_TEXT)
+                                        .text_color(color(roles.text_secondary))
+                                        .child(hooks::target(
+                                            Target::Button(&format!(
+                                                "settings.scan.autoScan.{index}"
+                                            )),
+                                            Switch::new(
+                                                root_switch_id(index),
+                                                enabled,
+                                                i18n.t_with(
+                                                    "settings.scan.autoScanLabel",
+                                                    &Params::new().with("path", &path),
+                                                ),
+                                            )
+                                            .text(i18n.t("settings.scan.autoScan"))
+                                            .debug_selector(root_switch_id(index))
+                                            .disabled(locked)
+                                            .theme(theme)
+                                            .on_change(move |enabled, _, cx| {
+                                                runtime::send(
+                                                    &runtime,
+                                                    RuntimeInput::settings(
+                                                        SettingsCommand::SetAutoScan {
+                                                            path: switch_path.clone(),
+                                                            enabled,
+                                                        },
+                                                    ),
+                                                    cx,
+                                                )
+                                            }),
+                                        )),
+                                ),
+                        )
+                        .child(
+                            row_action(
+                                Button::new(root_rescan_id(index), i18n.t("settings.scan.rescan"))
                                     .debug_selector(root_rescan_id(index))
                                     .variant(ButtonVariant::Ghost)
                                     .tooltip_content(TooltipContent::tier2(
@@ -1510,22 +1531,17 @@ impl SettingsView {
                                         i18n.t("tooltips.rescanFolderHint"),
                                     ))
                                     .tooltip_placement(TooltipPlacement::Top),
-                                )
-                                .on_click(self.send_on_click(
-                                    move || {
-                                        RuntimeInput::settings(SettingsCommand::RescanRoot(
-                                            rescan_path.clone(),
-                                        ))
-                                    },
-                                )),
                             )
-                            .child(hooks::target(
-                                Target::Button(&format!("settings.scan.remove.{index}")),
-                                row_action(
-                                    Button::new(
-                                        root_remove_id(index),
-                                        i18n.t("settings.scan.remove"),
-                                    )
+                            .on_click(self.send_on_click(move || {
+                                RuntimeInput::settings(SettingsCommand::RescanRoot(
+                                    rescan_path.clone(),
+                                ))
+                            })),
+                        )
+                        .child(hooks::target(
+                            Target::Button(&format!("settings.scan.remove.{index}")),
+                            row_action(
+                                Button::new(root_remove_id(index), i18n.t("settings.scan.remove"))
                                     .debug_selector(root_remove_id(index))
                                     .variant(ButtonVariant::DangerSubtle)
                                     .tooltip_content(TooltipContent::tier2(
@@ -1533,19 +1549,82 @@ impl SettingsView {
                                         i18n.t("tooltips.removeFolderHint"),
                                     ))
                                     .tooltip_placement(TooltipPlacement::Top),
-                                )
-                                .on_click(self.send_on_click(
-                                    move || {
-                                        RuntimeInput::settings(SettingsCommand::RequestRemoveRoot(
-                                            remove_path.clone(),
-                                        ))
-                                    },
-                                )),
-                            )),
-                    )
-                    .into_any_element()
+                            )
+                            .on_click(self.send_on_click(move || {
+                                RuntimeInput::settings(SettingsCommand::RequestRemoveRoot(
+                                    remove_path.clone(),
+                                ))
+                            })),
+                        )),
+                )
+                .into_any_element()
+        };
+
+        let base_rows: Vec<AnyElement> = base_roots
+            .iter()
+            .enumerate()
+            .map(|(index, root)| {
+                let last = index + 1 == base_roots.len() && !expand_toggle;
+                build_root_row(index, &root.path, root.auto_scan_on_startup, last)
             })
             .collect();
+
+        let extra_drawer: Option<AnyElement> =
+            (!extra_roots.is_empty() && extra_present).then(|| {
+                let extra_rows: Vec<AnyElement> = extra_roots
+                    .iter()
+                    .enumerate()
+                    .map(|(offset, root)| {
+                        build_root_row(
+                            base_roots.len() + offset,
+                            &root.path,
+                            root.auto_scan_on_startup,
+                            false,
+                        )
+                    })
+                    .collect();
+                let measure_cell = extra_measured.clone();
+                let measure = canvas(
+                    move |laid, _, _| {
+                        let h = f32::from(laid.size.height);
+                        if h > 0.0 {
+                            measure_cell.set(Some(h));
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0();
+                let inner = div()
+                    .relative()
+                    .flex_none()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .children(extra_rows)
+                    .when(extra_opacity < 1.0 || !extra_open, |panel| {
+                        let veil = div().absolute().inset_0().when(extra_opacity < 1.0, |el| {
+                            el.bg(color(roles.bg_surface)).opacity(1.0 - extra_opacity)
+                        });
+                        if !extra_open {
+                            panel.child(veil.id("settings-roots-inert").occlude())
+                        } else {
+                            panel.child(veil)
+                        }
+                    })
+                    .child(measure);
+                div()
+                    .debug_selector(|| "settings-scan-extra-roots".to_owned())
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .when(extra_animating && extra_opacity < 1.0, |el| {
+                        let target = extra_measured.get().unwrap_or(0.0);
+                        el.h(px((target * extra_opacity).round())).overflow_hidden()
+                    })
+                    .child(inner)
+                    .into_any_element()
+            });
 
         let roots_card = if roots.is_empty() {
             group_card(theme).child(
@@ -1559,7 +1638,8 @@ impl SettingsView {
             )
         } else {
             group_card(theme)
-                .children(rows)
+                .children(base_rows)
+                .children(extra_drawer)
                 .when(expand_toggle, |card| {
                     card.child(
                         div()
@@ -1581,8 +1661,12 @@ impl SettingsView {
                                 .button_size(ButtonSize::Xs)
                                 .pressed(self.roots_expanded)
                                 .on_click(cx.listener(
-                                    |view, _, _, cx| {
-                                        view.roots_expanded = !view.roots_expanded;
+                                    |view, _, window, cx| {
+                                        let next = !view.roots_expanded;
+                                        view.roots_expanded = next;
+                                        view.roots_disclosure.update(cx, |state, cx| {
+                                            state.set_open(next, window, cx)
+                                        });
                                         cx.notify();
                                     },
                                 )),
@@ -2108,7 +2192,8 @@ impl SettingsView {
                             })
                             .track_focus(&handle)
                             .relative()
-                            .flex_1()
+                            .w_1_2()
+                            .flex_none()
                             .min_w_0()
                             .min_h(px(measures::CELL_MIN_HEIGHT))
                             .px(px(measures::CELL_PADDING_X))
@@ -2191,7 +2276,8 @@ impl SettingsView {
                         // Trailing empty cell in the final row keeps the 2-column split even.
                         cells.push(
                             div()
-                                .flex_1()
+                                .w_1_2()
+                                .flex_none()
                                 .min_w_0()
                                 .when(is_last_row, |cell| {
                                     cell.rounded_br(px(layout::group_card::RADIUS))
@@ -2677,7 +2763,7 @@ impl Render for SettingsView {
         // Only the active page is rendered.
         let page = self.page(cx);
         let content = match page {
-            SettingsSection::Scan => self.scan_section(&i18n, theme, cx),
+            SettingsSection::Scan => self.scan_section(&i18n, theme, window, cx),
             SettingsSection::Appearance => self.appearance_section(&i18n, theme, window, cx),
             SettingsSection::Language => self.language_section(&i18n, theme, window, cx),
             SettingsSection::Tags => self.tags_section(&i18n, theme, window, cx),

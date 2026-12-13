@@ -229,16 +229,23 @@ fn park(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-/// Runs the backend calls and lets the replies reach the UI thread.
+/// Runs the backend calls, lets replies reach the UI thread, and advances past any
+/// dock size transition (`150ms`) so settled layout assertions see the final geometry.
 fn settle(fixture: &Fixture, cx: &mut VisualTestContext) {
-    for _ in 0..4 {
-        loop {
-            cx.run_until_parked();
-            if fixture.executor.run_all() == 0 {
-                break;
+    for pass in 0..2 {
+        for _ in 0..4 {
+            loop {
+                cx.run_until_parked();
+                if fixture.executor.run_all() == 0 {
+                    break;
+                }
             }
+            cx.update(|window, cx| window.simulate_next_frame(cx));
         }
-        cx.update(|window, cx| window.simulate_next_frame(cx));
+        if pass == 0 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(160));
+        }
     }
     cx.run_until_parked();
 }

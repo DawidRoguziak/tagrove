@@ -841,7 +841,7 @@ fn tag_editor_input() -> &'static str {
     media_tagger_gpui::views::tag_editor::INPUT_SELECTOR
 }
 
-/// The side panel of `docs/design/mockups/media-detail.html`: the media group, then the
+/// The side panel of `docs/design/layouts.md`: the media group, then the
 /// tagging section with the chips on their own row above a boxed field as wide as the
 /// section, and Information at the foot of the panel, opened or not.
 #[gpui::test]
@@ -897,6 +897,7 @@ fn the_side_panel_keeps_information_at_its_foot_and_the_tag_field_under_the_chip
 
     // Opened, the rows push the toggle up and the section still ends at the foot.
     click_selector(lightbox::INFO_TOGGLE_ID, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(160));
     settle(&fixture, &mut cx);
     assert!(cx.debug_bounds(lightbox::INFO_PANEL_SELECTOR).is_some());
     let opened = foot(&mut cx);
@@ -2155,5 +2156,138 @@ fn compact_delete_popover_clears_action_rail_row_one(cx: &mut TestAppContext) {
     assert!(
         confirm.bottom() <= rail.top() - px(7.0),
         "Delete Popover ({confirm:?}) must clear compact Action Rail Row 1 ({rail:?}) by ANCHOR_GAP"
+    );
+}
+
+/// Regression: in docked mode (`>= 768px`), the Lightbox Inspector sidebar slides out
+/// (`110ms ease-in`) and back in (`150ms ease-out`) at full opacity over a fixed `328px`
+/// inner panel (zero text reflow), settles to zero idle animation frames, and snaps in
+/// `0ms` under reduced motion.
+#[gpui::test]
+fn docked_sidebar_slides_smoothly_in_and_out_with_fixed_inner_width_and_zero_idle_frames(
+    cx: &mut TestAppContext,
+) {
+    use media_tagger_client::{prefs::MotionPreference, runtime::RuntimeInput};
+
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    rest(&fixture, &mut cx);
+
+    let open_sidebar = cx
+        .debug_bounds(lightbox::SIDEBAR_SELECTOR)
+        .expect("open sidebar");
+    let open_media = cx
+        .debug_bounds(lightbox::MEDIA_COLUMN_SELECTOR)
+        .expect("open media");
+    assert_eq!(open_sidebar.size.width, px(328.0));
+
+    // Collapse in docked mode -> slides out over 110ms with fixed 328px inner width.
+    click_selector(lightbox::SIDEBAR_CLOSE_ID, &mut cx);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.executor().advance_clock(Duration::from_millis(55));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+
+    let mid_out = cx
+        .debug_bounds(lightbox::SIDEBAR_SELECTOR)
+        .expect("mid-out sidebar");
+    let mid_media = cx
+        .debug_bounds(lightbox::MEDIA_COLUMN_SELECTOR)
+        .expect("mid-out media");
+    assert_eq!(
+        mid_out.size.width,
+        px(328.0),
+        "inner panel stays 328px wide mid-slide so text never wraps"
+    );
+    assert!(
+        mid_out.left() > open_sidebar.left(),
+        "sidebar slides right during close ({mid_out:?} vs {open_sidebar:?})"
+    );
+    assert!(
+        mid_media.right() > open_media.right(),
+        "media column expands smoothly as sidebar slides out ({mid_media:?} vs {open_media:?})"
+    );
+    let (mid_opacity, mid_animating) = view.read_with(&cx, |view, cx| {
+        let now = view.now(cx);
+        let mut session = view.session().unwrap().clone();
+        (session.sidebar_opacity(now), session.animate(now))
+    });
+    assert_eq!(mid_opacity, 1.0, "docked sidebar stays at full opacity");
+    assert!(mid_animating, "slide is still running at 55ms / 110ms");
+
+    // Past 110ms: sidebar unmounts and animation settles to zero idle frames.
+    cx.executor().advance_clock(Duration::from_millis(65));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    assert!(cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none());
+    let settled_out = view.read_with(&cx, |view, cx| {
+        let now = view.now(cx);
+        let mut session = view.session().unwrap().clone();
+        !session.animate(now) && !session.sidebar().occupied(now)
+    });
+    assert!(settled_out, "docked close settles with zero idle frames");
+
+    // Reopen in docked mode -> slides in over 150ms with fixed 328px inner width.
+    click_selector(lightbox::TRIGGER_ID, &mut cx);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.executor().advance_clock(Duration::from_millis(75));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+
+    let mid_in = cx
+        .debug_bounds(lightbox::SIDEBAR_SELECTOR)
+        .expect("mid-in sidebar");
+    assert_eq!(mid_in.size.width, px(328.0));
+    assert!(
+        mid_in.left() > open_sidebar.left(),
+        "sidebar is mid-slide at 75ms / 150ms ({mid_in:?} vs {open_sidebar:?})"
+    );
+
+    // Past 150ms: back in place, zero idle frames.
+    cx.executor().advance_clock(Duration::from_millis(85));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    let reopened = cx
+        .debug_bounds(lightbox::SIDEBAR_SELECTOR)
+        .expect("reopened sidebar");
+    assert_eq!(reopened.left(), open_sidebar.left());
+    let settled_in = view.read_with(&cx, |view, cx| {
+        let now = view.now(cx);
+        let mut session = view.session().unwrap().clone();
+        !session.animate(now)
+    });
+    assert!(settled_in, "docked open settles with zero idle frames");
+
+    // Reduced motion: 0ms snap in both directions.
+    let runtime = window
+        .read_with(&cx, |shell, _| shell.runtime().clone())
+        .expect("shell");
+    runtime.update(&mut cx, |rt, cx| {
+        rt.send(
+            RuntimeInput::SetMotionPreference(MotionPreference::Reduce),
+            cx,
+        )
+    });
+    settle(&fixture, &mut cx);
+    click_selector(lightbox::SIDEBAR_CLOSE_ID, &mut cx);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    assert!(
+        cx.debug_bounds(lightbox::SIDEBAR_SELECTOR).is_none(),
+        "reduced motion unmounts docked sidebar in 0ms"
+    );
+    click_selector(lightbox::TRIGGER_ID, &mut cx);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    assert_eq!(
+        cx.debug_bounds(lightbox::SIDEBAR_SELECTOR)
+            .expect("reduced motion reopened sidebar")
+            .left(),
+        open_sidebar.left(),
+        "reduced motion reopens docked sidebar in 0ms"
     );
 }

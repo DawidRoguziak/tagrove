@@ -1,5 +1,5 @@
 //! The measures of the lightbox, in CSS pixels: Precision Studio (Design System v3.1,
-//! `docs/design-v3/layouts.md` §2 & `docs/design-v3/prototypes/lightbox.html`).
+//! `docs/design/layouts.md` §2 & `docs/design/prototypes/lightbox.html`).
 
 use super::media::StageKind;
 use crate::theme::Rgba;

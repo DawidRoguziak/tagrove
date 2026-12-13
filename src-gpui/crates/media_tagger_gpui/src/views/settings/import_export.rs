@@ -1,4 +1,4 @@
-//! The import/export section of the settings Split-Pane (`docs/design-v3/layouts.md` §3)
+//! The import/export section of the settings Split-Pane (`docs/design/layouts.md` §3)
 //! and the overwrite confirmation of a restore.
 //!
 //! The four buttons only send their command: the dialogs, the mutation barrier and

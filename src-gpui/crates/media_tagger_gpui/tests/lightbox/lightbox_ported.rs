@@ -519,6 +519,8 @@ fn keeps_closing_content_but_releases_modality_immediately(cx: &mut TestAppConte
     let view = lightbox_view(&window, &cx);
     open_tile(&fixture, 0, &mut cx);
     click(&fixture, lightbox::GROUP_TOGGLE_ID, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(160));
+    settle(&fixture, &mut cx);
     let input = view.read_with(&cx, |view, _| view.group_key_input().clone());
     let handle = input.read_with(&cx, gpui::Focusable::focus_handle);
     cx.update(|window, cx| window.focus(&handle, cx));
@@ -1612,6 +1614,8 @@ fn copies_the_trimmed_group_name(cx: &mut TestAppContext) {
     let view = lightbox_view(&window, &cx);
     open_tile(&fixture, 0, &mut cx);
     click(&fixture, lightbox::GROUP_TOGGLE_ID, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(160));
+    settle(&fixture, &mut cx);
     let input = view.read_with(&cx, |view, _| view.group_key_input().clone());
     let handle = input.read_with(&cx, gpui::Focusable::focus_handle);
     cx.update(|window, cx| window.focus(&handle, cx));
@@ -2272,6 +2276,8 @@ fn apply_sends_nothing_while_the_group_write_is_pending(cx: &mut TestAppContext)
     let view = lightbox_view(&window, &cx);
     open_tile(&fixture, 0, &mut cx);
     click(&fixture, lightbox::GROUP_TOGGLE_ID, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(160));
+    settle(&fixture, &mut cx);
     for (input, text) in [
         (
             view.read_with(&cx, |view, _| view.group_key_input().clone()),

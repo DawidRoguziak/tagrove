@@ -206,9 +206,9 @@ impl Fixture {
     }
 }
 
-/// Runs the backend calls and lets the replies reach the UI thread; a few frames, since
-/// focus moves and measurements land a frame later.
-fn settle(fixture: &Fixture, cx: &mut VisualTestContext) {
+/// Runs the backend calls and lets the replies reach the UI thread without advancing
+/// the animation clock (used by transition tests that inspect mid-flight frames).
+fn settle_instant(fixture: &Fixture, cx: &mut VisualTestContext) {
     for _ in 0..4 {
         loop {
             cx.run_until_parked();
@@ -219,6 +219,15 @@ fn settle(fixture: &Fixture, cx: &mut VisualTestContext) {
         cx.update(|window, cx| window.simulate_next_frame(cx));
     }
     cx.run_until_parked();
+}
+
+/// Runs the backend calls, lets replies reach the UI thread, and advances past any
+/// dock size transition (`150ms`) so settled layout assertions see the final geometry.
+fn settle(fixture: &Fixture, cx: &mut VisualTestContext) {
+    settle_instant(fixture, cx);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(160));
+    settle_instant(fixture, cx);
 }
 
 fn open(
@@ -1455,4 +1464,159 @@ fn bulk_dock_0_sel_pill_exits_mode_and_expanded_dock_select_all_selects_every_it
     // Clicking `Select all` selects all 7 items of the fixture library.
     click(bulk_dock::SELECT_ALL_ID, &fixture, &mut cx);
     assert_eq!(selected(&window, &cx).len(), 7);
+}
+
+/// Regression: Bulk Dock smoothly animates size across `0 <-> >=1` (pill <-> expanded),
+/// `Tags <-> Group & order`, and inline order board (`shown.tall`) while keeping full
+/// opacity + `shadows.lg` on every frame (zero shadow pop-in), settles to 0 idle frames,
+/// and snaps in `0ms` under reduced motion.
+#[gpui::test]
+fn bulk_dock_animates_smoothly_across_modes_keeps_shadow_and_snaps_under_reduced_motion(
+    cx: &mut TestAppContext,
+) {
+    use media_tagger_client::prefs::MotionPreference;
+    use std::time::Duration;
+
+    let fixture = Fixture::library();
+    let (window, mut cx) = open(&fixture, cx);
+
+    // Source guard: outer BulkDock surface must never use `shadows_beneath` (which drops
+    // the shadow until `progress == 1.0`) and must apply `tokens.shadows.lg` unconditionally.
+    let src = include_str!("../../src/views/bulk_dock.rs");
+    assert!(
+        !src.contains("shadows_beneath"),
+        "BulkDock must not hide its shadow via shadows_beneath during transitions"
+    );
+    assert!(
+        src.contains(".shadow(box_shadows(tokens.shadows.lg))"),
+        "BulkDock keeps tokens.shadows.lg unconditionally on its outer surface"
+    );
+
+    // 0-selected pill at rest.
+    click(gallery::BULK_TOGGLE_ID, &fixture, &mut cx);
+    let dock = dock(&window, &cx);
+    assert!(!dock.read_with(&cx, |dock, _| dock.is_animating()));
+    let pill = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+
+    // 0 -> 1: expands smoothly over 150ms from pill size to 640px expanded dock.
+    let tile0 = bounds(gallery::tile_selector(0), &mut cx).expect("tile 0");
+    cx.simulate_click(tile0.center(), Modifiers::none());
+    settle_instant(&fixture, &mut cx);
+    assert!(
+        dock.read_with(&cx, |dock, _| dock.is_animating()),
+        "0 -> 1 starts expand animation"
+    );
+    cx.executor().advance_clock(Duration::from_millis(75));
+    settle_instant(&fixture, &mut cx);
+    let mid_expand = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    assert!(
+        mid_expand.size.width > pill.size.width
+            && mid_expand.size.width < gpui::px(dock_layout::MAX_WIDTH),
+        "mid-expand width interpolates smoothly: pill={:?} mid={:?}",
+        pill.size.width,
+        mid_expand.size.width
+    );
+    assert!(
+        mid_expand.size.height > pill.size.height,
+        "mid-expand height grows smoothly: pill={:?} mid={:?}",
+        pill.size.height,
+        mid_expand.size.height
+    );
+    cx.executor().advance_clock(Duration::from_millis(85));
+    settle_instant(&fixture, &mut cx);
+    assert!(
+        !dock.read_with(&cx, |dock, _| dock.is_animating()),
+        "expand animation settles after 150ms (0 idle frames)"
+    );
+    let expanded = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    assert_eq!(f32::from(expanded.size.width), dock_layout::MAX_WIDTH);
+
+    // Select a second tile so switching to Group & order grows into the tall dock.
+    let tile1 = bounds(gallery::tile_selector(1), &mut cx).expect("tile 1");
+    cx.simulate_click(tile1.center(), ctrl());
+    settle(&fixture, &mut cx);
+    let tags_tab = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+
+    // Tags -> Group & order (150ms grow to tall height).
+    let group_tab_btn = shown(DockTab::Group.test_id(), &mut cx).center();
+    cx.simulate_click(group_tab_btn, Modifiers::none());
+    settle_instant(&fixture, &mut cx);
+    assert!(dock.read_with(&cx, |dock, _| dock.is_animating()));
+    cx.executor().advance_clock(Duration::from_millis(75));
+    settle_instant(&fixture, &mut cx);
+    let mid_group = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    let viewport = shown(gallery::VIEWPORT_SELECTOR, &mut cx);
+    let expected_tall = dock_layout::tall_height(f32::from(viewport.size.height));
+    assert!(
+        mid_group.size.height > tags_tab.size.height
+            && f32::from(mid_group.size.height) < expected_tall,
+        "Tags -> Group animates height smoothly: tags={:?} mid={:?} target={expected_tall}",
+        tags_tab.size.height,
+        mid_group.size.height
+    );
+    cx.executor().advance_clock(Duration::from_millis(85));
+    settle_instant(&fixture, &mut cx);
+    assert!(!dock.read_with(&cx, |dock, _| dock.is_animating()));
+    let group_tab = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    assert!((f32::from(group_tab.size.height) - expected_tall).abs() <= 1.0);
+
+    // Group & order -> Tags (110ms shrink).
+    let tags_tab_btn = shown(DockTab::Tags.test_id(), &mut cx).center();
+    cx.simulate_click(tags_tab_btn, Modifiers::none());
+    settle_instant(&fixture, &mut cx);
+    assert!(dock.read_with(&cx, |dock, _| dock.is_animating()));
+    cx.executor().advance_clock(Duration::from_millis(55));
+    settle_instant(&fixture, &mut cx);
+    let mid_back = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    assert!(
+        mid_back.size.height > tags_tab.size.height && mid_back.size.height < group_tab.size.height,
+        "Group -> Tags shrinks height smoothly: tags={:?} mid={:?} group={:?}",
+        tags_tab.size.height,
+        mid_back.size.height,
+        group_tab.size.height
+    );
+    cx.executor().advance_clock(Duration::from_millis(65));
+    settle_instant(&fixture, &mut cx);
+    assert!(!dock.read_with(&cx, |dock, _| dock.is_animating()));
+
+    // >=1 -> 0: collapses smoothly back to the pill over 110ms.
+    let clear_btn = shown(bulk_dock::CLEAR_ID, &mut cx).center();
+    cx.simulate_click(clear_btn, Modifiers::none());
+    settle_instant(&fixture, &mut cx);
+    assert!(dock.read_with(&cx, |dock, _| dock.is_animating()));
+    cx.executor().advance_clock(Duration::from_millis(55));
+    settle_instant(&fixture, &mut cx);
+    let mid_collapse = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    assert!(
+        mid_collapse.size.width > pill.size.width && mid_collapse.size.width < expanded.size.width,
+        ">=1 -> 0 shrinks width smoothly: pill={:?} mid={:?} expanded={:?}",
+        pill.size.width,
+        mid_collapse.size.width,
+        expanded.size.width
+    );
+    cx.executor().advance_clock(Duration::from_millis(65));
+    settle_instant(&fixture, &mut cx);
+    assert!(!dock.read_with(&cx, |dock, _| dock.is_animating()));
+    let collapsed = shown(bulk_dock::PANEL_SELECTOR, &mut cx);
+    assert_eq!(collapsed.size, pill.size);
+
+    // Reduced motion: 0ms snap with zero animating frames.
+    runtime(&window, &cx).update(&mut cx, |rt, cx| {
+        rt.send(
+            RuntimeInput::SetMotionPreference(MotionPreference::Reduce),
+            cx,
+        )
+    });
+    settle_instant(&fixture, &mut cx);
+    let tile0 = bounds(gallery::tile_selector(0), &mut cx).expect("tile 0");
+    cx.simulate_click(tile0.center(), Modifiers::none());
+    settle_instant(&fixture, &mut cx);
+    assert!(
+        !dock.read_with(&cx, |dock, _| dock.is_animating()),
+        "reduced motion never animates bulk dock"
+    );
+    assert_eq!(
+        f32::from(shown(bulk_dock::PANEL_SELECTOR, &mut cx).size.width),
+        dock_layout::MAX_WIDTH
+    );
 }

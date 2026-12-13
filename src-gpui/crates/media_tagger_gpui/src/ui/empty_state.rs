@@ -1,5 +1,5 @@
 //! `EmptyState`: consistent Precision Studio empty-state stack
-//! (`docs/design-v3/components.md` §12): `44×44` icon tile (`bg_elevated`, `border_subtle`,
+//! (`docs/design/components.md` §12): `44×44` icon tile (`bg_elevated`, `border_subtle`,
 //! `RADII.md`, `20px` icon in `text_secondary`), `section_title` (`15/20 600`), 1-line
 //! `body_sm` description (`12/17 400`, `text_secondary`), and at most one CTA.
 

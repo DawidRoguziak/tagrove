@@ -1,5 +1,5 @@
 //! The texts of the `kit` board (epic E05, updated for Design System v3.1): every shared
-//! control in both modes of a palette, for review against `docs/design-v3/`. The board shows
+//! control in both modes of a palette, for review against `docs/design/`. The board shows
 //! labels of the real screens, taken from the shared locale files like every text of the
 //! interface; its palette switcher names the palettes as the settings page's palette cards do
 //! ([`crate::theme::Palette::label_key`]).

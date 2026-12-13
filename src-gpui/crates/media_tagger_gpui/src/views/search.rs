@@ -64,7 +64,7 @@ use crate::{
             TagLook,
         },
         text_input::{actions as field_actions, TextInput, TextInputEvent},
-        theme::{self, box_shadows, color, shadows_beneath},
+        theme::{self, box_shadows, color, fading_shadows},
         tooltip::TooltipExt,
     },
 };
@@ -773,7 +773,7 @@ impl SearchBar {
                         popover
                             .opacity(progress)
                             .mt(px(slide))
-                            .shadow(shadows_beneath(shadows, fill, progress))
+                            .shadow(fading_shadows(shadows, fill, progress))
                     },
                 )
                 .into_any_element()
@@ -1244,7 +1244,8 @@ impl Render for SearchBar {
         )
         .child(frame)
         .child(hooks::target(Target::Button("workspace.search"), submit))
-        // Draws itself over the window while open; nothing otherwise.
-        .child(self.tag_list.clone())
+        // In a box of no size: the modal draws itself over the window without taking
+        // a flex slot or adding `.gap(...)` beside the search input and Search button.
+        .child(div().absolute().size_0().child(self.tag_list.clone()))
     }
 }

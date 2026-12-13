@@ -56,8 +56,8 @@ use media_tagger_client::{
     lightbox::{
         is_narrow, layout, AddTag, DeleteNotice, Dismissal, FocusTarget, ImageRect, KeyOutcome,
         LightboxCommand, LightboxEvent, LoadState, MediaSource, Session, Shown, StageContent,
-        StageCursor, StageKind, TagField, ViewerKey, Viewport, WindowFullscreen,
-        DOCKED_CONTENT_FADE, DRAWER_ENTER, SIDEBAR_EXIT,
+        StageCursor, StageKind, TagField, ViewerKey, Viewport, WindowFullscreen, DRAWER_ENTER,
+        SIDEBAR_EXIT,
     },
     overlay::{LayerId, ModalMotion, ModalPresence, ModalSize},
     probe::Busy,
@@ -85,7 +85,7 @@ use crate::{
         motion,
         scrollbar::ScrollArea,
         text_input::{outside_text_input, TextInput, TextInputEvent},
-        theme::{self, color, shadows_beneath},
+        theme::{self, color, fading_shadows},
     },
     video::VideoPlayback,
 };
@@ -980,6 +980,7 @@ impl LightboxView {
                     self.open_session(window, cx);
                 }
                 if let Some(session) = &mut self.session {
+                    session.set_reduced_motion(motion::effective_reduce_motion(cx));
                     session.sync(&shown, now);
                     // An image's fullscreen does not follow the selection to a video.
                     let adopt = self.window_fullscreen.look_again(now).is_none();
@@ -1412,14 +1413,13 @@ impl LightboxView {
         }
     }
 
-    /// Registers `Busy::UiTransition` when the inspector opens or closes (`150ms`/`110ms`
-    /// drawer slide+opacity, `110ms` docked content fade; `0ms` under reduced motion).
+    /// Registers `Busy::UiTransition` when the inspector opens or closes (`150ms` in /
+    /// `110ms` out in both docked and narrow drawer modes; `0ms` under reduced motion).
     fn sync_sidebar_transition(&mut self, cx: &App) {
         let Some(session) = self.session.as_ref() else {
             return;
         };
         let open = session.sidebar().open();
-        let narrow = session.sidebar().narrow();
         if open == self.sidebar_was_open {
             return;
         }
@@ -1427,15 +1427,8 @@ impl LightboxView {
         if motion::effective_reduce_motion(cx) {
             return;
         }
-        let duration = match (narrow, open) {
-            (true, true) => Some(DRAWER_ENTER),
-            (true, false) => Some(SIDEBAR_EXIT),
-            (false, true) => Some(DOCKED_CONTENT_FADE),
-            (false, false) => None,
-        };
-        if let Some(duration) = duration {
-            hooks::busy_for(Busy::UiTransition, duration);
-        }
+        let duration = if open { DRAWER_ENTER } else { SIDEBAR_EXIT };
+        hooks::busy_for(Busy::UiTransition, duration);
     }
 
     /// Opens the anchored Delete Confirmation popover above `🗑`.
@@ -2414,7 +2407,7 @@ impl Render for LightboxView {
                         .h(px(shell_height))
                         .rounded(px(layout::shell::RADIUS))
                         .border_1()
-                        .shadow(shadows_beneath(tokens.shadows.lg, dialog_bg, opacity))
+                        .shadow(fading_shadows(tokens.shadows.lg, dialog_bg, opacity))
                         .map(|dialog| {
                             if video {
                                 dialog

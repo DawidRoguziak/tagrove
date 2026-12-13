@@ -161,14 +161,20 @@ impl Fixture {
 }
 
 fn settle(fixture: &Fixture, cx: &mut VisualTestContext) {
-    for _ in 0..4 {
-        loop {
-            cx.run_until_parked();
-            if fixture.executor.run_all() == 0 {
-                break;
+    for pass in 0..2 {
+        for _ in 0..4 {
+            loop {
+                cx.run_until_parked();
+                if fixture.executor.run_all() == 0 {
+                    break;
+                }
             }
+            cx.update(|window, cx| window.simulate_next_frame(cx));
         }
-        cx.update(|window, cx| window.simulate_next_frame(cx));
+        if pass == 0 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(160));
+        }
     }
     cx.run_until_parked();
 }

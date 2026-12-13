@@ -21,8 +21,7 @@ use super::{
     media::StageKind,
     model::{DeletedAsset, LightboxView, NavigationStatus, SelectedAsset},
     presentation::{
-        Activity, CopyRequest, GroupClipboard, PathClipboard, Sidebar, DOCKED_CONTENT_FADE,
-        DRAWER_ENTER, SIDEBAR_EXIT,
+        Activity, CopyRequest, GroupClipboard, PathClipboard, Sidebar, DRAWER_ENTER, SIDEBAR_EXIT,
     },
 };
 use crate::{
@@ -313,7 +312,6 @@ pub struct Session {
     rail_fade: Transition,
     controls_fade: Transition,
     sidebar_slide: Transition,
-    docked_fade: Transition,
 }
 
 impl Session {
@@ -328,7 +326,6 @@ impl Session {
             rail_fade: Transition::new(true),
             controls_fade: Transition::new(true),
             sidebar_slide: Transition::new(sidebar.open()),
-            docked_fade: Transition::new(sidebar.open()),
             sidebar,
             activity,
             clipboard: GroupClipboard::new("", 0),
@@ -519,58 +516,32 @@ impl Session {
         }
     }
 
-    fn drawer_durations(&self) -> (Duration, Duration) {
-        if self.reduced_motion || !self.sidebar.narrow() {
+    fn sidebar_durations(&self) -> (Duration, Duration) {
+        if self.reduced_motion {
             (Duration::ZERO, Duration::ZERO)
         } else {
             (DRAWER_ENTER, SIDEBAR_EXIT)
         }
     }
 
-    fn docked_fade_durations(&self) -> (Duration, Duration) {
-        if self.reduced_motion || self.sidebar.narrow() {
-            (Duration::ZERO, Duration::ZERO)
-        } else {
-            (DOCKED_CONTENT_FADE, Duration::ZERO)
-        }
-    }
-
-    /// Starts the fades and the drawer slide that what is shown now asks for. The view
+    /// Starts the fades and the sidebar slide that what is shown now asks for. The view
     /// calls it with the time of every frame, before it reads the values below; it returns
     /// whether one of them still moves, so another frame is due.
     pub fn animate(&mut self, now: Duration) -> bool {
         let (reveal, fade) = self.controls_durations();
-        let (drawer_in, drawer_out) = self.drawer_durations();
-        let (docked_in, docked_out) = self.docked_fade_durations();
+        let (slide_in, slide_out) = self.sidebar_durations();
         let (out, ease_in) = (MOTION.easings.out, MOTION.easings.ease_in);
         self.rail_fade
             .set(self.rail_visible(now), now, reveal, fade, out, ease_in);
         self.controls_fade
             .set(self.controls_visible(now), now, reveal, fade, out, ease_in);
-        self.sidebar_slide.set(
-            self.sidebar.open(),
-            now,
-            drawer_in,
-            drawer_out,
-            out,
-            ease_in,
-        );
-        self.docked_fade.set(
-            self.sidebar.open(),
-            now,
-            docked_in,
-            docked_out,
-            out,
-            ease_in,
-        );
+        self.sidebar_slide
+            .set(self.sidebar.open(), now, slide_in, slide_out, out, ease_in);
         !(self.rail_fade.settled(now, reveal, fade, out, ease_in)
             && self.controls_fade.settled(now, reveal, fade, out, ease_in)
             && self
                 .sidebar_slide
-                .settled(now, drawer_in, drawer_out, out, ease_in)
-            && self
-                .docked_fade
-                .settled(now, docked_in, docked_out, out, ease_in))
+                .settled(now, slide_in, slide_out, out, ease_in))
     }
 
     /// The opacity of the action rail.
@@ -597,26 +568,25 @@ impl Session {
         )
     }
 
-    /// How far the narrow overlay drawer is slid out to the right, as a share of its
-    /// width: 0 in place, 1 out of sight. In docked mode width snaps immediately (0 or 1).
+    /// How far the sidebar is slid out to the right, as a share of its width: 0 in place,
+    /// 1 out of sight. Slides smoothly (`150ms ease-out` in / `110ms ease-in` out) in both
+    /// docked and narrow drawer modes (`0ms` under reduced motion).
     pub fn sidebar_shift(&self, now: Duration) -> f32 {
-        let (enter, exit) = self.drawer_durations();
+        let (enter, exit) = self.sidebar_durations();
         1.0 - self
             .sidebar_slide
             .value(now, enter, exit, MOTION.easings.out, MOTION.easings.ease_in)
     }
 
-    /// Opacity of the sidebar content: `110ms ease-out` reveal in docked mode, `150ms` /
-    /// `110ms` opacity paired with slide in narrow drawer mode.
+    /// Opacity of the sidebar: always `1.0` in docked mode (width slides cleanly with no
+    /// opacity layer), `150ms` / `110ms` opacity paired with slide in narrow drawer mode.
     pub fn sidebar_opacity(&self, now: Duration) -> f32 {
         if self.sidebar.narrow() {
-            let (enter, exit) = self.drawer_durations();
+            let (enter, exit) = self.sidebar_durations();
             self.sidebar_slide
                 .value(now, enter, exit, MOTION.easings.out, MOTION.easings.ease_in)
         } else {
-            let (enter, exit) = self.docked_fade_durations();
-            self.docked_fade
-                .value(now, enter, exit, MOTION.easings.out, MOTION.easings.ease_in)
+            1.0
         }
     }
 
@@ -1524,16 +1494,40 @@ mod tests {
         assert!(!session.animate(MS(4120)));
         assert_eq!(session.rail_opacity(MS(4120)), 1.0);
 
-        // Docked sidebar snaps width immediately on close; content fades in over 110ms on open.
+        // Docked sidebar slides smoothly (110ms out / 150ms in) at full opacity.
         session.close_sidebar(false, MS(5000));
-        assert!(!session.sidebar().occupied(MS(5000)));
-        assert!(!session.animate(MS(5000)));
-        session.open_sidebar(MS(5100));
-        assert!(session.animate(MS(5100)));
-        let mid_dock = session.sidebar_opacity(MS(5155));
-        assert!(mid_dock > 0.0 && mid_dock < 1.0, "mid_dock={mid_dock}");
-        assert!(!session.animate(MS(5210)));
-        assert_eq!(session.sidebar_opacity(MS(5210)), 1.0);
+        assert!(session.sidebar().occupied(MS(5000)));
+        assert!(session.animate(MS(5000)));
+        let mid_dock_out = session.sidebar_shift(MS(5055));
+        assert!(
+            mid_dock_out > 0.0 && mid_dock_out < 1.0,
+            "mid_dock_out={mid_dock_out}"
+        );
+        assert_eq!(session.sidebar_opacity(MS(5055)), 1.0);
+        assert!(!session.animate(MS(5110)));
+        assert_eq!(session.sidebar_shift(MS(5110)), 1.0);
+        assert!(!session.sidebar().occupied(MS(5110)));
+
+        session.open_sidebar(MS(5200));
+        assert!(session.animate(MS(5200)));
+        let mid_dock_in = session.sidebar_shift(MS(5275));
+        assert!(
+            mid_dock_in > 0.0 && mid_dock_in < 1.0,
+            "mid_dock_in={mid_dock_in}"
+        );
+        assert_eq!(session.sidebar_opacity(MS(5275)), 1.0);
+        assert!(!session.animate(MS(5350)));
+        assert_eq!(session.sidebar_shift(MS(5350)), 0.0);
+
+        // Reduced motion snaps docked sidebar immediately with zero frames.
+        session.set_reduced_motion(true);
+        session.close_sidebar(false, MS(5400));
+        assert!(!session.sidebar().occupied(MS(5400)));
+        assert!(!session.animate(MS(5400)));
+        assert_eq!(session.sidebar_shift(MS(5400)), 1.0);
+        session.open_sidebar(MS(5450));
+        assert!(!session.animate(MS(5450)));
+        assert_eq!(session.sidebar_shift(MS(5450)), 0.0);
 
         // Narrow drawer slides over 150ms in / 110ms out.
         let mut narrow = self::session(true);

@@ -1,5 +1,5 @@
 //! The switch of the settings page in the look of Design System v3.1 — Precision Studio
-//! (`docs/design-v3/components.md` §7): a 34 × 18 pill track with a 14 × 14 `#FFFFFF` thumb
+//! (`docs/design/components.md` §7): a 34 × 18 pill track with a 14 × 14 `#FFFFFF` thumb
 //! sliding smoothly from `1px` to `17px` in `110ms ease-out`.
 
 use crate::theme::{Rgba, Shadow, ThemeTokens, RADII};

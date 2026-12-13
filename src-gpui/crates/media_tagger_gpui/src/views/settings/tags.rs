@@ -1,5 +1,5 @@
 //! The Tags & Categories settings page and compact `460px` Basic + Advanced Tag Editor
-//! (Design System v3.1 — Precision Studio, `docs/design-v3/layouts.md` §3, ADR 0080, ADR 0086).
+//! (Design System v3.1 — Precision Studio, `docs/design/layouts.md` §3, ADR 0080, ADR 0086).
 //!
 //! The model is [`TagsPage`](media_tagger_client::settings::tags::TagsPage), embedded in
 //! the application runtime; the view reads it and sends [`TagsCommand`]s.
@@ -93,7 +93,7 @@ use crate::{
         spinner::Spinner,
         tag_chip::{icon_element, icon_of, show_icons, TagChip, TagLook},
         text_input::{actions as field_actions, TextInput, TextInputEvent},
-        theme::{self, color, focus_ring, shadows_beneath, weight, RingBorder},
+        theme::{self, color, fading_shadows, focus_ring, weight, RingBorder},
         tooltip::TooltipExt,
     },
     views::tag_editor::{RemoveLabel, TagEditor as MetaTagEditor, TagEditorEvent, TagEditorProps},
@@ -3093,7 +3093,7 @@ impl SettingsView {
             .border_1()
             .border_color(color(roles.border_strong))
             .bg(color(roles.bg_elevated))
-            .shadow(shadows_beneath(
+            .shadow(fading_shadows(
                 tokens.shadows.lg,
                 roles.bg_elevated,
                 opacity,
@@ -3305,16 +3305,6 @@ impl SettingsView {
                         params: Params::new(),
                     },
                     i18n,
-                    theme,
-                )),
-                false,
-            )
-        } else if writing {
-            (
-                Some(loading_line(
-                    "tag-editor-saving",
-                    EDITOR_LOADER_SELECTOR,
-                    editor_text("settings.tags.editor.saving"),
                     theme,
                 )),
                 false,
@@ -4016,6 +4006,17 @@ impl SettingsView {
             None => close_btn,
         };
 
+        // Transient save indicator sits inline in the fixed-height header so quick swatch
+        // and category clicks never grow or shift the vertically centered modal.
+        let saving_inline = (writing && ready && status.is_none()).then(|| {
+            div().flex_none().whitespace_nowrap().child(loading_line(
+                "tag-editor-saving",
+                EDITOR_LOADER_SELECTOR,
+                editor_text("settings.tags.editor.saving"),
+                theme,
+            ))
+        });
+
         let header = div()
             .flex_none()
             .px(px(measures::EDITOR_HEADER_PADDING_X))
@@ -4027,7 +4028,15 @@ impl SettingsView {
             .justify_between()
             .gap(px(10.0))
             .child(header_left)
-            .child(hooks::target(Target::Button("common.close"), close_btn));
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .children(saving_inline)
+                    .child(hooks::target(Target::Button("common.close"), close_btn)),
+            );
 
         let delete_bounds = self.tags.delete_button_bounds.clone();
         let mut delete_btn = Button::new(

@@ -271,7 +271,7 @@ Tagrove's existing `src-gpui/crates/media_tagger_gpui/src/ui/tooltip.rs` already
 | Preserves `TitleKeeper`, `TooltipPresses`, `intercept_keystrokes`, ADR 0053 hooks, `owns_pointer(true)` | Yes | Yes |
 
 - **Recommendation:** Implement **Option A** during Phase 2 of the GPUI v3 epic: mount one zero-hitbox `TooltipHost` at the top of `ui::layers::root`, feed it hover/focus target bounds + `TitleKeeper` cell + `TooltipContent`, and drive its timer with `TooltipWarmup`. If an intermediate PR ships tokens before `TooltipHost`, **Option B** immediately delivers the 3-tier visuals and `450ms` delay with zero API churn for view callers.
-- **Inventory Guard Test (`ui/tooltip.rs:469`):** When expanding tooltip coverage across views, update `TOOLTIP_SITES` / `ADDED_TOOLTIP_VIEWS` so `the_views_with_tooltips_are_the_ones_the_inventory_names` stays green.
+- **Inventory Guard Test (`ui/tooltip.rs`):** When expanding tooltip coverage across views, update `TOOLTIP_SITES` / `ADDED_TOOLTIP_VIEWS` so `the_views_with_tooltips_are_the_ones_the_inventory_names` stays green.
 
 ---
 

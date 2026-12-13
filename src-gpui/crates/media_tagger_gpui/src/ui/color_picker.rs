@@ -903,7 +903,7 @@ fn render_swatch_grid<V: 'static>(
 }
 
 /// Compact swatch-only preset rail (Tier 1 of Precision Studio colour picking,
-/// `docs/design-v3/components.md` §5): renders the 16 curated `PRESETS` in 2 rows of 8
+/// `docs/design/components.md` §5): renders the 16 curated `PRESETS` in 2 rows of 8
 /// (`22px` tall, `5px` gap, `RADII.xs`) without the 2D SV field, sliders, or hex input.
 ///
 /// Emits [`ColorPickerEvent::Change`] and [`ColorPickerCommit`] just like [`ColorPicker`],

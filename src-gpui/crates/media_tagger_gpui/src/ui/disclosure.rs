@@ -1,5 +1,5 @@
-//! `Disclosure`: shared progressive collapsible section (`docs/design-v3/components.md` §4 &
-//! `docs/design-v3/motion.md`):
+//! `Disclosure`: shared progressive collapsible section (`docs/design/components.md` §4 &
+//! `docs/design/motion.md`):
 //!
 //! - Trigger: `34px`, `RADII.sm` (6 px) on `bg_sidebar` + `1px border_subtle` (or transparent
 //!   [`DisclosureStyle::Flush`] for Lightbox Information), `14px` [`IconName::ChevronRight`]
@@ -10,11 +10,11 @@
 //!   under [`super::motion::effective_reduce_motion`]), registering
 //!   `hooks::busy_for(Busy::UiTransition, duration)` on toggle (never `Busy::Animation`).
 
-use std::{rc::Rc, time::Duration};
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{
-    div, prelude::*, px, AnyElement, App, Context, ElementId, Entity, EventEmitter, FocusHandle,
-    Focusable, Role, SharedString, Task, Toggled, Window,
+    canvas, div, prelude::*, px, AnyElement, App, Context, ElementId, Entity, EventEmitter,
+    FocusHandle, Focusable, Role, SharedString, Task, Toggled, Window,
 };
 use media_tagger_client::{
     controls::{
@@ -48,6 +48,9 @@ pub struct DisclosureState {
     panel_focus: FocusHandle,
     origin: std::time::Instant,
     timer: Option<Task<()>>,
+    /// Natural laid-out height of the expanded panel, used to smoothly animate height
+    /// `0 <-> measured` during expand/collapse transitions.
+    measured_height: Rc<Cell<Option<f32>>>,
 }
 
 impl EventEmitter<DisclosureEvent> for DisclosureState {}
@@ -72,6 +75,7 @@ impl DisclosureState {
             panel_focus: cx.focus_handle(),
             origin,
             timer: None,
+            measured_height: Rc::default(),
         }
     }
 
@@ -148,10 +152,19 @@ impl DisclosureState {
         window.refresh();
     }
 
+    /// Shared measurement cell for custom collapsible containers driven by a
+    /// [`DisclosureState`] (such as `Scan settings`'s `Show more` root list).
+    pub fn measured_height(&self) -> Rc<Cell<Option<f32>>> {
+        self.measured_height.clone()
+    }
+
     /// Immediately settles the disclosure in `open` without animating or signaling
     /// `Busy::UiTransition` (used on `0ms` asset switches in the Lightbox).
     pub fn reset(&mut self, open: bool, cx: &mut Context<Self>) {
         self.timer = None;
+        if !open {
+            self.measured_height.set(None);
+        }
         layers::set_inert(&self.panel_focus, false, cx);
         self.presence =
             DisclosurePresence::new(open, motion::effective_reduce_motion(cx), self.now(cx));
@@ -303,13 +316,15 @@ impl RenderOnce for Disclosure {
         let state = self.state.read(cx);
         let open = state.is_open();
         let present = state.is_present();
+        let animating = state.is_animating(cx);
         let opacity = state.opacity(cx);
         let offset_y = state.offset_y(cx);
         let chevron_turn = state.chevron_turn(cx);
         let focus_handle = state.focus_handle.clone();
         let panel_focus = state.panel_focus.clone();
+        let measured_height = state.measured_height.clone();
         let fade_surface = self.fade_surface.unwrap_or(theme.tokens().roles.bg_surface);
-        if state.is_animating(cx) {
+        if animating {
             window.request_animation_frame();
         }
         let focus_visible = focus_visible::ring_shows(&focus_handle, window, cx);
@@ -433,14 +448,26 @@ impl RenderOnce for Disclosure {
             .when(present, |container| {
                 // Keep `self.children` at full opacity so outer shadows on descendants
                 // (`SegmentedControl`, `Button::Secondary`, `ColorPicker`) never bleed
-                // through `fs_shadow`; fade a veil matching the underlying surface instead.
+                // through `fs_shadow`; fade a veil matching the underlying surface while
+                // smoothly clipping height `0 <-> measured` during transitions.
+                let measure_cell = measured_height.clone();
+                let measure = canvas(
+                    move |laid, _, _| {
+                        let h = f32::from(laid.size.height);
+                        if h > 0.0 {
+                            measure_cell.set(Some(h));
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0();
                 let panel = div()
                     .relative()
+                    .flex_none()
+                    .w_full()
                     .track_focus(&panel_focus)
                     .when(offset_y != 0.0, |panel| panel.top(px(offset_y)))
-                    .when_some(self.panel_selector, |panel, selector| {
-                        panel.debug_selector(move || selector.to_string())
-                    })
                     .children(self.children)
                     .when(opacity < 1.0 || !open, |panel| {
                         let veil = div().absolute().inset_0().when(opacity < 1.0, |el| {
@@ -451,8 +478,21 @@ impl RenderOnce for Disclosure {
                         } else {
                             panel.child(veil)
                         }
-                    });
-                container.child(panel)
+                    })
+                    .child(measure);
+                let wrapper = div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .when_some(self.panel_selector, |el, selector| {
+                        el.debug_selector(move || selector.to_string())
+                    })
+                    .when(animating && opacity < 1.0, |el| {
+                        let target = measured_height.get().unwrap_or(0.0);
+                        el.h(px((target * opacity).round())).overflow_hidden()
+                    })
+                    .child(panel);
+                container.child(wrapper)
             })
     }
 }

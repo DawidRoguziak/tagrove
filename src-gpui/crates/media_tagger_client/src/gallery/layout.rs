@@ -1,6 +1,6 @@
 //! Measures and texts of what the grid draws: the area around the tiles, the tile, the
 //! status footer and the load error banner, in Precision Studio v3.1
-//! (`docs/design-v3/layouts.md` §1, D11). Lengths are CSS pixels.
+//! (`docs/design/layouts.md` §1, D11). Lengths are CSS pixels.
 
 use std::time::Duration;
 

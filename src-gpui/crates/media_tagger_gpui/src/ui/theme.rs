@@ -83,6 +83,32 @@ pub fn shadows_beneath(shadows: &[Shadow], fill: Rgba, opacity: f32) -> Vec<BoxS
         .collect()
 }
 
+/// Smoothly ramped shadows for an opaque floating surface (`Modal`, `Popover`, Lightbox
+/// shell) fading in or out via `.opacity(opacity)`.
+///
+/// Unlike [`shadows_beneath`], which drops outer shadows abruptly while `opacity < 1.0`
+/// and snaps them back in at `opacity == 1.0` (causing a visible bright rim around modal
+/// edges during the fade), this keeps inset shadows intact and scales each outer
+/// shadow's alpha by `opacity.clamp(0.0, 1.0)`. Combined with GPUI's own
+/// `element_opacity` multiplication in `paint_shadows`, outer shadows ramp smoothly as
+/// `opacity^2` from `0% -> 100%` — negligible behind low-opacity fills and seamless at
+/// rest with zero snap-in. Translucent fills (`fill.a < 255`) still keep inset shadows
+/// only.
+pub fn fading_shadows(shadows: &[Shadow], fill: Rgba, opacity: f32) -> Vec<BoxShadow> {
+    let factor = opacity.clamp(0.0, 1.0);
+    shadows
+        .iter()
+        .filter(|shadow| shadow.inset || (fill.a == u8::MAX && factor > 0.0))
+        .map(|shadow| {
+            let mut out = box_shadow(shadow);
+            if !shadow.inset && factor < 1.0 {
+                out.color.a *= factor;
+            }
+            out
+        })
+        .collect()
+}
+
 pub fn weight(weight: f32) -> FontWeight {
     FontWeight(weight)
 }
@@ -180,7 +206,7 @@ pub fn square_focus_ring(ring: FocusRing, border: RingBorder) -> Div {
 mod tests {
     use media_tagger_client::theme::{Rgba, Shadow, LIGHT};
 
-    use super::shadows_beneath;
+    use super::{fading_shadows, shadows_beneath};
 
     #[test]
     fn a_see_through_element_keeps_only_its_inset_shadows() {
@@ -194,5 +220,22 @@ mod tests {
 
         let ring = [Shadow::ring(true, 1.0, roles.border_default)];
         assert_eq!(shadows_beneath(&ring, Rgba::TRANSPARENT, 0.5).len(), 1);
+    }
+
+    #[test]
+    fn fading_shadows_ramps_opaque_outer_shadows_smoothly_without_snap() {
+        let roles = LIGHT.roles;
+        let outer = LIGHT.shadows.lg;
+        assert!(fading_shadows(outer, roles.bg_surface, 0.0).is_empty());
+        let mid = fading_shadows(outer, roles.bg_surface, 0.5);
+        let full = fading_shadows(outer, roles.bg_surface, 1.0);
+        assert_eq!(mid.len(), full.len());
+        for (m, f) in mid.iter().zip(&full) {
+            assert!(
+                (m.color.a - f.color.a * 0.5).abs() < 1e-5,
+                "mid shadow alpha should scale linearly with opacity"
+            );
+        }
+        assert!(fading_shadows(outer, roles.bg_surface.with_alpha_percent(50), 0.5).is_empty());
     }
 }

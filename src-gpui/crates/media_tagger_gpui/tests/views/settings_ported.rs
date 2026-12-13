@@ -393,6 +393,7 @@ fn the_root_list_expands_and_collapses(cx: &mut TestAppContext) {
     assert_eq!(fixture.calls("rescan_all_roots"), 1);
 
     click(settings::EXPAND_ROOTS_ID, &fixture, &mut cx);
+    let_dialogs_fade(&mut cx);
     assert!(settings_view.read_with(&cx, |view, _| view.roots_expanded()));
     for index in 0..5 {
         assert!(drawn(settings::root_rescan_id(index), &mut cx), "{index}");
@@ -419,6 +420,7 @@ fn the_root_list_expands_and_collapses(cx: &mut TestAppContext) {
     let_dialogs_fade(&mut cx);
 
     click(settings::EXPAND_ROOTS_ID, &fixture, &mut cx);
+    let_dialogs_fade(&mut cx);
     assert!(!settings_view.read_with(&cx, |view, _| view.roots_expanded()));
     assert!(!drawn(settings::root_rescan_id(3), &mut cx));
 }
@@ -456,8 +458,10 @@ fn expansion_survives_root_refreshes_and_resets_when_the_page_is_made_again(
     );
 
     click(settings::EXPAND_ROOTS_ID, &fixture, &mut cx);
+    let_dialogs_fade(&mut cx);
     assert!(!drawn(settings::root_rescan_id(3), &mut cx));
     click(settings::EXPAND_ROOTS_ID, &fixture, &mut cx);
+    let_dialogs_fade(&mut cx);
 
     send(&window, RuntimeInput::CloseSettings, &mut cx);
     settle(&fixture, &mut cx);
@@ -480,6 +484,7 @@ fn the_list_toggle_works_while_the_row_actions_are_locked(cx: &mut TestAppContex
     press(settings::RESCAN_ALL_ID, &mut cx);
     assert!(model(&window, &cx, |model| model.settings().is_locked()));
     press(settings::EXPAND_ROOTS_ID, &mut cx);
+    let_dialogs_fade(&mut cx);
     assert!(
         drawn(settings::root_rescan_id(4), &mut cx),
         "the toggle works"
@@ -491,6 +496,7 @@ fn the_list_toggle_works_while_the_row_actions_are_locked(cx: &mut TestAppContex
     }
     press(settings::RESCAN_ALL_ID, &mut cx);
     press(settings::EXPAND_ROOTS_ID, &mut cx);
+    let_dialogs_fade(&mut cx);
     assert!(!drawn(settings::root_rescan_id(3), &mut cx));
     settle(&fixture, &mut cx);
 

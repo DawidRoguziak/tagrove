@@ -625,7 +625,7 @@ pub fn placeholder(
 
 /// The backplate behind a run of `lanes` adjacent tiles of one media group: `+4px` outset,
 /// `r=12px` (`RADII.lg`), `accent_subtle` fill + `1px accent_border`, with Tier 2 tooltip
-/// on the exposed rim (`docs/design-v3/tooltips.md` §6.3).
+/// on the exposed rim (`docs/design/tooltips.md` §6.3).
 pub fn group_plate(
     first_index: usize,
     lanes: usize,

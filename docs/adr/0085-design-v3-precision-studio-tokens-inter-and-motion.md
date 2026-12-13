@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-12
 - Areas: GPUI interface, theme, preferences, fonts, motion, E2E control surface
-- Related: [gpui-architecture.md](../frontend/gpui-architecture.md), [testing.md](../development/testing.md), [tokens.yaml](../design/tokens.yaml), [ADR 0047](0047-gpui-static-font-instances-for-font-weights.md), [ADR 0063](0063-gpui-e2e-control-surface-facts-locate-and-dialog-answers.md), [ADR 0070](0070-gpui-floating-header-and-rounded-window.md), [ADR 0071](0071-design-v2-visual-system.md)
+- Related: [gpui-architecture.md](../frontend/gpui-architecture.md), [testing.md](../development/testing.md), [design/README.md](../design/README.md), [tokens.yaml](../design/tokens.yaml), [ADR 0047](0047-gpui-static-font-instances-for-font-weights.md), [ADR 0063](0063-gpui-e2e-control-surface-facts-locate-and-dialog-answers.md), [ADR 0070](0070-gpui-floating-header-and-rounded-window.md), [ADR 0071](0071-design-v2-visual-system.md), [ADR 0086](0086-docked-header-split-settings-and-lightbox-popover.md)
 
 ## Context
 
@@ -35,4 +35,4 @@ Design v3 ("Precision Studio") replaces that visual language with a calmer, high
 - `docs/design/tokens.yaml` and `src-gpui/crates/media_tagger_client/src/theme/tokens.rs` must be updated together; `design_yaml_tests.rs` fails immediately on any mismatch.
 - `docs/design/design-system-{indigo,primer,obsidian,teal-coral}.md` are removed; [ADR 0071](0071-design-v2-visual-system.md) is superseded.
 - Existing `ui-preferences.json` files without `"motion"` load cleanly with `MotionPreference::System`; no database or profile migration is required.
-- Subsequent design v3 stages build directly on these tokens and motion primitives: Stage 1b (Inter font assets and notices), Stage 2 (shared controls), Stage 3 (flat chrome & topbar), Stage 4 (gallery & bulk dock), Stage 5 (dark-stage lightbox), Stage 6 (settings & motion preference control), and Stage 7 (micro-motion & `Busy::UiTransition` wiring).
+- Subsequent design v3 stages build directly on these tokens and motion primitives: Stage 1b (Inter font assets, notices, and SVG icons), Stage 2a/2b (shared controls, `Disclosure`, `layers::priority`, and `TooltipHost`), Stage 3 (docked 2-row gallery header & 1:1 grid), Stage 4 (darkroom Lightbox & anchored Delete Popover), Stage 5 (Settings Split-Pane & Motion preference control), Stage 6 (Tags page & compact `460px` Tag Editor), Stage 7 (`kit` board & E2E verification), and Stage 8 (`docs/design/` promotion and documentation sync).

@@ -25,11 +25,11 @@ use crate::{search::text::js_trim, theme::MOTION};
 
 /// The controls fade after this long without activity.
 pub const ACTIVITY_TIMEOUT: Duration = MOTION.delays.lightbox_idle;
-/// The narrow overlay drawer enters over this duration (`150ms`).
+/// The sidebar slides in over this duration (`150ms`) in both docked and narrow drawer modes.
 pub const DRAWER_ENTER: Duration = MOTION.durations.panel;
-/// The narrow overlay drawer keeps its layer while it slides out (`110ms`).
+/// The sidebar keeps its slot/layer while it slides out (`110ms`) in both docked and narrow drawer modes.
 pub const SIDEBAR_EXIT: Duration = MOTION.durations.snappy;
-/// Docked inspector content fades in over this duration when reopened (`110ms`).
+/// Retained alias for backwards compatibility; docked sidebar now slides instead of fading content.
 pub const DOCKED_CONTENT_FADE: Duration = MOTION.durations.snappy;
 /// How long the copy button shows that the group name or file path was copied.
 pub const COPY_CONFIRMATION: Duration = Duration::from_millis(1600);
@@ -113,18 +113,16 @@ impl Sidebar {
 
     /// Applies a change and starts or ends the retention of the panel.
     ///
-    /// Docked mode (`!narrow`) snaps width immediately (zero column retention) to avoid
-    /// per-frame stage reflow; narrow overlay drawer mode retains its layer while sliding
-    /// out (`SIDEBAR_EXIT`, or `0ms` under reduced motion).
+    /// Both docked (`!narrow`) and narrow overlay drawer modes retain their slot/layer while
+    /// sliding out (`SIDEBAR_EXIT`, or `0ms` under reduced motion).
     fn change(&mut self, now: Duration, change: impl FnOnce(&mut Self)) {
         let before = self.open();
-        let was_narrow = self.narrow;
         change(self);
         let after = self.open();
         if after {
             self.retained = Retained::Yes;
         } else if before {
-            let exit = if self.reduced_motion || (!self.narrow && !was_narrow) {
+            let exit = if self.reduced_motion {
                 Duration::ZERO
             } else {
                 SIDEBAR_EXIT
@@ -532,11 +530,19 @@ mod tests {
     }
 
     #[test]
-    fn docked_sidebar_snaps_width_immediately_on_close() {
+    fn docked_sidebar_retains_slot_while_sliding_out_and_snaps_under_reduced_motion() {
         let mut sidebar = Sidebar::new(false, false);
         sidebar.hide(ms(50));
-        assert!(!sidebar.occupied(ms(50)));
-        assert_eq!(sidebar.deadline(ms(50)), None);
+        assert!(sidebar.occupied(ms(50)));
+        assert!(sidebar.occupied(ms(159)));
+        assert_eq!(sidebar.deadline(ms(50)), Some(ms(160)));
+        assert!(!sidebar.occupied(ms(160)));
+        assert_eq!(sidebar.deadline(ms(160)), None);
+
+        let mut reduced = Sidebar::new(false, true);
+        reduced.hide(ms(50));
+        assert!(!reduced.occupied(ms(50)));
+        assert_eq!(reduced.deadline(ms(50)), None);
     }
 
     #[test]

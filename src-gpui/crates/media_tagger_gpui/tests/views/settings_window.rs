@@ -1553,3 +1553,102 @@ fn a_page_starts_below_the_topbar(cx: &mut TestAppContext) {
         gpui::px(layout::CONTENT_PADDING_TOP)
     );
 }
+
+/// Regression: every row of the 2-column Language grid — including the final row with
+/// only `Čeština` + an empty right-hand spacer — keeps an identical 50%/50% column split.
+#[gpui::test]
+fn language_grid_keeps_uniform_column_split_across_all_six_rows(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_root();
+    let (_window, mut cx) = open_settings(&fixture, cx);
+    click(
+        &settings::nav_link_id(SettingsSection::Language),
+        &fixture,
+        &mut cx,
+    );
+
+    let en = bounds("settings-language-en", &mut cx);
+    let cs = bounds("settings-language-cs", &mut cx);
+    assert!(
+        (f32::from(cs.right()) - f32::from(en.right())).abs() <= 1.0,
+        "last row Čeština right edge ({:?}) must match first row English ({:?})",
+        cs.right(),
+        en.right()
+    );
+
+    let split_x = f32::from(en.right());
+    for chunk in Language::ALL.chunks(layout::language::COLUMNS) {
+        let left_id = settings::language_option_id(chunk[0]);
+        let left = bounds(&left_id, &mut cx);
+        assert!(
+            (f32::from(left.right()) - split_x).abs() <= 1.0,
+            "{left_id} right edge ({:?}) deviated from 50% split ({split_x})",
+            left.right()
+        );
+        if let Some(&right_lang) = chunk.get(1) {
+            let right_id = settings::language_option_id(right_lang);
+            let right = bounds(&right_id, &mut cx);
+            assert!(
+                (f32::from(right.left()) - split_x).abs() <= 1.0,
+                "{right_id} left edge ({:?}) deviated from 50% split ({split_x})",
+                right.left()
+            );
+        }
+    }
+}
+
+/// Regression: clicking `Show more` / `Show less` on Scan settings smoothly expands and
+/// collapses the extra roots drawer over `150ms` / `110ms`, settles cleanly, and snaps
+/// in `0ms` under reduced motion.
+#[gpui::test]
+fn scan_show_more_animates_extra_roots_height_and_snaps_under_reduced_motion(
+    cx: &mut TestAppContext,
+) {
+    use media_tagger_client::prefs::MotionPreference;
+
+    const ROOTS: [&str; 5] = ["/media/a", "/media/b", "/media/c", "/media/d", "/media/e"];
+    let fixture = Fixture::with_roots(&ROOTS);
+    let (window, mut cx) = open_settings(&fixture, cx);
+
+    assert!(cx.debug_bounds("settings-scan-extra-roots").is_none());
+
+    // Expand: frame 0 measures height, mid-flight clips between 0 and full height, 160ms settles.
+    click(settings::EXPAND_ROOTS_ID, &fixture, &mut cx);
+    pass(std::time::Duration::from_millis(75), &fixture, &mut cx);
+    let mid_open = bounds("settings-scan-extra-roots", &mut cx);
+    pass(std::time::Duration::from_millis(90), &fixture, &mut cx);
+    let full_open = bounds("settings-scan-extra-roots", &mut cx);
+    assert!(
+        mid_open.size.height > gpui::px(0.0) && mid_open.size.height < full_open.size.height,
+        "Show more expands smoothly: mid={:?} full={:?}",
+        mid_open.size.height,
+        full_open.size.height
+    );
+
+    // Collapse: mid-flight shrinks between 0 and full height, past 110ms unmounts.
+    click(settings::EXPAND_ROOTS_ID, &fixture, &mut cx);
+    pass(std::time::Duration::from_millis(55), &fixture, &mut cx);
+    let mid_close = bounds("settings-scan-extra-roots", &mut cx);
+    assert!(
+        mid_close.size.height > gpui::px(0.0) && mid_close.size.height < full_open.size.height,
+        "Show less collapses smoothly: mid={:?} full={:?}",
+        mid_close.size.height,
+        full_open.size.height
+    );
+    pass(std::time::Duration::from_millis(70), &fixture, &mut cx);
+    assert!(cx.debug_bounds("settings-scan-extra-roots").is_none());
+
+    // Reduced motion: snaps in 0ms both ways.
+    send(
+        &window,
+        RuntimeInput::SetMotionPreference(MotionPreference::Reduce),
+        &mut cx,
+    );
+    settle(&fixture, &mut cx);
+    click(settings::EXPAND_ROOTS_ID, &fixture, &mut cx);
+    assert_eq!(
+        bounds("settings-scan-extra-roots", &mut cx).size.height,
+        full_open.size.height
+    );
+    click(settings::EXPAND_ROOTS_ID, &fixture, &mut cx);
+    assert!(cx.debug_bounds("settings-scan-extra-roots").is_none());
+}

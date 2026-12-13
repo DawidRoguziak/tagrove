@@ -1,5 +1,5 @@
-//! `Disclosure`: progressive collapsible section (`docs/design-v3/components.md` §4 &
-//! `docs/design-v3/motion.md`):
+//! `Disclosure`: progressive collapsible section (`docs/design/components.md` §4 &
+//! `docs/design/motion.md`):
 //!
 //! - Trigger: `34px`, `RADII.sm` (6 px) on `bg_sidebar` + `1px border_subtle` (or flush
 //!   transparent hairline variant for Lightbox Information), `14px` `ChevronRight` rotating

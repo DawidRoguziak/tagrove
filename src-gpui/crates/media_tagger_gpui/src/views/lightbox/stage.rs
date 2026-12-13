@@ -48,7 +48,7 @@ use crate::ui::{
     fonts, layers,
     spinner::Spinner,
     text_input::actions as field_actions,
-    theme::{box_shadows, color, shadows_beneath, weight},
+    theme::{box_shadows, color, fading_shadows, shadows_beneath, weight},
     tooltip::TooltipExt,
 };
 
@@ -1056,7 +1056,7 @@ impl LightboxView {
             .border_1()
             .border_color(color(roles.border_strong))
             .bg(color(roles.bg_elevated))
-            .shadow(shadows_beneath(
+            .shadow(fading_shadows(
                 tokens.shadows.lg,
                 roles.bg_elevated,
                 frame.confirm_opacity,

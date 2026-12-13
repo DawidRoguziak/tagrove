@@ -2,7 +2,7 @@
 //! chips and a field for a new one, with the suggestions of the search field. The bulk
 //! dock keeps chips and a borderless field in one frame; the lightbox's side panel shows
 //! the chips on their own above a boxed field (`TagEditorVariant::separate_field`,
-//! `docs/design/mockups/media-detail.html`).
+//! `docs/design/layouts.md`).
 //!
 //! The lightbox (epic E16) and the bulk dock (epic E14) use it. The session of its field
 //! is a [`Combobox`](crate::search::Combobox) with [`TAG_EDITOR_COMBOBOX`]: no item is

@@ -1,4 +1,4 @@
-//! `UiProgressBar` in Design System v3.1 — Precision Studio (`docs/design-v3/components.md` §9):
+//! `UiProgressBar` in Design System v3.1 — Precision Studio (`docs/design/components.md` §9):
 //! `4px` `RADII.full` track on `bg_active`, fill in `accent` / `success` / `danger_solid`,
 //! indeterminate sweep paused under reduced motion.
 

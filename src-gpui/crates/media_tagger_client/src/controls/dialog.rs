@@ -1,5 +1,5 @@
 //! The dialog surface of `UiModal` in Design System v3.1 — Precision Studio
-//! (`docs/design-v3/components.md` §10): `RADII.lg` (12 px), `bg_surface`, `1px border_default`,
+//! (`docs/design/components.md` §10): `RADII.lg` (12 px), `bg_surface`, `1px border_default`,
 //! `shadows.lg`, header `14px 18px` with `section_title` (15/20 600), footer `12px 18px` on
 //! `bg_sidebar`.
 

@@ -105,9 +105,10 @@ video in [the video](#the-video); animated pictures follow
   (`occupied(now)`, `visible(now)` and `confirmed(now)` read the same clock) and no deadline
   is left until a call starts a new one, so a view that draws, asks with the time of that
   frame and arms one timer for the earliest answer cannot spin. The panel follows the
-  767 px breakpoint until an explicit choice (instant width + 110 ms content fade when
-  docked; 150 ms enter / 110 ms exit slide + opacity as a narrow drawer, 0 with reduced
-  motion); the controls hide 3 s after the last pointer movement, press, wheel, scroll or
+  767 px breakpoint until an explicit choice (150 ms enter / 110 ms exit slide at full
+  opacity over a fixed 328 px inner width when docked, and slide + opacity as a narrow
+  drawer; 0 with reduced motion); the controls hide 3 s after the last pointer movement,
+  press, wheel, scroll or
   key (120 ms ease-out reveal / 180 ms ease-in fade-out, paused while hovering the Action
   Rail or while the Delete Popover is open, and staying on a touch device); copies of the
   group name or file path are confirmed for 1600 ms. `DeleteConfirm` compares the typed text with
@@ -241,7 +242,9 @@ videos since epic E21 ([the video](#the-video)).
 - **Layout.** The dialog keeps 20 px to the window's edges up to 1920 x 1280 (`shell::size`),
   with `20 px` (`16 px` compact) horizontal stage margins, `18 px` top margin, and `72 px`
   bottom clearance above the Action Rail. At 768 px and wider the inspector sidebar is a fixed
-  `328 px` column (instant width + `110 ms` content fade); below, it is an overlay drawer over
+  `328 px` column whose outer slot slides `328 px ↔ 0 px` (`150 ms` enter / `110 ms` exit,
+  `Busy::UiTransition`, full opacity, fixed `328 px` inner width so text never reflows); below,
+  it is an overlay drawer over
   the media with a scrim (`150 ms` enter / `110 ms` exit slide + opacity, `Busy::UiTransition`),
   closed until asked for. The action rail and the floating reopen and close buttons fade
   (`120 ms` reveal / `180 ms` fade-out, without `busy_for`) three seconds after the last pointer
@@ -426,7 +429,7 @@ videos since epic E21 ([the video](#the-video)).
   the sidebar foot outside the scroll area, and Delete Confirmation lives in a compact
   non-scrolling anchored popover over the Action Rail's `🗑` button (`stage.rs`,
   [ADR 0086](../adr/0086-docked-header-split-settings-and-lightbox-popover.md)).
-- **Tooltips.** The controls show Precision Studio tooltips (`docs/design-v3/tooltips.md` §6.4;
+- **Tooltips.** The controls show Precision Studio tooltips (`docs/design/tooltips.md` §6.4;
   inventory in `controls::TOOLTIP_SITES`): the heart `lightbox.favorite.add`/`remove`, reset
   zoom `lightbox.resetZoom` + `tooltips.resetZoomHint` (`0`), prev/next `tooltips.previousItem`/
   `nextItem` (`←`/`→`), position counter Tier 3 metadata (`W×H · size · KIND`) +

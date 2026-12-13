@@ -16,12 +16,16 @@
 
 mod board;
 
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
-    actions, anchored, canvas, deferred, div, prelude::*, px, Animation, AnimationExt as _,
-    AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton,
-    MouseDownEvent, Pixels, Point, Role, SharedString, Size, Subscription, Window,
+    actions, anchored, canvas, deferred, div, prelude::*, px, AnyElement, App, ClickEvent, Context,
+    Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseDownEvent, Pixels, Point, Role,
+    SharedString, Size, Subscription, Window,
 };
 use media_tagger_client::{
     bulk::{
@@ -39,7 +43,7 @@ use media_tagger_client::{
     scenario::ScenarioDock,
     tagging::{SuggestionPlacement, TagEditorVariant},
     text::FieldChrome,
-    theme::{Theme, MOTION, RADII, TYPOGRAPHY},
+    theme::{CubicBezier, Theme, MOTION, RADII, TYPOGRAPHY},
 };
 use media_tagger_core::models::TagCategoryFilter;
 
@@ -64,10 +68,7 @@ use crate::{
         scrollbar::{OverlayScrollbar, ScrollArea},
         segmented::{SegmentedControl, SegmentedEvent, SegmentedOption},
         text_input::{TextInput, TextInputEvent},
-        theme::{
-            self, box_shadows, color, focus_ring, shadows_beneath, square_focus_ring, weight,
-            RingBorder,
-        },
+        theme::{self, box_shadows, color, focus_ring, square_focus_ring, weight, RingBorder},
         tooltip::TooltipExt,
     },
 };
@@ -201,6 +202,62 @@ struct EditorStamp {
     category: Option<i64>,
 }
 
+/// Structural layout mode of the bulk dock: any change between modes animates the
+/// dock's outer box smoothly (`150ms ease-out` when growing, `110ms ease-in` when
+/// shrinking; `0ms` under reduced motion).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DockMode {
+    expanded: bool,
+    tab: DockTab,
+    tall: bool,
+}
+
+/// Which region receives a non-interactive surface veil while a dock transition runs
+/// (keeps outer shadows intact at full opacity on the dock and all descendants).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DockVeil {
+    None,
+    Whole,
+    Panel,
+}
+
+/// Active size transition between two [`DockMode`]s.
+#[derive(Debug, Clone, Copy)]
+struct DockTransition {
+    from_size: (f32, f32),
+    target_size: Option<(f32, f32)>,
+    started_at: Instant,
+    duration: Duration,
+    easing: CubicBezier,
+    veil: DockVeil,
+}
+
+impl DockTransition {
+    fn current_size(&self, now: Instant, measured: Option<Size<Pixels>>) -> Option<(f32, f32)> {
+        let target = self
+            .target_size
+            .or_else(|| measured.map(|size| (f32::from(size.width), f32::from(size.height))));
+        let raw = if self.duration.is_zero() {
+            1.0
+        } else {
+            (now.saturating_duration_since(self.started_at).as_secs_f32()
+                / self.duration.as_secs_f32())
+            .clamp(0.0, 1.0)
+        };
+        let eased = self.easing.sample(raw);
+        match target {
+            Some((to_w, to_h)) => Some((
+                self.from_size.0 + (to_w - self.from_size.0) * eased,
+                self.from_size.1 + (to_h - self.from_size.1) * eased,
+            )),
+            None => Some(self.from_size),
+        }
+    }
+}
+
+/// Outer `1px` border on each side of the bulk dock card.
+const DOCK_BORDER_PX: f32 = 2.0;
+
 pub struct BulkDock {
     runtime: Entity<Runtime>,
     thumbnails: Entity<Thumbnails>,
@@ -250,10 +307,12 @@ pub struct BulkDock {
     language: Language,
     /// The dock steps of a comparison scenario that are still to be made.
     scripted: Option<ScenarioDock>,
-    /// Tracks collapsed-pill (`0` selected) -> expanded dock (`>= 1` selected) transitions
-    /// for the 150ms entrance animation and `Busy::UiTransition`.
-    was_expanded: bool,
-    expand_generation: u64,
+    /// Last observed structural mode (`expanded`, `tab`, `tall`) for smooth size transitions.
+    last_mode: Option<DockMode>,
+    /// Last laid-out content size (inside the dock's 1px border) measured by `canvas`.
+    measured_content: Rc<Cell<Option<Size<Pixels>>>>,
+    /// Active size transition (`None` at rest — zero animation frames).
+    transition: Option<DockTransition>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -386,12 +445,122 @@ impl BulkDock {
             body_focus,
             language,
             scripted: None,
-            was_expanded: false,
-            expand_generation: 0,
+            last_mode: None,
+            measured_content: Rc::default(),
+            transition: None,
             _subscriptions: subscriptions,
         };
         dock.sync(window, cx);
         dock
+    }
+
+    /// Whether the bulk dock is currently animating a size transition.
+    pub fn is_animating(&self) -> bool {
+        self.transition.is_some()
+    }
+
+    /// Detects structural layout transitions (`0 <-> >=1`, `Tags <-> Group & order`,
+    /// inline order board `shown.tall`) and starts a smooth size transition with
+    /// `Busy::UiTransition` (`150ms ease-out` when growing, `110ms ease-in` when
+    /// shrinking; `0ms` under reduced motion).
+    fn sync_transition(&mut self, mode: DockMode, cx: &App) {
+        let Some(prev) = self.last_mode else {
+            self.last_mode = Some(mode);
+            return;
+        };
+        if prev == mode {
+            return;
+        }
+        self.last_mode = Some(mode);
+        let now = cx.background_executor().now();
+        let current_size = self
+            .transition
+            .and_then(|tr| tr.current_size(now, self.measured_content.get()))
+            .or_else(|| {
+                self.measured_content
+                    .get()
+                    .map(|size| (f32::from(size.width), f32::from(size.height)))
+            });
+        // Drop the previous mode's measured size so frame 0 captures the new mode's
+        // natural target size before interpolating.
+        self.measured_content.set(None);
+        if effective_reduce_motion(cx) {
+            self.transition = None;
+            return;
+        }
+        let Some(from_size) = current_size else {
+            self.transition = None;
+            return;
+        };
+        let growing = if prev.expanded != mode.expanded {
+            mode.expanded
+        } else if prev.tall != mode.tall {
+            mode.tall
+        } else {
+            mode.tab == DockTab::Group
+        };
+        let (duration, easing) = if growing {
+            (MOTION.durations.panel, MOTION.easings.out)
+        } else {
+            (MOTION.durations.snappy, MOTION.easings.ease_in)
+        };
+        let veil = if prev.expanded != mode.expanded {
+            DockVeil::Whole
+        } else if prev.tab != mode.tab {
+            DockVeil::Panel
+        } else {
+            DockVeil::None
+        };
+        self.transition = Some(DockTransition {
+            from_size,
+            target_size: None,
+            started_at: now,
+            duration,
+            easing,
+            veil,
+        });
+        hooks::busy_for(Busy::UiTransition, duration);
+    }
+
+    /// Samples the active dock size transition for this frame. Returns
+    /// `Some((content_width, content_height, veil, veil_opacity))` while animating and
+    /// schedules the next frame; clears the transition and returns `None` once settled
+    /// (zero frames at rest).
+    fn sample_transition(
+        &mut self,
+        now: Instant,
+        window: &mut Window,
+        cx: &App,
+    ) -> Option<(f32, f32, DockVeil, f32)> {
+        if effective_reduce_motion(cx) {
+            self.transition = None;
+            return None;
+        }
+        let mut tr = self.transition?;
+        if let Some(measured) = self.measured_content.get() {
+            tr.target_size = Some((f32::from(measured.width), f32::from(measured.height)));
+        }
+        let raw = if tr.duration.is_zero() {
+            1.0
+        } else {
+            (now.saturating_duration_since(tr.started_at).as_secs_f32() / tr.duration.as_secs_f32())
+                .clamp(0.0, 1.0)
+        };
+        if raw >= 1.0 {
+            self.transition = None;
+            return None;
+        }
+        self.transition = Some(tr);
+        let eased = tr.easing.sample(raw);
+        let (cur_w, cur_h) = match tr.target_size {
+            Some((to_w, to_h)) => (
+                tr.from_size.0 + (to_w - tr.from_size.0) * eased,
+                tr.from_size.1 + (to_h - tr.from_size.1) * eased,
+            ),
+            None => tr.from_size,
+        };
+        window.request_animation_frame();
+        Some((cur_w, cur_h, tr.veil, (1.0 - eased).clamp(0.0, 1.0)))
     }
 
     /// The dock's own state: the tab, the drafts, the larger view.
@@ -889,11 +1058,15 @@ impl BulkDock {
         };
         let language_changed = std::mem::replace(&mut self.language, language) != language;
 
-        let (expanded, stamp, group_draft, group_disabled, modal_open, modal_blocked) = self
-            .with_view(cx, |dock, view| {
+        let (mode, stamp, group_draft, group_disabled, modal_open, modal_blocked) =
+            self.with_view(cx, |dock, view| {
                 let mode = view.tag_mode();
                 (
-                    Dock::expanded(view),
+                    DockMode {
+                        expanded: Dock::expanded(view),
+                        tab: dock.tab(),
+                        tall: dock.tall(view),
+                    },
                     EditorStamp {
                         tags: Dock::displayed_tags(view).to_vec(),
                         loading: view.tag_details_loading(),
@@ -909,13 +1082,7 @@ impl BulkDock {
                     dock.modal_locked(view),
                 )
             });
-        if expanded != self.was_expanded {
-            self.was_expanded = expanded;
-            self.expand_generation = self.expand_generation.wrapping_add(1);
-            if !effective_reduce_motion(cx) {
-                hooks::busy_for(Busy::UiTransition, MOTION.durations.panel);
-            }
-        }
+        self.sync_transition(mode, cx);
 
         if stamp != self.editor_stamp {
             let remove_i18n = i18n;
@@ -1821,20 +1988,43 @@ impl Render for BulkDock {
             .theme(theme)
             .children(modal_content);
 
+        let now = cx.background_executor().now();
+        let mode = DockMode {
+            expanded: shown.expanded,
+            tab: self.dock.tab(),
+            tall: shown.tall,
+        };
+        self.sync_transition(mode, cx);
+        let animated = self.sample_transition(now, window, cx);
+
+        let content_measure = {
+            let bounds = self.measured_content.clone();
+            canvas(
+                move |laid_out, _, _| bounds.set(Some(laid_out.size)),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0()
+        };
+
         let surface = div()
             .id("bulk-dock")
             .debug_selector(|| PANEL_SELECTOR.to_owned())
             .aria_label(SharedString::from(i18n.t("bulk.panel.ariaLabel")))
             .key_context("BulkDock")
             .occlude()
+            .relative()
             .flex()
             .flex_col()
+            .items_center()
             .flex_none()
-            .gap(px(dock_layout::GAP))
             .max_h(px(dock_layout::max_height(viewport_height)))
             .border_1()
             .border_color(color(roles.border_strong))
             .bg(color(roles.bg_elevated))
+            // Keep the outer dock card at 100% opacity with its full shadow from frame 0
+            // through frame N so the shadow never pops in after a transition finishes.
+            .shadow(box_shadows(tokens.shadows.lg))
             // A press or the wheel on the dock is none on the grid beneath it. A press
             // that no control of the dock took (a blank part, a text, a disabled
             // button) takes the focus out of the dock's field, as a press on a part of
@@ -1865,10 +2055,30 @@ impl Render for BulkDock {
 
         if !shown.expanded {
             self.flush_board_tiles(cx);
+            let whole_veil = animated.and_then(|(_, _, veil, opacity)| {
+                (veil == DockVeil::Whole && opacity > 0.0).then(|| {
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(color(roles.bg_elevated))
+                        .opacity(opacity)
+                })
+            });
+            let chip_box = div()
+                .relative()
+                .flex_none()
+                .child(self.chip(&i18n, theme, cx))
+                .children(whole_veil)
+                .child(content_measure);
             return surface
                 .rounded(px(dock_layout::CHIP_RADIUS))
-                .shadow(box_shadows(tokens.shadows.lg))
-                .child(self.chip(&i18n, theme, cx))
+                .when_some(animated, |dock, (w, h, _, _)| {
+                    dock.justify_center()
+                        .w(px((w + DOCK_BORDER_PX).round()))
+                        .h(px((h + DOCK_BORDER_PX).round()))
+                        .overflow_hidden()
+                })
+                .child(chip_box)
                 .child(div().absolute().size_0().child(modal))
                 .into_any_element();
         }
@@ -1928,17 +2138,45 @@ impl Render for BulkDock {
             }
             DockTab::Group => self.group_panel(&i18n, theme, window, cx),
         };
+        let panel = if let Some((_, _, DockVeil::Panel, opacity)) =
+            animated.filter(|(_, _, _, opacity)| *opacity > 0.0)
+        {
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .when(shown.tall, |el| el.flex_1().min_h_0())
+                .when(!shown.tall, |el| el.flex_none())
+                .child(panel)
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(color(roles.bg_elevated))
+                        .opacity(opacity),
+                )
+                .into_any_element()
+        } else {
+            panel
+        };
         self.flush_board_tiles(cx);
 
-        let expanded = surface
+        let content_width = (dock_layout::expanded_width(viewport_width) - DOCK_BORDER_PX).max(0.0);
+        let content_max_height =
+            (dock_layout::max_height(viewport_height) - DOCK_BORDER_PX).max(0.0);
+        let content_tall_height =
+            (dock_layout::tall_height(viewport_height) - DOCK_BORDER_PX).max(0.0);
+        let scroller = div()
+            .id("bulk-dock-scroll")
+            .w_full()
+            .when(shown.tall, |el| el.flex_1().min_h_0())
+            .when(!shown.tall, |el| el.max_h(px(content_max_height)))
             .track_scroll(&self.surface_scroll.handle)
             .overflow_y_scroll()
-            .w(px(dock_layout::expanded_width(viewport_width)))
-            .when(shown.tall, |surface| {
-                surface.h(px(dock_layout::tall_height(viewport_height)))
-            })
+            .flex()
+            .flex_col()
+            .gap(px(dock_layout::GAP))
             .p(px(dock_layout::PADDING))
-            .rounded(px(RADII.lg))
             .children(shown.notice.map(|description| {
                 Self::alert(
                     NOTICE_SELECTOR,
@@ -1954,31 +2192,39 @@ impl Render for BulkDock {
             .children(self.feedback(&i18n, theme, cx))
             .child(self.tablist(&i18n, theme, window, cx))
             .child(panel)
-            .child(div().absolute().size_0().child(modal))
             .child(self.surface_scroll.bar_element());
 
-        if effective_reduce_motion(cx) || self.expand_generation == 0 {
-            expanded
-                .shadow(box_shadows(tokens.shadows.lg))
-                .into_any_element()
-        } else {
-            let shadows = tokens.shadows.lg;
-            let fill = roles.bg_elevated;
-            expanded
-                .with_animation(
-                    ("bulk-dock-expand", self.expand_generation),
-                    Animation::new(MOTION.durations.panel)
-                        .with_easing(|t| MOTION.easings.out.sample(t)),
-                    move |dock, progress| {
-                        let slide = MOTION.distances.dock_slide_y * (1.0 - progress);
-                        dock.opacity(progress)
-                            .relative()
-                            .top(px(slide))
-                            .shadow(shadows_beneath(shadows, fill, progress))
-                    },
-                )
-                .into_any_element()
-        }
+        let whole_veil = animated.and_then(|(_, _, veil, opacity)| {
+            (veil == DockVeil::Whole && opacity > 0.0).then(|| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(color(roles.bg_elevated))
+                    .opacity(opacity)
+            })
+        });
+        let content_box = div()
+            .relative()
+            .flex_none()
+            .w(px(content_width))
+            .when(shown.tall, |el| el.h(px(content_tall_height)))
+            .max_h(px(content_max_height))
+            .flex()
+            .flex_col()
+            .child(scroller)
+            .children(whole_veil)
+            .child(content_measure);
+
+        surface
+            .rounded(px(RADII.lg))
+            .when_some(animated, |dock, (w, h, _, _)| {
+                dock.w(px((w + DOCK_BORDER_PX).round()))
+                    .h(px((h + DOCK_BORDER_PX).round()))
+                    .overflow_hidden()
+            })
+            .child(content_box)
+            .child(div().absolute().size_0().child(modal))
+            .into_any_element()
     }
 }
 

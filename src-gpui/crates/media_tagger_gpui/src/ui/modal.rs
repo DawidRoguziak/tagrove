@@ -36,7 +36,7 @@ use super::{
     fonts,
     icon::Icon,
     layers::{self, LayerOptions},
-    theme::{self, color, shadows_beneath, weight},
+    theme::{self, color, fading_shadows, weight},
 };
 use crate::control::hooks::{self, Target};
 
@@ -220,8 +220,8 @@ pub fn modal_surface(theme: Theme, viewport_width: f32) -> gpui::Div {
     modal_surface_at(theme, viewport_width, 1.0)
 }
 
-/// [`modal_surface`] drawn at `opacity`: strips outer drop shadows while `opacity < 1.0`
-/// so GPUI's `fs_shadow` never darkens the fading surface (`shadows_beneath`).
+/// [`modal_surface`] drawn at `opacity`: ramps outer drop shadows smoothly via
+/// [`fading_shadows`] so modal edges never flash bright and snap dark at `t == 1.0`.
 pub fn modal_surface_at(theme: Theme, viewport_width: f32, opacity: f32) -> gpui::Div {
     let visuals = dialog_visuals(theme.tokens());
     div()
@@ -230,16 +230,18 @@ pub fn modal_surface_at(theme: Theme, viewport_width: f32, opacity: f32) -> gpui
         .border_color(color(visuals.border))
         .bg(color(visuals.background))
         .p(px(ModalSize::content_padding(viewport_width)))
-        .shadow(shadows_beneath(
-            visuals.shadows,
-            visuals.background,
-            opacity,
-        ))
+        .shadow(fading_shadows(visuals.shadows, visuals.background, opacity))
 }
 
 /// The backdrop colour: the theme's scrim.
 pub fn backdrop_color(theme: Theme) -> gpui::Hsla {
     color(dialog_visuals(theme.tokens()).scrim)
+}
+
+fn backdrop_color_at(theme: Theme, opacity: f32) -> gpui::Hsla {
+    let mut scrim = backdrop_color(theme);
+    scrim.a *= opacity.clamp(0.0, 1.0);
+    scrim
 }
 
 /// The title of a dialog: Inter at `section-title` (15/20) in `text_primary`. A dialog
@@ -353,7 +355,7 @@ pub fn footer_band(theme: Theme) -> gpui::Div {
         .bg(color(visuals.footer_background))
         .border_t_1()
         .border_color(color(visuals.footer_border))
-        .rounded_b(px(visuals.radius))
+        .rounded_b(px((visuals.radius - 1.0).max(0.0)))
 }
 
 /// Adds a handler of the owner's to the dialog's content.
@@ -542,9 +544,23 @@ impl RenderOnce for Modal {
                 content.child(div().id("inert").absolute().inset_0().occlude())
             });
 
+        let content = content.opacity(opacity);
+
         let state = self.state.clone();
+        // Keep the backdrop scrim as an independent sibling layer (fading only its own
+        // alpha) so `content` fades cleanly on its own without parent-opacity stacking
+        // across the scrim and modal edges.
+        let backdrop = div()
+            .absolute()
+            .inset_0()
+            .rounded(px(radius))
+            .bg(backdrop_color_at(theme, opacity))
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                state.update(cx, |state, cx| state.backdrop_pressed(cx));
+            });
         let overlay = div()
             .id(self.id)
+            .relative()
             .occlude()
             .w(viewport.width)
             .h(viewport.height)
@@ -553,11 +569,7 @@ impl RenderOnce for Modal {
             .items_center()
             .justify_center()
             .p(px(ModalSize::overlay_padding(width)))
-            .bg(backdrop_color(theme))
-            .opacity(opacity)
-            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                state.update(cx, |state, cx| state.backdrop_pressed(cx));
-            })
+            .child(backdrop)
             .child(content);
         deferred(anchored().position(window_box.origin).child(overlay))
             .with_priority(layers::priority::MODAL)

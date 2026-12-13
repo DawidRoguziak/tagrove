@@ -87,7 +87,7 @@ cargo xtask help                  # every developer command (ADR 0082); run from
 cargo xtask gpui:dev              # the application on its dev profile ("Tagrove GPUI Dev")
 cargo xtask build:release         # release binary for com.example.mediatagger (the user's library) in src-gpui/target/release
 cargo xtask gpui:build:e2e        # E2E-profile binary in src-gpui/target-e2e (guards identifier and target dir); --release for a measurement build
-cargo xtask gpui:fonts            # rebuild the static font instances in assets/fonts/ (needs fontTools 4.67.0; setup-and-build.md)
+cargo xtask gpui:fonts            # rebuild the static font instances in assets/fonts/ (needs fontTools 4.69.1; setup-and-build.md)
 cargo xtask gpui:fonts:check      # instances match instances.json and the sources
 cargo xtask rust:fmt && cargo xtask rust:clippy   # the whole workspace; clippy runs with -D warnings
 cargo xtask lock:sources          # every package of src-gpui/Cargo.lock comes from a reviewed source
@@ -177,6 +177,7 @@ Read only the pages relevant to the task. For work that crosses subsystems, also
 | Architecture, startup order, module boundaries, the Backend port, profiles, app-data isolation, locking, security surface, naming | `docs/architecture/system-overview.md` |
 | Architecture decisions: why things are the way they are, rejected alternatives, when to write an ADR | `docs/adr/README.md` |
 | The interface: composition of the two crates, state ownership, rules for a view, traps of the pinned GPUI, keyboard and focus, differences recorded against Tauri, million-result measurement | `docs/frontend/gpui-architecture.md` |
+| Visual design system v3.1 (Precision Studio): canonical `tokens.yaml` (4 palettes × Light/Dark, `Inter` + `JetBrains Mono`, motion), components, tooltips, layouts, GPUI handoff, logos, HTML prototypes | `docs/design/README.md` |
 | SQLite schema, migrations, pooling, derived fields, query semantics, ordering, library revisions | `docs/subsystems/database.md` |
 | Scan roots, discovery, fingerprints, incremental indexing, partial scans, cleanup | `docs/subsystems/scanning-and-indexing.md` |
 | Query sessions, page cache, summary/details boundary, virtual gallery, invalidation | `docs/subsystems/library-query-and-gallery.md` |

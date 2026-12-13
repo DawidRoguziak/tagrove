@@ -70,24 +70,34 @@ cargo xtask gpui:control click <session> @button:settings.scan.chooseFolder
 cargo xtask gpui:control dialog <session> media/extra     # answer the next folder/file dialog (paths inside the scratch root); "cancel" cancels
 ```
 
-Theme and palette from the settings page (Appearance): the mode cards are `@theme-card:light` and
-`@theme-card:dark`, the palette cards are named by the locale key of their name
-(`@button:settings.palette.indigo`, `.primer`, `.obsidian`, `.tealCoral`). The snapshot's
-`theme` and `palette` facts say what the window draws in:
+Theme, palette, motion and language from the settings Split-Pane (ADR 0085, ADR 0086):
+- **Appearance (`@settings-nav:appearance`):** mode cards `@theme-card:light` / `@theme-card:dark`, palette cards `@button:settings.palette.{indigo,primer,obsidian,tealCoral}`, and Motion preference segments `@control:settings-motion-{system,reduce,full}` (probe facts: `theme`, `palette`, `motion`).
+- **Language (`@settings-nav:language`):** 2-column grid of all 11 languages via `@control:settings-language-<code>` (e.g. `@control:settings-language-pl`; probe fact: `language`).
 
 ```sh
 cargo xtask gpui:control click <session> @settings-button
 cargo xtask gpui:control click <session> @settings-nav:appearance
 cargo xtask gpui:control click <session> @button:settings.palette.tealCoral
 cargo xtask gpui:control wait <session> palette teal-coral
+cargo xtask gpui:control click <session> @control:settings-motion-reduce
+cargo xtask gpui:control wait <session> motion reduce
+cargo xtask gpui:control click <session> @settings-nav:language
+cargo xtask gpui:control click <session> @control:settings-language-pl
+cargo xtask gpui:control wait <session> language pl
 ```
 
-Tags (plan "tags v2"). `--scenario settings-tags` opens the Tags page on the control seed with the
+Lightbox (Design v3.1 darkroom, ADR 0069, ADR 0086):
+- Bottom Action Rail prev/next buttons are `@button:tooltips.previousItem` and `@button:tooltips.nextItem` (clicks keep `dialog_focus` so `←`/`→` keep working).
+- Inspector sidebar collapse/reopen buttons are `@button:lightbox.closePanel` and `@button:lightbox.openPanel`.
+- Media Group is a `Disclosure` (`@control:lightbox-media-group-toggle`): collapsed by default for unassigned assets and auto-expanded for grouped assets. Click `@control:lightbox-media-group-toggle` before typing into `@field:lightbox-group-key` or `@field:lightbox-group-order` on an unassigned asset.
+- `@button:lightbox.deleteMedia` opens the anchored `280 px` Delete Popover above the Action Rail without opening a collapsed sidebar; type `"Yes"` and click `@button:lightbox.deleteConfirm.confirm`.
+
+Tags (`--scenario settings-tags`, compact `460 px` Basic + Advanced Tag Editor): opens the Tags page on the control seed with the
 categories People (id 1) and Traits (id 2), the tags `dana` and `eli` (People), `blond` (Traits) and
 `cat` (no definition), and the link dana -> blond. A tag's row is `@control:tags-row-<name>`; its modal
 opens with a click and Escape closes it. A row also has two icon buttons: `@control:tags-row-<name>-edit`
 (the same modal) and `@control:tags-row-<name>-gallery` (searches the tag and closes the settings, with no
-modal). A category is a tile: its pencil `@control:tags-category-<id>-rename` turns the name into a field
+modal). A category is a full-width row: its pencil `@control:tags-category-<id>-rename` turns the name into a field
 (`@control:tags-category-<id>-rename-field`, focused with the text selected); type the new name and press
 Enter to write it, Escape or a click elsewhere cancels. The recipes, each on the page or window it names:
 
@@ -96,22 +106,27 @@ Enter to write it, Escape or a click elsewhere cancels. The recipes, each on the
 cargo xtask gpui:control dialog <session> icons/dana.png
 cargo xtask gpui:control click <session> @control:tags-row-dana
 cargo xtask gpui:control click <session> @button:settings.tags.editor.chooseIcon
-# colours: the modal draws the picker of one slot (Text colour when it opens); its hex field takes #RRGGBBAA and Enter writes it
-cargo xtask gpui:control click <session> @control:tag-text-hex  # then keys Control a, type "#ff0000ff", keys Enter
-cargo xtask gpui:control click <session> @control:tag-color-slot-background   # the background picker is drawn only now
-cargo xtask gpui:control click <session> @control:tag-background-hex
-cargo xtask gpui:control click <session> @control:tag-color-default   # "Default (theme)" for the slot shown
+# Basic quick colour swatches (sets background colour; reset clears it back to theme default)
+cargo xtask gpui:control click <session> @control:tag-swatch-0
+cargo xtask gpui:control click <session> @control:tag-swatch-reset
+# Advanced disclosure (collapsed by default): expand before precision RGBA pickers or meta-tags
+cargo xtask gpui:control click <session> @control:tag-editor-advanced
+# Precision RGBA Studio starts on Background; switch to Text colour for tag-text-hex
+cargo xtask gpui:control click <session> @control:tag-background-hex   # keys Control a, type "#336699ff", keys Enter
+cargo xtask gpui:control click <session> @control:tag-color-slot-text  # the text picker is drawn only now
+cargo xtask gpui:control click <session> @control:tag-text-hex         # keys Control a, type "#ff0000ff", keys Enter
+cargo xtask gpui:control click <session> @control:tag-color-default    # "Default (theme)" for the slot shown
 # the modal closes with the × of its header (@button:common.close), Escape or the footer's @control:tag-editor-close
-# a category of the modal (none or the category's ID) and a meta-tag (the modal's field is field:lightbox-tag)
+# a category of the modal (Basic mode: none or the category's ID) and a meta-tag (inside Advanced: field:lightbox-tag)
 cargo xtask gpui:control click <session> @control:tag-category-1
-cargo xtask gpui:control click <session> @field:lightbox-tag    # type "eli", keys Enter
+cargo xtask gpui:control click <session> @field:lightbox-tag           # type "eli", keys Enter
 # a row's actions: the pencil opens the modal, the arrow-out icon shows the tag in the gallery
 cargo xtask gpui:control click <session> @control:tags-row-dana-gallery
 # a category's name is edited in place: pencil first, then type (the text is selected) and Enter
 cargo xtask gpui:control click <session> @control:tags-category-1-rename
 cargo xtask gpui:control type <session> "Folks"    # then keys Enter
-# rename, merge and delete: the name field, then the button; a name that is taken and a delete ask first
-cargo xtask gpui:control click <session> @field:tag-name        # keys Control a, type "kit"
+# rename, merge and delete: the name field, then the button; merge opens a modal, delete opens an anchored popover
+cargo xtask gpui:control click <session> @field:tag-name               # keys Control a, type "kit"
 cargo xtask gpui:control click <session> @button:settings.tags.editor.rename
 cargo xtask gpui:control click <session> @button:settings.tags.operations.merge   # or .delete after settings.tags.editor.deleteTag
 ```

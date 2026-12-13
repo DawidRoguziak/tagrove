@@ -1,6 +1,6 @@
 //! What the shell shows around the views: the docked 2-row gallery header and the
 //! gallery's empty state. Texts come from the shared locale files; the gallery's measures
-//! follow Design System v3.1 — Precision Studio (`docs/design-v3/layouts.md` §1, ADR 0086).
+//! follow Design System v3.1 — Precision Studio (`docs/design/layouts.md` §1, ADR 0086).
 
 use crate::runtime::AppRuntime;
 

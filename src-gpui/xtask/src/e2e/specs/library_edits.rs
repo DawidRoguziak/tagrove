@@ -16,7 +16,8 @@ use super::{
         snap::{check, check_eq, Snap},
     },
     common::{
-        add_tag, close_lightbox, control_click_tiles, locate, media_file, open_tile, query, search,
+        add_tag, assert_not_drawn, close_lightbox, control_click_tiles, locate, media_file,
+        open_tile, query, search,
     },
 };
 
@@ -97,6 +98,17 @@ fn choose_kind(cx: &mut Cx<'_>, kind: &str, already_focused: bool) -> Check<Snap
 
 fn the_lightbox_favorites_and_tags_a_picture(cx: &mut Cx<'_>) -> Check {
     open_tile(cx, 1, "control-1.png")?;
+    // Clicking `<`/`>` on the bottom Action Rail navigates and keeps dialog focus so
+    // `←`/`→` keep working immediately (ADR 0069).
+    let next_btn = cx.input("click", &["@button:tooltips.nextItem"])?;
+    check_eq!(next_btn.at("lightbox.fileName"), "control-2.png");
+    let next_key = cx.input("keys", &["Right"])?;
+    check_eq!(next_key.at("lightbox.fileName"), "control-3.png");
+    let prev_btn = cx.input("click", &["@button:tooltips.previousItem"])?;
+    check_eq!(prev_btn.at("lightbox.fileName"), "control-2.png");
+    let prev_key = cx.input("keys", &["Left"])?;
+    check_eq!(prev_key.at("lightbox.fileName"), "control-1.png");
+
     let favorite = cx.input("click", &["@button:lightbox.favorite.add"])?;
     check_eq!(favorite.at("lightbox.asset.favorite"), true);
     let tagged = add_tag(cx, "lightbox-tag", LIGHTBOX_TAG)?;
@@ -224,6 +236,9 @@ fn a_picture_is_deleted_with_the_typed_word(cx: &mut Cx<'_>) -> Check {
     check_eq!(favorite.at("lightbox.asset.favorite"), true);
     let tagged = add_tag(cx, "lightbox-tag", "doomed")?;
     check_eq!(tagged.at("lightbox.asset.tags"), ["doomed"]);
+    // Unassigned items start with the Media Group disclosure collapsed (Design v3.1).
+    assert_not_drawn(cx, "field:lightbox-group-key")?;
+    cx.input("click", &["@control:lightbox-media-group-toggle"])?;
     cx.input("click", &["@field:lightbox-group-key"])?;
     cx.input("type", &["e2e-group"])?;
     cx.input("click", &["@field:lightbox-group-order"])?;
@@ -234,8 +249,17 @@ fn a_picture_is_deleted_with_the_typed_word(cx: &mut Cx<'_>) -> Check {
         {"key": "e2e-group", "order": 2}
     );
 
+    // Collapse the Inspector sidebar before triggering Delete: the anchored Delete
+    // Popover must open without forcing the sidebar open (D12 / ADR 0086).
+    let collapsed = cx.input("click", &["@button:lightbox.closePanel"])?;
+    check_eq!(collapsed.at("lightbox.panel.open"), false);
     let asked = cx.input("click", &["@button:lightbox.deleteMedia"])?;
     check_eq!(asked.at("lightbox.confirm.open"), true);
+    check_eq!(
+        asked.at("lightbox.panel.open"),
+        false,
+        "opening the anchored delete popover keeps the sidebar collapsed"
+    );
     check!(
         asked.includes("dialogs", "delete-asset"),
         "{}",

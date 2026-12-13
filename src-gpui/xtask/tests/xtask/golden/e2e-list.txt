@@ -6,8 +6,8 @@ smoke core gallery-default
   5 Ctrl+A selects every result in selection mode
   6 settings open, the page's overlay scrollbar reacts to the wheel, and Escape returns
 appearance core gallery-default
-  1 the light theme and Polish are chosen in the settings
-  2 the theme and the language survive a restart
+  1 the light theme, motion preference and Polish are chosen in the settings
+  2 the theme, motion preference and language are persisted and survive a restart
   3 each settings confirmation opens and Escape closes it
 groups core bulk-dock-group
   1 the dock shows the typed key and the board of the selected tiles

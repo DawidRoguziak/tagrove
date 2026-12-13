@@ -1,9 +1,10 @@
-//! The `kit` board (epic E05): every shared control in both modes of one palette, with
-//! a switcher for the four palettes. GPUI's test platform checks the layout; the
-//! in-process headless renderer draws it (skipped without a GPU or software driver) and
-//! leaves `kit-headless.png`, `kit-<palette>-headless.png` for every palette and
-//! `kit-dialog-headless.png` (the board with its small dialog open) in
-//! `MEDIATAGGER_GPUI_SCREENSHOT_DIR` when that is set, for review against design v2.
+//! The `kit` board (epic E05, updated for Design System v3.1): every shared control in
+//! both modes of one palette, with a switcher for the four palettes and vertical scrolling.
+//! GPUI's test platform checks the layout and controls; the in-process headless renderer
+//! draws it (skipped without a GPU or software driver) and leaves `kit-headless.png`,
+//! `kit-<palette>-headless.png` for every palette and `kit-dialog-headless.png` (the board
+//! with its small dialog open) in `MEDIATAGGER_GPUI_SCREENSHOT_DIR` when that is set, for
+//! review against Design System v3.1.
 
 use crate::support::{renderer_available, screenshot_target};
 use std::sync::Arc;
@@ -89,6 +90,46 @@ fn each_column_of_the_board_has_a_working_colour_picker(cx: &mut TestAppContext)
     assert_eq!(value(1, &mut cx), Some(COLOR_PICKER_VALUE));
 }
 
+#[gpui::test]
+fn the_board_scrolls_vertically_and_disclosures_start_settled(cx: &mut TestAppContext) {
+    let window = cx
+        .update(|cx| {
+            init_application(ThemeName::Dark, cx)?;
+            open_kit_window(profile::E2E, cx)
+        })
+        .expect("open the kit");
+    let cx = VisualTestContext::from_window(window.into(), cx);
+    cx.run_until_parked();
+
+    let scroll = window
+        .read_with(&cx, |kit, _| kit.scroll_handle().clone())
+        .expect("the window is open");
+    let max_y = f32::from(scroll.max_offset().y);
+    assert!(
+        max_y > 0.0,
+        "the expanded v3.1 kit catalogue should scroll vertically (max_offset.y={max_y})"
+    );
+    scroll.set_offset(gpui::point(px(0.), px(-max_y.min(200.0))));
+    cx.run_until_parked();
+    assert!(
+        -f32::from(scroll.offset().y) > 0.0,
+        "scrolling moves the board vertically"
+    );
+
+    for column in 0..2 {
+        let (collapsed, expanded) = window
+            .read_with(&cx, |kit, _| {
+                let (c, e) = kit.disclosures(column).expect("column disclosures");
+                (c.clone(), e.clone())
+            })
+            .expect("the window is open");
+        assert!(!collapsed.read_with(&cx, |d, _| d.is_open()));
+        assert!(!collapsed.read_with(&cx, |d, cx| d.is_animating(cx)));
+        assert!(expanded.read_with(&cx, |d, _| d.is_open()));
+        assert!(!expanded.read_with(&cx, |d, cx| d.is_animating(cx)));
+    }
+}
+
 #[test]
 fn a_dialog_of_the_board_draws_over_the_whole_window() {
     if !renderer_available() {
@@ -121,8 +162,9 @@ fn a_dialog_of_the_board_draws_over_the_whole_window() {
 
     let light = Theme::from(ThemeName::Light).tokens();
     let scale = image.width() as f32 / WINDOW_SIZE.0;
-    // Inside the small dialog's left padding, centred in the window.
-    let x = ((WINDOW_SIZE.0 - 460.0) / 2.0 + 10.0) * scale;
+    // Inside the small dialog's left padding (`ModalSize::Small` = 460 px), centred in the window.
+    let small_width = media_tagger_client::overlay::ModalSize::Small.width(WINDOW_SIZE.0);
+    let x = ((WINDOW_SIZE.0 - small_width) / 2.0 + 10.0) * scale;
     let y = WINDOW_SIZE.1 / 2.0 * scale;
     let surface = dialog_visuals(light).background;
     assert_eq!(
@@ -170,6 +212,30 @@ fn the_board_renders_through_the_headless_renderer() {
         image.save(&target).expect("write the screenshot");
         eprintln!("screenshot: {}", target.display());
     }
+
+    // Scrolling to the bottom must keep both columns stretched so the light column keeps
+    // its light `bg_canvas` all the way down without exposing the dark root behind it.
+    let scroll = window
+        .read_with(&cx, |kit, _| kit.scroll_handle().clone())
+        .expect("the window is open");
+    let max_y = f32::from(scroll.max_offset().y);
+    assert!(max_y > 0.0, "the board must scroll vertically");
+    scroll.set_offset(gpui::point(px(0.), px(-max_y)));
+    cx.run_until_parked();
+    let scrolled = cx
+        .capture_screenshot(window.into())
+        .expect("capture the scrolled window");
+    let scrolled_at = |x: u32, y: u32| scrolled.get_pixel(x, y).0;
+    assert_eq!(
+        scrolled_at(2, scrolled.height() - 2),
+        [dark.r, dark.g, dark.b, 0xff],
+        "dark column stays dark at max scroll"
+    );
+    assert_eq!(
+        scrolled_at(scrolled.width() - 2, scrolled.height() - 2),
+        [light.r, light.g, light.b, 0xff],
+        "light column stays light at max scroll"
+    );
 }
 
 /// The palette switcher draws both columns in each palette: the left half on the dark

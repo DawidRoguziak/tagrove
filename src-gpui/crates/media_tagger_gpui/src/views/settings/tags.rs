@@ -1220,9 +1220,13 @@ impl SettingsView {
                 }
             });
             if parts.meta_tag_id != Some(editor.tag_id()) {
-                for picker in [&parts.text, &parts.background] {
-                    picker.update(cx, |picker, cx| picker.cancel_drag(cx));
-                }
+                parts
+                    .quick_swatches
+                    .update(cx, |swatches, cx| swatches.reset(background, cx));
+                parts.text.update(cx, |picker, cx| picker.reset(text, cx));
+                parts
+                    .background
+                    .update(cx, |picker, cx| picker.reset(background, cx));
                 // Opens calm in Basic mode (Advanced collapsed) with Background selected.
                 parts
                     .advanced
@@ -1296,6 +1300,7 @@ impl SettingsView {
                 cx,
             );
             swatches.set_fill_width(true, cx);
+            swatches.set_control_prefix("tag-swatch");
             swatches
         });
         let advanced = cx.new(|cx| DisclosureState::new(false, cx));
@@ -3542,7 +3547,8 @@ impl SettingsView {
                             theme,
                             editor_text("settings.tags.editor.colorSlot"),
                         ))
-                        .child(
+                        .child(hooks::target(
+                            Target::Control("tag-swatch-reset"),
                             Button::new(
                                 EDITOR_BASIC_RESET_COLOR_ID,
                                 editor_text("settings.tags.editor.resetColor"),
@@ -3558,7 +3564,7 @@ impl SettingsView {
                             ))
                             .tooltip_placement(TooltipPlacement::Top)
                             .on_click(cx.listener(|view, _, _, cx| view.reset_editor_colors(cx))),
-                        ),
+                        )),
                 )
                 .children(
                     parts

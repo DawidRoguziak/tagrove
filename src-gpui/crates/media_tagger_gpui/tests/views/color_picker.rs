@@ -1022,4 +1022,22 @@ fn quick_swatches_renders_two_rows_of_eight_and_emits_change_and_commit(cx: &mut
         None
     );
     assert_eq!(host.read_with(&cx, |h, _| h.commits), 3);
+
+    // Setting a translucent colour and then resetting to None must not leak the stale
+    // alpha into a subsequent Basic swatch click.
+    host.update(&mut cx, |h, cx| {
+        h.swatches.update(cx, |s, cx| {
+            s.set_value(Some(0x1122_33cc), cx);
+            s.set_value(None, cx);
+        });
+    });
+    cx.run_until_parked();
+    let first = cx.debug_bounds("color-swatch-0").expect("swatch 0");
+    cx.simulate_click(first.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        host.read_with(&cx, |h, cx| h.swatches.read(cx).value()),
+        Some(PRESETS[0]),
+        "Basic swatch after reset to None must use full opacity PRESETS[0]"
+    );
 }

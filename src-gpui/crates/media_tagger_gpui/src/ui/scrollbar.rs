@@ -741,6 +741,8 @@ mod tests {
             ("bulk_dock.rs", 2, 2),
             // The resolver's list (`DuplicateResolverDialog.tsx`).
             ("duplicates.rs", 1, 1),
+            // The visual control catalogue (`--scenario kit`).
+            ("kit.rs", 1, 1),
             // A suggestion list (`SearchSuggestionsList.tsx`).
             ("search.rs", 1, 1),
             // The Split-Pane navigation rail, the canvas body, and unfolded legal texts (`About`).

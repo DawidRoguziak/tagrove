@@ -427,7 +427,7 @@ fn a_missing_tooltip_fails_the_hover_step() {
         .error
         .as_deref()
         .unwrap_or_default()
-        .contains("Open settings"));
+        .contains(smoke::SETTINGS_TOOLTIP));
 }
 
 #[test]

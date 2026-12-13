@@ -199,7 +199,8 @@ impl LightboxView {
                     .flex_none()
                     .items_center()
                     .gap(px(sidebar::HEADER_BUTTON_GAP))
-                    .child(
+                    .child(hooks::target(
+                        Target::Button("lightbox.closePanel"),
                         Button::icon(
                             SIDEBAR_CLOSE_ID,
                             IconName::ArrowLeft,
@@ -225,7 +226,7 @@ impl LightboxView {
                                 })
                             },
                         )),
-                    )
+                    ))
                     .child(
                         Button::icon(CLOSE_ID, IconName::Close, i18n.t("lightbox.closePreview"))
                             .size(sidebar::BUTTON_SIZE)
@@ -446,10 +447,7 @@ impl LightboxView {
                             .text_size(px(TYPOGRAPHY.mono_sm.size))
                             .line_height(px(TYPOGRAPHY.mono_sm.line_height_px()))
                             .text_color(color(roles.text_muted))
-                            .child(i18n.t_with(
-                                "lightbox.tagCount",
-                                &Params::new().with_count(total_tags as i64),
-                            )),
+                            .child(format_tag_count(i18n, total_tags)),
                     ),
             )
             .when(has_categories, |row| {
@@ -922,5 +920,45 @@ impl LightboxView {
             );
         }
         panel.into_any_element()
+    }
+}
+
+fn format_tag_count(i18n: &media_tagger_client::i18n::I18n<'_>, count: usize) -> String {
+    let count = i64::try_from(count).unwrap_or(i64::MAX);
+    let formatted = i18n.format_count(count);
+    i18n.t_with(
+        "lightbox.tagCount",
+        &Params::new()
+            .with_count(count)
+            .with("formattedCount", &formatted),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use media_tagger_client::i18n::{I18n, Language};
+
+    use super::format_tag_count;
+
+    #[test]
+    fn lightbox_tag_count_interpolates_formatted_count_in_every_language() {
+        for language in Language::ALL {
+            let i18n = I18n::new(language);
+            for count in [0, 1, 2, 5, 26] {
+                let text = format_tag_count(&i18n, count);
+                assert!(
+                    !text.contains("{{"),
+                    "{language:?} ({count}) left placeholder: {text}"
+                );
+                assert!(
+                    text.contains(&i18n.format_count(count as i64)),
+                    "{language:?} ({count}) missing formatted number: {text}"
+                );
+            }
+        }
+        let en = I18n::new(Language::En);
+        assert_eq!(format_tag_count(&en, 0), "0 tags");
+        assert_eq!(format_tag_count(&en, 1), "1 tag");
+        assert_eq!(format_tag_count(&en, 26), "26 tags");
     }
 }

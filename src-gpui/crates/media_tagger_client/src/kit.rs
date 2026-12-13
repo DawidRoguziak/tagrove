@@ -1,7 +1,7 @@
-//! The texts of the `kit` board (epic E05): every shared control in both modes of a
-//! palette, for review against design v2 (`docs/design/`). The board shows labels of the
-//! real screens, taken from the shared locale files like every text of the interface;
-//! its palette switcher names the palettes as the settings page's palette cards do
+//! The texts of the `kit` board (epic E05, updated for Design System v3.1): every shared
+//! control in both modes of a palette, for review against `docs/design-v3/`. The board shows
+//! labels of the real screens, taken from the shared locale files like every text of the
+//! interface; its palette switcher names the palettes as the settings page's palette cards do
 //! ([`crate::theme::Palette::label_key`]).
 
 use crate::{
@@ -17,7 +17,9 @@ pub struct KitTexts {
     pub primary: String,
     pub secondary: String,
     pub ghost: String,
-    pub danger: String,
+    pub ghost_active: String,
+    pub danger_subtle: String,
+    pub danger_solid: String,
     pub disabled: String,
     pub settings: String,
     pub favorite: String,
@@ -27,8 +29,14 @@ pub struct KitTexts {
     pub chip_default: String,
     pub chip_video: String,
     pub chip_gif: String,
+    pub badge_ready: String,
+    pub badge_success: String,
+    pub badge_warning: String,
+    pub badge_danger: String,
     pub info_title: String,
     pub info_message: String,
+    pub success_title: String,
+    pub success_message: String,
     pub warning_title: String,
     pub warning_message: String,
     pub error_title: String,
@@ -43,6 +51,20 @@ pub struct KitTexts {
     pub pending: String,
     pub placeholder: String,
     pub confirm_word: String,
+    pub invalid_value: String,
+    pub disclosure_collapsed_title: String,
+    pub disclosure_collapsed_summary: String,
+    pub disclosure_expanded_title: String,
+    pub disclosure_expanded_summary: String,
+    pub disclosure_body: String,
+    pub tooltip_tier1_label: String,
+    pub tooltip_tier2_label: String,
+    pub tooltip_tier2_hint: String,
+    pub tooltip_tier3_label: String,
+    pub tooltip_tier3_hint: String,
+    pub empty_title: String,
+    pub empty_description: String,
+    pub empty_action: String,
     pub dialog_heading: String,
     pub dialog_description: String,
     pub dialog_cancel: String,
@@ -66,17 +88,21 @@ pub const COLOR_PICKER_VALUE: u32 = 0x3b82_f6b3;
 pub const SEGMENT_DOT_VALUE: u32 = 0xe11d_48ff;
 /// The count of the header's badge.
 pub const HEADER_BADGE_COUNT: i64 = 1;
+/// Custom tag colour showcased on the TagChip row, `0xRRGGBBAA`.
+pub const TAG_CHIP_CUSTOM_BG: u32 = 0x3b82_f6ff;
 /// The values of the media-kind segments, as the search toolbar has them.
 pub const KINDS: [&str; 4] = ["all", "image", "gif", "video"];
 
 /// Every locale key of the board.
-pub const KEYS: [&str; 38] = [
+pub const KEYS: [&str; 57] = [
     "settings.appearance.theme.dark",
     "settings.appearance.theme.light",
     "common.apply",
     "common.cancel",
     "common.back",
+    "controls.bulkActions",
     "common.remove",
+    "settings.tags.operations.delete",
     "common.confirm",
     "topBar.openSettings",
     "lightbox.favorite.remove",
@@ -86,8 +112,13 @@ pub const KEYS: [&str; 38] = [
     "search.mediaKinds.image",
     "gallery.videoChip",
     "gallery.gifChip",
+    "settings.duplicates.readyBadge",
+    "settings.scan.videoToolAvailable",
+    "settings.scan.videoToolUnavailable",
     "settings.scan.heading",
     "settings.scan.description",
+    "settings.importExport.heading",
+    "settings.actions.summary.csvExported",
     "bulk.groupModal.overwriteWarningTitle",
     "bulk.groupModal.overwriteWarningDescription",
     "bulk.panel.saveFailedTitle",
@@ -103,6 +134,18 @@ pub const KEYS: [&str; 38] = [
     "settings.scan.startupPending",
     "search.placeholder",
     "lightbox.deleteConfirm.confirmWord",
+    "settings.tags.editor.advanced",
+    "settings.tags.editor.advancedSummaryDefault",
+    "lightbox.info",
+    "settings.tags.editor.advancedSummaryCustomText",
+    "tooltips.settings",
+    "lightbox.resetZoom",
+    "tooltips.resetZoomHint",
+    "tooltips.tileSizeValue",
+    "tooltips.tileSizeHint",
+    "gallery.noFoldersTitle",
+    "gallery.noFoldersDescription",
+    "gallery.addFirstFolder",
     "settings.dialogs.removeScanRoot.heading",
     "settings.dialogs.removeScanRoot.description",
     "settings.tags.editor.textColor",
@@ -120,7 +163,9 @@ impl KitTexts {
             primary: t("common.apply"),
             secondary: t("common.cancel"),
             ghost: t("common.back"),
-            danger: t("common.remove"),
+            ghost_active: t("controls.bulkActions"),
+            danger_subtle: t("common.remove"),
+            danger_solid: t("settings.tags.operations.delete"),
             disabled: t("common.confirm"),
             settings: t("topBar.openSettings"),
             favorite: t("lightbox.favorite.remove"),
@@ -130,8 +175,23 @@ impl KitTexts {
             chip_default: t("search.mediaKinds.image"),
             chip_video: t("gallery.videoChip"),
             chip_gif: t("gallery.gifChip"),
+            badge_ready: t("settings.duplicates.readyBadge"),
+            badge_success: i18n.t_with(
+                "settings.scan.videoToolAvailable",
+                &Params::new().with("tool", "ffmpeg"),
+            ),
+            badge_warning: i18n.t_with(
+                "settings.scan.videoToolUnavailable",
+                &Params::new().with("tool", "ffprobe"),
+            ),
+            badge_danger: t("settings.tags.operations.delete"),
             info_title: t("settings.scan.heading"),
             info_message: t("settings.scan.description"),
+            success_title: t("settings.importExport.heading"),
+            success_message: i18n.t_with(
+                "settings.actions.summary.csvExported",
+                &Params::new().with("rows", 42),
+            ),
             warning_title: t("bulk.groupModal.overwriteWarningTitle"),
             warning_message: t("bulk.groupModal.overwriteWarningDescription"),
             error_title: t("bulk.panel.saveFailedTitle"),
@@ -151,6 +211,21 @@ impl KitTexts {
             pending: t("settings.scan.startupPending"),
             placeholder: t("search.placeholder"),
             confirm_word: t("lightbox.deleteConfirm.confirmWord"),
+            invalid_value: "#zzzz".to_owned(),
+            disclosure_collapsed_title: t("settings.tags.editor.advanced"),
+            disclosure_collapsed_summary: t("settings.tags.editor.advancedSummaryDefault"),
+            disclosure_expanded_title: t("lightbox.info"),
+            disclosure_expanded_summary: t("settings.tags.editor.advancedSummaryCustomText"),
+            disclosure_body: t("settings.scan.description"),
+            tooltip_tier1_label: t("tooltips.settings"),
+            tooltip_tier2_label: t("lightbox.resetZoom"),
+            tooltip_tier2_hint: t("tooltips.resetZoomHint"),
+            tooltip_tier3_label: i18n
+                .t_with("tooltips.tileSizeValue", &Params::new().with("size", 180)),
+            tooltip_tier3_hint: t("tooltips.tileSizeHint"),
+            empty_title: t("gallery.noFoldersTitle"),
+            empty_description: t("gallery.noFoldersDescription"),
+            empty_action: t("gallery.addFirstFolder"),
             dialog_heading: t("settings.dialogs.removeScanRoot.heading"),
             dialog_description: t("settings.dialogs.removeScanRoot.description"),
             dialog_cancel: t("common.cancel"),
@@ -184,11 +259,16 @@ mod tests {
                 );
             }
             let texts = KitTexts::new(&i18n);
-            assert!(
-                !texts.progress.contains("{{"),
-                "{language:?}: {}",
-                texts.progress
-            );
+            for field in [
+                &texts.progress,
+                &texts.badge_success,
+                &texts.badge_warning,
+                &texts.success_message,
+                &texts.tooltip_tier3_label,
+                &texts.header_badge,
+            ] {
+                assert!(!field.contains("{{"), "{language:?}: {field}");
+            }
         }
         let english = KitTexts::new(&I18n::new(Language::En));
         assert_eq!(english.progress, "Scanning 25/100");

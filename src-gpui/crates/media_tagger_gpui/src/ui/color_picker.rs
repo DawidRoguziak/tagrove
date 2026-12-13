@@ -452,6 +452,17 @@ impl ColorPicker {
         self.alpha.update(cx, |slider, cx| slider.cancel_drag(cx));
     }
 
+    /// Resets the picker cleanly for a different subject (dropping any in-progress drag
+    /// and clearing prior hue/alpha so a default-coloured subject never inherits them).
+    pub fn reset(&mut self, value: Option<u32>, cx: &mut Context<Self>) {
+        self.cancel_drag(cx);
+        self.state = model::ColorPicker::new(value);
+        self.hex_invalid = false;
+        self.hex
+            .update(cx, |input, cx| input.set_invalid(false, cx));
+        self.show(cx);
+    }
+
     /// The saturation and brightness under the pointer.
     fn field_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(span) = self.field_span.get() else {
@@ -743,6 +754,7 @@ impl ColorPicker {
             &self.swatch_handles,
             chosen,
             false,
+            None,
             window,
             cx,
             |this, forward, window, cx| this.move_swatch(forward, window, cx),
@@ -763,6 +775,7 @@ fn render_swatch_grid<V: 'static>(
     handles: &[FocusHandle],
     chosen: Option<usize>,
     fill_width: bool,
+    control_prefix: Option<&'static str>,
     window: &Window,
     cx: &mut Context<V>,
     on_move: fn(&mut V, bool, &mut Window, &mut Context<V>),
@@ -829,10 +842,15 @@ fn render_swatch_grid<V: 'static>(
             .on_click(cx.listener(move |this, _, window, cx| {
                 on_choose(this, index, window, cx);
             }));
-        if fill_width {
+        let swatch = if fill_width {
             base.flex_1().min_w_0().h(px(SWATCH_SIZE))
         } else {
             base.flex_none().size(px(SWATCH_SIZE))
+        };
+        match control_prefix {
+            Some(prefix) => hooks::target(Target::Control(&format!("{prefix}-{index}")), swatch)
+                .into_any_element(),
+            None => swatch.into_any_element(),
         }
     };
 
@@ -895,6 +913,7 @@ pub struct QuickSwatches {
     texts: ColorPickerTexts,
     theme: Option<Theme>,
     fill_width: bool,
+    control_prefix: Option<&'static str>,
     swatch_handles: Vec<FocusHandle>,
 }
 
@@ -915,8 +934,14 @@ impl QuickSwatches {
             texts,
             theme: None,
             fill_width: false,
+            control_prefix: None,
             swatch_handles: PRESETS.iter().map(|_| cx.focus_handle()).collect(),
         }
+    }
+
+    /// Names each swatch as an E2E `Target::Control("<prefix>-<index>")` for `locate`/`click`.
+    pub fn set_control_prefix(&mut self, prefix: &'static str) {
+        self.control_prefix = Some(prefix);
     }
 
     /// Stretches the two 8-swatch rows across the container width (`repeat(8, 1fr)`).
@@ -936,8 +961,21 @@ impl QuickSwatches {
     }
 
     /// Shows an external colour value without emitting events.
+    ///
+    /// When `value` is `None`, resets the underlying model cleanly so stale alpha from an
+    /// earlier custom RGBA colour cannot bleed into subsequent opaque preset clicks.
     pub fn set_value(&mut self, value: Option<u32>, cx: &mut Context<Self>) {
-        self.state.set_value(value);
+        if value.is_none() {
+            self.state = model::ColorPicker::new(None);
+        } else {
+            self.state.set_value(value);
+        }
+        cx.notify();
+    }
+
+    /// Resets the swatch rail cleanly for a newly opened tag.
+    pub fn reset(&mut self, value: Option<u32>, cx: &mut Context<Self>) {
+        self.state = model::ColorPicker::new(value);
         cx.notify();
     }
 
@@ -1000,6 +1038,7 @@ impl Render for QuickSwatches {
             &self.swatch_handles,
             self.state.preset(),
             self.fill_width,
+            self.control_prefix,
             window,
             cx,
             |this, forward, window, cx| this.move_swatch(forward, window, cx),

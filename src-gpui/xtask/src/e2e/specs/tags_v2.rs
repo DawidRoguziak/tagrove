@@ -32,6 +32,8 @@ const TRAITS: u64 = 2;
 const ICON_FILE: &str = "icons/dana.png";
 const TEXT_COLOR: u64 = 0xff00_00ff;
 const BACKGROUND_COLOR: u64 = 0x1122_33cc;
+/// `media_tagger_client::controls::color_picker::PRESETS[0]` (red quick swatch in Basic mode).
+const QUICK_SWATCH_COLOR: u64 = 0xef44_44ff;
 
 pub static TAGS_V2: Spec = Spec {
     name: "tags-v2",
@@ -282,13 +284,26 @@ fn an_icon_and_two_colours_are_written_for_dana(cx: &mut Cx<'_>) -> Check {
         "the icon dialog took the answer"
     );
     check_eq!(chosen.at("notices"), []);
-    type_into(cx, "control:tag-text-hex", &rgba(TEXT_COLOR))?;
-    cx.input("keys", &["Enter"])?;
-    // The modal draws the picker of one slot: the Background segment shows the second.
-    click_in(cx, "control:tag-color-slot-background")?;
+
+    // Tier 1 Basic mode: precision RGBA controls are collapsed under Advanced, and the
+    // 2×8 quick swatches + Reset work directly in Basic mode.
+    super::common::assert_not_drawn(cx, "control:tag-color-slot-background")?;
+    let swatched = click_in(cx, "control:tag-swatch-0")?;
+    check_eq!(swatched.at("notices"), []);
+    let reset = click_in(cx, "control:tag-swatch-reset")?;
+    check_eq!(reset.at("notices"), []);
+
+    // Expand Tier 2 Advanced (Precision RGBA Studio opens on the Background slot first).
+    click_in(cx, "control:tag-editor-advanced")?;
     type_into(cx, "control:tag-background-hex", &rgba(BACKGROUND_COLOR))?;
+    cx.input("keys", &["Enter"])?;
+    // Switch to the Text slot and write the custom text colour, then verify switching back
+    // to Background still works.
+    click_in(cx, "control:tag-color-slot-text")?;
+    type_into(cx, "control:tag-text-hex", &rgba(TEXT_COLOR))?;
     let colored = cx.input("keys", &["Enter"])?;
     check_eq!(colored.at("notices"), []);
+    click_in(cx, "control:tag-color-slot-background")?;
     close_modal(cx)?;
     Ok(())
 }
@@ -297,6 +312,12 @@ fn cat_gets_the_category_people_and_the_meta_tag_eli(cx: &mut Cx<'_>) -> Check {
     open_row(cx, "cat")?;
     let assigned = click_in(cx, &format!("control:tag-category-{PEOPLE}"))?;
     check_eq!(assigned.at("notices"), []);
+    // Pick Basic quick swatch #0 (`PRESETS[0]`): writes only `bg_color` and leaves
+    // `text_color` as `Default (theme)` (`NULL` in SQLite).
+    let swatched = click_in(cx, "control:tag-swatch-0")?;
+    check_eq!(swatched.at("notices"), []);
+    // Meta-tags live inside the collapsible Advanced section.
+    click_in(cx, "control:tag-editor-advanced")?;
     click_in(cx, "field:lightbox-tag")?;
     cx.input("type", &["eli"])?;
     let linked = cx.input("keys", &["Enter"])?;
@@ -315,7 +336,7 @@ fn the_database_holds_the_definitions(cx: &mut Cx<'_>) -> Check {
         db.meta,
         [
             {"tag": "blond", "category": TRAITS, "text": null, "bg": null},
-            {"tag": "cat", "category": PEOPLE, "text": null, "bg": null},
+            {"tag": "cat", "category": PEOPLE, "text": null, "bg": QUICK_SWATCH_COLOR},
             {"tag": "dana", "category": PEOPLE, "text": TEXT_COLOR, "bg": BACKGROUND_COLOR},
             {"tag": "eli", "category": PEOPLE, "text": null, "bg": null}
         ]
@@ -561,11 +582,16 @@ fn a_rename_a_merge_and_a_delete_each_ask_first(cx: &mut Cx<'_>) -> Check {
     }
     super::common::assert_not_drawn(cx, "control:tags-row-kit")?;
 
-    // A delete asks first as well; Escape gives it up.
+    // A delete opens the anchored popover above Delete tag; Escape closes only the popover.
     open_row(cx, "blond")?;
     click_in(cx, "button:settings.tags.editor.deleteTag")?;
     cx.locate("button:settings.tags.operations.delete")?;
-    cx.input("keys", &["Escape"])?;
+    let declined_delete = cx.input("keys", &["Escape"])?;
+    check_eq!(
+        declined_delete.at("layers.modal"),
+        true,
+        "Escape closed only the anchored delete popover"
+    );
     super::common::assert_not_drawn(cx, "button:settings.tags.operations.delete")?;
     cx.locate("control:tags-row-blond")?;
     click_in(cx, "button:settings.tags.editor.deleteTag")?;

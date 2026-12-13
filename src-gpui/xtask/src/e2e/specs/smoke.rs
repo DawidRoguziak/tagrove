@@ -41,7 +41,7 @@ pub const SETTINGS_PAGE: (u32, u32) = (1400, 500);
 #[cfg(test)]
 pub const PLACES: [(u32, u32); 2] = [BLANK_GALLERY, SETTINGS_PAGE];
 pub const SECOND_TILE_FILE: &str = "control-1.png";
-pub const SETTINGS_TOOLTIP: &str = "Open settings";
+pub const SETTINGS_TOOLTIP: &str = "Settings";
 pub const MINIMIZE_TOOLTIP: &str = "Minimize window";
 
 pub static SMOKE: Spec = Spec {

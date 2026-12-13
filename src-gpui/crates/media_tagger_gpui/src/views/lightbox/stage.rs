@@ -303,7 +303,7 @@ impl LightboxView {
                         div()
                             .rounded(px(floating::CONTROL_RADIUS))
                             .shadow(pill_shadow.clone())
-                            .child(reopen),
+                            .child(hooks::target(Target::Button("lightbox.openPanel"), reopen)),
                     )
                     .child(
                         div()

@@ -47,7 +47,7 @@ use media_tagger_client::{
         TooltipWarmupState, TOOLTIP_COLD_DELAY, TOOLTIP_ENTER_DURATION, TOOLTIP_EXIT_DURATION,
         TOOLTIP_SLIDE_DISTANCE,
     },
-    theme::MOTION,
+    theme::{Theme, MOTION},
 };
 
 use super::{
@@ -926,6 +926,12 @@ impl Element for TitleKeeper {
     }
 }
 
+/// Static Precision Studio tooltip preview card (used on the `kit` board to display all
+/// three tiers side-by-side in any theme without registering overlay debug selectors).
+pub fn preview_panel(content: &TooltipContent, theme: Theme, window: &mut Window) -> AnyElement {
+    build_tooltip_box(content, theme, 1.0, false, false, window)
+}
+
 /// Renders one Precision Studio tooltip panel (Tier 1, Tier 2, or Tier 3) with exact
 /// measured width, opaque `tooltip_bg`, `1px tooltip_border`, `RADII.sm`, and
 /// `shadows_beneath` (stripping outer shadows whenever `opacity < 1.0`).
@@ -936,7 +942,25 @@ fn build_tooltip_panel(
     window: &mut Window,
     cx: &App,
 ) -> AnyElement {
-    let visuals = tooltip_visuals(theme::active(cx).tokens());
+    build_tooltip_box(
+        content,
+        theme::active(cx),
+        opacity,
+        is_closing,
+        true,
+        window,
+    )
+}
+
+fn build_tooltip_box(
+    content: &TooltipContent,
+    theme: Theme,
+    opacity: f32,
+    is_closing: bool,
+    with_selectors: bool,
+    window: &mut Window,
+) -> AnyElement {
+    let visuals = tooltip_visuals(theme.tokens());
     let has_hint = content.has_hint();
     let shortcut = content.visible_shortcut();
     let (pad_x, pad_y) = visuals.padding_for(has_hint);
@@ -1037,7 +1061,9 @@ fn build_tooltip_panel(
             let kbd_text: SharedString = kbd.to_owned().into();
             row.child(
                 div()
-                    .debug_selector(|| TOOLTIP_SHORTCUT_SELECTOR.to_owned())
+                    .when(with_selectors, |el| {
+                        el.debug_selector(|| TOOLTIP_SHORTCUT_SELECTOR.to_owned())
+                    })
                     .flex_none()
                     .flex()
                     .items_center()
@@ -1060,7 +1086,7 @@ fn build_tooltip_panel(
 
     let panel_selector = tooltip_selector(&content.label);
     let panel = div()
-        .when(!is_closing, |panel| {
+        .when(with_selectors && !is_closing, |panel| {
             panel.debug_selector(move || panel_selector)
         })
         .w(px(panel_width))
@@ -1080,7 +1106,9 @@ fn build_tooltip_panel(
             let hint_text: SharedString = hint.to_owned().into();
             panel.child(
                 div()
-                    .debug_selector(|| TOOLTIP_HINT_SELECTOR.to_owned())
+                    .when(with_selectors, |el| {
+                        el.debug_selector(|| TOOLTIP_HINT_SELECTOR.to_owned())
+                    })
                     .font_family(fonts::SANS)
                     .font_weight(weight(visuals.hint_font_weight))
                     .text_size(px(visuals.hint_font_size))
@@ -1091,10 +1119,10 @@ fn build_tooltip_panel(
         });
 
     let outer = div()
-        .when(!is_closing, |frame| {
+        .when(with_selectors && !is_closing, |frame| {
             frame.debug_selector(|| TOOLTIP_SELECTOR.to_owned())
         })
-        .when(is_closing, |frame| {
+        .when(with_selectors && is_closing, |frame| {
             frame.debug_selector(|| TOOLTIP_CLOSING_SELECTOR.to_owned())
         })
         .child(panel);

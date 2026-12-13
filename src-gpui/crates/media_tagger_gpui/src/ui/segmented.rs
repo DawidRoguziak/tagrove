@@ -19,7 +19,7 @@ use media_tagger_client::{
 };
 
 use super::focus_visible;
-use super::theme::{self, box_shadows, color, focus_ring, weight, RingBorder};
+use super::theme::{self, color, focus_ring, shadows_beneath, weight, RingBorder};
 use crate::control::hooks::{self, Target};
 
 /// The key context of the group.
@@ -337,7 +337,11 @@ impl Render for SegmentedControl {
             .border_1()
             .border_color(color(visuals.highlight_border))
             .bg(color(visuals.highlight))
-            .shadow(box_shadows(visuals.highlight_shadows));
+            .shadow(shadows_beneath(
+                visuals.highlight_shadows,
+                visuals.highlight,
+                1.0,
+            ));
         let highlight = match self.highlight {
             Highlight::Hidden => div().absolute().size_0().into_any_element(),
             Highlight::At(rect) => place(highlight_base, rect).into_any_element(),

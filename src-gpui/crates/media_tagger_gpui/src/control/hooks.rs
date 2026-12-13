@@ -206,3 +206,8 @@ pub(crate) fn pending_busy(now: std::time::Instant) -> Vec<Busy> {
 pub(crate) fn clear_busy(reason: Busy) {
     super::state::clear(reason);
 }
+
+#[cfg(test)]
+pub(crate) fn located(name: &str) -> Result<media_tagger_client::probe::Located, &'static str> {
+    super::state::located(name)
+}

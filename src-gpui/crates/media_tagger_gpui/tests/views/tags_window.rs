@@ -1795,7 +1795,7 @@ fn the_category_tiles_lie_one_per_row_as_wide_as_the_card(cx: &mut TestAppContex
     assert!(first.left() > card.left() && first.right() < card.right());
     let field = tags.bounds(settings::NEW_CATEGORY_FIELD_ID);
     assert!(
-        field.left() > card.left() + card.size.width / 2.0,
+        field.left() > card.left() + px(260.0) && field.center().x > card.center().x,
         "the new-category field is at the right of the header"
     );
 

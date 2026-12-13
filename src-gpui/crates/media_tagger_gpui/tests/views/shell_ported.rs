@@ -133,7 +133,8 @@ fn appearance_changes_are_live_and_survive_escape_and_reopening(cx: &mut TestApp
     let (window, mut cx) = open_settled(&fixture, cx);
 
     click(gallery::OPEN_SETTINGS_ID, &mut cx);
-    assert!(cx.debug_bounds(settings::HEADING_SELECTOR).is_some());
+    assert!(cx.debug_bounds(settings::SIDEBAR_SELECTOR).is_some());
+    assert!(cx.debug_bounds(settings::BODY_SELECTOR).is_some());
     send(&window, RuntimeInput::SetTheme(ThemeName::Light), &mut cx);
     assert_eq!(
         cx.update(|_, cx| ui::theme::active(cx).mode),
@@ -380,25 +381,23 @@ fn a_primary_drag_on_the_header_starts_a_window_move(cx: &mut TestAppContext) {
     );
 }
 
-/// The floating settings header (ADR 0070): the strip above the island moves the
-/// window as the island does, below the top resize grip. GPUI's test window answers
-/// a move with `unimplemented!`.
+/// The Split-Pane settings top bar (ADR 0086): dragging its empty region moves the window.
+/// GPUI's test window answers a move with `unimplemented!`.
 #[gpui::test]
 #[should_panic(expected = "not implemented")]
-fn a_primary_drag_above_the_settings_header_starts_a_window_move(cx: &mut TestAppContext) {
+fn a_primary_drag_on_the_settings_topbar_starts_a_window_move(cx: &mut TestAppContext) {
     let fixture = Fixture::empty();
     let (window, mut cx) = open_settled(&fixture, cx);
     send(&window, RuntimeInput::OpenSettings, &mut cx);
     assert_eq!(view(&window, &cx), View::Settings);
-    let island = cx
-        .debug_bounds(settings::HEADER_SELECTOR)
-        .expect("the settings header is drawn");
-    // Between the 4 px grip at the top edge and the island 10 px below it.
-    let above = Point::new(island.center().x, island.top() - gpui::px(3.));
+    let topbar = cx
+        .debug_bounds(settings::TOPBAR_SELECTOR)
+        .expect("the settings topbar is drawn");
+    let drag_point = Point::new(topbar.center().x, topbar.center().y);
 
-    cx.simulate_mouse_down(above, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_down(drag_point, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(
-        Point::new(above.x + gpui::px(30.), above.y),
+        Point::new(drag_point.x + gpui::px(30.), drag_point.y),
         MouseButton::Left,
         Modifiers::none(),
     );

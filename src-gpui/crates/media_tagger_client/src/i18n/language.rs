@@ -77,6 +77,24 @@ impl Language {
         }
     }
 
+    /// The English name of the language, shown as the muted subtitle in the 2-column
+    /// Language settings grid (`docs/design-v3/layouts.md` §3).
+    pub const fn english_label(self) -> &'static str {
+        match self {
+            Self::En => "English",
+            Self::Pl => "Polish",
+            Self::Fr => "French",
+            Self::De => "German",
+            Self::It => "Italian",
+            Self::Es => "Spanish",
+            Self::Ru => "Russian",
+            Self::Zh => "Chinese (Simplified)",
+            Self::Ja => "Japanese",
+            Self::Ko => "Korean",
+            Self::Cs => "Czech",
+        }
+    }
+
     /// The language whose code is exactly `code`.
     pub fn from_code(code: &str) -> Option<Self> {
         Self::ALL
@@ -198,6 +216,16 @@ mod tests {
                 language.code()
             );
         }
+    }
+
+    #[test]
+    fn english_labels_are_non_empty_for_every_language() {
+        for language in Language::ALL {
+            assert!(!language.english_label().is_empty(), "{language:?}");
+        }
+        assert_eq!(Language::En.english_label(), "English");
+        assert_eq!(Language::Pl.english_label(), "Polish");
+        assert_eq!(Language::Cs.english_label(), "Czech");
     }
 
     #[test]

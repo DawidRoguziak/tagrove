@@ -335,8 +335,6 @@
   },
   "settings": {
     "page": {
-      "heading": "Ajustes",
-      "description": "Gestiona la apariencia, las fuentes de la biblioteca y los datos de la aplicación.",
       "busy": "{{section}}: operación en curso"
     },
     "appearance": {
@@ -347,6 +345,14 @@
         "ariaLabel": "Seleccionar tema",
         "light": "Claro",
         "dark": "Oscuro"
+      },
+      "motion": {
+        "label": "Movimiento",
+        "ariaLabel": "Seleccionar preferencia de movimiento",
+        "description": "Controla las transiciones de paneles y controles en la interfaz.",
+        "system": "Sistema",
+        "reduce": "Reducido",
+        "full": "Completo"
       }
     },
     "palette": {
@@ -385,7 +391,10 @@
       "rescanDescription": "Actualiza la biblioteca desde las carpetas vinculadas.",
       "thumbnailsDescription": "Genera vistas previas para explorar más rápido.",
       "videoToolAvailable": "{{tool}}: disponible",
-      "videoToolUnavailable": "{{tool}}: no disponible"
+      "videoToolUnavailable": "{{tool}}: no disponible",
+      "indexingHeading": "Miniaturas e indexación",
+      "noPathsDescription": "Elige una carpeta para comenzar a indexar tu biblioteca multimedia.",
+      "retryFailedDescription": "Reintenta generar vistas previas solo para los elementos que fallaron."
     },
     "importExport": {
       "heading": "Importar / Exportar",
@@ -395,12 +404,17 @@
       "importDbBundle": "Importar BD + miniaturas",
       "hint": "La importación añade etiquetas y aplica favoritos y grupos a todos los archivos indexados con el mismo nombre, sin distinguir mayúsculas. Un campo favorito vacío conserva su valor; los campos de grupo vacíos lo borran. Las definiciones de etiquetas de un ZIP solo completan lo que falta: las categorías, colores, iconos y metaetiquetas existentes se conservan. La importación de base de datos reemplaza la base y las miniaturas.",
       "csvDescription": "Transfiere etiquetas, sus definiciones (categorías, colores, iconos, metaetiquetas) y los metadatos de los archivos en un ZIP de archivos CSV. Un CSV suelto de una versión anterior sigue pudiéndose importar.",
-      "bundleDescription": "Guarda o restaura la biblioteca y sus miniaturas."
+      "bundleDescription": "Guarda o restaura la biblioteca y sus miniaturas.",
+      "description": "Transfiere archivos de metadatos o crea y restaura una copia completa de la biblioteca.",
+      "metadataHeading": "Metadatos (ZIP / CSV)",
+      "backupHeading": "Copia completa de la base de datos"
     },
     "danger": {
       "heading": "Zona de peligro",
       "clearLibrary": "Eliminar todas las miniaturas, recursos indexados y rutas de escaneo",
-      "hint": "Vaciar la biblioteca elimina su índice, miniaturas y rutas de escaneo. Los archivos multimedia originales no se modifican."
+      "hint": "Vaciar la biblioteca elimina su índice, miniaturas y rutas de escaneo. Los archivos multimedia originales no se modifican.",
+      "description": "Operaciones de mantenimiento irreversibles. Las acciones destructivas siempre piden confirmación.",
+      "clearTitle": "Vaciar base de datos de la biblioteca"
     },
     "duplicates": {
       "heading": "Gestor de duplicados",
@@ -423,7 +437,6 @@
       "queuedReady": "Cambios en cola: {{count}}. Listo para aplicar.",
       "noGroups": "No se encontraron grupos de duplicados.",
       "readyBadge": "Listo",
-      "resolve": "Resolver",
       "pendingRename": "Pendiente: renombrar a {{name}}",
       "pendingDelete": "Pendiente: eliminar archivo",
       "pendingNone": "Pendiente: ninguno",
@@ -432,7 +445,8 @@
       "queueRename": "Poner renombrado en cola",
       "queueDelete": "Poner eliminación en cola",
       "unmarkDelete": "Desmarcar eliminación",
-      "clearAction": "Borrar acción"
+      "clearAction": "Borrar acción",
+      "lastScanTitle": "Último análisis de duplicados"
     },
     "dialogs": {
       "clearLibrary": {
@@ -600,7 +614,11 @@
       "rights": "Puedes modificar y redistribuir Tagrove según los términos de la licencia GPL-3.0-or-later. No se ofrece ninguna garantía en la medida permitida por la ley.",
       "fileSafety": "Tagrove puede modificar y eliminar archivos de forma permanente. Haz una copia de seguridad de tus archivos multimedia y de la biblioteca antes de realizar cambios.",
       "fullLicense": "Texto completo de la GPL · inglés",
-      "privacy": "Aviso de privacidad · inglés"
+      "privacy": "Aviso de privacidad · inglés",
+      "applicationHeading": "Aplicación",
+      "linksHeading": "Enlaces",
+      "legalHeading": "Legal",
+      "localOnly": "Solo local"
     },
     "tags": {
       "heading": "Etiquetas",
@@ -709,6 +727,11 @@
         "deleteMessage": "La etiqueta «{{name}}» se quitará de todos los medios que la tienen (medios: {{count}}), junto con sus colores, icono y metaetiquetas. Esta acción no se puede deshacer.",
         "delete": "Eliminar"
       }
+    },
+    "nav": {
+      "general": "General",
+      "library": "Biblioteca",
+      "system": "Sistema"
     }
   },
   "validation": {

@@ -335,8 +335,6 @@
   },
   "settings": {
     "page": {
-      "heading": "设置",
-      "description": "管理外观、媒体库来源和应用数据。",
       "busy": "{{section}}：操作进行中"
     },
     "appearance": {
@@ -347,6 +345,14 @@
         "ariaLabel": "选择主题",
         "light": "浅色",
         "dark": "深色"
+      },
+      "motion": {
+        "label": "动效",
+        "ariaLabel": "选择动效偏好",
+        "description": "控制工作区中面板和控件的过渡动画。",
+        "system": "跟随系统",
+        "reduce": "减弱",
+        "full": "完整"
       }
     },
     "palette": {
@@ -385,7 +391,10 @@
       "rescanDescription": "从已关联的文件夹更新媒体库。",
       "thumbnailsDescription": "生成缩略图以加快浏览速度。",
       "videoToolAvailable": "{{tool}}: 可用",
-      "videoToolUnavailable": "{{tool}}: 不可用"
+      "videoToolUnavailable": "{{tool}}: 不可用",
+      "indexingHeading": "缩略图与索引",
+      "noPathsDescription": "选择一个文件夹以开始索引您的媒体库。",
+      "retryFailedDescription": "仅对之前生成失败的资源重新生成预览图。"
     },
     "importExport": {
       "heading": "导入 / 导出",
@@ -395,12 +404,17 @@
       "importDbBundle": "导入数据库 + 缩略图",
       "hint": "导入会向所有同名的已索引文件添加标签并应用收藏和分组值，匹配名称时不区分大小写。空白收藏字段保留当前值，空白分组字段会清除对应值。ZIP 中的标签定义只补充缺失内容：已有的分类、颜色、图标和元标签保持不变。数据库导入会替换数据库和缩略图。",
       "csvDescription": "以包含 CSV 文件的 ZIP 压缩包传输标签、标签定义（分类、颜色、图标、元标签）和文件元数据。早期版本的单个 CSV 文件仍可导入。",
-      "bundleDescription": "保存或恢复媒体库及其缩略图。"
+      "bundleDescription": "保存或恢复媒体库及其缩略图。",
+      "description": "传输便携元数据归档，或备份与恢复整个媒体库。",
+      "metadataHeading": "元数据（ZIP / CSV）",
+      "backupHeading": "完整数据库备份"
     },
     "danger": {
       "heading": "危险区域",
       "clearLibrary": "删除所有缩略图、已索引资源和扫描路径",
-      "hint": "清空媒体库会删除索引、缩略图和扫描路径，原始媒体文件保持不变。"
+      "hint": "清空媒体库会删除索引、缩略图和扫描路径，原始媒体文件保持不变。",
+      "description": "不可逆的维护操作。破坏性操作始终需要确认。",
+      "clearTitle": "清空媒体库数据库"
     },
     "duplicates": {
       "heading": "重复文件管理",
@@ -423,7 +437,6 @@
       "queuedReady": "已排队更改：{{count}}。准备应用。",
       "noGroups": "未找到重复文件组。",
       "readyBadge": "就绪",
-      "resolve": "处理",
       "pendingRename": "待处理：重命名为 {{name}}",
       "pendingDelete": "待处理：删除文件",
       "pendingNone": "待处理：无",
@@ -432,7 +445,8 @@
       "queueRename": "排队重命名",
       "queueDelete": "排队删除",
       "unmarkDelete": "取消删除标记",
-      "clearAction": "清除操作"
+      "clearAction": "清除操作",
+      "lastScanTitle": "上次重复项扫描"
     },
     "dialogs": {
       "clearLibrary": {
@@ -600,7 +614,11 @@
       "rights": "您可以根据 GPL-3.0-or-later 许可证修改和再分发 Tagrove。在法律允许的范围内，本应用不提供任何担保。",
       "fileSafety": "Tagrove 可以修改和永久删除文件。更改前请备份您的媒体文件和媒体库。",
       "fullLicense": "GPL 许可证全文 · 英文",
-      "privacy": "隐私声明 · 英文"
+      "privacy": "隐私声明 · 英文",
+      "applicationHeading": "应用程序",
+      "linksHeading": "链接",
+      "legalHeading": "法律信息",
+      "localOnly": "仅限本地"
     },
     "tags": {
       "heading": "标签",
@@ -709,6 +727,11 @@
         "deleteMessage": "标签“{{name}}”将从所有带有它的媒体中移除（媒体：{{count}}），其颜色、图标和元标签也一并删除。此操作无法撤销。",
         "delete": "删除"
       }
+    },
+    "nav": {
+      "general": "常规",
+      "library": "媒体库",
+      "system": "系统"
     }
   },
   "validation": {

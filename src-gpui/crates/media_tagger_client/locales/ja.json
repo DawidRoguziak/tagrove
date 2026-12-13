@@ -335,8 +335,6 @@
   },
   "settings": {
     "page": {
-      "heading": "設定",
-      "description": "外観、ライブラリの保存場所、アプリデータを管理します。",
       "busy": "{{section}}：処理中"
     },
     "appearance": {
@@ -347,6 +345,14 @@
         "ariaLabel": "テーマを選択",
         "light": "ライト",
         "dark": "ダーク"
+      },
+      "motion": {
+        "label": "モーション",
+        "ariaLabel": "モーション設定を選択",
+        "description": "パネルやコントロールのトランジションを制御します。",
+        "system": "システム",
+        "reduce": "低減",
+        "full": "フル"
       }
     },
     "palette": {
@@ -385,7 +391,10 @@
       "rescanDescription": "登録済みフォルダーからライブラリを更新します。",
       "thumbnailsDescription": "プレビューを生成して、閲覧を高速化します。",
       "videoToolAvailable": "{{tool}}: 利用可能",
-      "videoToolUnavailable": "{{tool}}: 利用不可"
+      "videoToolUnavailable": "{{tool}}: 利用不可",
+      "indexingHeading": "サムネイルとインデックス",
+      "noPathsDescription": "フォルダを選択してメディアライブラリのインデックス作成を開始します。",
+      "retryFailedDescription": "以前に失敗した項目のみプレビュー生成を再試行します。"
     },
     "importExport": {
       "heading": "インポート / エクスポート",
@@ -395,12 +404,17 @@
       "importDbBundle": "DB + サムネイルをインポート",
       "hint": "インポートは、大文字と小文字を区別せず、同名のすべての登録済みファイルにタグを追加し、お気に入りとグループの値を適用します。お気に入りの空欄は現在の値を保持し、グループの空欄は値を消去します。ZIP のタグ定義は不足分を補うだけで、既存のカテゴリ、色、アイコン、メタタグは変更されません。データベースのインポートはデータベースとサムネイルを置き換えます。",
       "csvDescription": "タグ、タグの定義（カテゴリ、色、アイコン、メタタグ）、ファイルのメタデータを、CSV ファイルを含む ZIP として転送します。以前のバージョンの単一の CSV も引き続きインポートできます。",
-      "bundleDescription": "ライブラリとサムネイルを保存または復元します。"
+      "bundleDescription": "ライブラリとサムネイルを保存または復元します。",
+      "description": "メタデータアーカイブの移行、またはライブラリ全体のバックアップと復元を行います。",
+      "metadataHeading": "メタデータ (ZIP / CSV)",
+      "backupHeading": "完全データベースバックアップ"
     },
     "danger": {
       "heading": "危険ゾーン",
       "clearLibrary": "すべてのサムネイル、インデックス済みアセット、スキャンパスを削除",
-      "hint": "ライブラリの消去はインデックス、サムネイル、スキャンパスを削除します。元のメディアファイルは変更されません。"
+      "hint": "ライブラリの消去はインデックス、サムネイル、スキャンパスを削除します。元のメディアファイルは変更されません。",
+      "description": "元に戻せないメンテナンス操作です。破壊的操作には常に確認が必要です。",
+      "clearTitle": "ライブラリデータベースを消去"
     },
     "duplicates": {
       "heading": "重複マネージャー",
@@ -423,7 +437,6 @@
       "queuedReady": "キュー済み変更: {{count}}。適用の準備ができました。",
       "noGroups": "重複グループは見つかりませんでした。",
       "readyBadge": "準備完了",
-      "resolve": "解決",
       "pendingRename": "保留中: {{name}} にリネーム",
       "pendingDelete": "保留中: ファイルを削除",
       "pendingNone": "保留中: なし",
@@ -432,7 +445,8 @@
       "queueRename": "リネームをキュー",
       "queueDelete": "削除をキュー",
       "unmarkDelete": "削除マークを解除",
-      "clearAction": "操作をクリア"
+      "clearAction": "操作をクリア",
+      "lastScanTitle": "前回の重複スキャン"
     },
     "dialogs": {
       "clearLibrary": {
@@ -600,7 +614,11 @@
       "rights": "GPL-3.0-or-later ライセンスの条件に従って Tagrove を変更・再配布できます。法律で認められる範囲で、いかなる保証もありません。",
       "fileSafety": "Tagrove はファイルを変更したり、完全に削除したりできます。変更する前にメディアとライブラリをバックアップしてください。",
       "fullLicense": "GPL ライセンス全文 · 英語",
-      "privacy": "プライバシーに関する説明 · 英語"
+      "privacy": "プライバシーに関する説明 · 英語",
+      "applicationHeading": "アプリケーション",
+      "linksHeading": "リンク",
+      "legalHeading": "法的情報",
+      "localOnly": "ローカルのみ"
     },
     "tags": {
       "heading": "タグ",
@@ -709,6 +727,11 @@
         "deleteMessage": "タグ「{{name}}」は、付いているすべてのメディアから外され（メディア：{{count}}）、色、アイコン、メタタグも削除されます。この操作は元に戻せません。",
         "delete": "削除"
       }
+    },
+    "nav": {
+      "general": "一般",
+      "library": "ライブラリ",
+      "system": "システム"
     }
   },
   "validation": {

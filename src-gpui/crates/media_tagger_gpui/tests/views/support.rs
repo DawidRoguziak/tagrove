@@ -192,7 +192,8 @@ pub mod settings_data_helpers {
         }
     }
 
-    /// Shows `section`'s page, as its navigation link does.
+    /// Shows `section`'s page, as its navigation link does, and lets the `110ms`
+    /// page-switch cross-reveal settle.
     pub fn show(
         window: &WindowHandle<ShellView>,
         section: SettingsSection,
@@ -200,6 +201,9 @@ pub mod settings_data_helpers {
     ) {
         let page = view(window, cx);
         page.update(cx, |page, cx| page.show_page(section, cx));
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(media_tagger_client::settings::layout::PAGE_TRANSITION_DURATION);
         cx.run_until_parked();
     }
 

@@ -31,9 +31,13 @@ use gpui::{
     Subscription, Window,
 };
 use media_tagger_client::{
-    controls::{ButtonVariant, FocusRing, SpinnerSize, THUMBNAIL_LOADER},
+    controls::{
+        BadgeTone, ButtonSize, ButtonVariant, FocusRing, SpinnerSize, TooltipContent,
+        TooltipPlacement, THUMBNAIL_LOADER,
+    },
     gallery::TileRequest,
     i18n::{format_count, I18n, Params},
+    icons::IconName,
     overlay::ModalSize,
     runtime::RuntimeInput,
     settings::{
@@ -44,25 +48,27 @@ use media_tagger_client::{
         DuplicateAction, DuplicateResolver, OperationSection, SettingsCommand,
     },
     text::FieldChrome,
-    theme::{Theme, RADII, TYPOGRAPHY},
+    theme::{Theme, TYPOGRAPHY},
     thumbs::ThumbnailKey,
 };
 use media_tagger_core::models::DuplicateAsset;
 
 use super::{
-    card, confirm_buttons, confirm_text, dialog_heading, heading, operation_row, row, status_block,
-    text_step, SettingsView,
+    confirm_text, group_card, group_row, page_head, row, status_block, text_step, SettingsView,
 };
 use crate::{
     control::hooks::{self, Target},
     thumbs::TilePicture,
     ui::{
+        badge::Badge,
         button::Button,
-        modal::Modal,
+        fonts,
+        modal::{self, Modal},
         scrollbar::OverlayScrollbar,
         spinner::Spinner,
         text_input::{TextInput, TextInputEvent},
         theme::{self, color, focus_ring, weight, RingBorder},
+        tooltip::TooltipExt,
     },
 };
 
@@ -449,9 +455,9 @@ impl SettingsView {
             .flex()
             .items_center()
             .h(px(measures::INPUT_HEIGHT))
-            .rounded(px(measures::RADIUS))
+            .rounded(px(measures::INPUT_RADIUS))
             .border_1()
-            .border_color(color(tokens.roles.border_subtle))
+            .border_color(color(tokens.roles.border_default))
             .bg(color(measures::input_fill(tokens)))
             // The field brings its own padding: together they are the frame's.
             .px(px(measures::INPUT_PADDING_X
@@ -462,12 +468,13 @@ impl SettingsView {
                     media_tagger_client::text::FieldState::default(),
                 )
                 .padding_x))
+            .font_family(fonts::MONO)
             .text_size(px(measures::INPUT_FONT_SIZE))
             .line_height(px(TYPOGRAPHY.label_sm.line_height_px()))
             .when(disabled, |frame| {
                 // `input:disabled` dims the whole element once, the frame and the
-                // text; the field inside only takes the text colour of daisyUI's
-                // `.input:disabled` (`FieldChrome::Framed`).
+                // text; the field inside only takes the text colour of
+                // `FieldChrome::Framed`.
                 frame.opacity(measures::INPUT_DISABLED_OPACITY)
             })
             .when(!disabled, |frame| {
@@ -490,7 +497,7 @@ impl SettingsView {
                             width: measures::INPUT_OUTLINE_WIDTH,
                             offset: measures::INPUT_OUTLINE_OFFSET,
                         },
-                        measures::RADIUS,
+                        measures::INPUT_RADIUS,
                         RingBorder::all(1.0),
                     )
                     .debug_selector(move || rename_outline_selector(asset_id)),
@@ -504,6 +511,7 @@ impl SettingsView {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let roles = &theme.tokens().roles;
         let settings = self.runtime.read(cx).model().settings();
         let locked = settings.is_locked();
         let groups = settings.duplicate_groups().len();
@@ -517,48 +525,65 @@ impl SettingsView {
                     .with("formattedCount", format_count(language, count(value))),
             )
         };
-        let last_result = (groups > 0).then(|| {
-            text_step(layout::data::RESULT)
-                .debug_selector(|| DUPLICATES_LAST_RESULT_SELECTOR.to_owned())
-                .text_color(color(theme.tokens().roles.text_secondary))
-                .child(
-                    i18n.t_with(
-                        "settings.duplicates.lastResult",
-                        &Params::new()
-                            .with(
-                                "groups",
-                                counted("settings.duplicates.lastResultGroups", groups),
-                            )
-                            .with(
-                                "assets",
-                                counted("settings.duplicates.lastResultAssets", assets),
-                            ),
+        let last_result_card = (groups > 0).then(|| {
+            let summary = i18n.t_with(
+                "settings.duplicates.lastResult",
+                &Params::new()
+                    .with(
+                        "groups",
+                        counted("settings.duplicates.lastResultGroups", groups),
+                    )
+                    .with(
+                        "assets",
+                        counted("settings.duplicates.lastResultAssets", assets),
                     ),
-                )
-        });
-        card(theme)
-            .debug_selector(|| DUPLICATES_SECTION_SELECTOR.to_owned())
-            .child(heading(theme, i18n.t("settings.duplicates.heading")))
-            .child(
-                operation_row(theme, i18n.t("settings.duplicates.description")).child(
+            );
+            group_card(theme).child(
+                group_row(theme, true, true).child(
                     div()
+                        .min_w_0()
                         .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(layout::data::START_GAP))
-                        .child(hooks::target(
-                            Target::Button("settings.duplicates.start"),
-                            Button::new(START_DUPLICATES_ID, i18n.t("settings.duplicates.start"))
-                                .debug_selector(START_DUPLICATES_ID)
-                                .variant(ButtonVariant::Primary)
-                                .disabled(locked)
-                                .on_click(self.send_on_click(|| {
-                                    RuntimeInput::settings(SettingsCommand::StartDuplicates)
-                                })),
-                        ))
-                        .children(last_result),
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            text_step(layout::group_card::ROW_TITLE)
+                                .font_weight(weight(TYPOGRAPHY.weight_medium))
+                                .text_color(color(roles.text_primary))
+                                .child(i18n.t("settings.duplicates.lastScanTitle")),
+                        )
+                        .child(
+                            text_step(layout::data::RESULT)
+                                .debug_selector(|| DUPLICATES_LAST_RESULT_SELECTOR.to_owned())
+                                .font_family(fonts::MONO)
+                                .text_color(color(roles.text_secondary))
+                                .child(summary),
+                        ),
                 ),
             )
+        });
+        let start_cta = hooks::target(
+            Target::Button("settings.duplicates.start"),
+            Button::new(START_DUPLICATES_ID, i18n.t("settings.duplicates.start"))
+                .debug_selector(START_DUPLICATES_ID)
+                .variant(ButtonVariant::Primary)
+                .button_size(ButtonSize::Sm)
+                .disabled(locked)
+                .on_click(
+                    self.send_on_click(|| RuntimeInput::settings(SettingsCommand::StartDuplicates)),
+                ),
+        )
+        .into_any_element();
+        div()
+            .debug_selector(|| DUPLICATES_SECTION_SELECTOR.to_owned())
+            .flex()
+            .flex_col()
+            .child(page_head(
+                theme,
+                i18n.t("settings.duplicates.heading"),
+                i18n.t("settings.duplicates.description"),
+                Some(start_cta),
+            ))
+            .children(last_result_card)
             .child(status_block(
                 "settings-duplicates-status",
                 DUPLICATES_LOADER_SELECTOR,
@@ -638,8 +663,11 @@ impl SettingsView {
             .child(
                 div()
                     .min_w_0()
+                    .font_family(fonts::MONO)
+                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
                     .text_size(px(measures::GROUP_NAME_SIZE))
-                    .line_height(px(TYPOGRAPHY.body_md.line_height_px()))
+                    .line_height(px(TYPOGRAPHY.body_sm.line_height_px()))
+                    .text_color(color(roles.text_primary))
                     .child(file_name),
             )
             .when(resolved, |header| {
@@ -647,12 +675,13 @@ impl SettingsView {
                     div()
                         .debug_selector(move || group_ready_selector(index))
                         .flex_none()
-                        .rounded(px(RADII.full))
+                        .rounded(px(measures::BADGE_RADIUS))
                         .border_1()
                         .border_color(color(roles.accent_border))
                         .bg(color(roles.accent_subtle))
                         .px(px(measures::BADGE_PADDING_X))
                         .py(px(measures::BADGE_PADDING_Y))
+                        .font_family(fonts::MONO)
                         .text_size(px(measures::BADGE_SIZE))
                         .line_height(relative(measures::BADGE_LINE_HEIGHT))
                         .font_weight(weight(TYPOGRAPHY.weight_semibold))
@@ -750,17 +779,26 @@ impl SettingsView {
         let button = |control: AssetControl, label: &str| {
             Button::new(id(control), i18n.t(label))
                 .debug_selector(id(control))
+                .button_size(ButtonSize::Xs)
                 .disabled(locked)
         };
         let buttons = div()
             .flex()
             .flex_wrap()
+            .items_center()
             .gap(px(measures::BUTTONS_GAP))
             .child(
                 button(
                     AssetControl::GenerateUuid,
                     "settings.duplicates.generateUuid",
                 )
+                .variant(ButtonVariant::Secondary)
+                .leading_icon(IconName::Sparkles, 12.0)
+                .tooltip_content(TooltipContent::tier2(
+                    i18n.t("tooltips.generateUuidName"),
+                    i18n.t("tooltips.generateUuidNameHint"),
+                ))
+                .tooltip_placement(TooltipPlacement::Top)
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.generate_duplicate_name(asset_id, &current_name, cx)
                 })),
@@ -768,6 +806,7 @@ impl SettingsView {
             .child(hooks::target(
                 Target::Button(&format!("settings.duplicates.queueRename.{slot}")),
                 button(AssetControl::QueueRename, "settings.duplicates.queueRename")
+                    .variant(ButtonVariant::Secondary)
                     .disabled(locked || draft_empty)
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.resolver.form.queue_rename(asset_id);
@@ -785,9 +824,9 @@ impl SettingsView {
                     },
                 )
                 .variant(if deleting {
-                    ButtonVariant::Default
+                    ButtonVariant::DangerSolid
                 } else {
-                    ButtonVariant::Danger
+                    ButtonVariant::DangerSubtle
                 })
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.resolver.form.toggle_delete(asset_id);
@@ -796,12 +835,12 @@ impl SettingsView {
             ))
             .when(staged.is_some(), |buttons| {
                 buttons.child(
-                    button(AssetControl::ClearAction, "settings.duplicates.clearAction").on_click(
-                        cx.listener(move |view, _, _, cx| {
+                    button(AssetControl::ClearAction, "settings.duplicates.clearAction")
+                        .variant(ButtonVariant::Ghost)
+                        .on_click(cx.listener(move |view, _, _, cx| {
                             view.resolver.form.clear(asset_id);
                             cx.notify();
-                        }),
-                    ),
+                        })),
                 )
             });
 
@@ -809,13 +848,22 @@ impl SettingsView {
             .debug_selector(move || id(AssetControl::Preview).to_string())
             .relative()
             .flex_none()
-            .size(px(measures::PREVIEW_SIZE))
+            .w(px(measures::PREVIEW_WIDTH))
+            .h(px(measures::PREVIEW_HEIGHT))
             .overflow_hidden()
-            .rounded(px(measures::RADIUS))
+            .rounded(px(measures::PREVIEW_RADIUS))
             .border_1()
             .border_color(color(roles.border_subtle))
             .bg(color(roles.bg_hover))
             .child(preview(asset_id, picture, theme));
+        let mut pending_badge = Badge::new(pending)
+            .debug_selector(id(AssetControl::Pending))
+            .theme(theme);
+        if deleting {
+            pending_badge = pending_badge.dot(BadgeTone::Danger);
+        } else if staged.is_some() {
+            pending_badge = pending_badge.dot(BadgeTone::Accent);
+        }
         let details = div()
             .min_w_0()
             .flex()
@@ -824,15 +872,32 @@ impl SettingsView {
             .when(two_columns, |details| details.flex_1())
             .when(!two_columns, |details| details.w_full())
             .child(
-                small_muted(theme)
-                    .font_weight(weight(TYPOGRAPHY.weight_semibold))
-                    .child(i18n.t("settings.duplicates.resolve")),
-            )
-            .child(small_muted(theme).child(asset.path.clone()))
-            .child(
-                small_muted(theme)
-                    .debug_selector(move || id(AssetControl::Pending).to_string())
-                    .child(pending),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .id(ElementId::NamedInteger(
+                                "duplicates-asset-path".into(),
+                                asset_id as u64,
+                            ))
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(fonts::MONO)
+                            .text_size(px(measures::SMALL_SIZE))
+                            .line_height(px(TYPOGRAPHY.mono_md.line_height_px()))
+                            .text_color(color(roles.text_primary))
+                            .tooltip_content(
+                                TooltipContent::mono(asset.path.clone()),
+                                TooltipPlacement::Top,
+                                cx,
+                            )
+                            .child(asset.path.clone()),
+                    )
+                    .child(pending_badge),
             )
             .child(hooks::target(
                 Target::Field(&format!("duplicate-rename-{slot}")),
@@ -902,6 +967,7 @@ impl SettingsView {
         );
         let empty = groups.is_empty() && !status.loading;
 
+        let has_validation_error = form.has_changes() && validation.first_error().is_some();
         let actions = div()
             .flex()
             .flex_wrap()
@@ -911,6 +977,8 @@ impl SettingsView {
                 Target::Button("settings.duplicates.saveAll"),
                 Button::new(RESOLVER_SAVE_ID, i18n.t("settings.duplicates.saveAll"))
                     .debug_selector(RESOLVER_SAVE_ID)
+                    .variant(ButtonVariant::Primary)
+                    .button_size(ButtonSize::Xs)
                     .disabled(!can_save)
                     .on_click(cx.listener(|view, _, _, cx| view.save_duplicate_changes(cx))),
             ))
@@ -920,12 +988,16 @@ impl SettingsView {
                     i18n.t("settings.duplicates.discardChanges"),
                 )
                 .debug_selector(RESOLVER_DISCARD_ID)
+                .variant(ButtonVariant::Secondary)
+                .button_size(ButtonSize::Xs)
                 .disabled(locked)
                 .on_click(cx.listener(|view, _, _, cx| view.discard_duplicate_changes(cx))),
             )
             .child(
                 Button::new(RESOLVER_RESCAN_ID, i18n.t("settings.scan.rescan"))
                     .debug_selector(RESOLVER_RESCAN_ID)
+                    .variant(ButtonVariant::Ghost)
+                    .button_size(ButtonSize::Xs)
                     .disabled(locked)
                     .on_click(self.send_on_click(|| {
                         RuntimeInput::settings(SettingsCommand::RescanDuplicates)
@@ -934,39 +1006,67 @@ impl SettingsView {
             .child(
                 Button::new(RESOLVER_CLOSE_ID, i18n.t("common.close"))
                     .debug_selector(RESOLVER_CLOSE_ID)
+                    .variant(ButtonVariant::Ghost)
+                    .button_size(ButtonSize::Xs)
                     .disabled(locked)
                     .on_click(self.send_on_click(|| {
                         RuntimeInput::settings(SettingsCommand::CloseDuplicateDialog)
                     })),
             );
         let header = div()
+            .flex_none()
             .flex()
             .flex_wrap()
             .items_center()
             .justify_between()
             .gap(px(measures::ACTIONS_GAP))
+            .px(px(measures::HEADER_PADDING_X))
+            .py(px(measures::HEADER_PADDING_Y))
+            .border_b_1()
+            .border_color(color(roles.border_subtle))
             .child(
                 div()
                     .flex()
-                    .flex_col()
+                    .items_center()
                     .gap(px(measures::TITLE_GAP))
-                    .child(dialog_heading(
+                    .min_w_0()
+                    .child(modal::title(
+                        theme,
                         i18n.t("settings.duplicates.resolverHeading"),
                     ))
                     .child(
-                        small_muted(theme)
-                            .debug_selector(|| RESOLVER_SUMMARY_SELECTOR.to_owned())
-                            .child(summary),
+                        Badge::new(summary)
+                            .debug_selector(RESOLVER_SUMMARY_SELECTOR)
+                            .theme(theme),
                     ),
             )
             .child(actions);
-        let status = status_block(
+        let status_view = status_block(
             "settings-duplicates-modal-status",
             RESOLVER_LOADER_SELECTOR,
             status,
             i18n,
             theme,
         );
+        let hint_bar = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .px(px(measures::HINT_PADDING_X))
+            .py(px(measures::HINT_PADDING_Y))
+            .bg(color(roles.bg_sidebar))
+            .border_b_1()
+            .border_color(color(roles.border_subtle))
+            .child(
+                small_muted(theme)
+                    .debug_selector(|| RESOLVER_HINT_SELECTOR.to_owned())
+                    .when(has_validation_error, |el| {
+                        el.text_color(color(roles.danger))
+                    })
+                    .child(hint),
+            )
+            .child(status_view);
         let rows = list(
             self.resolver.list.clone(),
             cx.processor(|view: &mut Self, index: usize, window, cx| {
@@ -981,6 +1081,8 @@ impl SettingsView {
             .min_h_0()
             .flex()
             .flex_col()
+            .px(px(measures::BODY_PADDING_X))
+            .py(px(measures::BODY_PADDING_Y))
             .when(empty, |body| {
                 body.child(
                     row(theme)
@@ -1005,21 +1107,17 @@ impl SettingsView {
         Modal::new("settings-duplicate-resolver-dialog", &self.resolver_modal)
             .label(i18n.t("settings.duplicates.resolverHeading"))
             .size(ModalSize::Large)
+            .max_width(measures::MAX_WIDTH)
             .height(height)
+            .flush(true)
             .theme(theme)
             .child(
                 div()
                     .size_full()
                     .flex()
                     .flex_col()
-                    .gap(px(measures::GAP))
                     .child(header)
-                    .child(status)
-                    .child(
-                        small_muted(theme)
-                            .debug_selector(|| RESOLVER_HINT_SELECTOR.to_owned())
-                            .child(hint),
-                    )
+                    .child(hint_bar)
                     .child(body),
             )
             .into_any_element()
@@ -1052,19 +1150,26 @@ impl SettingsView {
         )
         .label(i18n.t("common.confirm"))
         .size(ModalSize::Small)
+        .flush(true)
         .theme(theme)
         .child(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(layout::confirm::GAP))
-                .child(dialog_heading(i18n.t("common.confirm")))
+                .child(modal::header_band(
+                    theme,
+                    None,
+                    i18n.t("common.confirm"),
+                    None,
+                    None,
+                ))
                 .child(
-                    // Two paragraphs with an empty line between them.
+                    // Two paragraphs with spacing between them.
                     div()
+                        .p(px(18.0))
                         .flex()
                         .flex_col()
-                        .gap(px(layout::confirm::DESCRIPTION.line_height_px()))
+                        .gap(px(layout::confirm::GAP))
                         .child(line(
                             "settings.actions.dialogs.confirmDuplicateChanges",
                             changes,
@@ -1075,11 +1180,13 @@ impl SettingsView {
                         )),
                 )
                 .child(
-                    confirm_buttons()
+                    modal::footer_band(theme)
                         .child(hooks::target(
                             Target::Button("common.cancel"),
                             Button::new(DUPLICATE_DELETE_CANCEL_ID, i18n.t("common.cancel"))
                                 .debug_selector(DUPLICATE_DELETE_CANCEL_ID)
+                                .variant(ButtonVariant::Secondary)
+                                .button_size(ButtonSize::Sm)
                                 .disabled(locked)
                                 .on_click(self.send_on_click(|| {
                                     RuntimeInput::settings(SettingsCommand::CancelDuplicateDelete)
@@ -1089,7 +1196,8 @@ impl SettingsView {
                             Target::Button("common.confirm"),
                             Button::new(DUPLICATE_DELETE_CONFIRM_ID, i18n.t("common.confirm"))
                                 .debug_selector(DUPLICATE_DELETE_CONFIRM_ID)
-                                .variant(ButtonVariant::Danger)
+                                .variant(ButtonVariant::DangerSolid)
+                                .button_size(ButtonSize::Sm)
                                 .disabled(locked)
                                 .on_click(self.send_on_click(|| {
                                     RuntimeInput::settings(SettingsCommand::ConfirmDuplicateDelete)

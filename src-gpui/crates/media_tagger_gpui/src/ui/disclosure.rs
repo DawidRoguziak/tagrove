@@ -151,6 +151,12 @@ impl DisclosureState {
 
 type ToggleHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
+#[derive(Clone)]
+enum TriggerTarget {
+    Control(SharedString),
+    Button(SharedString),
+}
+
 #[derive(IntoElement)]
 pub struct Disclosure {
     id: ElementId,
@@ -160,7 +166,7 @@ pub struct Disclosure {
     style: DisclosureStyle,
     theme: Option<Theme>,
     trigger_selector: Option<SharedString>,
-    trigger_target: Option<SharedString>,
+    trigger_target: Option<TriggerTarget>,
     panel_selector: Option<SharedString>,
     on_toggle: Option<ToggleHandler>,
     children: Vec<AnyElement>,
@@ -211,7 +217,13 @@ impl Disclosure {
 
     /// Names the trigger button as an E2E `Target::Control(...)` for `locate`/`click`.
     pub fn trigger_target(mut self, target: impl Into<SharedString>) -> Self {
-        self.trigger_target = Some(target.into());
+        self.trigger_target = Some(TriggerTarget::Control(target.into()));
+        self
+    }
+
+    /// Names the trigger button as an E2E `Target::Button(...)` for `locate`/`click`.
+    pub fn trigger_button_target(mut self, key: impl Into<SharedString>) -> Self {
+        self.trigger_target = Some(TriggerTarget::Button(key.into()));
         self
     }
 
@@ -339,7 +351,12 @@ impl RenderOnce for Disclosure {
             });
 
         let trigger: AnyElement = match self.trigger_target {
-            Some(target) => hooks::target(Target::Control(&target), trigger).into_any_element(),
+            Some(TriggerTarget::Control(target)) => {
+                hooks::target(Target::Control(&target), trigger).into_any_element()
+            }
+            Some(TriggerTarget::Button(key)) => {
+                hooks::target(Target::Button(&key), trigger).into_any_element()
+            }
             None => trigger.into_any_element(),
         };
 

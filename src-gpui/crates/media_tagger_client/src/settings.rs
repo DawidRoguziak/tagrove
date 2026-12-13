@@ -42,6 +42,6 @@ pub use model::{
     FolderPickerRequest, OperationId, Settings, SettingsCall, SettingsCommand, SettingsEffect,
     SettingsInput, SettingsReply, SETTINGS_TICKET_BASE,
 };
-pub use navigation::SettingsSection;
+pub use navigation::{SettingsGroup, SettingsSection};
 pub use status::{OperationSection, ProgressEvent, SectionStatus, StatusMessage};
 pub use transfer::{DialogTitle, PathDialogKind, PathDialogRequest};

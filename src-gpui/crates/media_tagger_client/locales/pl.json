@@ -335,8 +335,6 @@
   },
   "settings": {
     "page": {
-      "heading": "Ustawienia",
-      "description": "Zarządzaj wyglądem, źródłami biblioteki i danymi aplikacji.",
       "busy": "{{section}}: trwa operacja"
     },
     "appearance": {
@@ -347,6 +345,14 @@
         "ariaLabel": "Wybierz motyw",
         "light": "Jasny",
         "dark": "Ciemny"
+      },
+      "motion": {
+        "label": "Ruch",
+        "ariaLabel": "Wybierz preferencję ruchu",
+        "description": "Steruj animacjami paneli i kontrolek w całej aplikacji.",
+        "system": "Systemowy",
+        "reduce": "Ograniczony",
+        "full": "Pełny"
       }
     },
     "palette": {
@@ -385,7 +391,10 @@
       "rescanDescription": "Odśwież bibliotekę z podłączonych folderów.",
       "thumbnailsDescription": "Generuj podglądy, aby szybciej przeglądać pliki.",
       "videoToolAvailable": "{{tool}}: dostępny",
-      "videoToolUnavailable": "{{tool}}: niedostępny"
+      "videoToolUnavailable": "{{tool}}: niedostępny",
+      "indexingHeading": "Miniatury i indeksowanie",
+      "noPathsDescription": "Wybierz folder, aby rozpocząć indeksowanie biblioteki mediów.",
+      "retryFailedDescription": "Ponów generowanie podglądów tylko dla zasobów z poprzednim błędem."
     },
     "importExport": {
       "heading": "Import / Export",
@@ -395,12 +404,17 @@
       "importDbBundle": "Importuj DB + miniaturki",
       "hint": "Import dodaje tagi i ustawia ulubione oraz grupy we wszystkich zaindeksowanych plikach o tej samej nazwie, bez rozróżniania wielkości liter. Puste pole ulubionych zachowuje wartość; puste pola grupy ją usuwają. Definicje tagów z archiwum ZIP tylko uzupełniają braki: istniejące kategorie, kolory, ikony i meta-tagi zostają. Import bazy zastępuje bazę i miniaturki.",
       "csvDescription": "Przenoś tagi, definicje tagów (kategorie, kolory, ikony, meta-tagi) i metadane plików w archiwum ZIP z plikami CSV. Pojedynczy plik CSV ze starszej wersji nadal można zaimportować.",
-      "bundleDescription": "Zapisz lub przywróć bibliotekę i jej miniatury."
+      "bundleDescription": "Zapisz lub przywróć bibliotekę i jej miniatury.",
+      "description": "Przenoś archiwa metadanych lub twórz i przywracaj kopię zapasową całej biblioteki.",
+      "metadataHeading": "Metadane (ZIP / CSV)",
+      "backupHeading": "Pełna kopia bazy danych"
     },
     "danger": {
       "heading": "Strefa ryzyka",
       "clearLibrary": "Usuń wszystkie miniaturki, zindeksowane zasoby i ścieżki skanowania",
-      "hint": "Czyszczenie biblioteki usuwa indeks, miniaturki i ścieżki skanowania. Oryginalne pliki mediów pozostają bez zmian."
+      "hint": "Czyszczenie biblioteki usuwa indeks, miniaturki i ścieżki skanowania. Oryginalne pliki mediów pozostają bez zmian.",
+      "description": "Nieodwracalne operacje konserwacyjne. Działania destrukcyjne zawsze wymagają potwierdzenia.",
+      "clearTitle": "Wyczyść bazę biblioteki"
     },
     "duplicates": {
       "heading": "Menedżer duplikatów",
@@ -423,7 +437,6 @@
       "queuedReady": "Zmiany w kolejce: {{count}}. Gotowe do zastosowania.",
       "noGroups": "Nie znaleziono grup duplikatów.",
       "readyBadge": "Gotowe",
-      "resolve": "Rozwiąż",
       "pendingRename": "Oczekuje: zmiana nazwy na {{name}}",
       "pendingDelete": "Oczekuje: usunięcie pliku",
       "pendingNone": "Oczekuje: brak",
@@ -432,7 +445,8 @@
       "queueRename": "Dodaj zmianę nazwy",
       "queueDelete": "Dodaj usunięcie",
       "unmarkDelete": "Cofnij usunięcie",
-      "clearAction": "Wyczyść akcje"
+      "clearAction": "Wyczyść akcje",
+      "lastScanTitle": "Ostatnie skanowanie duplikatów"
     },
     "dialogs": {
       "clearLibrary": {
@@ -600,7 +614,11 @@
       "rights": "Możesz modyfikować i rozpowszechniać Tagrove na warunkach licencji GPL-3.0-or-later. W granicach dozwolonych prawem aplikacja nie jest objęta gwarancją.",
       "fileSafety": "Tagrove może zmieniać i trwale usuwać pliki. Przed wprowadzeniem zmian wykonaj kopię zapasową mediów i biblioteki.",
       "fullLicense": "Pełny tekst licencji GPL · po angielsku",
-      "privacy": "Informacje o prywatności · po angielsku"
+      "privacy": "Informacje o prywatności · po angielsku",
+      "applicationHeading": "Aplikacja",
+      "linksHeading": "Odnośniki",
+      "legalHeading": "Informacje prawne",
+      "localOnly": "Tylko lokalnie"
     },
     "tags": {
       "heading": "Tagi",
@@ -709,6 +727,11 @@
         "deleteMessage": "Tag „{{name}}” zostanie zdjęty ze wszystkich mediów, które go mają (media: {{count}}), razem z kolorami, ikoną i meta-tagami. Tej operacji nie można cofnąć.",
         "delete": "Usuń"
       }
+    },
+    "nav": {
+      "general": "Ogólne",
+      "library": "Biblioteka",
+      "system": "System"
     }
   },
   "validation": {

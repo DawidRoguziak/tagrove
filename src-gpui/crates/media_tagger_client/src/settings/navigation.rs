@@ -1,27 +1,67 @@
-//! The pages of the settings and their navigation.
+//! The pages of the settings and their navigation (Design System v3.1 Split-Pane, ADR 0086).
 //!
-//! The settings show one page at a time: a link of the navigation shows its page and
-//! marks it. The page shown is kept by the runtime (`AppRuntime::settings_page`), so
-//! the settings open on the page they were left on; "Add first folder" opens the scan
-//! page. The ids are those of the former single page's anchors (`settings-<id>`), and
-//! the window driver names the links by them (`settings-nav:<id>`).
+//! The settings show one page at a time (ADR 0075): each link of the left 232 px rail
+//! shows its page and marks it, grouped into General, Library, and System (D13). The page
+//! shown is kept by the runtime (`AppRuntime::settings_page`), so the settings open on the
+//! page they were left on; "Add first folder" opens the scan page. The ids are those of
+//! the anchors (`settings-<id>`), and the window driver names the links by them
+//! (`settings-nav:<id>`).
 
 use crate::icons::IconName;
 
-/// Where a page starts, from the top of the window: below the header card.
-pub const PAGE_TOP: f32 = crate::shell::settings_header::BODY_TOP;
+/// Where a page's content starts from the top of the window: below the 44 px canvas
+/// top bar and the 12 px top content padding (`56px`).
+pub const PAGE_TOP: f32 = crate::settings::layout::PAGE_TOP;
 
-/// A page of the settings, in the order of the navigation.
+/// Navigation groups in the left 232 px Split-Pane rail (D13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SettingsGroup {
+    General,
+    Library,
+    System,
+}
+
+impl SettingsGroup {
+    pub const ALL: [Self; 3] = [Self::General, Self::Library, Self::System];
+
+    /// The locale key of the uppercase group heading.
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::General => "settings.nav.general",
+            Self::Library => "settings.nav.library",
+            Self::System => "settings.nav.system",
+        }
+    }
+
+    /// Sections belonging to this group, in navigation order.
+    pub const fn sections(self) -> &'static [SettingsSection] {
+        match self {
+            Self::General => &[
+                SettingsSection::Scan,
+                SettingsSection::Appearance,
+                SettingsSection::Language,
+            ],
+            Self::Library => &[
+                SettingsSection::Tags,
+                SettingsSection::Duplicates,
+                SettingsSection::ImportExport,
+            ],
+            Self::System => &[SettingsSection::Danger, SettingsSection::About],
+        }
+    }
+}
+
+/// A page of the settings, in the order of the Split-Pane navigation (D13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum SettingsSection {
     #[default]
     Scan,
     Appearance,
     Language,
-    ImportExport,
-    Duplicates,
     /// The tags page (tags v2, ADR 0080): categories, every tag and the edit modal.
     Tags,
+    Duplicates,
+    ImportExport,
     Danger,
     About,
 }
@@ -31,12 +71,21 @@ impl SettingsSection {
         Self::Scan,
         Self::Appearance,
         Self::Language,
-        Self::ImportExport,
-        Self::Duplicates,
         Self::Tags,
+        Self::Duplicates,
+        Self::ImportExport,
         Self::Danger,
         Self::About,
     ];
+
+    /// The navigation group that owns this section.
+    pub const fn group(self) -> SettingsGroup {
+        match self {
+            Self::Scan | Self::Appearance | Self::Language => SettingsGroup::General,
+            Self::Tags | Self::Duplicates | Self::ImportExport => SettingsGroup::Library,
+            Self::Danger | Self::About => SettingsGroup::System,
+        }
+    }
 
     /// The id of the section's anchor (`settings-<id>`).
     pub const fn id(self) -> &'static str {
@@ -44,9 +93,9 @@ impl SettingsSection {
             Self::Scan => "scan",
             Self::Appearance => "appearance",
             Self::Language => "language",
-            Self::ImportExport => "import-export",
-            Self::Duplicates => "duplicates",
             Self::Tags => "tags",
+            Self::Duplicates => "duplicates",
+            Self::ImportExport => "import-export",
             Self::Danger => "danger",
             Self::About => "about",
         }
@@ -58,9 +107,9 @@ impl SettingsSection {
             Self::Scan => "settings.scan.heading",
             Self::Appearance => "settings.appearance.heading",
             Self::Language => "settings.language.heading",
-            Self::ImportExport => "settings.importExport.heading",
-            Self::Duplicates => "settings.duplicates.heading",
             Self::Tags => "settings.tags.heading",
+            Self::Duplicates => "settings.duplicates.heading",
+            Self::ImportExport => "settings.importExport.heading",
             Self::Danger => "settings.danger.heading",
             Self::About => "settings.about.heading",
         }
@@ -71,9 +120,9 @@ impl SettingsSection {
             Self::Scan => IconName::FolderOpen,
             Self::Appearance => IconName::Palette,
             Self::Language => IconName::Languages,
-            Self::ImportExport => IconName::Swap,
-            Self::Duplicates => IconName::Duplicates,
             Self::Tags => IconName::Tag,
+            Self::Duplicates => IconName::Duplicates,
+            Self::ImportExport => IconName::Swap,
             Self::Danger => IconName::TrashX,
             Self::About => IconName::Info,
         }
@@ -84,9 +133,9 @@ impl SettingsSection {
             Self::Scan => 0,
             Self::Appearance => 1,
             Self::Language => 2,
-            Self::ImportExport => 3,
+            Self::Tags => 3,
             Self::Duplicates => 4,
-            Self::Tags => 5,
+            Self::ImportExport => 5,
             Self::Danger => 6,
             Self::About => 7,
         }
@@ -103,7 +152,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sections_keep_the_order_and_ids_of_the_page() {
+    fn sections_keep_the_order_groups_and_ids_of_the_split_pane() {
         let ids: Vec<_> = SettingsSection::ALL.iter().map(|s| s.id()).collect();
         assert_eq!(
             ids,
@@ -111,9 +160,9 @@ mod tests {
                 "scan",
                 "appearance",
                 "language",
-                "import-export",
-                "duplicates",
                 "tags",
+                "duplicates",
+                "import-export",
                 "danger",
                 "about"
             ]
@@ -122,12 +171,28 @@ mod tests {
             assert_eq!(SettingsSection::from_id(section.id()), Some(section));
             assert_eq!(SettingsSection::ALL[section.index()], section);
         }
+        let grouped: Vec<SettingsSection> = SettingsGroup::ALL
+            .into_iter()
+            .flat_map(|group| {
+                group.sections().iter().copied().inspect(move |section| {
+                    assert_eq!(section.group(), group);
+                })
+            })
+            .collect();
+        assert_eq!(grouped, SettingsSection::ALL);
     }
 
-    // The navigation's label is the heading of the section it opens.
+    // The navigation's label is the heading of the section it opens, and every group
+    // label exists in English.
     #[test]
-    fn a_section_is_labelled_with_its_own_heading() {
+    fn sections_and_groups_have_english_labels() {
         let i18n = crate::i18n::I18n::new(crate::i18n::Language::En);
+        let group_labels: Vec<_> = SettingsGroup::ALL
+            .iter()
+            .map(|group| i18n.t(group.label_key()))
+            .collect();
+        assert_eq!(group_labels, ["General", "Library", "System"]);
+
         let labels: Vec<_> = SettingsSection::ALL
             .iter()
             .map(|section| i18n.t(section.label_key()))
@@ -138,9 +203,9 @@ mod tests {
                 "Scan settings",
                 "Appearance",
                 "Language",
-                "Import / Export",
-                "Duplicate manager",
                 "Tags",
+                "Duplicate manager",
+                "Import / Export",
                 "Danger zone",
                 "About"
             ]

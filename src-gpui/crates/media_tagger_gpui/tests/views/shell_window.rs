@@ -203,7 +203,8 @@ fn models_survive_a_view_switch_and_views_are_made_anew(cx: &mut TestAppContext)
         View::Settings
     );
     assert_eq!(gallery_id(&window, &cx), None);
-    assert!(cx.debug_bounds(settings::HEADER_SELECTOR).is_some());
+    assert!(cx.debug_bounds(settings::SIDEBAR_SELECTOR).is_some());
+    assert!(cx.debug_bounds(settings::BODY_SELECTOR).is_some());
     assert!(cx.debug_bounds(gallery::HEADER_SELECTOR).is_none());
 
     send(&window, RuntimeInput::CloseSettings, &mut cx);

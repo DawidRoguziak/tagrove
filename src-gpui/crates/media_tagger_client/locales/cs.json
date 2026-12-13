@@ -335,8 +335,6 @@
   },
   "settings": {
     "page": {
-      "heading": "Nastavení",
-      "description": "Spravujte vzhled, zdroje knihovny a data aplikace.",
       "busy": "{{section}}: probíhá operace"
     },
     "appearance": {
@@ -347,6 +345,14 @@
         "ariaLabel": "Vyberte motiv",
         "light": "Světlý",
         "dark": "Tmavý"
+      },
+      "motion": {
+        "label": "Pohyb",
+        "ariaLabel": "Vybrat předvolbu pohybu",
+        "description": "Ovládá přechody panelů a ovládacích prvků v celém rozhraní.",
+        "system": "Systémový",
+        "reduce": "Omezený",
+        "full": "Plný"
       }
     },
     "palette": {
@@ -385,7 +391,10 @@
       "rescanDescription": "Aktualizujte knihovnu z připojených složek.",
       "thumbnailsDescription": "Vygenerujte náhledy pro rychlejší procházení.",
       "videoToolAvailable": "{{tool}}: dostupný",
-      "videoToolUnavailable": "{{tool}}: nedostupný"
+      "videoToolUnavailable": "{{tool}}: nedostupný",
+      "indexingHeading": "Náhledy a indexování",
+      "noPathsDescription": "Vyberte složku pro spuštění indexování knihovny médií.",
+      "retryFailedDescription": "Znovu spustí generování náhledů pouze pro dříve neúspěšné položky."
     },
     "importExport": {
       "heading": "Import / Export",
@@ -395,12 +404,17 @@
       "importDbBundle": "Importovat DB + náhledy",
       "hint": "Import přidává tagy a nastavuje oblíbené a skupiny u všech indexovaných souborů stejného názvu bez ohledu na velikost písmen. Prázdné pole oblíbených zachová hodnotu; prázdná pole skupiny ji vymažou. Definice tagů z archivu ZIP pouze doplňují chybějící: existující kategorie, barvy, ikony a meta-tagy zůstanou. Import databáze nahradí databázi a náhledy.",
       "csvDescription": "Přenášejte tagy, jejich definice (kategorie, barvy, ikony, meta-tagy) a metadata souborů v archivu ZIP se soubory CSV. Jednotlivý soubor CSV z dřívější verze lze stále importovat.",
-      "bundleDescription": "Uložte nebo obnovte knihovnu a její náhledy."
+      "bundleDescription": "Uložte nebo obnovte knihovnu a její náhledy.",
+      "description": "Přenášejte archivy metadat nebo zálohujte a obnovujte celou knihovnu.",
+      "metadataHeading": "Metadata (ZIP / CSV)",
+      "backupHeading": "Úplná záloha databáze"
     },
     "danger": {
       "heading": "Nebezpečná zóna",
       "clearLibrary": "Odstranit všechny náhledy, indexovaná média a cesty skenování",
-      "hint": "Vymazání knihovny odstraní index, náhledy a cesty skenování. Původní mediální soubory zůstanou beze změny."
+      "hint": "Vymazání knihovny odstraní index, náhledy a cesty skenování. Původní mediální soubory zůstanou beze změny.",
+      "description": "Nevratné operace údržby. Destruktivní akce vždy vyžadují potvrzení.",
+      "clearTitle": "Vymazat databázi knihovny"
     },
     "duplicates": {
       "heading": "Správce duplicit",
@@ -423,7 +437,6 @@
       "queuedReady": "Změny ve frontě: {{count}}. Připraveno k použití.",
       "noGroups": "Nebyly nalezeny žádné skupiny duplicit.",
       "readyBadge": "Připraveno",
-      "resolve": "Vyřešit",
       "pendingRename": "Čeká: přejmenovat na {{name}}",
       "pendingDelete": "Čeká: smazat soubor",
       "pendingNone": "Čeká: nic",
@@ -432,7 +445,8 @@
       "queueRename": "Zařadit přejmenování",
       "queueDelete": "Zařadit smazání",
       "unmarkDelete": "Zrušit označení smazání",
-      "clearAction": "Vymazat akci"
+      "clearAction": "Vymazat akci",
+      "lastScanTitle": "Poslední sken duplicit"
     },
     "dialogs": {
       "clearLibrary": {
@@ -600,7 +614,11 @@
       "rights": "Tagrove můžete upravovat a dále šířit za podmínek licence GPL-3.0-or-later. V rozsahu povoleném zákonem není poskytována žádná záruka.",
       "fileSafety": "Tagrove může měnit a trvale mazat soubory. Před provedením změn zálohujte média a knihovnu.",
       "fullLicense": "Úplný text licence GPL · anglicky",
-      "privacy": "Informace o soukromí · anglicky"
+      "privacy": "Informace o soukromí · anglicky",
+      "applicationHeading": "Aplikace",
+      "linksHeading": "Odkazy",
+      "legalHeading": "Právní informace",
+      "localOnly": "Pouze lokálně"
     },
     "tags": {
       "heading": "Tagy",
@@ -709,6 +727,11 @@
         "deleteMessage": "Tag „{{name}}“ bude odebrán ze všech médií, která ho mají (média: {{count}}), spolu s jeho barvami, ikonou a meta-tagy. Tuto akci nelze vrátit.",
         "delete": "Smazat"
       }
+    },
+    "nav": {
+      "general": "Obecné",
+      "library": "Knihovna",
+      "system": "Systém"
     }
   },
   "validation": {

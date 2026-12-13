@@ -335,8 +335,6 @@
   },
   "settings": {
     "page": {
-      "heading": "설정",
-      "description": "화면, 라이브러리 소스 및 앱 데이터를 관리합니다.",
       "busy": "{{section}}: 작업 진행 중"
     },
     "appearance": {
@@ -347,6 +345,14 @@
         "ariaLabel": "테마 선택",
         "light": "라이트",
         "dark": "다크"
+      },
+      "motion": {
+        "label": "동작",
+        "ariaLabel": "동작 기본 설정 선택",
+        "description": "작업 공간 전반의 패널 및 컨트롤 전환 애니메이션을 제어합니다.",
+        "system": "시스템",
+        "reduce": "줄이기",
+        "full": "전체"
       }
     },
     "palette": {
@@ -385,7 +391,10 @@
       "rescanDescription": "연결된 폴더에서 라이브러리를 새로 고칩니다.",
       "thumbnailsDescription": "빠른 탐색을 위해 미리보기를 생성합니다.",
       "videoToolAvailable": "{{tool}}: 사용 가능",
-      "videoToolUnavailable": "{{tool}}: 사용 불가"
+      "videoToolUnavailable": "{{tool}}: 사용 불가",
+      "indexingHeading": "썸네일 및 인덱싱",
+      "noPathsDescription": "미디어 라이브러리 인덱싱을 시작할 폴더를 선택하세요.",
+      "retryFailedDescription": "이전에 실패한 항목만 미리보기 생성을 다시 시도합니다."
     },
     "importExport": {
       "heading": "가져오기 / 내보내기",
@@ -395,12 +404,17 @@
       "importDbBundle": "DB + 썸네일 가져오기",
       "hint": "가져오기는 대소문자를 구분하지 않고 이름이 같은 모든 색인 파일에 태그를 추가하고 즐겨찾기와 그룹 값을 적용합니다. 즐겨찾기 필드가 비어 있으면 현재 값을 유지하고, 그룹 필드가 비어 있으면 값을 지웁니다. ZIP의 태그 정의는 빠진 부분만 채우며, 기존 분류, 색상, 아이콘, 메타 태그는 그대로 유지됩니다. 데이터베이스 가져오기는 데이터베이스와 썸네일을 교체합니다.",
       "csvDescription": "태그, 태그 정의(분류, 색상, 아이콘, 메타 태그), 파일 메타데이터를 CSV 파일이 든 ZIP으로 옮깁니다. 이전 버전의 단일 CSV 파일도 계속 가져올 수 있습니다.",
-      "bundleDescription": "라이브러리와 썸네일을 저장하거나 복원합니다."
+      "bundleDescription": "라이브러리와 썸네일을 저장하거나 복원합니다.",
+      "description": "휴대용 메타데이터 아카이브를 전송하거나 전체 라이브러리를 백업 및 복원합니다.",
+      "metadataHeading": "메타데이터 (ZIP / CSV)",
+      "backupHeading": "전체 데이터베이스 백업"
     },
     "danger": {
       "heading": "위험 구역",
       "clearLibrary": "모든 썸네일, 인덱싱된 자산 및 스캔 경로 제거",
-      "hint": "라이브러리를 비우면 색인, 썸네일, 스캔 경로가 삭제됩니다. 원본 미디어 파일은 변경되지 않습니다."
+      "hint": "라이브러리를 비우면 색인, 썸네일, 스캔 경로가 삭제됩니다. 원본 미디어 파일은 변경되지 않습니다.",
+      "description": "되돌릴 수 없는 유지 관리 작업입니다. 파괴적 작업은 항상 확인이 필요합니다.",
+      "clearTitle": "라이브러리 데이터베이스 초기화"
     },
     "duplicates": {
       "heading": "중복 관리자",
@@ -423,7 +437,6 @@
       "queuedReady": "대기 중인 변경 사항: {{count}}. 적용할 준비가 되었습니다.",
       "noGroups": "중복 그룹을 찾지 못했습니다.",
       "readyBadge": "준비됨",
-      "resolve": "해결",
       "pendingRename": "대기 중: {{name}}(으)로 이름 변경",
       "pendingDelete": "대기 중: 파일 삭제",
       "pendingNone": "대기 중: 없음",
@@ -432,7 +445,8 @@
       "queueRename": "이름 변경 대기열에 추가",
       "queueDelete": "삭제 대기열에 추가",
       "unmarkDelete": "삭제 표시 해제",
-      "clearAction": "작업 지우기"
+      "clearAction": "작업 지우기",
+      "lastScanTitle": "마지막 중복 스캔"
     },
     "dialogs": {
       "clearLibrary": {
@@ -600,7 +614,11 @@
       "rights": "GPL-3.0-or-later 라이선스 조건에 따라 Tagrove를 수정하고 재배포할 수 있습니다. 법률이 허용하는 범위 내에서 어떠한 보증도 제공하지 않습니다.",
       "fileSafety": "Tagrove는 파일을 변경하거나 영구적으로 삭제할 수 있습니다. 변경하기 전에 미디어와 라이브러리를 백업하세요.",
       "fullLicense": "GPL 라이선스 전문 · 영어",
-      "privacy": "개인정보 안내 · 영어"
+      "privacy": "개인정보 안내 · 영어",
+      "applicationHeading": "애플리케이션",
+      "linksHeading": "링크",
+      "legalHeading": "법적 고지",
+      "localOnly": "로컬 전용"
     },
     "tags": {
       "heading": "태그",
@@ -709,6 +727,11 @@
         "deleteMessage": "태그 \"{{name}}\"이(가) 이 태그가 있는 모든 미디어에서 제거되며(미디어: {{count}}), 색상, 아이콘, 메타 태그도 함께 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
         "delete": "삭제"
       }
+    },
+    "nav": {
+      "general": "일반",
+      "library": "라이브러리",
+      "system": "시스템"
     }
   },
   "validation": {

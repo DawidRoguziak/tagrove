@@ -743,8 +743,8 @@ mod tests {
             ("duplicates.rs", 1, 1),
             // A suggestion list (`SearchSuggestionsList.tsx`).
             ("search.rs", 1, 1),
-            // The page (`App.tsx`) and an unfolded text (`AboutSection.tsx`).
-            ("settings.rs", 2, 2),
+            // The Split-Pane navigation rail, the canvas body, and unfolded legal texts (`About`).
+            ("settings.rs", 3, 3),
             // The panel's scrollable workspace (`sidebar.rs`; delete confirmation moved
             // to the anchored popover in `stage.rs`, ADR 0086).
             ("sidebar.rs", 1, 1),

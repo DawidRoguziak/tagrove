@@ -335,8 +335,6 @@
   },
   "settings": {
     "page": {
-      "heading": "Paramètres",
-      "description": "Gérez l’apparence, les sources de la bibliothèque et les données de l’application.",
       "busy": "{{section}} : opération en cours"
     },
     "appearance": {
@@ -347,6 +345,14 @@
         "ariaLabel": "Sélectionner le thème",
         "light": "Clair",
         "dark": "Sombre"
+      },
+      "motion": {
+        "label": "Animations",
+        "ariaLabel": "Choisir la préférence d'animation",
+        "description": "Contrôle les transitions des panneaux et contrôles dans l'interface.",
+        "system": "Système",
+        "reduce": "Réduites",
+        "full": "Complètes"
       }
     },
     "palette": {
@@ -385,7 +391,10 @@
       "rescanDescription": "Actualisez la bibliothèque depuis les dossiers associés.",
       "thumbnailsDescription": "Générez des aperçus pour parcourir les fichiers plus vite.",
       "videoToolAvailable": "{{tool}}: disponible",
-      "videoToolUnavailable": "{{tool}}: indisponible"
+      "videoToolUnavailable": "{{tool}}: indisponible",
+      "indexingHeading": "Miniatures et indexation",
+      "noPathsDescription": "Choisissez un dossier pour commencer à indexer votre bibliothèque.",
+      "retryFailedDescription": "Relance la génération d'aperçus uniquement pour les éléments en échec."
     },
     "importExport": {
       "heading": "Import / Export",
@@ -395,12 +404,17 @@
       "importDbBundle": "Importer DB + miniatures",
       "hint": "L’import ajoute des tags et applique les favoris et les groupes à tous les fichiers indexés de même nom, sans tenir compte de la casse. Un favori vide conserve sa valeur ; un champ de groupe vide l’efface. Les définitions de tags d’une archive ZIP ne comblent que les manques : les catégories, couleurs, icônes et méta-tags existants restent. L’import de base remplace la base et les miniatures.",
       "csvDescription": "Transférez les tags, leurs définitions (catégories, couleurs, icônes, méta-tags) et les métadonnées des fichiers dans une archive ZIP de fichiers CSV. Un CSV unique d’une version précédente reste importable.",
-      "bundleDescription": "Enregistrez ou restaurez la bibliothèque et ses miniatures."
+      "bundleDescription": "Enregistrez ou restaurez la bibliothèque et ses miniatures.",
+      "description": "Transférez des archives de métadonnées ou sauvegardez et restaurez toute la bibliothèque.",
+      "metadataHeading": "Métadonnées (ZIP / CSV)",
+      "backupHeading": "Sauvegarde complète de la base"
     },
     "danger": {
       "heading": "Zone dangereuse",
       "clearLibrary": "Supprimer toutes les miniatures, éléments indexés et chemins d’analyse",
-      "hint": "Le nettoyage de la bibliothèque supprime son index, ses miniatures et ses chemins de scan. Les fichiers multimédias originaux restent inchangés."
+      "hint": "Le nettoyage de la bibliothèque supprime son index, ses miniatures et ses chemins de scan. Les fichiers multimédias originaux restent inchangés.",
+      "description": "Opérations de maintenance irréversibles. Les actions destructrices demandent toujours confirmation.",
+      "clearTitle": "Vider la base de la bibliothèque"
     },
     "duplicates": {
       "heading": "Gestionnaire de doublons",
@@ -423,7 +437,6 @@
       "queuedReady": "Modifications en file : {{count}}. Prêtes à appliquer.",
       "noGroups": "Aucun groupe de doublons trouvé.",
       "readyBadge": "Prêt",
-      "resolve": "Résoudre",
       "pendingRename": "En attente : renommer en {{name}}",
       "pendingDelete": "En attente : supprimer le fichier",
       "pendingNone": "En attente : aucune",
@@ -432,7 +445,8 @@
       "queueRename": "Mettre renommage en file",
       "queueDelete": "Mettre suppression en file",
       "unmarkDelete": "Annuler la suppression",
-      "clearAction": "Effacer l’action"
+      "clearAction": "Effacer l’action",
+      "lastScanTitle": "Dernière analyse des doublons"
     },
     "dialogs": {
       "clearLibrary": {
@@ -600,7 +614,11 @@
       "rights": "Vous pouvez modifier et redistribuer Tagrove selon les termes de la licence GPL-3.0-or-later. Aucune garantie n’est fournie dans les limites autorisées par la loi.",
       "fileSafety": "Tagrove peut modifier et supprimer définitivement des fichiers. Sauvegardez vos médias et votre bibliothèque avant toute modification.",
       "fullLicense": "Texte intégral de la GPL · anglais",
-      "privacy": "Avis de confidentialité · anglais"
+      "privacy": "Avis de confidentialité · anglais",
+      "applicationHeading": "Application",
+      "linksHeading": "Liens",
+      "legalHeading": "Mentions légales",
+      "localOnly": "Local uniquement"
     },
     "tags": {
       "heading": "Tags",
@@ -709,6 +727,11 @@
         "deleteMessage": "Le tag « {{name}} » sera retiré de tous les médias qui l'ont (médias : {{count}}), avec ses couleurs, son icône et ses méta-tags. Cette action est irréversible.",
         "delete": "Supprimer"
       }
+    },
+    "nav": {
+      "general": "Général",
+      "library": "Bibliothèque",
+      "system": "Système"
     }
   },
   "validation": {

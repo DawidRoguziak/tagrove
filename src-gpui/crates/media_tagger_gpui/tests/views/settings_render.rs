@@ -209,6 +209,7 @@ impl Headless {
                 .expect("the settings page is shown");
             view.update(cx, |view, cx| view.show_page(section, cx));
         });
+        self.cx.advance_clock(Duration::from_millis(150));
         self.settle();
     }
 
@@ -323,6 +324,15 @@ fn near(got: [u8; 3], want: [u8; 3]) -> bool {
         .all(|(got, want)| (i32::from(*got) - i32::from(want)).abs() <= 3)
 }
 
+/// Y coordinate of the first link (`Scan`) in the left `232px` Split-Pane rail:
+/// `44px` topbar + `12px` nav top padding + `2px` first group label top + `15px` label_xs
+/// line height + `5px` group label bottom = `78px`.
+const FIRST_NAV_LINK_TOP: f32 = layout::nav::TOPBAR_HEIGHT
+    + layout::nav::PADDING_TOP
+    + layout::nav::GROUP_LABEL_TOP_FIRST
+    + layout::nav::GROUP_LABEL.size * layout::nav::GROUP_LABEL.line_height
+    + layout::nav::GROUP_LABEL_BOTTOM;
+
 #[test]
 fn the_settings_draw_the_page_shown_and_mark_its_link() {
     if !renderer_available() {
@@ -333,18 +343,13 @@ fn the_settings_draw_the_page_shown_and_mark_its_link() {
         headless.send(RuntimeInput::OpenSettings);
         assert_eq!(headless.active(), SettingsSection::Scan);
         let name = theme.css_name();
-        // The current link is drawn in `primary` at the tint of its mode over the
-        // navigation's `surface_container_low`: the navigation starts beside the page,
-        // its first link 9 px in; the point lies right of the label.
         let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
-        let nav = layout::columns(WINDOW_SIZE.0).nav_left;
-        let top = layout::nav::TOP + 1.0 + layout::nav::PADDING;
         let link = headless.pixel(
             &format!("settings-scan-{name}.png"),
-            nav + layout::NAV_WIDTH - 20.0,
-            top + 4.0,
+            layout::SIDEBAR_WIDTH - 24.0,
+            FIRST_NAV_LINK_TOP + 10.0,
         );
-        let want = mix(tokens.roles.accent_subtle, opaque(tokens.roles.bg_sidebar));
+        let want = opaque(tokens.roles.bg_elevated);
         assert!(near(link, want), "{name}: {link:?}, wanted {want:?}");
 
         headless.show_page(SettingsSection::Appearance);
@@ -357,9 +362,9 @@ fn the_settings_draw_the_page_shown_and_mark_its_link() {
     }
 }
 
-/// A palette chosen on the page draws the whole window in its colours (plan
-/// new-design-v2, D6): the page's background, the current navigation link and the
-/// section cards, in both modes, for every palette.
+/// A palette chosen on the page draws the whole window in its colours: sidebar, canvas,
+/// active navigation link (`bg_elevated`), and grouped cards (`bg_surface`), in both
+/// modes, for every palette.
 #[test]
 fn a_palette_draws_the_whole_page_in_its_colours() {
     use media_tagger_client::theme::{Palette, Theme};
@@ -381,35 +386,30 @@ fn a_palette_draws_the_whole_page_in_its_colours() {
             let tokens = Theme::new(palette, mode).tokens();
             let name = format!("{}-{}", palette.css_name(), mode.css_name());
             let frame = headless.frame(&format!("settings-appearance-{name}.png"));
-            let page = frame.at(8.0, WINDOW_SIZE.1 - 8.0);
+            let sidebar_corner = frame.at(8.0, WINDOW_SIZE.1 - 8.0);
             assert!(
-                near(page, opaque(tokens.roles.bg_canvas)),
-                "{name}: the page is {page:?}"
+                near(sidebar_corner, opaque(tokens.roles.bg_sidebar)),
+                "{name}: the sidebar is {sidebar_corner:?}"
             );
-            let nav = layout::columns(WINDOW_SIZE.0).nav_left;
-            // The second link, Appearance, 44 px below the first.
-            let link_top = layout::nav::TOP
-                + 1.0
-                + layout::nav::PADDING
-                + layout::nav::LINK_HEIGHT
-                + layout::nav::GAP;
-            let link = frame.at(nav + layout::NAV_WIDTH - 20.0, link_top + 4.0);
-            let want = mix(tokens.roles.accent_subtle, opaque(tokens.roles.bg_sidebar));
+            let canvas_corner = frame.at(WINDOW_SIZE.0 - 8.0, WINDOW_SIZE.1 - 8.0);
+            assert!(
+                near(canvas_corner, opaque(tokens.roles.bg_canvas)),
+                "{name}: the canvas is {canvas_corner:?}"
+            );
+            // Second link (Appearance): `LINK_HEIGHT + GAP` below Scan.
+            let link_top = FIRST_NAV_LINK_TOP + layout::nav::LINK_HEIGHT + layout::nav::GAP;
+            let link = frame.at(layout::SIDEBAR_WIDTH - 24.0, link_top + 10.0);
+            let want = opaque(tokens.roles.bg_elevated);
             assert!(
                 near(link, want),
-                "{name}: the link is {link:?}, wanted {want:?}"
-            );
-            let card = frame.at(card_left() + 8.0, navigation::PAGE_TOP + 8.0);
-            assert!(
-                near(card, opaque(layout::card_fill(tokens))),
-                "{name}: the card is {card:?}"
+                "{name}: the active link is {link:?}, wanted {want:?}"
             );
         }
     }
 }
 
-/// `AboutSection.tsx`, `failedUrl()`: the message in the error colour and, below it,
-/// the address in a field with the frame of every `input` of the stylesheet.
+/// About link open fallback: the Alert with the error message in `roles.danger` and,
+/// below it, the read-only address field.
 #[test]
 fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
     if !renderer_available() {
@@ -450,9 +450,7 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
         );
         let middle = (top + bottom) / 2.0;
 
-        // The field: a field's fill (`text::field_visuals`) on the card, as wide as the
-        // card's content.
-        let card = opaque(layout::card_fill(tokens));
+        let alert_bg = opaque(colors.bg_elevated);
         let fill = mix(
             field_visuals(
                 media_tagger_client::theme::Theme::from(theme).tokens(),
@@ -460,7 +458,7 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
                 FieldState::default(),
             )
             .background,
-            card,
+            alert_bg,
         );
         assert!(
             near(frame.at(left - 5.0, middle), fill),
@@ -472,27 +470,24 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
             "{name}: the field's fill at the end of its line"
         );
         assert!(
-            right - left > 600.0,
+            right - left > 500.0,
             "{name}: the field is {} px wide",
             right - left
         );
-        assert!(
-            near(before.at(left - 5.0, middle), card) || !near(before.at(left - 5.0, middle), fill),
-            "{name}: no field was there before"
-        );
-        // The address is written in it, in the colour of a field's text.
-        let ink = |from: f32, to: f32, y: f32, ground: [u8; 3]| {
+        let ink = |src: &Frame, from: f32, to: f32, y: f32, ground: [u8; 3]| {
             (0..((to - from) as usize))
-                .map(|step| frame.at(from + step as f32, y))
+                .map(|step| src.at(from + step as f32, y))
                 .filter(|pixel| !near(*pixel, ground))
                 .collect::<Vec<_>>()
         };
-        let address = ink(left, left + 200.0, middle, fill);
+        let address = ink(&frame, left, left + 200.0, middle, fill);
         assert!(!address.is_empty(), "{name}: the address is drawn");
-        // The message above it is in the error colour, which is redder than any text
-        // of the card.
         let message_y = top - 8.0 - layout::about::FALLBACK_GAP - 9.0;
-        let message = ink(left - 10.0, left + 300.0, message_y, card);
+        assert!(
+            !near(before.at(left - 5.0, message_y), alert_bg),
+            "{name}: no error alert was there before"
+        );
+        let message = ink(&frame, left - 6.0, left + 300.0, message_y, alert_bg);
         assert!(!message.is_empty(), "{name}: the message is drawn");
         let redness = |pixel: &[u8; 3]| i32::from(pixel[0]) - i32::from(pixel[1]);
         let wanted = redness(&opaque(colors.danger));
@@ -509,24 +504,19 @@ fn the_about_section_draws_the_address_of_a_link_it_could_not_open() {
     }
 }
 
-/// The measures of the page and a section card that the checks below read pixels by:
-/// the card's left and right edges, and the first operation row of a data page's card
-/// (border, padding, the heading's line, the gap).
-fn card_left() -> f32 {
-    layout::columns(WINDOW_SIZE.0).sections_left
+/// Centered 740 px column bounds inside the right canvas of `WINDOW_SIZE`.
+fn col_left() -> f32 {
+    let canvas_w = WINDOW_SIZE.0 - layout::SIDEBAR_WIDTH;
+    let col_w = (canvas_w - 2.0 * layout::CONTENT_PADDING_X).min(layout::CONTENT_MAX_WIDTH);
+    layout::SIDEBAR_WIDTH + (canvas_w - col_w) / 2.0
 }
-fn card_right() -> f32 {
-    WINDOW_SIZE.0 - layout::columns(WINDOW_SIZE.0).sections_right
+fn col_right() -> f32 {
+    let canvas_w = WINDOW_SIZE.0 - layout::SIDEBAR_WIDTH;
+    let col_w = (canvas_w - 2.0 * layout::CONTENT_PADDING_X).min(layout::CONTENT_MAX_WIDTH);
+    col_left() + col_w
 }
-const FIRST_ROW_TOP: f32 = navigation::PAGE_TOP
-    + 1.0
-    + layout::card::PADDING
-    + layout::card::HEADING.size * layout::card::HEADING.line_height
-    + layout::card::GAP;
 
-/// Epic E18, reviewed against `ImportExportSection.tsx`, `DuplicatesSection.tsx`,
-/// `DuplicateResolverDialog.tsx`, `DuplicateGroupCard.tsx` and `DuplicateAssetCard.tsx`
-/// with `src/styles.css`.
+/// Import/Export, Duplicates, and the 780 px Duplicate Resolver in both themes.
 #[test]
 fn the_data_sections_and_the_resolver_draw_in_both_themes() {
     if !renderer_available() {
@@ -538,34 +528,30 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
         let name = theme.css_name();
         let mut headless = Headless::open(theme);
         headless.send(RuntimeInput::OpenSettings);
-        let row_x = card_left() + 1.0 + layout::card::PADDING + 4.0;
-        let row_y = FIRST_ROW_TOP + 4.0;
 
-        // The import/export page, with its first operation row.
+        // Import/Export page: grouped card sits below page_head + section title.
         headless.show_page(SettingsSection::ImportExport);
         assert_eq!(headless.active(), SettingsSection::ImportExport);
         let frame = headless.frame(&format!("settings-import-export-{name}.png"));
+        let card_x = col_left() + 8.0;
+        let card_y = navigation::PAGE_TOP + 110.0;
         assert!(
-            near(
-                frame.at(card_left() + 8.0, navigation::PAGE_TOP + 8.0),
-                opaque(layout::card_fill(tokens))
-            ),
-            "{name}: the card"
-        );
-        assert!(
-            near(frame.at(row_x, row_y), opaque(layout::row_fill(tokens))),
-            "{name}: the CSV row"
+            near(frame.at(card_x, card_y), opaque(layout::card_fill(tokens))),
+            "{name}: the grouped card is drawn on bg_surface: {:?}",
+            frame.at(card_x, card_y)
         );
 
         // The resolver on the scan's one group.
         headless.show_page(SettingsSection::Duplicates);
-        let page_corner = headless.capture(None).at(8.0, WINDOW_SIZE.1 - 8.0);
+        let page_corner = headless
+            .capture(None)
+            .at(WINDOW_SIZE.0 - 8.0, WINDOW_SIZE.1 - 8.0);
         headless.command(SettingsCommand::StartDuplicates);
         headless.fade();
         let frame = headless.frame(&format!("settings-duplicates-resolver-{name}.png"));
         check_resolver(&frame, theme, page_corner, None);
 
-        // A rename field with the focus shows the outline of daisyUI's `.input:focus`.
+        // A rename field with the focus shows the accent outline.
         let view = headless.view();
         let handle = headless.handle();
         headless
@@ -583,43 +569,28 @@ fn the_data_sections_and_the_resolver_draw_in_both_themes() {
         let frame = headless.frame(&format!("settings-duplicates-resolver-focus-{name}.png"));
         check_resolver(&frame, theme, page_corner, Some(opaque(colors.accent)));
 
-        // The duplicate card after the scan: Start and the last result beside it.
+        // The duplicate page after the scan: Primary Start button in page_head top-right.
         headless.command(SettingsCommand::CloseDuplicateDialog);
         headless.fade();
         assert_eq!(headless.active(), SettingsSection::Duplicates);
         let frame = headless.frame(&format!("settings-duplicates-{name}.png"));
-        assert!(
-            near(frame.at(row_x, row_y), opaque(layout::row_fill(tokens))),
-            "{name}: the duplicate row"
-        );
-        // From the row's right padding leftwards: the muted result line, then the
-        // primary Start button.
-        let y = FIRST_ROW_TOP + 1.0 + layout::operation::PADDING + 16.0;
-        let right = card_right() - 1.0 - layout::card::PADDING - 1.0 - layout::operation::PADDING;
-        let primary: Vec<f32> = (0..400)
+        let y = navigation::PAGE_TOP + 14.0;
+        let right = col_right();
+        let primary: Vec<f32> = (0..200)
             .map(|step| right - step as f32)
             .filter(|x| near(frame.at(*x, y), opaque(colors.accent)))
             .collect();
         let (Some(button_right), Some(button_left)) = (primary.first(), primary.last()) else {
-            panic!("{name}: no Start button in the duplicate row");
+            panic!("{name}: no Primary Start button in the duplicate page header");
         };
         assert!(
             button_right - button_left > 30.0,
             "{name}: Start is {} px wide",
             button_right - button_left
         );
-        assert!(
-            right - button_right > 60.0,
-            "{name}: the last result is drawn right of Start"
-        );
     }
 }
 
-/// The resolver over the page: the dialog's surface, the dimmed page beside it, and the
-/// first rename field's frame (an `outline_variant` edge around the field's fill on
-/// the asset card), found by its top border so the check does not depend on a rounded
-/// line height above it. `outline` is the colour of the outline a focused field
-/// shows; without one nothing is drawn around the field.
 fn check_resolver(frame: &Frame, theme: ThemeName, page_corner: [u8; 3], outline: Option<[u8; 3]>) {
     use layout::resolver;
     let tokens = media_tagger_client::theme::Theme::from(theme).tokens();
@@ -632,35 +603,31 @@ fn check_resolver(frame: &Frame, theme: ThemeName, page_corner: [u8; 3], outline
         "{name}: the dialog"
     );
     assert_ne!(
-        frame.at(8.0, WINDOW_SIZE.1 - 8.0),
+        frame.at(WINDOW_SIZE.0 - 8.0, WINDOW_SIZE.1 - 8.0),
         page_corner,
         "{name}: the page beside the dialog is dimmed"
     );
 
     let card = opaque(resolver::asset_fill(tokens));
     let fill = opaque(resolver::input_fill(tokens));
-    let border = mix(tokens.roles.border_subtle, fill);
-    // Right of the text, in the middle of the dialog: a column through the first card.
-    let x = WINDOW_SIZE.0 / 2.0 + 200.0;
-    // Below the card's top border and the lines above the field.
-    let from = dialog_top + 250.0;
-    let top = (0..40)
+    let border = mix(tokens.roles.border_default, fill);
+    // Column through the right half of the first rename field inside the 780 px modal.
+    let x = WINDOW_SIZE.0 / 2.0 + 100.0;
+    let from = dialog_top + 130.0;
+    let top = (0..120)
         .map(|step| from + step as f32)
-        .find(|y| near(frame.at(x, *y), border))
-        .unwrap_or_else(|| panic!("{name}: no field border {border:?} below y {from}"));
+        .find(|y| {
+            near(frame.at(x, *y), border)
+                && near(frame.at(x, *y + resolver::INPUT_HEIGHT / 2.0), fill)
+                && near(frame.at(x, *y + resolver::INPUT_HEIGHT - 1.0), border)
+        })
+        .unwrap_or_else(|| panic!("{name}: no rename field below y {from}"));
     let middle = top + resolver::INPUT_HEIGHT / 2.0;
     assert!(
         near(frame.at(x, middle), fill),
         "{name}: the field's fill {:?}, wanted {fill:?}",
         frame.at(x, middle)
     );
-    assert!(
-        near(frame.at(x, top + resolver::INPUT_HEIGHT - 1.0), border),
-        "{name}: the field is {} px high",
-        resolver::INPUT_HEIGHT
-    );
-    // The outline: 2 px wide, 2 px off the border, above and below the field; the card
-    // shows between it and the border and beyond it.
     let outset = resolver::INPUT_OUTLINE_OFFSET + resolver::INPUT_OUTLINE_WIDTH;
     let bottom = top + resolver::INPUT_HEIGHT;
     for (around, edge) in [
@@ -675,17 +642,8 @@ fn check_resolver(frame: &Frame, theme: ThemeName, page_corner: [u8; 3], outline
             None => assert!(near(around, card), "{name}: nothing {edge} the field"),
         }
     }
-    for y in [top - 1.0, bottom, top - outset - 2.0, bottom + outset + 1.0] {
-        assert!(
-            near(frame.at(x, y), card),
-            "{name}: the card at {} from the field's top is {:?}",
-            y - top,
-            frame.at(x, y)
-        );
-    }
-    // The file's name is drawn in the field.
-    let ink = (0..120).any(|step| {
-        let got = frame.at(WINDOW_SIZE.0 / 2.0 - 320.0 + step as f32, middle);
+    let ink = (0..160).any(|step| {
+        let got = frame.at(WINDOW_SIZE.0 / 2.0 - 240.0 + step as f32, middle);
         !near(got, fill)
     });
     assert!(ink, "{name}: the field shows the file's name");
@@ -799,6 +757,63 @@ fn the_tags_page_and_its_modal_draw_in_both_themes() {
             before.at(corner.0, corner.1),
             after.at(corner.0, corner.1),
             "{name}: the scrim dims the page"
+        );
+    }
+}
+
+/// Under `WindowShape::ROUNDED`, `SettingsView` must not paint an unrounded root background
+/// over the frame's four rounded corners (`overflow_hidden` clips rectangularly in GPUI).
+#[test]
+fn the_settings_rounded_window_does_not_overpaint_corners() {
+    use media_tagger_client::window_chrome::{WindowShape, CLIENT_INSET};
+    use media_tagger_gpui::ui::window_frame;
+
+    for (theme, name) in [(ThemeName::Dark, "dark"), (ThemeName::Light, "light")] {
+        let mut headless = Headless::open(theme);
+        headless
+            .cx
+            .update(|cx| window_frame::force_shape(Some(WindowShape::ROUNDED), cx));
+        headless.send(RuntimeInput::OpenSettings);
+        let frame = headless.frame(&format!("settings-rounded-corners-{name}.png"));
+        headless.cx.update(|cx| window_frame::force_shape(None, cx));
+
+        let roles = &media_tagger_client::theme::Theme::from(theme)
+            .tokens()
+            .roles;
+        let inset = CLIENT_INSET;
+        let corners = [
+            ("top-left", inset + 1.0, inset + 1.0),
+            ("top-right", WINDOW_SIZE.0 - inset - 2.0, inset + 1.0),
+            ("bottom-left", inset + 1.0, WINDOW_SIZE.1 - inset - 2.0),
+            (
+                "bottom-right",
+                WINDOW_SIZE.0 - inset - 2.0,
+                WINDOW_SIZE.1 - inset - 2.0,
+            ),
+        ];
+        let sidebar_bg = opaque(roles.bg_sidebar);
+        let canvas_bg = opaque(roles.bg_canvas);
+        for (corner_name, x, y) in corners {
+            let pixel = frame.at(x, y);
+            assert!(
+                !near(pixel, sidebar_bg) && !near(pixel, canvas_bg),
+                "{name}: {corner_name} corner ({x}, {y}) was overpainted square: {pixel:?} \
+                 (sidebar={sidebar_bg:?}, canvas={canvas_bg:?})"
+            );
+        }
+        assert!(
+            near(
+                frame.at(inset + 24.0, inset + 60.0),
+                opaque(roles.bg_sidebar)
+            ),
+            "{name}: sidebar interior uses bg_sidebar"
+        );
+        assert!(
+            near(
+                frame.at(WINDOW_SIZE.0 - inset - 24.0, WINDOW_SIZE.1 - inset - 24.0),
+                opaque(roles.bg_canvas)
+            ),
+            "{name}: canvas interior uses bg_canvas"
         );
     }
 }

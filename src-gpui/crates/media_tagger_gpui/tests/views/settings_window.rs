@@ -10,9 +10,11 @@ use media_tagger_client::{
     backend::FakeBackend,
     exec::{Executor, ManualExecutor},
     i18n::Language,
-    prefs::{MemoryPrefsStore, Prefs, PrefsStore},
+    prefs::{MemoryPrefsStore, MotionPreference, Prefs, PrefsStore},
     runtime::{RuntimeConfig, RuntimeInput},
-    settings::{about::LegalText, layout, navigation, OperationSection, SettingsSection},
+    settings::{
+        about::LegalText, layout, navigation, OperationSection, SettingsGroup, SettingsSection,
+    },
     theme::{Palette, ThemeName},
 };
 use media_tagger_core::models::{ScanRoot, StartAssetQueryResult, VideoToolStatus};
@@ -236,7 +238,6 @@ fn cards_fit_the_window(widths: &[f32], cx: &mut TestAppContext) {
                 view.show_page(SettingsSection::Language, cx)
             });
             settle(&fixture, &mut cx);
-            click(settings::LANGUAGE_SELECT_ID, &fixture, &mut cx);
             click(&settings::language_option_id(language), &fixture, &mut cx);
         }
         settle(&fixture, &mut cx);
@@ -247,9 +248,8 @@ fn cards_fit_the_window(widths: &[f32], cx: &mut TestAppContext) {
                 .with_theme(ThemeName::Dark)
                 .with_palette(media_tagger_client::theme::Palette::Indigo)
                 .with_language(language)
-                .with_motion(media_tagger_client::prefs::MotionPreference::System)
+                .with_motion(MotionPreference::System)
         );
-        assert!(!view.read_with(&cx, |view, _| view.language_list_open()));
 
         for &width in widths {
             cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(600.0)));
@@ -259,16 +259,22 @@ fn cards_fit_the_window(widths: &[f32], cx: &mut TestAppContext) {
                 view.show_page(SettingsSection::Language, cx)
             });
             settle(&fixture, &mut cx);
-            let language_card = bounds(&settings::section_id(SettingsSection::Language), &mut cx);
-            let field = bounds(settings::LANGUAGE_SELECT_ID, &mut cx);
+            cx.executor()
+                .advance_clock(layout::PAGE_TRANSITION_DURATION);
+            settle(&fixture, &mut cx);
+            let language_page = bounds(&settings::section_id(SettingsSection::Language), &mut cx);
+            let grid = bounds(settings::LANGUAGE_GRID_SELECTOR, &mut cx);
             assert!(
-                field.top() > language_card.top() && field.bottom() <= language_card.bottom(),
-                "the field lies inside its card, below the heading: {label}"
+                grid.top() > language_page.top() && grid.bottom() <= language_page.bottom(),
+                "the 2-column grid lies inside its page, below the heading: {label}"
             );
-            let mut inside = vec![language_card, field];
+            let mut inside = vec![language_page, grid];
             view.update(&mut cx, |view, cx| {
                 view.show_page(SettingsSection::Appearance, cx)
             });
+            settle(&fixture, &mut cx);
+            cx.executor()
+                .advance_clock(layout::PAGE_TRANSITION_DURATION);
             settle(&fixture, &mut cx);
             let appearance = bounds(&settings::section_id(SettingsSection::Appearance), &mut cx);
             inside.push(appearance);
@@ -439,7 +445,7 @@ fn clear_library_asks_first_and_no_closes_the_question(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn the_theme_cards_and_the_language_list_change_the_runtime(cx: &mut TestAppContext) {
+fn the_theme_cards_and_the_language_grid_change_the_runtime(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (window, mut cx) = open_settings(&fixture, cx);
     let view = settings_view(&window, &cx);
@@ -463,8 +469,14 @@ fn the_theme_cards_and_the_language_list_change_the_runtime(cx: &mut TestAppCont
         &fixture,
         &mut cx,
     );
-    click(settings::LANGUAGE_SELECT_ID, &fixture, &mut cx);
-    assert!(view.read_with(&cx, |view, _| view.language_list_open()));
+    assert!(drawn(
+        &settings::language_check_selector(Language::En),
+        &mut cx
+    ));
+    assert!(!drawn(
+        &settings::language_check_selector(Language::Pl),
+        &mut cx
+    ));
     click(
         &settings::language_option_id(Language::Pl),
         &fixture,
@@ -474,52 +486,51 @@ fn the_theme_cards_and_the_language_list_change_the_runtime(cx: &mut TestAppCont
         .read_with(&cx, |shell, cx| shell.runtime().read(cx).model().language())
         .unwrap();
     assert_eq!(language, Language::Pl);
-    assert!(!view.read_with(&cx, |view, _| view.language_list_open()));
+    assert!(drawn(
+        &settings::language_check_selector(Language::Pl),
+        &mut cx
+    ));
+    assert!(!drawn(
+        &settings::language_check_selector(Language::En),
+        &mut cx
+    ));
 }
 
-/// A pointer click on the open language field closes the list, as a `<select>` does; the
-/// next click opens it again, and a press elsewhere that closed it leaves the next field
-/// click free to open it. A switch to another page closes it too.
+/// All 11 languages are rendered in a 2-column grid with deterministic E2E targets
+/// (`@control:settings-language-<code>`), and keyboard navigation selects them.
 #[gpui::test]
-fn a_click_on_the_open_language_field_closes_the_list(cx: &mut TestAppContext) {
+fn the_language_grid_shows_all_11_languages_in_two_columns_with_e2e_targets(
+    cx: &mut TestAppContext,
+) {
     let fixture = Fixture::with_root();
     let (window, mut cx) = open_settings(&fixture, cx);
     let view = settings_view(&window, &cx);
     view.update(&mut cx, |view, cx| {
         view.show_page(SettingsSection::Language, cx)
     });
-    cx.run_until_parked();
-    let open = |cx: &VisualTestContext| view.read_with(cx, |view, _| view.language_list_open());
-
-    click(settings::LANGUAGE_SELECT_ID, &fixture, &mut cx);
-    assert!(open(&cx), "the first click opens the list");
-    click(settings::LANGUAGE_SELECT_ID, &fixture, &mut cx);
-    assert!(!open(&cx), "a click on the open field closes the list");
-    click(settings::LANGUAGE_SELECT_ID, &fixture, &mut cx);
-    assert!(open(&cx), "the next click opens it again");
-
-    // The empty page below the language card.
-    let body = bounds(settings::BODY_SELECTOR, &mut cx);
-    let below = gpui::point(body.center().x, body.bottom() - gpui::px(20.0));
-    cx.simulate_click(below, Modifiers::none());
     settle(&fixture, &mut cx);
-    assert!(!open(&cx), "a press elsewhere closes the list");
-    click(settings::LANGUAGE_SELECT_ID, &fixture, &mut cx);
+
+    let first = bounds(&settings::language_option_id(Language::ALL[0]), &mut cx);
+    let second = bounds(&settings::language_option_id(Language::ALL[1]), &mut cx);
+    let third = bounds(&settings::language_option_id(Language::ALL[2]), &mut cx);
+    assert_eq!(first.top(), second.top(), "two columns per row");
     assert!(
-        open(&cx),
-        "the field opens after a press elsewhere closed the list"
+        second.left() > first.left(),
+        "second column is to the right"
+    );
+    assert!(third.top() > first.top(), "third language starts row 2");
+    assert_eq!(
+        third.left(),
+        first.left(),
+        "row 2 col 0 aligns with row 1 col 0"
     );
 
-    click(
-        &settings::nav_link_id(SettingsSection::Appearance),
-        &fixture,
-        &mut cx,
-    );
-    assert!(!open(&cx), "another page closes the list");
-    assert_eq!(
-        view.read_with(&cx, |view, cx| view.page(cx)),
-        SettingsSection::Appearance
-    );
+    assert_eq!(Language::ALL.len(), 11);
+    for language in Language::ALL {
+        let id = settings::language_option_id(language);
+        assert_eq!(id, format!("settings-language-{}", language.code()));
+        assert!(drawn(&id, &mut cx), "{id} is drawn");
+    }
 }
 
 fn focus(handle: &gpui::FocusHandle, cx: &mut VisualTestContext) {
@@ -594,11 +605,10 @@ fn the_theme_cards_are_one_tab_stop_driven_by_the_arrows(cx: &mut TestAppContext
     assert_eq!(theme(&cx), ThemeName::Light);
 }
 
-/// The `<select>` of `LanguageSection.tsx`: Enter opens the list, the arrows mark a
-/// language, Enter picks it and the focus stays on the field; Escape closes the list and
-/// keeps the language and the page.
+/// The 2-column Language grid radio group: arrows, Home, and End navigate and select
+/// across the 11 languages, and the selected language is the grid's single tab stop.
 #[gpui::test]
-fn the_language_field_opens_and_picks_from_the_keyboard(cx: &mut TestAppContext) {
+fn the_language_grid_navigates_and_picks_from_the_keyboard(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (window, mut cx) = open_settings(&fixture, cx);
     let view = settings_view(&window, &cx);
@@ -611,64 +621,33 @@ fn the_language_field_opens_and_picks_from_the_keyboard(cx: &mut TestAppContext)
             .read_with(cx, |shell, cx| shell.runtime().read(cx).model().language())
             .unwrap()
     };
-    let field = view.read_with(&cx, |view, _| view.language_focus().clone());
-    focus(&field, &mut cx);
+    let first = view.read_with(&cx, |view, _| view.language_focus(Language::ALL[0]).clone());
+    focus(&first, &mut cx);
 
-    activate("enter", &fixture, &mut cx);
-    assert!(view.read_with(&cx, |view, _| view.language_list_open()));
-    assert_eq!(
-        view.read_with(&cx, |view, _| view.highlighted_language()),
-        Language::En,
-        "the list opens on the current language"
-    );
-    press("up", &fixture, &mut cx);
-    assert_eq!(
-        view.read_with(&cx, |view, _| view.highlighted_language()),
-        Language::En,
-        "no wrapping above the first language"
-    );
-    press("down", &fixture, &mut cx);
-    assert_eq!(
-        view.read_with(&cx, |view, _| view.highlighted_language()),
-        Language::ALL[1]
-    );
-    activate("enter", &fixture, &mut cx);
+    press("right", &fixture, &mut cx);
     assert_eq!(language(&cx), Language::ALL[1]);
-    assert!(!view.read_with(&cx, |view, _| view.language_list_open()));
-    assert!(focused(&field, &mut cx), "the focus stays on the field");
-
+    press("down", &fixture, &mut cx);
+    assert_eq!(language(&cx), Language::ALL[3]);
+    press("up", &fixture, &mut cx);
+    assert_eq!(language(&cx), Language::ALL[1]);
+    press("left", &fixture, &mut cx);
+    assert_eq!(language(&cx), Language::ALL[0]);
     press("end", &fixture, &mut cx);
-    assert!(
-        view.read_with(&cx, |view, _| view.language_list_open()),
-        "End opens the list"
-    );
-    press("end", &fixture, &mut cx);
-    assert_eq!(
-        view.read_with(&cx, |view, _| view.highlighted_language()),
-        *Language::ALL.last().unwrap()
-    );
-    press("escape", &fixture, &mut cx);
-    assert!(!view.read_with(&cx, |view, _| view.language_list_open()));
-    assert_eq!(language(&cx), Language::ALL[1], "Escape picks nothing");
-    assert!(
-        window
-            .read_with(&cx, |shell, _| shell.settings().is_some())
-            .unwrap(),
-        "Escape closes the list, not the page"
-    );
+    assert_eq!(language(&cx), *Language::ALL.last().unwrap());
+    press("home", &fixture, &mut cx);
+    assert_eq!(language(&cx), Language::ALL[0]);
 }
 
-/// The anchors and the `<details>` summaries of the page: tab stops that Enter and Space
-/// activate.
+/// The anchors and the About legal disclosures: tab stops that Enter and Space activate.
 #[gpui::test]
 fn the_navigation_links_and_the_legal_summaries_answer_enter_and_space(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (window, mut cx) = open_settings(&fixture, cx);
     let view = settings_view(&window, &cx);
-    let (about, license) = view.read_with(&cx, |view, _| {
+    let (about, license) = view.read_with(&cx, |view, cx| {
         (
             view.nav_focus(SettingsSection::About).clone(),
-            view.legal_focus(LegalText::License).clone(),
+            view.legal_focus(LegalText::License, cx),
         )
     });
     assert!(about.tab_stop && license.tab_stop, "Tab reaches both");
@@ -684,79 +663,68 @@ fn the_navigation_links_and_the_legal_summaries_answer_enter_and_space(cx: &mut 
 
     focus(&license, &mut cx);
     activate("space", &fixture, &mut cx);
-    assert!(view.read_with(&cx, |view, _| view.legal_open(LegalText::License)));
+    assert!(view.read_with(&cx, |view, cx| view.legal_open(LegalText::License, cx)));
     activate("enter", &fixture, &mut cx);
-    assert!(!view.read_with(&cx, |view, _| view.legal_open(LegalText::License)));
+    assert!(!view.read_with(&cx, |view, cx| view.legal_open(LegalText::License, cx)));
 }
 
-/// The navigation and its links, 240 px wide. Design v2 (D17): a link is its `label-lg` line (20 px) between 10 px paddings, 40 px
-/// high with an 18 px icon, and the links are 44 px apart. The navigation lies beside
-/// the first section, in the page's centred column.
+/// The Split-Pane navigation rail (`232px` wide) with 3 groups (`General`, `Library`,
+/// `System`) and `32px`-tall links (`RADII.sm`), beside the right canvas (`max 740px`).
 #[gpui::test]
-fn the_navigation_links_are_as_high_as_their_label_lines_make_them(cx: &mut TestAppContext) {
+fn the_split_pane_rail_shows_three_groups_and_32px_links(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (_window, mut cx) = open_settings(&fixture, cx);
-    assert_eq!(layout::nav::ICON_SIZE, 18.0);
-    assert_eq!(layout::nav::LINK_HEIGHT, 38.0);
+    assert_eq!(layout::SIDEBAR_WIDTH, 232.0);
+    assert_eq!(layout::nav::LINK_HEIGHT, 32.0);
+    assert_eq!(layout::nav::ICON_SIZE, 15.0);
 
-    let nav = bounds(settings::NAV_SELECTOR, &mut cx);
-    let viewport = cx.update(|window, _| window.viewport_size());
-    let columns = layout::columns(f32::from(viewport.width));
-    assert_eq!(nav.top(), gpui::px(layout::nav::TOP));
-    assert_eq!(nav.top(), gpui::px(navigation::PAGE_TOP));
-    assert_eq!(nav.left(), gpui::px(columns.nav_left));
+    let sidebar = bounds(settings::SIDEBAR_SELECTOR, &mut cx);
+    let topbar = bounds(settings::TOPBAR_SELECTOR, &mut cx);
     let scan = bounds(&settings::section_id(SettingsSection::Scan), &mut cx);
-    assert_eq!(
-        scan.top(),
-        nav.top(),
-        "the navigation starts beside the first section"
+
+    assert_eq!(sidebar.left(), gpui::px(0.0));
+    assert_eq!(sidebar.top(), gpui::px(0.0));
+    assert_eq!(sidebar.size.width, gpui::px(layout::SIDEBAR_WIDTH));
+    assert_eq!(topbar.left(), sidebar.right());
+    assert_eq!(topbar.size.height, gpui::px(layout::TOPBAR_HEIGHT));
+    assert_eq!(scan.top(), gpui::px(navigation::PAGE_TOP));
+    assert!(scan.size.width <= gpui::px(layout::CONTENT_MAX_WIDTH + 0.5));
+
+    let group_tops: Vec<_> = SettingsGroup::ALL
+        .iter()
+        .map(|group| bounds(settings::nav_group_selector(*group), &mut cx).top())
+        .collect();
+    assert!(
+        group_tops.windows(2).all(|pair| pair[0] < pair[1]),
+        "General < Library < System: {group_tops:?}"
     );
-    assert_eq!(
-        scan.left() - nav.right(),
-        gpui::px(layout::LAYOUT_GAP),
-        "the gap between the columns"
-    );
-    assert_eq!(nav.size.width, gpui::px(layout::NAV_WIDTH));
     let links: Vec<_> = SettingsSection::ALL
         .iter()
         .map(|section| bounds(&settings::nav_link_id(*section), &mut cx))
         .collect();
     for link in &links {
-        assert_eq!(link.size.height, gpui::px(38.0));
+        assert_eq!(link.size.height, gpui::px(layout::nav::LINK_HEIGHT));
     }
-    for pair in links.windows(2) {
-        assert_eq!(pair[1].top() - pair[0].top(), gpui::px(42.0));
-    }
-    // Eight links, seven gaps, the padding and the border: the box ends 467 px from the
-    // top of the window.
-    let count = SettingsSection::ALL.len() as f32;
-    assert_eq!(
-        nav.size.height,
-        gpui::px(
-            count * layout::nav::LINK_HEIGHT
-                + (count - 1.0) * layout::nav::GAP
-                + 2.0 * layout::nav::PADDING
-                + 2.0
-        )
+    assert!(
+        links.windows(2).all(|pair| pair[0].top() < pair[1].top()),
+        "links follow D13 order from top to bottom"
     );
-    assert_eq!(nav.bottom(), gpui::px(467.0));
 }
 
 /// An activated link moves the focus to its page, which is no tab stop itself, and the
-/// next Tab reaches the first control of that page (`onClick` of
-/// `SettingsNavigation.tsx`, `target.focus()` on a section with `tabindex="-1"`). The
-/// page shows the focus ring after a key, not after a click.
+/// next Tab reaches the first control of that page. The page shows the focus ring after
+/// a key, not after a click.
 #[gpui::test]
 fn an_activated_navigation_link_moves_the_focus_to_its_page(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (window, mut cx) = open_settings(&fixture, cx);
     let view = settings_view(&window, &cx);
-    let (link, page, dark, field) = view.read_with(&cx, |view, _| {
+    let (link, page, dark, first_language) = view.read_with(&cx, |view, _| {
         (
             view.nav_focus(SettingsSection::Appearance).clone(),
             view.page_focus().clone(),
             view.theme_focus(ThemeName::Dark).clone(),
-            view.language_focus().clone(),
+            view.language_focus(Language::En).clone(),
         )
     });
     assert!(!page.tab_stop, "a page is not a tab stop");
@@ -802,8 +770,8 @@ fn an_activated_navigation_link_moves_the_focus_to_its_page(cx: &mut TestAppCont
     );
     press("tab", &fixture, &mut cx);
     assert!(
-        focused(&field, &mut cx),
-        "Tab enters the page at the language field"
+        focused(&first_language, &mut cx),
+        "Tab enters the page at the active language grid cell"
     );
 }
 
@@ -872,41 +840,33 @@ fn the_remove_confirmation_keeps_its_path_while_it_fades_out(cx: &mut TestAppCon
     );
 }
 
-/// The two `<details>` of `AboutSection.tsx` by pointer: a click on a summary unfolds its
-/// text and turns its disclosure marker, a second click folds it again, and each summary
-/// keeps its own state.
+/// The two About legal disclosures use the shared `ui::disclosure::Disclosure`: a click
+/// expands the text (`Busy::UiTransition`), a second click collapses it, and each keeps
+/// its own state.
 #[gpui::test]
 fn a_click_on_a_legal_summary_unfolds_and_folds_its_text_alone(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (window, mut cx) = open_settings(&fixture, cx);
     let view = settings_view(&window, &cx);
-    // The summaries are at the end of the page; an unfolded text moves what is below it.
     let to_end = |cx: &mut VisualTestContext| {
         view.update(cx, |view, cx| view.show_page(SettingsSection::About, cx));
         cx.run_until_parked();
     };
     let state = |text: LegalText, cx: &mut VisualTestContext| {
-        let open = view.read_with(cx, |view, _| view.legal_open(text));
-        assert_eq!(
-            drawn(&settings::legal_marker_selector(text, true), cx),
-            open,
-            "{text:?}: the marker points down only while unfolded"
-        );
-        assert_eq!(
-            drawn(&settings::legal_marker_selector(text, false), cx),
-            !open,
-            "{text:?}: the marker points right only while folded"
-        );
+        let open = view.read_with(cx, |view, cx| view.legal_open(text, cx));
         assert_eq!(
             drawn(&settings::legal_text_selector(text), cx),
             open,
-            "{text:?}: the text is drawn only while unfolded"
+            "{text:?}: the text is drawn only while unfolded (after collapse settles)"
         );
         open
     };
     let toggle = |text: LegalText, cx: &mut VisualTestContext| {
         to_end(cx);
         click(&settings::legal_summary_id(text), &fixture, cx);
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(200));
+        settle(&fixture, cx);
     };
 
     to_end(&mut cx);
@@ -933,20 +893,19 @@ fn a_click_on_a_legal_summary_unfolds_and_folds_its_text_alone(cx: &mut TestAppC
     assert!(!state(LegalText::License, &mut cx) && !state(LegalText::Privacy, &mut cx));
 }
 
-/// The tab order, the order of the drawing: the header's controls, the navigation links in
-/// order, then the controls of the page shown. Shift+Tab goes the same way back, also
-/// from a page a navigation link moved the focus to.
+/// The tab order: Back to library, the 8 navigation links in order, the controls of the
+/// page shown, and then the window controls overlay. Shift+Tab goes the same way back.
 #[gpui::test]
 fn tab_goes_through_the_header_the_navigation_and_then_the_page(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (window, mut cx) = open_settings(&fixture, cx);
     let view = settings_view(&window, &cx);
-    let (links, page, dark, privacy) = view.read_with(&cx, |view, _| {
+    let (links, page, dark, privacy) = view.read_with(&cx, |view, cx| {
         (
             SettingsSection::ALL.map(|section| view.nav_focus(section).clone()),
             view.page_focus().clone(),
             view.theme_focus(ThemeName::Dark).clone(),
-            view.legal_focus(LegalText::Privacy).clone(),
+            view.legal_focus(LegalText::Privacy, cx),
         )
     });
     /// Where the focus is.
@@ -1064,52 +1023,25 @@ fn tab_goes_through_the_header_the_navigation_and_then_the_page(cx: &mut TestApp
     );
 }
 
-/// The settings header is a floating island like the gallery's (ADR 0070): 10 px
-/// from the top and 20 px from the sides, `8 px` of padding around the heading block
-/// (`text-2xl leading-tight` 30 px, `mt-0.5`, and a `text-xs` description of 16 px
-/// line height) inside its 1 px border. The heading block starts at the padding.
+/// The Split-Pane topbar is 44 px tall beside the 232 px sidebar, with the scrollable
+/// canvas body directly underneath.
 #[gpui::test]
-fn the_settings_header_is_an_84_pixel_card(cx: &mut TestAppContext) {
-    use media_tagger_client::shell::settings_header;
-
+fn the_settings_split_pane_topbar_and_body_span_the_right_canvas(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (_window, mut cx) = open_settings(&fixture, cx);
-    let header = bounds(settings::HEADER_SELECTOR, &mut cx);
-    let heading = bounds(settings::HEADING_SELECTOR, &mut cx);
-    // 1 + 16 + 26 + 17 + 16 + 1.
-    assert_eq!(header.size.height, gpui::px(77.), "{header:?}");
-    // At most 1152 px wide and centred: (1440 - 1152) / 2 from the left.
-    let viewport = cx.update(|window, _| window.viewport_size());
-    let width =
-        (f32::from(viewport.width) - 2.0 * settings_header::SIDE).min(settings_header::MAX_WIDTH);
-    assert_eq!(header.size.width, gpui::px(width));
-    assert_eq!(
-        (header.left(), header.top()),
-        (
-            gpui::px((f32::from(viewport.width) - width) / 2.0),
-            gpui::px(settings_header::TOP)
-        )
-    );
-    // The heading starts at the padding, a `page_title` line.
-    assert_eq!(heading.top(), header.top() + gpui::px(17.));
-    assert_eq!(heading.size.height, gpui::px(26.));
-    // The page below starts under the header.
+    let sidebar = bounds(settings::SIDEBAR_SELECTOR, &mut cx);
+    let topbar = bounds(settings::TOPBAR_SELECTOR, &mut cx);
     let body = bounds(settings::BODY_SELECTOR, &mut cx);
-    assert_eq!(body.top(), header.bottom());
-
-    // A window at its minimum width keeps the header 24 px from both sides.
-    cx.simulate_resize(gpui::size(
-        gpui::px(media_tagger_gpui::window::WINDOW_MIN_SIZE.0),
-        gpui::px(900.0),
-    ));
-    settle(&fixture, &mut cx);
-    let header = bounds(settings::HEADER_SELECTOR, &mut cx);
-    assert_eq!(header.left(), gpui::px(settings_header::SIDE));
-    assert_eq!(
-        header.right(),
-        gpui::px(media_tagger_gpui::window::WINDOW_MIN_SIZE.0 - settings_header::SIDE)
-    );
-    assert_eq!(header.size.height, gpui::px(77.));
+    let viewport = cx.update(|window, _| window.viewport_size());
+    assert_eq!(sidebar.size.width, gpui::px(layout::SIDEBAR_WIDTH));
+    assert_eq!(sidebar.size.height, viewport.height);
+    assert_eq!(topbar.left(), sidebar.right());
+    assert_eq!(topbar.right(), viewport.width);
+    assert_eq!(topbar.size.height, gpui::px(layout::TOPBAR_HEIGHT));
+    assert_eq!(body.top(), topbar.bottom());
+    assert_eq!(body.left(), sidebar.right());
+    assert_eq!(body.right(), viewport.width);
+    assert_eq!(body.bottom(), viewport.height);
 }
 
 /// Rests the pointer on `selector` for the delay of a tooltip and says whether the
@@ -1132,8 +1064,7 @@ fn tooltip_on(selector: &str, text: &str, fixture: &Fixture, cx: &mut VisualTest
     cx.debug_bounds(leak(tooltip_selector(text))).is_some()
 }
 
-/// `title` of the Back button (`AppSettingsView`) and of a scan root's path
-/// (`ScanSettingsSection`): the whole path, which the row may cut short.
+/// Back to library button and scan root paths show their tooltips.
 #[gpui::test]
 fn the_back_button_and_the_root_paths_show_their_tooltips(cx: &mut TestAppContext) {
     use media_tagger_client::i18n::I18n;
@@ -1148,7 +1079,7 @@ fn the_back_button_and_the_root_paths_show_their_tooltips(cx: &mut TestAppContex
 
     assert!(tooltip_on(
         settings::BACK_ID,
-        &en.t("common.back"),
+        &en.t("tooltips.backToLibrary"),
         &fixture,
         &mut cx
     ));
@@ -1204,11 +1135,9 @@ fn the_page_and_an_unfolded_text_have_overlay_scrollbars(cx: &mut TestAppContext
     let rest = bar(&mut cx);
     assert_eq!(rest.opacity, 0.0);
     assert_eq!(rest.viewport, body);
-    let viewport = cx.update(|window, _| window.viewport_size());
-    assert_eq!(
-        body.right() - section.right(),
-        px(layout::columns(f32::from(viewport.width)).sections_right),
-        "no gutter is kept for the bar"
+    assert!(
+        body.right() - section.right() >= px(layout::CONTENT_PADDING_X - 0.5),
+        "content stays centered with horizontal padding and no scrollbar gutter"
     );
 
     // The wheel shows it.
@@ -1332,7 +1261,7 @@ fn the_page_and_an_unfolded_text_have_overlay_scrollbars(cx: &mut TestAppContext
             &mut cx,
         );
     }
-    assert!(view.read_with(&cx, |view, _| view.legal_open(LegalText::License)));
+    assert!(view.read_with(&cx, |view, cx| view.legal_open(LegalText::License, cx)));
     assert_eq!(text_offset(&mut cx), 0.0);
 }
 
@@ -1394,11 +1323,15 @@ fn the_palette_cards_are_one_tab_stop_driven_by_the_arrows(cx: &mut TestAppConte
             .read_with(cx, |shell, cx| shell.runtime().read(cx).model().palette())
             .unwrap()
     };
-    let (cards, dark, page) = view.read_with(&cx, |view, _| {
+    let (cards, dark, motion_first) = view.read_with(&cx, |view, cx| {
         (
             Palette::ALL.map(|palette| view.palette_focus(palette).clone()),
             view.theme_focus(ThemeName::Dark).clone(),
-            view.page_focus().clone(),
+            view.motion_control()
+                .read(cx)
+                .focus_handle(0)
+                .expect("System segment")
+                .clone(),
         )
     });
     let [indigo, primer, obsidian, teal_coral] = cards;
@@ -1407,8 +1340,8 @@ fn the_palette_cards_are_one_tab_stop_driven_by_the_arrows(cx: &mut TestAppConte
     focus(&indigo, &mut cx);
     press("tab", &fixture, &mut cx);
     assert!(
-        !cx.update(|window, cx| page.contains_focused(window, cx)),
-        "Tab leaves the group and the page, its last control"
+        focused(&motion_first, &mut cx),
+        "Tab leaves the palette group for the Motion segmented control"
     );
     press("shift-tab", &fixture, &mut cx);
     assert!(
@@ -1449,7 +1382,7 @@ fn the_palette_cards_are_one_tab_stop_driven_by_the_arrows(cx: &mut TestAppConte
 }
 
 /// A click on a palette card draws the whole window in that palette: the active theme
-/// of the window, the logo of the header and the checked card follow the click, and the
+/// of the window, the About brand logo, and the checked card follow the click, and the
 /// mode stays the same; the choice is saved.
 #[gpui::test]
 fn a_click_on_a_palette_card_recolours_the_window_and_changes_the_logo(cx: &mut TestAppContext) {
@@ -1459,10 +1392,6 @@ fn a_click_on_a_palette_card_recolours_the_window_and_changes_the_logo(cx: &mut 
     let fixture = Fixture::with_root();
     let (window, mut cx) = open_settings(&fixture, cx);
     let view = settings_view(&window, &cx);
-    assert!(drawn(
-        &settings::header_logo_selector(Palette::Indigo),
-        &mut cx
-    ));
 
     for palette in [
         Palette::TealCoral,
@@ -1481,26 +1410,146 @@ fn a_click_on_a_palette_card_recolours_the_window_and_changes_the_logo(cx: &mut 
             "the window draws in {palette:?}"
         );
         assert_eq!(fixture.prefs.load().palette_or_default(), palette);
+
+        view.update(&mut cx, |view, cx| {
+            view.show_page(SettingsSection::About, cx)
+        });
+        settle(&fixture, &mut cx);
         for other in Palette::ALL {
             assert_eq!(
-                drawn(&settings::header_logo_selector(other), &mut cx),
+                drawn(&settings::about_logo_selector(other), &mut cx),
                 other == palette,
-                "the header's logo is {palette:?}'s, not {other:?}'s"
+                "the About brand logo is {palette:?}'s, not {other:?}'s"
             );
         }
     }
 }
 
-/// A page starts below the header of design v2, by the page's top padding.
+/// Appearance -> Motion segmented control switches `System | Reduce | Full`, updates
+/// `ui::motion::effective_reduce_motion`, and persists to `PrefsStore`.
 #[gpui::test]
-fn a_page_starts_below_the_header(cx: &mut TestAppContext) {
+fn motion_preference_segmented_control_updates_runtime_and_persists(cx: &mut TestAppContext) {
+    use media_tagger_gpui::ui::motion;
+
+    let fixture = Fixture::with_root();
+    let (window, mut cx) = open_settings(&fixture, cx);
+    let view = settings_view(&window, &cx);
+    view.update(&mut cx, |view, cx| {
+        view.show_page(SettingsSection::Appearance, cx)
+    });
+    settle(&fixture, &mut cx);
+
+    assert!(drawn(settings::MOTION_CONTROL_SELECTOR, &mut cx));
+    let current = |cx: &VisualTestContext| {
+        window
+            .read_with(cx, |shell, cx| shell.runtime().read(cx).model().motion())
+            .unwrap()
+    };
+    assert_eq!(current(&cx), MotionPreference::System);
+
+    let system_handle = view.read_with(&cx, |view, cx| {
+        view.motion_control()
+            .read(cx)
+            .focus_handle(0)
+            .expect("System segment")
+            .clone()
+    });
+    focus(&system_handle, &mut cx);
+    press("right", &fixture, &mut cx);
+    assert_eq!(current(&cx), MotionPreference::Reduce);
+    assert_eq!(
+        fixture.prefs.load().motion_or_default(),
+        MotionPreference::Reduce
+    );
+    assert!(cx.update(|_, cx| motion::effective_reduce_motion(cx)));
+
+    press("right", &fixture, &mut cx);
+    assert_eq!(current(&cx), MotionPreference::Full);
+    assert_eq!(
+        fixture.prefs.load().motion_or_default(),
+        MotionPreference::Full
+    );
+    assert!(!cx.update(|_, cx| motion::effective_reduce_motion(cx)));
+
+    press("right", &fixture, &mut cx);
+    assert_eq!(current(&cx), MotionPreference::System);
+    assert_eq!(
+        fixture.prefs.load().motion_or_default(),
+        MotionPreference::System
+    );
+}
+
+/// Switching settings pages starts the `110ms` cross-reveal when motion is enabled,
+/// settles cleanly after `110ms`, and snaps in `0ms` under `MotionPreference::Reduce`.
+#[gpui::test]
+fn page_switch_uses_ui_transition_and_snaps_under_reduced_motion(cx: &mut TestAppContext) {
+    use std::time::Duration;
+
+    let fixture = Fixture::with_root();
+    let (window, mut cx) = open_settings(&fixture, cx);
+    let view = settings_view(&window, &cx);
+
+    send(
+        &window,
+        RuntimeInput::SetMotionPreference(MotionPreference::Full),
+        &mut cx,
+    );
+    settle(&fixture, &mut cx);
+    assert!(
+        !view.read_with(&cx, |view, _| view.page_transition_active()),
+        "initial settled page has no transition running"
+    );
+
+    click(
+        &settings::nav_link_id(SettingsSection::Appearance),
+        &fixture,
+        &mut cx,
+    );
+    assert!(view.read_with(&cx, |view, _| view.page_transition_active()));
+
+    cx.executor().advance_clock(Duration::from_millis(120));
+    settle(&fixture, &mut cx);
+    assert!(
+        !view.read_with(&cx, |view, _| view.page_transition_active()),
+        "transition settles cleanly after 110ms"
+    );
+
+    // Reduced motion: instant snap, zero transition frames.
+    send(
+        &window,
+        RuntimeInput::SetMotionPreference(MotionPreference::Reduce),
+        &mut cx,
+    );
+    settle(&fixture, &mut cx);
+    click(
+        &settings::nav_link_id(SettingsSection::Language),
+        &fixture,
+        &mut cx,
+    );
+    assert!(
+        !view.read_with(&cx, |view, _| view.page_transition_active()),
+        "reduced motion starts no page transition"
+    );
+}
+
+/// With zero attached folders, Scan settings renders the shared `EmptyState`.
+#[gpui::test]
+fn scan_settings_shows_empty_state_with_zero_roots(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_roots(&[]);
+    let (_window, mut cx) = open_settings(&fixture, cx);
+    assert!(drawn(settings::SCAN_EMPTY_SELECTOR, &mut cx));
+}
+
+/// A page starts below the Split-Pane topbar, by the content's top padding (`44 + 12 = 56px`).
+#[gpui::test]
+fn a_page_starts_below_the_topbar(cx: &mut TestAppContext) {
     let fixture = Fixture::with_root();
     let (_window, mut cx) = open_settings(&fixture, cx);
-    let header = bounds(settings::HEADER_SELECTOR, &mut cx);
+    let topbar = bounds(settings::TOPBAR_SELECTOR, &mut cx);
     let scan = bounds(&settings::section_id(SettingsSection::Scan), &mut cx);
     assert_eq!(scan.top(), gpui::px(navigation::PAGE_TOP));
     assert_eq!(
-        scan.top() - header.bottom(),
-        gpui::px(media_tagger_client::shell::settings_header::BODY_PADDING_TOP)
+        scan.top() - topbar.bottom(),
+        gpui::px(layout::CONTENT_PADDING_TOP)
     );
 }

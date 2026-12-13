@@ -1,9 +1,9 @@
 # 0086: Docked 2-row gallery header, split settings, and lightbox popover inspector
 
-- Status: Accepted (Gallery & Chrome implemented in Stage 3; Lightbox implemented in Stage 4; Settings section to follow in Stage 5)
+- Status: Accepted (Gallery & Chrome implemented in Stage 3; Lightbox implemented in Stage 4; Settings Split-Pane implemented in Stage 5)
 - Date: 2026-12-12
 - Areas: GPUI interface, window decorations, gallery, search, bulk dock, lightbox, settings
-- Related: [ADR 0069](0069-gpui-lightbox-pointer-leaves-the-arrows-to-the-results.md), [ADR 0070](0070-gpui-floating-header-and-rounded-window.md), [ADR 0085](0085-design-v3-precision-studio-tokens-inter-and-motion.md), [gpui-architecture.md](../frontend/gpui-architecture.md), [library-query-and-gallery.md](../subsystems/library-query-and-gallery.md), [lightbox.md](../subsystems/lightbox.md)
+- Related: [ADR 0069](0069-gpui-lightbox-pointer-leaves-the-arrows-to-the-results.md), [ADR 0070](0070-gpui-floating-header-and-rounded-window.md), [ADR 0075](0075-settings-show-one-page-at-a-time.md), [ADR 0085](0085-design-v3-precision-studio-tokens-inter-and-motion.md), [gpui-architecture.md](../frontend/gpui-architecture.md), [library-query-and-gallery.md](../subsystems/library-query-and-gallery.md), [lightbox.md](../subsystems/lightbox.md), [settings-operations.md](../subsystems/settings-operations.md)
 
 ## Context
 
@@ -13,7 +13,7 @@ With Design System v3.1 (Precision Studio, [ADR 0085](0085-design-v3-precision-s
 
 1. **Gallery header & chrome.** A floating island with horizontal margins wastes vertical space above the first row, requires a separate `drag_strip` and `GridGeometry::cover` offset accounting across layout, scrollbar, timeline, and rectangle selection, and bundles `Settings` into a shared pill (`workspace-cluster`) alongside window controls.
 2. **1:1 gallery density & direct hover actions.** Wide `16px` tile gaps and `24px` margins reduce gallery density, while requiring users to enter bulk mode or open the lightbox just to select or favorite a single item adds friction.
-3. **Lightbox (Stage 4) & Settings (Stage 5).** Stage 4 replaces the Lightbox's v2 chrome and sidebar-embedded delete confirmation with a darkroom stage, consolidated bottom Action Rail, integrated video bar, anchored Delete Confirmation popover, and `328px` disclosure-driven Inspector sidebar; Stage 5 will complete the split-view Settings layout under this ADR.
+3. **Lightbox (Stage 4) & Settings (Stage 5).** Stage 4 replaces the Lightbox's v2 chrome and sidebar-embedded delete confirmation with a darkroom stage, consolidated bottom Action Rail, integrated video bar, anchored Delete Confirmation popover, and `328px` disclosure-driven Inspector sidebar; Stage 5 replaces the three floating Settings cards with a full-height Split-Pane (`232px` grouped rail + `740px` fluid canvas), adds the Motion preference switch in Appearance, moves Language to a 2-column 11-language grid, and aligns all seven non-Tags settings pages to v3.1 action hierarchy.
 
 ## Options considered
 
@@ -62,9 +62,28 @@ With Design System v3.1 (Precision Studio, [ADR 0085](0085-design-v3-precision-s
   - **Tagging:** header with pluralized `N tags` counter and `Collapse all`/`Expand all` toggle (`>= 1` category), quick category filter (`>= 2` categories), collapsible category buckets with `TagChipSize::Editor (24px)`, `TagNotice::Elsewhere`, and save error alerts.
   - **Information:** pinned at the sidebar foot outside the scroll area on shared `ui::disclosure::Disclosure` (`DisclosureStyle::Flush`, collapsed by default) with a 2-column mono metadata table (Tier 3 mono path tooltip) and `Copy full path` (`1600ms` confirmation).
 
-### Settings (Stage 5, pending)
+### Settings Split-Pane (Stage 5)
 
-- **Settings (Stage 5):** Split-view Settings layout with `chrome::window_controls_overlay(...)` on the canvas top-right will be documented here when Stage 5 lands.
+- **Full-height Split-Pane frame (`shell.rs`, `settings/{navigation,layout}.rs`, `views/settings.rs`).**
+  - `shell::settings_header` and the three v2 floating cards (header card, navigation card, page card) are removed.
+  - **Left navigation rail (`232px`, `bg_sidebar`, `border-r: border_subtle`):**
+    - Top `44px` drag / double-click-maximize band with a `28px` Ghost `← Back to library` button (Tier 1 tooltip carrying the `Esc` shortcut hint).
+    - Three grouped sections (`SettingsGroup`, D13): **General** (`Scan`, `Appearance`, `Language`), **Library** (`Tags`, `Duplicates`, `ImportExport`), **System** (`Danger`, `About`).
+    - `32px` links (`RADII.sm: 6px`, `label_md`, `15px` icon); the active link renders `bg_elevated`, `1px border_subtle`, and a `2px` left `accent` bar; an inactive page with a running operation shows a quiet right spinner (`page_busy`) with a Tier 2 tooltip.
+    - Applies explicit `rounded_tl`/`rounded_bl(px(shape.radius))` when `WindowShape::ROUNDED` is active.
+  - **Right fluid canvas (`flex_1`, `bg_canvas`, `OverlayScrollbar`):**
+    - Top `44px` drag / double-click-maximize bar with `chrome::window_controls_overlay(...)` placed top-right (rendered after the body so Tab flows Sidebar -> Page controls -> Window controls), and explicit `rounded_tr`/`rounded_br(px(shape.radius))` when `WindowShape::ROUNDED` is active.
+    - Centered content column (`max-width: 740px`, `px: 40px`, `pt: 12px`, `pb: 64px`, `PAGE_TOP = 56px`): `page_title` (`20/26 600`) + `body_sm` description on the left, at most one `Primary` CTA on the right.
+    - Grouped cards (`bg_surface`, `1px border_subtle`, `RADII.md: 8px`) separate rows with `1px border_subtle` hairlines and explicit `rounded_t`/`rounded_b(RADII.md)` on first/last rows.
+    - Page switches jump immediately to the top ([ADR 0075](0075-settings-show-one-page-at-a-time.md)) and run a `110ms` cross-reveal (`opacity 0.6 -> 1`, `top +3px -> 0`) registering `hooks::busy_for(Busy::UiTransition, duration)` (`0ms` snap with zero `Busy::UiTransition` under `effective_reduce_motion(cx)`).
+- **Seven settings pages (D4, D7, D8, D13):**
+  - **Scan:** Primary `+ Choose folder`; root rows with `On startup` Switch, Ghost `Rescan`, and `DangerSubtle` `Remove` (opening flush confirmation modal with mono path); `>3` roots collapse under `Show more`/`Show less`; 0 roots render shared `EmptyState`; `Thumbnails & indexing` uses `Badge` pills for `ffmpeg`/`ffprobe`, `4px` progress bar, and `DangerSubtle` `Stop`.
+  - **Appearance:** Light/Dark cards with dynamic active-palette window miniatures; 4 palette cards with palette logo and 3 swatches; **Motion** section with `SegmentedControl` (`System | Reduce | Full`) wired to `RuntimeInput::SetMotionPreference`.
+  - **Language:** Combobox removed; all 11 languages render in a single 2-column grouped card (native label + English subtitle + `IconName::Check` for the active language, roving arrow/Home/End keyboard navigation, deterministic E2E targets `@control:settings-language-<code>`).
+  - **Duplicate manager & Resolver (`views/settings/duplicates.rs`):** Page with Primary `Start` CTA and last scan summary; `780px` flush Resolver modal (`RADII.lg`, sticky header, `Badge` summary, `READY` badge, `72×54` preview, `30px` rename field, `IconName::Sparkles` on Generate UUID, `DangerSubtle`/`DangerSolid` delete toggle, flush delete confirmation modal).
+  - **Import / Export (`views/settings/import_export.rs`):** Two grouped cards (`Metadata (ZIP / CSV)` with Primary Export + Secondary Import; `Full database backup` with Secondary Export + `DangerSubtle` Restore -> flush overwrite confirmation modal).
+  - **Danger zone:** `danger_border` + `danger_subtle` card with `DangerSolid` `Clear library` -> flush confirmation modal.
+  - **About:** Brand header, 3 metadata rows, external link buttons preserving `opener` ([ADR 0052](0052-gpui-about-links-open-through-an-opener-that-answers.md)) with full-width `Alert` fallback, and 2 legal sections (`License`, `Privacy`) migrated from private `disclosure_marker` to shared `ui::disclosure::Disclosure` while preserving `@button:settings.about.{fullLicense,privacy}`.
 
 ## Consequences
 
@@ -74,3 +93,5 @@ With Design System v3.1 (Precision Studio, [ADR 0085](0085-design-v3-precision-s
 - `RuntimeInput::ToggleAssetFavorite(i64)` uses a dedicated runtime ticket range (`RUNTIME_TICKET_BASE = 1 << 58`) below `SETTINGS_TICKET_BASE` so direct tile favorite toggles settle without leaking into `AppRuntime::take_library_events` while still emitting `LibraryEvent::Committed` to all embedded models.
 - `DeleteConfirm::locks_sidebar()` is removed; opening Delete Confirmation from the Action Rail never forces a collapsed sidebar or narrow drawer open, and Escape from the popover restores focus directly to `dialog_focus` ([ADR 0069](0069-gpui-lightbox-pointer-leaves-the-arrows-to-the-results.md)).
 - The Media Group section exposes `@control:lightbox-media-group-toggle` so E2E tests and users can expand unassigned items cleanly while grouped items auto-expand on selection.
+- `shell::settings_header` and the Language combobox are removed; the Language page exposes 11 deterministic `@control:settings-language-<code>` targets, while `Target::LanguageField` stays in `probe.rs` until Stage 7 updates the E2E `appearance` spec.
+- Both Split-Pane columns (`sidebar` and `canvas`) explicitly round their outer corners (`rounded_tl`/`rounded_bl` on the rail, `rounded_tr`/`rounded_br` on the canvas) whenever `WindowShape::ROUNDED` is active.

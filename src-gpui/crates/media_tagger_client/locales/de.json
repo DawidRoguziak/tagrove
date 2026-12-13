@@ -335,8 +335,6 @@
   },
   "settings": {
     "page": {
-      "heading": "Einstellungen",
-      "description": "Darstellung, Bibliotheksquellen und Anwendungsdaten verwalten.",
       "busy": "{{section}}: Vorgang läuft"
     },
     "appearance": {
@@ -347,6 +345,14 @@
         "ariaLabel": "Thema auswählen",
         "light": "Hell",
         "dark": "Dunkel"
+      },
+      "motion": {
+        "label": "Bewegung",
+        "ariaLabel": "Bewegungseinstellung wählen",
+        "description": "Steuert Übergänge von Bereichen und Steuerelementen in der Oberfläche.",
+        "system": "System",
+        "reduce": "Reduziert",
+        "full": "Voll"
       }
     },
     "palette": {
@@ -385,7 +391,10 @@
       "rescanDescription": "Aktualisiere die Bibliothek aus den eingebundenen Ordnern.",
       "thumbnailsDescription": "Erzeuge Vorschaubilder für schnelleres Durchsuchen.",
       "videoToolAvailable": "{{tool}}: verfügbar",
-      "videoToolUnavailable": "{{tool}}: nicht verfügbar"
+      "videoToolUnavailable": "{{tool}}: nicht verfügbar",
+      "indexingHeading": "Vorschaubilder & Indizierung",
+      "noPathsDescription": "Wählen Sie einen Ordner, um die Indizierung Ihrer Bibliothek zu starten.",
+      "retryFailedDescription": "Erstellt Vorschaubilder nur für Elemente mit vorherigem Fehler erneut."
     },
     "importExport": {
       "heading": "Import / Export",
@@ -395,12 +404,17 @@
       "importDbBundle": "DB + Vorschaubilder importieren",
       "hint": "Der Import fügt Tags hinzu und setzt Favoriten und Gruppen für alle indexierten Dateien gleichen Namens, unabhängig von Groß- und Kleinschreibung. Leere Favoritenfelder behalten den Wert; leere Gruppenfelder löschen ihn. Tag-Definitionen aus einem ZIP füllen nur Lücken: vorhandene Kategorien, Farben, Symbole und Meta-Tags bleiben. Der Datenbankimport ersetzt Datenbank und Vorschaubilder.",
       "csvDescription": "Übertrage Tags, Tag-Definitionen (Kategorien, Farben, Symbole, Meta-Tags) und Dateimetadaten als ZIP-Archiv mit CSV-Dateien. Eine einzelne CSV-Datei einer früheren Version lässt sich weiterhin importieren.",
-      "bundleDescription": "Sichere die Bibliothek und ihre Vorschaubilder oder stelle sie wieder her."
+      "bundleDescription": "Sichere die Bibliothek und ihre Vorschaubilder oder stelle sie wieder her.",
+      "description": "Übertragen Sie Metadaten-Archive oder sichern und stellen Sie die gesamte Bibliothek wieder her.",
+      "metadataHeading": "Metadaten (ZIP / CSV)",
+      "backupHeading": "Vollständige Datenbanksicherung"
     },
     "danger": {
       "heading": "Gefahrenbereich",
       "clearLibrary": "Alle Vorschaubilder, indizierten Assets und Scanpfade entfernen",
-      "hint": "Das Leeren der Bibliothek entfernt Index, Vorschaubilder und Scanpfade. Die ursprünglichen Mediendateien bleiben unverändert."
+      "hint": "Das Leeren der Bibliothek entfernt Index, Vorschaubilder und Scanpfade. Die ursprünglichen Mediendateien bleiben unverändert.",
+      "description": "Unumkehrbare Wartungsaktionen. Destruktive Aktionen erfordern immer eine Bestätigung.",
+      "clearTitle": "Bibliotheksdatenbank leeren"
     },
     "duplicates": {
       "heading": "Duplikat-Manager",
@@ -423,7 +437,6 @@
       "queuedReady": "Änderungen in Warteschlange: {{count}}. Bereit zur Anwendung.",
       "noGroups": "Keine Duplikatgruppen gefunden.",
       "readyBadge": "Bereit",
-      "resolve": "Lösen",
       "pendingRename": "Ausstehend: umbenennen zu {{name}}",
       "pendingDelete": "Ausstehend: Datei löschen",
       "pendingNone": "Ausstehend: keine",
@@ -432,7 +445,8 @@
       "queueRename": "Umbenennung vormerken",
       "queueDelete": "Löschen vormerken",
       "unmarkDelete": "Löschen-Markierung entfernen",
-      "clearAction": "Aktion löschen"
+      "clearAction": "Aktion löschen",
+      "lastScanTitle": "Letzter Duplikat-Scan"
     },
     "dialogs": {
       "clearLibrary": {
@@ -600,7 +614,11 @@
       "rights": "Sie dürfen Tagrove unter den Bedingungen der Lizenz GPL-3.0-or-later ändern und weitergeben. Soweit gesetzlich zulässig, wird keine Gewährleistung übernommen.",
       "fileSafety": "Tagrove kann Dateien ändern und dauerhaft löschen. Sichern Sie Ihre Medien und Bibliothek, bevor Sie Änderungen vornehmen.",
       "fullLicense": "Vollständige GPL-Lizenz · Englisch",
-      "privacy": "Datenschutzhinweise · Englisch"
+      "privacy": "Datenschutzhinweise · Englisch",
+      "applicationHeading": "Anwendung",
+      "linksHeading": "Links",
+      "legalHeading": "Rechtliches",
+      "localOnly": "Nur lokal"
     },
     "tags": {
       "heading": "Tags",
@@ -709,6 +727,11 @@
         "deleteMessage": "Der Tag „{{name}}“ wird von allen Medien entfernt, die ihn haben (Medien: {{count}}), zusammen mit seinen Farben, seinem Symbol und seinen Meta-Tags. Dies kann nicht rückgängig gemacht werden.",
         "delete": "Löschen"
       }
+    },
+    "nav": {
+      "general": "Allgemein",
+      "library": "Bibliothek",
+      "system": "System"
     }
   },
   "validation": {

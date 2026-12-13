@@ -335,8 +335,6 @@
   },
   "settings": {
     "page": {
-      "heading": "Settings",
-      "description": "Manage appearance, library sources and application data.",
       "busy": "{{section}}: operation running"
     },
     "appearance": {
@@ -347,6 +345,14 @@
         "ariaLabel": "Select theme",
         "light": "Light",
         "dark": "Dark"
+      },
+      "motion": {
+        "label": "Motion",
+        "ariaLabel": "Select motion preference",
+        "description": "Control panel and control transitions across the workspace.",
+        "system": "System",
+        "reduce": "Reduce",
+        "full": "Full"
       }
     },
     "palette": {
@@ -385,7 +391,10 @@
       "rescanDescription": "Refresh the library from your attached folders.",
       "thumbnailsDescription": "Generate previews for faster browsing.",
       "videoToolAvailable": "{{tool}}: available",
-      "videoToolUnavailable": "{{tool}}: not available"
+      "videoToolUnavailable": "{{tool}}: not available",
+      "indexingHeading": "Thumbnails & indexing",
+      "noPathsDescription": "Choose a folder to start indexing your media library.",
+      "retryFailedDescription": "Re-attempt preview generation only for assets that previously failed."
     },
     "importExport": {
       "heading": "Import / Export",
@@ -395,12 +404,17 @@
       "importDbBundle": "Import DB + thumbnails",
       "hint": "An import adds tags and applies favorite and group values to all indexed files with the same name, ignoring case. Blank favorite cells keep the current value; blank group fields clear it. Tag definitions in a ZIP only fill gaps: existing categories, colours, icons and meta-tags stay. Database import replaces the database and thumbnails.",
       "csvDescription": "Transfer tags, tag definitions (categories, colours, icons, meta-tags) and file metadata as a ZIP of CSV files. A single CSV from an earlier version still imports.",
-      "bundleDescription": "Save or restore the library and its thumbnails."
+      "bundleDescription": "Save or restore the library and its thumbnails.",
+      "description": "Transfer portable metadata archives or back up and restore the entire library.",
+      "metadataHeading": "Metadata (ZIP / CSV)",
+      "backupHeading": "Full database backup"
     },
     "danger": {
       "heading": "Danger zone",
       "clearLibrary": "Remove all thumbnails, indexed assets and scan paths",
-      "hint": "Clearing the library removes its index, thumbnails and scan paths. It leaves original media files unchanged."
+      "hint": "Clearing the library removes its index, thumbnails and scan paths. It leaves original media files unchanged.",
+      "description": "Irreversible maintenance operations. Destructive actions always require confirmation.",
+      "clearTitle": "Clear library database"
     },
     "duplicates": {
       "heading": "Duplicate manager",
@@ -423,7 +437,6 @@
       "queuedReady": "Queued changes: {{count}}. Ready to apply.",
       "noGroups": "No duplicate groups found.",
       "readyBadge": "Ready",
-      "resolve": "Resolve",
       "pendingRename": "Pending: rename to {{name}}",
       "pendingDelete": "Pending: delete file",
       "pendingNone": "Pending: none",
@@ -432,7 +445,8 @@
       "queueRename": "Queue rename",
       "queueDelete": "Queue delete",
       "unmarkDelete": "Unmark delete",
-      "clearAction": "Clear action"
+      "clearAction": "Clear action",
+      "lastScanTitle": "Last duplicate scan"
     },
     "dialogs": {
       "clearLibrary": {
@@ -600,7 +614,11 @@
       "rights": "You may modify and redistribute Tagrove under the GPL-3.0-or-later license. There is no warranty to the extent permitted by law.",
       "fileSafety": "Tagrove can change and permanently delete files. Back up your media and library before making changes.",
       "fullLicense": "Full GPL license · English",
-      "privacy": "Privacy notice · English"
+      "privacy": "Privacy notice · English",
+      "applicationHeading": "Application",
+      "linksHeading": "Links",
+      "legalHeading": "Legal",
+      "localOnly": "Local-only"
     },
     "tags": {
       "heading": "Tags",
@@ -709,6 +727,11 @@
         "deleteMessage": "The tag \"{{name}}\" will be removed from every medium that has it (media: {{count}}), together with its colours, icon and meta-tags. This cannot be undone.",
         "delete": "Delete"
       }
+    },
+    "nav": {
+      "general": "General",
+      "library": "Library",
+      "system": "System"
     }
   },
   "validation": {

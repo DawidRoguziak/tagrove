@@ -335,8 +335,6 @@
   },
   "settings": {
     "page": {
-      "heading": "Impostazioni",
-      "description": "Gestisci aspetto, origini della libreria e dati dell’applicazione.",
       "busy": "{{section}}: operazione in corso"
     },
     "appearance": {
@@ -347,6 +345,14 @@
         "ariaLabel": "Seleziona tema",
         "light": "Chiaro",
         "dark": "Scuro"
+      },
+      "motion": {
+        "label": "Movimento",
+        "ariaLabel": "Seleziona preferenza movimento",
+        "description": "Controlla le transizioni di pannelli e controlli nell'interfaccia.",
+        "system": "Sistema",
+        "reduce": "Ridotto",
+        "full": "Completo"
       }
     },
     "palette": {
@@ -385,7 +391,10 @@
       "rescanDescription": "Aggiorna la libreria dalle cartelle collegate.",
       "thumbnailsDescription": "Genera anteprime per sfogliare i file più velocemente.",
       "videoToolAvailable": "{{tool}}: disponibile",
-      "videoToolUnavailable": "{{tool}}: non disponibile"
+      "videoToolUnavailable": "{{tool}}: non disponibile",
+      "indexingHeading": "Miniature e indicizzazione",
+      "noPathsDescription": "Scegli una cartella per iniziare a indicizzare la libreria multimediale.",
+      "retryFailedDescription": "Riprova la generazione delle anteprime solo per gli elementi non riusciti."
     },
     "importExport": {
       "heading": "Importa / Esporta",
@@ -395,12 +404,17 @@
       "importDbBundle": "Importa DB + miniature",
       "hint": "L’importazione aggiunge tag e applica preferiti e gruppi a tutti i file indicizzati con lo stesso nome, ignorando maiuscole e minuscole. Un campo preferito vuoto mantiene il valore; i campi gruppo vuoti lo cancellano. Le definizioni dei tag di uno ZIP completano solo ciò che manca: categorie, colori, icone e meta-tag esistenti restano. L’importazione del database sostituisce database e miniature.",
       "csvDescription": "Trasferisci tag, definizioni dei tag (categorie, colori, icone, meta-tag) e metadati dei file in un ZIP di file CSV. Un singolo CSV di una versione precedente si importa ancora.",
-      "bundleDescription": "Salva o ripristina la libreria e le sue miniature."
+      "bundleDescription": "Salva o ripristina la libreria e le sue miniature.",
+      "description": "Trasferisci archivi di metadati o esegui il backup e il ripristino dell'intera libreria.",
+      "metadataHeading": "Metadati (ZIP / CSV)",
+      "backupHeading": "Backup completo del database"
     },
     "danger": {
       "heading": "Zona pericolosa",
       "clearLibrary": "Rimuovi tutte le miniature, risorse indicizzate e percorsi di scansione",
-      "hint": "Lo svuotamento della libreria rimuove indice, miniature e percorsi di scansione. I file multimediali originali restano invariati."
+      "hint": "Lo svuotamento della libreria rimuove indice, miniature e percorsi di scansione. I file multimediali originali restano invariati.",
+      "description": "Operazioni di manutenzione irreversibili. Le azioni distruttive richiedono sempre conferma.",
+      "clearTitle": "Svuota database della libreria"
     },
     "duplicates": {
       "heading": "Gestore duplicati",
@@ -423,7 +437,6 @@
       "queuedReady": "Modifiche in coda: {{count}}. Pronte da applicare.",
       "noGroups": "Nessun gruppo duplicato trovato.",
       "readyBadge": "Pronto",
-      "resolve": "Risolvi",
       "pendingRename": "In attesa: rinomina in {{name}}",
       "pendingDelete": "In attesa: elimina file",
       "pendingNone": "In attesa: nessuna",
@@ -432,7 +445,8 @@
       "queueRename": "Accoda rinomina",
       "queueDelete": "Accoda eliminazione",
       "unmarkDelete": "Annulla eliminazione",
-      "clearAction": "Cancella azione"
+      "clearAction": "Cancella azione",
+      "lastScanTitle": "Ultima scansione duplicati"
     },
     "dialogs": {
       "clearLibrary": {
@@ -600,7 +614,11 @@
       "rights": "Puoi modificare e ridistribuire Tagrove secondo i termini della licenza GPL-3.0-or-later. Non viene fornita alcuna garanzia nei limiti consentiti dalla legge.",
       "fileSafety": "Tagrove può modificare ed eliminare definitivamente i file. Esegui un backup dei contenuti multimediali e della libreria prima di apportare modifiche.",
       "fullLicense": "Testo completo della GPL · inglese",
-      "privacy": "Informativa sulla privacy · inglese"
+      "privacy": "Informativa sulla privacy · inglese",
+      "applicationHeading": "Applicazione",
+      "linksHeading": "Collegamenti",
+      "legalHeading": "Note legali",
+      "localOnly": "Solo locale"
     },
     "tags": {
       "heading": "Tag",
@@ -709,6 +727,11 @@
         "deleteMessage": "Il tag «{{name}}» verrà rimosso da tutti i media che lo hanno (media: {{count}}), insieme a colori, icona e meta-tag. L'operazione non può essere annullata.",
         "delete": "Elimina"
       }
+    },
+    "nav": {
+      "general": "Generali",
+      "library": "Libreria",
+      "system": "Sistema"
     }
   },
   "validation": {

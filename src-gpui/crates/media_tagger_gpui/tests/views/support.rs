@@ -94,6 +94,7 @@ pub mod shell_helpers {
                     palette: Default::default(),
                     language: Language::En,
                     motion: Default::default(),
+                    tutorial_completed: true,
                 },
                 backend: self.backend.clone(),
                 prefs: self.prefs.clone(),

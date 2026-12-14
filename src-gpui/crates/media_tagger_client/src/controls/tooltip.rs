@@ -1107,6 +1107,14 @@ pub const TOOLTIP_SITES: &[TooltipSite] = &[
     ),
     site(
         "views/lightbox/sidebar.rs",
+        "media-group-summary",
+        Data("the media group key summary on the collapsed disclosure"),
+        None,
+        Left,
+        3,
+    ),
+    site(
+        "views/lightbox/sidebar.rs",
         "copy-media-group",
         Keys(&[
             "tooltips.copyGroupKey",
@@ -1601,7 +1609,7 @@ pub const TOOLTIP_SITES: &[TooltipSite] = &[
     site(
         "views/tag_list.rs",
         "open-tag-list",
-        Keys(&["tagList.open"]),
+        Keys(&["tooltips.browseAllTags"]),
         Some("tooltips.browseAllTagsHint"),
         Bottom,
         2,
@@ -1626,6 +1634,15 @@ pub const TOOLTIP_SITES: &[TooltipSite] = &[
         Some("tooltips.tagListChipHint"),
         Top,
         2,
+    ),
+    // Onboarding tutorial modal
+    site(
+        "views/tutorial.rs",
+        "play-pause",
+        Keys(&["tutorial.play", "tutorial.pause"]),
+        None,
+        Top,
+        1,
     ),
 ];
 

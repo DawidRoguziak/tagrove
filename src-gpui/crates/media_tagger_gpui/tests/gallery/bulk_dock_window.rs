@@ -172,6 +172,7 @@ impl Fixture {
                 palette: Default::default(),
                 language: Language::En,
                 motion: Default::default(),
+                tutorial_completed: true,
             },
             backend: self.backend.clone(),
             prefs: Arc::new(MemoryPrefsStore::default()),
@@ -1704,4 +1705,95 @@ fn escape_collapsing_bulk_dock_restores_focus_to_gallery(cx: &mut TestAppContext
         grid_focused,
         "Escape collapsing the bulk dock must restore focus to Gallery"
     );
+}
+
+/// Regression: during the 110ms Bulk Mode closing fade-out, the dock is inert:
+/// debug selectors are omitted, clicking or pressing Enter/Space on `×` does not
+/// re-toggle bulk mode back on, and focus returns to the gallery grid immediately.
+#[gpui::test]
+fn closing_bulk_dock_ignores_click_and_enter_during_fade_out_and_restores_focus(
+    cx: &mut TestAppContext,
+) {
+    use std::time::Duration;
+
+    let fixture = Fixture::library();
+    let (window, mut cx) = open(&fixture, cx);
+
+    // Case 1: mouse click on `×` followed by a second click mid-fade-out.
+    click(gallery::BULK_TOGGLE_ID, &fixture, &mut cx);
+    let exit_center = shown(bulk_dock::EXIT_MODE_ID, &mut cx).center();
+    cx.simulate_click(exit_center, Modifiers::none());
+    settle_instant(&fixture, &mut cx);
+
+    let view = gallery_view(&window, &cx);
+    assert!(
+        !runtime(&window, &cx).read_with(&cx, |rt, _| rt.model().selection().enabled()),
+        "clicking × exits bulk mode"
+    );
+    assert!(
+        view.read_with(&cx, |view, cx| view.dock_mount_animating(cx)),
+        "exit starts the 110ms fade-out animation"
+    );
+    assert!(cx.debug_bounds(bulk_dock::PANEL_SELECTOR).is_none());
+    assert!(cx.debug_bounds(bulk_dock::CHIP_SELECTOR).is_none());
+    assert!(cx.debug_bounds(bulk_dock::EXIT_MODE_ID).is_none());
+
+    // Mid-fade-out (50ms): clicking the fading × position must not re-open bulk mode.
+    cx.executor().advance_clock(Duration::from_millis(50));
+    settle_instant(&fixture, &mut cx);
+    assert!(view.read_with(&cx, |view, cx| view.dock_mount_animating(cx)));
+    cx.simulate_click(exit_center, Modifiers::none());
+    settle_instant(&fixture, &mut cx);
+    assert!(
+        !runtime(&window, &cx).read_with(&cx, |rt, _| rt.model().selection().enabled()),
+        "second click on × during fade-out must not re-open bulk mode"
+    );
+
+    settle(&fixture, &mut cx);
+    assert!(!runtime(&window, &cx).read_with(&cx, |rt, _| rt.model().selection().enabled()));
+    assert!(!view.read_with(&cx, |view, cx| view.dock_mount_animating(cx)));
+
+    // Case 2: keyboard Enter on focused `×` restores focus to the gallery and a
+    // second Enter/Space during the 110ms fade-out does not re-open bulk mode.
+    let press_key = |key: &'static str, cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes(key);
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse(key).expect("valid keystroke"),
+        });
+    };
+    click(gallery::BULK_TOGGLE_ID, &fixture, &mut cx);
+    let exit_focus = dock(&window, &cx).read_with(&cx, |dock, _| dock.exit_mode_focus().clone());
+    cx.update(|window, cx| window.focus(&exit_focus, cx));
+    settle_instant(&fixture, &mut cx);
+    assert!(cx.update(|window, _| exit_focus.is_focused(window)));
+
+    press_key("enter", &mut cx);
+    settle_instant(&fixture, &mut cx);
+    assert!(
+        !runtime(&window, &cx).read_with(&cx, |rt, _| rt.model().selection().enabled()),
+        "Enter on × exits bulk mode"
+    );
+    assert!(
+        view.read_with(&cx, |view, cx| view.dock_mount_animating(cx)),
+        "Enter exit runs the 110ms fade-out animation"
+    );
+    let grid_focused = cx.update(|window, cx| view.read(cx).grid_focus().is_focused(window));
+    assert!(
+        grid_focused,
+        "closing the bulk dock from keyboard focus must restore focus to Gallery immediately"
+    );
+
+    // Second Enter and Space mid-fade-out must not re-open bulk mode.
+    cx.executor().advance_clock(Duration::from_millis(50));
+    settle_instant(&fixture, &mut cx);
+    press_key("enter", &mut cx);
+    press_key("space", &mut cx);
+    settle_instant(&fixture, &mut cx);
+    assert!(
+        !runtime(&window, &cx).read_with(&cx, |rt, _| rt.model().selection().enabled()),
+        "repeated Enter/Space during fade-out must not re-open bulk mode"
+    );
+
+    settle(&fixture, &mut cx);
+    assert!(!runtime(&window, &cx).read_with(&cx, |rt, _| rt.model().selection().enabled()));
 }

@@ -122,6 +122,7 @@ fn parts(
             palette: Default::default(),
             language: Language::En,
             motion: Default::default(),
+            tutorial_completed: true,
         },
         backend,
         prefs: Arc::new(MemoryPrefsStore::default()),

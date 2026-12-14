@@ -163,6 +163,7 @@ fn parts(backend: &Arc<FakeBackend>, executor: &Arc<ManualExecutor>) -> RuntimeP
             palette: Default::default(),
             language: Language::En,
             motion: Default::default(),
+            tutorial_completed: true,
         },
         backend: backend.clone(),
         prefs: Arc::new(MemoryPrefsStore::default()),

@@ -158,5 +158,10 @@
     "description": "Seed control plus uszkodzony PNG i poprawny MP4, który test może później uszkodzić (plan e2e-coverage).",
     "theme": "dark",
     "seed": "broken"
+  },
+  "tutorial-first-run": {
+    "description": "Pierwsze uruchomienie z otwartym modalem samouczka na seedzie control.",
+    "theme": "dark",
+    "seed": "control"
   }
 }

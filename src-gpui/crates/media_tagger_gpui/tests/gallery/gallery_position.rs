@@ -100,6 +100,7 @@ impl Fixture {
                 palette: Default::default(),
                 language: Language::En,
                 motion: Default::default(),
+                tutorial_completed: true,
             },
             backend: self.backend.clone(),
             prefs: Arc::new(MemoryPrefsStore::default()),

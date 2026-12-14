@@ -45,6 +45,7 @@ const DEFAULT_LLVMPIPE_THREADS: usize = 4;
 const VIEWS_SETTINGS_RENDER_FILTERS: &[&str] = &["settings_render::"];
 const VIEWS_UI_RENDER_FILTERS: &[&str] = &[
     "kit::",
+    "tutorial_render::",
     "color_picker::the_parts_are_drawn_with_their_gradients_and_the_checkerboard",
     "shell_window::the_empty_shell_renders_through_the_headless_renderer",
     "search_window::the_suggestion_list_renders_below_the_field",
@@ -1054,7 +1055,7 @@ mod tests {
         // + 4 unsplit binaries (core, client, large_picture_memory, xtask) = 13 jobs.
         assert_eq!(jobs.len(), 13);
 
-        // Renderer jobs in views partition all 7 skipped patterns with no duplicates.
+        // Renderer jobs in views partition all 8 skipped patterns with no duplicates.
         let views_normal = jobs
             .iter()
             .find(|j| j.label == "media_tagger_gpui::views")

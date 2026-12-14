@@ -619,7 +619,10 @@
       "applicationHeading": "Application",
       "linksHeading": "Liens",
       "legalHeading": "Mentions légales",
-      "localOnly": "Local uniquement"
+      "localOnly": "Local uniquement",
+      "tutorialTitle": "Visite rapide",
+      "tutorialDescription": "Découvrez les fonctions essentielles de Tagrove dans un court guide interactif.",
+      "replayTutorial": "Revoir le tutoriel"
     },
     "tags": {
       "heading": "Tags",
@@ -873,5 +876,65 @@
     "restoreBackupHint": "Remplace la bibliothèque — demande confirmation",
     "fullscreen": "Plein écran",
     "exitFullscreen": "Quitter le plein écran"
+  },
+  "tutorial": {
+    "modalTitle": "Visite rapide",
+    "stepCounter": "{{current}} / {{total}}",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "skip": "Ignorer",
+    "finish": "Commencer",
+    "play": "Lire",
+    "pause": "Pause",
+    "slides": {
+      "folders": {
+        "title": "Ajoutez vos dossiers",
+        "description": "Associez des dossiers locaux dans les Paramètres pour indexer votre collection. Tagrove lit les fichiers sur place sans les copier ni les déplacer."
+      },
+      "gallery": {
+        "title": "Parcourez et redimensionnez",
+        "description": "Faites défiler une grille carrée bord à bord en toute fluidité. Ajustez la densité avec le curseur de taille ou Ctrl+Molette."
+      },
+      "search": {
+        "title": "Recherche instantanée par tags",
+        "description": "Appuyez sur Ctrl+K pour filtrer par tags avec suggestions en direct. Utilisez -tag pour exclure ou tags:0 pour les médias sans tag."
+      },
+      "tag-list": {
+        "title": "Liste visuelle des tags",
+        "description": "Ouvrez la Liste des tags pour parcourir les tags par catégorie. Cliquez une fois pour inclure un tag ou double-cliquez pour l'exclure."
+      },
+      "lightbox": {
+        "title": "Visionneuse plein écran",
+        "description": "Cliquez sur un élément pour l'afficher sans distraction. Utilisez les flèches Gauche/Droite pour naviguer, la molette pour zoomer et glissez pour déplacer."
+      },
+      "tagging": {
+        "title": "Étiquetage rapide intégré",
+        "description": "Ajoutez ou retirez des tags directement dans le panneau de la visionneuse. Les tags sont classés dans des catégories repliables."
+      },
+      "favorites": {
+        "title": "Favoris et filtres",
+        "description": "Marquez vos favoris d'un cœur dans la grille ou la visionneuse. Activez Favoris uniquement ou changez d'onglet média pour affiner l'affichage."
+      },
+      "bulk": {
+        "title": "Sélection et actions groupées",
+        "description": "Activez Actions groupées pour sélectionner plusieurs éléments au clic, avec Maj ou au cadre. Étiquetez ou mettez en favori des lots entiers depuis le dock flottant."
+      },
+      "groups": {
+        "title": "Groupes de médias et ordre",
+        "description": "Reliez des prises similaires en groupe de médias depuis le dock. Les vignettes groupées partagent un cadre unifié et conservent votre ordre."
+      },
+      "tags-v2": {
+        "title": "Tags personnalisés et catégories",
+        "description": "Personnalisez vos tags dans les Paramètres avec des couleurs, catégories, icônes rondes et méta-tags regroupant les tags associés."
+      },
+      "duplicates": {
+        "title": "Trouvez les doublons exacts",
+        "description": "Analysez votre bibliothèque dans le Gestionnaire de doublons pour repérer les fichiers identiques. Renommez ou supprimez les copies en toute sécurité."
+      },
+      "appearance": {
+        "title": "Thèmes, palettes et reprise",
+        "description": "Personnalisez Tagrove avec 4 palettes en mode clair ou sombre et 11 langues. Relancez cette visite à tout moment depuis Paramètres → À propos."
+      }
+    }
   }
 }

@@ -540,6 +540,11 @@ impl Animations {
         cx.notify();
     }
 
+    /// Whether animations are held on their first frame (comparison/E2E scenarios).
+    pub fn is_still(&self) -> bool {
+        self.schedule.is_still()
+    }
+
     /// Notes that the asset `asset_id` (of the kind `image`) at `path` is animated:
     /// its tile plays it from now on.
     pub fn remember_animated(&mut self, asset_id: i64, path: &Path) {

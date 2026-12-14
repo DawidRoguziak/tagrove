@@ -24,6 +24,7 @@ use super::{
     lightbox::LightboxView,
     search::FocusSearch,
     settings::SettingsView,
+    tutorial::TutorialView,
 };
 use crate::{
     control::hooks,
@@ -52,6 +53,7 @@ pub struct ShellView {
     settings_opener: FocusHandle,
     settings_layer: Option<LayerId>,
     lightbox: Entity<LightboxView>,
+    tutorial: Entity<TutorialView>,
     /// The subscription to the gallery shown now: a tile asks for the lightbox.
     _gallery_events: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
@@ -73,6 +75,9 @@ impl ShellView {
                 shell
                     .lightbox
                     .update(cx, |lightbox, cx| lightbox.focus_lost(window, cx));
+                shell
+                    .tutorial
+                    .update(cx, |tutorial, cx| tutorial.focus_lost(window, cx));
             }),
         ];
         let gallery =
@@ -80,6 +85,7 @@ impl ShellView {
         let gallery_events = Some(Self::listen_to(&gallery, window, cx));
         let content = Content::Gallery(gallery);
         let lightbox = cx.new(|cx| LightboxView::new(runtime.clone(), window, cx));
+        let tutorial = cx.new(|cx| TutorialView::new(runtime.clone(), window, cx));
         // A shell that goes away with its window leaves no layer behind.
         cx.on_release(|shell: &mut Self, cx| {
             if let Some(layer) = shell.settings_layer.take() {
@@ -94,6 +100,7 @@ impl ShellView {
             settings_opener,
             settings_layer: None,
             lightbox,
+            tutorial,
             _gallery_events: gallery_events,
             _subscriptions: subscriptions,
         };
@@ -138,6 +145,11 @@ impl ShellView {
     /// The lightbox, which lives as long as the shell.
     pub fn lightbox(&self) -> &Entity<LightboxView> {
         &self.lightbox
+    }
+
+    /// The first-run onboarding tutorial modal, which lives as long as the shell.
+    pub fn tutorial(&self) -> &Entity<TutorialView> {
+        &self.tutorial
     }
 
     fn listen_to(
@@ -268,8 +280,9 @@ impl Render for ShellView {
                     .shadow(box_shadows(tokens.shadows.md))
             })
             .child(content)
-            // In a box of no size: the lightbox draws itself over the window.
-            .child(div().absolute().size_0().child(self.lightbox.clone()));
+            // In a box of no size: the lightbox and tutorial draw themselves over the window.
+            .child(div().absolute().size_0().child(self.lightbox.clone()))
+            .child(div().absolute().size_0().child(self.tutorial.clone()));
         app_root(root, theme)
             .relative()
             .when(shape.is_rounded(), |root| {

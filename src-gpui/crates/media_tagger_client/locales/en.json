@@ -619,7 +619,10 @@
       "applicationHeading": "Application",
       "linksHeading": "Links",
       "legalHeading": "Legal",
-      "localOnly": "Local-only"
+      "localOnly": "Local-only",
+      "tutorialTitle": "Quick Tour",
+      "tutorialDescription": "Walk through Tagrove's core workflows in a short interactive guide.",
+      "replayTutorial": "Replay tutorial"
     },
     "tags": {
       "heading": "Tags",
@@ -873,5 +876,65 @@
     "restoreBackupHint": "Replaces library — asks confirmation first",
     "fullscreen": "Fullscreen",
     "exitFullscreen": "Exit fullscreen"
+  },
+  "tutorial": {
+    "modalTitle": "Quick Tour",
+    "stepCounter": "{{current}} / {{total}}",
+    "previous": "Previous",
+    "next": "Next",
+    "skip": "Skip",
+    "finish": "Get started",
+    "play": "Play",
+    "pause": "Pause",
+    "slides": {
+      "folders": {
+        "title": "Add Your Folders",
+        "description": "Attach local folders in Settings to index your collection. Tagrove reads files in place without copying or moving them."
+      },
+      "gallery": {
+        "title": "Browse & Resize",
+        "description": "Scroll smoothly through a full-bleed square grid. Drag the tile size slider or use Ctrl+Wheel to adjust density."
+      },
+      "search": {
+        "title": "Instant Tag Search",
+        "description": "Press Ctrl+K to filter by tags with live suggestions. Prefix with -tag to exclude, or use tags:0 to find untagged media."
+      },
+      "tag-list": {
+        "title": "Visual Tag List",
+        "description": "Open Tag list to browse tags grouped by category. Click once to include a tag or double-click to exclude it."
+      },
+      "lightbox": {
+        "title": "Darkroom Lightbox",
+        "description": "Click any item for an unobstructed full-screen view. Use Left/Right arrows to step, wheel to zoom, and drag to pan."
+      },
+      "tagging": {
+        "title": "Fast Inline Tagging",
+        "description": "Add or remove tags right inside the Lightbox Inspector. Tags are organized into collapsible category buckets."
+      },
+      "favorites": {
+        "title": "Favorites & Filters",
+        "description": "Heart standout items in the Lightbox or grid. Toggle Favorites only or switch media tabs to narrow your view."
+      },
+      "bulk": {
+        "title": "Bulk Selection & Tagging",
+        "description": "Enable Bulk actions to multi-select with clicks, Shift-range, or drag marquee. Tag or favorite entire batches from the floating dock."
+      },
+      "groups": {
+        "title": "Media Groups & Order",
+        "description": "Link related shots into a Media Group from the Bulk Dock. Grouped tiles share a unified frame and keep your custom order."
+      },
+      "tags-v2": {
+        "title": "Custom Tags & Categories",
+        "description": "Style tags in Settings with custom colors, categories, circular icons, and meta-tags that group related tags in search."
+      },
+      "duplicates": {
+        "title": "Find Exact Duplicates",
+        "description": "Scan your library in Duplicate manager to spot identical files. Rename or delete copies safely with confirmation."
+      },
+      "appearance": {
+        "title": "Themes, Palettes & Replay",
+        "description": "Personalize Tagrove with 4 color palettes in Light or Dark mode and 11 languages. Replay this tour anytime from Settings → About."
+      }
+    }
   }
 }

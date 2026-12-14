@@ -1061,7 +1061,13 @@ impl Daemon {
                 .and_then(|snapshot| snapshot.get("animations"))
                 .and_then(Value::as_f64)
                 .unwrap_or(0.0)
-                > 0.0;
+                > 0.0
+                || reply
+                    .get("snapshot")
+                    .and_then(|snapshot| snapshot.get("tutorial"))
+                    .and_then(|tutorial| tutorial.get("playing"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
             if tracker.observe(&signature, animated) {
                 break;
             }

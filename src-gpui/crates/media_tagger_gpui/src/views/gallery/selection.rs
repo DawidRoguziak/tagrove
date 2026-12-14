@@ -297,6 +297,7 @@ impl GalleryView {
             cx.propagate();
             return;
         }
+        self.selection_transitions.suppress_select_all();
         self.gesture_input_in(GestureInput::SelectAll, window, cx);
     }
 
@@ -330,7 +331,12 @@ impl GalleryView {
             }
             (false, Some(layer)) => {
                 self.selection_layer = None;
-                layers::release(layer, None, window, cx);
+                let restore = self
+                    .dock
+                    .as_ref()
+                    .is_some_and(|dock| dock.read(cx).contains_focused(window, cx))
+                    .then(|| self.grid_focus.clone());
+                layers::release(layer, restore, window, cx);
             }
             _ => {}
         }

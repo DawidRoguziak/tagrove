@@ -137,6 +137,7 @@ use crate::{
     },
     tag_icons::{run_tag_icons_effect, TagIcons, TagIconsEffect, TagIconsInput},
     theme::{Palette, Theme, ThemeName},
+    tutorial::{Tutorial, TutorialInput},
 };
 
 #[cfg(test)]
@@ -232,6 +233,9 @@ pub struct RuntimeConfig {
     pub language: Language,
     /// The start motion preference: stored, else [`MotionPreference::System`].
     pub motion: MotionPreference,
+    /// Whether the onboarding tutorial has already been completed/dismissed.
+    /// `false` opens the tutorial modal on first launch.
+    pub tutorial_completed: bool,
 }
 
 /// Commands, backend replies and preference saves.
@@ -252,6 +256,8 @@ pub enum RuntimeInput {
     SetLanguage(Language),
     /// The motion preference (ADR 0085), stored and published like the theme.
     SetMotionPreference(MotionPreference),
+    /// A command of the first-run onboarding tutorial modal.
+    Tutorial(TutorialInput),
     /// The slider's value (`setTileSize`).
     SetTileSize(f64),
     /// Ctrl and the wheel over the gallery (`zoom`), with the wheel's `deltaY`.
@@ -409,6 +415,8 @@ pub struct AppRuntime {
     palette: Palette,
     language: Language,
     motion: MotionPreference,
+    tutorial_completed: bool,
+    tutorial: Tutorial,
     tile_size: u32,
     started: bool,
     tokens: Tokens,
@@ -470,6 +478,8 @@ impl AppRuntime {
             palette: config.palette,
             language: config.language,
             motion: config.motion,
+            tutorial_completed: config.tutorial_completed,
+            tutorial: Tutorial::new(!config.tutorial_completed),
             tile_size: DEFAULT_TILE_SIZE,
             started: false,
             tokens: Tokens::default(),
@@ -536,6 +546,16 @@ impl AppRuntime {
 
     pub fn motion(&self) -> MotionPreference {
         self.motion
+    }
+
+    /// The first-run onboarding tutorial modal model.
+    pub fn tutorial(&self) -> &Tutorial {
+        &self.tutorial
+    }
+
+    /// Whether the user has completed or dismissed the onboarding tutorial.
+    pub fn tutorial_completed(&self) -> bool {
+        self.tutorial_completed
     }
 
     pub fn tile_size(&self) -> u32 {
@@ -734,13 +754,19 @@ impl AppRuntime {
         self.prefs_error.as_deref()
     }
 
-    /// The preferences this runtime stores: the current theme, palette, language and motion.
+    /// The preferences this runtime stores: the current theme, palette, language, motion,
+    /// and (once completed/dismissed) `tutorialCompleted: true`.
     pub fn prefs(&self) -> Prefs {
-        Prefs::default()
+        let prefs = Prefs::default()
             .with_theme(self.theme)
             .with_palette(self.palette)
             .with_language(self.language)
-            .with_motion(self.motion)
+            .with_motion(self.motion);
+        if self.tutorial_completed {
+            prefs.with_tutorial_completed(true)
+        } else {
+            prefs
+        }
     }
 
     /// Whether `ticket` was issued directly by [`AppRuntime`].
@@ -1343,6 +1369,15 @@ impl AppRuntime {
                 }
                 self.motion = motion;
                 self.save_prefs()
+            }
+            RuntimeInput::Tutorial(input) => {
+                self.tutorial.handle(input);
+                if matches!(input, TutorialInput::Dismiss) && !self.tutorial_completed {
+                    self.tutorial_completed = true;
+                    self.save_prefs()
+                } else {
+                    Vec::new()
+                }
             }
             RuntimeInput::SetTileSize(size) => {
                 self.tile_size = clamp_tile_size(size, self.tile_size);

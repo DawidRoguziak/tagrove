@@ -640,6 +640,24 @@ pub struct ModelFacts {
     pub roots_base: Option<String>,
     /// The notices the models hold ([`Notice`]).
     pub notices: Vec<Notice>,
+    /// The onboarding tutorial modal's model state (`tutorial` of a snapshot).
+    pub tutorial: TutorialFacts,
+}
+
+/// Model-side state of the onboarding tutorial modal (`tutorial` of a snapshot).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TutorialFacts {
+    pub open: bool,
+    pub completed: bool,
+    pub slide: usize,
+    pub slides: usize,
+}
+
+/// Window-side playback state of the onboarding tutorial modal's GIF player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TutorialPlayerFacts {
+    pub playing: bool,
+    pub frame: usize,
 }
 
 /// A notice, alert or error line the window shows, by its locale key.
@@ -729,7 +747,8 @@ pub mod dialog {
     pub const ORDER_MODAL: &str = "order-modal";
     pub const MISSING_SOURCE: &str = "missing-source";
     pub const RECOVERY: &str = "recovery";
-    pub const ALL: [&str; 11] = [
+    pub const TUTORIAL: &str = "tutorial";
+    pub const ALL: [&str; 12] = [
         TAG_LIST,
         LIGHTBOX,
         REMOVE_ROOT,
@@ -741,6 +760,7 @@ pub mod dialog {
         ORDER_MODAL,
         MISSING_SOURCE,
         RECOVERY,
+        TUTORIAL,
     ];
 }
 
@@ -792,6 +812,9 @@ impl ModelFacts {
         if lightbox.is_open() {
             dialogs.push(dialog::LIGHTBOX);
         }
+        if runtime.tutorial().is_open() {
+            dialogs.push(dialog::TUTORIAL);
+        }
         Self {
             view: runtime.view().into(),
             theme: runtime.theme(),
@@ -834,6 +857,12 @@ impl ModelFacts {
                 .collect(),
             roots_base: None,
             notices: model_notices(runtime),
+            tutorial: TutorialFacts {
+                open: runtime.tutorial().is_open(),
+                completed: runtime.tutorial_completed(),
+                slide: runtime.tutorial().slide_index(),
+                slides: runtime.tutorial().slide_count(),
+            },
         }
     }
 }
@@ -990,6 +1019,8 @@ pub struct WindowFacts {
     pub dialogs: Vec<&'static str>,
     /// Dialog answers that still wait for their dialogs (`dialog` requests).
     pub dialog_answers: usize,
+    /// Playback state of the onboarding tutorial GIF player while open.
+    pub tutorial: Option<TutorialPlayerFacts>,
 }
 
 /// The side panel of the lightbox.
@@ -1379,6 +1410,17 @@ impl Snapshot {
                             })
                         }),
                     })
+                }),
+            );
+            root.insert(
+                "tutorial".into(),
+                json!({
+                    "open": model.tutorial.open,
+                    "completed": model.tutorial.completed,
+                    "slide": model.tutorial.slide,
+                    "slides": model.tutorial.slides,
+                    "playing": window.tutorial.is_some_and(|player| player.playing),
+                    "frame": window.tutorial.map(|player| player.frame),
                 }),
             );
         }
@@ -1919,6 +1961,7 @@ mod tests {
                 palette: Default::default(),
                 language: Language::En,
                 motion: Default::default(),
+                tutorial_completed: true,
             }),
             RuntimeRunner::new(
                 Arc::new(FakeBackend::new()),
@@ -2030,6 +2073,7 @@ mod tests {
                 palette: Default::default(),
                 language: Language::En,
                 motion: Default::default(),
+                tutorial_completed: true,
             }),
             RuntimeRunner::new(backend.clone(), Arc::new(MemoryPrefsStore::default())),
             executor.clone(),
@@ -2207,6 +2251,10 @@ mod tests {
                 )],
                 dialogs: vec![super::dialog::DELETE_ASSET],
                 dialog_answers: 1,
+                tutorial: Some(super::TutorialPlayerFacts {
+                    playing: true,
+                    frame: 3,
+                }),
             },
         };
 
@@ -2323,9 +2371,50 @@ mod tests {
                     "device": "llvmpipe (LLVM 23.1, 256 bits)",
                     "driver": "llvmpipe",
                     "software": true
+                },
+                "tutorial": {
+                    "open": false,
+                    "completed": true,
+                    "slide": 0,
+                    "slides": 12,
+                    "playing": true,
+                    "frame": 3
                 }
             })
         );
+    }
+
+    #[test]
+    fn tutorial_facts_report_open_state_and_dialog_entry() {
+        let mut driver = Driver::new(
+            AppRuntime::new(RuntimeConfig {
+                theme: ThemeName::Dark,
+                palette: Default::default(),
+                language: Language::En,
+                motion: Default::default(),
+                tutorial_completed: false,
+            }),
+            RuntimeRunner::new(
+                Arc::new(FakeBackend::new()),
+                Arc::new(MemoryPrefsStore::default()),
+            ),
+            Arc::new(ManualExecutor::new()),
+        );
+        let facts = ModelFacts::of(driver.model());
+        assert_eq!(facts.dialogs, [super::dialog::TUTORIAL]);
+        assert!(facts.tutorial.open && !facts.tutorial.completed);
+        assert_eq!((facts.tutorial.slide, facts.tutorial.slides), (0, 12));
+
+        driver.handle(RuntimeInput::Tutorial(crate::tutorial::TutorialInput::Next));
+        let facts = ModelFacts::of(driver.model());
+        assert_eq!(facts.tutorial.slide, 1);
+
+        driver.handle(RuntimeInput::Tutorial(
+            crate::tutorial::TutorialInput::Dismiss,
+        ));
+        let facts = ModelFacts::of(driver.model());
+        assert!(facts.dialogs.is_empty());
+        assert!(!facts.tutorial.open && facts.tutorial.completed);
     }
 
     #[test]

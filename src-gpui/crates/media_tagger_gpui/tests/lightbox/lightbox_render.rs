@@ -165,6 +165,7 @@ fn parts(media: &std::path::Path, executor: Arc<ManualExecutor>) -> RuntimeParts
             palette: Default::default(),
             language: Language::En,
             motion: Default::default(),
+            tutorial_completed: true,
         },
         backend,
         prefs: Arc::new(MemoryPrefsStore::default()),

@@ -981,21 +981,30 @@ impl SettingsView {
         } else {
             let dismiss_immediately = !editor_open || tag_switched;
             if let Some(layer) = self.tags.tag_delete_layer.take() {
-                let restore = (!dismiss_immediately)
-                    .then(|| self.tags.parts.as_ref().map(|p| p.delete_focus.clone()))
-                    .flatten();
-                if self
-                    .tags
-                    .tag_delete_popover_focus
-                    .contains_focused(window, cx)
-                {
-                    if let Some(restore) = &restore {
-                        window.focus(restore, cx);
-                    } else {
+                if dismiss_immediately {
+                    if self
+                        .tags
+                        .tag_delete_popover_focus
+                        .contains_focused(window, cx)
+                    {
                         layers::focus_root(window, cx);
                     }
+                    layers::forget(layer, cx);
+                } else {
+                    let restore = self.tags.parts.as_ref().map(|p| p.delete_focus.clone());
+                    if self
+                        .tags
+                        .tag_delete_popover_focus
+                        .contains_focused(window, cx)
+                    {
+                        if let Some(restore) = &restore {
+                            window.focus(restore, cx);
+                        } else {
+                            layers::focus_root(window, cx);
+                        }
+                    }
+                    layers::release(layer, restore, window, cx);
                 }
-                layers::release(layer, restore, window, cx);
             }
             if dismiss_immediately {
                 self.tags.tag_delete_timer = None;
@@ -1213,6 +1222,17 @@ impl SettingsView {
                 picker.update(cx, |picker, cx| picker.cancel_drag(cx));
             }
         }
+        let tag_switched = match (&editor, &self.tags.parts) {
+            (Some(editor), Some(parts)) => parts
+                .meta_tag_id
+                .is_some_and(|prev| prev != editor.tag_id()),
+            _ => false,
+        };
+        // Tear down the stacked delete popover layer before closing the parent Tag Editor
+        // modal so the modal is the top layer when it releases and restores focus.
+        if !editor_open || !tag_delete_open || tag_switched {
+            self.sync_tag_delete_popover(editor_open, false, tag_switched, window, cx);
+        }
         for (modal, open) in [
             (self.tags.modal.clone(), editor_open),
             (self.tags.delete_modal.clone(), delete_open),
@@ -1225,13 +1245,9 @@ impl SettingsView {
                 }
             });
         }
-        let tag_switched = match (&editor, &self.tags.parts) {
-            (Some(editor), Some(parts)) => parts
-                .meta_tag_id
-                .is_some_and(|prev| prev != editor.tag_id()),
-            _ => false,
-        };
-        self.sync_tag_delete_popover(editor_open, tag_delete_open, tag_switched, window, cx);
+        if editor_open && tag_delete_open {
+            self.sync_tag_delete_popover(editor_open, tag_delete_open, tag_switched, window, cx);
+        }
 
         if let (Some(editor), Some(parts)) = (&editor, &mut self.tags.parts) {
             let (text, background) = editor.colors();

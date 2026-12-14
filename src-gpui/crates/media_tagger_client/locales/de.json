@@ -619,7 +619,10 @@
       "applicationHeading": "Anwendung",
       "linksHeading": "Links",
       "legalHeading": "Rechtliches",
-      "localOnly": "Nur lokal"
+      "localOnly": "Nur lokal",
+      "tutorialTitle": "Kurztour",
+      "tutorialDescription": "Lerne die wichtigsten Funktionen von Tagrove in einer kurzen interaktiven Einführung kennen.",
+      "replayTutorial": "Tutorial wiederholen"
     },
     "tags": {
       "heading": "Tags",
@@ -873,5 +876,65 @@
     "restoreBackupHint": "Ersetzt Bibliothek — fragt zuerst nach Bestätigung",
     "fullscreen": "Vollbild",
     "exitFullscreen": "Vollbild beenden"
+  },
+  "tutorial": {
+    "modalTitle": "Kurztour",
+    "stepCounter": "{{current}} / {{total}}",
+    "previous": "Zurück",
+    "next": "Weiter",
+    "skip": "Überspringen",
+    "finish": "Loslegen",
+    "play": "Abspielen",
+    "pause": "Pause",
+    "slides": {
+      "folders": {
+        "title": "Ordner hinzufügen",
+        "description": "Verknüpfe lokale Ordner in den Einstellungen, um deine Sammlung zu indizieren. Tagrove liest Dateien direkt am Ort, ohne sie zu kopieren oder zu verschieben."
+      },
+      "gallery": {
+        "title": "Durchsuchen & Skalieren",
+        "description": "Scrolle flüssig durch ein randloses Quadratraster. Passe die Kachelgröße per Schieberegler oder mit Strg+Mausrad an."
+      },
+      "search": {
+        "title": "Sofortige Tag-Suche",
+        "description": "Drücke Strg+K für Live-Tag-Vorschläge. Stelle -tag zum Ausschließen voran oder nutze tags:0 für ungetaggte Medien."
+      },
+      "tag-list": {
+        "title": "Visuelle Tagliste",
+        "description": "Öffne die Tagliste, um nach Kategorien gruppierte Tags zu durchsuchen. Ein Klick schließt ein Tag ein, ein Doppelklick schließt es aus."
+      },
+      "lightbox": {
+        "title": "Dunkelkammer-Lightbox",
+        "description": "Klicke auf ein Element für eine ungestörte Vollbildansicht. Nutze Links/Rechts zum Blättern, das Mausrad zum Zoomen und Ziehen zum Schwenken."
+      },
+      "tagging": {
+        "title": "Schnelles direktes Taggen",
+        "description": "Füge Tags direkt im Lightbox-Inspektor hinzu oder entferne sie. Alle Tags sind übersichtlich in einklappbaren Kategorien geordnet."
+      },
+      "favorites": {
+        "title": "Favoriten & Filter",
+        "description": "Markiere Highlights in der Lightbox oder im Raster mit einem Herz. Nutze Nur Favoriten oder die Medien-Tabs, um die Ansicht einzugrenzen."
+      },
+      "bulk": {
+        "title": "Mehrfachauswahl & Stapel-Tagging",
+        "description": "Aktiviere Stapelaktionen für Klicks, Shift-Bereiche oder Auswahlrahmen. Tagge oder favorisiere ganze Stapel über das schwebende Dock."
+      },
+      "groups": {
+        "title": "Mediengruppen & Reihenfolge",
+        "description": "Verbinde zusammengehörige Aufnahmen im Stapel-Dock zu einer Mediengruppe. Gruppierte Kacheln teilen einen Rahmen und behalten deine Reihenfolge."
+      },
+      "tags-v2": {
+        "title": "Eigene Tags & Kategorien",
+        "description": "Gestalte Tags in den Einstellungen mit Farben, Kategorien, runden Symbolen und Meta-Tags, die verwandte Tags in der Suche bündeln."
+      },
+      "duplicates": {
+        "title": "Exakte Duplikate finden",
+        "description": "Durchsuche deine Bibliothek im Duplikat-Manager nach identischen Dateien. Benenne Kopien sicher um oder lösche sie nach Bestätigung."
+      },
+      "appearance": {
+        "title": "Designs, Paletten & Wiederholung",
+        "description": "Passe Tagrove mit 4 Farbpaletten im Hell- oder Dunkelmodus und 11 Sprachen an. Starte diese Tour jederzeit unter Einstellungen → Über die App."
+      }
+    }
   }
 }

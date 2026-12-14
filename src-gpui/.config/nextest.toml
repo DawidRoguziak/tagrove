@@ -47,7 +47,7 @@ xtask-ffmpeg = { max-threads = 2 }
 
 [[profile.default.overrides]]
 # The headless-renderer tests and the font re-exec test.
-filter = 'test(/^(settings_render|lightbox_render|gallery_position_render|kit|fonts)::/) | test(/(the_parts_are_drawn_with_their_gradients_and_the_checkerboard|the_empty_shell_renders_through_the_headless_renderer|the_suggestion_list_renders_below_the_field|the_tools_divider_is_drawn|the_field_draws_its_states_with_the_theme_tokens)$/)'
+filter = 'test(/^(settings_render|lightbox_render|gallery_position_render|tutorial_render|kit|fonts)::/) | test(/(the_parts_are_drawn_with_their_gradients_and_the_checkerboard|the_empty_shell_renders_through_the_headless_renderer|the_suggestion_list_renders_below_the_field|the_tools_divider_is_drawn|the_field_draws_its_states_with_the_theme_tokens)$/)'
 test-group = "renderer"
 
 [[profile.default.overrides]]

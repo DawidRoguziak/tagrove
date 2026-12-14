@@ -25,6 +25,7 @@ pub mod settings;
 pub mod shell;
 pub mod tag_editor;
 pub mod tag_list;
+pub mod tutorial;
 
 use gpui::App;
 
@@ -36,4 +37,5 @@ pub fn init(cx: &mut App) {
     bulk_dock::init(cx);
     lightbox::init(cx);
     settings::init(cx);
+    tutorial::init(cx);
 }

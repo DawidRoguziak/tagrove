@@ -619,7 +619,10 @@
       "applicationHeading": "应用程序",
       "linksHeading": "链接",
       "legalHeading": "法律信息",
-      "localOnly": "仅限本地"
+      "localOnly": "仅限本地",
+      "tutorialTitle": "快速导览",
+      "tutorialDescription": "通过简短的交互式指南了解 Tagrove 的核心工作流。",
+      "replayTutorial": "重播教程"
     },
     "tags": {
       "heading": "标签",
@@ -873,5 +876,65 @@
     "restoreBackupHint": "将替换现有媒体库，操作前会确认",
     "fullscreen": "全屏",
     "exitFullscreen": "退出全屏"
+  },
+  "tutorial": {
+    "modalTitle": "快速导览",
+    "stepCounter": "{{current}} / {{total}}",
+    "previous": "上一步",
+    "next": "下一步",
+    "skip": "跳过",
+    "finish": "开始使用",
+    "play": "播放",
+    "pause": "暂停",
+    "slides": {
+      "folders": {
+        "title": "添加本地文件夹",
+        "description": "在设置中关联本地文件夹以索引您的收藏。Tagrove 原地读取文件，不会复制或移动它们。"
+      },
+      "gallery": {
+        "title": "流畅浏览与缩放",
+        "description": "在无边框方形网格中顺滑滚动。拖动缩略图大小滑块或使用 Ctrl+滚轮即可调整显示密度。"
+      },
+      "search": {
+        "title": "即时标签搜索",
+        "description": "按 Ctrl+K 按标签筛选并获取实时补全建议。使用 -tag 排除标签，或输入 tags:0 查找未标记媒体。"
+      },
+      "tag-list": {
+        "title": "可视化标签列表",
+        "description": "打开标签列表按分类浏览所有标签。单击即可包含标签，双击即可排除。"
+      },
+      "lightbox": {
+        "title": "暗房大图预览",
+        "description": "点击任意项目即可进入无干扰全屏预览。使用左右方向键切换、滚轮缩放，并可拖拽平移画面。"
+      },
+      "tagging": {
+        "title": "快捷内联标记",
+        "description": "在预览侧栏检查器中直接添加或移除标签。标签按可折叠的分类区块清晰整理。"
+      },
+      "favorites": {
+        "title": "收藏与媒体筛选",
+        "description": "在预览或网格中点亮红心收藏佳作。开启仅收藏或切换媒体类型标签页，快速缩小浏览范围。"
+      },
+      "bulk": {
+        "title": "批量选择与标记",
+        "description": "启用批量操作后，可通过点击、Shift 范围或框选多选项目。在底部悬浮栏中一键批量添加标签或收藏。"
+      },
+      "groups": {
+        "title": "媒体分组与排序",
+        "description": "在批量操作栏中将相关作品关联为媒体组。分组缩略图共享统一边框，并保持您的自定义顺序。"
+      },
+      "tags-v2": {
+        "title": "自定义标签与分类",
+        "description": "在设置中为标签配置颜色、分类、圆形图标以及元标签，搜索元标签时会自动匹配关联标签。"
+      },
+      "duplicates": {
+        "title": "查找完全重复项",
+        "description": "在重复文件管理中扫描库以识别相同文件。经确认后安全重命名或删除副本。"
+      },
+      "appearance": {
+        "title": "主题、配色与重播",
+        "description": "使用明暗双模式下的 4 套配色方案与 11 种语言个性化 Tagrove。随时可在设置 → 关于中重播本导览。"
+      }
+    }
   }
 }

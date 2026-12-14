@@ -37,7 +37,7 @@ mod selection;
 
 use std::{
     cell::Cell,
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -139,6 +139,148 @@ const DOCK_MOUNT_MOTION: ModalMotion = ModalMotion {
 
 type DemandStamp = (u64, Option<LibraryRange>, bool);
 
+/// Duration during which a freshly selected tile runs its 90ms/80ms mount fade-in.
+/// Slightly longer than the 90ms selection ring animation so the settled non-animated
+/// branch takes over only after the animation has reached opacity 1.0.
+const SELECTION_ANIMATION_WINDOW: Duration = Duration::from_millis(100);
+
+/// Memoizes contiguous cached media-group spans `(left, right)` per `PageCache::version`
+/// and result count so `GalleryView::grid_body` never re-scans a multi-row group on every
+/// rendered row or frame.
+#[derive(Default)]
+struct GroupSpanCache {
+    version: u64,
+    count: usize,
+    spans: HashMap<String, Vec<(usize, usize)>>,
+}
+
+impl GroupSpanCache {
+    fn group_total<'a>(
+        &mut self,
+        version: u64,
+        count: usize,
+        key: &str,
+        run_start: usize,
+        run_end: usize,
+        mut group_at: impl FnMut(usize) -> Option<&'a str>,
+    ) -> usize {
+        if self.version != version || self.count != count {
+            self.version = version;
+            self.count = count;
+            self.spans.clear();
+        }
+        if let Some(runs) = self.spans.get(key) {
+            if let Some(&(left, right)) = runs
+                .iter()
+                .find(|&&(left, right)| left <= run_start && run_end <= right)
+            {
+                return right - left + 1;
+            }
+        }
+        let mut left = run_start;
+        while left > 0 && group_at(left - 1) == Some(key) {
+            left -= 1;
+        }
+        let mut right = run_end;
+        while right + 1 < count && group_at(right + 1) == Some(key) {
+            right += 1;
+        }
+        self.spans
+            .entry(key.to_owned())
+            .or_default()
+            .push((left, right));
+        right - left + 1
+    }
+}
+
+/// Tracks which visible tiles transitioned from unselected to selected via user
+/// interaction, so already-selected tiles entering the viewport during scrolling,
+/// `SelectAll`, fast-scroll pause, or reduced motion render settled without mounting
+/// fresh `AnimationElement`s.
+#[derive(Default)]
+pub(super) struct SelectionTransitions {
+    last_visible: HashMap<i64, bool>,
+    animating_until: HashMap<i64, Instant>,
+    last_selection_count: usize,
+    suppress_until_settled: bool,
+}
+
+impl SelectionTransitions {
+    pub(super) fn reset(&mut self) {
+        self.last_visible.clear();
+        self.animating_until.clear();
+        self.last_selection_count = 0;
+        self.suppress_until_settled = false;
+    }
+
+    pub(super) fn suppress_select_all(&mut self) {
+        self.last_visible.clear();
+        self.animating_until.clear();
+        self.suppress_until_settled = true;
+    }
+
+    fn begin_frame(
+        &mut self,
+        now: Instant,
+        allow_animation: bool,
+        selection_count: usize,
+        total: usize,
+        selection_busy: bool,
+    ) -> (HashMap<i64, bool>, bool) {
+        // Bulk SelectAll triggered outside `GalleryView::select_all` (e.g. BulkDock
+        // button) jumps selection count straight to `total` across multiple items.
+        let jumped_to_all = total > 1
+            && selection_count == total
+            && selection_count > self.last_selection_count.saturating_add(1);
+        self.last_selection_count = selection_count;
+        if jumped_to_all {
+            self.last_visible.clear();
+            self.animating_until.clear();
+        }
+        let suppress = self.suppress_until_settled || jumped_to_all;
+        if self.suppress_until_settled && !selection_busy {
+            self.last_visible.clear();
+            self.animating_until.clear();
+            self.suppress_until_settled = false;
+        }
+        let frame_anim = allow_animation && !suppress;
+        if !frame_anim {
+            self.animating_until.clear();
+        } else {
+            self.animating_until.retain(|_, expires| *expires > now);
+        }
+        (HashMap::with_capacity(self.last_visible.len()), frame_anim)
+    }
+
+    fn observe_tile(
+        &mut self,
+        next_visible: &mut HashMap<i64, bool>,
+        asset_id: i64,
+        is_selected: bool,
+        now: Instant,
+        allow_animation: bool,
+    ) -> bool {
+        next_visible.insert(asset_id, is_selected);
+        if !is_selected || !allow_animation {
+            self.animating_until.remove(&asset_id);
+            return false;
+        }
+        if self.last_visible.get(&asset_id) == Some(&false) {
+            self.animating_until
+                .insert(asset_id, now + SELECTION_ANIMATION_WINDOW);
+        }
+        self.animating_until
+            .get(&asset_id)
+            .is_some_and(|&expires| expires > now)
+    }
+
+    fn finish_frame(&mut self, next_visible: HashMap<i64, bool>) {
+        self.animating_until
+            .retain(|id, _| next_visible.get(id) == Some(&true));
+        self.last_visible = next_visible;
+    }
+}
+
 pub struct GalleryView {
     runtime: Entity<Runtime>,
     thumbnails: Entity<Thumbnails>,
@@ -212,6 +354,8 @@ pub struct GalleryView {
     dock: Option<Entity<BulkDock>>,
     dock_presence: ModalPresence,
     dock_timer: Option<Task<()>>,
+    group_spans: GroupSpanCache,
+    pub(super) selection_transitions: SelectionTransitions,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -372,6 +516,8 @@ impl GalleryView {
             dock: None,
             dock_presence,
             dock_timer: None,
+            group_spans: GroupSpanCache::default(),
+            selection_transitions: SelectionTransitions::default(),
             _subscriptions: subscriptions,
         };
         // Selection mode outlives the view: one made while it is on (back from the
@@ -426,6 +572,13 @@ impl GalleryView {
                 })
                 .ok();
             }));
+        }
+        let open = self.dock_presence.is_open();
+        let opacity = self.dock_presence.opacity(now);
+        if let Some(dock) = &self.dock {
+            dock.update(cx, |dock, cx| {
+                dock.set_mount_state(open, opacity, window, cx);
+            });
         }
         if !enabled && !self.dock_presence.is_present() {
             self.dock = None;
@@ -512,6 +665,7 @@ impl GalleryView {
             self.last_query_epoch = query_epoch;
             self.hovered_tile = None;
             self.exiting_hover_tile = None;
+            self.selection_transitions.reset();
         }
         if let Some(size) = self.viewport_size {
             let width = gallery_layout::tile_area_width(f32::from(size.width));
@@ -1104,10 +1258,20 @@ impl GalleryView {
         let gap = layout.gap as f32;
         let stride = layout.stride as f32;
         let paused = self.grid.paused();
+        let allow_selection_anim = selection_mode && !reduce_motion && !paused;
+        let (mut next_visible_selected, frame_selection_anim) =
+            self.selection_transitions.begin_frame(
+                now,
+                allow_selection_anim,
+                selection.count(),
+                query.total(),
+                selection.busy(),
+            );
         let mut elements: Vec<AnyElement> = Vec::new();
         let mut tiles: Vec<AnyElement> = Vec::new();
 
         if let Some(rows) = self.grid.rows() {
+            let query_version = query.version();
             for row in rows.first..=rows.last {
                 let y = self.grid.row_y(row) as f32;
                 let first = row * layout.columns;
@@ -1120,19 +1284,14 @@ impl GalleryView {
                     group_plates(assets.iter().map(|asset| asset.and_then(media_group)))
                 {
                     let group_total = if let Some(key) = assets[from].and_then(media_group) {
-                        let mut left = first + from;
-                        while left > 0
-                            && query.asset_at(left - 1).and_then(media_group) == Some(key)
-                        {
-                            left -= 1;
-                        }
-                        let mut right = first + to;
-                        while right + 1 < layout.count
-                            && query.asset_at(right + 1).and_then(media_group) == Some(key)
-                        {
-                            right += 1;
-                        }
-                        right - left + 1
+                        self.group_spans.group_total(
+                            query_version,
+                            layout.count,
+                            key,
+                            first + from,
+                            first + to,
+                            |idx| query.asset_at(idx).and_then(media_group),
+                        )
                     } else {
                         to - from + 1
                     };
@@ -1167,6 +1326,14 @@ impl GalleryView {
                             let hover_exit_opacity = exiting_hover
                                 .filter(|(exit_idx, _)| *exit_idx == index && !hovered)
                                 .map(|(_, opacity)| opacity);
+                            let is_selected = selected(index, Some(asset_id));
+                            let animate_selection = self.selection_transitions.observe_tile(
+                                &mut next_visible_selected,
+                                asset_id,
+                                is_selected,
+                                now,
+                                frame_selection_anim,
+                            );
                             hooks::target(
                                 hooks::Target::Tile(index),
                                 grid::tile(
@@ -1176,7 +1343,8 @@ impl GalleryView {
                                         size,
                                         picture: thumbnails.picture(&thumbnail_key(asset)),
                                         animation: animations.frame(Owner::Tile(asset_id)),
-                                        selected: selected(index, Some(asset_id)),
+                                        selected: is_selected,
+                                        animate_selection,
                                         hovered,
                                         hover_generation,
                                         hover_exit_opacity,
@@ -1267,6 +1435,8 @@ impl GalleryView {
                 }
             }
         }
+        self.selection_transitions
+            .finish_frame(next_visible_selected);
         // Backplates lie behind every tile.
         elements.append(&mut tiles);
 
@@ -1457,7 +1627,9 @@ impl Render for GalleryView {
                                     window.request_animation_frame();
                                 }
                                 let slide_y = (1.0 - opacity) * MOTION.distances.dock_slide_y;
-                                dock.update(cx, |dock, _| dock.set_mount_state(open, opacity));
+                                dock.update(cx, |dock, cx| {
+                                    dock.set_mount_state(open, opacity, window, cx)
+                                });
                                 div()
                                     .absolute()
                                     .left_0()
@@ -1472,5 +1644,122 @@ impl Render for GalleryView {
                             }),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::{GroupSpanCache, SelectionTransitions, SELECTION_ANIMATION_WINDOW};
+
+    #[test]
+    fn group_span_cache_deduplicates_rows_across_frames_and_invalidates_on_version() {
+        let mut cache = GroupSpanCache::default();
+        // A 12-item group spanning 3 rows of 4 items (indices 2..=13).
+        let groups: Vec<Option<&str>> = (0..16)
+            .map(|i| (2..=13).contains(&i).then_some("trip"))
+            .collect();
+        let mut probes = 0usize;
+
+        // First row of the group (2..=3): scans once to find (2, 13) -> total 12.
+        let total_row0 = cache.group_total(1, groups.len(), "trip", 2, 3, |idx| {
+            probes += 1;
+            groups[idx]
+        });
+        assert_eq!(total_row0, 12);
+        let probes_after_first = probes;
+        assert!(probes_after_first > 0);
+
+        // Subsequent rows in the same frame and subsequent frames hit cache with zero probes.
+        for (start, end) in [(4, 7), (8, 11), (12, 13), (2, 3)] {
+            let total = cache.group_total(1, groups.len(), "trip", start, end, |idx| {
+                probes += 1;
+                groups[idx]
+            });
+            assert_eq!(total, 12);
+        }
+        assert_eq!(
+            probes, probes_after_first,
+            "memoized rows must not re-scan cached group spans"
+        );
+
+        // Bumping query version (e.g. a newly loaded page extending the group) invalidates cache.
+        let extended: Vec<Option<&str>> = (0..20)
+            .map(|i| (2..=17).contains(&i).then_some("trip"))
+            .collect();
+        let total_v2 = cache.group_total(2, extended.len(), "trip", 4, 7, |idx| {
+            probes += 1;
+            extended[idx]
+        });
+        assert_eq!(total_v2, 16);
+        assert!(probes > probes_after_first);
+    }
+
+    #[test]
+    fn selection_transitions_animates_only_direct_toggles_and_skips_scroll_in_select_all_and_pause()
+    {
+        let mut tracker = SelectionTransitions::default();
+        let t0 = Instant::now();
+
+        // Frame 0: tiles 1, 2, 3 visible; tile 1 is ALREADY selected (e.g. returned from Settings).
+        // None were previously visible-unselected, so none animate.
+        let (mut next, allow) = tracker.begin_frame(t0, true, 1, 10, false);
+        assert!(!tracker.observe_tile(&mut next, 1, true, t0, allow));
+        assert!(!tracker.observe_tile(&mut next, 2, false, t0, allow));
+        assert!(!tracker.observe_tile(&mut next, 3, false, t0, allow));
+        tracker.finish_frame(next);
+
+        // Frame 1: user clicks tile 2 (false -> true while visible) -> tile 2 animates, tile 1 stays settled.
+        let t1 = t0 + Duration::from_millis(16);
+        let (mut next, allow) = tracker.begin_frame(t1, true, 2, 10, false);
+        assert!(!tracker.observe_tile(&mut next, 1, true, t1, allow));
+        assert!(tracker.observe_tile(&mut next, 2, true, t1, allow));
+        assert!(!tracker.observe_tile(&mut next, 3, false, t1, allow));
+        tracker.finish_frame(next);
+
+        // Frame 2 (mid-animation, 50ms later): tile 2 keeps animating, and tile 4 scrolls into
+        // view ALREADY selected -> tile 4 does NOT animate.
+        let t2 = t1 + Duration::from_millis(50);
+        let (mut next, allow) = tracker.begin_frame(t2, true, 3, 10, false);
+        assert!(tracker.observe_tile(&mut next, 2, true, t2, allow));
+        assert!(!tracker.observe_tile(&mut next, 4, true, t2, allow));
+        assert!(!tracker.observe_tile(&mut next, 3, false, t2, allow));
+        tracker.finish_frame(next);
+
+        // Frame 3 (after animation window): tile 2 is now settled.
+        let t3 = t1 + SELECTION_ANIMATION_WINDOW + Duration::from_millis(1);
+        let (mut next, allow) = tracker.begin_frame(t3, true, 3, 10, false);
+        assert!(!tracker.observe_tile(&mut next, 2, true, t3, allow));
+        assert!(!tracker.observe_tile(&mut next, 3, false, t3, allow));
+        tracker.finish_frame(next);
+
+        // Frame 4: fast-scroll pause disables selection mount animations completely.
+        let t4 = t3 + Duration::from_millis(16);
+        let (mut next, allow) = tracker.begin_frame(t4, false, 4, 10, false);
+        assert!(!tracker.observe_tile(&mut next, 3, true, t4, allow));
+        tracker.finish_frame(next);
+
+        // Frame 5: Ctrl+A (`SelectAll`) suppresses animations across pending async range read
+        // and the settled frame where all tiles become selected.
+        let t5 = t4 + Duration::from_millis(16);
+        let (mut next, allow) = tracker.begin_frame(t5, true, 0, 10, false);
+        assert!(!tracker.observe_tile(&mut next, 5, false, t5, allow));
+        assert!(!tracker.observe_tile(&mut next, 6, false, t5, allow));
+        tracker.finish_frame(next);
+
+        tracker.suppress_select_all();
+        // Busy frame while ReadIdRange is in flight:
+        let t6 = t5 + Duration::from_millis(16);
+        let (mut next, allow) = tracker.begin_frame(t6, true, 0, 10, true);
+        assert!(!tracker.observe_tile(&mut next, 5, false, t6, allow));
+        assert!(!tracker.observe_tile(&mut next, 6, false, t6, allow));
+        tracker.finish_frame(next);
+        // Settled frame when SelectAll completes:
+        let t7 = t6 + Duration::from_millis(16);
+        let (mut next, allow) = tracker.begin_frame(t7, true, 10, 10, false);
+        assert!(!tracker.observe_tile(&mut next, 5, true, t7, allow));
+        assert!(!tracker.observe_tile(&mut next, 6, true, t7, allow));
+        tracker.finish_frame(next);
     }
 }

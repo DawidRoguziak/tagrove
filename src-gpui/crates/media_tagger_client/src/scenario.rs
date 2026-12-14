@@ -479,6 +479,9 @@ pub struct Scenario {
     pub lightbox: Option<ScenarioLightbox>,
     /// The settings page, open, if the scenario opens it.
     pub settings: Option<ScenarioSettings>,
+    /// Whether the first-run onboarding tutorial opens on start (`false` on all other
+    /// scenarios so existing E2E specs are unobstructed).
+    pub tutorial: bool,
 }
 
 /// `gallery-selection`: a click on the second tile, a Ctrl-click on the first and a
@@ -529,7 +532,7 @@ pub fn selection_inputs(
 }
 
 /// Every scenario the GPUI interface can start in, on a fresh profile.
-pub const SCENARIOS: [Scenario; 32] = [
+pub const SCENARIOS: [Scenario; 33] = [
     Scenario {
         id: "shell-empty",
         theme: ThemeName::Dark,
@@ -542,6 +545,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "shell-empty-light",
@@ -555,6 +559,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "gallery-default",
@@ -568,6 +573,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "gallery-tiles-small",
@@ -581,6 +587,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "gallery-tiles-large",
@@ -594,6 +601,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "gallery-selection",
@@ -607,6 +615,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "search-suggestions",
@@ -624,6 +633,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "search-applied",
@@ -641,6 +651,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "tag-list-modal",
@@ -654,6 +665,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "bulk-dock-tags",
@@ -667,6 +679,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: Some(BULK_DOCK_TAGS),
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "bulk-dock-group",
@@ -680,6 +693,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: Some(BULK_DOCK_GROUP),
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "group-order-modal",
@@ -693,6 +707,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: Some(GROUP_ORDER_MODAL),
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "lightbox-image",
@@ -706,6 +721,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: Some(LIGHTBOX_IMAGE),
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "lightbox-image-zoomed",
@@ -719,6 +735,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: Some(LIGHTBOX_IMAGE_ZOOMED),
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "lightbox-gif",
@@ -732,6 +749,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: Some(LIGHTBOX_GIF),
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "lightbox-video",
@@ -745,6 +763,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: Some(LIGHTBOX_VIDEO),
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "lightbox-delete-confirm",
@@ -758,6 +777,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: Some(LIGHTBOX_DELETE_CONFIRM),
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "settings-scan",
@@ -771,6 +791,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: Some(SETTINGS_SCAN),
+        tutorial: false,
     },
     Scenario {
         id: "settings-appearance-language",
@@ -784,6 +805,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: Some(SETTINGS_APPEARANCE_LANGUAGE),
+        tutorial: false,
     },
     Scenario {
         id: "settings-danger-about",
@@ -797,6 +819,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: Some(SETTINGS_DANGER_ABOUT),
+        tutorial: false,
     },
     Scenario {
         id: "settings-import-export",
@@ -810,6 +833,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: Some(SETTINGS_IMPORT_EXPORT),
+        tutorial: false,
     },
     Scenario {
         id: "settings-duplicates",
@@ -823,6 +847,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: Some(SETTINGS_DUPLICATES),
+        tutorial: false,
     },
     Scenario {
         id: "settings-tags",
@@ -836,6 +861,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: Some(SETTINGS_TAGS),
+        tutorial: false,
     },
     Scenario {
         id: "duplicates-resolver",
@@ -849,6 +875,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: Some(DUPLICATES_RESOLVER),
+        tutorial: false,
     },
     // The six timeline scenarios start in the same state, one for each theme. The hover
     // and the keyboard focus of the rail are input to the window, not a start state: no
@@ -865,6 +892,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "gallery-timeline-hover",
@@ -878,6 +906,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "gallery-timeline-focus",
@@ -891,6 +920,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "gallery-timeline-light",
@@ -904,6 +934,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "gallery-timeline-light-hover",
@@ -917,6 +948,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "gallery-timeline-light-focus",
@@ -930,6 +962,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     // Start states of the E2E coverage plan (removed, in git history): no comparison
     // counterpart, only the seed matters.
@@ -945,6 +978,7 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
     },
     Scenario {
         id: "broken",
@@ -958,6 +992,21 @@ pub const SCENARIOS: [Scenario; 32] = [
         dock: None,
         lightbox: None,
         settings: None,
+        tutorial: false,
+    },
+    Scenario {
+        id: "tutorial-first-run",
+        theme: ThemeName::Dark,
+        seed: Seed::Control,
+        tile_size: DEFAULT_TILE_SIZE,
+        selection: &[],
+        tags: &[],
+        search: None,
+        tag_list: None,
+        dock: None,
+        lightbox: None,
+        settings: None,
+        tutorial: true,
     },
 ];
 
@@ -1482,5 +1531,22 @@ mod tests {
     #[test]
     fn the_kit_board_is_no_catalogue_scenario() {
         assert_eq!(find(super::KIT), None);
+    }
+
+    #[test]
+    fn only_tutorial_first_run_starts_with_the_onboarding_tutorial() {
+        let tutorial = find("tutorial-first-run").expect("tutorial-first-run is a scenario");
+        assert_eq!(tutorial.seed, Seed::Control);
+        assert_eq!(tutorial.theme, ThemeName::Dark);
+        assert_eq!(tutorial.tile_size, DEFAULT_TILE_SIZE);
+        assert!(tutorial.tutorial);
+        for scenario in SCENARIOS {
+            assert_eq!(
+                scenario.tutorial,
+                scenario.id == "tutorial-first-run",
+                "{}",
+                scenario.id
+            );
+        }
     }
 }

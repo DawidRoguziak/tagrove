@@ -619,7 +619,10 @@
       "applicationHeading": "Aplicación",
       "linksHeading": "Enlaces",
       "legalHeading": "Legal",
-      "localOnly": "Solo local"
+      "localOnly": "Solo local",
+      "tutorialTitle": "Recorrido rápido",
+      "tutorialDescription": "Conoce los flujos principales de Tagrove en una breve guía interactiva.",
+      "replayTutorial": "Repetir tutorial"
     },
     "tags": {
       "heading": "Etiquetas",
@@ -873,5 +876,65 @@
     "restoreBackupHint": "Reemplaza la biblioteca — pide confirmación antes",
     "fullscreen": "Pantalla completa",
     "exitFullscreen": "Salir de pantalla completa"
+  },
+  "tutorial": {
+    "modalTitle": "Recorrido rápido",
+    "stepCounter": "{{current}} / {{total}}",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "skip": "Omitir",
+    "finish": "Comenzar",
+    "play": "Reproducir",
+    "pause": "Pausar",
+    "slides": {
+      "folders": {
+        "title": "Añade tus carpetas",
+        "description": "Vincula carpetas locales en Ajustes para indexar tu colección. Tagrove lee los archivos en su ubicación sin copiarlos ni moverlos."
+      },
+      "gallery": {
+        "title": "Explora y ajusta el tamaño",
+        "description": "Desplázate con fluidez por una cuadrícula cuadrada sin bordes. Usa el deslizador de tamaño o Ctrl+Rueda para ajustar la densidad."
+      },
+      "search": {
+        "title": "Búsqueda instantánea por etiquetas",
+        "description": "Pulsa Ctrl+K para filtrar por etiquetas con sugerencias en vivo. Usa -tag para excluir o tags:0 para encontrar archivos sin etiquetas."
+      },
+      "tag-list": {
+        "title": "Lista visual de etiquetas",
+        "description": "Abre la Lista de etiquetas para verlas agrupadas por categoría. Haz clic una vez para incluir una etiqueta o doble clic para excluirla."
+      },
+      "lightbox": {
+        "title": "Visor de cuarto oscuro",
+        "description": "Haz clic en cualquier elemento para verlo a pantalla completa. Usa las flechas Izquierda/Derecha para avanzar, la rueda para hacer zoom y arrastra para mover."
+      },
+      "tagging": {
+        "title": "Etiquetado rápido integrado",
+        "description": "Añade o quita etiquetas directamente en el inspector del visor. Las etiquetas se agrupan en secciones de categoría plegables."
+      },
+      "favorites": {
+        "title": "Favoritos y filtros",
+        "description": "Marca tus elementos destacados con el corazón en el visor o la cuadrícula. Activa Solo favoritos o cambia el tipo de medio para acotar la vista."
+      },
+      "bulk": {
+        "title": "Selección y acciones en lote",
+        "description": "Activa Acciones en lote para seleccionar varios archivos con clics, rango Shift o marco de arrastre. Etiqueta o marca favoritos en lote desde el panel flotante."
+      },
+      "groups": {
+        "title": "Grupos multimedia y orden",
+        "description": "Vincula tomas relacionadas en un grupo multimedia desde el panel en lote. Los elementos agrupados comparten marco y mantienen tu orden personalizado."
+      },
+      "tags-v2": {
+        "title": "Etiquetas personalizadas y categorías",
+        "description": "Estiliza etiquetas en Ajustes con colores, categorías, iconos circulares y metaetiquetas que agrupan etiquetas relacionadas al buscar."
+      },
+      "duplicates": {
+        "title": "Encuentra duplicados exactos",
+        "description": "Analiza tu biblioteca en el Gestor de duplicados para detectar archivos idénticos. Renombra o elimina copias con seguridad y confirmación."
+      },
+      "appearance": {
+        "title": "Temas, paletas y repetición",
+        "description": "Personaliza Tagrove con 4 paletas en modo claro u oscuro y 11 idiomas. Repite este recorrido cuando quieras en Ajustes → Acerca de."
+      }
+    }
   }
 }

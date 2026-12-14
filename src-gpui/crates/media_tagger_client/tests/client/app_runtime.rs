@@ -318,6 +318,7 @@ fn an_empty_real_profile_starts_into_the_first_folder_state() {
             .with_palette(Palette::Indigo)
             .with_language(Language::En)
             .with_motion(media_tagger_client::prefs::MotionPreference::System)
+            .with_tutorial_completed(true)
     );
 }
 
@@ -364,6 +365,7 @@ fn appearance_changes_survive_the_view_round_trip_and_the_next_launch() {
         palette: Default::default(),
         language: stored.language_or_system(&LocaleEnvironment::default()),
         motion: stored.motion_or_default(),
+        tutorial_completed: true,
     };
     assert_eq!(config.theme, ThemeName::Light);
     assert_eq!(config.language, Language::De);
@@ -416,6 +418,7 @@ fn unusable_preference_storage_starts_on_defaults_and_still_changes_for_the_sess
         palette: Default::default(),
         language: Language::Pl,
         motion: stored.motion_or_default(),
+        tutorial_completed: true,
     };
     assert_eq!(config.theme, ThemeName::Dark);
     let backend = Arc::new(FakeBackend::new());
@@ -476,6 +479,7 @@ fn an_unknown_stored_theme_starts_dark() {
         palette: Default::default(),
         language: Language::En,
         motion: prefs.motion_or_default(),
+        tutorial_completed: true,
     });
     assert_eq!(runtime.theme(), ThemeName::Dark);
 }
@@ -597,6 +601,7 @@ fn the_runtime_starts_on_the_production_executor_and_the_real_core() {
             .with_palette(Palette::Indigo)
             .with_language(Language::En)
             .with_motion(media_tagger_client::prefs::MotionPreference::System)
+            .with_tutorial_completed(true)
     );
     executor.shutdown();
 }

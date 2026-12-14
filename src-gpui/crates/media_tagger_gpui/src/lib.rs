@@ -135,6 +135,7 @@ pub fn run_started_with(
                     palette: Palette::default(),
                     language: Language::En,
                     motion: MotionPreference::default(),
+                    tutorial_completed: !start.tutorial,
                 }
             } else {
                 let stored = prefs.load();
@@ -143,6 +144,7 @@ pub fn run_started_with(
                     palette: stored.palette_or_default(),
                     language: stored.language_or_system(&LocaleEnvironment::read(env)),
                     motion: stored.motion_or_default(),
+                    tutorial_completed: stored.tutorial_completed_or_default(),
                 }
             };
             let backend = CoreBackend::new(

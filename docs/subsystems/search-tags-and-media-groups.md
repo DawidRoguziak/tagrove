@@ -17,7 +17,7 @@ Query sessions and the sparse gallery cache are described in [library query and 
 
 ## Workspace presentation
 
-The gallery's docked 2-row header ([ADR 0086](../adr/0086-docked-header-split-settings-and-lightbox-popover.md)) places the search bar (`30 px` tall, chips + input + `Ctrl K` hint + `Close` clear button + Primary Search) in Row 1 (`44 px`) and the tools bar in Row 2 (`36 px`): `All | Images | GIF | Video` segmented control, `Tag list`, `Favorites only`, the `mono_sm` item count, `Bulk actions`, and the grid icon + `Tile size` slider. Tiles show persistent bottom-right media badges (`GIF` / `VIDEO 0:42`) and a top-right favorite indicator when favorited, plus `80 ms` opacity-only hover quick actions (top-left `20 × 20` checkbox entering bulk mode or toggling selection, and top-right `24 × 24` heart toggling favorite without opening the lightbox). Selected tiles have a `2 px` accent ring, a subtle 10% accent wash, and the persistent top-left check mark. Bulk actions live in a dock floating at the bottom centre of the gallery viewport ([ADR 0035](../adr/0035-bulk-actions-floating-dock.md)). With nothing selected it is a compact `36 px` pill (`Select items · 0` + `×`); once at least one item is selected it expands upward (`max-width: 640 px`, `150 ms` + `Busy::UiTransition`) to show the tag input, the favorite heart, and the clear-selection counter (`32 px` header controls) on one row. Feedback for those controls (invalid tag, tag load failure with Retry, save failures and partial-write counts) sits directly under that row, so it is visible on either tab. Below it come the `Tags` and `Group & order` tabs paired with a right-aligned `Select all` button (Tags is compact with the category selector and tag-mode description; Group & order is tall with the group key, `IconName::Sparkles` Generate UUID, Apply, and the inline order grid). In selection mode the result ends `88 px` above the viewport's bottom, so its last row can scroll out from under the dock. Bulk suggestions open above the input and are drawn over the window, so the dock cannot clip them. Measures and the view are described in [bulk dock and group order](#bulk-dock-and-group-order).
+The gallery's docked 2-row header ([ADR 0086](../adr/0086-docked-header-split-settings-and-lightbox-popover.md)) places the search bar (`30 px` tall, chips + input + `Ctrl K` hint + `Close` clear button + Primary Search) in Row 1 (`44 px`) and the tools bar in Row 2 (`36 px`): `All | Images | GIF | Video` segmented control, `Tag list`, `Favorites only`, the `mono_sm` item count, `Bulk actions`, and the grid icon + `Tile size` slider. Tiles show persistent bottom-right media badges (`GIF` / `VIDEO 0:42`) and a top-right favorite indicator when favorited, plus `80 ms` opacity-only hover quick actions (top-left `20 × 20` checkbox entering bulk mode or toggling selection, and top-right `24 × 24` heart toggling favorite without opening the lightbox). Selected tiles have a `2 px` accent ring, a subtle 10% accent wash, and the persistent top-left check mark. Bulk actions live in a dock floating at the bottom centre of the gallery viewport ([ADR 0035](../adr/0035-bulk-actions-floating-dock.md)). With nothing selected it is a compact `36 px` pill (`Select items · 0` + `×`); once at least one item is selected it expands upward (`max-width: 640 px`, `150 ms` + `Busy::UiTransition`) to show the tag input, the favorite heart, and the clear-selection counter (`32 px` header controls) on one row. Feedback for those controls (invalid tag, tag load failure with Retry, save failures and partial-write counts) sits directly under that row, so it is visible on either tab. Below it come the `Tags` and `Group & order` tabs paired with a right-aligned `Select all` button (Tags is compact with the category selector and tag-mode description; Group & order holds the group key, `IconName::Sparkles` Generate group key, Apply/Remove, and grows dynamically to fit the inline order grid up to `min(72 %, 680 px)`). In selection mode the result ends `88 px` above the viewport's bottom, so its last row can scroll out from under the dock. Bulk suggestions open above the input and are drawn over the window, so the dock cannot clip them. Measures and the view are described in [bulk dock and group order](#bulk-dock-and-group-order).
 
 ## Draft filters, applied filters, and refreshes
 
@@ -385,15 +385,21 @@ The bulk dock applies the rules of [tag mutations](#tag-mutations) and [favorite
   with an exit `×`, `r=12 px`, `bg_elevated`, `border_strong`, `shadows.lg`) without a selection, else
   expanding (`150 ms` + `Busy::UiTransition`) up to `640 px` wide with `32 px` header controls (tag
   input, favorite heart, clear-selection counter), a `Select all` button right of the `Tags` /
-  `Group & order` tabs, and on the group tab `min(72 %, 680 px)` of the viewport tall. A press or the
+  `Group & order` tabs, and on the group tab a height that grows dynamically to fit the inline order
+  board up to `min(72 %, 680 px)` of the viewport (scrolling the board internally once it outgrows
+  that cap). A press or the
   wheel on it never reaches the grid, and with the focus inside it the gallery's scroll keys do
   nothing. A press on a part of the dock that takes no focus (blank space, a text, a disabled button)
   takes the focus out of the dock's field and gives it to the gallery's grid, so the gallery's scroll
   keys and Ctrl+A act again. The window's root would not do, since it is outside the `Gallery` key
   context. The tablist has one tab stop, the selected tab; Left and Right wrap, Home and End jump, and
-  the focus follows (key context `BulkDockTab`). The key row of the group tab is a grid: the field, a
-  `36 px` track with the `32 px` `IconName::Sparkles` "Generate UUID" button at its start, and Apply,
-  `8 px` apart (`layout::group::KEY_BUTTON_TRACK`). Escape in the tag field closes its suggestion list
+  the focus follows (key context `BulkDockTab`). The key row of the group tab places the group key
+  field, the `IconName::Sparkles` generate button, and the action button `8 px` apart
+  (`layout::group::ROW_GAP`): when the key is empty and no selected item has a group, it shows a
+  labeled Secondary "Generate group key" button and a disabled Primary "Apply group" button; once a
+  key is entered or while clearing existing groups, the generate button switches to a compact `32 px`
+  icon button (`layout::group::KEY_BUTTON_TRACK`) alongside Primary "Apply group" or Danger
+  "Remove from group(s)". Escape in the tag field closes its suggestion list
   while that shows items; any other Escape in the tag field or the group key field reaches the
   gallery's selection layer, which clears the selection and keeps selection mode on.
 - **Order board.** `BoardLayout` is the grid of the order board: as many columns as fit

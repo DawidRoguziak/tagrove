@@ -51,6 +51,7 @@ fn runtime_over(
             palette: Default::default(),
             language: Language::En,
             motion: Default::default(),
+            tutorial_completed: true,
         }),
         RuntimeRunner::new(backend, Arc::new(MemoryPrefsStore::default())),
         executor.clone() as Arc<dyn Executor>,

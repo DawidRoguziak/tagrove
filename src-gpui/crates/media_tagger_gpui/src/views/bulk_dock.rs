@@ -300,6 +300,8 @@ pub struct BulkDock {
     tab_focus: [FocusHandle; 2],
     /// "Sort in larger view": the focus goes back to it when the larger view closes.
     open_modal_focus: FocusHandle,
+    /// The `×` exit-mode button on the collapsed `0`-selected chip.
+    exit_mode_focus: FocusHandle,
     inline: BoardState,
     larger: BoardState,
     /// The scroll state of the expanded dock, which scrolls when the window is too low
@@ -420,8 +422,9 @@ impl BulkDock {
             }),
         ];
         // The boards go with the dock: their thumbnails are no longer asked for. An open
-        // category list leaves no layer behind.
+        // category list leaves no layer behind, and the inert flag is cleared on release.
         cx.on_release(|this: &mut Self, cx| {
+            layers::set_inert(&this.dock_focus, false, cx);
             this.thumbnails
                 .update(cx, |thumbnails, _| thumbnails.sync_board(Vec::new()));
             if let Some(layer) = this.category_layer.take() {
@@ -460,6 +463,7 @@ impl BulkDock {
                 cx.focus_handle().tab_stop(false),
             ],
             open_modal_focus,
+            exit_mode_focus: cx.focus_handle().tab_stop(true),
             inline: BoardState::new(),
             larger: BoardState::new(),
             surface_scroll: ScrollArea::new(),
@@ -486,9 +490,30 @@ impl BulkDock {
     }
 
     /// Updates mount/unmount opacity and logical openness supplied by `GalleryView`.
-    pub fn set_mount_state(&mut self, open: bool, opacity: f32) {
+    /// When closing (`open` flips to `false`), moves focus back to `body_focus` if the
+    /// dock subtree is focused and marks `dock_focus` inert for Tab traversal; clears
+    /// inert when reopened.
+    pub fn set_mount_state(
+        &mut self,
+        open: bool,
+        opacity: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let was_open = self.mount_open;
         self.mount_open = open;
         self.mount_opacity = opacity.clamp(0.0, 1.0);
+        if was_open != open {
+            layers::set_inert(&self.dock_focus, !open, cx);
+            if !open {
+                self.close_category_list(window, cx);
+                self.cancel_drags(cx);
+                if self.dock_focus.contains_focused(window, cx) {
+                    window.focus(&self.body_focus, cx);
+                }
+            }
+            cx.notify();
+        }
     }
 
     fn category_now(&self, cx: &App) -> Duration {
@@ -807,6 +832,16 @@ impl BulkDock {
         &self.open_modal_focus
     }
 
+    /// The focus handle of the `×` exit-mode button on the collapsed `0`-selected chip.
+    pub fn exit_mode_focus(&self) -> &FocusHandle {
+        &self.exit_mode_focus
+    }
+
+    /// Whether the window's focus currently lies inside the dock's focus subtree.
+    pub fn contains_focused(&self, window: &Window, cx: &App) -> bool {
+        self.dock_focus.contains_focused(window, cx)
+    }
+
     /// The focus handle of the grip of `asset_id` in the inline board (`larger`: in the
     /// larger view), once its tile was drawn.
     pub fn handle_focus(&self, larger: bool, asset_id: i64) -> Option<&FocusHandle> {
@@ -998,9 +1033,12 @@ impl BulkDock {
         let tokens = theme.tokens();
         let roles = &tokens.roles;
         let label = i18n.t("bulk.tagCategory.label");
+        let mount_open = self.mount_open;
         let row = div()
             .id(CATEGORY_SWITCH_SELECTOR)
-            .debug_selector(|| CATEGORY_SWITCH_SELECTOR.to_owned())
+            .when(mount_open, |el| {
+                el.debug_selector(|| CATEGORY_SWITCH_SELECTOR.to_owned())
+            })
             .flex()
             .flex_none()
             .items_center()
@@ -1043,19 +1081,24 @@ impl BulkDock {
             .find(|(category, _)| *category == current)
             .map_or_else(String::new, |(_, label)| label.clone());
         let open = self.category_layer.is_some();
-        let button =
-            Button::new(CATEGORY_BUTTON_ID, current_label)
-                .variant(ButtonVariant::Ghost)
-                .tooltip_content(TooltipContent::tier2(
-                    i18n.t("tooltips.tagCategory"),
-                    i18n.t("tooltips.tagCategoryHint"),
-                ))
-                .tooltip_placement(TooltipPlacement::Top)
+        let mut button = Button::new(CATEGORY_BUTTON_ID, current_label)
+            .variant(ButtonVariant::Ghost)
+            .inert(!mount_open)
+            .tooltip_content(TooltipContent::tier2(
+                i18n.t("tooltips.tagCategory"),
+                i18n.t("tooltips.tagCategoryHint"),
+            ))
+            .tooltip_placement(TooltipPlacement::Top)
+            .theme(theme);
+        if mount_open {
+            button = button
                 .debug_selector(CATEGORY_BUTTON_ID)
-                .theme(theme)
                 .on_click(cx.listener(|this, event, window, cx| {
-                    this.click_category_button(event, window, cx)
+                    if this.mount_open {
+                        this.click_category_button(event, window, cx);
+                    }
                 }));
+        }
         let list = self.category_presence.is_present().then(|| {
             let now = self.category_now(cx);
             let opacity = self.category_presence.opacity(now);
@@ -1319,29 +1362,39 @@ impl BulkDock {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
+        let open = self.mount_open;
         let roles = &theme.tokens().roles;
-        let close = Button::icon(EXIT_MODE_ID, IconName::Close, i18n.t("bulk.dock.closeMode"))
+        let mut close = Button::icon(EXIT_MODE_ID, IconName::Close, i18n.t("bulk.dock.closeMode"))
             .size(dock_layout::CHIP_CLOSE_SIZE)
             .icon_size(12.0)
             .transparent(true)
             .owns_pointer(true)
+            .inert(!open)
             .tooltip_content(TooltipContent::tier1(i18n.t("bulk.dock.closeMode")))
-            .tooltip_placement(TooltipPlacement::Top)
-            .debug_selector(EXIT_MODE_ID)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.send(RuntimeInput::Selection(SelectionInput::ToggleMode), cx);
-            }));
+            .tooltip_placement(TooltipPlacement::Top);
+        if open {
+            close = close
+                .track_focus(&self.exit_mode_focus)
+                .debug_selector(EXIT_MODE_ID)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.mount_open {
+                        this.send(RuntimeInput::Selection(SelectionInput::ToggleMode), cx);
+                    }
+                }));
+        }
         div()
             .id(CHIP_SELECTOR)
-            .debug_selector(|| CHIP_SELECTOR.to_owned())
-            .tooltip_content(
-                TooltipContent::tier2(
-                    i18n.t("tooltips.bulkModeActive"),
-                    i18n.t("tooltips.bulkModeActiveHint"),
-                ),
-                TooltipPlacement::Top,
-                cx,
-            )
+            .when(open, |el| {
+                el.debug_selector(|| CHIP_SELECTOR.to_owned())
+                    .tooltip_content(
+                        TooltipContent::tier2(
+                            i18n.t("tooltips.bulkModeActive"),
+                            i18n.t("tooltips.bulkModeActiveHint"),
+                        ),
+                        TooltipPlacement::Top,
+                        cx,
+                    )
+            })
             .flex()
             .items_center()
             .justify_center()
@@ -1388,6 +1441,7 @@ impl BulkDock {
         let focus = keyed_focus_handle(&id, window, cx);
         let focus_visible = focus_visible::ring_shows(&focus, window, cx);
         let disabled = count == 0;
+        let inert = !self.mount_open;
         // Hovered, the counter warns as the lightbox's delete button does: the error
         // container with its own text colour, for the count and the cross alike.
         let (hover_fill, hover_text) = (roles.danger_subtle, roles.danger);
@@ -1397,16 +1451,18 @@ impl BulkDock {
             .size(header::COUNT_ICON_SIZE)
             .heavy(true)
             .color(color(roles.accent_text));
-        // Disabled, the counter has no hover: neither its fill nor its cross reacts.
-        let cross = if disabled {
+        // Disabled or inert, the counter has no hover: neither its fill nor its cross reacts.
+        let cross = if disabled || inert {
             cross
         } else {
             cross.group_hover_color(group.clone(), color(hover_text))
         };
         let button = div()
             .id(id)
-            .when(!disabled, |button| button.group(group))
-            .debug_selector(|| CLEAR_ID.to_owned())
+            .when(!disabled && !inert, |button| button.group(group))
+            .when(!inert, |button| {
+                button.debug_selector(|| CLEAR_ID.to_owned())
+            })
             .role(Role::Button)
             .aria_label(label.clone())
             .relative()
@@ -1422,18 +1478,20 @@ impl BulkDock {
             .border_1()
             // Also while it is disabled, as a tooltip (after `.border_1()` so BorderOutset
             // captures the 1px border width).
-            .tooltip_with_options(
-                TooltipContent::with_shortcut(label.as_ref(), "Esc"),
-                {
-                    let opts = TooltipOptions::new(TooltipPlacement::Top);
-                    if disabled {
-                        opts
-                    } else {
-                        opts.focus_handle(focus.clone())
-                    }
-                },
-                cx,
-            )
+            .when(!inert, |button| {
+                button.tooltip_with_options(
+                    TooltipContent::with_shortcut(label.as_ref(), "Esc"),
+                    {
+                        let opts = TooltipOptions::new(TooltipPlacement::Top);
+                        if disabled {
+                            opts
+                        } else {
+                            opts.focus_handle(focus.clone())
+                        }
+                    },
+                    cx,
+                )
+            })
             .border_color(color(roles.border_subtle))
             .bg(color(roles.bg_hover))
             .text_color(color(roles.accent_text))
@@ -1447,6 +1505,9 @@ impl BulkDock {
                 .opacity(header::COUNT_DISABLED_OPACITY)
                 .cursor_not_allowed()
                 .into_any_element();
+        }
+        if inert {
+            return button.into_any_element();
         }
         button
             .track_focus(&focus)
@@ -1465,6 +1526,9 @@ impl BulkDock {
                 ))
             })
             .on_click(cx.listener(|this, _, window, cx| {
+                if !this.mount_open {
+                    return;
+                }
                 let effects = this.dock.clear_selection();
                 this.run(effects, window, cx);
             }))
@@ -1479,27 +1543,30 @@ impl BulkDock {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let open = self.mount_open;
         let roles = &theme.tokens().roles;
         let selected = self.dock.tab();
         for tab in DockTab::ALL {
             let handle = &mut self.tab_focus[tab.index()];
-            *handle = handle.clone().tab_stop(tab == selected);
+            *handle = handle.clone().tab_stop(open && tab == selected);
         }
         let keyboard = focus_visible::is_visible(window, cx);
         let buttons = DockTab::ALL.map(|tab| {
             let is_selected = tab == selected;
             let focus = &self.tab_focus[tab.index()];
-            let focus_visible = keyboard && focus.is_focused(window);
+            let focus_visible = open && keyboard && focus.is_focused(window);
             let text_primary = roles.text_primary;
             hooks::target(
                 Target::Button(tab.label_key()),
                 div()
                     .id(tab.test_id())
-                    .debug_selector(move || tab.test_id().to_owned())
+                    .when(open, |el| {
+                        el.debug_selector(move || tab.test_id().to_owned())
+                    })
                     .role(Role::Tab)
                     .aria_selected(is_selected)
                     .key_context(TAB_KEY_CONTEXT)
-                    .track_focus(focus)
+                    .when(open, |el| el.track_focus(focus))
                     .relative()
                     .flex_none()
                     .px(px(tabs::PADDING_X))
@@ -1516,52 +1583,73 @@ impl BulkDock {
                         roles.text_secondary
                     }))
                     .text_size(px(tabs::FONT_SIZE))
-                    .cursor_pointer()
-                    .when(!is_selected, |button| {
-                        button.hover(move |style| style.text_color(color(text_primary)))
+                    .when(open, |button| {
+                        button
+                            .cursor_pointer()
+                            .when(!is_selected, |button| {
+                                button.hover(move |style| style.text_color(color(text_primary)))
+                            })
+                            .when(focus_visible, |button| {
+                                // `.bulk-dock-tab` has no radius and a border under it only.
+                                button.child(square_focus_ring(
+                                    FocusRing::base(theme.tokens()),
+                                    RingBorder::bottom(tabs::INDICATOR),
+                                ))
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if this.mount_open {
+                                    this.select_tab(tab, window, cx);
+                                }
+                            }))
+                            .on_action(cx.listener(move |this, _: &TabNext, window, cx| {
+                                if this.mount_open {
+                                    this.tab_key(tab, TabKey::Right, window, cx);
+                                }
+                            }))
+                            .on_action(cx.listener(move |this, _: &TabPrevious, window, cx| {
+                                if this.mount_open {
+                                    this.tab_key(tab, TabKey::Left, window, cx);
+                                }
+                            }))
+                            .on_action(cx.listener(move |this, _: &TabFirst, window, cx| {
+                                if this.mount_open {
+                                    this.tab_key(tab, TabKey::Home, window, cx);
+                                }
+                            }))
+                            .on_action(cx.listener(move |this, _: &TabLast, window, cx| {
+                                if this.mount_open {
+                                    this.tab_key(tab, TabKey::End, window, cx);
+                                }
+                            }))
                     })
-                    .when(focus_visible, |button| {
-                        // `.bulk-dock-tab` has no radius and a border under it only.
-                        button.child(square_focus_ring(
-                            FocusRing::base(theme.tokens()),
-                            RingBorder::bottom(tabs::INDICATOR),
-                        ))
-                    })
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.select_tab(tab, window, cx)),
-                    )
-                    .on_action(cx.listener(move |this, _: &TabNext, window, cx| {
-                        this.tab_key(tab, TabKey::Right, window, cx)
-                    }))
-                    .on_action(cx.listener(move |this, _: &TabPrevious, window, cx| {
-                        this.tab_key(tab, TabKey::Left, window, cx)
-                    }))
-                    .on_action(cx.listener(move |this, _: &TabFirst, window, cx| {
-                        this.tab_key(tab, TabKey::Home, window, cx)
-                    }))
-                    .on_action(cx.listener(move |this, _: &TabLast, window, cx| {
-                        this.tab_key(tab, TabKey::End, window, cx)
-                    }))
                     .child(i18n.t(tab.label_key())),
             )
         });
-        let select_all = Button::new(SELECT_ALL_ID, i18n.t("bulk.dock.selectAll"))
+        let mut select_all = Button::new(SELECT_ALL_ID, i18n.t("bulk.dock.selectAll"))
             .variant(ButtonVariant::Ghost)
             .height(26.0)
             .padding_x(8.0)
             .text_size(TYPOGRAPHY.label_sm.size)
+            .inert(!open)
             .tooltip_content(TooltipContent::with_shortcut(
                 i18n.t("bulk.dock.selectAll"),
                 "Ctrl A",
             ))
-            .tooltip_placement(TooltipPlacement::Top)
-            .debug_selector(SELECT_ALL_ID)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.send(
-                    RuntimeInput::Selection(SelectionInput::Interact(Interaction::SelectAll)),
-                    cx,
-                );
-            }));
+            .tooltip_placement(TooltipPlacement::Top);
+        if open {
+            select_all = select_all
+                .debug_selector(SELECT_ALL_ID)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.mount_open {
+                        this.send(
+                            RuntimeInput::Selection(SelectionInput::Interact(
+                                Interaction::SelectAll,
+                            )),
+                            cx,
+                        );
+                    }
+                }));
+        }
         div()
             .relative()
             .flex()
@@ -1634,6 +1722,17 @@ impl BulkDock {
             );
         }
         if details_failed {
+            let mut retry_btn = Button::new(RETRY_TAGS_ID, i18n.t("bulk.panel.retryTagDetails"))
+                .inert(!self.mount_open);
+            if self.mount_open {
+                retry_btn = retry_btn
+                    .debug_selector(RETRY_TAGS_ID)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.mount_open {
+                            this.command(BulkCommand::RetryTagDetails, cx);
+                        }
+                    }));
+            }
             feedback.push(
                 Self::alert(
                     TAG_LOAD_FAILED_SELECTOR,
@@ -1643,13 +1742,7 @@ impl BulkDock {
                     theme,
                 )
                 .debug_selector(TAG_LOAD_FAILED_SELECTOR)
-                .child(
-                    Button::new(RETRY_TAGS_ID, i18n.t("bulk.panel.retryTagDetails"))
-                        .debug_selector(RETRY_TAGS_ID)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.command(BulkCommand::RetryTagDetails, cx)
-                        })),
-                )
+                .child(retry_btn)
                 .into_any_element(),
             );
         }
@@ -1762,8 +1855,9 @@ impl BulkDock {
             order_locked: Dock::order_locked(view),
         });
 
+        let open = self.mount_open;
         let generate_btn: AnyElement = if shown.prominent_generate {
-            Button::new(GENERATE_KEY_ID, i18n.t("tooltips.generateGroupKey"))
+            let mut button = Button::new(GENERATE_KEY_ID, i18n.t("tooltips.generateGroupKey"))
                 .variant(ButtonVariant::Secondary)
                 .height(group::INPUT_HEIGHT)
                 .leading_icon(IconName::Sparkles, 14.0)
@@ -1773,41 +1867,70 @@ impl BulkDock {
                     i18n.t("tooltips.generateGroupKeyHint"),
                 ))
                 .tooltip_placement(TooltipPlacement::Top)
-                .debug_selector(GENERATE_KEY_ID)
-                .disabled(shown.controls_disabled)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let effects = this.dock.generate_group_key();
-                    this.run(effects, window, cx);
-                }))
-                .into_any_element()
+                .inert(!open)
+                .disabled(shown.controls_disabled);
+            if open {
+                button = button.debug_selector(GENERATE_KEY_ID).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        if !this.mount_open {
+                            return;
+                        }
+                        let effects = this.dock.generate_group_key();
+                        this.run(effects, window, cx);
+                    },
+                ));
+            }
+            button.into_any_element()
         } else {
+            let mut button = Button::new(GENERATE_KEY_ID, "")
+                .variant(ButtonVariant::Secondary)
+                .height(group::KEY_BUTTON_TRACK)
+                .padding_x(0.0)
+                .full_width(true)
+                .leading_icon(IconName::Sparkles, 15.0)
+                .gap(0.0)
+                .aria_label(i18n.t("bulk.groupModal.generateGroupAria"))
+                .tooltip_content(TooltipContent::tier2(
+                    i18n.t("tooltips.generateGroupKey"),
+                    i18n.t("tooltips.generateGroupKeyHint"),
+                ))
+                .tooltip_placement(TooltipPlacement::Top)
+                .inert(!open)
+                .disabled(shown.controls_disabled);
+            if open {
+                button = button.debug_selector(GENERATE_KEY_ID).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        if !this.mount_open {
+                            return;
+                        }
+                        let effects = this.dock.generate_group_key();
+                        this.run(effects, window, cx);
+                    },
+                ));
+            }
             div()
                 .flex()
                 .flex_none()
                 .w(px(group::KEY_BUTTON_TRACK))
-                .child(
-                    Button::new(GENERATE_KEY_ID, "")
-                        .variant(ButtonVariant::Secondary)
-                        .height(group::KEY_BUTTON_TRACK)
-                        .padding_x(0.0)
-                        .full_width(true)
-                        .leading_icon(IconName::Sparkles, 15.0)
-                        .gap(0.0)
-                        .aria_label(i18n.t("bulk.groupModal.generateGroupAria"))
-                        .tooltip_content(TooltipContent::tier2(
-                            i18n.t("tooltips.generateGroupKey"),
-                            i18n.t("tooltips.generateGroupKeyHint"),
-                        ))
-                        .tooltip_placement(TooltipPlacement::Top)
-                        .debug_selector(GENERATE_KEY_ID)
-                        .disabled(shown.controls_disabled)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            let effects = this.dock.generate_group_key();
-                            this.run(effects, window, cx);
-                        })),
-                )
+                .child(button)
                 .into_any_element()
         };
+
+        let mut apply_btn = Button::new(APPLY_GROUP_ID, i18n.t(shown.apply_label))
+            .variant(shown.apply_variant)
+            .inert(!open)
+            .disabled(shown.apply_disabled);
+        if open {
+            apply_btn = apply_btn
+                .debug_selector(APPLY_GROUP_ID)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if !this.mount_open {
+                        return;
+                    }
+                    let effects = this.with_view(cx, |dock, view| dock.apply_group(view));
+                    this.run(effects, window, cx);
+                }));
+        }
 
         let key_row = div()
             .flex()
@@ -1816,7 +1939,9 @@ impl BulkDock {
             .gap(px(group::ROW_GAP))
             .child(
                 div()
-                    .debug_selector(|| GROUP_KEY_SELECTOR.to_owned())
+                    .when(open, |el| {
+                        el.debug_selector(|| GROUP_KEY_SELECTOR.to_owned())
+                    })
                     .flex_1()
                     .min_w_0()
                     .child(hooks::target(
@@ -1825,21 +1950,13 @@ impl BulkDock {
                     )),
             )
             .child(generate_btn)
-            .child(hooks::target(
-                Target::Button(shown.apply_label),
-                Button::new(APPLY_GROUP_ID, i18n.t(shown.apply_label))
-                    .variant(shown.apply_variant)
-                    .debug_selector(APPLY_GROUP_ID)
-                    .disabled(shown.apply_disabled)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        let effects = this.with_view(cx, |dock, view| dock.apply_group(view));
-                        this.run(effects, window, cx);
-                    })),
-            ));
+            .child(hooks::target(Target::Button(shown.apply_label), apply_btn));
 
         let mut panel = div()
             .id(GROUP_PANEL_SELECTOR)
-            .debug_selector(|| GROUP_PANEL_SELECTOR.to_owned())
+            .when(open, |el| {
+                el.debug_selector(|| GROUP_PANEL_SELECTOR.to_owned())
+            })
             .role(Role::TabPanel)
             .flex()
             .flex_col()
@@ -1881,6 +1998,17 @@ impl BulkDock {
             );
         }
         if shown.metadata_failed {
+            let mut retry_btn =
+                Button::new(RETRY_METADATA_ID, i18n.t("gallery.retry")).inert(!open);
+            if open {
+                retry_btn = retry_btn
+                    .debug_selector(RETRY_METADATA_ID)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.mount_open {
+                            this.command(BulkCommand::RetryMetadata, cx);
+                        }
+                    }));
+            }
             panel = panel.child(
                 Self::alert(
                     "bulk-metadata-failed",
@@ -1889,13 +2017,7 @@ impl BulkDock {
                     String::new(),
                     theme,
                 )
-                .child(
-                    Button::new(RETRY_METADATA_ID, i18n.t("gallery.retry"))
-                        .debug_selector(RETRY_METADATA_ID)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.command(BulkCommand::RetryMetadata, cx)
-                        })),
-                ),
+                .child(retry_btn),
             );
         }
         if !shown.order_panel {
@@ -1931,22 +2053,31 @@ impl BulkDock {
                             .child(i18n.t("bulk.panel.orderDescription")),
                     ),
             )
-            .child(
-                Button::new(OPEN_ORDER_MODAL_ID, i18n.t("bulk.orderModal.open"))
-                    .text_size(TYPOGRAPHY.label_sm.size)
-                    .tooltip_content(TooltipContent::tier2(
-                        i18n.t("tooltips.openOrderBoard"),
-                        i18n.t("tooltips.openOrderBoardHint"),
-                    ))
-                    .tooltip_placement(TooltipPlacement::Top)
-                    .track_focus(&self.open_modal_focus)
-                    .debug_selector(OPEN_ORDER_MODAL_ID)
-                    .disabled(shown.open_disabled)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.with_view(cx, |dock, view| dock.open_order_modal(view));
-                        this.sync(window, cx);
-                    })),
-            );
+            .child({
+                let mut open_modal_btn =
+                    Button::new(OPEN_ORDER_MODAL_ID, i18n.t("bulk.orderModal.open"))
+                        .text_size(TYPOGRAPHY.label_sm.size)
+                        .tooltip_content(TooltipContent::tier2(
+                            i18n.t("tooltips.openOrderBoard"),
+                            i18n.t("tooltips.openOrderBoardHint"),
+                        ))
+                        .tooltip_placement(TooltipPlacement::Top)
+                        .inert(!open)
+                        .disabled(shown.open_disabled);
+                if open {
+                    open_modal_btn = open_modal_btn
+                        .track_focus(&self.open_modal_focus)
+                        .debug_selector(OPEN_ORDER_MODAL_ID)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if !this.mount_open {
+                                return;
+                            }
+                            this.with_view(cx, |dock, view| dock.open_order_modal(view));
+                            this.sync(window, cx);
+                        }));
+                }
+                open_modal_btn
+            });
         // The larger view and the inline board are never shown together.
         let board = if shown.modal_open {
             self.inline.drag.cancel();
@@ -2225,10 +2356,11 @@ impl Render for BulkDock {
             .inset_0()
         };
 
+        let open = self.mount_open;
         let surface = div()
             .id("bulk-dock")
             .track_focus(&self.dock_focus)
-            .when(self.mount_open, |el| {
+            .when(open, |el| {
                 el.debug_selector(|| PANEL_SELECTOR.to_owned()).occlude()
             })
             .aria_label(SharedString::from(i18n.t("bulk.panel.ariaLabel")))
@@ -2249,33 +2381,36 @@ impl Render for BulkDock {
                 roles.bg_elevated,
                 self.mount_opacity,
             ))
-            // A press or the wheel on the dock is none on the grid beneath it. A press
-            // that no control of the dock took (a blank part, a text, a disabled
-            // button) takes the focus out of the dock's field, as a press on a part of
-            // the page that cannot be focused does in the webview. There the body gets
-            // the focus and the gallery's keys go on working, since its listeners on
-            // the window accept the body. Here the grid stands for the body: the
-            // window's root is outside the gallery's key context, so no key of the
-            // gallery would match from it. The press goes no further, so the grid does
-            // not get it as a press of its own.
-            .on_mouse_down(MouseButton::Left, {
-                let body_focus = self.body_focus.clone();
-                move |_, window, cx| {
-                    if !window.default_prevented() {
-                        window.focus(&body_focus, cx);
+            // A press or the wheel on the dock is none on the grid beneath it (only while
+            // logically open; while fading out the dock is non-interactive). A press that
+            // no control of the dock took (a blank part, a text, a disabled button) takes
+            // the focus out of the dock's field, as a press on a part of the page that
+            // cannot be focused does in the webview. There the body gets the focus and
+            // the gallery's keys go on working, since its listeners on the window accept
+            // the body. Here the grid stands for the body: the window's root is outside
+            // the gallery's key context, so no key of the gallery would match from it.
+            // The press goes no further, so the grid does not get it as a press of its
+            // own.
+            .when(open, |el| {
+                el.on_mouse_down(MouseButton::Left, {
+                    let body_focus = self.body_focus.clone();
+                    move |_, window, cx| {
+                        if !window.default_prevented() {
+                            window.focus(&body_focus, cx);
+                        }
+                        cx.stop_propagation();
                     }
-                    cx.stop_propagation();
-                }
-            })
-            .on_scroll(|_, _, cx| cx.stop_propagation())
-            // With the focus in the dock, the scroll keys are not the grid's.
-            .on_action(|_: &ScrollStart, _, _| {})
-            .on_action(|_: &ScrollEnd, _, _| {})
-            .on_action(|_: &PageUp, _, _| {})
-            .on_action(|_: &PageDown, _, _| {})
-            .on_action(|_: &LineUp, _, _| {})
-            .on_action(|_: &LineDown, _, _| {})
-            .child(self.drag_listeners(cx));
+                })
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                // With the focus in the dock, the scroll keys are not the grid's.
+                .on_action(|_: &ScrollStart, _, _| {})
+                .on_action(|_: &ScrollEnd, _, _| {})
+                .on_action(|_: &PageUp, _, _| {})
+                .on_action(|_: &PageDown, _, _| {})
+                .on_action(|_: &LineUp, _, _| {})
+                .on_action(|_: &LineDown, _, _| {})
+                .child(self.drag_listeners(cx))
+            });
 
         if !shown.expanded {
             self.flush_board_tiles(cx);
@@ -2312,36 +2447,42 @@ impl Render for BulkDock {
         } else {
             "tooltips.favoriteSelected"
         });
+        let mut favorite_btn =
+            Button::icon(FAVORITE_ID, IconName::Heart, i18n.t(shown.favorite_label))
+                .variant(if shown.favorites {
+                    ButtonVariant::GhostFavorite
+                } else {
+                    ButtonVariant::Ghost
+                })
+                .size(header::HEART_WIDTH)
+                .height(header::HEART_HEIGHT)
+                .radius(RADII.sm)
+                .tooltip_content(TooltipContent::tier2(
+                    favorite_tooltip_title,
+                    i18n.t("tooltips.favoriteSelectedHint"),
+                ))
+                .tooltip_placement(TooltipPlacement::Top)
+                .active(shown.favorites)
+                .pressed(shown.favorites)
+                .inert(!open)
+                .disabled(shown.favorite_disabled);
+        if open {
+            favorite_btn = favorite_btn
+                .debug_selector(FAVORITE_ID)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.mount_open {
+                        this.command(BulkCommand::ToggleFavorite, cx);
+                    }
+                }));
+        }
         let header = div()
-            .debug_selector(|| HEADER_SELECTOR.to_owned())
+            .when(open, |el| el.debug_selector(|| HEADER_SELECTOR.to_owned()))
             .flex()
             .flex_none()
             .items_start()
             .gap(px(header::GAP))
             .child(div().flex_1().min_w_0().child(self.editor.clone()))
-            .child(
-                Button::icon(FAVORITE_ID, IconName::Heart, i18n.t(shown.favorite_label))
-                    .variant(if shown.favorites {
-                        ButtonVariant::GhostFavorite
-                    } else {
-                        ButtonVariant::Ghost
-                    })
-                    .size(header::HEART_WIDTH)
-                    .height(header::HEART_HEIGHT)
-                    .radius(RADII.sm)
-                    .tooltip_content(TooltipContent::tier2(
-                        favorite_tooltip_title,
-                        i18n.t("tooltips.favoriteSelectedHint"),
-                    ))
-                    .tooltip_placement(TooltipPlacement::Top)
-                    .active(shown.favorites)
-                    .pressed(shown.favorites)
-                    .debug_selector(FAVORITE_ID)
-                    .disabled(shown.favorite_disabled)
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.command(BulkCommand::ToggleFavorite, cx)),
-                    ),
-            )
+            .child(favorite_btn)
             .child(self.counter(shown.count, &i18n, theme, window, cx));
         // A choice of the switch writes nothing: it stays usable while the field waits.
         let category_switch = self.category_switch(&i18n, theme, window, cx);
@@ -2351,7 +2492,9 @@ impl Render for BulkDock {
                 self.inline.drag.cancel();
                 div()
                     .id(TAGS_PANEL_SELECTOR)
-                    .debug_selector(|| TAGS_PANEL_SELECTOR.to_owned())
+                    .when(open, |el| {
+                        el.debug_selector(|| TAGS_PANEL_SELECTOR.to_owned())
+                    })
                     .role(Role::TabPanel)
                     .flex_none()
                     .text_size(px(TYPOGRAPHY.label_sm.size))

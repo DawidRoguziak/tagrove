@@ -619,7 +619,10 @@
       "applicationHeading": "Applicazione",
       "linksHeading": "Collegamenti",
       "legalHeading": "Note legali",
-      "localOnly": "Solo locale"
+      "localOnly": "Solo locale",
+      "tutorialTitle": "Tour rapido",
+      "tutorialDescription": "Scopri le funzioni principali di Tagrove in una breve guida interattiva.",
+      "replayTutorial": "Ripeti tutorial"
     },
     "tags": {
       "heading": "Tag",
@@ -873,5 +876,65 @@
     "restoreBackupHint": "Sostituisce la libreria — chiede prima conferma",
     "fullscreen": "Schermo intero",
     "exitFullscreen": "Esci da schermo intero"
+  },
+  "tutorial": {
+    "modalTitle": "Tour rapido",
+    "stepCounter": "{{current}} / {{total}}",
+    "previous": "Indietro",
+    "next": "Avanti",
+    "skip": "Salta",
+    "finish": "Inizia",
+    "play": "Riproduci",
+    "pause": "Pausa",
+    "slides": {
+      "folders": {
+        "title": "Aggiungi le tue cartelle",
+        "description": "Collega le cartelle locali nelle Impostazioni per indicizzare la raccolta. Tagrove legge i file sul posto senza copiarli o spostarli."
+      },
+      "gallery": {
+        "title": "Esplora e ridimensiona",
+        "description": "Scorri con fluidità una griglia quadrata a pieno schermo. Regola la densità con il cursore della dimensione o con Ctrl+Rotella."
+      },
+      "search": {
+        "title": "Ricerca istantanea per tag",
+        "description": "Premi Ctrl+K per filtrare per tag con suggerimenti in tempo reale. Usa -tag per escludere o tags:0 per trovare i file senza tag."
+      },
+      "tag-list": {
+        "title": "Elenco tag visivo",
+        "description": "Apri Elenco tag per esplorare i tag suddivisi per categoria. Fai un clic per includere un tag o doppio clic per escluderlo."
+      },
+      "lightbox": {
+        "title": "Lightbox in camera oscura",
+        "description": "Fai clic su un elemento per la vista a schermo intero senza distrazioni. Usa le frecce Sinistra/Destra, la rotella per lo zoom e trascina per spostarti."
+      },
+      "tagging": {
+        "title": "Tagging rapido integrato",
+        "description": "Aggiungi o rimuovi tag direttamente nel pannello del Lightbox. I tag sono organizzati in sezioni di categoria comprimibili."
+      },
+      "favorites": {
+        "title": "Preferiti e filtri",
+        "description": "Contrassegna gli elementi migliori con il cuore nella griglia o nel Lightbox. Attiva Solo preferiti o cambia scheda media per filtrare la vista."
+      },
+      "bulk": {
+        "title": "Selezione multipla e azioni collettive",
+        "description": "Attiva Azioni collettive per selezionare con clic, intervallo Shift o riquadro di trascinamento. Applica tag o preferiti a interi gruppi dal dock mobile."
+      },
+      "groups": {
+        "title": "Gruppi multimediali e ordine",
+        "description": "Collega scatti correlati in un gruppo multimediale dal dock. I riquadri raggruppati condividono una cornice unificata e mantengono il tuo ordine."
+      },
+      "tags-v2": {
+        "title": "Tag personalizzati e categorie",
+        "description": "Personalizza i tag nelle Impostazioni con colori, categorie, icone circolari e meta-tag che raggruppano tag correlati nella ricerca."
+      },
+      "duplicates": {
+        "title": "Trova duplicati esatti",
+        "description": "Scansiona la libreria nel Gestore duplicati per individuare file identici. Rinomina o elimina le copie in sicurezza con conferma."
+      },
+      "appearance": {
+        "title": "Temi, palette e ripetizione",
+        "description": "Personalizza Tagrove con 4 palette in tema chiaro o scuro e 11 lingue. Rivedi questo tour quando vuoi da Impostazioni → Informazioni."
+      }
+    }
   }
 }

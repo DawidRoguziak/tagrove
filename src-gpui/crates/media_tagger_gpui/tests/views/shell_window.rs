@@ -185,6 +185,7 @@ fn the_shell_starts_once_and_shows_the_empty_gallery(cx: &mut TestAppContext) {
             .with_palette(media_tagger_client::theme::Palette::Indigo)
             .with_language(Language::En)
             .with_motion(media_tagger_client::prefs::MotionPreference::System)
+            .with_tutorial_completed(true)
     );
 }
 
@@ -515,6 +516,7 @@ fn the_runtime_model_is_the_client_model() {
         palette: Default::default(),
         language: Language::En,
         motion: Default::default(),
+        tutorial_completed: true,
     });
     assert!(model.handle(RuntimeInput::OpenSettings).is_empty());
     assert_eq!(model.view(), View::Settings);

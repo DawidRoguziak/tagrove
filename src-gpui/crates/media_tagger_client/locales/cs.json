@@ -619,7 +619,10 @@
       "applicationHeading": "Aplikace",
       "linksHeading": "Odkazy",
       "legalHeading": "Právní informace",
-      "localOnly": "Pouze lokálně"
+      "localOnly": "Pouze lokálně",
+      "tutorialTitle": "Rychlá prohlídka",
+      "tutorialDescription": "Projděte si hlavní možnosti Tagrove v krátkém interaktivním průvodci.",
+      "replayTutorial": "Přehrát průvodce znovu"
     },
     "tags": {
       "heading": "Tagy",
@@ -873,5 +876,65 @@
     "restoreBackupHint": "Nahradí knihovnu — nejprve žádá potvrzení",
     "fullscreen": "Celá obrazovka",
     "exitFullscreen": "Ukončit celou obrazovku"
+  },
+  "tutorial": {
+    "modalTitle": "Rychlá prohlídka",
+    "stepCounter": "{{current}} / {{total}}",
+    "previous": "Zpět",
+    "next": "Další",
+    "skip": "Přeskočit",
+    "finish": "Začít",
+    "play": "Přehrát",
+    "pause": "Pozastavit",
+    "slides": {
+      "folders": {
+        "title": "Přidejte své složky",
+        "description": "Připojte místní složky v Nastavení a zaindexujte svou sbírku. Tagrove čte soubory na místě bez kopírování či přesouvání."
+      },
+      "gallery": {
+        "title": "Prohlížení a změna velikosti",
+        "description": "Plynule procházejte čtvercovou mřížku bez okrajů. Hustotu upravíte posuvníkem velikosti dlaždic nebo kombinací Ctrl+Kolečko."
+      },
+      "search": {
+        "title": "Okamžité hledání tagů",
+        "description": "Stisknutím Ctrl+K filtrujte podle tagů s živými návrhy. Předponou -tag položku vyloučíte a výrazem tags:0 najdete neoznačená média."
+      },
+      "tag-list": {
+        "title": "Vizuální seznam tagů",
+        "description": "Otevřete Seznam tagů a procházejte tagy seskupené podle kategorií. Jedním kliknutím tag zahrnete, dvojklikem ho vyloučíte."
+      },
+      "lightbox": {
+        "title": "Temný náhled (Lightbox)",
+        "description": "Kliknutím na položku otevřete čistý celoobrazovkový náhled. Šipky Vlevo/Vpravo přepínají položky, kolečko přibližuje a tažení posouvá výřez."
+      },
+      "tagging": {
+        "title": "Rychlé tagování v náhledu",
+        "description": "Přidávejte nebo odebírejte tagy přímo v panelu náhledu. Tagy jsou přehledně rozdělené do sbalitelných kategorií."
+      },
+      "favorites": {
+        "title": "Oblíbené a filtry",
+        "description": "Označujte nejlepší položky srdíčkem v náhledu nebo mřížce. Zapnutím Pouze oblíbené či přepnutím typu médií zúžíte výběr."
+      },
+      "bulk": {
+        "title": "Hromadný výběr a tagování",
+        "description": "Zapněte Hromadné akce a vybírejte kliknutím, rozsahem Shift nebo tažením rámečku. Celé dávky označíte tagy či srdíčkem z plovoucího doku."
+      },
+      "groups": {
+        "title": "Skupiny médií a pořadí",
+        "description": "Propojte související záběry do skupiny médií z hromadného doku. Seskupené dlaždice sdílejí společný rám a drží vaše vlastní pořadí."
+      },
+      "tags-v2": {
+        "title": "Vlastní tagy a kategorie",
+        "description": "Upravte tagy v Nastavení pomocí barev, kategorií, kulatých ikon a meta-tagů, které při hledání seskupují příbuzné tagy."
+      },
+      "duplicates": {
+        "title": "Hledání přesných duplicit",
+        "description": "Prohledejte knihovnu ve Správci duplicit a najděte totožné soubory. Kopie můžete s potvrzením bezpečně přejmenovat nebo smazat."
+      },
+      "appearance": {
+        "title": "Motivy, palety a opakování",
+        "description": "Přizpůsobte si Tagrove pomocí 4 barevných palet ve světlém či tmavém režimu a 11 jazyků. Průvodce kdykoli spustíte v Nastavení → O aplikaci."
+      }
+    }
   }
 }

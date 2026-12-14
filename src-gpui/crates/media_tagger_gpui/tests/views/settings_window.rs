@@ -78,6 +78,7 @@ impl Fixture {
                 palette: Default::default(),
                 language: Language::En,
                 motion: Default::default(),
+                tutorial_completed: true,
             },
             backend: self.backend.clone(),
             prefs: self.prefs.clone(),
@@ -249,6 +250,7 @@ fn cards_fit_the_window(widths: &[f32], cx: &mut TestAppContext) {
                 .with_palette(media_tagger_client::theme::Palette::Indigo)
                 .with_language(language)
                 .with_motion(MotionPreference::System)
+                .with_tutorial_completed(true)
         );
 
         for &width in widths {
@@ -1015,6 +1017,13 @@ fn tab_goes_through_the_header_the_navigation_and_then_the_page(cx: &mut TestApp
     focus(&links[SettingsSection::About.index()], &mut cx);
     activate("enter", &fixture, &mut cx);
     focus(&privacy, &mut cx);
+    // Replay tutorial sits below the legal disclosures as the final control of About.
+    press("tab", &fixture, &mut cx);
+    assert_eq!(
+        place(&mut cx),
+        Place::Page(SettingsSection::About),
+        "replay tutorial is the last control of the About page"
+    );
     press("tab", &fixture, &mut cx);
     assert_eq!(
         place(&mut cx),

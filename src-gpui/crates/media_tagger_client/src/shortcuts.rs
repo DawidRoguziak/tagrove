@@ -62,16 +62,19 @@ pub enum KeyContext {
     /// A focused button of the video's controls: play, mute and fullscreen seek with
     /// the arrows, the speed button only keeps them from the lightbox.
     VideoControl,
+    /// The open onboarding tutorial modal, over either view.
+    Tutorial,
 }
 
 impl KeyContext {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Shell,
         Self::Gallery,
         Self::Settings,
         Self::Lightbox,
         Self::VideoPlayer,
         Self::VideoControl,
+        Self::Tutorial,
     ];
 
     /// The identifier GPUI's key dispatch matches.
@@ -83,6 +86,7 @@ impl KeyContext {
             Self::Lightbox => "Lightbox",
             Self::VideoPlayer => "VideoPlayer",
             Self::VideoControl => "VideoControl",
+            Self::Tutorial => "Tutorial",
         }
     }
 
@@ -91,7 +95,7 @@ impl KeyContext {
     pub const fn parent(self) -> Option<Self> {
         match self {
             Self::Shell => None,
-            Self::Gallery | Self::Settings | Self::Lightbox => Some(Self::Shell),
+            Self::Gallery | Self::Settings | Self::Lightbox | Self::Tutorial => Some(Self::Shell),
             Self::VideoPlayer | Self::VideoControl => Some(Self::Lightbox),
         }
     }
@@ -125,6 +129,9 @@ pub enum ShortcutCommand {
     /// Seeks the lightbox's video five seconds back or forward.
     VideoSeekBackward,
     VideoSeekForward,
+    /// Steps backward or forward one slide in the onboarding tutorial modal.
+    TutorialPrevious,
+    TutorialNext,
 }
 
 /// One key binding of the application.
@@ -253,6 +260,16 @@ pub const SHORTCUTS: &[Shortcut] = &[
         keystroke: "right",
         command: ShortcutCommand::VideoSeekForward,
         context: KeyContext::VideoControl,
+    },
+    Shortcut {
+        keystroke: "left",
+        command: ShortcutCommand::TutorialPrevious,
+        context: KeyContext::Tutorial,
+    },
+    Shortcut {
+        keystroke: "right",
+        command: ShortcutCommand::TutorialNext,
+        context: KeyContext::Tutorial,
     },
 ];
 

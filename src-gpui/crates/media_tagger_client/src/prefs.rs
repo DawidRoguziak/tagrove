@@ -67,13 +67,15 @@ impl MotionPreference {
 }
 
 /// The stored preferences; `None` is "not stored", which falls back to the default
-/// theme, the default palette, the system language, or the system motion preference.
+/// theme, the default palette, the system language, the system motion preference, or
+/// an incomplete onboarding tutorial.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Prefs {
     pub theme: Option<ThemeName>,
     pub palette: Option<Palette>,
     pub language: Option<Language>,
     pub motion: Option<MotionPreference>,
+    pub tutorial_completed: Option<bool>,
 }
 
 /// The member names of the preferences file.
@@ -81,6 +83,7 @@ const THEME_KEY: &str = "theme";
 const PALETTE_KEY: &str = "palette";
 const LANGUAGE_KEY: &str = "language";
 const MOTION_KEY: &str = "motion";
+const TUTORIAL_COMPLETED_KEY: &str = "tutorialCompleted";
 
 impl Prefs {
     /// `readInitialTheme`: the stored theme, else dark.
@@ -102,6 +105,12 @@ impl Prefs {
     /// The stored motion preference, else [`MotionPreference::System`].
     pub fn motion_or_default(&self) -> MotionPreference {
         self.motion.unwrap_or_default()
+    }
+
+    /// Whether the user has dismissed/completed the first-run onboarding tutorial
+    /// (`false` when absent).
+    pub fn tutorial_completed_or_default(&self) -> bool {
+        self.tutorial_completed.unwrap_or(false)
     }
 
     pub fn with_theme(self, theme: ThemeName) -> Self {
@@ -132,6 +141,13 @@ impl Prefs {
         }
     }
 
+    pub fn with_tutorial_completed(self, completed: bool) -> Self {
+        Self {
+            tutorial_completed: Some(completed),
+            ..self
+        }
+    }
+
     /// The preferences of a file's text. Each member is read on its own, as the two
     /// `localStorage` keys are: a theme other than exactly `light` or `dark` is not
     /// stored, nor is a palette other than exactly one of [`Palette::css_name`], nor is a
@@ -148,6 +164,7 @@ impl Prefs {
             palette: text_of(PALETTE_KEY).and_then(Palette::from_css_name),
             language: text_of(LANGUAGE_KEY).and_then(Language::normalize),
             motion: text_of(MOTION_KEY).and_then(MotionPreference::from_css_name),
+            tutorial_completed: members.get(TUTORIAL_COMPLETED_KEY).and_then(Value::as_bool),
         }
     }
 
@@ -165,6 +182,9 @@ impl Prefs {
         }
         if let Some(motion) = self.motion {
             members.insert(MOTION_KEY.to_owned(), motion.css_name().into());
+        }
+        if let Some(tutorial_completed) = self.tutorial_completed {
+            members.insert(TUTORIAL_COMPLETED_KEY.to_owned(), tutorial_completed.into());
         }
         let mut text = Value::Object(members).to_string();
         text.push('\n');
@@ -278,6 +298,25 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&with_motion).unwrap(),
             serde_json::json!({"theme": "dark", "motion": "reduce"})
         );
+        for completed in [false, true] {
+            assert_eq!(
+                Prefs::parse(
+                    &Prefs::default()
+                        .with_tutorial_completed(completed)
+                        .to_json()
+                )
+                .tutorial_completed,
+                Some(completed)
+            );
+        }
+        let with_tutorial = Prefs::default()
+            .with_theme(ThemeName::Dark)
+            .with_tutorial_completed(true)
+            .to_json();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&with_tutorial).unwrap(),
+            serde_json::json!({"theme": "dark", "tutorialCompleted": true})
+        );
         assert_eq!(Prefs::default().to_json(), "{}\n");
     }
 
@@ -369,6 +408,24 @@ mod tests {
             Prefs::default().with_palette(Palette::Primer),
             "motion must be text"
         );
+        assert_eq!(
+            Prefs::parse(r#"{"tutorialCompleted": "true", "theme": "light"}"#),
+            Prefs::default().with_theme(ThemeName::Light),
+            "tutorialCompleted must be a JSON boolean"
+        );
+        assert_eq!(
+            Prefs::parse(r#"{"tutorialCompleted": 1, "palette": "obsidian"}"#),
+            Prefs::default().with_palette(Palette::Obsidian),
+            "numeric tutorialCompleted is ignored and keeps other prefs"
+        );
+        assert!(!Prefs::default().tutorial_completed_or_default());
+        assert!(!Prefs::parse(r#"{"theme": "light"}"#).tutorial_completed_or_default());
+        assert!(Prefs::default()
+            .with_tutorial_completed(true)
+            .tutorial_completed_or_default());
+        assert!(!Prefs::default()
+            .with_tutorial_completed(false)
+            .tutorial_completed_or_default());
     }
 
     #[test]

@@ -64,6 +64,7 @@ pub fn look(window: &Window, activity: &Activity, cx: &App) -> Look {
             .animations()
             .read(cx)
             .is_opening(crate::animations::Owner::Lightbox)
+            || shell.tutorial().read(cx).is_opening(cx)
         {
             busy.push(Busy::Animation);
         }
@@ -137,7 +138,9 @@ pub fn snapshot(window: &Window, cx: &App) -> Snapshot {
     let shell = shell.read(cx);
     let runtime = shell.runtime().read(cx);
     let animations = runtime.animations().read(cx);
-    facts.animations = animations.playing();
+    facts.tutorial = shell.tutorial().read(cx).player_facts(cx);
+    facts.animations =
+        animations.playing() + usize::from(facts.tutorial.is_some_and(|player| player.playing));
     facts.animation_memory = (animations.budget(), animations.decoder_budget());
     if let Some(gallery) = shell.gallery() {
         let gallery = gallery.read(cx);

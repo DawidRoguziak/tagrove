@@ -38,6 +38,7 @@ const CONFIG: RuntimeConfig = RuntimeConfig {
     palette: Palette::Indigo,
     language: Language::En,
     motion: MotionPreference::System,
+    tutorial_completed: true,
 };
 
 fn ready(total: usize) -> StartAssetQueryResult {
@@ -113,6 +114,7 @@ fn starts_in_the_gallery_with_the_configured_theme_and_language() {
         palette: Palette::Primer,
         language: Language::Pl,
         motion: MotionPreference::Reduce,
+        tutorial_completed: true,
     });
 
     assert_eq!(runtime.view(), View::Gallery);
@@ -167,6 +169,7 @@ fn the_start_sequence_runs_once_and_stores_the_start_preferences() {
             .with_palette(Palette::Indigo)
             .with_language(Language::En)
             .with_motion(MotionPreference::System)
+            .with_tutorial_completed(true)
     );
 }
 
@@ -405,6 +408,7 @@ fn theme_and_language_change_at_once_and_are_saved_in_order() {
             .with_palette(Palette::Indigo)
             .with_language(Language::Fr)
             .with_motion(MotionPreference::System)
+            .with_tutorial_completed(true)
     );
     assert_eq!(fx.runtime().prefs_error(), None);
 
@@ -440,6 +444,7 @@ fn a_palette_is_published_at_once_and_saved_with_the_theme_and_language() {
             .with_palette(Palette::Obsidian)
             .with_language(Language::En)
             .with_motion(MotionPreference::System)
+            .with_tutorial_completed(true)
     );
     assert_eq!(fx.runtime().prefs_error(), None);
 
@@ -2131,4 +2136,62 @@ fn toggle_asset_favorite_mutates_cached_asset_and_handles_rapid_clicks() {
     fx.send(RuntimeInput::ToggleAssetFavorite(999));
     fx.settle();
     assert_eq!(fx.calls("set_asset_favorite"), 3);
+}
+
+#[test]
+fn first_run_tutorial_opens_until_dismissed_persists_once_and_replays_cleanly() {
+    use crate::tutorial::TutorialInput;
+
+    let backend = Arc::new(FakeBackend::new());
+    let prefs = Arc::new(MemoryPrefsStore::default());
+    let executor = Arc::new(ManualExecutor::new());
+    let mut driver = Driver::new(
+        AppRuntime::new(RuntimeConfig {
+            tutorial_completed: false,
+            ..CONFIG
+        }),
+        RuntimeRunner::new(backend, prefs.clone()),
+        executor.clone() as Arc<dyn Executor>,
+    );
+    let settle = |driver: &mut Driver<AppRuntime, RuntimeRunner>| {
+        while executor.run_all() > 0 || driver.pump() > 0 {}
+    };
+
+    assert!(driver.model().tutorial().is_open());
+    assert!(!driver.model().tutorial_completed());
+    assert_eq!(driver.model().tutorial().slide_index(), 0);
+
+    // Boot saves current prefs without marking tutorialCompleted: a kill before
+    // dismissal must still show the tutorial on the next launch.
+    driver.handle(RuntimeInput::Start);
+    settle(&mut driver);
+    assert_eq!(prefs.load().tutorial_completed, None);
+    assert!(!prefs.load().tutorial_completed_or_default());
+    assert!(driver.model().tutorial().is_open());
+
+    // Navigating slides does not mark completion or trigger extra saves.
+    let saves_before = prefs.saves();
+    driver.handle(RuntimeInput::Tutorial(TutorialInput::Next));
+    driver.handle(RuntimeInput::Tutorial(TutorialInput::GoTo(5)));
+    assert_eq!(driver.model().tutorial().slide_index(), 5);
+    assert_eq!(executor.pending(), 0);
+    assert_eq!(prefs.saves(), saves_before);
+
+    // Dismissing closes the modal and persists tutorialCompleted = true.
+    driver.handle(RuntimeInput::Tutorial(TutorialInput::Dismiss));
+    assert!(!driver.model().tutorial().is_open());
+    assert!(driver.model().tutorial_completed());
+    settle(&mut driver);
+    assert_eq!(prefs.load().tutorial_completed, Some(true));
+    assert_eq!(prefs.saves(), saves_before + 1);
+
+    // Replaying opens at slide 0 without un-completing, and dismissing again does not
+    // issue a redundant save.
+    driver.handle(RuntimeInput::Tutorial(TutorialInput::Open));
+    assert!(driver.model().tutorial().is_open());
+    assert_eq!(driver.model().tutorial().slide_index(), 0);
+    assert!(driver.model().tutorial_completed());
+    driver.handle(RuntimeInput::Tutorial(TutorialInput::Dismiss));
+    assert!(!driver.model().tutorial().is_open());
+    assert_eq!(executor.pending(), 0);
 }

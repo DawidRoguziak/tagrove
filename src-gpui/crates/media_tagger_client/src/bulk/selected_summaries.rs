@@ -55,6 +55,13 @@ fn is_empty_patch(patch: &SummaryPatch) -> bool {
     *patch == SummaryPatch::default()
 }
 
+fn has_group(record: &AssetSummary) -> bool {
+    record
+        .media_group_key
+        .as_deref()
+        .is_some_and(|key| !key.trim().is_empty())
+}
+
 #[derive(Debug, Default)]
 pub struct SelectedSummaries {
     /// The selected IDs, in the order they were selected.
@@ -64,6 +71,10 @@ pub struct SelectedSummaries {
     /// How many of `records` are no favorite, kept in step with every change of
     /// `records` so that the dock's heart reads it without walking the selection.
     not_favorite: usize,
+    /// How many of `records` have a non-empty trimmed `media_group_key`, kept in step
+    /// with every change of `records` so that the dock reads it in O(1) without walking
+    /// the selection.
+    grouped: usize,
     /// What writes published for selected assets since they were selected.
     patches: HashMap<i64, SummaryPatch>,
     deleted: HashSet<i64>,
@@ -123,11 +134,12 @@ impl SelectedSummaries {
             }
         }
         // The one walk over the records per selection change.
-        self.not_favorite = self
-            .records
-            .values()
-            .filter(|record| !record.is_favorite)
-            .count();
+        self.not_favorite = 0;
+        self.grouped = 0;
+        for record in self.records.values() {
+            self.not_favorite += usize::from(!record.is_favorite);
+            self.grouped += usize::from(has_group(record));
+        }
         self.failures.clear();
         let missing: Vec<i64> = self
             .ids
@@ -149,8 +161,10 @@ impl SelectedSummaries {
     /// Keeps `record`, in place of an older one of the same asset.
     fn store(&mut self, record: AssetSummary) {
         self.not_favorite += usize::from(!record.is_favorite);
+        self.grouped += usize::from(has_group(&record));
         if let Some(replaced) = self.records.insert(record.id, record) {
             self.not_favorite -= usize::from(!replaced.is_favorite);
+            self.grouped -= usize::from(has_group(&replaced));
         }
     }
 
@@ -211,6 +225,7 @@ impl SelectedSummaries {
                 for id in ids.iter().filter(|id| self.members.contains(id)) {
                     if let Some(removed) = self.records.remove(id) {
                         self.not_favorite -= usize::from(!removed.is_favorite);
+                        self.grouped -= usize::from(has_group(&removed));
                     }
                     self.deleted.insert(*id);
                     self.failures.insert(*id);
@@ -224,10 +239,16 @@ impl SelectedSummaries {
                     merge_patch(self.patches.entry(*id).or_default(), &patch.summary);
                     if let Some(record) = self.records.get_mut(id) {
                         let was_favorite = record.is_favorite;
+                        let was_grouped = has_group(record);
                         patch.summary.apply(record);
                         match (was_favorite, record.is_favorite) {
                             (true, false) => self.not_favorite += 1,
                             (false, true) => self.not_favorite -= 1,
+                            _ => {}
+                        }
+                        match (was_grouped, has_group(record)) {
+                            (false, true) => self.grouped += 1,
+                            (true, false) => self.grouped -= 1,
                             _ => {}
                         }
                     }
@@ -270,6 +291,12 @@ impl SelectedSummaries {
     /// the dock asks on every frame, for selections of thousands of assets.
     pub fn all_favorites(&self) -> bool {
         self.not_favorite == 0
+    }
+
+    /// At least one loaded record belongs to a media group (non-empty trimmed
+    /// `media_group_key`). Constant time: the dock asks on every frame.
+    pub fn has_any_group(&self) -> bool {
+        self.grouped > 0
     }
 
     /// Every selected asset has its record.
@@ -577,5 +604,96 @@ mod tests {
         // Another identity forgets the deletion.
         summaries.restart(ids([1, 2]), 1, &[asset(1), asset(2)]);
         assert!(summaries.ready());
+    }
+
+    fn walked_has_group(summaries: &SelectedSummaries) -> bool {
+        summaries.selected().iter().any(|asset| {
+            asset
+                .media_group_key
+                .as_deref()
+                .is_some_and(|key| !key.trim().is_empty())
+        })
+    }
+
+    fn set_group(ids: impl IntoIterator<Item = i64>, key: Option<&str>) -> MetadataCommit {
+        MetadataCommit::Updated(
+            ids.into_iter()
+                .map(|id| {
+                    (
+                        id,
+                        MetadataPatch {
+                            tags: None,
+                            summary: SummaryPatch {
+                                media_group_key: Some(key.map(str::to_owned)),
+                                ..SummaryPatch::default()
+                            },
+                        },
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn has_any_group_follows_every_change_of_the_records_without_walking_them() {
+        let mut summaries = SelectedSummaries::new(0);
+        assert!(!summaries.has_any_group(), "nothing loaded");
+
+        // Cached rows: empty and whitespace-only keys do not count as grouped.
+        let mut empty_key = asset(1);
+        empty_key.media_group_key = Some(String::new());
+        let mut blank_key = asset(2);
+        blank_key.media_group_key = Some("   \t\n ".to_owned());
+        let loads = summaries.restart(ids([1, 2, 3, 4]), 0, &[empty_key, blank_key]);
+        assert!(!summaries.has_any_group() && !walked_has_group(&summaries));
+
+        // Adding a group to a loaded record and to one still being read.
+        summaries.commit(&set_group([1, 3], Some("trip")));
+        assert!(summaries.has_any_group() && walked_has_group(&summaries));
+        summaries.loaded(loads[0].clone(), Ok(vec![asset(3), asset(4)]), 0);
+        assert!(summaries.has_any_group() && walked_has_group(&summaries));
+        assert_eq!(
+            summaries
+                .record(3)
+                .and_then(|asset| asset.media_group_key.as_deref()),
+            Some("trip")
+        );
+
+        // Replacing one non-empty group with another counts once.
+        summaries.commit(&set_group([1], Some("vacation")));
+        assert!(summaries.has_any_group() && walked_has_group(&summaries));
+
+        // Clearing via whitespace-only key or None decrements properly and is idempotent.
+        summaries.commit(&set_group([1], Some("   ")));
+        summaries.commit(&set_group([1], None));
+        assert!(
+            summaries.has_any_group() && walked_has_group(&summaries),
+            "asset 3 is still grouped"
+        );
+
+        // Deleting the last grouped record clears the counter.
+        summaries.commit(&MetadataCommit::Deleted(vec![3]));
+        assert!(!summaries.has_any_group() && !walked_has_group(&summaries));
+
+        // Repeated records in a load response count once.
+        let mut grouped = asset(2);
+        grouped.media_group_key = Some("set".to_owned());
+        let reload = summaries.restart(ids([2, 4]), 1, []);
+        summaries.loaded(
+            reload[0].clone(),
+            Ok(vec![asset(2), grouped.clone(), grouped.clone(), asset(4)]),
+            1,
+        );
+        assert!(summaries.has_any_group() && walked_has_group(&summaries));
+
+        // Removing the grouped record via restart clears the counter.
+        summaries.restart(ids([4]), 1, []);
+        assert!(!summaries.has_any_group() && !walked_has_group(&summaries));
+
+        // Another identity starts fresh from cached rows.
+        summaries.restart(ids([2, 4]), 2, &[grouped, asset(4)]);
+        assert!(summaries.has_any_group() && walked_has_group(&summaries));
+        summaries.commit(&set_group([2], Some("")));
+        assert!(!summaries.has_any_group() && !walked_has_group(&summaries));
     }
 }

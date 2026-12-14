@@ -49,6 +49,7 @@ use media_tagger_client::{
     shell::PRODUCT_NAME,
     shortcuts::KeyContext,
     theme::{Palette, TextStep, Theme, ThemeName, MOTION, RADII, TYPOGRAPHY},
+    tutorial::TutorialInput,
     window_chrome::DragSurface,
 };
 
@@ -170,6 +171,8 @@ pub fn root_path_selector(index: usize) -> String {
 
 /// The address of an About link that could not be opened, with its message (`role="alert"`).
 pub const ABOUT_OPEN_ERROR_SELECTOR: &str = "settings-about-open-error";
+/// Element id and debug selector of the "Replay tutorial" button in Settings → About.
+pub const REPLAY_TUTORIAL_ID: &str = "settings-about-replay-tutorial";
 pub const CLEAR_LIBRARY_ID: &str = "settings-clear-library";
 pub const REMOVE_CONFIRM_ID: &str = "settings-remove-root-confirm";
 pub const REMOVE_CANCEL_ID: &str = "settings-remove-root-cancel";
@@ -1659,10 +1662,13 @@ impl SettingsView {
                     .w_full()
                     .flex()
                     .flex_col()
-                    .when(extra_animating && extra_opacity < 1.0, |el| {
-                        let target = extra_measured.get().unwrap_or(0.0);
-                        el.h(px((target * extra_opacity).round())).overflow_hidden()
-                    })
+                    .when(
+                        (extra_animating || !extra_open) && extra_opacity < 1.0,
+                        |el| {
+                            let target = extra_measured.get().unwrap_or(0.0);
+                            el.h(px((target * extra_opacity).round())).overflow_hidden()
+                        },
+                    )
                     .child(inner)
                     .into_any_element()
             });
@@ -2643,6 +2649,42 @@ impl SettingsView {
             .gap(px(layout::about::LEGAL_GAP))
             .children(legal_items);
 
+        let tutorial_card = group_card(theme).child(
+            group_row(theme, true, true)
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            text_step(layout::group_card::ROW_TITLE)
+                                .font_weight(weight(TYPOGRAPHY.weight_medium))
+                                .text_color(color(roles.text_primary))
+                                .child(i18n.t("settings.about.tutorialTitle")),
+                        )
+                        .child(
+                            text_step(layout::group_card::ROW_DESCRIPTION)
+                                .text_color(muted)
+                                .child(i18n.t("settings.about.tutorialDescription")),
+                        ),
+                )
+                .child(
+                    div().flex_none().child(hooks::target(
+                        Target::Control("tutorial-replay"),
+                        Button::new(REPLAY_TUTORIAL_ID, i18n.t("settings.about.replayTutorial"))
+                            .debug_selector(REPLAY_TUTORIAL_ID)
+                            .variant(ButtonVariant::Secondary)
+                            .button_size(ButtonSize::Sm)
+                            .leading_icon(IconName::Sparkles, 14.0)
+                            .on_click(
+                                self.send_on_click(|| RuntimeInput::Tutorial(TutorialInput::Open)),
+                            ),
+                    )),
+                ),
+        );
+
         div()
             .flex()
             .flex_col()
@@ -2665,6 +2707,7 @@ impl SettingsView {
                 None,
                 legal_body.into_any_element(),
             ))
+            .child(tutorial_card)
             .into_any_element()
     }
 
@@ -3020,7 +3063,10 @@ mod tests {
             backend,
             executor: Arc::clone(&executor) as Arc<dyn Executor>,
             prefs: Arc::new(MemoryPrefsStore::default()),
-            config: RuntimeConfig::default(),
+            config: RuntimeConfig {
+                tutorial_completed: true,
+                ..RuntimeConfig::default()
+            },
         };
         let window = cx
             .update(|cx| {

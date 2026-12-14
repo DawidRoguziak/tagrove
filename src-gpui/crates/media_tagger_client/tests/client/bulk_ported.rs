@@ -205,6 +205,7 @@ impl Fx {
                 palette: Default::default(),
                 language: Language::En,
                 motion: Default::default(),
+                tutorial_completed: true,
             }),
             RuntimeRunner::new(backend.clone(), Arc::new(MemoryPrefsStore::default())),
             executor.clone() as Arc<dyn Executor>,
@@ -3087,4 +3088,58 @@ fn the_apply_button_names_what_it_does() {
     assert!(!Dock::apply_group_disabled(&view));
     assert_eq!(Dock::apply_group_label_key(&view), "bulk.panel.removeGroup");
     assert_eq!(Dock::apply_group_variant(&view), ButtonVariant::Danger);
+}
+
+#[test]
+fn any_selected_has_group_tracks_add_clear_delete_whitespace_and_ranged_selections() {
+    // Empty and whitespace-only group keys do not count as grouped.
+    let mut fx = Fx::with_rows(
+        3,
+        vec![
+            grouped(1, Some("   \t "), None),
+            grouped(2, Some(""), None),
+            asset(3),
+        ],
+    );
+    fx.backend.on_delete_asset(|_| {
+        Ok(DeleteAssetSummary {
+            removed_assets: 1,
+            removed_thumbnails: 0,
+            source_status: DeleteSourceStatus::Deleted,
+            revision: 3,
+            recovery_path: None,
+        })
+    });
+    fx.select(&[1, 2]);
+    assert!(!Dock::any_selected_has_group(&fx.runtime().bulk()));
+
+    // Adding a group marks the selection as grouped.
+    fx.draft("trip");
+    fx.apply(None);
+    fx.settle();
+    assert!(Dock::any_selected_has_group(&fx.runtime().bulk()));
+
+    // Clearing the group via empty key resets the flag.
+    fx.draft("");
+    fx.apply(None);
+    fx.settle();
+    assert!(!Dock::any_selected_has_group(&fx.runtime().bulk()));
+
+    // Deleting the only grouped selected asset clears the flag.
+    fx.replace(1);
+    fx.settle();
+    fx.draft("album");
+    fx.apply(None);
+    fx.settle();
+    assert!(Dock::any_selected_has_group(&fx.runtime().bulk()));
+    fx.external(9, Mutation::DeleteAsset { asset_id: 1 });
+    fx.settle();
+    assert!(!Dock::any_selected_has_group(&fx.runtime().bulk()));
+
+    // A ranged selection always reports true so group removal remains available.
+    let ranged_fx = ranged();
+    let view = ranged_fx.runtime().bulk();
+    assert!(view.selection_ranged());
+    assert!(!view.any_selected_has_group());
+    assert!(Dock::any_selected_has_group(&view));
 }

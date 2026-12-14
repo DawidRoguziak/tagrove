@@ -15,6 +15,7 @@ pub const DARK_EN: RuntimeConfig = RuntimeConfig {
     palette: media_tagger_client::theme::Palette::Indigo,
     language: Language::En,
     motion: media_tagger_client::prefs::MotionPreference::System,
+    tutorial_completed: true,
 };
 
 pub fn summary(indexed: usize) -> ScanSummary {

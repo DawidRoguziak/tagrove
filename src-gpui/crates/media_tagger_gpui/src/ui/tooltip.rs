@@ -191,6 +191,10 @@ struct DrawnTarget {
 }
 
 impl DrawnTarget {
+    fn has_content(&self) -> bool {
+        !self.cell.0.borrow().is_empty()
+    }
+
     fn content(&self) -> TooltipContent {
         self.cell.0.borrow().clone()
     }
@@ -496,7 +500,7 @@ fn arm_delay_timer(delay: Duration, window: &mut Window, cx: &mut App) {
                     let still_valid = state
                         .targets
                         .get(&opened)
-                        .is_some_and(|target| !target.content().is_empty());
+                        .is_some_and(DrawnTarget::has_content);
                     if !still_valid {
                         state.warmup.dismiss_instant();
                         state.focus_owned = false;
@@ -1196,7 +1200,7 @@ impl Element for TooltipHostElement {
             let active_live = state
                 .targets
                 .iter()
-                .find(|(_, t)| t.live_drag && !t.content().is_empty())
+                .find(|(_, t)| t.live_drag && t.has_content())
                 .map(|(&id, _)| id);
             if let Some(live_id) = active_live {
                 state.live_target = Some(live_id);
@@ -1215,10 +1219,10 @@ impl Element for TooltipHostElement {
                     .targets
                     .iter()
                     .find(|(_, t)| {
-                        !t.content().is_empty()
-                            && t.focus_handle
-                                .as_ref()
-                                .is_some_and(|handle| handle.is_focused(window))
+                        t.focus_handle
+                            .as_ref()
+                            .is_some_and(|handle| handle.is_focused(window))
+                            && t.has_content()
                     })
                     .map(|(&id, _)| id)
             } else {
@@ -1268,7 +1272,7 @@ impl Element for TooltipHostElement {
                 let valid = state
                     .targets
                     .get(&waiting_id)
-                    .is_some_and(|t| !t.content().is_empty());
+                    .is_some_and(DrawnTarget::has_content);
                 if !valid {
                     state.warmup.dismiss_instant();
                     state.delay_timer = None;
@@ -1281,7 +1285,7 @@ impl Element for TooltipHostElement {
                 let target = state.targets.get(&visible_id);
                 let live_drag = target.is_some_and(|t| t.live_drag);
                 let press_ok = live_drag || state.focus_owned || presses.allows(state.hover_mark);
-                let valid = target.is_some_and(|t| !t.content().is_empty()) && press_ok;
+                let valid = target.is_some_and(DrawnTarget::has_content) && press_ok;
                 if !valid {
                     state.warmup.dismiss_instant();
                     state.focus_owned = false;

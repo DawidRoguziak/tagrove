@@ -87,4 +87,5 @@ pub mod tagging;
 pub mod text;
 pub mod theme;
 pub mod thumbs;
+pub mod tutorial;
 pub mod window_chrome;

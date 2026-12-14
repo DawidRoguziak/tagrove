@@ -22,3 +22,5 @@ mod tags_window;
 mod text_input;
 mod text_input_owner;
 mod tooltips;
+mod tutorial_render;
+mod tutorial_window;

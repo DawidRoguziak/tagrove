@@ -48,6 +48,7 @@ pub struct Button {
     focus_handle: Option<FocusHandle>,
     aria_label: Option<SharedString>,
     leading_icon: Option<(IconName, f32)>,
+    trailing_icon: Option<(IconName, f32)>,
     leading_dot: Option<Rgba>,
     gap: Option<f32>,
     pressed: Option<bool>,
@@ -87,6 +88,7 @@ impl Button {
             focus_handle: None,
             aria_label: None,
             leading_icon: None,
+            trailing_icon: None,
             leading_dot: None,
             gap: None,
             pressed: None,
@@ -351,6 +353,12 @@ impl Button {
         self
     }
 
+    /// An icon of `size` CSS pixels after the label of a text button, in the label's colour.
+    pub fn trailing_icon(mut self, icon: IconName, size: f32) -> Self {
+        self.trailing_icon = Some((icon, size));
+        self
+    }
+
     /// The space between the leading icon and the label, when it is not the
     /// button's own (`gap-2` on a `UiButton`).
     pub fn gap(mut self, gap: f32) -> Self {
@@ -610,7 +618,17 @@ impl RenderOnce for Button {
                             }),
                     )
                 })
-                .child(label),
+                .child(label)
+                .when_some(self.trailing_icon, |button, (icon, size)| {
+                    button.child(
+                        Icon::new(icon)
+                            .size(size)
+                            .color(color(rest.text))
+                            .when_some(hover_group, |icon, group| {
+                                icon.group_hover_color(group, color(hover.text))
+                            }),
+                    )
+                }),
             Content::Icon { icon, kind } => button.w(px(self.size.unwrap_or(size.height()))).child(
                 Icon::new(icon)
                     .size(self.icon_size.unwrap_or(rest.icon_size))

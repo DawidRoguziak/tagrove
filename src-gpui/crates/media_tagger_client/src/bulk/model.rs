@@ -1267,6 +1267,11 @@ impl<'a> BulkView<'a> {
             && self.bulk.summaries.all_favorites()
     }
 
+    /// At least one loaded selected asset belongs to a media group.
+    pub fn any_selected_has_group(&self) -> bool {
+        self.bulk.summaries.has_any_group()
+    }
+
     pub fn partial_result(&self) -> Option<PartialResult> {
         self.bulk.partial
     }

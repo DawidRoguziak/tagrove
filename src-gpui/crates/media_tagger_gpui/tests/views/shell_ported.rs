@@ -149,6 +149,7 @@ fn appearance_changes_are_live_and_survive_escape_and_reopening(cx: &mut TestApp
             .with_palette(media_tagger_client::theme::Palette::Indigo)
             .with_language(Language::Pl)
             .with_motion(media_tagger_client::prefs::MotionPreference::System)
+            .with_tutorial_completed(true)
     );
 
     escape(&mut cx);

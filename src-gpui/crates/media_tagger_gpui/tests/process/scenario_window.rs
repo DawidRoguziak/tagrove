@@ -50,6 +50,7 @@ fn scenario_parts(id: &str) -> (RuntimeParts, Arc<ManualExecutor>) {
             palette: Default::default(),
             language: Language::En,
             motion: Default::default(),
+            tutorial_completed: !start.tutorial,
         },
         backend,
         prefs: Arc::new(MemoryPrefsStore::default()),
@@ -178,6 +179,7 @@ reopen_each_scenario! {
         gallery_timeline_light_focus => "gallery-timeline-light-focus",
         startup_roots => "startup-roots",
         broken => "broken",
+        tutorial_first_run => "tutorial-first-run",
 }
 
 #[test]

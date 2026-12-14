@@ -253,13 +253,7 @@ impl Dock {
     /// Whether any selected item currently belongs to a media group (or the selection is
     /// range-based so grouped items may be present in the range).
     pub fn any_selected_has_group(view: &BulkView<'_>) -> bool {
-        view.selection_ranged()
-            || view.selected_assets().iter().any(|asset| {
-                asset
-                    .media_group_key
-                    .as_deref()
-                    .is_some_and(|key| !key.trim().is_empty())
-            })
+        view.selection_ranged() || view.any_selected_has_group()
     }
 
     /// Apply group takes no click: locked, loading/failed metadata, or an empty key when

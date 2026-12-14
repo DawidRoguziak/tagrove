@@ -124,6 +124,7 @@ fn parts_with(
             palette: Default::default(),
             language: Language::En,
             motion: Default::default(),
+            tutorial_completed: true,
         },
         backend,
         prefs: Arc::new(MemoryPrefsStore::default()),
@@ -766,6 +767,9 @@ fn the_tags_page_and_its_modal_draw_in_both_themes() {
 /// over the frame's four rounded corners (`overflow_hidden` clips rectangularly in GPUI).
 #[test]
 fn the_settings_rounded_window_does_not_overpaint_corners() {
+    if !renderer_available() {
+        return;
+    }
     use media_tagger_client::window_chrome::{WindowShape, CLIENT_INSET};
     use media_tagger_gpui::ui::window_frame;
 

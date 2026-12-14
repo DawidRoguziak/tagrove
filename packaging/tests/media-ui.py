@@ -59,12 +59,15 @@ def await_pixels(name, predicate):
 # Every pointer coordinate below is a pixel position on the fixed 1440x900 X11 display, read
 # from screenshots of the Tauri UI (empty-library "Add first folder" button, Settings
 # "Choose folder" and per-root "Rescan" buttons, GTK file chooser, gallery tiles, lightbox
-# tag field and close button, libmpv player controls). The GPUI window kept that layout
-# (epic E19), but this script has not yet run against a GPUI package, and the folder chooser
-# is now the XDG portal's dialog (xdg-desktop-portal-gtk), whose coordinates were not
-# re-checked. They are not derived at runtime, so re-check them with a screenshot of each
-# step whenever the layout of those screens changes.
+# tag field and close button, libmpv player controls). This script has not yet run against a
+# GPUI package; the coordinates also need re-checking after Design v3.1 (docked 2-row header,
+# Split-Pane settings, darkroom lightbox), the first-run tutorial modal dismissed below, and
+# the XDG portal folder chooser (`xdg-desktop-portal-gtk`). They are not derived at runtime,
+# so re-check them with a screenshot of each step whenever the layout of those screens changes.
 input('focus-name', 'Tagrove')
+# Clean profiles launch with the first-run onboarding tutorial modal open; dismiss it before
+# interacting with the empty gallery underneath.
+input('key', 'Escape')
 input('click', 713, 553)  # "Add first folder" in the empty gallery -> settings.
 input('click', 1342, 130)  # Settings -> "Choose folder".
 time.sleep(2)

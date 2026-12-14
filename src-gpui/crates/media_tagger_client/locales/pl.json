@@ -619,7 +619,10 @@
       "applicationHeading": "Aplikacja",
       "linksHeading": "Odnośniki",
       "legalHeading": "Informacje prawne",
-      "localOnly": "Tylko lokalnie"
+      "localOnly": "Tylko lokalnie",
+      "tutorialTitle": "Szybki przewodnik",
+      "tutorialDescription": "Poznaj najważniejsze funkcje Tagrove w krótkim, interaktywnym samouczku.",
+      "replayTutorial": "Odtwórz samouczek"
     },
     "tags": {
       "heading": "Tagi",
@@ -873,5 +876,65 @@
     "restoreBackupHint": "Zastępuje bibliotekę — najpierw pyta o zgodę",
     "fullscreen": "Pełny ekran",
     "exitFullscreen": "Wyjdź z pełnego ekranu"
+  },
+  "tutorial": {
+    "modalTitle": "Szybki przewodnik",
+    "stepCounter": "{{current}} / {{total}}",
+    "previous": "Wstecz",
+    "next": "Dalej",
+    "skip": "Pomiń",
+    "finish": "Zaczynamy",
+    "play": "Odtwórz",
+    "pause": "Pauza",
+    "slides": {
+      "folders": {
+        "title": "Dodaj swoje foldery",
+        "description": "Podepnij lokalne foldery w Ustawieniach, aby zaindeksować kolekcję. Tagrove odczytuje pliki na miejscu, nie kopiując ich ani nie przenosząc."
+      },
+      "gallery": {
+        "title": "Przeglądaj i skaluj siatkę",
+        "description": "Przewijaj płynnie pełnoekranową siatkę kafelków. Przeciągnij suwak rozmiaru lub użyj Ctrl+Kółko, aby zmienić gęstość widoku."
+      },
+      "search": {
+        "title": "Błyskawiczne wyszukiwanie",
+        "description": "Naciśnij Ctrl+K, aby filtrować po tagach z podpowiedziami na żywo. Użyj -tag, by wykluczyć, lub tags:0 dla mediów bez tagów."
+      },
+      "tag-list": {
+        "title": "Wizualna lista tagów",
+        "description": "Otwórz Listę tagów, aby przeglądać tagi pogrupowane w kategorie. Kliknij raz, by uwzględnić tag, lub dwukrotnie, by go wykluczyć."
+      },
+      "lightbox": {
+        "title": "Podgląd w ciemni",
+        "description": "Kliknij dowolny plik, aby otworzyć czysty podgląd. Strzałki Lewo/Prawo przełączają elementy, kółko przybliża, a przeciąganie przesuwa kadr."
+      },
+      "tagging": {
+        "title": "Szybkie tagowanie",
+        "description": "Dodawaj i usuwaj tagi bezpośrednio w panelu bocznym podglądu. Tagi są uporządkowane w zwijanych sekcjach kategorii."
+      },
+      "favorites": {
+        "title": "Ulubione i filtry",
+        "description": "Oznaczaj najlepsze pozycje serduszkiem w podglądzie lub siatce. Włącz Tylko ulubione albo przełącz rodzaj mediów, aby zawęzić wyniki."
+      },
+      "bulk": {
+        "title": "Zaznaczanie i akcje zbiorcze",
+        "description": "Włącz Operacje zbiorcze, aby zaznaczać wiele plików kliknięciem, zakresem Shift lub ramką. Taguj i oznaczaj całe partie z pływającego doku."
+      },
+      "groups": {
+        "title": "Grupy mediów i kolejność",
+        "description": "Połącz powiązane ujęcia w grupę mediów z poziomu doku zbiorczego. Zgrupowane kafelki dzielą wspólną ramkę i zachowują Twoją kolejność."
+      },
+      "tags-v2": {
+        "title": "Własne tagi i kategorie",
+        "description": "Dostosuj tagi w Ustawieniach za pomocą kolorów, kategorii, okrągłych ikon oraz meta-tagów łączących pokrewne tagi w wyszukiwaniu."
+      },
+      "duplicates": {
+        "title": "Wykrywanie duplikatów",
+        "description": "Przeskanuj bibliotekę w Menedżerze duplikatów, aby znaleźć identyczne pliki. Bezpiecznie zmieniaj ich nazwy lub usuwaj kopie z potwierdzeniem."
+      },
+      "appearance": {
+        "title": "Motywy, palety i powtórka",
+        "description": "Dopasuj Tagrove za pomocą 4 palet w trybie jasnym lub ciemnym oraz 11 języków. Możesz wrócić do przewodnika w Ustawienia → O aplikacji."
+      }
+    }
   }
 }

@@ -487,7 +487,7 @@ impl RenderOnce for Disclosure {
                     .when_some(self.panel_selector, |el, selector| {
                         el.debug_selector(move || selector.to_string())
                     })
-                    .when(animating && opacity < 1.0, |el| {
+                    .when((animating || !open) && opacity < 1.0, |el| {
                         let target = measured_height.get().unwrap_or(0.0);
                         el.h(px((target * opacity).round())).overflow_hidden()
                     })
@@ -768,6 +768,57 @@ mod tests {
             cx.update(|window, cx| window.focused(cx)),
             Some(flush_focus),
             "Tab advances past the Closing panel to the next control"
+        );
+    }
+
+    #[gpui::test]
+    fn closing_disclosure_keeps_zero_height_after_exit_duration_before_finish_runs(
+        cx: &mut TestAppContext,
+    ) {
+        let (board, mut cx) = open(cx);
+        let state = board.read_with(&cx, |b, _| b.surface.clone());
+
+        // Expand and settle so `measured_height` captures the 40 px natural height.
+        cx.update(|window, cx| {
+            state.update(cx, |s, cx| s.set_open(true, window, cx));
+        });
+        cx.executor().advance_clock(Duration::from_millis(160));
+        cx.run_until_parked();
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Open);
+        let open_panel = cx.debug_bounds("adv-panel").expect("open panel drawn");
+        assert_eq!(f32::from(open_panel.size.height), 40.0);
+
+        // Start collapsing, then drop the scheduled finish timer to simulate a frame
+        // rendering at >= 110 ms before `state.presence.finish(generation)` executes on
+        // the UI thread.
+        cx.update(|window, cx| {
+            state.update(cx, |s, cx| s.set_open(false, window, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Closing);
+        cx.update(|_, cx| {
+            state.update(cx, |s, _| {
+                s.timer = None;
+            });
+        });
+
+        cx.executor().advance_clock(Duration::from_millis(120));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+
+        assert_eq!(state.read_with(&cx, |s, _| s.phase()), Phase::Closing);
+        assert!(state.read_with(&cx, |s, _| s.is_present()));
+        assert!(!state.read_with(&cx, |s, _| s.is_open()));
+        assert_eq!(state.read_with(&cx, |s, cx| s.opacity(cx)), 0.0);
+        assert!(!state.read_with(&cx, |s, cx| s.is_animating(cx)));
+
+        let closing_panel = cx
+            .debug_bounds("adv-panel")
+            .expect("panel stays mounted until finish runs");
+        assert_eq!(
+            f32::from(closing_panel.size.height),
+            0.0,
+            "closing disclosure must stay clipped to 0 px instead of snapping to natural height"
         );
     }
 }

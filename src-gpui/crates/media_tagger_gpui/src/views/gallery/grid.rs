@@ -168,7 +168,9 @@ pub fn key_bindings() -> Vec<KeyBinding> {
                 | ShortcutCommand::LightboxZoomIn
                 | ShortcutCommand::LightboxZoomOut
                 | ShortcutCommand::VideoSeekBackward
-                | ShortcutCommand::VideoSeekForward => return None,
+                | ShortcutCommand::VideoSeekForward
+                | ShortcutCommand::TutorialPrevious
+                | ShortcutCommand::TutorialNext => return None,
             })
         })
         .collect()
@@ -226,6 +228,11 @@ pub struct TileParams<'a> {
     pub picture: TilePicture,
     pub animation: Option<DrawFrame>,
     pub selected: bool,
+    /// Whether selection overlays (ring, wash, check) should animate in on this frame.
+    /// `true` only for tiles that just transitioned from unselected to selected via user
+    /// interaction under normal motion; `false` for scroll-in, `SelectAll`, fast-scroll
+    /// pause, and reduced motion.
+    pub animate_selection: bool,
     pub hovered: bool,
     pub hover_generation: u64,
     /// Non-interactive opacity (`0.0..=1.0`) while quick-action controls fade out over
@@ -252,6 +259,7 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
         picture,
         animation,
         selected,
+        animate_selection,
         hovered,
         hover_generation,
         hover_exit_opacity,
@@ -295,21 +303,21 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
         .on_hover(on_hover)
         .on_click(on_click);
     // A selected tile has the accent edge and 2px ring around it (animating in over 90ms
-    // ease-out per motion.md); unselected tiles show the accent border on hover.
+    // ease-out per motion.md when freshly selected); unselected tiles show the accent border on hover.
     let tile = if selected {
-        let ring = div()
-            .absolute()
-            .top(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
-            .left(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
-            .right(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
-            .bottom(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
-            .rounded(px(radius + tile_layout::SELECTION_RING_WIDTH))
-            .border_2()
-            .border_color(hover_edge);
         let tile = tile.border_color(hover_edge);
-        if reduce_motion {
+        if !animate_selection {
             tile.shadow(vec![box_shadow(&selection_ring(theme))])
         } else {
+            let ring = div()
+                .absolute()
+                .top(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
+                .left(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
+                .right(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
+                .bottom(px(-(tile_layout::SELECTION_RING_WIDTH + 1.0)))
+                .rounded(px(radius + tile_layout::SELECTION_RING_WIDTH))
+                .border_2()
+                .border_color(hover_edge);
             tile.child(
                 ring.with_animation(
                     ("gallery-tile-select-ring", asset.id as u64),
@@ -406,7 +414,7 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
         ),
         None => tile,
     };
-    // Subtle 10% accent wash over selected tiles (80ms ease-out, instant on reduce motion).
+    // Subtle 10% accent wash over selected tiles (80ms ease-out when freshly selected).
     let tile = if selected {
         let wash = div()
             .absolute()
@@ -417,7 +425,7 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
                     .accent
                     .with_alpha_percent(tile_layout::SELECTION_WASH_PERCENT),
             ));
-        if reduce_motion {
+        if !animate_selection {
             tile.child(wash)
         } else {
             tile.child(
@@ -483,7 +491,7 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
                                         .color(color(roles.on_accent)),
                                 ),
                         );
-                    if reduce_motion {
+                    if !animate_selection {
                         box_el.child(fill)
                     } else {
                         box_el.bg(color(overlay.checkbox_scrim)).child(

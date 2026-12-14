@@ -61,6 +61,8 @@ pub struct StartState {
     pub lightbox: Option<ScenarioLightbox>,
     /// The settings page, open.
     pub settings: Option<ScenarioSettings>,
+    /// Whether the first-run onboarding tutorial starts open.
+    pub tutorial: bool,
 }
 
 impl Default for StartState {
@@ -79,6 +81,7 @@ impl Default for StartState {
             dock: None,
             lightbox: None,
             settings: None,
+            tutorial: false,
         }
     }
 }
@@ -107,6 +110,7 @@ impl From<Scenario> for StartState {
             dock: scenario.dock,
             lightbox: scenario.lightbox,
             settings: scenario.settings,
+            tutorial: scenario.tutorial,
         }
     }
 }
@@ -399,6 +403,7 @@ mod tests {
                     dock: scenario.dock,
                     lightbox: scenario.lightbox,
                     settings: scenario.settings,
+                    tutorial: scenario.tutorial,
                 }),
                 "{}",
                 scenario.id

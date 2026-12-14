@@ -3038,3 +3038,55 @@ fn reset_color_keeps_focus_in_tag_editor_modal_and_inline_rename_survives_window
         "clicking Reset color must keep focus inside TagEditorDialog"
     );
 }
+
+#[gpui::test]
+fn closing_tag_editor_while_delete_popover_is_open_forgets_popover_layer_and_restores_focus(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.script_operations();
+    tags.reveal_list();
+    let row = settings::row_id(&row_of(3).tag.name);
+    tags.click(&row);
+    assert!(tags.editor_open());
+
+    // Open the anchored delete popover (a stacked modal layer above the Tag Editor modal).
+    tags.click(settings::EDITOR_DELETE_ID);
+    assert!(tags.drawn(settings::TAG_DELETE_POPOVER_SELECTOR));
+    let layers_with_popover = tags
+        .cx
+        .update(|_, cx| media_tagger_gpui::ui::layers::layer_ids(cx).len());
+    assert!(
+        layers_with_popover >= 2,
+        "editor modal and delete popover layers should both be registered"
+    );
+
+    // Close the parent Tag Editor while the delete popover is still open.
+    tags.send(RuntimeInput::TagsPage(TagsInput::Command(
+        TagsCommand::CloseEditor,
+    )));
+    tags.fade_out();
+    assert!(!tags.editor_open());
+    assert!(!tags.drawn(settings::TAG_DELETE_POPOVER_SELECTOR));
+    assert!(
+        !tags
+            .cx
+            .update(|_, cx| media_tagger_gpui::ui::layers::has_modal(cx)),
+        "no modal layer should remain after closing the Tag Editor"
+    );
+    // Focus should be restored to the tag row (not stranded on root) because the child
+    // popover layer was forgotten before the parent modal layer released.
+    let focused_after = tags.focused();
+    assert!(
+        focused_after.is_some(),
+        "focus must be restored to the opener when editor closes with delete popover open"
+    );
+    let root_focus = tags
+        .cx
+        .update(|_, cx| media_tagger_gpui::ui::layers::root_focus_handle(cx));
+    assert_ne!(
+        focused_after,
+        Some(root_focus),
+        "focus must return to the page opener rather than staying on the layer root"
+    );
+}

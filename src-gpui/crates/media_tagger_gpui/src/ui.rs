@@ -35,6 +35,7 @@ pub mod tag_chip;
 pub mod text_input;
 pub mod theme;
 pub mod tooltip;
+pub mod tutorial_assets;
 pub mod window_frame;
 
 use gpui::App;

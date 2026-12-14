@@ -619,7 +619,10 @@
       "applicationHeading": "애플리케이션",
       "linksHeading": "링크",
       "legalHeading": "법적 고지",
-      "localOnly": "로컬 전용"
+      "localOnly": "로컬 전용",
+      "tutorialTitle": "빠른 둘러보기",
+      "tutorialDescription": "짧은 대화형 가이드로 Tagrove의 핵심 기능을 살펴보세요.",
+      "replayTutorial": "튜토리얼 다시 보기"
     },
     "tags": {
       "heading": "태그",
@@ -873,5 +876,65 @@
     "restoreBackupHint": "라이브러리를 덮어씁니다 — 먼저 확인 요청",
     "fullscreen": "전체 화면",
     "exitFullscreen": "전체 화면 종료"
+  },
+  "tutorial": {
+    "modalTitle": "빠른 둘러보기",
+    "stepCounter": "{{current}} / {{total}}",
+    "previous": "이전",
+    "next": "다음",
+    "skip": "건너뛰기",
+    "finish": "시작하기",
+    "play": "재생",
+    "pause": "일시정지",
+    "slides": {
+      "folders": {
+        "title": "폴더 추가하기",
+        "description": "설정에서 로컬 폴더를 연결해 컬렉션을 색인하세요. Tagrove는 파일을 복사하거나 이동하지 않고 제자리에서 읽습니다."
+      },
+      "gallery": {
+        "title": "탐색 및 크기 조절",
+        "description": "꽉 찬 정사각형 그리드를 부드럽게 스크롤하세요. 타일 크기 슬라이더나 Ctrl+휠로 밀도를 조절할 수 있습니다."
+      },
+      "search": {
+        "title": "즉시 태그 검색",
+        "description": "Ctrl+K를 눌러 실시간 자동완성으로 태그를 필터링하세요. -tag로 제외하거나 tags:0으로 태그 없는 미디어를 찾을 수 있습니다."
+      },
+      "tag-list": {
+        "title": "시각적 태그 목록",
+        "description": "태그 목록을 열어 카테고리별로 정리된 태그를 살펴보세요. 한 번 클릭하면 포함하고 두 번 클릭하면 제외됩니다."
+      },
+      "lightbox": {
+        "title": "다크룸 라이트박스",
+        "description": "항목을 클릭하면 방해 없는 전체 화면 보기가 열립니다. 좌우 화살표로 이동하고 휠로 확대하며 드래그로 화면을 이동하세요."
+      },
+      "tagging": {
+        "title": "빠른 인라인 태깅",
+        "description": "라이트박스 인스펙터에서 바로 태그를 추가하거나 제거하세요. 태그는 접을 수 있는 카테고리별 영역에 정리됩니다."
+      },
+      "favorites": {
+        "title": "즐겨찾기 및 필터",
+        "description": "라이트박스나 그리드에서 마음에 드는 항목에 하트를 누르세요. 즐겨찾기만 보기나 미디어 탭으로 목록을 좁힐 수 있습니다."
+      },
+      "bulk": {
+        "title": "일괄 선택 및 태깅",
+        "description": "일괄 작업을 켜고 클릭, Shift 범위, 드래그 영역으로 여러 항목을 선택하세요. 하단 플로팅 독에서 한 번에 태그하거나 즐겨찾기할 수 있습니다."
+      },
+      "groups": {
+        "title": "미디어 그룹 및 순서",
+        "description": "일괄 독에서 관련 장면을 미디어 그룹으로 묶으세요. 묶인 타일은 통합 프레임으로 표시되며 지정한 순서를 유지합니다."
+      },
+      "tags-v2": {
+        "title": "맞춤 태그 및 카테고리",
+        "description": "설정에서 태그에 색상, 카테고리, 원형 아이콘과 검색 시 관련 태그를 묶어 주는 메타 태그를 지정할 수 있습니다."
+      },
+      "duplicates": {
+        "title": "중복 파일 찾기",
+        "description": "중복 관리자에서 라이브러리를 스캔해 동일한 파일을 찾아보세요. 확인 절차를 거쳐 안전하게 이름을 바꾸거나 삭제할 수 있습니다."
+      },
+      "appearance": {
+        "title": "테마, 팔레트 및 다시 보기",
+        "description": "라이트·다크 모드의 4가지 팔레트와 11개 언어로 Tagrove를 꾸며 보세요. 설정 → 앱 정보에서 언제든 투어를 다시 볼 수 있습니다."
+      }
+    }
   }
 }

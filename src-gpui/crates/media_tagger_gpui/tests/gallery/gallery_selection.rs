@@ -37,6 +37,7 @@ use media_tagger_gpui::{
     runtime::RuntimeParts,
     ui::layers::{self, LayerOptions},
     views::{
+        bulk_dock,
         gallery::{self, GalleryEvent},
         shell::ShellView,
     },
@@ -1298,6 +1299,111 @@ fn a_press_on_the_docked_header_reaches_no_tile_below_it(cx: &mut TestAppContext
     cx.simulate_click(on_header, Modifiers::none());
     settle(&fixture, &mut cx);
     assert!(ids(&window, &cx).is_empty(), "the header selects no tile");
+}
+
+/// A heart click that the backend refuses changes nothing on the tile and shows the
+/// lightbox's save-failure alert over the grid; the next click, which succeeds, lets go
+/// of it.
+#[gpui::test]
+fn a_refused_tile_heart_shows_the_favorite_failure_until_the_next_click(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(20);
+    let mut answers = media_tagger_client::backend::fake::sequence([
+        Err(BackendError::rejected("i18n:common.libraryBusy")),
+        Ok(()),
+    ]);
+    fixture.backend.on_set_asset_favorite(move |_, _| answers());
+    let (window, mut cx) = open(&fixture, cx);
+    let failure =
+        |cx: &mut VisualTestContext| bounds(gallery::FAVORITE_FAILED_SELECTOR.to_owned(), cx);
+    assert!(failure(&mut cx).is_none());
+
+    let click_heart = |cx: &mut VisualTestContext| {
+        let second = tile(1, cx);
+        cx.simulate_mouse_move(second.center(), None, Modifiers::none());
+        settle(&fixture, cx);
+        let heart = bounds(gallery::tile_favorite_selector(1), cx)
+            .expect("tile 1 favorite button is drawn");
+        cx.simulate_click(heart.center(), Modifiers::none());
+        settle(&fixture, cx);
+    };
+    let favorited = |cx: &VisualTestContext| {
+        runtime(&window, cx).read_with(cx, |runtime, _| {
+            runtime
+                .model()
+                .query()
+                .cached_asset(2)
+                .expect("asset 2 cached")
+                .is_favorite
+        })
+    };
+
+    click_heart(&mut cx);
+    assert!(!favorited(&cx), "a refused write publishes nothing");
+    let alert = failure(&mut cx).expect("the failure alert is drawn");
+    let viewport = bounds(gallery::VIEWPORT_SELECTOR.to_owned(), &mut cx).expect("viewport");
+    assert!(viewport.contains(&alert.origin) && alert.bottom() <= viewport.bottom());
+
+    click_heart(&mut cx);
+    assert!(favorited(&cx));
+    cx.run_until_parked();
+    assert!(
+        failure(&mut cx).is_none(),
+        "the next click lets go of the alert"
+    );
+}
+
+/// In selection mode the favorite failure alert stands on top of the expanded bulk dock,
+/// whatever the dock's height, and the dock never paints over it.
+#[gpui::test]
+fn the_favorite_failure_stands_above_the_expanded_bulk_dock(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(20);
+    fixture
+        .backend
+        .on_set_asset_favorite(|_, _| Err(BackendError::rejected("i18n:common.libraryBusy")));
+    let (window, mut cx) = open(&fixture, cx);
+    let settle_motion = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_millis(500));
+        settle(&fixture, cx);
+    };
+
+    // The checkbox of tile 0 enters selection mode with asset 1 selected: the dock
+    // expands.
+    let first = tile(0, &mut cx);
+    cx.simulate_mouse_move(first.center(), None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    let checkbox =
+        bounds(gallery::tile_checkbox_selector(0), &mut cx).expect("tile 0 checkbox is drawn");
+    cx.simulate_click(checkbox.center(), Modifiers::none());
+    settle_motion(&mut cx);
+    assert_eq!(ids(&window, &cx), [1]);
+    let panel = bounds(bulk_dock::PANEL_SELECTOR.to_owned(), &mut cx).expect("the dock is drawn");
+    assert!(
+        panel.size.height > px(88.0),
+        "the expanded dock is taller than the selection padding: {panel:?}"
+    );
+
+    // The heart of tile 1 is refused.
+    let second = tile(1, &mut cx);
+    cx.simulate_mouse_move(second.center(), None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    let heart =
+        bounds(gallery::tile_favorite_selector(1), &mut cx).expect("tile 1 favorite button");
+    cx.simulate_click(heart.center(), Modifiers::none());
+    settle_motion(&mut cx);
+
+    let alert = bounds(gallery::FAVORITE_FAILED_SELECTOR.to_owned(), &mut cx)
+        .expect("the failure alert is drawn");
+    let panel = bounds(bulk_dock::PANEL_SELECTOR.to_owned(), &mut cx).expect("the dock is drawn");
+    assert!(
+        !alert.intersects(&panel),
+        "the alert {alert:?} lies clear of the dock {panel:?}"
+    );
+    assert!(
+        alert.bottom() <= panel.top(),
+        "the alert stands above the dock"
+    );
+    let viewport = bounds(gallery::VIEWPORT_SELECTOR.to_owned(), &mut cx).expect("viewport");
+    assert!(viewport.contains(&alert.origin));
 }
 
 /// Design System v3.1 (D11): hovering a tile exposes its top-left checkbox and top-right

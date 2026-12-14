@@ -2973,6 +2973,31 @@ fn apply_group_is_disabled_while_the_metadata_loads_and_when_it_failed() {
     assert!(Dock::new().modal_save_disabled(&view));
 }
 
+/// A typed key does not enable Apply while the records load or after they failed
+/// (the empty-key term of the rule must not mask the loading and failed terms).
+#[test]
+fn apply_group_stays_disabled_with_a_typed_key_while_the_metadata_loads_or_failed() {
+    let mut fx = Fx::new(3000);
+    fx.click(1);
+    fx.click(2000);
+    fx.draft("trip");
+    let view = fx.runtime().bulk();
+    assert!(view.metadata_loading() && !view.metadata_failed());
+    assert_eq!(view.group_key_draft(), "trip");
+    assert!(!Dock::group_controls_disabled(&view));
+    assert!(Dock::apply_group_disabled(&view));
+
+    let mut fx = Fx::new(3000);
+    fx.backend.on_get_asset_summaries_by_ids(|_| Ok(Vec::new()));
+    fx.select(&[2000]);
+    fx.draft("trip");
+    let view = fx.runtime().bulk();
+    assert!(view.metadata_failed() && !view.metadata_loading());
+    assert_eq!(view.group_key_draft(), "trip");
+    assert!(!Dock::group_controls_disabled(&view));
+    assert!(Dock::apply_group_disabled(&view));
+}
+
 /// Each reason alone locks what it should: the busy selection the boards and the
 /// save, a group write the boards, the group controls and the larger view.
 #[test]

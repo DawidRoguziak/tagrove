@@ -39,7 +39,7 @@ Observe:
                     Wait until the application says it is idle (default 20000 ms)
   wait <fact> <value> [timeoutMs<=90000]
                     Poll the snapshot until a fact has a value, e.g. wait library.results 7,
-                    wait tooltip "Open settings" (default 15000 ms)
+                    wait tooltip "Settings" (default 15000 ms)
   dialog cancel | dialog <path> [path...]
                     Queue the answer of the next file or folder dialog instead of opening
                     it: cancelled, or up to 8 paths relative to the session scratch root

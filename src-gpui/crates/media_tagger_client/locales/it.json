@@ -786,6 +786,7 @@
     "deselectItem": "Deseleziona elemento",
     "selectItemHint": "Maiusc+Clic per intervallo o trascina cornice",
     "mediaGroupCount": "Gruppo ({{count}} elementi)",
+    "mediaGroupCountAtLeast": "Gruppo ({{count}}+ elementi)",
     "mediaGroupHint": "Gli elementi raggruppati restano ordinati insieme",
     "jumpToMonth": "Vai al mese",
     "jumpToMonthHint": "Trascina lungo la linea temporale per data",

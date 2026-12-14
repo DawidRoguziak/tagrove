@@ -168,7 +168,7 @@ Synced across Gallery, Lightbox, Bulk Dock, Tag Editor, and all 8 Settings pages
 | --- | --- | --- | --- | --- | --- |
 | Tile hover checkbox | 2 | `Select item` / `Deselect item` | `Shift+Click for range, or drag marquee` | — | `top` |
 | Tile hover favorite (`♥`) | 1 | `Add to favorites` / `Remove from favorites` | — | — | `top` |
-| Media-group backplate badge | 2 | `Media group ({N} items)` | `Grouped items stay ordered together` | — | `top` |
+| Media-group backplate badge | 2 | `Media group ({N} items)`, or `Media group ({N}+ items)` while a row next to the counted span is not loaded (a lower bound) | `Grouped items stay ordered together` | — | `top` |
 | Timeline scrubber rail | 2 | `Jump to month` | `Drag along timeline to scrub by date` | — | `left` |
 | Tag List modal close (`×`) | 1 | `Close tag list` | — | `Esc` | `bottom` |
 | Tag List chip | 2 | `{tag} ({state})` | `Click to include · double-click to exclude` | — | `top` |

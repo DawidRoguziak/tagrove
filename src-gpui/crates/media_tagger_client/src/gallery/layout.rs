@@ -164,6 +164,18 @@ pub mod error_banner {
     pub const LEAD: f32 = HEIGHT + MARGIN_BOTTOM;
 }
 
+/// The alert of a failed tile favorite toggle (`lightbox.favoriteSaveFailed`), floating
+/// over the grid's bottom-left corner as the lightbox's save-failure alerts float over its
+/// stage. While the bulk dock is shown, the alert stands on top of it, whatever its height.
+pub mod favorite_alert {
+    /// Distance from the viewport's left and bottom edges (`12px`).
+    pub const INSET: f32 = 12.0;
+    /// Distance from the top of the bulk dock, while the dock is shown (`8px`).
+    pub const DOCK_GAP: f32 = 8.0;
+    /// The alert's widest extent, as the lightbox's floating alerts (`448px`).
+    pub const MAX_WIDTH: f32 = 448.0;
+}
+
 /// What scrolls above the first row: the section's top padding and, while the load
 /// failed, the error banner.
 pub fn lead(load_failed: bool) -> f32 {

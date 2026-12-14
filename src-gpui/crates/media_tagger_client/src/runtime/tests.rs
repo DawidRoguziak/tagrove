@@ -8,8 +8,8 @@ use media_tagger_core::models::{
 
 use super::{
     clamp_tile_size, next_tile_size_by_wheel, AppRuntime, RuntimeConfig, RuntimeInput,
-    RuntimeRunner, StartupScanOutcome, StartupScanPhase, View, DEFAULT_TILE_SIZE, TILE_SIZE_MAX,
-    TILE_SIZE_MIN,
+    RuntimeRunner, StartupScanOutcome, StartupScanPhase, View, DEFAULT_TILE_SIZE,
+    RUNTIME_TICKET_BASE, SETTINGS_TICKET_BASE, TILE_SIZE_MAX, TILE_SIZE_MIN,
 };
 use crate::{
     backend::{fake::sequence, BackendError, FakeBackend},
@@ -2136,6 +2136,123 @@ fn toggle_asset_favorite_mutates_cached_asset_and_handles_rapid_clicks() {
     fx.send(RuntimeInput::ToggleAssetFavorite(999));
     fx.settle();
     assert_eq!(fx.calls("set_asset_favorite"), 3);
+}
+
+/// The `(asset_id, favorite)` arguments of every `set_asset_favorite` call, in order.
+type FavoriteCalls = Arc<std::sync::Mutex<Vec<(i64, bool)>>>;
+
+/// A runtime started on a one-asset library (asset 42, not a favorite) whose
+/// `set_asset_favorite` answers come from `answer`; the calls are recorded in order.
+fn favorite_fixture(
+    mut answer: impl FnMut() -> crate::backend::BackendResult<()> + Send + 'static,
+) -> (Fixture, FavoriteCalls) {
+    use media_tagger_core::models::AssetSummary;
+
+    let mut fx = Fixture::new();
+    let asset = AssetSummary {
+        id: 42,
+        file_name: "photo.jpg".into(),
+        preview_path: None,
+        kind: "image".into(),
+        modified_at: 100,
+        width: Some(800),
+        height: Some(600),
+        duration_ms: None,
+        thumb_version: "0000000000000001".into(),
+        is_favorite: false,
+        media_group_key: None,
+        media_group_order: None,
+    };
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    fx.backend
+        .on_set_asset_favorite(move |asset_id, favorite| {
+            recorded.lock().unwrap().push((asset_id, favorite));
+            answer()
+        })
+        .on_start_asset_query(move |_| {
+            Ok(StartAssetQueryResult::Ready {
+                session_id: 1,
+                revision: 1,
+                total: 1,
+                offset: 0,
+                items: vec![asset.clone()],
+            })
+        });
+    fx.send(RuntimeInput::Start);
+    fx.settle();
+    assert!(!fx.runtime().query().cached_asset(42).unwrap().is_favorite);
+    (fx, calls)
+}
+
+#[test]
+fn a_failed_tile_favorite_toggle_changes_nothing_and_shows_the_failure_until_the_next_toggle() {
+    let (mut fx, calls) = favorite_fixture(sequence([
+        Err(BackendError::rejected("i18n:common.libraryBusy")),
+        Ok(()),
+    ]));
+
+    fx.send(RuntimeInput::ToggleAssetFavorite(42));
+    assert!(!fx.runtime().gallery_favorite_failed());
+    fx.settle();
+    // Nothing was published: the row keeps its value, and the gallery says so.
+    assert!(!fx.runtime().query().cached_asset(42).unwrap().is_favorite);
+    assert!(fx.runtime().gallery_favorite_failed());
+
+    // The next toggle lets go of the failure and, once it succeeds, the row follows.
+    fx.send(RuntimeInput::ToggleAssetFavorite(42));
+    assert!(!fx.runtime().gallery_favorite_failed());
+    fx.settle();
+    assert!(!fx.runtime().gallery_favorite_failed());
+    assert!(fx.runtime().query().cached_asset(42).unwrap().is_favorite);
+    assert_eq!(*calls.lock().unwrap(), [(42, true), (42, true)]);
+}
+
+#[test]
+fn tile_favorite_tickets_stay_in_the_runtime_range_and_settle_their_pending_toggle() {
+    let (mut fx, calls) = favorite_fixture(|| Ok(()));
+
+    for round in 1..=6u64 {
+        fx.send(RuntimeInput::ToggleAssetFavorite(42));
+        let (ticket, target) = fx.runtime().pending_favorites[&42];
+        assert!(
+            (RUNTIME_TICKET_BASE..SETTINGS_TICKET_BASE).contains(&ticket.0),
+            "toggle {round} took ticket {:#x}, outside the runtime's range",
+            ticket.0
+        );
+        assert_eq!(target, round % 2 == 1);
+        fx.settle();
+        assert!(
+            fx.runtime().pending_favorites.is_empty(),
+            "toggle {round} left its pending entry behind"
+        );
+        assert_eq!(
+            fx.runtime().query().cached_asset(42).unwrap().is_favorite,
+            round % 2 == 1
+        );
+        assert!(!fx.runtime().gallery_favorite_failed());
+    }
+    assert_eq!(calls.lock().unwrap().len(), 6);
+}
+
+#[test]
+fn after_a_failed_tile_favorite_write_the_next_toggle_starts_from_the_cached_row() {
+    let (mut fx, calls) = favorite_fixture(sequence([
+        Err(BackendError::rejected("i18n:common.libraryBusy")),
+        Ok(()),
+    ]));
+
+    fx.send(RuntimeInput::ToggleAssetFavorite(42));
+    fx.settle();
+    assert!(fx.runtime().pending_favorites.is_empty());
+    assert!(!fx.runtime().query().cached_asset(42).unwrap().is_favorite);
+
+    // The row still says "not a favorite", so the next click retries `true`; a
+    // pending target left from the failed write would send `false` instead.
+    fx.send(RuntimeInput::ToggleAssetFavorite(42));
+    fx.settle();
+    assert_eq!(*calls.lock().unwrap(), [(42, true), (42, true)]);
+    assert!(fx.runtime().query().cached_asset(42).unwrap().is_favorite);
 }
 
 #[test]

@@ -560,6 +560,50 @@ mod tests {
     }
 
     #[test]
+    fn active_ghost_buttons_strengthen_their_tint_on_hover_and_press() {
+        for theme in Theme::ALL {
+            let tokens = theme.tokens();
+            let roles = &tokens.roles;
+            for (variant, subtle) in [
+                (ButtonVariant::GhostActive, roles.accent_subtle),
+                (ButtonVariant::GhostFavorite, roles.favorite_subtle),
+            ] {
+                let rest = button_visuals(tokens, variant, REST).background;
+                let hover = button_visuals(tokens, variant, HOVER).background;
+                let pressed = button_visuals(tokens, variant, PRESSED).background;
+                assert_eq!(rest, subtle, "{variant:?} rest");
+                assert_eq!(hover.a, subtle.a.saturating_add(14), "{variant:?} hover");
+                assert_eq!(
+                    pressed.a,
+                    subtle.a.saturating_add(24),
+                    "{variant:?} pressed"
+                );
+                assert!(rest.a < hover.a && hover.a < pressed.a, "{variant:?}");
+                assert_eq!(
+                    (hover.r, hover.g, hover.b),
+                    (subtle.r, subtle.g, subtle.b),
+                    "{variant:?} keeps the hue"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn icon_buttons_draw_their_glyph_at_the_size_class_default() {
+        let icon_size =
+            |size| icon_button_visuals_for(&DARK, IconButtonKind::Plain, size, REST).icon_size;
+        assert_eq!(icon_size(ButtonSize::Xs), 12.0);
+        assert_eq!(icon_size(ButtonSize::Sm), ICON_BUTTON_ICON_SIZE);
+        assert_eq!(ICON_BUTTON_ICON_SIZE, 15.0);
+        assert_eq!(icon_size(ButtonSize::Md), 15.0);
+        assert_eq!(icon_size(ButtonSize::Lg), 16.0);
+        assert_eq!(
+            icon_button_visuals(&DARK, IconButtonKind::Plain, REST).icon_size,
+            ICON_BUTTON_ICON_SIZE
+        );
+    }
+
+    #[test]
     fn icon_buttons_are_rounded_squares_with_6px_radius() {
         assert_eq!(
             [

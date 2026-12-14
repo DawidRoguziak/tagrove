@@ -786,6 +786,7 @@
     "deselectItem": "Снять выбор",
     "selectItemHint": "Shift+клик для диапазона или рамка",
     "mediaGroupCount": "Группа ({{count}})",
+    "mediaGroupCountAtLeast": "Группа ({{count}}+)",
     "mediaGroupHint": "Элементы группы сохраняют общий порядок",
     "jumpToMonth": "Перейти к месяцу",
     "jumpToMonthHint": "Тяните по шкале времени для перехода по дате",

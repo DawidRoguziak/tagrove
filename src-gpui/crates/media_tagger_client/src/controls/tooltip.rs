@@ -1059,7 +1059,10 @@ pub const TOOLTIP_SITES: &[TooltipSite] = &[
     site(
         "views/gallery/grid.rs",
         "group-plate",
-        Keys(&["tooltips.mediaGroupCount"]),
+        Keys(&[
+            "tooltips.mediaGroupCount",
+            "tooltips.mediaGroupCountAtLeast",
+        ]),
         Some("tooltips.mediaGroupHint"),
         Top,
         2,
@@ -1743,6 +1746,85 @@ mod tests {
     }
 
     #[test]
+    fn tier2_and_the_builders_keep_label_hint_shortcut_and_mono() {
+        let t2 = TooltipContent::tier2("Seek", "Hold to repeat");
+        assert_eq!(t2.label, "Seek");
+        assert_eq!(t2.visible_hint(), Some("Hold to repeat"));
+        assert_eq!(t2.visible_shortcut(), None);
+        assert!(t2.has_hint());
+        assert!(!t2.is_empty());
+        assert!(!t2.mono_overflow);
+
+        let hinted = TooltipContent::tier1("Order").hint("Drag to reorder");
+        assert_eq!(hinted.label, "Order");
+        assert_eq!(hinted.visible_hint(), Some("Drag to reorder"));
+        assert!(!hinted.is_empty());
+
+        let keyed = TooltipContent::tier1("Play").shortcut("Space");
+        assert_eq!(keyed.label, "Play");
+        assert_eq!(keyed.visible_shortcut(), Some("Space"));
+        assert!(!keyed.is_empty());
+
+        let mono = TooltipContent::tier1("name.png").mono_overflow(true);
+        assert_eq!(mono.label, "name.png");
+        assert!(mono.mono_overflow);
+        assert!(!mono.mono_overflow(false).mono_overflow);
+
+        let owned = TooltipContent::from(String::from("Owned label"));
+        assert_eq!(owned, TooltipContent::tier1("Owned label"));
+        assert_eq!(owned.label, "Owned label");
+        assert!(!owned.is_empty());
+    }
+
+    #[test]
+    fn the_cold_reveal_slides_away_from_the_trigger_along_the_placement_axis() {
+        assert_eq!(Bottom.slide_offset(3.0), (0.0, -3.0));
+        assert_eq!(Top.slide_offset(3.0), (0.0, 3.0));
+        assert_eq!(Right.slide_offset(3.0), (-3.0, 0.0));
+        assert_eq!(Left.slide_offset(3.0), (3.0, 0.0));
+        // The offset follows the distance, so a settled tooltip (0px) does not move.
+        for side in [Top, Bottom, Left, Right] {
+            assert_eq!(side.slide_offset(0.0), (0.0, 0.0), "{side:?}");
+        }
+        assert_eq!(Bottom.slide_offset(1.5), (0.0, -1.5));
+        assert_eq!(Left.slide_offset(1.5), (1.5, 0.0));
+    }
+
+    #[test]
+    fn place_tooltip_keeps_the_preferred_side_until_it_really_overflows() {
+        let viewport = TooltipRect::new(0.0, 0.0, 800.0, 600.0);
+        let tip = TooltipSize::new(120.0, 30.0);
+        let (gap, margin) = (6.0, 8.0);
+        let place = |trigger, side| place_tooltip(trigger, tip, viewport, side, gap, margin);
+
+        // Top overflows by a little: 34 - 6 - 30 = -2 < 8, so it flips below the trigger.
+        let p = place(TooltipRect::new(380.0, 34.0, 40.0, 28.0), Top);
+        assert_eq!((p.side, p.y), (Bottom, 68.0));
+        // Top fits with room: 100 - 6 - 30 = 64.
+        let p = place(TooltipRect::new(380.0, 100.0, 40.0, 28.0), Top);
+        assert_eq!((p.side, p.y), (Top, 64.0));
+        // Top fits exactly at the margin: 44 - 6 - 30 = 8.
+        let p = place(TooltipRect::new(380.0, 44.0, 40.0, 28.0), Top);
+        assert_eq!((p.side, p.y), (Top, 8.0));
+        // Top one pixel short of the margin flips.
+        let p = place(TooltipRect::new(380.0, 43.0, 40.0, 28.0), Top);
+        assert_eq!(p.side, Bottom);
+
+        // Bottom overflows by a little: 566 + 6 + 30 = 602 > 592, so it flips above.
+        let p = place(TooltipRect::new(380.0, 538.0, 40.0, 28.0), Bottom);
+        assert_eq!((p.side, p.y), (Top, 502.0));
+        // Bottom fits with room: 420 + 6 + 30 = 456 <= 592.
+        let p = place(TooltipRect::new(380.0, 392.0, 40.0, 28.0), Bottom);
+        assert_eq!((p.side, p.y), (Bottom, 426.0));
+        // Bottom fits exactly at the margin: 556 + 6 + 30 = 592.
+        let p = place(TooltipRect::new(380.0, 528.0, 40.0, 28.0), Bottom);
+        assert_eq!((p.side, p.y), (Bottom, 562.0));
+        // Bottom one pixel over the margin flips.
+        let p = place(TooltipRect::new(380.0, 529.0, 40.0, 28.0), Bottom);
+        assert_eq!(p.side, Top);
+    }
+
+    #[test]
     fn the_delays_match_precision_studio_motion_tokens() {
         assert_eq!(TOOLTIP_COLD_DELAY, Duration::from_millis(450));
         assert_eq!(TOOLTIP_SHOW_DELAY, Duration::from_millis(450));
@@ -2062,6 +2144,7 @@ mod tests {
             "tooltips.selectItem",
             "tooltips.deselectItem",
             "tooltips.mediaGroupCount",
+            "tooltips.mediaGroupCountAtLeast",
             "tooltips.jumpToMonth",
             "tooltips.bulkModeActive",
             "tooltips.favoriteSelected",

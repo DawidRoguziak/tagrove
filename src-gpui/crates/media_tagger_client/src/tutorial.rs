@@ -272,6 +272,22 @@ mod tests {
     }
 
     #[test]
+    fn is_first_holds_only_on_the_first_slide() {
+        let mut tutorial = Tutorial::new(true);
+        assert!(tutorial.is_first());
+
+        tutorial.handle(TutorialInput::Next);
+        assert_eq!(tutorial.slide_index(), 1);
+        assert!(!tutorial.is_first(), "slide 1 is not the first");
+
+        tutorial.handle(TutorialInput::GoTo(11));
+        assert!(!tutorial.is_first(), "the last slide is not the first");
+
+        tutorial.handle(TutorialInput::GoTo(0));
+        assert!(tutorial.is_first());
+    }
+
+    #[test]
     fn every_tutorial_key_resolves_in_every_language() {
         for language in Language::ALL {
             let i18n = I18n::new(language);

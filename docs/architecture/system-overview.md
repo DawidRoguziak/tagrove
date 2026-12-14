@@ -143,6 +143,16 @@ A first start on a Tauri library takes the default theme (dark), the default pal
 
 Profiles with different identifiers may run at the same time. The E2E harness adds identity, title, target and lock checks before it touches a profile ([testing](../development/testing.md)).
 
+### Protected guard files
+
+These files hold the identifier, target-directory, title, lock, app-data, scratch-path and private-display guards. A change never weakens them, and a new guard file joins this list in the commit that creates it ([ADR 0087](../adr/0087-agent-configuration-is-local-and-not-versioned.md), which moved the list here from the local `CLAUDE.md`; [ADR 0082](../adr/0082-developer-tooling-in-rust-cargo-xtask.md), D6):
+
+- `src-gpui/crates/media_tagger_gpui/build.rs`, `src/identity.rs` and `src/profile.rs`: the identifier rule, baked in at build time and applied again at run time;
+- `src-gpui/xtask/src/release.rs` (`build:release`) and `src-gpui/xtask/src/build_e2e.rs` (`gpui:build:e2e`): identifier, title, target directory and the check of the baked identifier;
+- `src-gpui/xtask/src/display.rs` (the private display a capture may read) and `src-gpui/xtask/src/session_files.rs` (the scratch root and media paths a spec may touch, the read-only database);
+- `src-gpui/xtask/src/gpui_control/` `identity`, `env`, `scratch`, `lock`, `dialog`, `xtool`, `launch`, `procs`, `daemon` and `client` `.rs`: the window driver (`build_e2e.rs` is its build);
+- the mutation sandbox in `src-gpui/xtask/src/mutants/`: `bwrap_args`, `scope_args` and `PROBE` stay as they are, and mutation testing runs only through `cargo xtask mutants` ([ADR 0073](../adr/0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md)).
+
 ### `instance.lock`
 
 On startup, `InstanceLock::acquire` opens or creates `<app-data>/instance.lock` and requests a non-blocking exclusive OS file lock. Contention fails startup with a message that another Tagrove instance is using the profile. The open handle is held by `boot::Boot` for the life of the event loop and unlocked on drop.
@@ -211,7 +221,7 @@ Before merging an architectural change:
 - For `AppState` changes, update its construction in `app::bootstrap::start_workers` and all test fixtures.
 - For database writes, use transactions where a workflow must be atomic, bump the library revision when query-visible state changes, and invalidate process caches/pools when replacing the database. Follow [database](../subsystems/database.md) and [data safety](../subsystems/data-safety-and-portability.md) guidance.
 - For file mutations, define failure ordering and rollback/repair behavior across the database, source file, thumbnail, WAL/SHM sidecars, and restore staging.
-- Never let a debug build open the release profile, and never reuse it for dev/E2E. Preserve the identifier, title, target and lock checks of `build.rs`, `profile.rs`, `src-gpui/xtask/src/release.rs`, `src-gpui/xtask/src/build_e2e.rs` and the guards of the window driver in `src-gpui/xtask/src/gpui_control/` (`identity`, `env`, `scratch`, `lock`, `dialog`, `xtool`, `launch`).
+- Never let a debug build open the release profile, and never reuse it for dev/E2E. Preserve the identifier, title, target and lock checks of the [protected guard files](#protected-guard-files).
 - When changing product, crate, or binary names, update packaging, icons, E2E paths, user-visible text, and data migration intentionally.
 - When changing native media dependencies, verify libmpv linkage and both ffmpeg tools in the Linux artifact.
 

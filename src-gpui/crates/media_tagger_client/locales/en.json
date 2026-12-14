@@ -786,6 +786,7 @@
     "deselectItem": "Deselect item",
     "selectItemHint": "Shift+Click for range, or drag marquee",
     "mediaGroupCount": "Media group ({{count}} items)",
+    "mediaGroupCountAtLeast": "Media group ({{count}}+ items)",
     "mediaGroupHint": "Grouped items stay ordered together",
     "jumpToMonth": "Jump to month",
     "jumpToMonthHint": "Drag along timeline to scrub by date",

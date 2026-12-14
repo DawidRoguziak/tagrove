@@ -882,6 +882,12 @@ fn model_notices(runtime: &AppRuntime) -> Vec<Notice> {
         "error",
         "gallery.loadError",
     );
+    add(
+        runtime.gallery_favorite_failed(),
+        GALLERY,
+        "error",
+        "lightbox.favoriteSaveFailed",
+    );
     if let Some(error) = runtime.search().validation_error() {
         add(true, SEARCH, "error", error.i18n_key());
     }

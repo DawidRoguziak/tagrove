@@ -172,6 +172,27 @@ fn with_duration(cx: &mut Cx<'_>, snapshot: Snap, timeout_ms: u128) -> Check<Sna
     Ok(current)
 }
 
+/// Waits until the shown video's reported `time` advances past `before`, returning the newer
+/// video snapshot. A single probe right after fast inputs can still read the previous frame's
+/// `time-pos` (the synthetic 4 fps video steps in 0.25 s / 0.5 s ticks).
+fn wait_for_advance(cx: &mut Cx<'_>, before: &Snap, timeout_ms: u128) -> Check<Snap> {
+    let deadline = Instant::now();
+    let mut later = video(&cx.probe()?)?;
+    while !is_greater(later.f64("time"), before.f64("time"))
+        && deadline.elapsed().as_millis() < timeout_ms
+    {
+        sleep_ms(50);
+        later = video(&cx.probe()?)?;
+    }
+    check!(
+        is_greater(later.f64("time"), before.f64("time")),
+        "playback advanced: {} then {}",
+        before.at("time"),
+        later.at("time")
+    );
+    Ok(later)
+}
+
 fn close_lightbox(cx: &mut Cx<'_>) -> Check {
     let closed = cx.input("keys", &["Escape"])?;
     check_eq!(closed.at("lightbox"), null, "Escape closes the lightbox");
@@ -538,13 +559,7 @@ fn vid_3_probes_and_inputs_stay_answered(cx: &mut Cx<'_>) -> Check {
         "an input stalled during playback: {} ms",
         join(&input_ms)
     );
-    let now = video(&cx.probe()?)?;
-    check!(
-        is_greater(now.f64("time"), started.f64("time")),
-        "playback advanced: {} then {}",
-        started.at("time"),
-        now.at("time")
-    );
+    let now = wait_for_advance(cx, &started, 2_000)?;
     check_eq!(now.at("state"), "playing", "the video plays on");
     check_eq!(now.at("session"), (started.at("session")));
     close_lightbox(cx)
@@ -596,19 +611,6 @@ fn vid_17_a_corrupt_mp4_shows_the_error(cx: &mut Cx<'_>) -> Check {
     let playing = video(&retried)?;
     check_eq!(playing.at("state"), "playing");
     check_eq!(playing.at("firstFrame"), true);
-    let started = Instant::now();
-    let mut later = video(&cx.probe()?)?;
-    while !is_greater(later.f64("time"), playing.f64("time"))
-        && started.elapsed().as_millis() < 1_000
-    {
-        sleep_ms(50);
-        later = video(&cx.probe()?)?;
-    }
-    check!(
-        is_greater(later.f64("time"), playing.f64("time")),
-        "playback advanced: {} then {}",
-        playing.at("time"),
-        later.at("time")
-    );
+    wait_for_advance(cx, &playing, 2_000)?;
     close_lightbox(cx)
 }

@@ -263,7 +263,8 @@ pub enum RuntimeInput {
     /// Ctrl and the wheel over the gallery (`zoom`), with the wheel's `deltaY`.
     Zoom(f64),
     /// Toggles the favorite flag of one cached asset (gallery tile hover heart quick
-    /// action) without opening the lightbox.
+    /// action) without opening the lightbox. The cached row follows only a write that
+    /// succeeded; a refused or failed one sets [`AppRuntime::gallery_favorite_failed`].
     ToggleAssetFavorite(i64),
     /// Asks the backend for the library again with the applied filters and for the
     /// known tags ([`LibraryInput::Refresh`]); an earlier query refresh still running
@@ -431,6 +432,10 @@ pub struct AppRuntime {
     /// In-flight single-tile favorite toggles (`asset_id -> (ticket, target_favorite)`),
     /// so rapid clicks toggle relative to the latest queued target.
     pending_favorites: HashMap<i64, (Ticket, bool)>,
+    /// A single-tile favorite toggle was refused or failed: the gallery shows the
+    /// lightbox's save-failure alert until the next toggle. Nothing else changed, as
+    /// the cached row follows only a write that succeeded.
+    favorite_failed: bool,
     search: Search,
     suggestions: SuggestionClient,
     tag_list: TagList,
@@ -490,6 +495,7 @@ impl AppRuntime {
             library_events: Vec::new(),
             last_runtime_ticket: 0,
             pending_favorites: HashMap::new(),
+            favorite_failed: false,
             search: Search::new(),
             suggestions: SuggestionClient::new(),
             tag_list: TagList::new(),
@@ -663,6 +669,13 @@ impl AppRuntime {
     /// then [`SelectionInput::Retry`].
     pub fn gallery_load_failed(&self) -> bool {
         self.selection.error().is_some() || self.library.query().load_error().is_some()
+    }
+
+    /// Whether the last favorite toggle of a gallery tile
+    /// ([`RuntimeInput::ToggleAssetFavorite`]) was refused or failed; cleared by the
+    /// next toggle.
+    pub fn gallery_favorite_failed(&self) -> bool {
+        self.favorite_failed
     }
 
     /// The answers to ticketed reads of the query model since the last call
@@ -954,9 +967,12 @@ impl AppRuntime {
                     LibraryEvent::Committed(_) => None,
                 };
                 if ticket.is_some_and(Self::owns_runtime_ticket) {
-                    if let LibraryEvent::MutationSettled { ticket, .. } = event {
+                    if let LibraryEvent::MutationSettled { ticket, result } = event {
                         self.pending_favorites
                             .retain(|_, (pending, _)| *pending != ticket);
+                        if result.is_err() {
+                            self.favorite_failed = true;
+                        }
                     }
                     continue;
                 }
@@ -1407,6 +1423,7 @@ impl AppRuntime {
                     return Vec::new();
                 };
                 let favorite = !current;
+                self.favorite_failed = false;
                 let ticket = self.next_runtime_ticket();
                 self.pending_favorites.insert(asset_id, (ticket, favorite));
                 self.library_input(LibraryInput::Mutate {

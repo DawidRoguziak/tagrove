@@ -5,8 +5,8 @@
 //! builds the same profile optimized beside it, for measurements. Plain cargo, never mold
 //! (ADR 0065).
 //!
-//! A guard file (CLAUDE.md, "Hard rules"): the identifier, the window title, the target
-//! directory and the check of the baked identifier stay as they are.
+//! A guard file (docs/architecture/system-overview.md, "Protected guard files"): the identifier,
+//! the window title, the target directory and the check of the baked identifier stay as they are.
 
 use std::{
     ffi::OsString,

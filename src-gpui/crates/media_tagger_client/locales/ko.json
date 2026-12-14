@@ -786,6 +786,7 @@
     "deselectItem": "선택 해제",
     "selectItemHint": "Shift+클릭으로 범위 선택 또는 드래그 선택",
     "mediaGroupCount": "미디어 그룹 ({{count}}개)",
+    "mediaGroupCountAtLeast": "미디어 그룹 ({{count}}개 이상)",
     "mediaGroupHint": "그룹화된 항목은 함께 순서가 유지됩니다",
     "jumpToMonth": "월로 이동",
     "jumpToMonthHint": "타임라인을 드래그해 날짜별로 이동",

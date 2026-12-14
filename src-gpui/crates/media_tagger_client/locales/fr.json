@@ -786,6 +786,7 @@
     "deselectItem": "Désélectionner l'élément",
     "selectItemHint": "Maj+Clic pour une plage ou glisser un cadre",
     "mediaGroupCount": "Groupe ({{count}} éléments)",
+    "mediaGroupCountAtLeast": "Groupe ({{count}}+ éléments)",
     "mediaGroupHint": "Les éléments groupés restent ordonnés ensemble",
     "jumpToMonth": "Aller au mois",
     "jumpToMonthHint": "Glisser sur la frise pour parcourir par date",

@@ -786,6 +786,7 @@
     "deselectItem": "選択を解除",
     "selectItemHint": "Shift+クリックで範囲選択、ドラッグで囲み選択",
     "mediaGroupCount": "メディアグループ ({{count}}件)",
+    "mediaGroupCountAtLeast": "メディアグループ ({{count}}件以上)",
     "mediaGroupHint": "グループ化された項目は並び順を維持します",
     "jumpToMonth": "月に移動",
     "jumpToMonthHint": "タイムラインをドラッグして日付ごとに移動",

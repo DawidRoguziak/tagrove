@@ -429,6 +429,50 @@ mod tests {
     }
 
     #[test]
+    fn is_open_follows_the_target_state() {
+        let mut d = DisclosurePresence::new(false, false, MS(0));
+        assert!(!d.is_open());
+        d.set_open(true, MS(10));
+        assert!(d.is_open());
+        d.set_open(false, MS(300));
+        assert!(!d.is_open());
+
+        let open = DisclosurePresence::new(true, false, MS(0));
+        assert!(open.is_open());
+    }
+
+    #[test]
+    fn set_reduced_motion_applies_to_the_next_transition() {
+        let mut d = DisclosurePresence::new(false, false, MS(0));
+        d.set_reduced_motion(true);
+        assert_eq!(d.set_open(true, MS(10)), None, "snaps with no timer");
+        assert_eq!(d.phase(), Phase::Open);
+        assert_eq!(d.duration(), None);
+
+        d.set_reduced_motion(false);
+        let (_, duration) = d.set_open(false, MS(100)).expect("animated exit again");
+        assert_eq!(duration, MS(110));
+        assert_eq!(d.phase(), Phase::Closing);
+    }
+
+    #[test]
+    fn the_chevron_turns_in_proportion_to_the_elapsed_share_of_its_duration() {
+        let mut d = DisclosurePresence::new(false, false, MS(0));
+        d.set_open(true, MS(0));
+        // Halfway through the 110ms turn, ease-out is already past half of the quarter turn.
+        let mid = d.chevron_turn(MS(55));
+        assert!(
+            mid > CHEVRON_OPEN_TURN * 0.5 && mid < CHEVRON_OPEN_TURN,
+            "{mid}"
+        );
+        let early = d.chevron_turn(MS(11));
+        assert!(early > 0.0 && early < mid, "{early} vs {mid}");
+        let late = d.chevron_turn(MS(99));
+        assert!(late > mid && late < CHEVRON_OPEN_TURN, "{late} vs {mid}");
+        assert_eq!(d.chevron_turn(MS(110)), CHEVRON_OPEN_TURN);
+    }
+
+    #[test]
     fn reduced_motion_snaps_disclosure_with_no_timer() {
         let mut d = DisclosurePresence::new(false, true, MS(0));
         assert_eq!(d.set_open(true, MS(10)), None);

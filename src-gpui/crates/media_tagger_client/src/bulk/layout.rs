@@ -177,6 +177,21 @@ mod tests {
     use super::{dock, order_modal};
 
     #[test]
+    fn the_inline_board_caps_only_when_it_outgrows_the_room_below_the_chrome() {
+        // Room = content_tall_height - 256, at least 160.
+        // 680 tall: room 424; a board taller than that caps, one that equals it does not.
+        assert!(dock::inline_board_capped(425.0, 680.0));
+        assert!(!dock::inline_board_capped(424.0, 680.0));
+        assert!(!dock::inline_board_capped(400.0, 680.0));
+        assert!(dock::inline_board_capped(900.0, 680.0));
+        // A short dock keeps the 160 floor: 300 - 256 would be 44.
+        assert!(!dock::inline_board_capped(160.0, 300.0));
+        assert!(dock::inline_board_capped(161.0, 300.0));
+        // A small board in a roomy dock stays natural.
+        assert!(!dock::inline_board_capped(100.0, 680.0));
+    }
+
+    #[test]
     fn the_dock_never_outgrows_its_viewport() {
         assert_eq!(dock::expanded_width(1440.0), 640.0);
         assert_eq!(dock::expanded_width(600.0), 568.0);

@@ -48,10 +48,11 @@ use gpui::{
     Size, Subscription, Task, Window,
 };
 use media_tagger_client::{
-    controls::{ButtonVariant, SliderRange, TooltipContent, TooltipPlacement},
+    controls::{AlertTone, ButtonVariant, SliderRange, TooltipContent, TooltipPlacement},
     gallery::{
         layout::{
-            self as gallery_layout, area, group_plates, media_group, result_count, thumbnail_key,
+            self as gallery_layout, area, favorite_alert, group_plates, media_group, result_count,
+            thumbnail_key,
         },
         scrollbar_visible,
         virtual_grid::IDLE_DELAY,
@@ -74,6 +75,7 @@ use media_tagger_client::{
     window_chrome::{DragSurface, CONTROL_RADIUS},
 };
 
+use grid::GroupCount;
 pub use grid::{
     animation_selector, chip_selector, favorite_indicator_selector, group_plate_selector, init,
     key_bindings, loader_selector, picture_selector, placeholder_selector, selection_mark_selector,
@@ -98,6 +100,7 @@ use crate::{
     runtime::{self, Runtime},
     thumbs::Thumbnails,
     ui::{
+        alert::Alert,
         button::Button,
         empty_state::EmptyState as EmptyStateView,
         fonts,
@@ -124,6 +127,10 @@ pub const RESULT_COUNT_SELECTOR: &str = "gallery-result-count";
 pub const EMPTY_STATE_SELECTOR: &str = "gallery-empty-state";
 pub const ADD_FIRST_FOLDER_ID: &str = "gallery-add-first-folder";
 pub const CLEAR_FILTERS_ID: &str = "gallery-clear-filters";
+/// The alert of a failed tile favorite toggle ([`AppRuntime::gallery_favorite_failed`]).
+///
+/// [`AppRuntime::gallery_favorite_failed`]: media_tagger_client::runtime::AppRuntime::gallery_favorite_failed
+pub const FAVORITE_FAILED_SELECTOR: &str = "gallery-favorite-failed";
 
 /// What the thumbnails were last told: the cache version of the rows, the range and
 /// the pause flag. The tiles are collected again only when one of them changed.
@@ -144,14 +151,15 @@ type DemandStamp = (u64, Option<LibraryRange>, bool);
 /// branch takes over only after the animation has reached opacity 1.0.
 const SELECTION_ANIMATION_WINDOW: Duration = Duration::from_millis(100);
 
-/// Memoizes contiguous cached media-group spans `(left, right)` per `PageCache::version`
-/// and result count so `GalleryView::grid_body` never re-scans a multi-row group on every
-/// rendered row or frame.
+/// Memoizes contiguous cached media-group spans `(left, right, partial)` per
+/// `PageCache::version` and result count so `GalleryView::grid_body` never re-scans a
+/// multi-row group on every rendered row or frame. `partial`: the scan stopped on a row
+/// that is not loaded, so the group may go on beyond it.
 #[derive(Default)]
 struct GroupSpanCache {
     version: u64,
     count: usize,
-    spans: HashMap<String, Vec<(usize, usize)>>,
+    spans: HashMap<String, Vec<(usize, usize, bool)>>,
 }
 
 impl GroupSpanCache {
@@ -162,34 +170,58 @@ impl GroupSpanCache {
         key: &str,
         run_start: usize,
         run_end: usize,
-        mut group_at: impl FnMut(usize) -> Option<&'a str>,
-    ) -> usize {
+        mut group_at: impl FnMut(usize) -> Option<Option<&'a str>>,
+    ) -> GroupCount {
         if self.version != version || self.count != count {
             self.version = version;
             self.count = count;
             self.spans.clear();
         }
         if let Some(runs) = self.spans.get(key) {
-            if let Some(&(left, right)) = runs
+            if let Some(&(left, right, partial)) = runs
                 .iter()
-                .find(|&&(left, right)| left <= run_start && run_end <= right)
+                .find(|&&(left, right, _)| left <= run_start && run_end <= right)
             {
-                return right - left + 1;
+                return GroupCount {
+                    items: right - left + 1,
+                    at_least: partial,
+                };
             }
         }
+        // `group_at` answers `None` for a row that is not loaded (the group may go on
+        // behind it, so the count it ends is only a lower bound) and `Some(group)` for a
+        // loaded one, whose other group or none ends the group for certain.
+        let mut partial = false;
         let mut left = run_start;
-        while left > 0 && group_at(left - 1) == Some(key) {
-            left -= 1;
+        while left > 0 {
+            match group_at(left - 1) {
+                Some(Some(other)) if other == key => left -= 1,
+                Some(_) => break,
+                None => {
+                    partial = true;
+                    break;
+                }
+            }
         }
         let mut right = run_end;
-        while right + 1 < count && group_at(right + 1) == Some(key) {
-            right += 1;
+        while right + 1 < count {
+            match group_at(right + 1) {
+                Some(Some(other)) if other == key => right += 1,
+                Some(_) => break,
+                None => {
+                    partial = true;
+                    break;
+                }
+            }
         }
         self.spans
             .entry(key.to_owned())
             .or_default()
-            .push((left, right));
-        right - left + 1
+            .push((left, right, partial));
+        GroupCount {
+            items: right - left + 1,
+            at_least: partial,
+        }
     }
 }
 
@@ -1209,6 +1241,105 @@ impl GalleryView {
         })
     }
 
+    /// The alert of a tile favorite toggle that was refused or failed, shown until the
+    /// next toggle (enter `140ms`, exit `100ms`); [`Self::bottom_stack`] places it. It
+    /// takes the pointer, so a press on it starts no selection gesture; the wheel still
+    /// scrolls the grid.
+    fn favorite_failure(
+        &self,
+        i18n: &I18n<'_>,
+        theme: Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let failed = self.runtime.read(cx).model().gallery_favorite_failed();
+        let alert = failed.then(|| {
+            Alert::new(
+                FAVORITE_FAILED_SELECTOR,
+                i18n.t("lightbox.favoriteSaveFailed"),
+            )
+            .tone(AlertTone::Error)
+            .title(i18n.t("lightbox.saveFailedTitle"))
+            .theme(theme)
+            .debug_selector(FAVORITE_FAILED_SELECTOR)
+        });
+        let slot = Alert::animated_slot("gallery-favorite-failed-slot", alert, window, cx)?;
+        Some(
+            div()
+                .max_w(px(favorite_alert::MAX_WIDTH))
+                .block_mouse_except_scroll()
+                .child(slot)
+                .into_any_element(),
+        )
+    }
+
+    /// The bulk dock, centred above the viewport's bottom edge, while it is present
+    /// (also while it slides out).
+    fn dock_row(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let dock = self
+            .dock
+            .clone()
+            .filter(|_| self.dock_presence.is_present())?;
+        let now = self.now(cx);
+        let open = self.dock_presence.is_open();
+        let opacity = self.dock_presence.opacity(now);
+        if !self.dock_presence.is_settled(now) {
+            window.request_animation_frame();
+        }
+        let slide_y = (1.0 - opacity) * MOTION.distances.dock_slide_y;
+        dock.update(cx, |dock, cx| {
+            dock.set_mount_state(open, opacity, window, cx)
+        });
+        Some(
+            div()
+                .pb(px((media_tagger_client::bulk::layout::dock::MARGIN
+                    - slide_y)
+                    .max(0.0)))
+                .opacity(opacity)
+                .flex()
+                .justify_center()
+                .child(dock)
+                .into_any_element(),
+        )
+    }
+
+    /// What floats at the viewport's bottom, in one bottom-anchored column: the favorite
+    /// failure alert at the left and, below it, the bulk dock. The alert so stands on top
+    /// of the dock at the dock's real height, and `favorite_alert::INSET` above the
+    /// bottom edge without it. The column takes no input: only the alert and the dock
+    /// cover the grid.
+    fn bottom_stack(alert: Option<AnyElement>, dock: Option<AnyElement>) -> Option<AnyElement> {
+        if alert.is_none() && dock.is_none() {
+            return None;
+        }
+        let alert_gap = if dock.is_some() {
+            favorite_alert::DOCK_GAP
+        } else {
+            favorite_alert::INSET
+        };
+        Some(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .flex()
+                .flex_col()
+                .when_some(alert, |column, alert| {
+                    column.child(
+                        div()
+                            .flex()
+                            .pl(px(area::PADDING_LEFT))
+                            .pr(px(area::PADDING_RIGHT))
+                            .pb(px(alert_gap))
+                            .child(alert),
+                    )
+                })
+                .children(dock)
+                .into_any_element(),
+        )
+    }
+
     /// The rendered rows, the footer and the load error banner, each placed relative
     /// to the top of the viewport.
     fn grid_body(
@@ -1308,13 +1439,13 @@ impl GalleryView {
                                 key,
                                 first + from,
                                 first + to,
-                                |idx| query.asset_at(idx).and_then(media_group),
+                                |idx| query.asset_at(idx).map(media_group),
                             )
                         } else {
-                            to - from + 1
+                            GroupCount::exact(to - from + 1)
                         }
                     } else {
-                        to - from + 1
+                        GroupCount::exact(to - from + 1)
                     };
                     elements.push(
                         grid::group_plate(
@@ -1554,6 +1685,8 @@ impl Render for GalleryView {
                 body
             }
         };
+        let favorite_failure = self.favorite_failure(&i18n, theme, window, cx);
+        let bottom_stack = Self::bottom_stack(favorite_failure, self.dock_row(window, cx));
         let drag_selecting = self.gesture.dragging();
         // Reports the viewport's size after layout. A new size is applied after this
         // frame, since nothing may change state while a frame is drawn.
@@ -1647,36 +1780,8 @@ impl Render for GalleryView {
                     .child(measure)
                     .child(self.selection_listeners(cx))
                     .children(body)
-                    // The dock, centred above the viewport's bottom edge. The strip
-                    // around it takes no input: only the dock itself covers the grid.
-                    .children(
-                        self.dock
-                            .clone()
-                            .filter(|_| self.dock_presence.is_present())
-                            .map(|dock| {
-                                let now = self.now(cx);
-                                let open = self.dock_presence.is_open();
-                                let opacity = self.dock_presence.opacity(now);
-                                if !self.dock_presence.is_settled(now) {
-                                    window.request_animation_frame();
-                                }
-                                let slide_y = (1.0 - opacity) * MOTION.distances.dock_slide_y;
-                                dock.update(cx, |dock, cx| {
-                                    dock.set_mount_state(open, opacity, window, cx)
-                                });
-                                div()
-                                    .absolute()
-                                    .left_0()
-                                    .right_0()
-                                    .bottom(px(
-                                        media_tagger_client::bulk::layout::dock::MARGIN - slide_y
-                                    ))
-                                    .opacity(opacity)
-                                    .flex()
-                                    .justify_center()
-                                    .child(dock)
-                            }),
-                    ),
+                    // The favorite failure alert and the dock, stacked at the bottom.
+                    .children(bottom_stack),
             )
     }
 }
@@ -1685,7 +1790,7 @@ impl Render for GalleryView {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::{GroupSpanCache, SelectionTransitions, SELECTION_ANIMATION_WINDOW};
+    use super::{GroupCount, GroupSpanCache, SelectionTransitions, SELECTION_ANIMATION_WINDOW};
 
     #[test]
     fn group_span_cache_deduplicates_rows_across_frames_and_invalidates_on_version() {
@@ -1699,9 +1804,9 @@ mod tests {
         // First row of the group (2..=3): scans once to find (2, 13) -> total 12.
         let total_row0 = cache.group_total(1, groups.len(), "trip", 2, 3, |idx| {
             probes += 1;
-            groups[idx]
+            Some(groups[idx])
         });
-        assert_eq!(total_row0, 12);
+        assert_eq!(total_row0, GroupCount::exact(12));
         let probes_after_first = probes;
         assert!(probes_after_first > 0);
 
@@ -1709,9 +1814,9 @@ mod tests {
         for (start, end) in [(4, 7), (8, 11), (12, 13), (2, 3)] {
             let total = cache.group_total(1, groups.len(), "trip", start, end, |idx| {
                 probes += 1;
-                groups[idx]
+                Some(groups[idx])
             });
-            assert_eq!(total, 12);
+            assert_eq!(total, GroupCount::exact(12));
         }
         assert_eq!(
             probes, probes_after_first,
@@ -1724,10 +1829,55 @@ mod tests {
             .collect();
         let total_v2 = cache.group_total(2, extended.len(), "trip", 4, 7, |idx| {
             probes += 1;
-            extended[idx]
+            Some(extended[idx])
         });
-        assert_eq!(total_v2, 16);
+        assert_eq!(total_v2, GroupCount::exact(16));
         assert!(probes > probes_after_first);
+    }
+
+    #[test]
+    fn group_span_cache_counts_a_lower_bound_when_the_scan_meets_an_unloaded_row() {
+        let mut cache = GroupSpanCache::default();
+        // Group "trip" at 2..=13; rows 5 and 6 are not loaded (`None`), 0..=1 and 14..
+        // belong to no group. The plate at 7..=9 sees 7..=13 and an unloaded row before.
+        let rows: Vec<Option<Option<&str>>> = (0..16)
+            .map(|i| match i {
+                5 | 6 => None,
+                2..=13 => Some(Some("trip")),
+                _ => Some(None),
+            })
+            .collect();
+        let after_gap = cache.group_total(1, rows.len(), "trip", 7, 9, |idx| rows[idx]);
+        assert_eq!(
+            after_gap,
+            GroupCount {
+                items: 7,
+                at_least: true
+            }
+        );
+        assert_eq!(after_gap.title_key(), "tooltips.mediaGroupCountAtLeast");
+        // The cached span keeps the flag for the rows inside it.
+        let memo = cache.group_total(1, rows.len(), "trip", 10, 13, |_| {
+            panic!("a cached span is not scanned again")
+        });
+        assert_eq!(memo, after_gap);
+        // The plate before the gap: ends at the unloaded row 5 on its right.
+        let before_gap = cache.group_total(1, rows.len(), "trip", 2, 3, |idx| rows[idx]);
+        assert_eq!(
+            before_gap,
+            GroupCount {
+                items: 3,
+                at_least: true
+            }
+        );
+
+        // Once the pages arrive (a new version), the same group counts exactly.
+        let loaded: Vec<Option<Option<&str>>> = (0..16)
+            .map(|i| Some((2..=13).contains(&i).then_some("trip")))
+            .collect();
+        let whole = cache.group_total(2, loaded.len(), "trip", 7, 9, |idx| loaded[idx]);
+        assert_eq!(whole, GroupCount::exact(12));
+        assert_eq!(whole.title_key(), "tooltips.mediaGroupCount");
     }
 
     #[test]

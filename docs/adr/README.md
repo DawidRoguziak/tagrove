@@ -6,7 +6,7 @@ This folder holds Tagrove's Architecture Decision Records (ADRs). An ADR capture
 
 Write an ADR in the same change that introduces the decision when it:
 
-- changes an architecture invariant from `CLAUDE.md` or `docs/architecture/` (module boundaries, import direction, state ownership, lock order, startup order);
+- changes an architecture invariant from `docs/architecture/` (module boundaries, import direction, state ownership, lock order, startup order);
 - changes the SQLite schema, query semantics, ordering, or library-revision rules;
 - adds, changes, or removes a method of the client's `Backend` port, its request or reply types, or the E2E control-surface contract (control requests, replies and probe facts) in a way that is not purely additive;
 - adds or replaces a significant dependency, runtime, or toolchain (for example the video backend, the virtualizer, the search engine, or the package manager);
@@ -119,8 +119,9 @@ Plans in `docs/plans/` describe staged work. When a plan stage makes a decision 
 | [0079](0079-tag-icons-are-exactly-64-px.md) | Tag icons are exactly 64 px | Accepted; its size superseded by [0081](0081-tag-icons-are-32-px.md) | 2026-12-05 |
 | [0080](0080-the-tags-page-in-the-settings.md) | The tags page in the settings | Accepted | 2026-12-05 |
 | [0081](0081-tag-icons-are-32-px.md) | Tag icons are 32 px | Accepted | 2026-12-05 |
-| [0082](0082-developer-tooling-in-rust-cargo-xtask.md) | Developer tooling in Rust (`cargo xtask`), without Bun and Node | Accepted; carried out to the end (plan tooling-in-rust, stage 7: Bun, `package.json`, Biome and the last JavaScript removed) | 2026-12-06 |
+| [0082](0082-developer-tooling-in-rust-cargo-xtask.md) | Developer tooling in Rust (`cargo xtask`), without Bun and Node | Accepted; carried out to the end (plan tooling-in-rust, stage 7: Bun, `package.json`, Biome and the last JavaScript removed); its D6 "protected list of `CLAUDE.md`" superseded by [0087](0087-agent-configuration-is-local-and-not-versioned.md) | 2026-12-06 |
 | [0083](0083-a-mutant-killed-for-memory-does-not-end-the-run.md) | A mutant killed for memory does not end the mutation run (`OOMPolicy=continue`, the scratch TMPDIR unlocked before removal) | Accepted | 2026-12-09 |
 | [0084](0084-metadata-export-is-a-zip-of-csv-files.md) | The metadata export is a ZIP of CSV files with the tag definitions | Accepted; supersedes the tags-v2 plan decision "CSV format unchanged" | 2026-12-09 |
 | [0085](0085-design-v3-precision-studio-tokens-inter-and-motion.md) | Design v3: Precision Studio tokens, Inter, motion preference and UI transition quiescence | Accepted; supersedes [0071](0071-design-v2-visual-system.md) | 2026-12-12 |
 | [0086](0086-docked-header-split-settings-and-lightbox-popover.md) | Docked 2-row gallery header, split settings, and lightbox popover inspector | Accepted; partially supersedes [0070](0070-gpui-floating-header-and-rounded-window.md) | 2026-12-12 |
+| [0087](0087-agent-configuration-is-local-and-not-versioned.md) | Agent configuration (`CLAUDE.md`, `.claude/`) is local and not versioned; the protected guard-file list lives in `docs/architecture/system-overview.md` | Accepted; partially supersedes [0082](0082-developer-tooling-in-rust-cargo-xtask.md) (D6) | 2026-12-14 |

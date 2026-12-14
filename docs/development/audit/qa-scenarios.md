@@ -1,8 +1,8 @@
 # QA scenario catalog
 
 The click-through catalog for the `/audit` QA stages (process: [README](README.md); driving
-rules and traps: [qa-driving.md](../../../.claude/skills/audit/references/qa-driving.md); safety:
-[safety.md](../../../.claude/skills/audit/references/safety.md)). The QA planner turns it into
+rules and traps: `.claude/skills/audit/references/qa-driving.md`; safety:
+`.claude/skills/audit/references/safety.md`; the implementation is local, untracked agent configuration, [ADR 0087](../../adr/0087-agent-configuration-is-local-and-not-versioned.md)). The QA planner turns it into
 `qa/plan.json`; each `QA-NN` suite runs as one `qa-tester` agent in the block's session, and
 targeted `QA-T*` suites come from static records.
 

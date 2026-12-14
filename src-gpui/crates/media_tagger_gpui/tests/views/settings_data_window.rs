@@ -1124,7 +1124,7 @@ fn empty_archive() -> DbBundleInspection {
     }
 }
 
-// Orchestrator audit G5 (`.claude/rules/settings.md`: the dialogs register with the
+// Orchestrator audit G5 (the dialogs register with the
 // layer manager, the page owns page-level Escape). Escape closes the dialog on top and
 // nothing under it; while an operation runs it closes neither a dialog nor the page;
 // with no dialog open it closes the page.

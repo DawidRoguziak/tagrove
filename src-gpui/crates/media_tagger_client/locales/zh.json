@@ -786,6 +786,7 @@
     "deselectItem": "取消选择",
     "selectItemHint": "Shift+点击连选，或拖动框选",
     "mediaGroupCount": "媒体组（{{count}} 项）",
+    "mediaGroupCountAtLeast": "媒体组（{{count}} 项以上）",
     "mediaGroupHint": "同组项目会保持共同顺序",
     "jumpToMonth": "跳转到月份",
     "jumpToMonthHint": "沿时间轴拖动以按日期浏览",

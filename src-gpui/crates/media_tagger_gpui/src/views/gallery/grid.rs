@@ -758,6 +758,34 @@ pub fn placeholder(
     }
 }
 
+/// The size of a media group as far as the loaded rows tell: `at_least` when its scan
+/// stopped on a row that is not loaded, so the group may hold more items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GroupCount {
+    pub items: usize,
+    pub at_least: bool,
+}
+
+impl GroupCount {
+    /// A count that ends on both sides at a row of another group or the result's end.
+    pub fn exact(items: usize) -> Self {
+        Self {
+            items,
+            at_least: false,
+        }
+    }
+
+    /// The plate tooltip's title: `Media group (N items)`, or `(N+ items)` for a lower
+    /// bound.
+    pub fn title_key(self) -> &'static str {
+        if self.at_least {
+            "tooltips.mediaGroupCountAtLeast"
+        } else {
+            "tooltips.mediaGroupCount"
+        }
+    }
+}
+
 /// The backplate behind a run of `lanes` adjacent tiles of one media group: `+4px` outset,
 /// `r=12px` (`RADII.lg`), `accent_subtle` fill + `1px accent_border`, with Tier 2 tooltip
 /// on the exposed rim (`docs/design/tooltips.md` §6.3) when `interactive` (visible or
@@ -766,7 +794,7 @@ pub fn placeholder(
 pub fn group_plate(
     first_index: usize,
     lanes: usize,
-    group_total: usize,
+    group_total: GroupCount,
     size: f32,
     gap: f32,
     interactive: bool,
@@ -790,8 +818,8 @@ pub fn group_plate(
         .border_color(color(roles.accent_border));
     if interactive {
         let title = i18n.t_with(
-            "tooltips.mediaGroupCount",
-            &Params::new().with("count", group_total.to_string()),
+            group_total.title_key(),
+            &Params::new().with("count", group_total.items.to_string()),
         );
         plate.tooltip_content(
             TooltipContent::tier2(title, texts.media_group_hint.as_ref()),

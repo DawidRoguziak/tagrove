@@ -1,8 +1,8 @@
 //! The lock of the checkout, `artifacts/gpui-control/active.lock` (port of `acquireLock` and
 //! `releaseLock`). One controller owns a checkout at a time. The file is created exclusively
 //! and removed only by its owner; a lock nobody owns any more is never recognized or removed
-//! here, because a stale lock is for a person to inspect (CLAUDE.md: never delete a lock
-//! because a client cannot connect).
+//! here, because a stale lock is for a person to inspect (docs/development/testing.md,
+//! troubleshooting: never delete a lock because a client cannot connect).
 
 use std::{
     fs::{self, File, OpenOptions},

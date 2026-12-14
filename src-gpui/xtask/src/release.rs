@@ -5,8 +5,8 @@
 //! packages bake the same identifier (or the publisher's appId for the published Flatpak) with
 //! their own cargo call. Plain cargo, never mold (ADR 0065).
 //!
-//! A guard file (CLAUDE.md, "Hard rules"): the identifier, the target directory and the check of
-//! the baked identifier stay as they are.
+//! A guard file (docs/architecture/system-overview.md, "Protected guard files"): the identifier,
+//! the target directory and the check of the baked identifier stay as they are.
 
 use std::{ffi::OsString, os::unix::ffi::OsStrExt, path::Path};
 

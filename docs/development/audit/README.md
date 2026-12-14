@@ -1,6 +1,6 @@
 # Staged multi-agent audit
 
-Implementation entry points: [`/audit` skill](../../../.claude/skills/audit/SKILL.md), [finding format](../../../.claude/skills/audit/references/finding-format.md), [safety model](../../../.claude/skills/audit/references/safety.md), [QA driving notes](../../../.claude/skills/audit/references/qa-driving.md), [known sources](../../../.claude/skills/audit/references/known-sources.md), [models](../../../.claude/skills/audit/references/models.json), [static batches](../../../.claude/skills/audit/references/batches.json), [QA blocks](../../../.claude/skills/audit/references/qa-blocks.json), [recon candidates](../../../.claude/skills/audit/references/recon-candidates.json), [scripts](../../../.claude/skills/audit/scripts/). Scenario catalog: [qa-scenarios.md](qa-scenarios.md). Safety decision: [ADR 0011](../../adr/0011-audit-qa-data-safety.md).
+Implementation entry points (local, untracked agent configuration under `.claude/`, not part of this repository, [ADR 0087](../../adr/0087-agent-configuration-is-local-and-not-versioned.md); the paths are plain text and resolve only in a checkout that has it): the `/audit` skill `.claude/skills/audit/SKILL.md`, finding format `.claude/skills/audit/references/finding-format.md`, safety model `.claude/skills/audit/references/safety.md`, QA driving notes `.claude/skills/audit/references/qa-driving.md`, known sources `.claude/skills/audit/references/known-sources.md`, models `.claude/skills/audit/references/models.json`, static batches `.claude/skills/audit/references/batches.json`, QA blocks `.claude/skills/audit/references/qa-blocks.json`, recon candidates `.claude/skills/audit/references/recon-candidates.json`, scripts `.claude/skills/audit/scripts/`. Scenario catalog: [qa-scenarios.md](qa-scenarios.md). Safety decision: [ADR 0011](../../adr/0011-audit-qa-data-safety.md).
 
 ## Purpose
 
@@ -50,7 +50,7 @@ Rules that hold for the verification stages:
 
 ## Roles and models
 
-Roles resolve through [`models.json`](../../../.claude/skills/audit/references/models.json). Workflows never hard-code a model: they read `args.models[role]`, produced by `audit_state.py pending`. Override for one invocation with `--models role=model[:effort],...`, for example `/audit static-verify --models judge_low=sonnet` or `--models finder=sonnet:medium`. `audit_state.py models [--role R] [--record ID]` shows the resolved choice. The `model:` in an agent's frontmatter is only a default; the role table wins.
+Roles resolve through `.claude/skills/audit/references/models.json`. Workflows never hard-code a model: they read `args.models[role]`, produced by `audit_state.py pending`. Override for one invocation with `--models role=model[:effort],...`, for example `/audit static-verify --models judge_low=sonnet` or `--models finder=sonnet:medium`. `audit_state.py models [--role R] [--record ID]` shows the resolved choice. The `model:` in an agent's frontmatter is only a default; the role table wins.
 
 | Role | Model | Effort | Used for | Approximate count |
 | --- | --- | --- | --- | --- |
@@ -80,7 +80,7 @@ API list prices per 1M tokens (input/output): Fable 5.1 $10/$50, Opus 5.5 $4/$20
 
 ## Safety summary
 
-Full model: [safety.md](../../../.claude/skills/audit/references/safety.md). Decision and rejected alternatives: [ADR 0011](../../adr/0011-audit-qa-data-safety.md).
+Full model: `.claude/skills/audit/references/safety.md` (local). Decision and rejected alternatives: [ADR 0011](../../adr/0011-audit-qa-data-safety.md).
 
 - **Copy only.** The dataset (`$AUDIT_DATASET`) is never an app scan root. Only `$AUDIT_DATASET/for-claude-tests/` is writable, and the session scratch root (`TMPDIR=$AUDIT_DATASET/for-claude-tests/q`) lives there. After `READY`, `qa_fs.py copy --block <B>` clones the block's folders into `<scratch>/media/dataset/` with `cp -a --reflink=always` (same btrfs filesystem, nearly free, fails instead of falling back to a real copy). The app's only root is `<scratch>/media`; `stop` deletes the scratch root and the copy.
 - **Process isolation.** `qa_session.py start` runs the controller inside bubblewrap (`$HOME` and the dataset read-only; below them only the repository, `for-claude-tests` and the build caches `~/.cargo`, `~/.cache` writable; production and dev profile folders hidden by tmpfs) and `dbus-run-session`, with the host display, D-Bus, and XDG runtime variables removed. The controller adds its own guards (E2E identifier and title, owned process groups, authenticated private Xvfb).

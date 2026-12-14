@@ -786,6 +786,7 @@
     "deselectItem": "Odznacz element",
     "selectItemHint": "Shift+klik zaznacza zakres lub przeciągnij ramkę",
     "mediaGroupCount": "Grupa mediów ({{count}} elem.)",
+    "mediaGroupCountAtLeast": "Grupa mediów ({{count}}+ elem.)",
     "mediaGroupHint": "Zgrupowane elementy zachowują wspólną kolejność",
     "jumpToMonth": "Skocz do miesiąca",
     "jumpToMonthHint": "Przeciągnij po osi czasu, aby przewijać po dacie",

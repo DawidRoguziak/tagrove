@@ -786,6 +786,7 @@
     "deselectItem": "Auswahl aufheben",
     "selectItemHint": "Umschalt+Klick für Bereich oder Rahmen ziehen",
     "mediaGroupCount": "Mediengruppe ({{count}})",
+    "mediaGroupCountAtLeast": "Mediengruppe ({{count}}+)",
     "mediaGroupHint": "Gruppierte Elemente bleiben geordnet zusammen",
     "jumpToMonth": "Zu Monat springen",
     "jumpToMonthHint": "Entlang der Zeitleiste nach Datum ziehen",

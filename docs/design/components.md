@@ -58,7 +58,7 @@ All components follow the **4px spacing grid**, the **Precision Studio radius la
 - **Validation Error (`is-invalid`):** `border-color: danger`, outer ring `0 0 0 2px danger-subtle`, 1-line inline error message (`11.5px`, `danger`) directly below.
 
 ### Gallery Tokenized Search Bar
-- **Height:** `32px` (single row, horizontally scrolling chips if overflowing).
+- **Height:** `30px` (single row, horizontally scrolling chips if overflowing).
 - **Width:** Flexible centered track (`min 320px`, `max 560px`).
 - **Anatomy (left → right):**
   1. Leading `Search` icon (`14px`, `text-muted`, `margin-left: 10px`).
@@ -66,7 +66,7 @@ All components follow the **4px spacing grid**, the **Precision Studio radius la
   3. Inline text input (`Search tags…`).
   4. Shortcut keycap `Ctrl K` (`.kbd`, hides while focused or non-empty).
   5. Clear (`×`) ghost icon button (`22px × 22px`, visible only when non-empty).
-  6. Adjacent `sm` Primary `Search` button (`height: 32px`, `radius-sm: 6px`).
+  6. Adjacent `sm` Primary `Search` button (`height: 30px`, `radius-sm: 6px`).
 - **Discoverability without clutter:** Syntax hints (`-tag` exclude · `tags:0` untagged · `g:` group) live inside the quiet footer strip of the focused Autocomplete Popover and in the search bar's Tier 2 tooltip — never permanently stamped under the header.
 
 ---
@@ -152,7 +152,7 @@ Maps 1-to-1 onto `media_tagger_gpui::src::ui::color_picker::ColorPicker` (`show_
 
 - **Track (`.slider`):** `4px` height, `radius-full`, `bg-active` base with filled **`accent` progress range** from `0%` to current value (`--slider-pct` in CSS; painted fill bar in GPUI).
 - **Thumb:** `12px × 12px` (`14px` on hover/drag), `radius-full`, `bg-surface` (Light) / `#F4F5F8` (Dark), `2px solid accent`, `shadow-sm`, `:focus-visible` ring.
-- **Gallery Tile Size Slider:** Compact `96px` width beside a `14px` grid density icon (`text-muted`); triggers live Tier 3 tooltip readout (`Tile size · 180 px`) while hovering or dragging.
+- **Gallery Tile Size Slider:** Compact `88px` width beside a `14px` grid density icon (`text-muted`); triggers live Tier 3 tooltip readout (`Tile size · 180 px`) while hovering or dragging.
 
 ---
 

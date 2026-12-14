@@ -220,6 +220,30 @@ pub fn cover_bounds(bounds: Bounds<Pixels>, pixels: (u32, u32)) -> Bounds<Pixels
 /// Callback fired when a tile's hover state changes.
 pub type HoverHandler = Box<dyn Fn(&bool, &mut Window, &mut App)>;
 
+/// Static per-frame i18n labels hoisted once before iterating gallery rows so tiles and
+/// media-group plates do not repeat `I18n::t` lookups across every tile every frame.
+pub struct TileTexts {
+    pub deselect_item: SharedString,
+    pub select_item: SharedString,
+    pub select_item_hint: SharedString,
+    pub favorite_add: SharedString,
+    pub favorite_remove: SharedString,
+    pub media_group_hint: SharedString,
+}
+
+impl TileTexts {
+    pub fn from_i18n(i18n: &I18n<'_>) -> Self {
+        Self {
+            deselect_item: SharedString::from(i18n.t("tooltips.deselectItem")),
+            select_item: SharedString::from(i18n.t("tooltips.selectItem")),
+            select_item_hint: SharedString::from(i18n.t("tooltips.selectItemHint")),
+            favorite_add: SharedString::from(i18n.t("lightbox.favorite.add")),
+            favorite_remove: SharedString::from(i18n.t("lightbox.favorite.remove")),
+            media_group_hint: SharedString::from(i18n.t("tooltips.mediaGroupHint")),
+        }
+    }
+}
+
 /// Parameters for rendering one 1:1 gallery tile (Design System v3.1, D11).
 pub struct TileParams<'a> {
     pub asset: &'a AssetSummary,
@@ -233,17 +257,22 @@ pub struct TileParams<'a> {
     /// interaction under normal motion; `false` for scroll-in, `SelectAll`, fast-scroll
     /// pause, and reduced motion.
     pub animate_selection: bool,
+    /// Whether this tile is inside the visible viewport rows (`visible_first..=visible_last`).
+    /// Off-screen overscan rows keep their visual geometry/badges but skip interactive
+    /// listeners and `TitleKeeper` tooltips clipped by the viewport.
+    pub interactive: bool,
     pub hovered: bool,
     pub hover_generation: u64,
     /// Non-interactive opacity (`0.0..=1.0`) while quick-action controls fade out over
     /// `80ms` after pointer leave (`None` when settled).
     pub hover_exit_opacity: Option<f32>,
     pub i18n: &'a I18n<'a>,
+    pub texts: &'a TileTexts,
     pub theme: Theme,
-    pub on_hover: HoverHandler,
-    pub on_click: ClickHandler,
-    pub on_checkbox_click: ClickHandler,
-    pub on_favorite_click: ClickHandler,
+    pub on_hover: Option<HoverHandler>,
+    pub on_click: Option<ClickHandler>,
+    pub on_checkbox_click: Option<ClickHandler>,
+    pub on_favorite_click: Option<ClickHandler>,
 }
 
 /// One 1:1 square tile (Design System v3.1, D11): `RADII.md (8px)` on `bg_surface` with
@@ -260,10 +289,12 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
         animation,
         selected,
         animate_selection,
+        interactive,
         hovered,
         hover_generation,
         hover_exit_opacity,
         i18n,
+        texts,
         theme,
         on_hover,
         on_click,
@@ -281,9 +312,9 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
         .id(("gallery-tile", index))
         .debug_selector(move || tile_selector(index))
         .role(Role::Button)
-        // Suppress the underlying `group_plate` tooltip over the tile interior without
-        // blocking `TooltipFrameStart` or marquee selection listeners.
-        .suppress_ancestor_tooltip(cx)
+        // Suppress the underlying `group_plate` tooltip over the visible tile interior
+        // without blocking `TooltipFrameStart` or marquee selection listeners.
+        .when(interactive, |tile| tile.suppress_ancestor_tooltip(cx))
         // The file name only: `preview_path` is the full source path of videos, GIFs and
         // animated WebP and APNG pictures.
         .aria_label(SharedString::from(asset.file_name.clone()))
@@ -300,8 +331,8 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
         .border_color(color(roles.border_subtle))
         .bg(color(roles.bg_surface))
         .cursor_pointer()
-        .on_hover(on_hover)
-        .on_click(on_click);
+        .when_some(on_hover, |tile, on_hover| tile.on_hover(on_hover))
+        .when_some(on_click, |tile, on_click| tile.on_click(on_click));
     // A selected tile has the accent edge and 2px ring around it (animating in over 90ms
     // ease-out per motion.md when freshly selected); unselected tiles show the accent border on hover.
     let tile = if selected {
@@ -442,24 +473,16 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
     };
 
     // Top-left 20×20 checkbox quick action (persistent when selected; mounted when
-    // selected, hovered, or fading out over `80ms` after hover leave; fading-out elements
-    // carry no hitboxes or tooltips).
+    // selected, hovered, or fading out over `80ms` after hover leave; off-screen overscan
+    // and fading-out elements carry no hitboxes or tooltips).
     let checkbox: Option<AnyElement> = if selected || hovered {
-        let checkbox_label = i18n.t(if selected {
-            "tooltips.deselectItem"
+        let checkbox_label = if selected {
+            texts.deselect_item.clone()
         } else {
-            "tooltips.selectItem"
-        });
-        let checkbox_box = div()
-            .id(("gallery-tile-checkbox", index))
+            texts.select_item.clone()
+        };
+        let checkbox_base = div()
             .debug_selector(move || tile_checkbox_selector(index))
-            .role(Role::CheckBox)
-            .aria_label(SharedString::from(checkbox_label.clone()))
-            .aria_toggled(if selected {
-                Toggled::True
-            } else {
-                Toggled::False
-            })
             .absolute()
             .left(px(tile_layout::SELECTION_MARK_INSET))
             .top(px(tile_layout::SELECTION_MARK_INSET))
@@ -468,7 +491,6 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
             .items_center()
             .justify_center()
             .rounded(px(tile_layout::SELECTION_MARK_RADIUS))
-            .cursor_pointer()
             .map(|box_el| {
                 if selected {
                     let fill = div()
@@ -510,30 +532,46 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
                         .border_color(color(overlay.checkbox_border))
                         .hover(move |style| style.border_color(color(roles.accent)))
                 }
-            })
-            .tooltip_content(
-                TooltipContent::tier2(checkbox_label, i18n.t("tooltips.selectItemHint")),
-                TooltipPlacement::Top,
-                cx,
-            )
-            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                cx.stop_propagation();
-            })
-            .on_click(move |event, window, cx| {
-                cx.stop_propagation();
-                on_checkbox_click(event, window, cx);
             });
-        Some(if selected || reduce_motion {
-            checkbox_box.opacity(1.0).into_any_element()
-        } else {
-            checkbox_box
-                .with_animation(
-                    ("gallery-tile-checkbox-hover", hover_generation),
-                    Animation::new(MOTION.durations.micro)
-                        .with_easing(|t| MOTION.easings.out.sample(t)),
-                    |el, progress| el.opacity(progress),
+        Some(if interactive {
+            let checkbox_box = checkbox_base
+                .id(("gallery-tile-checkbox", index))
+                .role(Role::CheckBox)
+                .aria_label(checkbox_label.clone())
+                .aria_toggled(if selected {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .cursor_pointer()
+                .tooltip_content(
+                    TooltipContent::tier2(checkbox_label.as_ref(), texts.select_item_hint.as_ref()),
+                    TooltipPlacement::Top,
+                    cx,
                 )
-                .into_any_element()
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    cx.stop_propagation();
+                })
+                .when_some(on_checkbox_click, |el, on_checkbox_click| {
+                    el.on_click(move |event, window, cx| {
+                        cx.stop_propagation();
+                        on_checkbox_click(event, window, cx);
+                    })
+                });
+            if selected || reduce_motion {
+                checkbox_box.opacity(1.0).into_any_element()
+            } else {
+                checkbox_box
+                    .with_animation(
+                        ("gallery-tile-checkbox-hover", hover_generation),
+                        Animation::new(MOTION.durations.micro)
+                            .with_easing(|t| MOTION.easings.out.sample(t)),
+                        |el, progress| el.opacity(progress),
+                    )
+                    .into_any_element()
+            }
+        } else {
+            checkbox_base.opacity(1.0).into_any_element()
         })
     } else {
         hover_exit_opacity.map(|fade| {
@@ -552,14 +590,15 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
     };
 
     // Top-right 24×24 favorite button quick action (persistent filled heart when favorited;
-    // mounted when favorited, hovered, or fading out over `80ms` after hover leave).
+    // mounted when favorited, hovered, or fading out over `80ms` after hover leave; off-screen
+    // overscan tiles omit interactive listeners and tooltips).
     let is_favorite = asset.is_favorite;
     let favorite: Option<AnyElement> = if is_favorite || hovered {
-        let favorite_label = i18n.t(if is_favorite {
-            "lightbox.favorite.remove"
+        let favorite_label = if is_favorite {
+            texts.favorite_remove.clone()
         } else {
-            "lightbox.favorite.add"
-        });
+            texts.favorite_add.clone()
+        };
         let favorite_icon = Icon::new(IconName::Heart)
             .size(tile_layout::FAVORITE_ICON_SIZE)
             .filled(is_favorite)
@@ -568,21 +607,8 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
             } else {
                 overlay.favorite_idle_icon
             }));
-        let favorite_button = div()
-            .id(("gallery-tile-favorite", index))
+        let favorite_base = div()
             .debug_selector(move || tile_favorite_selector(index))
-            .role(Role::Button)
-            .aria_label(SharedString::from(favorite_label.clone()))
-            .aria_toggled(if is_favorite {
-                Toggled::True
-            } else {
-                Toggled::False
-            })
-            .tooltip_content(
-                TooltipContent::tier1(favorite_label),
-                TooltipPlacement::Top,
-                cx,
-            )
             .absolute()
             .right(px(tile_layout::CHIP_INSET))
             .top(px(tile_layout::CHIP_INSET))
@@ -592,15 +618,6 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
             .justify_center()
             .rounded(px(tile_layout::FAVORITE_BUTTON_RADIUS))
             .bg(color(overlay.favorite_scrim))
-            .cursor_pointer()
-            .hover(move |style| style.bg(color(overlay.favorite_scrim_hover)))
-            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                cx.stop_propagation();
-            })
-            .on_click(move |event, window, cx| {
-                cx.stop_propagation();
-                on_favorite_click(event, window, cx);
-            })
             .child(if is_favorite {
                 div()
                     .debug_selector(move || favorite_indicator_selector(index))
@@ -615,17 +632,46 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
                     .justify_center()
                     .child(favorite_icon)
             });
-        Some(if is_favorite || reduce_motion {
-            favorite_button.opacity(1.0).into_any_element()
-        } else {
-            favorite_button
-                .with_animation(
-                    ("gallery-tile-favorite-hover", hover_generation),
-                    Animation::new(MOTION.durations.micro)
-                        .with_easing(|t| MOTION.easings.out.sample(t)),
-                    |el, progress| el.opacity(progress),
+        Some(if interactive {
+            let favorite_button = favorite_base
+                .id(("gallery-tile-favorite", index))
+                .role(Role::Button)
+                .aria_label(favorite_label.clone())
+                .aria_toggled(if is_favorite {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .cursor_pointer()
+                .hover(move |style| style.bg(color(overlay.favorite_scrim_hover)))
+                .tooltip_content(
+                    TooltipContent::tier1(favorite_label.as_ref()),
+                    TooltipPlacement::Top,
+                    cx,
                 )
-                .into_any_element()
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    cx.stop_propagation();
+                })
+                .when_some(on_favorite_click, |el, on_favorite_click| {
+                    el.on_click(move |event, window, cx| {
+                        cx.stop_propagation();
+                        on_favorite_click(event, window, cx);
+                    })
+                });
+            if is_favorite || reduce_motion {
+                favorite_button.opacity(1.0).into_any_element()
+            } else {
+                favorite_button
+                    .with_animation(
+                        ("gallery-tile-favorite-hover", hover_generation),
+                        Animation::new(MOTION.durations.micro)
+                            .with_easing(|t| MOTION.easings.out.sample(t)),
+                        |el, progress| el.opacity(progress),
+                    )
+                    .into_any_element()
+            }
+        } else {
+            favorite_base.opacity(1.0).into_any_element()
         })
     } else {
         hover_exit_opacity.map(|fade| {
@@ -714,7 +760,8 @@ pub fn placeholder(
 
 /// The backplate behind a run of `lanes` adjacent tiles of one media group: `+4px` outset,
 /// `r=12px` (`RADII.lg`), `accent_subtle` fill + `1px accent_border`, with Tier 2 tooltip
-/// on the exposed rim (`docs/design/tooltips.md` §6.3).
+/// on the exposed rim (`docs/design/tooltips.md` §6.3) when `interactive` (visible or
+/// outset-adjacent to the viewport).
 #[allow(clippy::too_many_arguments)]
 pub fn group_plate(
     first_index: usize,
@@ -722,18 +769,16 @@ pub fn group_plate(
     group_total: usize,
     size: f32,
     gap: f32,
+    interactive: bool,
     i18n: &I18n<'_>,
+    texts: &TileTexts,
     theme: Theme,
     cx: &App,
 ) -> Stateful<Div> {
     let roles = &theme.tokens().roles;
     let outset = tile_layout::GROUP_PLATE_OUTSET;
     let width = lanes as f32 * size + lanes.saturating_sub(1) as f32 * gap + 2.0 * outset;
-    let title = i18n.t_with(
-        "tooltips.mediaGroupCount",
-        &Params::new().with("count", group_total.to_string()),
-    );
-    div()
+    let plate = div()
         .id(("gallery-group-plate", first_index))
         .debug_selector(move || group_plate_selector(first_index))
         .absolute()
@@ -742,12 +787,20 @@ pub fn group_plate(
         .rounded(px(tile_layout::GROUP_PLATE_RADIUS))
         .bg(color(roles.accent_subtle))
         .border_1()
-        .border_color(color(roles.accent_border))
-        .tooltip_content(
-            TooltipContent::tier2(title, i18n.t("tooltips.mediaGroupHint")),
+        .border_color(color(roles.accent_border));
+    if interactive {
+        let title = i18n.t_with(
+            "tooltips.mediaGroupCount",
+            &Params::new().with("count", group_total.to_string()),
+        );
+        plate.tooltip_content(
+            TooltipContent::tier2(title, texts.media_group_hint.as_ref()),
             TooltipPlacement::Top,
             cx,
         )
+    } else {
+        plate
+    }
 }
 
 /// The quiet single-line footer at the end of the gallery (`End of results · N items`).

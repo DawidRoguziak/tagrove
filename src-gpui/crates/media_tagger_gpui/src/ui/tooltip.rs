@@ -151,16 +151,22 @@ impl BorderOutset {
 struct KeptTooltip(Rc<RefCell<TooltipContent>>);
 
 /// Handle shared between a frame's trigger listeners and its `TitleKeeper` child.
-#[derive(Clone)]
+/// Only `kept` (`Rc<OnceCell<KeptTooltip>>`) is cloned into the mouse-move listener so
+/// `TooltipContent` strings are moved into element state without deep cloning.
+#[cfg_attr(test, derive(Clone))]
 struct TooltipCellHandle {
-    drawn: TooltipContent,
+    drawn: Option<TooltipContent>,
     kept: Rc<OnceCell<KeptTooltip>>,
+}
+
+fn target_id_of(kept: &OnceCell<KeptTooltip>) -> Option<u64> {
+    kept.get().map(|kept| Rc::as_ptr(&kept.0).addr() as u64)
 }
 
 impl TooltipCellHandle {
     fn new(drawn: TooltipContent) -> Self {
         Self {
-            drawn,
+            drawn: Some(drawn),
             kept: Rc::default(),
         }
     }
@@ -169,14 +175,13 @@ impl TooltipCellHandle {
     fn current(&self) -> TooltipContent {
         match self.kept.get() {
             Some(kept) => kept.0.borrow().clone(),
-            None => self.drawn.clone(),
+            None => self.drawn.clone().unwrap_or_default(),
         }
     }
 
+    #[cfg(test)]
     fn target_id(&self) -> Option<u64> {
-        self.kept
-            .get()
-            .map(|kept| Rc::as_ptr(&kept.0).addr() as u64)
+        target_id_of(&self.kept)
     }
 }
 
@@ -185,7 +190,6 @@ struct DrawnTarget {
     cell: KeptTooltip,
     bounds: Bounds<Pixels>,
     placement: TooltipPlacement,
-    focus_handle: Option<FocusHandle>,
     live_drag: bool,
     drawn_frame: u64,
 }
@@ -243,6 +247,10 @@ struct WindowTooltips {
     focus_owned: bool,
     /// Currently active Tier 3 `live_drag` target, if any.
     live_target: Option<u64>,
+    /// First Tier 3 `live_drag` target with non-empty content observed in this frame's prepaint.
+    frame_live_target: Option<u64>,
+    /// First keyboard-focused target with non-empty content observed in this frame's prepaint.
+    frame_focused_target: Option<u64>,
     /// Normal leave `70ms` exit fade snapshot.
     closing: Option<ClosingTooltip>,
     /// Generation counter for active async delay/fade timers.
@@ -269,6 +277,8 @@ impl Default for WindowTooltips {
             last_focus_target: None,
             focus_owned: false,
             live_target: None,
+            frame_live_target: None,
+            frame_focused_target: None,
             closing: None,
             timer_generation: 0,
             delay_timer: None,
@@ -773,6 +783,8 @@ impl Element for TooltipFrameStart {
         ensure_registry(cx);
         let state = cx.global_mut::<TooltipRegistry>().window_mut(window);
         state.frame_id = state.frame_id.wrapping_add(1);
+        state.frame_live_target = None;
+        state.frame_focused_target = None;
         (window.request_layout(out_of_flow_zero_style(), [], cx), ())
     }
 
@@ -866,7 +878,9 @@ impl Element for TitleKeeper {
                 let kept = kept.unwrap_or_default();
                 (kept.clone(), kept)
             });
-            kept.0.replace(self.handle.drawn.clone());
+            if let Some(drawn) = self.handle.drawn.take() {
+                kept.0.replace(drawn);
+            }
             self.handle.kept.get_or_init(|| kept.clone());
             kept
         });
@@ -901,16 +915,28 @@ impl Element for TitleKeeper {
                 expanded
             };
         let target_id = Rc::as_ptr(&kept.0).addr() as u64;
+        let has_content = !kept.0.borrow().is_empty();
+        let is_live_drag = self.live_drag && has_content;
+        let is_focused = has_content
+            && self
+                .focus_handle
+                .as_ref()
+                .is_some_and(|handle| handle.is_focused(window));
         let reg = cx.global_mut::<TooltipRegistry>();
         let state = reg.window_mut(window);
         let drawn_frame = state.frame_id;
+        if is_live_drag && state.frame_live_target.is_none() {
+            state.frame_live_target = Some(target_id);
+        }
+        if is_focused && state.frame_focused_target.is_none() {
+            state.frame_focused_target = Some(target_id);
+        }
         state.targets.insert(
             target_id,
             DrawnTarget {
                 cell: kept,
                 bounds: anchor_bounds,
                 placement: self.placement,
-                focus_handle: self.focus_handle.clone(),
                 live_drag: self.live_drag,
                 drawn_frame,
             },
@@ -1196,12 +1222,8 @@ impl Element for TooltipHostElement {
                 .targets
                 .retain(|_, target| target.drawn_frame == current_frame);
 
-            // Reconcile Tier 3 live_drag targets.
-            let active_live = state
-                .targets
-                .iter()
-                .find(|(_, t)| t.live_drag && t.has_content())
-                .map(|(&id, _)| id);
+            // Reconcile Tier 3 live_drag targets (recorded in O(1) during `TitleKeeper::prepaint`).
+            let active_live = state.frame_live_target;
             if let Some(live_id) = active_live {
                 state.live_target = Some(live_id);
                 state.warmup.open_live(live_id, now);
@@ -1213,18 +1235,10 @@ impl Element for TooltipHostElement {
                 }
             }
 
-            // Reconcile keyboard `:focus-visible` (`200ms`).
+            // Reconcile keyboard `:focus-visible` (`200ms`), recorded in O(1) during
+            // `TitleKeeper::prepaint`.
             let focused_target = if focus_is_visible {
-                state
-                    .targets
-                    .iter()
-                    .find(|(_, t)| {
-                        t.focus_handle
-                            .as_ref()
-                            .is_some_and(|handle| handle.is_focused(window))
-                            && t.has_content()
-                    })
-                    .map(|(&id, _)| id)
+                state.frame_focused_target
             } else {
                 None
             };
@@ -1479,10 +1493,10 @@ pub trait TooltipExt: StatefulInteractiveElement + ParentElement + Styled + Size
         let border_outset = BorderOutset::from_style(self.style(), px(16.0));
         let focus_handle = options.focus_handle;
         let handle = TooltipCellHandle::new(content);
-        let claim_handle = handle.clone();
+        let claim_kept = handle.kept.clone();
         self.on_mouse_move(move |_, window, cx| {
             ensure_registry(cx);
-            let Some(target_id) = claim_handle.target_id() else {
+            let Some(target_id) = target_id_of(&claim_kept) else {
                 return;
             };
             let state = cx.global_mut::<TooltipRegistry>().window_mut(window);

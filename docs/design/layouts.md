@@ -75,7 +75,7 @@ Replaces the double-decker floating island with an **edge-to-edge 2-tier Precisi
 
 ### Right-Edge Navigation Rails (2 Distinct Controls)
 - **Overlay Scrollbar (`GalleryScrollbar`):** `10px` hit strip (`6px` visual thumb, `8px` on hover, min height `32px`), inset `4px` from the right edge. Always shown whenever the grid scrolls.
-- **Timeline Scrubber (`GalleryTimelineScrubber`):** `10px` rail inset `24px` from the right edge (clear of the scrollbar), rendered only when results span **≥2 months**. Displays thinned year ticks (`14px` spacing); hovering or dragging reveals year tick labels and a floating monospaced **Month Pill** (`2026 Dec`, `tooltip-bg` + `tooltip-border`) beside the pointer while holding thumbnail demand until release (`150ms` idle).
+- **Timeline Scrubber (`GalleryTimelineScrubber`):** `10px` rail inset `18px` from the right edge (clear of the scrollbar), rendered only when results span **≥2 months**. Displays thinned year ticks (`14px` spacing); hovering or dragging reveals year tick labels and a floating monospaced **Month Pill** (`2026 Dec`, `tooltip-bg` + `tooltip-border`) beside the pointer while holding thumbnail demand until release (`150ms` idle).
 
 ### Floating Bulk Dock (`views/bulk_dock.rs`, `max-width: 640px`)
 > **Real-App Parity:** Tagrove's Bulk Dock owns **Tagging**, **Favorites**, and **Media Grouping & Reordering** — there is **no Bulk Delete** button.

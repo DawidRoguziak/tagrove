@@ -1271,8 +1271,25 @@ impl GalleryView {
         let mut tiles: Vec<AnyElement> = Vec::new();
 
         if let Some(rows) = self.grid.rows() {
+            // Clear stale hover state if the hovered tile scrolled outside visible rows
+            // (off-screen overscan rows do not attach `on_hover`).
+            if let Some((hovered_index, _)) = self.hovered_tile {
+                let hovered_visible = layout.columns > 0
+                    && (rows.visible_first..=rows.visible_last)
+                        .contains(&(hovered_index / layout.columns));
+                if !hovered_visible {
+                    self.hovered_tile = None;
+                }
+            }
+            let tile_texts = grid::TileTexts::from_i18n(i18n);
             let query_version = query.version();
+            let plate_visible_first = rows.visible_first.saturating_sub(1);
+            let plate_visible_last = rows.visible_last.saturating_add(1);
             for row in rows.first..=rows.last {
+                let row_visible = (rows.visible_first..=rows.visible_last).contains(&row);
+                // Media-group backplates extend `4px` beyond their row, so keep tooltips
+                // active on the immediately adjacent rows whose rim can peek into view.
+                let plate_visible = (plate_visible_first..=plate_visible_last).contains(&row);
                 let y = self.grid.row_y(row) as f32;
                 let first = row * layout.columns;
                 let lanes = layout.columns.min(layout.count.saturating_sub(first));
@@ -1283,15 +1300,19 @@ impl GalleryView {
                 for (from, to) in
                     group_plates(assets.iter().map(|asset| asset.and_then(media_group)))
                 {
-                    let group_total = if let Some(key) = assets[from].and_then(media_group) {
-                        self.group_spans.group_total(
-                            query_version,
-                            layout.count,
-                            key,
-                            first + from,
-                            first + to,
-                            |idx| query.asset_at(idx).and_then(media_group),
-                        )
+                    let group_total = if plate_visible {
+                        if let Some(key) = assets[from].and_then(media_group) {
+                            self.group_spans.group_total(
+                                query_version,
+                                layout.count,
+                                key,
+                                first + from,
+                                first + to,
+                                |idx| query.asset_at(idx).and_then(media_group),
+                            )
+                        } else {
+                            to - from + 1
+                        }
                     } else {
                         to - from + 1
                     };
@@ -1302,7 +1323,9 @@ impl GalleryView {
                             group_total,
                             size,
                             gap,
+                            plate_visible,
                             i18n,
+                            &tile_texts,
                             theme,
                             cx,
                         )
@@ -1317,15 +1340,23 @@ impl GalleryView {
                     tiles.push(match asset {
                         Some(asset) => {
                             let asset_id = asset.id;
-                            let (hovered, hover_generation) = match self.hovered_tile {
-                                Some((hovered_index, generation)) if hovered_index == index => {
-                                    (true, generation)
+                            let (hovered, hover_generation) = if row_visible {
+                                match self.hovered_tile {
+                                    Some((hovered_index, generation)) if hovered_index == index => {
+                                        (true, generation)
+                                    }
+                                    _ => (false, 0),
                                 }
-                                _ => (false, 0),
+                            } else {
+                                (false, 0)
                             };
-                            let hover_exit_opacity = exiting_hover
-                                .filter(|(exit_idx, _)| *exit_idx == index && !hovered)
-                                .map(|(_, opacity)| opacity);
+                            let hover_exit_opacity = if row_visible {
+                                exiting_hover
+                                    .filter(|(exit_idx, _)| *exit_idx == index && !hovered)
+                                    .map(|(_, opacity)| opacity)
+                            } else {
+                                None
+                            };
                             let is_selected = selected(index, Some(asset_id));
                             let animate_selection = self.selection_transitions.observe_tile(
                                 &mut next_visible_selected,
@@ -1334,6 +1365,61 @@ impl GalleryView {
                                 now,
                                 frame_selection_anim,
                             );
+                            let on_hover: Option<grid::HoverHandler> = row_visible.then(|| {
+                                Box::new(cx.listener(move |this, is_hovered: &bool, _, cx| {
+                                    let reduce = crate::ui::motion::effective_reduce_motion(cx);
+                                    if *is_hovered {
+                                        let prev = this.hovered_tile.map(|(i, _)| i);
+                                        if prev != Some(index) {
+                                            if let Some(prev_idx) = prev {
+                                                if !reduce {
+                                                    this.exiting_hover_tile = Some((
+                                                        prev_idx,
+                                                        cx.background_executor().now(),
+                                                    ));
+                                                }
+                                            }
+                                            if this
+                                                .exiting_hover_tile
+                                                .is_some_and(|(i, _)| i == index)
+                                            {
+                                                this.exiting_hover_tile = None;
+                                            }
+                                            this.hover_generation =
+                                                this.hover_generation.wrapping_add(1);
+                                            this.hovered_tile =
+                                                Some((index, this.hover_generation));
+                                            cx.notify();
+                                        }
+                                    } else if this.hovered_tile.map(|(i, _)| i) == Some(index) {
+                                        this.hovered_tile = None;
+                                        if !reduce {
+                                            this.exiting_hover_tile =
+                                                Some((index, cx.background_executor().now()));
+                                        }
+                                        cx.notify();
+                                    }
+                                })) as grid::HoverHandler
+                            });
+                            let on_click: Option<grid::ClickHandler> = row_visible.then(|| {
+                                Box::new(cx.listener(
+                                    move |this, event: &ClickEvent, window, cx| {
+                                        this.tile_clicked(asset_id, index, event, window, cx)
+                                    },
+                                )) as grid::ClickHandler
+                            });
+                            let on_checkbox_click: Option<grid::ClickHandler> =
+                                (row_visible && (is_selected || hovered)).then(|| {
+                                    Box::new(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                                        this.tile_checkbox_clicked(asset_id, index, event, cx)
+                                    })) as grid::ClickHandler
+                                });
+                            let on_favorite_click: Option<grid::ClickHandler> =
+                                (row_visible && (asset.is_favorite || hovered)).then(|| {
+                                    Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                        this.tile_favorite_clicked(asset_id, cx)
+                                    })) as grid::ClickHandler
+                                });
                             hooks::target(
                                 hooks::Target::Tile(index),
                                 grid::tile(
@@ -1345,71 +1431,17 @@ impl GalleryView {
                                         animation: animations.frame(Owner::Tile(asset_id)),
                                         selected: is_selected,
                                         animate_selection,
+                                        interactive: row_visible,
                                         hovered,
                                         hover_generation,
                                         hover_exit_opacity,
                                         i18n,
+                                        texts: &tile_texts,
                                         theme,
-                                        on_hover: Box::new(cx.listener(
-                                            move |this, is_hovered: &bool, _, cx| {
-                                                let reduce =
-                                                    crate::ui::motion::effective_reduce_motion(cx);
-                                                if *is_hovered {
-                                                    let prev = this.hovered_tile.map(|(i, _)| i);
-                                                    if prev != Some(index) {
-                                                        if let Some(prev_idx) = prev {
-                                                            if !reduce {
-                                                                this.exiting_hover_tile = Some((
-                                                                    prev_idx,
-                                                                    cx.background_executor().now(),
-                                                                ));
-                                                            }
-                                                        }
-                                                        if this
-                                                            .exiting_hover_tile
-                                                            .is_some_and(|(i, _)| i == index)
-                                                        {
-                                                            this.exiting_hover_tile = None;
-                                                        }
-                                                        this.hover_generation =
-                                                            this.hover_generation.wrapping_add(1);
-                                                        this.hovered_tile =
-                                                            Some((index, this.hover_generation));
-                                                        cx.notify();
-                                                    }
-                                                } else if this.hovered_tile.map(|(i, _)| i)
-                                                    == Some(index)
-                                                {
-                                                    this.hovered_tile = None;
-                                                    if !reduce {
-                                                        this.exiting_hover_tile = Some((
-                                                            index,
-                                                            cx.background_executor().now(),
-                                                        ));
-                                                    }
-                                                    cx.notify();
-                                                }
-                                            },
-                                        )),
-                                        on_click: Box::new(cx.listener(
-                                            move |this, event: &ClickEvent, window, cx| {
-                                                this.tile_clicked(
-                                                    asset_id, index, event, window, cx,
-                                                )
-                                            },
-                                        )),
-                                        on_checkbox_click: Box::new(cx.listener(
-                                            move |this, event: &ClickEvent, _, cx| {
-                                                this.tile_checkbox_clicked(
-                                                    asset_id, index, event, cx,
-                                                )
-                                            },
-                                        )),
-                                        on_favorite_click: Box::new(cx.listener(
-                                            move |this, _: &ClickEvent, _, cx| {
-                                                this.tile_favorite_clicked(asset_id, cx)
-                                            },
-                                        )),
+                                        on_hover,
+                                        on_click,
+                                        on_checkbox_click,
+                                        on_favorite_click,
                                     },
                                     cx,
                                 )
@@ -1434,6 +1466,8 @@ impl GalleryView {
                     });
                 }
             }
+        } else {
+            self.hovered_tile = None;
         }
         self.selection_transitions
             .finish_frame(next_visible_selected);

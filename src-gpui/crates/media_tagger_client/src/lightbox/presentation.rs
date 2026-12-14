@@ -446,10 +446,61 @@ impl PathClipboard {
 mod tests {
     use std::time::Duration;
 
-    use super::{is_narrow, Activity, GroupClipboard, Sidebar};
+    use super::{is_narrow, Activity, GroupClipboard, PathClipboard, Sidebar};
 
     const fn ms(value: u64) -> Duration {
         Duration::from_millis(value)
+    }
+
+    #[test]
+    fn copying_the_path_confirms_for_1600ms_and_hands_out_the_path() {
+        let mut clipboard = PathClipboard::new("/a", 1);
+        assert!(clipboard.can_copy());
+        assert!(!clipboard.confirmed(ms(2000)));
+        assert_eq!(clipboard.deadline(ms(2000)), None);
+
+        assert_eq!(clipboard.copy(ms(2000)), Some("/a".to_owned()));
+        assert!(clipboard.confirmed(ms(2000)));
+        assert!(clipboard.confirmed(ms(3599)));
+        assert!(!clipboard.confirmed(ms(3600)));
+        assert_eq!(clipboard.deadline(ms(2000)), Some(ms(3600)));
+        assert_eq!(clipboard.deadline(ms(3599)), Some(ms(3600)));
+        assert_eq!(clipboard.deadline(ms(3600)), None);
+    }
+
+    #[test]
+    fn the_path_confirmation_survives_a_republish_but_not_another_path_or_asset() {
+        let mut clipboard = PathClipboard::new("/a", 1);
+        clipboard.copy(ms(0));
+        clipboard.sync("/a", 1);
+        assert!(clipboard.confirmed(ms(100)));
+        assert_eq!(clipboard.deadline(ms(100)), Some(ms(1600)));
+
+        let mut other_path = clipboard.clone();
+        other_path.sync("/b", 1);
+        assert!(!other_path.confirmed(ms(100)));
+        assert_eq!(other_path.copy(ms(100)), Some("/b".to_owned()));
+
+        let mut other_asset = clipboard.clone();
+        other_asset.sync("/a", 2);
+        assert!(!other_asset.confirmed(ms(100)));
+        assert_eq!(other_asset.deadline(ms(100)), None);
+    }
+
+    #[test]
+    fn an_empty_or_disposed_path_clipboard_copies_nothing() {
+        let mut empty = PathClipboard::new("", 1);
+        assert!(!empty.can_copy());
+        assert_eq!(empty.copy(ms(0)), None);
+        assert!(!empty.confirmed(ms(0)));
+
+        let mut clipboard = PathClipboard::new("/a", 1);
+        clipboard.copy(ms(0));
+        clipboard.dispose();
+        assert!(!clipboard.confirmed(ms(10)));
+        assert_eq!(clipboard.deadline(ms(10)), None);
+        assert_eq!(clipboard.copy(ms(20)), None);
+        assert!(!clipboard.confirmed(ms(20)));
     }
 
     #[test]

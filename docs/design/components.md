@@ -106,7 +106,7 @@ Used for progressive disclosure in the **Tag Editor (`Basic → Advanced`)**, **
   - **Right (optional summary badge, `.disclosure-summary`):** `mono-sm` (`11px`) concise summary of active hidden settings when collapsed (e.g., `2 meta-tags · Custom text` in `accent-text`, or muted `RGBA · Meta-tags` when default). Keeps power features discoverable without visual noise.
 - **Panel Reveal (`.disclosure-panel`):**
   - **HTML Prototypes:** Smooth `grid-template-rows: 0fr → 1fr` + inner `opacity: 0 → 1` (`150ms ease-out` expand, `110ms ease-in` collapse; `0ms` under reduced motion).
-  - **GPUI Implementation:** GPUI lacks CSS grid `0fr → 1fr` interpolation. Render the child block conditionally when expanded and animate `opacity: 0 → 1` + `translateY(-4px → 0)` via `with_animation(150ms, ease_out)` (or `0ms` under `cx.reduce_motion()`), registering `control::hooks::busy_for(Busy::UiTransition, 150ms)` on toggle so E2E waits for layout settle.
+  - **GPUI Implementation:** GPUI lacks CSS grid `0fr → 1fr` interpolation. Render the child block conditionally when expanded and animate `opacity: 0 → 1` + `translateY(-4px → 0)`, clipping the wrapper to `measured height × opacity` so the content below follows the reveal, via `with_animation(150ms, ease_out)` (or `0ms` under `cx.reduce_motion()`), registering `control::hooks::busy_for(Busy::UiTransition, 150ms)` on toggle so E2E waits for layout settle.
 
 ---
 
@@ -175,7 +175,7 @@ Used in Settings (`Scan settings`, `Duplicate manager`, `Import / Export`, `Dang
 
 All overlays register with `ui::layers` (`Escape` dismisses only the top layer; modals trap `Tab` and restore focus on close; `Busy::ModalFade` / `Busy::UiTransition` signals E2E settle).
 
-- **Popovers (`.popover` — Autocomplete, Speed Menu):** Opaque `bg-elevated`, `1px solid border-default`, `radius-md (8px)`, `shadow-md`, `padding: 6px`. Enter: `150ms ease-out` opacity + `4px` vertical settle; Exit: `110ms ease-in`.
+- **Popovers (`.popover` — Autocomplete, Speed Menu):** Opaque `bg-elevated`, `1px solid border-default`, `radius-md (8px)`, `shadow-md`, `padding: 6px`. Enter: `130ms ease-out` opacity + `4px` vertical settle; Exit: `90ms ease-in` (`ModalMotion::POPOVER`).
 - **Menus (`.menu` + `.menu-item`):** Compact vertical list (`min-width: 140px`, `padding: 4px`). Each `.menu-item` is `height: 28px`, `padding: 0 8px`, `radius-xs (4px)`, `label-sm`, hover `bg-hover`, active/selected shows leading `accent-text` check + right-aligned `.kbd` shortcut if any. `.menu-divider` is `1px solid border-subtle` with `margin: 4px 0`.
 - **Anchored Confirmation Popover (`.confirm-popover`):** Used for **Lightbox Delete** (`280px`, includes auto-focused typed `"Yes"` input + disabled-until-matched Solid Danger `Delete` button) and **Tag Editor Delete** (`260px`, shows live media count + `"Files on disk are never deleted"`). Anchored directly above the danger trigger (`8px` gap), opaque `bg-elevated`, `1px solid border-default`, `radius-md (8px)`, `shadow-lg`, `padding: 12px 14px` — zero rotated `::after` carets (GPUI-clean).
 - **Modals / Dialogs (`.modal-backdrop` + `.modal-dialog`):** Centered over `scrim`, opaque `bg-surface`, `1px solid border-default`, `radius-lg (12px)`, `shadow-lg`. Enter: `150ms ease-out` (`+6px → 0` + opacity); Exit: `110ms ease-in`.

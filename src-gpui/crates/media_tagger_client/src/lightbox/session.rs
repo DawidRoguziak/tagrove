@@ -1129,6 +1129,87 @@ mod tests {
     }
 
     #[test]
+    fn the_action_rail_counts_the_position_in_the_results() {
+        let mut shown = shown(1, "image");
+        shown.selected_index = Some(2);
+        shown.total = 30;
+        assert_eq!(shown.position_text(), Some("3 / 30".to_owned()));
+        shown.selected_index = Some(0);
+        shown.total = 0;
+        assert_eq!(shown.position_text(), None);
+        shown.selected_index = None;
+        shown.total = 30;
+        assert_eq!(shown.position_text(), None);
+    }
+
+    #[test]
+    fn the_session_copies_the_path_of_the_selected_asset() {
+        let mut session = session(false);
+        assert_eq!(session.copy_path(MS(0)), Some("/media/asset-1.png".into()));
+        assert!(session.path_clipboard().confirmed(MS(100)));
+        assert_eq!(session.deadline(MS(100)), Some(MS(1600)));
+
+        // Another asset: the confirmation goes and the new path is copied.
+        session.sync(&shown(2, "image"), MS(200));
+        assert!(!session.path_clipboard().confirmed(MS(200)));
+        assert_eq!(
+            session.copy_path(MS(300)),
+            Some("/media/asset-2.png".into())
+        );
+
+        // Without a path the file name is copied.
+        let mut nameless = shown(3, "image");
+        nameless.selected.path = None;
+        session.sync(&nameless, MS(400));
+        assert_eq!(session.copy_path(MS(500)), Some("asset-3.png".into()));
+
+        // A republish of the same asset keeps the confirmation; closing ends it.
+        session.sync(&nameless, MS(600));
+        assert!(session.path_clipboard().confirmed(MS(600)));
+        session.deactivate(false, MS(700));
+        assert!(!session.path_clipboard().confirmed(MS(700)));
+        assert_eq!(session.copy_path(MS(800)), None);
+    }
+
+    #[test]
+    fn the_narrow_drawer_fades_with_its_slide_and_the_docked_panel_does_not() {
+        let mut narrow = session(true);
+        narrow.open_sidebar(MS(100));
+        assert!(narrow.animate(MS(100)));
+        assert_eq!(narrow.sidebar_opacity(MS(100)), 0.0);
+        let mid_in = narrow.sidebar_opacity(MS(175));
+        assert!(mid_in > 0.0 && mid_in < 1.0, "mid_in={mid_in}");
+        assert!((mid_in - (1.0 - narrow.sidebar_shift(MS(175)))).abs() < 1e-6);
+        assert!(!narrow.animate(MS(250)));
+        assert_eq!(narrow.sidebar_opacity(MS(250)), 1.0);
+
+        narrow.close_sidebar(false, MS(500));
+        assert!(narrow.animate(MS(500)));
+        let mid_out = narrow.sidebar_opacity(MS(555));
+        assert!(mid_out > 0.0 && mid_out < 1.0, "mid_out={mid_out}");
+        assert!(!narrow.animate(MS(610)));
+        assert_eq!(narrow.sidebar_opacity(MS(610)), 0.0);
+    }
+
+    #[test]
+    fn a_settled_deletion_restarts_the_auto_fade() {
+        let mut session = session(false);
+        session.open_delete_confirm(MS(0));
+        session.set_confirm_text("yes");
+        let request = session.submit_delete("Yes", MS(1)).expect("a request");
+        // The popover pins the controls while the deletion runs.
+        assert!(session.controls_visible(MS(10_000)));
+
+        assert_eq!(session.delete_settled(request, &Ok(None), MS(2000)), None);
+        assert!(!session.confirm().is_open());
+        // The countdown starts when the answer comes: hidden 3000 ms later, not before.
+        assert_eq!(session.deadline(MS(2000)), Some(MS(5000)));
+        assert!(session.controls_visible(MS(4000)));
+        assert!(session.rail_visible(MS(4999)));
+        assert!(!session.controls_visible(MS(5000)));
+    }
+
+    #[test]
     fn a_collapsed_panel_stays_collapsed_while_the_lightbox_fades_out() {
         let mut session = session(false);
         session.close_sidebar(false, MS(0));

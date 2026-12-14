@@ -216,6 +216,44 @@ mod tests {
     }
 
     #[test]
+    fn the_clear_button_shows_for_every_part_of_a_search_it_can_reset() {
+        use crate::backend::MediaKind;
+
+        assert!(!Search::new().has_clearable_filters());
+
+        // Text in the draft.
+        assert!(typed("cat").has_clearable_filters());
+
+        // An applied search stays clearable once its text is erased without a submit.
+        let mut applied = typed("cat");
+        applied
+            .handle(SearchCommand::Submit)
+            .expect("a valid submit");
+        assert!(applied.has_clearable_filters());
+        applied.handle(SearchCommand::Change(String::new()));
+        assert!(applied.filter_input().is_empty());
+        assert!(applied.has_clearable_filters());
+        applied.handle(SearchCommand::Clear);
+        assert!(!applied.has_clearable_filters());
+
+        // A draft kind, favorites toggle and validation error, each on its own.
+        let mut kind = Search::new();
+        kind.draft.media_kind = Some(MediaKind::Video);
+        assert!(kind.has_clearable_filters());
+        let mut favorites = Search::new();
+        favorites.draft.favorites_only = true;
+        assert!(favorites.has_clearable_filters());
+        let mut invalid = Search::new();
+        invalid.validation_error = Some(SearchFilterValidationError::MetaTagRequiresSolo);
+        assert!(invalid.has_clearable_filters());
+
+        // An applied toggle.
+        let mut toggled = Search::new();
+        toggled.handle(SearchCommand::ApplyFavorites(true));
+        assert!(toggled.has_clearable_filters());
+    }
+
+    #[test]
     fn removing_a_chip_edits_the_draft_and_submits_once() {
         let mut search = typed("cat -dog do");
         let filters = search

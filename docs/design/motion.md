@@ -70,7 +70,7 @@ Because GPUI redraws the whole window on every animated frame, all UI animations
 - **Never animate grid reflow.** Resizing tiles with the Tile Size slider or filtering results updates the O(1) virtualized grid directly (`0ms`).
 - **Never animate during continuous pointer drag.** Dragging the HSV color picker, Hue/Alpha sliders, Video seek bar, or Gallery Tile Size slider updates target state at `0ms` per pointer frame.
 - **Never use spring overshoot (`cubic-bezier(..., >1.0)`).** Bouncy overshoot feels playful/mobile and clashes with Precision Studio.
-- **Never show outer drop shadows while fading below `opacity: 1.0` in GPUI.** Because GPUI's `fs_shadow` paints outer shadows behind the entire element box (`ui::theme::shadows_beneath`), drop outer shadows during opacity fades (`opacity < 1.0`) or animate opaque surface offsets cleanly.
+- **Fade outer drop shadows with the surface in GPUI.** GPUI's `fs_shadow` paints outer shadows behind the entire element box, so a translucent fill keeps only its inset shadows (`ui::theme::shadows_beneath`). Opaque floating surfaces (tooltips, modals, popovers) that fade via `.opacity(..)` keep their outer shadows and scale their alpha by the opacity (`ui::theme::fading_shadows`), so the shadow ramps in and out with no snap at `opacity: 1.0`.
 - **Always honor Reduced Motion.** Tagrove layers a user preference `MotionPreference { System, Reduce, Full }` (default `System`) on top of GPUI's built-in `cx.reduce_motion()` (`modal.rs`, `lightbox.rs`). When effective reduced motion is active, every non-spinner duration collapses to **`0ms`** (instant state transitions; loading spinners remain visible).
 
 ---

@@ -486,8 +486,8 @@ Epic E21 plays a video in the lightbox with libmpv and draws its frames as pictu
   the 72 px bottom stage clearance reserved for the Action Rail, with a gradient over
   `stage_video_scrim`; Row 1 holds the full-width seek slider (`24 px` high, `accent` fill) and
   Row 2 holds play/pause, mute, the inline `64 px` volume slider (0–100 %), `current / duration`
-  (`mono-sm`, 12 px), the `26 px` mono speed pill (`1×`), and the single video fullscreen
-  button. A bar button is `30 × 30 px` (`RADII.sm`), sliders inset their tracks by `6 px`
+  (`mono-sm`, 11 px), the `26 px` mono speed pill (`1×`), and the single video fullscreen
+  button. A bar button is a `30 × 30 px` circle (`RADII.full`), sliders inset their tracks by `6 px`
   (`SLIDER_PADDING`), and foreground/scrim tokens (`stage_video_text`, `stage_video_scrim`,
   `accent` fill and focus ring) keep high contrast over the dark gradient in both Light and
   Dark modes. Raising the volume unmutes, mute keeps the level, unmuting at zero restores

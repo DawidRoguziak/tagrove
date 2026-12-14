@@ -370,6 +370,9 @@ mod tests {
             "Video 0:42"
         );
         assert_eq!(MediaBadge::Video.label_for(&english, None), "Video");
+        // A zero or negative duration is no duration: no "Video -" chip.
+        assert_eq!(MediaBadge::Video.label_for(&english, Some(0)), "Video");
+        assert_eq!(MediaBadge::Video.label_for(&english, Some(-5)), "Video");
         assert_eq!(MediaBadge::Gif.label_for(&english, Some(5_000)), "GIF");
     }
 

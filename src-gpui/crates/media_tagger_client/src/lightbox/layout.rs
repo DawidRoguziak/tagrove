@@ -369,6 +369,17 @@ mod tests {
         assert_eq!(confirm::RADIUS, RADII.md);
     }
 
+    /// The popover's description is `body-sm`: 12 px on a 17 px line (a pixel height,
+    /// not the token's ratio).
+    #[test]
+    fn the_popover_describes_in_body_sm() {
+        let body_sm = crate::theme::TYPOGRAPHY.body_sm;
+        assert_eq!(confirm::POPOVER_DESC_SIZE, body_sm.size);
+        let line = confirm::POPOVER_DESC_LINE_HEIGHT;
+        assert!((line - body_sm.line_height_px()).abs() < 1e-4, "{line}");
+        assert!((line - 17.0).abs() < 1e-4, "{line}");
+    }
+
     /// Design v3.1: the inspector is 328 px wide beside the media from 768 px on, and
     /// a drawer of at most the dialog's width below that.
     #[test]

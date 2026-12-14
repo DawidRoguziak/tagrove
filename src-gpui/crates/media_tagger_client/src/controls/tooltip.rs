@@ -1825,6 +1825,196 @@ mod tests {
     }
 
     #[test]
+    fn place_tooltip_left_and_right_flip_at_the_margin() {
+        let viewport = TooltipRect::new(0.0, 0.0, 800.0, 600.0);
+        let tip = TooltipSize::new(120.0, 30.0);
+        let (gap, margin) = (6.0, 8.0);
+        let place = |trigger, side| place_tooltip(trigger, tip, viewport, side, gap, margin);
+
+        // Left overflows by a little: 130 - 6 - 120 = 4 < 8, so it flips to the right.
+        let p = place(TooltipRect::new(130.0, 280.0, 40.0, 28.0), Left);
+        assert_eq!((p.side, p.x), (Right, 176.0));
+        // Left fits exactly at the margin: 134 - 6 - 120 = 8.
+        let p = place(TooltipRect::new(134.0, 280.0, 40.0, 28.0), Left);
+        assert_eq!((p.side, p.x), (Left, 8.0));
+        // Left fits with room: 300 - 6 - 120 = 174.
+        let p = place(TooltipRect::new(300.0, 280.0, 40.0, 28.0), Left);
+        assert_eq!((p.side, p.x), (Left, 174.0));
+        // Left one pixel short of the margin flips.
+        let p = place(TooltipRect::new(133.0, 280.0, 40.0, 28.0), Left);
+        assert_eq!(p.side, Right);
+
+        // Right overflows by a little: 670 + 6 + 120 = 796 > 792, so it flips to the left.
+        let p = place(TooltipRect::new(630.0, 280.0, 40.0, 28.0), Right);
+        assert_eq!((p.side, p.x), (Left, 504.0));
+        // Right fits exactly at the margin: 666 + 6 + 120 = 792.
+        let p = place(TooltipRect::new(626.0, 280.0, 40.0, 28.0), Right);
+        assert_eq!((p.side, p.x), (Right, 672.0));
+        // Right fits with room: 340 + 6 = 346.
+        let p = place(TooltipRect::new(300.0, 280.0, 40.0, 28.0), Right);
+        assert_eq!((p.side, p.x), (Right, 346.0));
+        // Right one pixel over the margin flips.
+        let p = place(TooltipRect::new(627.0, 280.0, 40.0, 28.0), Right);
+        assert_eq!(p.side, Left);
+    }
+
+    #[test]
+    fn place_tooltip_takes_the_side_with_more_room_when_neither_fits() {
+        // Horizontal: a 180 px panel in a 200 px viewport fits on neither side.
+        let wide = TooltipSize::new(180.0, 30.0);
+        let narrow_view = TooltipRect::new(0.0, 0.0, 200.0, 600.0);
+        let place_x = |x, side| {
+            place_tooltip(
+                TooltipRect::new(x, 280.0, 40.0, 28.0),
+                wide,
+                narrow_view,
+                side,
+                6.0,
+                8.0,
+            )
+            .side
+        };
+        // Room on the left is 60 - 6 - 8 = 46, on the right 192 - 106 = 86.
+        assert_eq!(place_x(60.0, Left), Right);
+        assert_eq!(place_x(60.0, Right), Right);
+        // Room on the left is 100 - 6 - 8 = 86, on the right 192 - 146 = 46.
+        assert_eq!(place_x(100.0, Right), Left);
+        assert_eq!(place_x(100.0, Left), Left);
+        // Equal room keeps the preferred side: 66 on both.
+        assert_eq!(place_x(80.0, Left), Left);
+        assert_eq!(place_x(80.0, Right), Right);
+
+        // Vertical: an 80 px panel in a 100 px viewport fits on neither side.
+        let tall = TooltipSize::new(120.0, 80.0);
+        let short_view = TooltipRect::new(0.0, 0.0, 800.0, 100.0);
+        let place_y = |y, side| {
+            place_tooltip(
+                TooltipRect::new(380.0, y, 40.0, 20.0),
+                tall,
+                short_view,
+                side,
+                6.0,
+                8.0,
+            )
+            .side
+        };
+        // Room above is 30 - 6 - 8 = 16, below 92 - 56 = 36.
+        assert_eq!(place_y(30.0, Top), Bottom);
+        assert_eq!(place_y(30.0, Bottom), Bottom);
+        // Room above is 50 - 6 - 8 = 36, below 92 - 76 = 16.
+        assert_eq!(place_y(50.0, Bottom), Top);
+        assert_eq!(place_y(50.0, Top), Top);
+        // Equal room keeps the preferred side: 26 on both.
+        assert_eq!(place_y(40.0, Top), Top);
+        assert_eq!(place_y(40.0, Bottom), Bottom);
+    }
+
+    #[test]
+    fn moving_onto_another_element_restarts_a_cold_wait_and_an_open_target_stays_open() {
+        let mut sm = TooltipWarmup::new();
+        let ms = Duration::from_millis;
+
+        // A cold wait on 1 is replaced by a fresh cold wait on 2.
+        assert_eq!(sm.pointer_enter(1, ms(0)), Some(ms(450)));
+        assert_eq!(sm.pointer_enter(2, ms(200)), Some(ms(450)));
+        assert_eq!(
+            sm.state(),
+            TooltipWarmupState::WaitingCold {
+                target: 2,
+                since: ms(200)
+            }
+        );
+        assert_eq!(sm.tick(ms(649)), None);
+        assert_eq!(sm.tick(ms(650)), Some(2));
+
+        // Moving again over the open target arms nothing and keeps it as it opened.
+        let open = TooltipWarmupState::Open {
+            target: 2,
+            warm_swap: false,
+            opened_at: ms(650),
+        };
+        assert_eq!(sm.state(), open);
+        assert_eq!(sm.pointer_enter(2, ms(700)), None);
+        assert_eq!(sm.state(), open);
+    }
+
+    #[test]
+    fn the_same_target_never_restarts_a_wait_through_the_delayed_and_focus_entries() {
+        let ms = Duration::from_millis;
+        let open = |sm: &mut TooltipWarmup| {
+            *sm = TooltipWarmup::new();
+            sm.pointer_enter(1, ms(0));
+            assert_eq!(sm.tick(ms(450)), Some(1));
+        };
+        let mut sm = TooltipWarmup::new();
+
+        // Open on 1: the same target changes nothing, another one waits.
+        open(&mut sm);
+        let before = sm.state();
+        assert_eq!(sm.pointer_enter_with_delay(1, ms(500), ms(100)), None);
+        assert_eq!(sm.focus_enter(1, ms(500)), None);
+        assert_eq!(sm.state(), before);
+        assert_eq!(sm.focus_enter(2, ms(500)), Some(ms(200)));
+        assert_eq!(
+            sm.state(),
+            TooltipWarmupState::WaitingFocus {
+                target: 2,
+                since: ms(500)
+            }
+        );
+        open(&mut sm);
+        assert_eq!(
+            sm.pointer_enter_with_delay(2, ms(500), ms(100)),
+            Some(ms(100))
+        );
+        assert_eq!(
+            sm.state(),
+            TooltipWarmupState::WaitingCold {
+                target: 2,
+                since: ms(150)
+            }
+        );
+
+        // A cold wait on 1: the same target keeps its start, another one gets the delay.
+        let mut sm = TooltipWarmup::new();
+        sm.pointer_enter(1, ms(0));
+        let before = sm.state();
+        assert_eq!(sm.pointer_enter_with_delay(1, ms(200), ms(250)), None);
+        assert_eq!(sm.state(), before);
+        assert_eq!(
+            sm.pointer_enter_with_delay(2, ms(200), ms(250)),
+            Some(ms(250))
+        );
+        assert_eq!(
+            sm.state(),
+            TooltipWarmupState::WaitingCold {
+                target: 2,
+                since: ms(0)
+            }
+        );
+
+        // A warm wait on 2 (handed off from 1): the same target keeps it.
+        open(&mut sm);
+        assert_eq!(sm.pointer_enter(2, ms(500)), Some(ms(100)));
+        let before = sm.state();
+        assert_eq!(sm.pointer_enter_with_delay(2, ms(520), ms(300)), None);
+        assert_eq!(sm.state(), before);
+
+        // A focus wait on 3: the same target keeps it, another one restarts it.
+        let mut sm = TooltipWarmup::new();
+        assert_eq!(sm.focus_enter(3, ms(0)), Some(ms(200)));
+        assert_eq!(sm.focus_enter(3, ms(100)), None);
+        assert_eq!(
+            sm.state(),
+            TooltipWarmupState::WaitingFocus {
+                target: 3,
+                since: ms(0)
+            }
+        );
+        assert_eq!(sm.focus_enter(4, ms(100)), Some(ms(200)));
+    }
+
+    #[test]
     fn the_delays_match_precision_studio_motion_tokens() {
         assert_eq!(TOOLTIP_COLD_DELAY, Duration::from_millis(450));
         assert_eq!(TOOLTIP_SHOW_DELAY, Duration::from_millis(450));

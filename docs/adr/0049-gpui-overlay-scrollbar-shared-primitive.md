@@ -1,6 +1,6 @@
 # 0049: The GPUI scrollers besides the gallery share one overlay scrollbar, modelled on the bar WebKitGTK was seen to draw
 
-- Status: Accepted
+- Status: Accepted; its measures and colours (strip, thumb widths, the line around the thumb) superseded by [0085](0085-design-v3-precision-studio-tokens-inter-and-motion.md); timings and press rules stand
 - Date: 2026-11-27
 - Areas: GPUI port, frontend conventions, settings, search, lightbox, bulk dock
 - Related: [frontend conventions](../frontend/gpui-architecture.md), [GPUI interface](../frontend/gpui-architecture.md#differences-from-the-former-interface), [testing](../development/testing.md#gpui-workspace), [ADR 0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md) (the gallery keeps its own position bar; nothing of it changes here), [ADR 0039](0039-gpui-overlay-layers-and-controls.md)

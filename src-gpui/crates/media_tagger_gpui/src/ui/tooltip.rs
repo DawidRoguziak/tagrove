@@ -22,8 +22,8 @@
 //! Timing is driven by the pure [`TooltipWarmup`] state machine (`450ms` cold -> `100ms`
 //! warm handoff -> `600ms` cooldown, `200ms` keyboard `:focus-visible`). Enter/exit fades
 //! (`90ms` ease-out + `3px` directional slide, `0px`/`70ms` on warm swap, `70ms` ease-in
-//! normal leave) strip outer drop shadows via [`theme::shadows_beneath`] whenever
-//! `opacity < 1.0`, collapse to `0ms` under [`motion::effective_reduce_motion`], and
+//! normal leave) scale the panel's outer drop shadows with its opacity
+//! ([`theme::fading_shadows`]), collapse to `0ms` under [`motion::effective_reduce_motion`], and
 //! never call `hooks::busy_for` (using ADR 0053 hooks exclusively).
 
 use std::{
@@ -964,7 +964,7 @@ pub fn preview_panel(content: &TooltipContent, theme: Theme, window: &mut Window
 
 /// Renders one Precision Studio tooltip panel (Tier 1, Tier 2, or Tier 3) with exact
 /// measured width, opaque `tooltip_bg`, `1px tooltip_border`, `RADII.sm`, and
-/// `shadows_beneath` (stripping outer shadows whenever `opacity < 1.0`).
+/// `fading_shadows` (outer shadows scaled by the opacity while it fades).
 fn build_tooltip_panel(
     content: &TooltipContent,
     opacity: f32,

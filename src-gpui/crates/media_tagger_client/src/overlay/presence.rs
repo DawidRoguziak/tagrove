@@ -330,6 +330,22 @@ mod tests {
     }
 
     #[test]
+    fn a_closing_dialog_fades_in_place_without_sliding() {
+        let mut presence = ModalPresence::new(false, false, ModalMotion::DEFAULT, MS(0));
+        let (timer, _) = presence.set_open(true, MS(0)).expect("an enter timer");
+        assert!(presence.finish(timer));
+        assert_eq!(presence.phase(), Phase::Open);
+
+        presence.set_open(false, MS(200));
+        assert_eq!(presence.phase(), Phase::Closing);
+        let fading = presence.opacity(MS(210));
+        assert!(fading > 0.0 && fading < 1.0, "fading={fading}");
+        assert_eq!(presence.translate_y(MS(200)), 0.0);
+        assert_eq!(presence.translate_y(MS(210)), 0.0);
+        assert_eq!(presence.translate_y(MS(255)), 0.0);
+    }
+
+    #[test]
     fn a_presence_reports_whether_it_is_open_and_the_motion_it_was_built_with() {
         let mut presence = ModalPresence::new(false, false, ModalMotion::LIGHTBOX, MS(0));
         assert!(!presence.is_open());

@@ -819,7 +819,7 @@ pub fn group_plate(
     if interactive {
         let title = i18n.t_with(
             group_total.title_key(),
-            &Params::new().with("count", group_total.items.to_string()),
+            &Params::new().with_count(group_total.items as i64),
         );
         plate.tooltip_content(
             TooltipContent::tier2(title, texts.media_group_hint.as_ref()),

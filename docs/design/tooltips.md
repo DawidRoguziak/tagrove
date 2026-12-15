@@ -145,8 +145,8 @@ Synced across Gallery, Lightbox, Bulk Dock, Tag Editor, and all 8 Settings pages
 | --- | --- | --- | --- | --- | --- |
 | Brand link (Gallery) | 1 | `Tagrove library` | — | — | `bottom` |
 | Settings gear (`⚙`) | 1 | `Settings` | — | — | `bottom` |
-| Window Minimize (`─`) | 1 | `Minimize` | — | — | `bottom` |
-| Window Maximize / Restore (`□`) | 1 | `Maximize` / `Restore` | — | — | `bottom` |
+| Window Minimize (`─`) | 1 | `Minimize window` | — | — | `bottom` |
+| Window Maximize / Restore (`□`) | 1 | `Maximize window` / `Restore window` | — | — | `bottom` |
 | Window Close (`×`) | 1 | `Close window` | — | — | `bottom` |
 | Settings `← Back to library` | 1 | `Back to library` | — | `Esc` | `right` |
 | Settings sidebar busy spinner | 2 | `Operation running` | `Background task active in this section` | — | `right` |
@@ -173,9 +173,9 @@ Synced across Gallery, Lightbox, Bulk Dock, Tag Editor, and all 8 Settings pages
 | Tag List modal close (`×`) | 1 | `Close tag list` | — | `Esc` | `bottom` |
 | Tag List chip | 2 | `{tag} ({state})` | `Click to include · double-click to exclude` | — | `top` |
 | Collapsed Bulk chip (`Select items · 0`) | 2 | `Bulk mode active` | `Click tiles to start selecting` | — | `top` |
-| Collapsed Bulk exit (`×`) | 1 | `Exit bulk mode` | — | — | `top` |
+| Collapsed Bulk exit (`×`) | 1 | `Exit bulk selection` | — | — | `top` |
 | Bulk favorite toggle | 2 | `Favorite selected` / `Unfavorite selected` | `Applies to all selected items` | — | `top` |
-| Bulk clear selection (`×`) | 1 | `Clear selection ({N})` | — | `Esc` | `top` |
+| Bulk clear selection (`×`) | 1 | `Clear selection ({N} selected)` | — | `Esc` | `top` |
 | Bulk category selector | 2 | `Tag category` | `Filter suggestions to one tag category` | — | `top` |
 | Bulk generate UUID button | 2 | `Generate group key` | `Create a fresh unique media group ID` | — | `top` |
 | Bulk `Sort in larger view` | 2 | `Open order board` | `Drag or use arrow keys to arrange items` | — | `top` |
@@ -202,7 +202,7 @@ Synced across Gallery, Lightbox, Bulk Dock, Tag Editor, and all 8 Settings pages
 | Inspector Collapse panel | 1 | `Hide inspector` | — | — | `bottom` |
 | Inspector Close (`×`) | 1 | `Close preview` | — | `Esc` | `bottom` |
 | Group Copy key | 2 | `Copy group key` / `Copied` | `Paste onto another item to link them` | — | `top` |
-| Group Generate UUID | 2 | `Generate group key` | `Create a new unique media group ID` | — | `top` |
+| Group Generate UUID | 2 | `Generate group key` | `Create a fresh unique media group ID` | — | `top` |
 | Group Order input | 2 | `Group position` | `Positive number controlling display order` | — | `top` |
 | Collapse / Expand all categories | 1 | `Collapse all categories` / `Expand all` | — | — | `left` |
 | Tag chip remove (`×`) | 1 | `Remove "{tag}"` | — | — | `top` |
@@ -232,7 +232,7 @@ Synced across Gallery, Lightbox, Bulk Dock, Tag Editor, and all 8 Settings pages
 | Tag Editor `Meta-tags` label | 2 | `Meta-tags` | `Searching a meta-tag also matches this tag` | — | `top` |
 | Tag Editor `Belongs here` label | 2 | `Belongs here` | `Tags that imply this tag — click to edit` | — | `top` |
 | Tag Editor `Delete tag` | 2 | `Delete tag` | `Removes tag links — media files stay safe` | — | `top` |
-| Tag Editor `Show in gallery` | 2 | `Show in gallery` | `Close settings and filter by this tag` | — | `top` |
+| Tag Editor `Show in gallery` | 2 | `Show in gallery` | `Close settings and search for this tag` | — | `top` |
 | Duplicate `Generate UUID` | 2 | `Generate UUID name` | `Unique filename keeping original extension` | — | `top` |
 | Transfer `Export ZIP` | 2 | `Export portable ZIP` | `CSVs, tag colours, and PNG icons` | — | `top` |
 | Transfer `Import file` | 2 | `Import tags & definitions` | `Merges Tagrove ZIP or CSV into library` | — | `top` |

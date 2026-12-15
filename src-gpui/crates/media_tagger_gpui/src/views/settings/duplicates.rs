@@ -114,6 +114,8 @@ pub enum AssetControl {
     Preview,
     /// The line that says what is staged.
     Pending,
+    /// The file's path beside it.
+    Path,
     /// The rename field.
     Name,
     GenerateUuid,
@@ -129,6 +131,7 @@ pub fn asset_control_id(control: AssetControl, asset_id: i64) -> SharedString {
         AssetControl::Card => "card",
         AssetControl::Preview => "preview",
         AssetControl::Pending => "pending",
+        AssetControl::Path => "path",
         AssetControl::Name => "name",
         AssetControl::GenerateUuid => "generate-uuid",
         AssetControl::QueueRename => "queue-rename",
@@ -883,7 +886,8 @@ impl SettingsView {
             ));
         let mut pending_badge = Badge::new(pending)
             .debug_selector(id(AssetControl::Pending))
-            .theme(theme);
+            .theme(theme)
+            .truncate();
         if deleting {
             pending_badge = pending_badge.dot(BadgeTone::Danger);
         } else if staged.is_some() {
@@ -908,6 +912,7 @@ impl SettingsView {
                                 "duplicates-asset-path".into(),
                                 asset_id as u64,
                             ))
+                            .debug_selector(move || id(AssetControl::Path).to_string())
                             .flex_1()
                             .min_w_0()
                             .truncate()
@@ -922,7 +927,15 @@ impl SettingsView {
                             )
                             .child(asset.path.clone()),
                     )
-                    .child(pending_badge),
+                    // A staged rename carries the whole new name: the pill may take at
+                    // most half the row and ellipsize, so the path stays readable.
+                    .child(
+                        div()
+                            .flex()
+                            .min_w_0()
+                            .max_w(relative(measures::PENDING_MAX_SHARE))
+                            .child(pending_badge),
+                    ),
             )
             .child(hooks::target(
                 Target::Field(&format!("duplicate-rename-{slot}")),

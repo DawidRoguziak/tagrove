@@ -116,7 +116,8 @@ layout:
   settings-sidebar-width: 232px
   settings-content-max-width: 740px
   settings-content-padding-x: 40px
-  settings-content-padding-y: 32px
+  settings-content-padding-top: 12px
+  settings-content-padding-bottom: 64px
   lightbox-sidebar-width: 328px
   bulk-dock-bottom-offset: 16px
   bulk-dock-max-width: 640px

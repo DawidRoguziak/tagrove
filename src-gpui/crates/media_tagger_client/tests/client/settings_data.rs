@@ -1209,6 +1209,36 @@ fn progress(phase: &str, processed: usize, total: usize) -> ScanProgress {
     }
 }
 
+#[test]
+fn open_resolver_needs_kept_groups_and_no_running_operation() {
+    let mut fx = Fixture::started(|backend| {
+        backend.on_find_duplicate_assets(|| Ok(one_group(7)));
+    });
+
+    fx.command(SettingsCommand::OpenDuplicateDialog);
+    assert!(
+        !fx.runtime().settings().duplicate_dialog_open(),
+        "no groups were found yet"
+    );
+
+    fx.command(SettingsCommand::StartDuplicates);
+    fx.settle();
+    fx.command(SettingsCommand::CloseDuplicateDialog);
+    assert_eq!(fx.runtime().settings().duplicate_groups().len(), 1);
+
+    fx.command(SettingsCommand::RescanDuplicates);
+    assert!(fx.locked());
+    fx.command(SettingsCommand::OpenDuplicateDialog);
+    assert!(
+        !fx.runtime().settings().duplicate_dialog_open(),
+        "an operation holds the runner"
+    );
+
+    fx.settle();
+    fx.command(SettingsCommand::OpenDuplicateDialog);
+    assert!(fx.runtime().settings().duplicate_dialog_open());
+}
+
 // createSettingsActions.test.tsx, "opens duplicate dialog and scans duplicate groups".
 #[test]
 fn start_opens_the_resolver_and_scans_with_its_own_progress() {

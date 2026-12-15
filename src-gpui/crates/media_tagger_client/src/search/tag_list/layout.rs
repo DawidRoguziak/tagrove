@@ -64,7 +64,7 @@ pub mod section {
     /// Space above a header that follows tags, in place of the row gap.
     pub const SPACE_BEFORE: f32 = 14.0;
 
-    /// The height of a header's row: one `label-md` line and its padding.
+    /// The height of a header's row: one `label-sm` line and its padding (`18px`).
     pub fn header_height() -> f32 {
         TYPOGRAPHY.label_sm.line_height_px() + HEADER_PADDING_BOTTOM
     }
@@ -176,7 +176,16 @@ pub fn state_key(mode: Option<TagSelectionMode>) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::Theme;
+    use crate::theme::{Theme, TYPOGRAPHY};
+
+    #[test]
+    fn a_section_header_is_one_label_line_and_its_padding() {
+        assert_eq!(
+            section::header_height(),
+            TYPOGRAPHY.label_sm.line_height_px() + section::HEADER_PADDING_BOTTOM
+        );
+        assert_eq!(section::header_height(), 18.0);
+    }
 
     #[test]
     fn each_mode_has_its_colours() {

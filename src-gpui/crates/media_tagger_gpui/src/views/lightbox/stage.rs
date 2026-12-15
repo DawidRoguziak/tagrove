@@ -808,7 +808,7 @@ impl LightboxView {
         }
 
         let summary_label = media_summary(&shown.selected, i18n).join(" · ");
-        let position_text = shown.position_text().unwrap_or_else(|| "—".to_owned());
+        let position_text = shown.position_text(i18n).unwrap_or_else(|| "—".to_owned());
         let hover_bg = color(roles.bg_hover);
         let hover_fg = color(roles.text_primary);
         let mut counter = div()

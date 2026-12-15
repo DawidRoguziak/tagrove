@@ -37,7 +37,7 @@ mod selection;
 
 use std::{
     cell::Cell,
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -56,9 +56,9 @@ use media_tagger_client::{
         },
         scrollbar_visible,
         virtual_grid::IDLE_DELAY,
-        GridEffect, GridGeometry, GridInput, GridLayout, LibraryRange, ScrollEdge, ScrollbarDrag,
-        SelectionGesture, SelectionInput, TileRequest, TimelineEffect, TimelineInput,
-        TimelineScrubber, VirtualGrid,
+        GridEffect, GridGeometry, GridInput, GridLayout, GroupCount, GroupSpanCache, LibraryRange,
+        ScrollEdge, ScrollbarDrag, SelectionGesture, SelectionInput, SelectionTransitions,
+        TileRequest, TimelineEffect, TimelineInput, TimelineScrubber, VirtualGrid,
     },
     i18n::{I18n, Params},
     library::{QueryInput, Viewport},
@@ -75,7 +75,6 @@ use media_tagger_client::{
     window_chrome::{DragSurface, CONTROL_RADIUS},
 };
 
-use grid::GroupCount;
 pub use grid::{
     animation_selector, chip_selector, favorite_indicator_selector, group_plate_selector, init,
     key_bindings, loader_selector, picture_selector, placeholder_selector, selection_mark_selector,
@@ -145,173 +144,6 @@ const DOCK_MOUNT_MOTION: ModalMotion = ModalMotion {
 };
 
 type DemandStamp = (u64, Option<LibraryRange>, bool);
-
-/// Duration during which a freshly selected tile runs its 90ms/80ms mount fade-in.
-/// Slightly longer than the 90ms selection ring animation so the settled non-animated
-/// branch takes over only after the animation has reached opacity 1.0.
-const SELECTION_ANIMATION_WINDOW: Duration = Duration::from_millis(100);
-
-/// Memoizes contiguous cached media-group spans `(left, right, partial)` per
-/// `PageCache::version` and result count so `GalleryView::grid_body` never re-scans a
-/// multi-row group on every rendered row or frame. `partial`: the scan stopped on a row
-/// that is not loaded, so the group may go on beyond it.
-#[derive(Default)]
-struct GroupSpanCache {
-    version: u64,
-    count: usize,
-    spans: HashMap<String, Vec<(usize, usize, bool)>>,
-}
-
-impl GroupSpanCache {
-    fn group_total<'a>(
-        &mut self,
-        version: u64,
-        count: usize,
-        key: &str,
-        run_start: usize,
-        run_end: usize,
-        mut group_at: impl FnMut(usize) -> Option<Option<&'a str>>,
-    ) -> GroupCount {
-        if self.version != version || self.count != count {
-            self.version = version;
-            self.count = count;
-            self.spans.clear();
-        }
-        if let Some(runs) = self.spans.get(key) {
-            if let Some(&(left, right, partial)) = runs
-                .iter()
-                .find(|&&(left, right, _)| left <= run_start && run_end <= right)
-            {
-                return GroupCount {
-                    items: right - left + 1,
-                    at_least: partial,
-                };
-            }
-        }
-        // `group_at` answers `None` for a row that is not loaded (the group may go on
-        // behind it, so the count it ends is only a lower bound) and `Some(group)` for a
-        // loaded one, whose other group or none ends the group for certain.
-        let mut partial = false;
-        let mut left = run_start;
-        while left > 0 {
-            match group_at(left - 1) {
-                Some(Some(other)) if other == key => left -= 1,
-                Some(_) => break,
-                None => {
-                    partial = true;
-                    break;
-                }
-            }
-        }
-        let mut right = run_end;
-        while right + 1 < count {
-            match group_at(right + 1) {
-                Some(Some(other)) if other == key => right += 1,
-                Some(_) => break,
-                None => {
-                    partial = true;
-                    break;
-                }
-            }
-        }
-        self.spans
-            .entry(key.to_owned())
-            .or_default()
-            .push((left, right, partial));
-        GroupCount {
-            items: right - left + 1,
-            at_least: partial,
-        }
-    }
-}
-
-/// Tracks which visible tiles transitioned from unselected to selected via user
-/// interaction, so already-selected tiles entering the viewport during scrolling,
-/// `SelectAll`, fast-scroll pause, or reduced motion render settled without mounting
-/// fresh `AnimationElement`s.
-#[derive(Default)]
-pub(super) struct SelectionTransitions {
-    last_visible: HashMap<i64, bool>,
-    animating_until: HashMap<i64, Instant>,
-    last_selection_count: usize,
-    suppress_until_settled: bool,
-}
-
-impl SelectionTransitions {
-    pub(super) fn reset(&mut self) {
-        self.last_visible.clear();
-        self.animating_until.clear();
-        self.last_selection_count = 0;
-        self.suppress_until_settled = false;
-    }
-
-    pub(super) fn suppress_select_all(&mut self) {
-        self.last_visible.clear();
-        self.animating_until.clear();
-        self.suppress_until_settled = true;
-    }
-
-    fn begin_frame(
-        &mut self,
-        now: Instant,
-        allow_animation: bool,
-        selection_count: usize,
-        total: usize,
-        selection_busy: bool,
-    ) -> (HashMap<i64, bool>, bool) {
-        // Bulk SelectAll triggered outside `GalleryView::select_all` (e.g. BulkDock
-        // button) jumps selection count straight to `total` across multiple items.
-        let jumped_to_all = total > 1
-            && selection_count == total
-            && selection_count > self.last_selection_count.saturating_add(1);
-        self.last_selection_count = selection_count;
-        if jumped_to_all {
-            self.last_visible.clear();
-            self.animating_until.clear();
-        }
-        let suppress = self.suppress_until_settled || jumped_to_all;
-        if self.suppress_until_settled && !selection_busy {
-            self.last_visible.clear();
-            self.animating_until.clear();
-            self.suppress_until_settled = false;
-        }
-        let frame_anim = allow_animation && !suppress;
-        if !frame_anim {
-            self.animating_until.clear();
-        } else {
-            self.animating_until.retain(|_, expires| *expires > now);
-        }
-        (HashMap::with_capacity(self.last_visible.len()), frame_anim)
-    }
-
-    fn observe_tile(
-        &mut self,
-        next_visible: &mut HashMap<i64, bool>,
-        asset_id: i64,
-        is_selected: bool,
-        now: Instant,
-        allow_animation: bool,
-    ) -> bool {
-        next_visible.insert(asset_id, is_selected);
-        if !is_selected || !allow_animation {
-            self.animating_until.remove(&asset_id);
-            return false;
-        }
-        if self.last_visible.get(&asset_id) == Some(&false) {
-            self.animating_until
-                .insert(asset_id, now + SELECTION_ANIMATION_WINDOW);
-        }
-        self.animating_until
-            .get(&asset_id)
-            .is_some_and(|&expires| expires > now)
-    }
-
-    fn finish_frame(&mut self, next_visible: HashMap<i64, bool>) {
-        self.animating_until
-            .retain(|id, _| next_visible.get(id) == Some(&true));
-        self.last_visible = next_visible;
-    }
-}
 
 pub struct GalleryView {
     runtime: Entity<Runtime>,
@@ -1795,167 +1627,5 @@ impl Render for GalleryView {
                     // The favorite failure alert and the dock, stacked at the bottom.
                     .children(bottom_stack),
             )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::{Duration, Instant};
-
-    use super::{GroupCount, GroupSpanCache, SelectionTransitions, SELECTION_ANIMATION_WINDOW};
-
-    #[test]
-    fn group_span_cache_deduplicates_rows_across_frames_and_invalidates_on_version() {
-        let mut cache = GroupSpanCache::default();
-        // A 12-item group spanning 3 rows of 4 items (indices 2..=13).
-        let groups: Vec<Option<&str>> = (0..16)
-            .map(|i| (2..=13).contains(&i).then_some("trip"))
-            .collect();
-        let mut probes = 0usize;
-
-        // First row of the group (2..=3): scans once to find (2, 13) -> total 12.
-        let total_row0 = cache.group_total(1, groups.len(), "trip", 2, 3, |idx| {
-            probes += 1;
-            Some(groups[idx])
-        });
-        assert_eq!(total_row0, GroupCount::exact(12));
-        let probes_after_first = probes;
-        assert!(probes_after_first > 0);
-
-        // Subsequent rows in the same frame and subsequent frames hit cache with zero probes.
-        for (start, end) in [(4, 7), (8, 11), (12, 13), (2, 3)] {
-            let total = cache.group_total(1, groups.len(), "trip", start, end, |idx| {
-                probes += 1;
-                Some(groups[idx])
-            });
-            assert_eq!(total, GroupCount::exact(12));
-        }
-        assert_eq!(
-            probes, probes_after_first,
-            "memoized rows must not re-scan cached group spans"
-        );
-
-        // Bumping query version (e.g. a newly loaded page extending the group) invalidates cache.
-        let extended: Vec<Option<&str>> = (0..20)
-            .map(|i| (2..=17).contains(&i).then_some("trip"))
-            .collect();
-        let total_v2 = cache.group_total(2, extended.len(), "trip", 4, 7, |idx| {
-            probes += 1;
-            Some(extended[idx])
-        });
-        assert_eq!(total_v2, GroupCount::exact(16));
-        assert!(probes > probes_after_first);
-    }
-
-    #[test]
-    fn group_span_cache_counts_a_lower_bound_when_the_scan_meets_an_unloaded_row() {
-        let mut cache = GroupSpanCache::default();
-        // Group "trip" at 2..=13; rows 5 and 6 are not loaded (`None`), 0..=1 and 14..
-        // belong to no group. The plate at 7..=9 sees 7..=13 and an unloaded row before.
-        let rows: Vec<Option<Option<&str>>> = (0..16)
-            .map(|i| match i {
-                5 | 6 => None,
-                2..=13 => Some(Some("trip")),
-                _ => Some(None),
-            })
-            .collect();
-        let after_gap = cache.group_total(1, rows.len(), "trip", 7, 9, |idx| rows[idx]);
-        assert_eq!(
-            after_gap,
-            GroupCount {
-                items: 7,
-                at_least: true
-            }
-        );
-        assert_eq!(after_gap.title_key(), "tooltips.mediaGroupCountAtLeast");
-        // The cached span keeps the flag for the rows inside it.
-        let memo = cache.group_total(1, rows.len(), "trip", 10, 13, |_| {
-            panic!("a cached span is not scanned again")
-        });
-        assert_eq!(memo, after_gap);
-        // The plate before the gap: ends at the unloaded row 5 on its right.
-        let before_gap = cache.group_total(1, rows.len(), "trip", 2, 3, |idx| rows[idx]);
-        assert_eq!(
-            before_gap,
-            GroupCount {
-                items: 3,
-                at_least: true
-            }
-        );
-
-        // Once the pages arrive (a new version), the same group counts exactly.
-        let loaded: Vec<Option<Option<&str>>> = (0..16)
-            .map(|i| Some((2..=13).contains(&i).then_some("trip")))
-            .collect();
-        let whole = cache.group_total(2, loaded.len(), "trip", 7, 9, |idx| loaded[idx]);
-        assert_eq!(whole, GroupCount::exact(12));
-        assert_eq!(whole.title_key(), "tooltips.mediaGroupCount");
-    }
-
-    #[test]
-    fn selection_transitions_animates_only_direct_toggles_and_skips_scroll_in_select_all_and_pause()
-    {
-        let mut tracker = SelectionTransitions::default();
-        let t0 = Instant::now();
-
-        // Frame 0: tiles 1, 2, 3 visible; tile 1 is ALREADY selected (e.g. returned from Settings).
-        // None were previously visible-unselected, so none animate.
-        let (mut next, allow) = tracker.begin_frame(t0, true, 1, 10, false);
-        assert!(!tracker.observe_tile(&mut next, 1, true, t0, allow));
-        assert!(!tracker.observe_tile(&mut next, 2, false, t0, allow));
-        assert!(!tracker.observe_tile(&mut next, 3, false, t0, allow));
-        tracker.finish_frame(next);
-
-        // Frame 1: user clicks tile 2 (false -> true while visible) -> tile 2 animates, tile 1 stays settled.
-        let t1 = t0 + Duration::from_millis(16);
-        let (mut next, allow) = tracker.begin_frame(t1, true, 2, 10, false);
-        assert!(!tracker.observe_tile(&mut next, 1, true, t1, allow));
-        assert!(tracker.observe_tile(&mut next, 2, true, t1, allow));
-        assert!(!tracker.observe_tile(&mut next, 3, false, t1, allow));
-        tracker.finish_frame(next);
-
-        // Frame 2 (mid-animation, 50ms later): tile 2 keeps animating, and tile 4 scrolls into
-        // view ALREADY selected -> tile 4 does NOT animate.
-        let t2 = t1 + Duration::from_millis(50);
-        let (mut next, allow) = tracker.begin_frame(t2, true, 3, 10, false);
-        assert!(tracker.observe_tile(&mut next, 2, true, t2, allow));
-        assert!(!tracker.observe_tile(&mut next, 4, true, t2, allow));
-        assert!(!tracker.observe_tile(&mut next, 3, false, t2, allow));
-        tracker.finish_frame(next);
-
-        // Frame 3 (after animation window): tile 2 is now settled.
-        let t3 = t1 + SELECTION_ANIMATION_WINDOW + Duration::from_millis(1);
-        let (mut next, allow) = tracker.begin_frame(t3, true, 3, 10, false);
-        assert!(!tracker.observe_tile(&mut next, 2, true, t3, allow));
-        assert!(!tracker.observe_tile(&mut next, 3, false, t3, allow));
-        tracker.finish_frame(next);
-
-        // Frame 4: fast-scroll pause disables selection mount animations completely.
-        let t4 = t3 + Duration::from_millis(16);
-        let (mut next, allow) = tracker.begin_frame(t4, false, 4, 10, false);
-        assert!(!tracker.observe_tile(&mut next, 3, true, t4, allow));
-        tracker.finish_frame(next);
-
-        // Frame 5: Ctrl+A (`SelectAll`) suppresses animations across pending async range read
-        // and the settled frame where all tiles become selected.
-        let t5 = t4 + Duration::from_millis(16);
-        let (mut next, allow) = tracker.begin_frame(t5, true, 0, 10, false);
-        assert!(!tracker.observe_tile(&mut next, 5, false, t5, allow));
-        assert!(!tracker.observe_tile(&mut next, 6, false, t5, allow));
-        tracker.finish_frame(next);
-
-        tracker.suppress_select_all();
-        // Busy frame while ReadIdRange is in flight:
-        let t6 = t5 + Duration::from_millis(16);
-        let (mut next, allow) = tracker.begin_frame(t6, true, 0, 10, true);
-        assert!(!tracker.observe_tile(&mut next, 5, false, t6, allow));
-        assert!(!tracker.observe_tile(&mut next, 6, false, t6, allow));
-        tracker.finish_frame(next);
-        // Settled frame when SelectAll completes:
-        let t7 = t6 + Duration::from_millis(16);
-        let (mut next, allow) = tracker.begin_frame(t7, true, 10, 10, false);
-        assert!(!tracker.observe_tile(&mut next, 5, true, t7, allow));
-        assert!(!tracker.observe_tile(&mut next, 6, true, t7, allow));
-        tracker.finish_frame(next);
     }
 }

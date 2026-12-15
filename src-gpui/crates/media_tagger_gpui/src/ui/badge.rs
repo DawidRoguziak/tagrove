@@ -26,6 +26,7 @@ pub struct Badge {
     dot: Option<BadgeTone>,
     theme: Option<Theme>,
     debug_selector: Option<SharedString>,
+    truncate: bool,
 }
 
 impl Badge {
@@ -36,6 +37,7 @@ impl Badge {
             dot: None,
             theme: None,
             debug_selector: None,
+            truncate: false,
         }
     }
 
@@ -57,6 +59,13 @@ impl Badge {
         self
     }
 
+    /// Lets the badge shrink below its label's width and end the label with an ellipsis,
+    /// for a label of unbounded length (a file name). The caller bounds its width.
+    pub fn truncate(mut self) -> Self {
+        self.truncate = true;
+        self
+    }
+
     /// Names the badge for window tests (`debug_bounds`).
     pub fn debug_selector(mut self, selector: impl Into<SharedString>) -> Self {
         self.debug_selector = Some(selector.into());
@@ -71,7 +80,8 @@ impl RenderOnce for Badge {
         let ink = color(visuals.text);
         div()
             .flex()
-            .flex_none()
+            .when(!self.truncate, |badge| badge.flex_none())
+            .when(self.truncate, |badge| badge.min_w_0().overflow_hidden())
             .items_center()
             .h(px(visuals.height))
             .gap(px(visuals.gap))
@@ -101,6 +111,12 @@ impl RenderOnce for Badge {
             .when_some(self.icon, |badge, icon| {
                 badge.child(Icon::new(icon).size(visuals.icon_size).color(ink))
             })
-            .child(self.label)
+            .map(|badge| {
+                if self.truncate {
+                    badge.child(div().min_w_0().truncate().child(self.label))
+                } else {
+                    badge.child(self.label)
+                }
+            })
     }
 }

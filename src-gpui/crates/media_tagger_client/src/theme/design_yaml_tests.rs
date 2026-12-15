@@ -345,7 +345,7 @@ fn radii_spacing_layout_and_heights_match_tokens_yaml() {
     );
 
     let layout_px = |key| number_with_unit(scalar(&parsed, &["layout"], key), "px");
-    assert_eq!(scalars_at(&parsed, &["layout"]).len(), 21);
+    assert_eq!(scalars_at(&parsed, &["layout"]).len(), 22);
     assert_eq!(
         layout_px("header-primary-height"),
         LAYOUT.header_primary_height
@@ -385,8 +385,12 @@ fn radii_spacing_layout_and_heights_match_tokens_yaml() {
         LAYOUT.settings_content_padding_x
     );
     assert_eq!(
-        layout_px("settings-content-padding-y"),
-        LAYOUT.settings_content_padding_y
+        layout_px("settings-content-padding-top"),
+        LAYOUT.settings_content_padding_top
+    );
+    assert_eq!(
+        layout_px("settings-content-padding-bottom"),
+        LAYOUT.settings_content_padding_bottom
     );
     assert_eq!(
         layout_px("lightbox-sidebar-width"),

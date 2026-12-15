@@ -24,6 +24,10 @@
 //!   (`selectionGeometry.ts`), from global indexes only.
 //! - [`selection_gesture`]: the pointer gestures of selection mode
 //!   (`createGridHandlers.ts`): rectangle, long press, click suppression.
+//! - [`group_spans`]: the size of a media group across rows from the rows the page
+//!   cache holds, memoized per cache version, with the lower bound at an unloaded row.
+//! - [`selection_transitions`]: which visible tiles went from unselected to selected
+//!   by the user and so run the selection mount animation.
 //!
 //! Offsets are logical pixels relative to the top of the grid, as in the Solid
 //! frontend, and may be negative while the margin above the grid is in view. They
@@ -34,12 +38,14 @@
 //! limit and has no counterpart here (ADR 0042).
 
 pub mod geometry;
+pub mod group_spans;
 pub mod layout;
 pub mod picture_cache;
 pub mod scrollbar;
 pub mod selection;
 pub mod selection_geometry;
 pub mod selection_gesture;
+pub mod selection_transitions;
 pub mod thumbnail_demand;
 pub mod timeline;
 pub mod virtual_grid;
@@ -49,6 +55,7 @@ pub use geometry::{
     to_library_range, GridLayout, LibraryRange, RowRange, GRID_GAP, GRID_GAP_COMPACT,
     GRID_GAP_SPACIOUS, OVERSCAN_ROWS,
 };
+pub use group_spans::{GroupCount, GroupSpanCache};
 pub use picture_cache::{PictureCache, PICTURE_CACHE_BUDGET};
 pub use scrollbar::{
     scrollbar_key_target, scrollbar_value_now, scrollbar_visible, ScrollbarDrag, ScrollbarKey,
@@ -67,6 +74,7 @@ pub use selection_gesture::{
     GestureEffect, GestureFrame, GestureInput, PressedTile, Preview, SelectionGesture,
     DRAG_HOLD_DELAY, LONG_PRESS, MOVE_TOLERANCE,
 };
+pub use selection_transitions::{SelectionTransitions, SELECTION_ANIMATION_WINDOW};
 pub use thumbnail_demand::{ThumbnailDemand, TileRequest, TileThumbnail};
 pub use timeline::{
     format_timeline_month, index_at_fraction, month_at, timeline_key_target, timeline_months,

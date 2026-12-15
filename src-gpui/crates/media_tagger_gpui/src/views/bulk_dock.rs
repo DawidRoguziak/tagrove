@@ -260,7 +260,7 @@ impl DockTransition {
 }
 
 /// Outer `1px` border on each side of the bulk dock card.
-const DOCK_BORDER_PX: f32 = 2.0;
+const DOCK_BORDER_PX: f32 = dock_layout::BORDER_PX;
 
 pub struct BulkDock {
     runtime: Entity<Runtime>,
@@ -1225,7 +1225,7 @@ impl BulkDock {
             self.with_view(cx, |dock, view| {
                 let mode = view.tag_mode();
                 let tall = dock.tall(view);
-                let (_, board_bucket) = Self::inline_board_sizing(
+                let (_, board_bucket) = dock_layout::inline_board_sizing(
                     dock.inline_order().len(),
                     tall,
                     viewport_width,
@@ -1781,38 +1781,6 @@ impl BulkDock {
     }
 
     /// The group tab: the key row, its feedback and the inline order board.
-    /// Computes `(inline_fixed_board_height, board_bucket)` for the inline order board:
-    /// - When `!tall` (empty group key, <2 items, or larger modal open): `(None, 0)`.
-    /// - When the board fits naturally within `tall_height`: `(Some(natural_height), row_count)`.
-    /// - When the board outgrows `tall_height`: `(None, u32::MAX)` so the dock caps at
-    ///   `tall_height` and the board scrolls internally.
-    fn inline_board_sizing(
-        item_count: usize,
-        tall: bool,
-        viewport_width: f32,
-        viewport_height: f32,
-    ) -> (Option<f32>, u32) {
-        if !tall {
-            return (None, 0);
-        }
-        let content_width = (dock_layout::expanded_width(viewport_width) - DOCK_BORDER_PX).max(0.0);
-        let content_tall_height =
-            (dock_layout::tall_height(viewport_height) - DOCK_BORDER_PX).max(0.0);
-        let board_width =
-            (content_width - 2.0 * dock_layout::PADDING).max(group::INLINE_MIN_TILE_WIDTH);
-        let layout = media_tagger_client::bulk::BoardLayout::new(
-            board_width,
-            group::INLINE_MIN_TILE_WIDTH,
-            item_count,
-        );
-        let natural = layout.total_height();
-        if dock_layout::inline_board_capped(natural, content_tall_height) {
-            (None, u32::MAX)
-        } else {
-            (Some(natural), layout.row_count() as u32)
-        }
-    }
-
     fn group_panel(
         &mut self,
         capped_tall: bool,
@@ -2324,7 +2292,7 @@ impl Render for BulkDock {
             .children(modal_content);
 
         let now = cx.background_executor().now();
-        let (inline_board_height, board_bucket) = Self::inline_board_sizing(
+        let (inline_board_height, board_bucket) = dock_layout::inline_board_sizing(
             self.dock.inline_order().len(),
             shown.tall,
             viewport_width,

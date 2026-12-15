@@ -4,20 +4,20 @@
 
 use std::time::Duration;
 
-use crate::theme::{Rgba, ThemeName, ThemeTokens, MOTION};
+use crate::theme::{Rgba, ThemeName, ThemeTokens, LAYOUT, MOTION};
 
 /// Left navigation rail width (`232px`).
-pub const SIDEBAR_WIDTH: f32 = 232.0;
+pub const SIDEBAR_WIDTH: f32 = LAYOUT.settings_sidebar_width;
 /// Top window-drag / controls strip height (`44px`), shared by both sidebar and canvas.
 pub const TOPBAR_HEIGHT: f32 = 44.0;
 /// Centered content column max width inside the fluid right canvas (`740px`).
-pub const CONTENT_MAX_WIDTH: f32 = 740.0;
+pub const CONTENT_MAX_WIDTH: f32 = LAYOUT.settings_content_max_width;
 /// Horizontal padding around the content column inside the scrollable right canvas (`40px`).
-pub const CONTENT_PADDING_X: f32 = 40.0;
+pub const CONTENT_PADDING_X: f32 = LAYOUT.settings_content_padding_x;
 /// Top padding above the page heading inside the scrollable right canvas (`12px`).
-pub const CONTENT_PADDING_TOP: f32 = 12.0;
+pub const CONTENT_PADDING_TOP: f32 = LAYOUT.settings_content_padding_top;
 /// Bottom padding below the last section inside the scrollable right canvas (`64px`).
-pub const PAGE_PADDING_BOTTOM: f32 = 64.0;
+pub const PAGE_PADDING_BOTTOM: f32 = LAYOUT.settings_content_padding_bottom;
 /// Where a page's content starts from the top of the window (`44 + 12 = 56px`).
 pub const PAGE_TOP: f32 = TOPBAR_HEIGHT + CONTENT_PADDING_TOP;
 
@@ -250,6 +250,9 @@ pub mod resolver {
     pub const TITLE_GAP: f32 = 10.0;
     pub const ACTIONS_GAP: f32 = 6.0;
     pub const SMALL_SIZE: f32 = 12.0;
+    /// The largest share of the path row the pending pill may take; a long staged
+    /// rename ellipsizes inside it so the path keeps the rest.
+    pub const PENDING_MAX_SHARE: f32 = 0.5;
 
     pub const LIST_PADDING_RIGHT: f32 = 4.0;
     pub const ROW_GAP: f32 = 10.0;

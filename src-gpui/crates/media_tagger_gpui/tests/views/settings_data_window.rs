@@ -508,6 +508,26 @@ fn start_opens_the_resolver_with_its_groups_and_stages_changes(cx: &mut TestAppC
     });
     assert!(drawn(&settings::group_ready_selector(0), &mut cx));
 
+    // A long staged name ellipsizes inside its pill: the path keeps its share of the row
+    // and the pill stays inside the card.
+    click(&control(AssetControl::Name, 1), &fixture, &mut cx);
+    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_input(&format!("{}.jpg", "a-very-long-file-name".repeat(8)));
+    click(&control(AssetControl::QueueRename, 1), &fixture, &mut cx);
+    let bounds = |selector: &str, cx: &mut VisualTestContext| {
+        let leaked: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        cx.debug_bounds(leaked)
+            .unwrap_or_else(|| panic!("{selector} is drawn"))
+    };
+    let path = bounds(&control(AssetControl::Path, 1), &mut cx);
+    let pending = bounds(&control(AssetControl::Pending, 1), &mut cx);
+    let card = bounds(&control(AssetControl::Card, 1), &mut cx);
+    assert!(
+        path.size.width + gpui::px(8.0) >= pending.size.width,
+        "the pill takes at most half the row, the path the rest but the gap: {path:?} {pending:?}"
+    );
+    assert!(pending.right() <= card.right(), "{pending:?} {card:?}");
+
     // "Discard changes" starts the form over.
     click(settings::RESOLVER_DISCARD_ID, &fixture, &mut cx);
     page.read_with(&cx, |page, _| assert!(!page.duplicate_form().has_changes()));

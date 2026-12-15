@@ -20,7 +20,7 @@ The audit was built for the Tauri application, which epic E22 removed ([ADR 0059
 
 The rest of this page describes the process as designed.
 
-Results live in `docs/review/<run>/`, which is git-ignored (`/docs/review/`). Run directories can contain a private dataset path, logs, and screenshots, so never commit them. The process itself (skill, scripts, agents, workflows, these docs) is tracked. The audit is separate from `/review-changes` and `/deep-review`, which review a diff; the audit reviews the whole tree and drives the app. It reuses the `review-rust`, `review-performance`, `review-conventions`, `review-gpui`, and `review-verifier` agents and adds `review-stability`, `review-tooling`, `audit-judge`, `audit-clerk`, `qa-tester`, and `qa-refuter`.
+Results live in `docs/review/<run>/`, which is git-ignored (`/docs/review/`). Run directories can contain a private dataset path, logs, and screenshots, so never commit them. Only these docs are tracked; the skill, scripts, agents and workflows are local agent configuration under `.claude/` ([ADR 0087](../../adr/0087-agent-configuration-is-local-and-not-versioned.md)). The audit is separate from `/review-changes` and `/deep-review`, which review a diff; the audit reviews the whole tree and drives the app. It reuses the `review-rust`, `review-performance`, `review-conventions`, `review-gpui`, and `review-verifier` agents and adds `review-stability`, `review-tooling`, `audit-judge`, `audit-clerk`, `qa-tester`, and `qa-refuter`.
 
 Each stage runs one saved workflow (`.claude/workflows/audit-<stage>.js`); `/audit` chains all of them. The coordinator runs scripts and the workflow and reads only counters and `STATUS.md`; agents do the reading and clicking. State is on disk, so every stage is resumable.
 

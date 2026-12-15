@@ -25,6 +25,7 @@ use super::{
     },
 };
 use crate::{
+    i18n::I18n,
     library::{is_valid_tag, normalize_tags, MutationError},
     theme::{CubicBezier, MOTION},
 };
@@ -89,11 +90,16 @@ impl Shown {
         StageKind::of(&self.selected.summary.kind)
     }
 
-    /// Position counter shown in the bottom Action Rail (`"3 / 30"`), when known.
-    pub fn position_text(&self) -> Option<String> {
-        self.selected_index
-            .filter(|_| self.total > 0)
-            .map(|index| format!("{} / {}", index + 1, self.total))
+    /// Position counter shown in the bottom Action Rail (`"3 / 30"`), when known. Both
+    /// numbers are digit-grouped for the language, as every count the user sees.
+    pub fn position_text(&self, i18n: &I18n<'_>) -> Option<String> {
+        self.selected_index.filter(|_| self.total > 0).map(|index| {
+            format!(
+                "{} / {}",
+                i18n.format_count(index as i64 + 1),
+                i18n.format_count(self.total as i64)
+            )
+        })
     }
 }
 
@@ -1133,13 +1139,25 @@ mod tests {
         let mut shown = shown(1, "image");
         shown.selected_index = Some(2);
         shown.total = 30;
-        assert_eq!(shown.position_text(), Some("3 / 30".to_owned()));
+        let english = I18n::new(crate::i18n::Language::En);
+        let german = I18n::new(crate::i18n::Language::De);
+        assert_eq!(shown.position_text(&english), Some("3 / 30".to_owned()));
+        shown.selected_index = Some(523_410);
+        shown.total = 1_000_000;
+        assert_eq!(
+            shown.position_text(&english),
+            Some("523,411 / 1,000,000".to_owned())
+        );
+        assert_eq!(
+            shown.position_text(&german),
+            Some("523.411 / 1.000.000".to_owned())
+        );
         shown.selected_index = Some(0);
         shown.total = 0;
-        assert_eq!(shown.position_text(), None);
+        assert_eq!(shown.position_text(&english), None);
         shown.selected_index = None;
         shown.total = 30;
-        assert_eq!(shown.position_text(), None);
+        assert_eq!(shown.position_text(&english), None);
     }
 
     #[test]

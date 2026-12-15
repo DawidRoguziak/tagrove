@@ -2339,7 +2339,6 @@ mod tests {
             "tooltips.bulkModeActive",
             "tooltips.favoriteSelected",
             "tooltips.unfavoriteSelected",
-            "tooltips.clearSelectionCount",
             "tooltips.tagCategory",
             "tooltips.generateGroupKey",
             "tooltips.openOrderBoard",

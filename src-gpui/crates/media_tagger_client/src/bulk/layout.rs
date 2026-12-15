@@ -24,6 +24,8 @@ pub mod dock {
     /// `height: min(72cqh, 680px)`.
     pub const TALL_SHARE: f32 = 0.72;
     pub const TALL_MAX_HEIGHT: f32 = 680.0;
+    /// Outer `1px` border on each side of the dock card: `2px` of width and height.
+    pub const BORDER_PX: f32 = 2.0;
 
     /// The width of the expanded dock in a viewport `viewport_width` wide.
     pub fn expanded_width(viewport_width: f32) -> f32 {
@@ -54,6 +56,36 @@ pub mod dock {
         let available =
             (content_tall_height - INLINE_CHROME_RESERVE).max(super::group::ORDER_PANEL_MIN_HEIGHT);
         natural_board_height > available
+    }
+
+    /// Computes `(inline_fixed_board_height, board_bucket)` for the inline order board:
+    /// - When `!tall` (empty group key, <2 items, or larger modal open): `(None, 0)`.
+    /// - When the board fits naturally within `tall_height`: `(Some(natural_height), row_count)`.
+    /// - When the board outgrows `tall_height`: `(None, u32::MAX)` so the dock caps at
+    ///   `tall_height` and the board scrolls internally.
+    pub fn inline_board_sizing(
+        item_count: usize,
+        tall: bool,
+        viewport_width: f32,
+        viewport_height: f32,
+    ) -> (Option<f32>, u32) {
+        if !tall {
+            return (None, 0);
+        }
+        let content_width = (expanded_width(viewport_width) - BORDER_PX).max(0.0);
+        let content_tall_height = (tall_height(viewport_height) - BORDER_PX).max(0.0);
+        let board_width = (content_width - 2.0 * PADDING).max(super::group::INLINE_MIN_TILE_WIDTH);
+        let layout = crate::bulk::BoardLayout::new(
+            board_width,
+            super::group::INLINE_MIN_TILE_WIDTH,
+            item_count,
+        );
+        let natural = layout.total_height();
+        if inline_board_capped(natural, content_tall_height) {
+            (None, u32::MAX)
+        } else {
+            (Some(natural), layout.row_count() as u32)
+        }
     }
 }
 
@@ -189,6 +221,24 @@ mod tests {
         assert!(dock::inline_board_capped(161.0, 300.0));
         // A small board in a roomy dock stays natural.
         assert!(!dock::inline_board_capped(100.0, 680.0));
+    }
+
+    #[test]
+    fn inline_board_sizing_follows_the_tall_flag_and_the_room_the_board_has() {
+        // Not tall: no fixed board height and bucket 0, whatever the item count.
+        assert_eq!(
+            dock::inline_board_sizing(50, false, 1440.0, 900.0),
+            (None, 0)
+        );
+        // A few items fit at their natural height; the bucket is the row count.
+        let (height, rows) = dock::inline_board_sizing(2, true, 1440.0, 900.0);
+        assert!(height.is_some_and(|h| h > 0.0));
+        assert!((1..u32::MAX).contains(&rows));
+        // Many items outgrow the tall dock: it caps and the board scrolls.
+        assert_eq!(
+            dock::inline_board_sizing(500, true, 1440.0, 900.0),
+            (None, u32::MAX)
+        );
     }
 
     #[test]

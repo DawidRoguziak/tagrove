@@ -58,7 +58,7 @@ Replaces the double-decker floating island with an **edge-to-edge 2-tier Precisi
 - **At rest:** Clean, unobstructed media. Only persistent semantic badges appear:
   - Bottom-right frosted-dark chip for `GIF` or `VIDEO` (with duration `0:42`, `mono-sm`, `height: 18px`, `radius-xs: 4px`, opaque/high-opacity dark pill). Photos carry no badge.
   - Subtle top-right `favorite` heart marker (`8px` dot or crisp mini heart) if favorited.
-- **On hover (`80ms` fade, zero scale/layout jump):** Crisp `1px` `border-strong` / `accent` edge highlight, top-left selection checkbox (`20×20`, `radius-xs: 4px`), and top-right favorite toggle (`24×24`). *(Note: quick hover checkbox & inline favorite toggle on gallery tiles are v3 progressive UX upgrades over current GPUI click-only hover; clicking a tile outside selection mode opens Lightbox immediately.)*
+- **On hover (`80ms` fade, zero scale/layout jump):** Crisp `1px` `border-strong` / `accent` edge highlight, top-left selection checkbox (`20×20`, `radius-xs: 4px`), and top-right favorite toggle (`24×24`). Clicking the tile body outside selection mode opens the Lightbox; the checkbox and the heart act without opening it.
 - **Selected state:** `2px solid accent` ring, solid `accent` top-left check badge (`on-accent` check), subtle `10%` `accent` wash. Unloaded placeholder slots inside a selected range display the `2px` ring without a check mark.
 - **Selection Gestures (`views/gallery/selection.rs`):**
   - Click toggles individual tile (sets Shift anchor); `Shift+Click` selects inclusive range; `Ctrl+A` selects all results as a range (scales to 1M+ items without reading IDs).
@@ -131,7 +131,7 @@ Visually **full-screen** (edge-to-edge darkroom stage + collapsible `328px` righ
 ```
 
 ### Darkroom Stage & Auto-Fade Chrome (`stage-bg`, zero permanent top bar, zero side arrows)
-- **Stage surface:** Uses semantic `stage-bg` (`#06070A` dark / `#E8EBF0` light) with tight `18px–20px` horizontal margins — **no floating left/right arrows over the media canvas**, maximizing horizontal photo breathing room.
+- **Stage surface:** Uses semantic `stage-bg` (Indigo: `#06070A` dark / `#E7EAF0` light; each palette has its own) with tight `18px–20px` horizontal margins — **no floating left/right arrows over the media canvas**, maximizing horizontal photo breathing room.
 - **Collapsed-panel floating pills:** When the Inspector sidebar is hidden, compact top-right `[←]` (reopen panel) and `[×]` (close Lightbox) buttons (`32×32`, `radius-sm`, `stage-control-*`) fade in (`110ms`).
 - **Idle Auto-Fade (`Activity`, 3s timeout):** The collapsed-panel top-right pills and bottom Action Rail gently fade out (`180ms` ease-in) after `3s` of inactivity and restore (`120ms` ease-out) on any pointer move, press, wheel, or key. Auto-fade pauses while hovering the Action Rail, while Delete Confirmation is open, or on touch input. Faded controls accept no pointer events and show no tooltips.
 - **Zoom & Pan (`1×–12×`):** Wheel zooms anchored at pointer, click steps `1.25×` in, drag pans (`OpenHand` → `ClosedHand`), `+`/`=` & `-` step zoom, `0` resets. A quiet transient zoom pill (`155%`, `mono-sm`) appears next to the Reset button **only when `zoom > 100%`** (zero clutter at `100%` fit).

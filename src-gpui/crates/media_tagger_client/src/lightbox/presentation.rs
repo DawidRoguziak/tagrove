@@ -53,13 +53,11 @@ enum Retained {
 
 /// The side panel (`createLightboxSidebar`): open by default in a wide window and
 /// closed in a narrow one, until the user chooses; a choice lasts until the lightbox
-/// closes. While it is locked (the delete confirmation is open, a deletion runs) it
-/// is open and cannot be hidden.
+/// closes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sidebar {
     narrow: bool,
     choice: Option<bool>,
-    locked: bool,
     active: bool,
     reduced_motion: bool,
     retained: Retained,
@@ -71,7 +69,6 @@ impl Sidebar {
         let mut sidebar = Self {
             narrow,
             choice: None,
-            locked: false,
             active: true,
             reduced_motion,
             retained: Retained::No,
@@ -89,7 +86,7 @@ impl Sidebar {
 
     /// `open`.
     pub fn open(&self) -> bool {
-        self.locked || self.choice.unwrap_or(!self.narrow)
+        self.choice.unwrap_or(!self.narrow)
     }
 
     /// `occupied`: the panel is open or still slides out; its column stays.
@@ -136,10 +133,6 @@ impl Sidebar {
         self.change(now, |sidebar| sidebar.narrow = narrow);
     }
 
-    pub fn set_locked(&mut self, locked: bool, now: Duration) {
-        self.change(now, |sidebar| sidebar.locked = locked);
-    }
-
     pub fn set_reduced_motion(&mut self, reduced_motion: bool) {
         self.reduced_motion = reduced_motion;
     }
@@ -159,11 +152,9 @@ impl Sidebar {
         self.change(now, |sidebar| sidebar.choice = Some(true));
     }
 
-    /// `hide`: nothing while the panel is locked.
+    /// `hide`.
     pub fn hide(&mut self, now: Duration) {
-        if !self.locked {
-            self.change(now, |sidebar| sidebar.choice = Some(false));
-        }
+        self.change(now, |sidebar| sidebar.choice = Some(false));
     }
 }
 
@@ -570,11 +561,6 @@ mod tests {
         sidebar.set_narrow(true, ms(500));
         assert!(sidebar.open(), "an explicit choice survives resizing");
 
-        sidebar.set_locked(true, ms(600));
-        sidebar.hide(ms(700));
-        assert!(sidebar.open(), "a locked panel cannot be hidden");
-
-        sidebar.set_locked(false, ms(800));
         sidebar.set_active(false, ms(800));
         sidebar.set_active(true, ms(900));
         assert!(!sidebar.open(), "a close forgets the choice");

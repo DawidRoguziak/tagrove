@@ -358,7 +358,7 @@ mod tests {
     use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
     use media_tagger_client::{
         backend::FakeBackend,
-        controls::TOOLTIP_SHOW_DELAY,
+        controls::{TOOLTIP_FOCUS_DELAY, TOOLTIP_SHOW_DELAY},
         exec::{Activity, Executor, ManualExecutor, Watched},
         i18n::Language,
         lightbox::LightboxCommand,
@@ -934,6 +934,33 @@ mod tests {
         // And back, to an element that had its tooltip before.
         let reply = session.idle_after_a_move_onto(FAVORITES_ID, 12, &mut cx);
         assert_eq!(reply["snapshot"]["tooltip"], favorites.as_str());
+    }
+
+    /// Tab onto a control with a tooltip starts its focus delay: the surface waits for it
+    /// as for a hover's, so `keys Tab` answers once the tooltip shows.
+    #[gpui::test]
+    fn a_tab_onto_a_control_with_a_tooltip_is_busy_until_its_tooltip_shows(
+        cx: &mut TestAppContext,
+    ) {
+        let (session, mut cx) = open(0, cx);
+        cx.update(|window, _| window.activate_window());
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        session.frame(&mut cx);
+        let waiting = session.probe(&mut cx);
+        assert_eq!(
+            waiting["busy"].to_string(),
+            r#"["tooltip-delay"]"#,
+            "{waiting}"
+        );
+        assert!(waiting["snapshot"]["tooltip"].is_null(), "{waiting}");
+
+        cx.executor().advance_clock(TOOLTIP_FOCUS_DELAY);
+        cx.run_until_parked();
+        session.frame(&mut cx);
+        let shown = session.probe(&mut cx);
+        assert_eq!(shown["busy"].to_string(), "[]", "{shown}");
+        assert!(shown["snapshot"]["tooltip"].is_string(), "{shown}");
     }
 
     /// The search field has a tooltip and the button inside it one of its own: the

@@ -552,6 +552,19 @@ impl BulkDock {
         }
     }
 
+    /// When the dock collapses (`>0` selection to the `0`-selected chip) while the focus
+    /// is inside it, the focused control is no longer drawn: the focus goes to the
+    /// gallery's grid, inside the gallery's key context, rather than to the root. Called
+    /// before [`Self::sync_transition`] records `mode`, while the previous mode is known.
+    fn release_focus_on_collapse(&self, mode: DockMode, window: &mut Window, cx: &mut App) {
+        if self.last_mode.is_some_and(|prev| prev.expanded)
+            && !mode.expanded
+            && self.dock_focus.contains_focused(window, cx)
+        {
+            window.focus(&self.body_focus, cx);
+        }
+    }
+
     /// Detects structural layout transitions (`0 <-> >=1`, `Tags <-> Group & order`,
     /// inline order board `shown.tall`) and starts a smooth size transition with
     /// `Busy::UiTransition` (`150ms ease-out` when growing, `110ms ease-in` when
@@ -1253,6 +1266,7 @@ impl BulkDock {
                     dock.modal_locked(view),
                 )
             });
+        self.release_focus_on_collapse(mode, window, cx);
         self.sync_transition(mode, cx);
 
         if stamp != self.editor_stamp {
@@ -2305,12 +2319,7 @@ impl Render for BulkDock {
             tall: shown.tall,
             board_bucket,
         };
-        if self.last_mode.is_some_and(|prev| prev.expanded)
-            && !shown.expanded
-            && self.dock_focus.contains_focused(window, cx)
-        {
-            window.focus(&self.body_focus, cx);
-        }
+        self.release_focus_on_collapse(mode, window, cx);
         self.sync_transition(mode, cx);
         let animated = self.sample_transition(now, window, cx);
 

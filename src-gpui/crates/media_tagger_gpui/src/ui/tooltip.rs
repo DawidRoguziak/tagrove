@@ -1250,6 +1250,10 @@ impl Element for TooltipHostElement {
                         Some(focus_id) => {
                             if let Some(delay) = state.warmup.focus_enter(focus_id, now) {
                                 state.closing = None;
+                                // The E2E surface waits for this delay as it does for a
+                                // hover's, so `keys Tab` answers once the tooltip shows.
+                                #[cfg(any(e2e_profile, test))]
+                                hooks::tooltip_may_show(false, delay, Some(focus_id as usize));
                                 arm_focus_delay = Some(delay);
                             }
                         }

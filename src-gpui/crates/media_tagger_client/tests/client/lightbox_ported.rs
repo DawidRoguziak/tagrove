@@ -2088,11 +2088,7 @@ fn follows_breakpoints_until_explicit_choice_retains_occupied_space_and_resets_o
     sidebar.set_narrow(false, ms(200));
     sidebar.set_narrow(true, ms(200));
     assert!(sidebar.open());
-    sidebar.set_locked(true, ms(200));
-    sidebar.hide(ms(200));
-    assert!(sidebar.open());
 
-    sidebar.set_locked(false, ms(200));
     sidebar.set_active(false, ms(200));
     sidebar.set_active(true, ms(200));
     assert!(!sidebar.open());

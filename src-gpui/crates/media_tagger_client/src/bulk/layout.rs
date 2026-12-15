@@ -234,6 +234,28 @@ mod tests {
         let (height, rows) = dock::inline_board_sizing(2, true, 1440.0, 900.0);
         assert!(height.is_some_and(|h| h > 0.0));
         assert!((1..u32::MAX).contains(&rows));
+        // The exact size: the expanded width less the border and both paddings gives
+        // the board 614 px, three columns of one 186 px row.
+        assert_eq!(
+            dock::inline_board_sizing(2, true, 1440.0, 900.0),
+            (Some(186.0), 1)
+        );
+        // The border counts against the width: 3 items at 531 px wide take 2 columns
+        // and 2 rows, too tall for the room, where 4 px more would fit them in one row.
+        assert_eq!(
+            dock::inline_board_sizing(3, true, 531.0, 900.0),
+            (None, u32::MAX)
+        );
+        // The border counts against the height: 2 rows of 186 fit the 390 px of room at
+        // 900 px but not the 368.4 px at 870 px.
+        assert_eq!(
+            dock::inline_board_sizing(4, true, 1440.0, 900.0),
+            (Some(372.0), 2)
+        );
+        assert_eq!(
+            dock::inline_board_sizing(4, true, 1440.0, 870.0),
+            (None, u32::MAX)
+        );
         // Many items outgrow the tall dock: it caps and the board scrolls.
         assert_eq!(
             dock::inline_board_sizing(500, true, 1440.0, 900.0),

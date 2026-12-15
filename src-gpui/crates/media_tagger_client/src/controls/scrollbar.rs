@@ -433,14 +433,14 @@ pub fn overlay_bar_layout(
 /// Colours of the overlay bar.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OverlayScrollbarVisuals {
-    /// The thumb: `on_surface_variant` at 40 %. The gallery's position bar has the same
+    /// The thumb: `text_secondary` at 40 %. The gallery's position bar has the same
     /// thumb.
     pub thumb: Rgba,
-    /// The thumb under the pointer and while it is dragged: `on_surface_variant` at 64 %.
+    /// The thumb under the pointer and while it is dragged: `text_secondary` at 64 %.
     pub thumb_active: Rgba,
     /// The line around the thumb and the track's outline: a shade darker than what is
-    /// under it in the dark mode, lighter in the light mode. Both are the palette's
-    /// `surface_container_lowest` laid over what is under it (WebKit drew black at 20 %
+    /// under it in the dark mode, lighter in the light mode: `bg_canvas` at 20 % (dark) or
+    /// `bg_elevated` at 40 % (light) laid over what is under it (WebKit drew black at 20 %
     /// and white at 40 %).
     pub border: Rgba,
 }

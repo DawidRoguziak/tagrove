@@ -366,6 +366,8 @@ struct CategoryParts {
 struct CategoryRename {
     id: i64,
     input: Entity<TextInput>,
+    /// Ends the rename when the keyboard moves the focus to another element; dropped with it.
+    _blur: Subscription,
 }
 
 /// Active `80ms` discrete colour settle for the Tag Editor header's Live Tag Chip
@@ -1706,7 +1708,27 @@ impl SettingsView {
             input
         });
         let handle = input.read(cx).focus_handle(cx);
-        self.tags.rename = Some(CategoryRename { id, input });
+        // A focus that moves to another element of the window (Tab, Shift+Tab) cancels the
+        // rename. A focus that leaves the window (`Alt+Tab` deactivates it, `window.blur`
+        // leaves nothing focused) keeps the draft; pointer presses outside are `on_mouse_down_out`.
+        let blur = cx.on_blur(&handle, window, move |view, window, cx| {
+            if window.is_window_active()
+                && window.focused(cx).is_some()
+                && view
+                    .tags
+                    .rename
+                    .as_ref()
+                    .is_some_and(|rename| rename.id == id)
+            {
+                view.tags.rename = None;
+                cx.notify();
+            }
+        });
+        self.tags.rename = Some(CategoryRename {
+            id,
+            input,
+            _blur: blur,
+        });
         window.focus(&handle, cx);
         cx.notify();
     }
@@ -1929,7 +1951,8 @@ impl SettingsView {
                         ))
                         // Cancel inline rename on pointer clicks outside the input inside the
                         // window, without relying on `is_focused(window)` in `render()` (which
-                        // would discard edits on OS window deactivation / `Alt+Tab`).
+                        // would discard edits on OS window deactivation / `Alt+Tab`). A keyboard
+                        // focus move is the blur subscription of `start_category_rename`.
                         .on_mouse_down_out(cx.listener(move |view, _, _, cx| {
                             if view
                                 .tags

@@ -316,6 +316,30 @@ fn the_dock_is_a_chip_until_something_is_selected_and_its_counter_clears(cx: &mu
     assert!(cx.debug_bounds(bulk_dock::PANEL_SELECTOR).is_none());
 }
 
+/// The counter clears the selection and the dock collapses to the chip, where the
+/// focused counter is no longer drawn: the focus goes to the gallery's grid, so the
+/// gallery's keys keep working.
+#[gpui::test]
+fn clearing_the_selection_from_the_focused_counter_gives_the_focus_to_the_grid(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::library();
+    let (window, mut cx) = open(&fixture, cx);
+    cx.update(|window, _| window.activate_window());
+    select(&[0, 1], &fixture, &mut cx);
+    let dock = dock(&window, &cx);
+
+    click(bulk_dock::CLEAR_ID, &fixture, &mut cx);
+    assert!(selected(&window, &cx).is_empty());
+    assert!(cx.debug_bounds(bulk_dock::CHIP_SELECTOR).is_some());
+    assert!(!cx.update(|window, cx| dock.read(cx).contains_focused(window, cx)));
+    let grid = gallery_view(&window, &cx).read_with(&cx, |gallery, _| gallery.grid_focus().clone());
+    assert!(
+        cx.update(|window, _| grid.is_focused(window)),
+        "the focus left the collapsed dock for the grid"
+    );
+}
+
 #[gpui::test]
 fn a_press_on_the_dock_is_none_on_the_grid_beneath_it(cx: &mut TestAppContext) {
     let fixture = Fixture::library();

@@ -1896,6 +1896,26 @@ fn escape_and_a_click_elsewhere_cancel_the_rename_and_one_category_is_edited_at_
     assert!(tags.drawn(&label));
     assert_eq!(tags.category_writes(), 0);
 
+    // Tab out of the field is a keyboard blur: cancelled, nothing written. Focus events
+    // need an active window.
+    tags.cx.update(|window, _| window.activate_window());
+    tags.settle();
+    tags.click(&pencil);
+    tags.type_text("sites");
+    assert_eq!(tags.renaming(), Some(2));
+    // Leaving the active window (`Alt+Tab`) and coming back keeps the draft.
+    tags.cx.deactivate_window();
+    tags.settle();
+    assert_eq!(tags.renaming(), Some(2));
+    tags.cx.update(|window, _| window.activate_window());
+    tags.settle();
+    assert_eq!(tags.renaming(), Some(2));
+    tags.key("tab");
+    assert_eq!(tags.renaming(), None);
+    assert!(tags.drawn(&label));
+    assert!(!tags.drawn(&name));
+    assert_eq!(tags.category_writes(), 0);
+
     // The pencil of another category ends the first edit and starts its own.
     tags.click(&pencil);
     assert_eq!(tags.renaming(), Some(2));

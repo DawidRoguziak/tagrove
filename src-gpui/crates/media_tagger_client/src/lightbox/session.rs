@@ -684,7 +684,7 @@ impl Session {
 
     /// The collapse arrow, the scrim or Escape in a narrow window. `restore_focus`:
     /// the reopen button gets the focus (a keyboard collapse); otherwise the dialog.
-    /// Nothing while the confirmation is open or a deletion runs.
+    /// The delete confirmation is a popover of its own and does not hold the panel open.
     pub fn close_sidebar(&mut self, restore_focus: bool, now: Duration) {
         self.restore_trigger_focus = restore_focus;
         self.sidebar.hide(now);

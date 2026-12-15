@@ -549,6 +549,8 @@ impl SearchBar {
         self.validation_presence
             .set_reduced_motion(effective_reduce_motion(cx));
         if let Some((generation, duration)) = self.validation_presence.set_open(open, now) {
+            // The strip moves the header (and the grid) until its exit ends.
+            hooks::busy_for(Busy::UiTransition, duration);
             self.validation_timer = Some(cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(duration).await;
                 this.update_in(cx, |view, window, cx| {

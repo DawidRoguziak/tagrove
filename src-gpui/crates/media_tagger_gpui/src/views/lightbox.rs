@@ -54,10 +54,10 @@ use media_tagger_client::{
     gallery::{layout::thumbnail_key, TileRequest},
     i18n::{I18n, Language, Params},
     lightbox::{
-        is_narrow, layout, AddTag, DeleteNotice, Dismissal, FocusTarget, ImageRect, KeyOutcome,
-        LightboxCommand, LightboxEvent, LoadState, MediaSource, NavigationStatus, Session, Shown,
-        StageContent, StageCursor, StageKind, TagField, ViewerKey, Viewport, WindowFullscreen,
-        DRAWER_ENTER, SIDEBAR_EXIT,
+        category_filter_query, is_narrow, layout, AddTag, DeleteNotice, Dismissal, FocusTarget,
+        ImageRect, KeyOutcome, LightboxCommand, LightboxEvent, LoadState, MediaSource,
+        NavigationStatus, Session, Shown, StageContent, StageCursor, StageKind, TagField,
+        ViewerKey, Viewport, WindowFullscreen, DRAWER_ENTER, SIDEBAR_EXIT,
     },
     overlay::{LayerId, ModalMotion, ModalPresence, ModalSize},
     probe::Busy,
@@ -1514,12 +1514,8 @@ impl LightboxView {
         let Some(shown) = self.shown.clone() else {
             return;
         };
-        let show_filter = shown.buckets.len() >= 3;
-        let query = if show_filter {
-            self.category_filter.read(cx).text().trim().to_lowercase()
-        } else {
-            String::new()
-        };
+        let query =
+            category_filter_query(shown.buckets.len(), self.category_filter.read(cx).text());
         if query.is_empty() {
             let to_collapse: Vec<TagField> = self.filter_expanded_buckets.drain().collect();
             for field in to_collapse {
@@ -1535,12 +1531,7 @@ impl LightboxView {
                 TagField::General => i18n.t("lightbox.generalCategory"),
                 TagField::Category(_) => bucket.name.clone().unwrap_or_default(),
             };
-            let matched = title.to_lowercase().contains(&query)
-                || bucket
-                    .tags
-                    .iter()
-                    .any(|tag| tag.to_lowercase().contains(&query));
-            if matched {
+            if bucket.matches_filter(&title, &query) {
                 let state = self.bucket_disclosure(bucket.field, cx);
                 if !state.read(cx).is_open() {
                     self.filter_expanded_buckets.insert(bucket.field);
@@ -1572,6 +1563,7 @@ impl LightboxView {
         }
         self.save_alerts_presence.set_reduced_motion(reduced);
         if let Some((generation, duration)) = self.save_alerts_presence.set_open(save_open, now) {
+            hooks::busy_for(Busy::UiTransition, duration);
             self.save_alerts_timer = Some(cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(duration).await;
                 this.update_in(cx, |view, window, cx| {
@@ -1600,6 +1592,7 @@ impl LightboxView {
         }
         self.nav_notice_presence.set_reduced_motion(reduced);
         if let Some((generation, duration)) = self.nav_notice_presence.set_open(nav_open, now) {
+            hooks::busy_for(Busy::UiTransition, duration);
             self.nav_notice_timer = Some(cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(duration).await;
                 this.update_in(cx, |view, window, cx| {

@@ -932,8 +932,8 @@
         "description": "Personalizza i tag nelle Impostazioni con colori, categorie, icone circolari e meta-tag che raggruppano tag correlati nella ricerca."
       },
       "duplicates": {
-        "title": "Trova duplicati esatti",
-        "description": "Scansiona la libreria nel Gestore duplicati per individuare file identici. Rinomina o elimina le copie in sicurezza con conferma."
+        "title": "Trova file con lo stesso nome",
+        "description": "Il Gestore duplicati raggruppa i file con lo stesso nome, anche se il contenuto è diverso. Rinomina o elimina ciascuno in sicurezza con conferma."
       },
       "appearance": {
         "title": "Temi, palette e ripetizione",

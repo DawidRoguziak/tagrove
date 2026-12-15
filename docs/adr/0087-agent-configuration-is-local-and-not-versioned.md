@@ -7,7 +7,7 @@
 
 ## Context
 
-The repository is public. Commit `0cce401` untracked `CLAUDE.md` and `.claude/` (skills, agents, rules, workflows and `settings.json`) and ignores them in `.gitignore`: they are one developer's agent configuration, they still exist in the working copy, but a clone of the repository does not have them. Tracked documentation still depended on them: ADR 0082 D6 puts the list of protected guard files in `CLAUDE.md`, and the audit pages, ADR 0011, ADR 0074 and `testing.md` link into `.claude/`. Those links resolve nowhere in a clone, and a rule that lives only in an untracked file cannot be reviewed with the change that breaks it.
+The repository is public. Commit `5d454e5` untracked `CLAUDE.md` and `.claude/` (skills, agents, rules, workflows and `settings.json`) and ignores them in `.gitignore`: they are one developer's agent configuration, they still exist in the working copy, but a clone of the repository does not have them. Tracked documentation still depended on them: ADR 0082 D6 puts the list of protected guard files in `CLAUDE.md`, and the audit pages, ADR 0011, ADR 0074 and `testing.md` link into `.claude/`. Those links resolve nowhere in a clone, and a rule that lives only in an untracked file cannot be reviewed with the change that breaks it.
 
 ## Options considered
 

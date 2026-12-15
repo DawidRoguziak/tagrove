@@ -932,8 +932,8 @@
         "description": "Dostosuj tagi w Ustawieniach za pomocą kolorów, kategorii, okrągłych ikon oraz meta-tagów łączących pokrewne tagi w wyszukiwaniu."
       },
       "duplicates": {
-        "title": "Wykrywanie duplikatów",
-        "description": "Przeskanuj bibliotekę w Menedżerze duplikatów, aby znaleźć identyczne pliki. Bezpiecznie zmieniaj ich nazwy lub usuwaj kopie z potwierdzeniem."
+        "title": "Pliki o tej samej nazwie",
+        "description": "Menedżer duplikatów grupuje pliki o tej samej nazwie, nawet jeśli ich zawartość się różni. Bezpiecznie zmieniaj nazwę lub usuwaj każdy z nich z potwierdzeniem."
       },
       "appearance": {
         "title": "Motywy, palety i powtórka",

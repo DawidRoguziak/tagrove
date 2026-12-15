@@ -685,6 +685,11 @@ mod tests {
             1,
         );
         assert!(summaries.has_any_group() && walked_has_group(&summaries));
+        // The replaced records were uncounted: clearing the one group leaves none.
+        summaries.commit(&set_group([2], None));
+        assert!(!summaries.has_any_group() && !walked_has_group(&summaries));
+        summaries.commit(&set_group([2], Some("set")));
+        assert!(summaries.has_any_group() && walked_has_group(&summaries));
 
         // Removing the grouped record via restart clears the counter.
         summaries.restart(ids([4]), 1, []);

@@ -932,8 +932,8 @@
         "description": "Upravte tagy v Nastavení pomocí barev, kategorií, kulatých ikon a meta-tagů, které při hledání seskupují příbuzné tagy."
       },
       "duplicates": {
-        "title": "Hledání přesných duplicit",
-        "description": "Prohledejte knihovnu ve Správci duplicit a najděte totožné soubory. Kopie můžete s potvrzením bezpečně přejmenovat nebo smazat."
+        "title": "Hledání souborů se stejným názvem",
+        "description": "Správce duplicit seskupí soubory se stejným názvem, i když se jejich obsah liší. Každý z nich můžete s potvrzením bezpečně přejmenovat nebo smazat."
       },
       "appearance": {
         "title": "Motivy, palety a opakování",

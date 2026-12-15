@@ -932,8 +932,8 @@
         "description": "Estiliza etiquetas en Ajustes con colores, categorías, iconos circulares y metaetiquetas que agrupan etiquetas relacionadas al buscar."
       },
       "duplicates": {
-        "title": "Encuentra duplicados exactos",
-        "description": "Analiza tu biblioteca en el Gestor de duplicados para detectar archivos idénticos. Renombra o elimina copias con seguridad y confirmación."
+        "title": "Encuentra archivos con el mismo nombre",
+        "description": "El Gestor de duplicados agrupa los archivos que comparten nombre, aunque su contenido sea distinto. Renombra o elimina cada uno con seguridad y confirmación."
       },
       "appearance": {
         "title": "Temas, paletas y repetición",

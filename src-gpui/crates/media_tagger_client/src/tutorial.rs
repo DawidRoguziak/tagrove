@@ -251,6 +251,14 @@ mod tests {
 
         tutorial.handle(TutorialInput::GoTo(99));
         assert_eq!(tutorial.slide_index(), 11, "out-of-bounds GoTo ignored");
+        tutorial.handle(TutorialInput::Prev);
+        tutorial.handle(TutorialInput::GoTo(TUTORIAL_SLIDES.len()));
+        assert_eq!(
+            tutorial.slide_index(),
+            10,
+            "GoTo one past the last slide is out of bounds too"
+        );
+        tutorial.handle(TutorialInput::Next);
 
         tutorial.handle(TutorialInput::Prev);
         assert_eq!(tutorial.slide_index(), 10);

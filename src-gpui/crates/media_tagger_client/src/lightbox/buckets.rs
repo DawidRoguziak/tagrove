@@ -87,6 +87,35 @@ pub fn tag_buckets(
     buckets
 }
 
+/// The side panel's quick category filter shows from this many fields on (the general
+/// field and two categories).
+pub const CATEGORY_FILTER_MIN_BUCKETS: usize = 3;
+
+/// The quick category filter's query as it is matched: the field's text trimmed and
+/// lowercased, or empty (match everything) when `buckets` fields are too few to show the
+/// filter.
+pub fn category_filter_query(buckets: usize, text: &str) -> String {
+    if buckets >= CATEGORY_FILTER_MIN_BUCKETS {
+        text.trim().to_lowercase()
+    } else {
+        String::new()
+    }
+}
+
+impl TagBucket {
+    /// Whether the quick category filter keeps this field: an empty `query` keeps every
+    /// field, else the field's shown `title` or one of its tags contains `query`
+    /// (from [`category_filter_query`]) without regard to case.
+    pub fn matches_filter(&self, title: &str, query: &str) -> bool {
+        query.is_empty()
+            || title.to_lowercase().contains(query)
+            || self
+                .tags
+                .iter()
+                .any(|tag| tag.to_lowercase().contains(query))
+    }
+}
+
 /// [`tag_buckets`] over the vocabulary.
 pub fn tag_buckets_of(tags: &[String], known: &KnownTags) -> Vec<TagBucket> {
     tag_buckets(tags, known.categories(), |tag| {
@@ -129,6 +158,44 @@ mod tests {
 
     fn list(tags: &[&str]) -> Vec<String> {
         tags.iter().map(|tag| (*tag).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_category_filter_query_is_trimmed_lowercased_and_shown_from_three_fields() {
+        assert_eq!(category_filter_query(3, "  PeO "), "peo");
+        assert_eq!(category_filter_query(4, "Hair"), "hair");
+        assert_eq!(
+            category_filter_query(2, "Hair"),
+            "",
+            "two fields show no filter"
+        );
+        assert_eq!(category_filter_query(3, "   "), "");
+    }
+
+    #[test]
+    fn the_category_filter_keeps_a_field_by_its_title_or_any_of_its_tags() {
+        let bucket = TagBucket {
+            field: TagField::Category(7),
+            name: Some("People".to_owned()),
+            tags: list(&["Dana", "eve"]),
+        };
+        assert!(
+            bucket.matches_filter("People", ""),
+            "an empty query keeps every field"
+        );
+        assert!(bucket.matches_filter("People", "peo"), "title, any case");
+        assert!(bucket.matches_filter("People", "dan"), "tag, any case");
+        assert!(bucket.matches_filter("People", "eve"));
+        assert!(!bucket.matches_filter("People", "blond"));
+        let empty = TagBucket {
+            tags: Vec::new(),
+            ..bucket
+        };
+        assert!(
+            empty.matches_filter("People", "ople"),
+            "a field without tags by its title"
+        );
+        assert!(!empty.matches_filter("People", "dana"));
     }
 
     #[test]

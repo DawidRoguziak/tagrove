@@ -81,8 +81,8 @@ In **Settings → Tags**, give every tag a category, a color from quick swatches
 
 <img src="github-assets/10-tags-v2.png" alt="Tag editor with category, color swatches and the advanced RGBA picker" width="100%">
 
-### 🧹 Find exact duplicates
-The **Duplicate manager** finds files with the same name across your folders. Queue a rename or a delete for each copy, then apply them all at once after a confirmation.
+### 🧹 Resolve files with the same name
+The **Duplicate manager** finds files with the same name across your folders, even when their contents differ. Queue a rename or a delete for each file, then apply them all at once after a confirmation.
 
 <img src="github-assets/11-duplicates.png" alt="Duplicate resolver with a queued delete and a queued rename" width="100%">
 

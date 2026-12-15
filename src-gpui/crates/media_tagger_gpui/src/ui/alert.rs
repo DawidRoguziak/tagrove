@@ -9,8 +9,11 @@ use gpui::{
 use media_tagger_client::{
     controls::{alert_visuals, AlertTone},
     overlay::{ModalMotion, ModalPresence},
+    probe::Busy,
     theme::{Theme, MOTION},
 };
+
+use crate::control::hooks;
 
 use super::{
     motion::effective_reduce_motion,
@@ -102,6 +105,8 @@ impl Alert {
                 if slot.presence.is_open() != open {
                     let timer = slot.presence.set_open(open, elapsed);
                     slot.timer = timer.map(|(generation, duration)| {
+                        // The slot keeps its height until the exit ends.
+                        hooks::busy_for(Busy::UiTransition, duration);
                         cx.spawn_in(window, async move |this, cx| {
                             cx.background_executor().timer(duration).await;
                             this.update_in(cx, |slot, window, cx| {
@@ -262,5 +267,60 @@ impl RenderOnce for Alert {
             }
         }
         alert.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use gpui::{div, prelude::*, Context, TestAppContext, VisualTestContext, Window};
+    use media_tagger_client::{prefs::MotionPreference, probe::Busy, theme::ThemeName};
+
+    use super::Alert;
+    use crate::{
+        control::hooks,
+        ui::{self, layers, motion, theme::app_root},
+    };
+
+    struct Board {
+        show: bool,
+    }
+
+    impl Render for Board {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let alert = self.show.then(|| Alert::new("alert", "Could not save"));
+            app_root(layers::root(cx), ThemeName::Dark)
+                .child(div().children(Alert::animated_slot("slot", alert, window, cx)))
+        }
+    }
+
+    /// The slot keeps its height until the exit ends, so both of its transitions keep the
+    /// E2E idle rule busy (`Busy::UiTransition`).
+    #[gpui::test]
+    fn animated_slot_signals_ui_transition_on_enter_and_exit(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            ui::init(cx);
+            motion::set_active(MotionPreference::Full, cx);
+        });
+        let window = cx.add_window(|_, _| Board { show: false });
+        let board = window.root(cx).expect("board");
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+
+        for show in [true, false] {
+            hooks::clear_busy(Busy::UiTransition);
+            board.update(&mut cx, |board, cx| {
+                board.show = show;
+                cx.notify();
+            });
+            cx.run_until_parked();
+            assert!(
+                hooks::pending_busy(Instant::now()).contains(&Busy::UiTransition),
+                "showing={show} registers Busy::UiTransition"
+            );
+            cx.executor().advance_clock(Duration::from_millis(300));
+            cx.run_until_parked();
+        }
     }
 }

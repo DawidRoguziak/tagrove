@@ -932,8 +932,8 @@
         "description": "Personnalisez vos tags dans les Paramètres avec des couleurs, catégories, icônes rondes et méta-tags regroupant les tags associés."
       },
       "duplicates": {
-        "title": "Trouvez les doublons exacts",
-        "description": "Analysez votre bibliothèque dans le Gestionnaire de doublons pour repérer les fichiers identiques. Renommez ou supprimez les copies en toute sécurité."
+        "title": "Trouvez les fichiers de même nom",
+        "description": "Le Gestionnaire de doublons regroupe les fichiers qui portent le même nom, même si leur contenu diffère. Renommez ou supprimez chacun en toute sécurité."
       },
       "appearance": {
         "title": "Thèmes, palettes et reprise",

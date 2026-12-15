@@ -41,7 +41,10 @@ pub mod reduce;
 pub mod session;
 pub mod video;
 
-pub use buckets::{placement, tag_buckets, tag_buckets_of, Placement, TagBucket, TagField};
+pub use buckets::{
+    category_filter_query, placement, tag_buckets, tag_buckets_of, Placement, TagBucket, TagField,
+    CATEGORY_FILTER_MIN_BUCKETS,
+};
 pub use delete_confirm::{DeleteConfirm, DeleteNotice};
 pub use image_controls::{
     Fullscreen, ImageControls, ImageRect, StageCursor, Viewport, WheelMode, WindowFullscreen,

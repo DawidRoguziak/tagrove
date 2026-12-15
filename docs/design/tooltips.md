@@ -259,9 +259,9 @@ Tagrove's existing `src-gpui/crates/media_tagger_gpui/src/ui/tooltip.rs` already
 2. **Visual tokens:** Extend `TooltipVisuals` with `background: roles.tooltip_bg`, `border: roles.tooltip_border`, `text: roles.tooltip_text`, `hint_text: roles.tooltip_text.with_alpha_percent(76)`, `kbd_bg`, `kbd_border`, `max_width: 260.0` (`320.0` when `mono_overflow`).
 3. **Pure warmup state machine (`TooltipWarmup`):** Lives in `media_tagger_client` (zero GPUI deps, unit-tested with synthetic durations): tracks `cold_delay (450ms)`, `warm_delay (100ms)`, `cooldown (600ms)`, and `last_closed_at`, returning the exact `Duration` to wait for the next hover.
 
-### Adapter Architecture Options (Recommended vs. Incremental)
+### Adapter Architecture (shipped: `TooltipHost`)
 
-| Capability | Option A — `TooltipHost` Overlay in `ui::layers` *(Recommended)* | Option B — Upgrade Existing `ui/tooltip.rs` *(Incremental Fallback)* |
+| Capability | Option A — `TooltipHost` Overlay in `ui::layers` *(shipped)* | Option B — Upgrade the native tooltip in place *(not built)* |
 | --- | --- | --- |
 | 3-Tier Anatomy (label + hint + kbd) | Yes | Yes |
 | Opaque `tooltip_bg` + `tooltip_border` + `shadows_beneath` | Yes | Yes |
@@ -271,7 +271,7 @@ Tagrove's existing `src-gpui/crates/media_tagger_gpui/src/ui/tooltip.rs` already
 | Keyboard `focus_visible` (`200ms`) tooltips | **Yes** | No (pointer-only) |
 | Preserves `TitleKeeper`, `TooltipPresses`, `intercept_keystrokes`, ADR 0053 hooks, `owns_pointer(true)` | Yes | Yes |
 
-- **Recommendation:** Implement **Option A** during Phase 2 of the GPUI v3 epic: mount one zero-hitbox `TooltipHost` at the top of `ui::layers::root`, feed it hover/focus target bounds + `TitleKeeper` cell + `TooltipContent`, and drive its timer with `TooltipWarmup`. If an intermediate PR ships tokens before `TooltipHost`, **Option B** immediately delivers the 3-tier visuals and `450ms` delay with zero API churn for view callers.
+- **Decision:** **Option A** ships (`ui/tooltip.rs`): one zero-hitbox `TooltipHost` is mounted at the top of `ui::layers::root`, fed with hover/focus target bounds, the `TitleKeeper` cell and `TooltipContent`, and its timer is driven by `TooltipWarmup`. Option B was not built.
 - **Inventory Guard Test (`ui/tooltip.rs`):** When expanding tooltip coverage across views, update `TOOLTIP_SITES` / `ADDED_TOOLTIP_VIEWS` so `the_views_with_tooltips_are_the_ones_the_inventory_names` stays green.
 
 ---

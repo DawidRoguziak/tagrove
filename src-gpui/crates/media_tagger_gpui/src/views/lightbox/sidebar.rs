@@ -29,9 +29,9 @@ use media_tagger_client::{
     i18n::Params,
     icons::IconName,
     lightbox::{
-        info_rows,
+        category_filter_query, info_rows,
         layout::{info, sidebar},
-        media_summary, LightboxCommand, TagField, TagNotice,
+        media_summary, LightboxCommand, TagField, TagNotice, CATEGORY_FILTER_MIN_BUCKETS,
     },
     theme::{ColorRoles, RADII, TYPOGRAPHY},
 };
@@ -427,18 +427,15 @@ impl LightboxView {
 
         let total_tags: usize = shown.buckets.iter().map(|bucket| bucket.tags.len()).sum();
         let has_categories = shown.buckets.len() >= 2;
-        let show_category_filter = shown.buckets.len() >= 3;
+        let show_category_filter = shown.buckets.len() >= CATEGORY_FILTER_MIN_BUCKETS;
         let all_collapsed = has_categories
             && shown.buckets.iter().all(|bucket| {
                 self.bucket_disclosures
                     .get(&bucket.field)
                     .is_some_and(|(state, _)| !state.read(cx).is_open())
             });
-        let filter_query = if show_category_filter {
-            self.category_filter.read(cx).text().trim().to_lowercase()
-        } else {
-            String::new()
-        };
+        let filter_query =
+            category_filter_query(shown.buckets.len(), self.category_filter.read(cx).text());
 
         let tagging_header = div()
             .flex()
@@ -556,15 +553,8 @@ impl LightboxView {
                             )
                         }
                     };
-                if !filter_query.is_empty() {
-                    let title_match = title.to_lowercase().contains(&filter_query);
-                    let tag_match = bucket
-                        .tags
-                        .iter()
-                        .any(|tag| tag.to_lowercase().contains(&filter_query));
-                    if !title_match && !tag_match {
-                        continue;
-                    }
+                if !bucket.matches_filter(&title, &filter_query) {
+                    continue;
                 }
                 matched_buckets += 1;
                 let field = bucket.field;

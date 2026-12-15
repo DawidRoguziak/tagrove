@@ -16,8 +16,8 @@ use std::{
 };
 
 use gpui::{
-    point, px, Bounds, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext,
-    WindowHandle,
+    point, px, Bounds, Modifiers, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent,
+    TestAppContext, VisualTestContext, WindowHandle,
 };
 use media_tagger_client::{
     backend::{fake::Call, AssetIdRange, BackendError, FakeBackend},
@@ -1506,4 +1506,41 @@ fn tile_hover_checkbox_enters_bulk_mode_and_heart_toggles_favorite_without_openi
     cx.simulate_mouse_up(third_target, MouseButton::Left, Modifiers::none());
     settle(&fixture, &mut cx);
     assert_eq!(ids(&window, &cx), [3]);
+}
+
+/// Regression: the hovered tile is kept by index and GPUI updates hover only on a pointer
+/// move, so a wheel scroll that moves no pointer must not leave the quick actions on the
+/// tile that now sits at the old index.
+#[gpui::test]
+fn tile_hover_quick_actions_leave_on_a_wheel_scroll_without_a_pointer_move(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::library(200);
+    let (_window, mut cx) = open(&fixture, cx);
+    let first_tile = tile(0, &mut cx);
+    cx.simulate_mouse_move(first_tile.center(), None, Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(
+        bounds(gallery::tile_checkbox_selector(0), &mut cx).is_some(),
+        "hovering tile 0 draws its checkbox"
+    );
+
+    // A small step: row 0 stays in view, so only the scroll itself can end the hover.
+    cx.simulate_event(ScrollEvent {
+        position: first_tile.center(),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-40.0))),
+        modifiers: Modifiers::none(),
+        ..Default::default()
+    });
+    settle(&fixture, &mut cx);
+    assert_ne!(
+        tile(0, &mut cx).top(),
+        first_tile.top(),
+        "the grid scrolled"
+    );
+    assert!(
+        bounds(gallery::tile_checkbox_selector(0), &mut cx).is_none(),
+        "the checkbox does not stay on the tile that moved away from the pointer"
+    );
+    assert!(bounds(gallery::tile_favorite_selector(0), &mut cx).is_none());
 }

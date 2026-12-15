@@ -56,7 +56,7 @@ use media_tagger_client::{
         },
         scrollbar_visible,
         virtual_grid::IDLE_DELAY,
-        GridEffect, GridGeometry, GridInput, LibraryRange, ScrollEdge, ScrollbarDrag,
+        GridEffect, GridGeometry, GridInput, GridLayout, LibraryRange, ScrollEdge, ScrollbarDrag,
         SelectionGesture, SelectionInput, TileRequest, TimelineEffect, TimelineInput,
         TimelineScrubber, VirtualGrid,
     },
@@ -337,6 +337,11 @@ pub struct GalleryView {
     /// Tile `(index, left_at)` whose hover quick actions are fading out over `80ms`.
     exiting_hover_tile: Option<(usize, Instant)>,
     hover_generation: u64,
+    /// The grid layout and scroll position the hover was last checked against. The
+    /// hover is kept by index and GPUI rewrites it only on a pointer move, so a scroll,
+    /// a zoom or a resize without one would leave the quick actions on the tile that
+    /// now sits at the old index: any change of either forgets the hover.
+    hover_placement: Option<(GridLayout, f64)>,
     last_query_epoch: u64,
     /// When the view was made, on the executor's clock: scroll steps are timed from
     /// it, so tests time them with the test clock.
@@ -521,6 +526,7 @@ impl GalleryView {
             hovered_tile: None,
             exiting_hover_tile: None,
             hover_generation: 0,
+            hover_placement: None,
             last_query_epoch: gesture_stamp.query_epoch,
             started: cx.background_executor().now(),
             idle_timer: None,
@@ -711,6 +717,12 @@ impl GalleryView {
                 count: total,
                 tile_size: f64::from(tile_size),
             });
+        }
+        let placement = (*self.grid.layout(), self.grid.scroll_top());
+        if self.hover_placement != Some(placement) {
+            self.hover_placement = Some(placement);
+            self.hovered_tile = None;
+            self.exiting_hover_tile = None;
         }
 
         // The timeline follows the session's sections and the grid's position.

@@ -932,8 +932,8 @@
         "description": "Gestalte Tags in den Einstellungen mit Farben, Kategorien, runden Symbolen und Meta-Tags, die verwandte Tags in der Suche bündeln."
       },
       "duplicates": {
-        "title": "Exakte Duplikate finden",
-        "description": "Durchsuche deine Bibliothek im Duplikat-Manager nach identischen Dateien. Benenne Kopien sicher um oder lösche sie nach Bestätigung."
+        "title": "Gleichnamige Dateien finden",
+        "description": "Der Duplikat-Manager gruppiert Dateien mit gleichem Namen, auch wenn sich ihr Inhalt unterscheidet. Benenne jede sicher um oder lösche sie nach Bestätigung."
       },
       "appearance": {
         "title": "Designs, Paletten & Wiederholung",

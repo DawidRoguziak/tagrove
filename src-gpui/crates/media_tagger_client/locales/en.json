@@ -932,8 +932,8 @@
         "description": "Style tags in Settings with custom colors, categories, circular icons, and meta-tags that group related tags in search."
       },
       "duplicates": {
-        "title": "Find Exact Duplicates",
-        "description": "Scan your library in Duplicate manager to spot identical files. Rename or delete copies safely with confirmation."
+        "title": "Find Same-Name Files",
+        "description": "Duplicate manager groups files that share a file name, even when their contents differ. Rename or delete each one safely with confirmation."
       },
       "appearance": {
         "title": "Themes, Palettes & Replay",

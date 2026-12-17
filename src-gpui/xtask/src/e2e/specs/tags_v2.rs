@@ -499,6 +499,19 @@ fn the_bulk_dock_tags_two_tiles_in_a_category(cx: &mut Cx<'_>) -> Check {
     let saved = cx.input("keys", &["Enter"])?;
     check_eq!(saved.at("dock.tagDraft"), "", "the write is saved");
     check_eq!(saved.at("notices"), []);
+    // Tab and Shift+Tab in the field switch the category and keep the focus there: People,
+    // Traits, then round to the tags without one.
+    let traits = cx.input("keys", &["Tab"])?;
+    check_eq!(traits.at("dock.tagCategory"), TRAITS);
+    let wrapped = cx.input("keys", &["Tab"])?;
+    check_eq!(wrapped.at("dock.tagCategory"), null, "Tab wraps");
+    let back = cx.input("keys", &["Shift", "Tab"])?;
+    check_eq!(back.at("dock.tagCategory"), TRAITS, "Shift+Tab goes back");
+    check!(
+        back.includes("focus", "TextInput"),
+        "the focus stays in the field: {}",
+        back.part("focus")
+    );
     Ok(())
 }
 

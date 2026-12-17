@@ -487,6 +487,29 @@ impl Dock {
         self.tag_category = category;
     }
 
+    /// Tab (`forward`) or Shift+Tab in the tag field: the next or the previous choice of
+    /// the category switch, in its order (`None` first, then `categories`, the IDs in
+    /// `position` order), wrapping at both ends. A category not in the list counts as
+    /// `None`. `false` without categories: nothing changes, and the key moves the
+    /// focus as anywhere else.
+    pub fn cycle_tag_category(&mut self, forward: bool, categories: &[i64]) -> bool {
+        if categories.is_empty() {
+            return false;
+        }
+        let choices = categories.len() + 1;
+        let current = self
+            .tag_category
+            .and_then(|id| categories.iter().position(|each| *each == id))
+            .map_or(0, |index| index + 1);
+        let next = if forward {
+            (current + 1) % choices
+        } else {
+            (current + choices - 1) % choices
+        };
+        self.tag_category = next.checked_sub(1).map(|index| categories[index]);
+        true
+    }
+
     /// Enter in the tag field or a picked suggestion (`addTagAndRestoreFocus`). An
     /// invalid draft stays for correction instead of being cleared silently.
     pub fn add_tag(&mut self, tag: &str, view: &BulkView<'_>) -> Vec<DockEffect> {
@@ -709,6 +732,41 @@ mod tests {
         assert_eq!(dock.tag_category(), Some(7));
         dock.select_tag_category(None);
         assert_eq!(dock.tag_category(), None);
+    }
+
+    #[test]
+    fn tab_in_the_tag_field_walks_the_categories_and_wraps() {
+        let mut dock = Dock::new();
+        let categories = [4, 9];
+        assert!(dock.cycle_tag_category(true, &categories));
+        assert_eq!(dock.tag_category(), Some(4));
+        assert!(dock.cycle_tag_category(true, &categories));
+        assert_eq!(dock.tag_category(), Some(9));
+        assert!(dock.cycle_tag_category(true, &categories));
+        assert_eq!(
+            dock.tag_category(),
+            None,
+            "after the last comes no category"
+        );
+        assert!(dock.cycle_tag_category(false, &categories));
+        assert_eq!(dock.tag_category(), Some(9), "Shift+Tab wraps to the last");
+        assert!(dock.cycle_tag_category(false, &categories));
+        assert_eq!(dock.tag_category(), Some(4));
+        assert!(dock.cycle_tag_category(false, &categories));
+        assert_eq!(dock.tag_category(), None);
+    }
+
+    #[test]
+    fn tab_without_categories_changes_nothing_and_an_unknown_one_counts_as_none() {
+        let mut dock = Dock::new();
+        dock.select_tag_category(Some(3));
+        assert!(!dock.cycle_tag_category(true, &[]));
+        assert_eq!(dock.tag_category(), Some(3));
+        assert!(dock.cycle_tag_category(true, &[5, 6]));
+        assert_eq!(dock.tag_category(), Some(5));
+        dock.select_tag_category(Some(3));
+        assert!(dock.cycle_tag_category(false, &[5, 6]));
+        assert_eq!(dock.tag_category(), Some(6));
     }
 
     #[test]

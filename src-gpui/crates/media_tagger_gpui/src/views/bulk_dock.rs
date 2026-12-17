@@ -201,6 +201,8 @@ struct EditorStamp {
     language: Option<Language>,
     /// The category the field works in.
     category: Option<i64>,
+    /// Tab and Shift+Tab in the field switch the category: there are categories.
+    tab_cycles: bool,
 }
 
 /// Structural layout mode of the bulk dock: any change between modes animates the
@@ -924,6 +926,23 @@ impl BulkDock {
             }
             TagEditorEvent::AddTag(tag) => self.with_view(cx, |dock, view| dock.add_tag(tag, view)),
             TagEditorEvent::RemoveTag(tag) => self.dock.remove_tag(tag),
+            TagEditorEvent::CycleScope { forward } => {
+                // As a choice on the switch: the field's scope follows in `apply`, so an
+                // open suggestion list searches again in the new category.
+                let categories: Vec<i64> = {
+                    let runtime = self.runtime.read(cx);
+                    let vocabulary = runtime.model().library().vocabulary();
+                    vocabulary
+                        .categories()
+                        .iter()
+                        .map(|category| category.id)
+                        .collect()
+                };
+                if self.dock.cycle_tag_category(*forward, &categories) {
+                    self.close_category_list(window, cx);
+                }
+                Vec::new()
+            }
         };
         self.run(effects, window, cx);
         self.apply(window, cx);
@@ -1259,6 +1278,7 @@ impl BulkDock {
                         removable: mode == TagMode::Single,
                         language: Some(language),
                         category: dock.tag_category(),
+                        tab_cycles: !view.library.vocabulary().categories().is_empty(),
                     },
                     view.group_key_draft().to_owned(),
                     Dock::group_controls_disabled(view),
@@ -1299,6 +1319,7 @@ impl BulkDock {
                     Some(id) => TagCategoryFilter::Category(id),
                 }),
                 category: None,
+                tab_cycles: stamp.tab_cycles,
             };
             self.editor_stamp = stamp;
             self.editor

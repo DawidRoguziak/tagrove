@@ -8,8 +8,8 @@ use crate::support::{asset, bounds, bulk_dock_helpers::dock, ctrl};
 use std::sync::Arc;
 
 use gpui::{
-    point, px, Entity, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
-    WindowHandle,
+    point, px, Entity, Focusable, Modifiers, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext, WindowHandle,
 };
 use media_tagger_client::{
     backend::{fake::Call, FakeBackend},
@@ -504,4 +504,151 @@ fn a_long_category_list_is_capped_and_scrolls(cx: &mut TestAppContext) {
         Some(39)
     );
     assert!(!dock.read_with(&cx, |dock, _| dock.category_list_open()));
+}
+
+fn category(dock: &Entity<BulkDock>, cx: &VisualTestContext) -> Option<i64> {
+    dock.read_with(cx, |dock, _| dock.dock().tag_category())
+}
+
+fn suggestions(dock: &Entity<BulkDock>, cx: &VisualTestContext) -> Vec<String> {
+    dock.read_with(cx, |dock, cx| {
+        dock.editor()
+            .read(cx)
+            .combobox()
+            .items()
+            .iter()
+            .map(|item| item.value.clone())
+            .collect()
+    })
+}
+
+fn field_focused(dock: &Entity<BulkDock>, cx: &mut VisualTestContext) -> bool {
+    let editor = dock.read_with(cx, |dock, _| dock.editor().clone());
+    cx.update(|window, cx| {
+        let handle = editor.read(cx).focus_handle(cx);
+        handle.is_focused(window)
+    })
+}
+
+fn focus_field(fixture: &Fixture, dock: &Entity<BulkDock>, cx: &mut VisualTestContext) {
+    let editor = dock.read_with(cx, |dock, _| dock.editor().clone());
+    cx.update(|window, cx| editor.update(cx, |editor, cx| editor.focus(window, cx)));
+    settle(fixture, cx);
+}
+
+/// Tab and Shift+Tab in the tag field walk the categories in the switch's order and wrap;
+/// the focus and the draft stay in the field, and the switch shows the choice.
+#[gpui::test]
+fn tab_in_the_tag_field_switches_the_category(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(2);
+    let (_window, mut cx, dock) = open(&fixture, cx);
+    let control = dock.read_with(&cx, |dock, _| dock.category_control().clone());
+    focus_field(&fixture, &dock, &mut cx);
+    cx.simulate_input("pi");
+    settle(&fixture, &mut cx);
+
+    for expected in [Some(10), Some(11), None] {
+        cx.simulate_keystrokes("tab");
+        settle(&fixture, &mut cx);
+        assert_eq!(category(&dock, &cx), expected);
+        assert!(
+            field_focused(&dock, &mut cx),
+            "the focus stays in the field"
+        );
+    }
+    cx.simulate_keystrokes("shift-tab");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        category(&dock, &cx),
+        Some(11),
+        "Shift+Tab wraps to the last"
+    );
+    assert!(field_focused(&dock, &mut cx));
+    assert_eq!(scope(&dock, &cx), Some(TagCategoryFilter::Category(11)));
+    assert_eq!(
+        control.read_with(&cx, |control, _| control
+            .value()
+            .map(|value| value.to_string())),
+        Some("11".to_owned())
+    );
+    assert_eq!(
+        dock.read_with(&cx, |dock, cx| dock.editor().read(cx).draft(cx).to_owned()),
+        "pi",
+        "the draft stays"
+    );
+}
+
+/// An open suggestion list searches again in the category Tab switched to.
+#[gpui::test]
+fn tab_refreshes_an_open_suggestion_list(cx: &mut TestAppContext) {
+    let active = |dock: &Entity<BulkDock>, cx: &VisualTestContext| {
+        dock.read_with(cx, |dock, cx| dock.editor().read(cx).combobox().active())
+    };
+    let fixture = Fixture::library(2);
+    let (_window, mut cx, dock) = open(&fixture, cx);
+    focus_field(&fixture, &dock, &mut cx);
+    cx.simulate_input("e");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        suggestions(&dock, &cx),
+        ["eagle"],
+        "the tags without a category"
+    );
+    cx.simulate_keystrokes("down");
+    settle(&fixture, &mut cx);
+    assert_eq!(active(&dock, &cx), Some(0), "the user moved into the list");
+    assert!(dock.read_with(&cx, |dock, cx| dock.editor().read(cx).combobox().popup()));
+
+    cx.simulate_keystrokes("tab");
+    settle(&fixture, &mut cx);
+    assert_eq!(category(&dock, &cx), Some(10));
+    assert!(dock.read_with(&cx, |dock, cx| dock.editor().read(cx).combobox().popup()));
+    assert_eq!(
+        suggestions(&dock, &cx),
+        ["erin"],
+        "the tags of the new category"
+    );
+    assert_eq!(
+        active(&dock, &cx),
+        None,
+        "Tab switched the category and picked nothing"
+    );
+
+    cx.simulate_keystrokes("shift-tab");
+    settle(&fixture, &mut cx);
+    assert_eq!(category(&dock, &cx), None);
+    assert_eq!(suggestions(&dock, &cx), ["eagle"]);
+}
+
+/// With the list switch (more than four categories) Tab in the field walks the same way.
+#[gpui::test]
+fn tab_switches_the_category_with_the_list_switch(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(6);
+    let (_window, mut cx, dock) = open(&fixture, cx);
+    focus_field(&fixture, &dock, &mut cx);
+    cx.simulate_keystrokes("shift-tab");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        category(&dock, &cx),
+        Some(15),
+        "Shift+Tab from none: the last"
+    );
+    cx.simulate_keystrokes("tab");
+    settle(&fixture, &mut cx);
+    assert_eq!(category(&dock, &cx), None);
+    assert!(field_focused(&dock, &mut cx));
+    assert!(!dock.read_with(&cx, |dock, _| dock.category_list_open()));
+}
+
+/// Without categories Tab leaves the field as before.
+#[gpui::test]
+fn without_categories_tab_leaves_the_tag_field(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(0);
+    let (_window, mut cx, dock) = open(&fixture, cx);
+    focus_field(&fixture, &dock, &mut cx);
+    assert!(field_focused(&dock, &mut cx));
+    cx.simulate_keystrokes("tab");
+    settle(&fixture, &mut cx);
+    assert!(!field_focused(&dock, &mut cx), "Tab moved the focus on");
+    assert_eq!(category(&dock, &cx), None);
 }

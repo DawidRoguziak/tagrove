@@ -1707,6 +1707,7 @@ impl LightboxView {
                 placement: SuggestionPlacement::default(),
                 scope: Some(field.filter()),
                 category: field.category(),
+                tab_cycles: false,
             }
         };
         let general = EditorStamp {
@@ -2257,6 +2258,8 @@ impl LightboxView {
                     self.command(LightboxCommand::SaveTags(tags), cx);
                 }
             }
+            // The lightbox has a field per category; Tab moves between them.
+            TagEditorEvent::CycleScope { .. } => {}
         }
         self.apply(window, cx);
         self.after_change(window, cx);

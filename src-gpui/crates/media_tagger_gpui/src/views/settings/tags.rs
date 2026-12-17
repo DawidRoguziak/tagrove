@@ -1340,6 +1340,7 @@ impl SettingsView {
                     scope: None,
                     category: None,
                     leading_icon: Some(IconName::Link),
+                    tab_cycles: false,
                 };
                 parts
                     .meta
@@ -1484,7 +1485,7 @@ impl SettingsView {
                 TagEditorEvent::RemoveTag(name) => {
                     view.tags_command(TagsCommand::RemoveMetaTag(name.clone()), cx);
                 }
-                TagEditorEvent::DraftChanged(_) => {}
+                TagEditorEvent::DraftChanged(_) | TagEditorEvent::CycleScope { .. } => {}
             },
         ));
         let name_focus = name.read(cx).focus_handle(cx);

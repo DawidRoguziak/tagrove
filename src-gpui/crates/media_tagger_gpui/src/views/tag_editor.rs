@@ -48,7 +48,7 @@ use crate::{
     runtime::Runtime,
     ui::{
         button::Button,
-        motion,
+        layers, motion,
         scrollbar::{OverlayScrollbar, ScrollArea},
         tag_chip::{icon_of, looks_of, option_decor, show_icons, OptionDecor, TagChip, TagLook},
         text_input::{actions as field_actions, TextInput, TextInputEvent},
@@ -88,6 +88,10 @@ pub struct TagEditorProps {
     pub category: Option<i64>,
     /// An icon inside the field, before the text (the tag dialog's meta-tag field).
     pub leading_icon: Option<IconName>,
+    /// Tab and Shift+Tab in the field ask the owner for the next or the previous scope
+    /// ([`TagEditorEvent::CycleScope`]) instead of moving the focus (the bulk dock's
+    /// field with categories). `false`: they move the focus as anywhere else.
+    pub tab_cycles: bool,
 }
 
 /// What the editor asks of its owner.
@@ -100,6 +104,10 @@ pub enum TagEditorEvent {
     AddTag(String),
     /// A chip's remove button (`onRemoveTag`).
     RemoveTag(String),
+    /// Tab (`forward`) or Shift+Tab in the field while [`TagEditorProps::tab_cycles`]:
+    /// the owner switches the field to the next or the previous scope. The focus and
+    /// the draft stay; an open suggestion list searches again in the new scope.
+    CycleScope { forward: bool },
 }
 
 /// A debug selector of an editor: `base` for the plain names, `base:<id>` for the field
@@ -281,6 +289,17 @@ impl TagEditor {
 
     pub fn props(&self) -> &TagEditorProps {
         &self.props
+    }
+
+    /// Tab or Shift+Tab in the field: the owner's next scope while
+    /// [`TagEditorProps::tab_cycles`] (and the field takes input), otherwise the key
+    /// goes on to the layer stack, which moves the focus.
+    fn cycle_scope(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if self.props.tab_cycles && !self.editing_disabled() {
+            cx.emit(TagEditorEvent::CycleScope { forward });
+        } else {
+            cx.propagate();
+        }
     }
 
     /// The field's session.
@@ -761,6 +780,13 @@ impl Render for TagEditor {
                 if !this.key(ComboboxKey::Escape, window, cx) {
                     cx.propagate();
                 }
+            }))
+            // Ahead of the layer stack's own Tab, which the window's root handles.
+            .on_action(cx.listener(|this, _: &layers::FocusNext, _, cx| {
+                this.cycle_scope(true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &layers::FocusPrevious, _, cx| {
+                this.cycle_scope(false, cx);
             }))
             .capture_action(cx.listener(|this, _: &field_actions::Up, window, cx| {
                 if this.key(ComboboxKey::Up, window, cx) {

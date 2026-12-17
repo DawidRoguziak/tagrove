@@ -227,7 +227,132 @@ fn decode_full(source_path: &Path) -> anyhow::Result<image::DynamicImage> {
     Ok(image)
 }
 
+/// A picture is flat when at least this share of its pixels falls inside one
+/// luma window of [`FLAT_LUMA_WINDOW`] levels: a black frame, a white flash or a
+/// single colour (ADR 0089).
+pub const FLAT_FRAME_SHARE: f64 = 0.80;
+/// Width of the luma window of [`is_flat_frame`], in levels of 0 to 255.
+pub const FLAT_LUMA_WINDOW: usize = 25;
+/// Frames of a GIF looked at (the first one included) for one that is not flat.
+pub const GIF_FLAT_SEARCH_FRAMES: usize = 300;
+/// Canvas pixels decoded by one GIF search (the first frame included). A large
+/// GIF that is flat on every frame ends the search long before 300 frames.
+pub const GIF_FLAT_SEARCH_PIXELS: u64 = 200_000_000;
+/// Time one GIF search may take, measured from its start.
+pub const GIF_FLAT_SEARCH_TIME: Duration = Duration::from_secs(3);
+/// Pixels read from a full-size GIF frame to decide it is flat.
+const FLAT_SAMPLE_PIXELS: u64 = 65_536;
+
+/// The three bounds of a GIF frame search; the search stops at the first one
+/// reached and the caller keeps frame 1.
+#[derive(Debug, Clone, Copy)]
+struct GifSearchBudget {
+    frames: usize,
+    pixels: u64,
+    time: Duration,
+}
+
+impl GifSearchBudget {
+    const DEFAULT: Self = Self {
+        frames: GIF_FLAT_SEARCH_FRAMES,
+        pixels: GIF_FLAT_SEARCH_PIXELS,
+        time: GIF_FLAT_SEARCH_TIME,
+    };
+}
+
+/// Which frame a thumbnail was drawn from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameChoice {
+    /// The first frame, the only candidate or one that is not flat.
+    First,
+    /// A later frame, because the first one was flat.
+    Later,
+    /// Every frame tried was flat (or the search ended early): the first frame.
+    FlatFallback,
+}
+
+/// True when the picture is flat: at least [`FLAT_FRAME_SHARE`] of its pixels
+/// have a Rec.601 luma within one window of [`FLAT_LUMA_WINDOW`] levels. An
+/// empty picture is not flat. The comparison is on integers, so a share of
+/// exactly 80 % counts as flat.
+pub fn is_flat_frame(image: &image::RgbImage) -> bool {
+    let total = u64::from(image.width()) * u64::from(image.height());
+    let mut histogram = [0u64; 256];
+    for pixel in image.pixels() {
+        let [red, green, blue] = pixel.0;
+        histogram[luma_bin(red, green, blue)] += 1;
+    }
+    histogram_is_flat(&histogram, total)
+}
+
+/// Rec.601 luma of a pixel, rounded, as a histogram bin (0 to 255).
+fn luma_bin(red: u8, green: u8, blue: u8) -> usize {
+    ((299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue) + 500) / 1000) as usize
+}
+
+/// The flat rule on a luma histogram of `total` pixels.
+fn histogram_is_flat(histogram: &[u64; 256], total: u64) -> bool {
+    if total == 0 {
+        return false;
+    }
+    let mut window: u64 = histogram[..FLAT_LUMA_WINDOW].iter().sum();
+    let mut best = window;
+    for start in 1..=(256 - FLAT_LUMA_WINDOW) {
+        window = window - histogram[start - 1] + histogram[start + FLAT_LUMA_WINDOW - 1];
+        best = best.max(window);
+    }
+    let permille = (FLAT_FRAME_SHARE * 1000.0).round() as u64;
+    best * 1000 >= total * permille
+}
+
+/// The flat rule on a strided sample of the part of a full-size frame the
+/// thumbnail shows (the top-biased square of a tall frame, else the whole
+/// frame; see [`thumbnail_of`]), so a frame that is flat is rejected without
+/// building its thumbnail. The sample is a grid with
+/// the same step on both axes (a linear stride could line up with the width and
+/// read one column). The step is the smallest that keeps the sample within
+/// [`FLAT_SAMPLE_PIXELS`] pixels, so a region up to that size is read whole.
+/// Alpha is ignored, as in the thumbnail. A sample is a prefilter: a frame it
+/// finds flat is skipped, one it finds varied is confirmed on its thumbnail.
+fn sample_is_flat(frame: &image::RgbaImage) -> bool {
+    let (frame_width, frame_height) = frame.dimensions();
+    // The region `thumbnail_of` draws from.
+    let (left, top, width, height) = match top_biased_square_crop_rect(frame_width, frame_height) {
+        Some((x, y, size)) => (x, y, size, size),
+        None => (0, 0, frame_width, frame_height),
+    };
+    let pixels = u64::from(width) * u64::from(height);
+    let mut step = 1usize;
+    while pixels.div_ceil((step * step) as u64) > FLAT_SAMPLE_PIXELS {
+        step += 1;
+    }
+    // An odd step does not line up with the stripes of period 2, and each
+    // sampled row starts one column further on, so a periodic pattern is not
+    // read at one phase.
+    step |= 1;
+    let mut histogram = [0u64; 256];
+    let mut total = 0u64;
+    for (row, y) in (0..height).step_by(step).enumerate() {
+        for x in (row % step..width as usize).step_by(step) {
+            let [red, green, blue, _] = frame.get_pixel(left + x as u32, top + y).0;
+            histogram[luma_bin(red, green, blue)] += 1;
+            total += 1;
+        }
+    }
+    histogram_is_flat(&histogram, total)
+}
+
 pub fn create_image_thumb(source_path: &Path, target_path: &Path) -> anyhow::Result<()> {
+    render_image_thumb(source_path, target_path).map(|_| ())
+}
+
+/// Renders the thumbnail of a picture and reports the frame it was drawn from.
+///
+/// A GIF is recognized by its signature, not by the extension or the media
+/// kind: this function is the one entry point for every picture, and a
+/// mislabelled file must be handled by what it contains. Any other picture is
+/// drawn exactly as before and reports [`FrameChoice::First`].
+pub fn render_image_thumb(source_path: &Path, target_path: &Path) -> anyhow::Result<FrameChoice> {
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -238,29 +363,111 @@ pub fn create_image_thumb(source_path: &Path, target_path: &Path) -> anyhow::Res
         None
     };
     // Both decoders return the image in its displayed orientation, so the
-    // tall-image crop below is decided on the displayed size.
-    let image = match scaled {
-        Some(image) => image,
-        None => decode_full(source_path)?,
-    };
-    // The source is already near the target size after a scaled decode, so a
-    // cheap filter is enough; `thumbnail` uses its own fast area sampling.
-    let thumb =
-        if let Some((x, y, size)) = top_biased_square_crop_rect(image.width(), image.height()) {
-            image
-                .crop_imm(x, y, size, size)
-                .resize_exact(IMAGE_THUMB_SIZE, IMAGE_THUMB_SIZE, FilterType::Triangle)
-                .to_rgb8()
-        } else {
-            image
-                .thumbnail(IMAGE_THUMB_SIZE, IMAGE_THUMB_SIZE)
-                .to_rgb8()
+    // tall-image crop below is decided on the displayed size. The full-size
+    // picture is dropped here: a GIF search must not hold it.
+    let mut thumb = {
+        let image = match scaled {
+            Some(image) => image,
+            None => decode_full(source_path)?,
         };
+        thumbnail_of(&image)
+    };
+    let mut choice = FrameChoice::First;
+    if is_flat_frame_candidate(source_path, &thumb)? {
+        // Frame 1 stays the fallback; a later frame replaces it only when it is
+        // not flat itself.
+        choice = FrameChoice::FlatFallback;
+        if let Some(later) = first_non_flat_gif_frame(source_path) {
+            thumb = later;
+            choice = FrameChoice::Later;
+        }
+    }
     let temporary = temporary_thumb_path(target_path);
     let _ = fs::remove_file(&temporary);
     thumb.save_with_format(&temporary, image::ImageFormat::Jpeg)?;
     publish_thumbnail(&temporary, target_path)?;
-    Ok(())
+    Ok(choice)
+}
+
+/// The thumbnail rule of every picture: a square crop of the top of a tall
+/// image, otherwise the whole picture scaled into the thumbnail box.
+fn thumbnail_of(image: &image::DynamicImage) -> image::RgbImage {
+    // The source is already near the target size after a scaled decode, so a
+    // cheap filter is enough; `thumbnail` uses its own fast area sampling.
+    if let Some((x, y, size)) = top_biased_square_crop_rect(image.width(), image.height()) {
+        image
+            .crop_imm(x, y, size, size)
+            .resize_exact(IMAGE_THUMB_SIZE, IMAGE_THUMB_SIZE, FilterType::Triangle)
+            .to_rgb8()
+    } else {
+        image
+            .thumbnail(IMAGE_THUMB_SIZE, IMAGE_THUMB_SIZE)
+            .to_rgb8()
+    }
+}
+
+fn is_gif(source_path: &Path) -> std::io::Result<bool> {
+    let mut magic = [0u8; 4];
+    let read = fs::File::open(source_path)?.read(&mut magic)?;
+    Ok(read == 4 && &magic == b"GIF8")
+}
+
+/// Only a GIF whose first thumbnail is flat is searched; the signature is
+/// read after the cheap flat check, so other pictures pay one small read at most.
+fn is_flat_frame_candidate(source_path: &Path, thumb: &image::RgbImage) -> std::io::Result<bool> {
+    Ok(is_flat_frame(thumb) && is_gif(source_path)?)
+}
+
+/// The thumbnail of the first frame after the first that is not flat, within
+/// the default [`GifSearchBudget`]. `None` keeps frame 1.
+fn first_non_flat_gif_frame(source_path: &Path) -> Option<image::RgbImage> {
+    first_non_flat_gif_frame_within(source_path, GifSearchBudget::DEFAULT)
+}
+
+/// The search over the composited animation. It stops, and returns `None`,
+/// when every frame is flat, a bound of `budget` is reached before the next
+/// frame is decoded (frames, canvas pixels with frame 1 counted, elapsed time),
+/// the picture is over the decode budget or the stream fails.
+///
+/// A frame is first tested on a strided sample of the full canvas; the
+/// thumbnail is built only for a frame that passes, and the final decision is
+/// `is_flat_frame` on that thumbnail, so the result matches the detector on
+/// the picture that is shown.
+fn first_non_flat_gif_frame_within(
+    source_path: &Path,
+    budget: GifSearchBudget,
+) -> Option<image::RgbImage> {
+    use image::AnimationDecoder;
+
+    let started = Instant::now();
+    let file = fs::File::open(source_path).ok()?;
+    let decoder = image::codecs::gif::GifDecoder::new(BufReader::new(file)).ok()?;
+    let (width, height) = image::ImageDecoder::dimensions(&decoder);
+    if exceeds_decode_budget(width, height) {
+        return None;
+    }
+    let canvas = u64::from(width) * u64::from(height);
+    let mut decoded_pixels = 0u64;
+    let mut frames = decoder.into_frames().take(budget.frames).enumerate();
+    loop {
+        if started.elapsed() >= budget.time || decoded_pixels + canvas > budget.pixels {
+            return None;
+        }
+        let (index, frame) = frames.next()?;
+        let frame = frame.ok()?;
+        decoded_pixels += canvas;
+        if index == 0 {
+            continue;
+        }
+        let frame = frame.into_buffer();
+        if sample_is_flat(&frame) {
+            continue;
+        }
+        let thumb = thumbnail_of(&image::DynamicImage::ImageRgba8(frame));
+        if !is_flat_frame(&thumb) {
+            return Some(thumb);
+        }
+    }
 }
 
 fn top_biased_square_crop_rect(width: u32, height: u32) -> Option<(u32, u32, u32)> {
@@ -731,9 +938,12 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::write_oriented;
     use super::{
-        create_video_thumb, exceeds_decode_budget, parse_duration_ms_from_ffmpeg_stderr,
-        parse_duration_ms_from_ffprobe_stdout, probe_video_duration_ms, resolve_video_seek_seconds,
-        thumb_target, top_biased_square_crop_rect, Orientation, SourceVersion, MAX_DECODE_PIXELS,
+        create_video_thumb, exceeds_decode_budget, first_non_flat_gif_frame_within, is_flat_frame,
+        is_gif, parse_duration_ms_from_ffmpeg_stderr, parse_duration_ms_from_ffprobe_stdout,
+        probe_video_duration_ms, render_image_thumb, resolve_video_seek_seconds, sample_is_flat,
+        temporary_thumb_path, thumb_target, thumbnail_of, top_biased_square_crop_rect, FrameChoice,
+        GifSearchBudget, Orientation, SourceVersion, FLAT_LUMA_WINDOW, GIF_FLAT_SEARCH_FRAMES,
+        GIF_FLAT_SEARCH_PIXELS, GIF_FLAT_SEARCH_TIME, MAX_DECODE_PIXELS,
     };
 
     #[test]
@@ -1477,5 +1687,422 @@ mod tests {
             probe_video_duration_ms(&ffmpeg, &dir.path().join("missing.mp4")),
             None
         );
+    }
+
+    fn rgb_filled(width: u32, height: u32, color: [u8; 3]) -> image::RgbImage {
+        image::RgbImage::from_pixel(width, height, image::Rgb(color))
+    }
+
+    /// 10 x 10 picture: `share` pixels grey 100, the rest grey 200 (two
+    /// windows 100 levels apart).
+    fn two_grey_levels(share: usize) -> image::RgbImage {
+        let mut image = rgb_filled(10, 10, [200, 200, 200]);
+        for (index, pixel) in image.pixels_mut().enumerate() {
+            if index < share {
+                *pixel = image::Rgb([100, 100, 100]);
+            }
+        }
+        image
+    }
+
+    fn horizontal_gradient(width: u32, height: u32) -> image::RgbImage {
+        image::RgbImage::from_fn(width, height, |x, _| {
+            let level = (x * 255 / (width - 1)) as u8;
+            image::Rgb([level, level, level])
+        })
+    }
+
+    #[test]
+    fn black_white_and_single_colour_pictures_are_flat() {
+        assert!(is_flat_frame(&rgb_filled(40, 30, [0, 0, 0])));
+        assert!(is_flat_frame(&rgb_filled(40, 30, [255, 255, 255])));
+        assert!(is_flat_frame(&rgb_filled(40, 30, [20, 140, 200])));
+    }
+
+    #[test]
+    fn an_empty_picture_is_not_flat() {
+        assert!(!is_flat_frame(&image::RgbImage::new(0, 0)));
+        assert!(!is_flat_frame(&image::RgbImage::new(0, 10)));
+    }
+
+    #[test]
+    fn eighty_percent_in_one_luma_window_is_the_flat_boundary() {
+        assert!(!is_flat_frame(&two_grey_levels(79)), "79 %");
+        assert!(is_flat_frame(&two_grey_levels(80)), "80 %");
+        assert!(is_flat_frame(&two_grey_levels(81)), "81 %");
+        assert!(
+            is_flat_frame(&two_grey_levels(20)),
+            "the 80 % may be the bright level"
+        );
+        assert!(!is_flat_frame(&two_grey_levels(21)), "79 % bright");
+    }
+
+    #[test]
+    fn the_luma_window_is_25_levels_wide() {
+        let mut spread = rgb_filled(10, 10, [0, 0, 0]);
+        for (index, pixel) in spread.pixels_mut().enumerate() {
+            let level = if index < 50 {
+                100
+            } else {
+                100 + (FLAT_LUMA_WINDOW as u8 - 1)
+            };
+            *pixel = image::Rgb([level, level, level]);
+        }
+        assert!(
+            is_flat_frame(&spread),
+            "levels 100 and 124 share one window"
+        );
+        for pixel in spread.pixels_mut().skip(50) {
+            *pixel = image::Rgb([125, 125, 125]);
+        }
+        assert!(!is_flat_frame(&spread), "levels 100 and 125 do not");
+    }
+
+    #[test]
+    fn a_letterboxed_picture_is_not_flat() {
+        // Black bars cover 35 % of the rows around a full-range picture.
+        let content = horizontal_gradient(100, 100);
+        let mut framed = rgb_filled(100, 100, [0, 0, 0]);
+        for y in 18..83 {
+            for x in 0..100 {
+                framed.put_pixel(x, y, *content.get_pixel(x, y));
+            }
+        }
+        assert!(!is_flat_frame(&framed));
+    }
+
+    #[test]
+    fn a_dark_scene_with_a_bright_object_is_not_flat() {
+        let mut scene = rgb_filled(100, 100, [3, 3, 3]);
+        for y in 20..80 {
+            for x in 20..70 {
+                scene.put_pixel(x, y, image::Rgb([250, 240, 230]));
+            }
+        }
+        // 30 % of the pixels are bright, 70 % dark.
+        assert!(!is_flat_frame(&scene));
+    }
+
+    #[test]
+    fn an_ordinary_picture_is_not_flat() {
+        assert!(!is_flat_frame(&horizontal_gradient(256, 64)));
+    }
+
+    fn write_gif(path: &std::path::Path, frames: &[image::RgbImage]) {
+        let file = std::fs::File::create(path).unwrap();
+        let mut encoder = image::codecs::gif::GifEncoder::new_with_speed(file, 30);
+        encoder
+            .set_repeat(image::codecs::gif::Repeat::Infinite)
+            .unwrap();
+        for frame in frames {
+            let rgba = image::DynamicImage::ImageRgb8(frame.clone()).to_rgba8();
+            encoder.encode_frame(image::Frame::new(rgba)).unwrap();
+        }
+    }
+
+    fn rendered(frames: &[image::RgbImage]) -> (FrameChoice, image::RgbImage, Vec<u8>) {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("clip.gif");
+        write_gif(&source, frames);
+        let target = dir.path().join("thumbs/clip.jpg");
+        let choice = render_image_thumb(&source, &target).unwrap();
+        assert!(
+            !temporary_thumb_path(&target).exists(),
+            "temporary file left behind"
+        );
+        let bytes = std::fs::read(&target).unwrap();
+        let thumb = image::open(&target).unwrap().to_rgb8();
+        (choice, thumb, bytes)
+    }
+
+    /// Left half red, right half white: a frame that is not flat.
+    fn red_and_white(size: u32) -> image::RgbImage {
+        image::RgbImage::from_fn(size, size, |x, _| {
+            if x < size / 2 {
+                image::Rgb([255, 0, 0])
+            } else {
+                image::Rgb([255, 255, 255])
+            }
+        })
+    }
+
+    /// The pixel in the middle of the left half.
+    fn centre(image: &image::RgbImage) -> [u8; 3] {
+        image.get_pixel(image.width() / 4, image.height() / 2).0
+    }
+
+    fn is_reddish(pixel: [u8; 3]) -> bool {
+        pixel[0] > 200 && pixel[1] < 60 && pixel[2] < 60
+    }
+
+    #[test]
+    fn a_gif_that_starts_black_takes_its_first_red_frame() {
+        let black = rgb_filled(64, 64, [0, 0, 0]);
+        let red = red_and_white(64);
+        let (choice, thumb, _) = rendered(&[black.clone(), black, red]);
+        assert_eq!(choice, FrameChoice::Later);
+        assert!(is_reddish(centre(&thumb)), "{:?}", centre(&thumb));
+    }
+
+    #[test]
+    fn an_all_black_gif_falls_back_to_the_first_frame() {
+        let black = rgb_filled(64, 64, [0, 0, 0]);
+        let (choice, thumb, bytes) = rendered(&[black.clone(), black.clone(), black.clone()]);
+        assert_eq!(choice, FrameChoice::FlatFallback);
+        assert!(centre(&thumb).iter().all(|channel| *channel < 20));
+        // The fallback is the picture a one-frame GIF gives.
+        let (_, _, single) = rendered(&[black]);
+        assert_eq!(bytes, single);
+    }
+
+    #[test]
+    fn the_gif_search_stops_after_its_frame_budget() {
+        let black = rgb_filled(16, 16, [0, 0, 0]);
+        let red = red_and_white(16);
+        // The last frame inside the budget is frame 300 (index 299).
+        let mut inside = vec![black.clone(); GIF_FLAT_SEARCH_FRAMES - 1];
+        inside.push(red.clone());
+        let (choice, thumb, _) = rendered(&inside);
+        assert_eq!(choice, FrameChoice::Later);
+        assert!(is_reddish(centre(&thumb)));
+
+        let mut beyond = vec![black; GIF_FLAT_SEARCH_FRAMES];
+        beyond.push(red);
+        let (choice, thumb, _) = rendered(&beyond);
+        assert_eq!(choice, FrameChoice::FlatFallback);
+        assert!(centre(&thumb).iter().all(|channel| *channel < 20));
+    }
+
+    #[test]
+    fn a_gif_with_a_picture_on_its_first_frame_is_drawn_from_it() {
+        let picture = horizontal_gradient(64, 64);
+        let red = red_and_white(64);
+        let (choice, thumb, bytes) = rendered(&[picture.clone(), red]);
+        assert_eq!(choice, FrameChoice::First);
+        assert!(!is_reddish(centre(&thumb)));
+        let (_, _, single) = rendered(&[picture]);
+        assert_eq!(
+            bytes, single,
+            "later frames do not change the first-frame thumbnail"
+        );
+    }
+
+    #[test]
+    fn a_flat_picture_that_is_not_a_gif_is_drawn_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("black.png");
+        rgb_filled(64, 64, [0, 0, 0]).save(&source).unwrap();
+        let target = dir.path().join("thumbs/black.jpg");
+        assert_eq!(
+            render_image_thumb(&source, &target).unwrap(),
+            FrameChoice::First
+        );
+        assert!(target.exists());
+    }
+
+    #[test]
+    fn a_gif_signature_is_recognized_by_its_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let gif = dir.path().join("renamed.png");
+        write_gif(&gif, &[rgb_filled(8, 8, [1, 2, 3])]);
+        assert!(is_gif(&gif).unwrap());
+        let other = dir.path().join("other.gif");
+        rgb_filled(8, 8, [1, 2, 3])
+            .save_with_format(&other, image::ImageFormat::Png)
+            .unwrap();
+        assert!(!is_gif(&other).unwrap());
+    }
+
+    fn gif_with_frames(frames: &[image::RgbImage]) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("clip.gif");
+        write_gif(&source, frames);
+        (dir, source)
+    }
+
+    fn budget(frames: usize, pixels: u64, time: std::time::Duration) -> GifSearchBudget {
+        GifSearchBudget {
+            frames,
+            pixels,
+            time,
+        }
+    }
+
+    #[test]
+    fn the_default_gif_search_budget_is_the_documented_one() {
+        let default = GifSearchBudget::DEFAULT;
+        assert_eq!(default.frames, GIF_FLAT_SEARCH_FRAMES);
+        assert_eq!(default.pixels, GIF_FLAT_SEARCH_PIXELS);
+        assert_eq!(default.time, GIF_FLAT_SEARCH_TIME);
+    }
+
+    #[test]
+    fn the_gif_search_stops_after_its_pixel_budget() {
+        // Four black frames, then a frame that is not flat (index 4).
+        let black = rgb_filled(64, 64, [0, 0, 0]);
+        let frames = [
+            black.clone(),
+            black.clone(),
+            black.clone(),
+            black,
+            red_and_white(64),
+        ];
+        let (_dir, source) = gif_with_frames(&frames);
+        let frame_pixels = 64 * 64;
+        let long = std::time::Duration::from_secs(60);
+        // Room for five frames reaches the last one.
+        let found = first_non_flat_gif_frame_within(&source, budget(300, 5 * frame_pixels, long));
+        assert!(found.is_some_and(|thumb| is_reddish(centre(&thumb))));
+        // Room for four does not: the search ends before it decodes frame 5.
+        assert!(
+            first_non_flat_gif_frame_within(&source, budget(300, 5 * frame_pixels - 1, long))
+                .is_none()
+        );
+        assert!(
+            first_non_flat_gif_frame_within(&source, budget(300, 0, long)).is_none(),
+            "frame 1 counts against the pixel budget"
+        );
+    }
+
+    #[test]
+    fn the_gif_search_stops_when_its_time_is_up() {
+        let (_dir, source) = gif_with_frames(&[rgb_filled(32, 32, [0, 0, 0]), red_and_white(32)]);
+        let found = first_non_flat_gif_frame_within(
+            &source,
+            budget(300, u64::MAX, std::time::Duration::ZERO),
+        );
+        assert!(found.is_none());
+        let found = first_non_flat_gif_frame_within(&source, GifSearchBudget::DEFAULT);
+        assert!(found.is_some());
+    }
+
+    #[test]
+    fn the_gif_search_stops_after_its_frame_count() {
+        let (_dir, source) = gif_with_frames(&[
+            rgb_filled(32, 32, [0, 0, 0]),
+            rgb_filled(32, 32, [0, 0, 0]),
+            red_and_white(32),
+        ]);
+        let long = std::time::Duration::from_secs(60);
+        assert!(first_non_flat_gif_frame_within(&source, budget(2, u64::MAX, long)).is_none());
+        assert!(first_non_flat_gif_frame_within(&source, budget(3, u64::MAX, long)).is_some());
+    }
+
+    fn rgba_of(image: &image::RgbImage) -> image::RgbaImage {
+        image::DynamicImage::ImageRgb8(image.clone()).to_rgba8()
+    }
+
+    #[test]
+    fn the_sample_check_agrees_with_the_detector_on_representative_frames() {
+        let mut dark_scene = rgb_filled(1000, 1000, [3, 3, 3]);
+        for y in 200..800 {
+            for x in 200..700 {
+                dark_scene.put_pixel(x, y, image::Rgb([250, 240, 230]));
+            }
+        }
+        let content = horizontal_gradient(1000, 1000);
+        let mut letterbox = rgb_filled(1000, 1000, [0, 0, 0]);
+        for y in 180..830 {
+            for x in 0..1000 {
+                letterbox.put_pixel(x, y, *content.get_pixel(x, y));
+            }
+        }
+        // Larger than the sample, so the step is above 1; and an odd size.
+        let frames = [
+            ("black", rgb_filled(1000, 1000, [0, 0, 0])),
+            ("white", rgb_filled(1000, 1000, [255, 255, 255])),
+            ("one colour", rgb_filled(999, 777, [20, 140, 200])),
+            ("gradient", content),
+            ("letterbox", letterbox),
+            ("dark scene", dark_scene),
+            ("small black", rgb_filled(40, 30, [0, 0, 0])),
+            ("79 %", two_grey_levels(79)),
+            ("80 %", two_grey_levels(80)),
+            ("81 %", two_grey_levels(81)),
+        ];
+        for (name, frame) in &frames {
+            assert_eq!(
+                sample_is_flat(&rgba_of(frame)),
+                is_flat_frame(frame),
+                "{name}"
+            );
+        }
+    }
+
+    /// A tall frame (ratio 2): the shown crop is the top square from row 96.
+    fn tall_frame(
+        width: u32,
+        crop_color: impl Fn(u32, u32) -> [u8; 3],
+        outside: [u8; 3],
+    ) -> image::RgbaImage {
+        let height = width * 2;
+        let (_, top, size) = top_biased_square_crop_rect(width, height).unwrap();
+        image::RgbaImage::from_fn(width, height, |x, y| {
+            let [r, g, b] = if (top..top + size).contains(&y) {
+                crop_color(x, y - top)
+            } else {
+                outside
+            };
+            image::Rgba([r, g, b, 255])
+        })
+    }
+
+    #[test]
+    fn the_sample_covers_the_crop_a_tall_frame_shows() {
+        let width = 300;
+        // The crop is a gradient, the rest of the canvas black (60 % of it):
+        // the canvas is flat, the thumbnail is not, so the frame is kept.
+        let varied = tall_frame(
+            width,
+            |x, _| {
+                let level = (x * 255 / (width - 1)) as u8;
+                [level, level, level]
+            },
+            [0, 0, 0],
+        );
+        assert!(!sample_is_flat(&varied));
+        let thumb = thumbnail_of(&image::DynamicImage::ImageRgba8(varied));
+        assert!(!is_flat_frame(&thumb));
+        // The crop is one colour, the rest of the canvas a gradient: the
+        // thumbnail is flat, and the sample agrees.
+        let outside_noise = tall_frame(width, |_, _| [9, 9, 9], [200, 10, 10]);
+        let flat = tall_frame(width, |_, _| [9, 9, 9], [0, 0, 0]);
+        for frame in [flat, outside_noise] {
+            let thumb = thumbnail_of(&image::DynamicImage::ImageRgba8(frame.clone()));
+            assert!(is_flat_frame(&thumb));
+            assert!(sample_is_flat(&frame));
+        }
+        // Large enough to stride (step above 1) on the crop.
+        let big = tall_frame(
+            1200,
+            |x, _| if x < 600 { [0, 0, 0] } else { [255, 255, 255] },
+            [0, 0, 0],
+        );
+        assert!(!sample_is_flat(&big));
+        let big_flat = tall_frame(1200, |_, _| [250, 250, 250], [0, 0, 0]);
+        assert!(sample_is_flat(&big_flat));
+    }
+
+    #[test]
+    fn the_sample_does_not_line_up_with_stripes() {
+        // Columns (then rows) alternate black and white: a sample at a fixed
+        // even step would read one colour and call this flat.
+        let stripes = image::RgbImage::from_fn(1024, 1024, |x, _| {
+            if x % 2 == 0 {
+                image::Rgb([0, 0, 0])
+            } else {
+                image::Rgb([255, 255, 255])
+            }
+        });
+        assert!(!is_flat_frame(&stripes));
+        assert!(!sample_is_flat(&rgba_of(&stripes)));
+        let rows = image::RgbImage::from_fn(1024, 1024, |_, y| {
+            if y % 2 == 0 {
+                image::Rgb([0, 0, 0])
+            } else {
+                image::Rgb([255, 255, 255])
+            }
+        });
+        assert!(!sample_is_flat(&rgba_of(&rows)));
     }
 }

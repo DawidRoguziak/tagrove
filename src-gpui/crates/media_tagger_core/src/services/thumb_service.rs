@@ -25,6 +25,8 @@ use crate::{
 const RESULT_WAIT_TIMEOUT_MS: u64 = 50;
 /// Maximum time a batch coordinator may see no completed result at all before
 /// declaring the pipeline stalled (worker loss, poisoned queues) and failing.
+/// A video job ends within `thumbs::VIDEO_JOB_DEADLINE` (150 s), so one slow
+/// video cannot look like a stall; a test holds the margin between the two.
 const RESULT_STALL_TIMEOUT: Duration = Duration::from_secs(180);
 /// Rows per bulk publication transaction; background bulk work yields to
 /// user metadata writes between these transactions.
@@ -1237,7 +1239,17 @@ mod tests {
     use super::{
         cancel_render_all_thumbnails, delete_thumbnail_files, delete_thumbnail_files_in_root,
         publish_thumbnail_results, wait_next_render_result_with_stall, ThumbnailTaskResult,
+        RESULT_STALL_TIMEOUT,
     };
+
+    #[test]
+    fn a_video_job_always_ends_well_before_the_result_stall_timeout() {
+        // A job is bounded by its deadline plus the time to reap its last ffmpeg
+        // child; that has to leave a margin to the stall timeout, or one slow
+        // video fails the whole bulk render.
+        let margin = std::time::Duration::from_secs(20);
+        assert!(crate::thumbs::VIDEO_JOB_DEADLINE + margin < RESULT_STALL_TIMEOUT);
+    }
 
     #[test]
     fn wait_next_render_result_reads_completion_event() {

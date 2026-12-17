@@ -249,3 +249,104 @@ fn render_all_keeps_cached_thumbnails_of_an_offline_folder_and_recovers_after_re
     }
     assert_eq!(failure_ids(&conn), vec![missing_id]);
 }
+
+/// The core's flat-frame rule (ADR 0089) on a published thumbnail.
+fn is_flat(path: &Path) -> bool {
+    media_tagger_core::thumbs::is_flat_frame(&image::open(path).unwrap().to_rgb8())
+}
+
+/// A clip or GIF that opens on a black frame is drawn from a later frame by the
+/// bulk renderer, and the published thumbnails are not flat.
+#[test]
+fn render_all_draws_a_black_intro_clip_and_gif_from_a_later_picture() {
+    let ffmpeg = Path::new("/usr/bin/ffmpeg");
+    if !ffmpeg.is_file() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("thumbs")).unwrap();
+    let conn = db::open_connection(&dir.path().join("media.db")).unwrap();
+    db::init_schema(&conn).unwrap();
+
+    // 12 s of black, then 6 s of a test picture, one keyframe per second.
+    let video = dir.path().join("black-intro.mp4");
+    let output = Command::new(ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+        .args(["-f", "lavfi", "-i", "color=c=black:s=160x120:r=10:d=12"])
+        .args(["-f", "lavfi", "-i", "testsrc2=s=160x120:r=10:d=6"])
+        .args(["-filter_complex", "concat=n=2:v=1:a=0"])
+        .args(["-g", "10", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-y"])
+        .arg(&video)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let video_id = {
+        db::upsert_asset(
+            &conn,
+            &NewAsset {
+                path: video.to_string_lossy().into_owned(),
+                kind: "video".into(),
+                size_bytes: fs::metadata(&video).unwrap().len() as i64,
+                modified_at: 1,
+                width: Some(160),
+                height: Some(120),
+                duration_ms: Some(18_000),
+                thumb_path: None,
+            },
+        )
+        .unwrap();
+        conn.query_row(
+            "SELECT id FROM assets WHERE path = ?1",
+            [video.to_string_lossy().as_ref()],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+
+    // A GIF of three black frames, then a red and white one.
+    let gif = dir.path().join("black-first.gif");
+    {
+        let mut encoder =
+            image::codecs::gif::GifEncoder::new_with_speed(fs::File::create(&gif).unwrap(), 30);
+        let black = image::RgbaImage::from_pixel(32, 24, image::Rgba([0, 0, 0, 255]));
+        let picture = image::RgbaImage::from_fn(32, 24, |x, _| {
+            if x < 16 {
+                image::Rgba([255, 0, 0, 255])
+            } else {
+                image::Rgba([255, 255, 255, 255])
+            }
+        });
+        for frame in [&black, &black, &black, &picture] {
+            encoder
+                .encode_frame(image::Frame::new(frame.clone()))
+                .unwrap();
+        }
+    }
+    let gif_id = index_fixture(&conn, &gif, "gif");
+
+    let state = bulk_state(dir.path());
+    let permit = state.database.admit().unwrap();
+    let summary = thumb_service::render_all_thumbnails(&state, &permit, &|_| Ok(())).unwrap();
+    assert_eq!(
+        (summary.total, summary.generated, summary.failed),
+        (2, 2, 0)
+    );
+
+    let rows = thumb_rows(&conn);
+    for id in [video_id, gif_id] {
+        let path = rows
+            .iter()
+            .find(|(row_id, _)| *row_id == id)
+            .and_then(|(_, path)| path.clone())
+            .expect("published thumbnail");
+        let path = Path::new(&path);
+        assert!(path.starts_with(&state.thumbs_dir));
+        assert!(!is_flat(path), "{} is flat", path.display());
+    }
+    // The temporary files of the search are gone: one file per asset.
+    assert_eq!(fs::read_dir(&state.thumbs_dir).unwrap().count(), 2);
+}

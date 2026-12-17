@@ -528,7 +528,32 @@ pub fn create_video_thumb(
     }
 
     let temporary = temporary_thumb_path(target_path);
-    let _ = fs::remove_file(&temporary);
+    run_video_frame(
+        ffmpeg_path,
+        source_path,
+        &temporary,
+        seek_seconds,
+        frame_seek,
+        VIDEO_THUMB_TIMEOUT,
+    )?;
+    publish_thumbnail(&temporary, target_path)
+}
+
+/// One ffmpeg run that writes the frame at `seek_seconds` to `output` (any
+/// earlier file there is removed first). An error means the run failed or timed
+/// out; success does not promise a file, since a seek past the end of a clip can
+/// exit cleanly without a frame. A run that ends with a non-zero status fails
+/// with [`NonZeroExit`]; a run that cannot be launched or outlives `timeout`
+/// fails with another error.
+fn run_video_frame(
+    ffmpeg_path: &Path,
+    source_path: &Path,
+    output: &Path,
+    seek_seconds: f64,
+    frame_seek: VideoFrameSeek,
+    timeout: Duration,
+) -> anyhow::Result<()> {
+    let _ = fs::remove_file(output);
     let mut command = ffmpeg_command(ffmpeg_path);
     command
         .arg("-hide_banner")
@@ -561,21 +586,267 @@ pub fn create_video_thumb(
         .arg("7")
         .arg("-f")
         .arg("image2")
-        .arg(&temporary)
+        .arg(output)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 
-    let status = run_command_status_with_timeout(&mut command, VIDEO_THUMB_TIMEOUT)?;
+    let status = run_command_status_with_timeout(&mut command, timeout)?;
 
     if !status.success() {
-        let _ = fs::remove_file(&temporary);
-        return Err(anyhow::anyhow!("ffmpeg returned non-zero status"));
+        let _ = fs::remove_file(output);
+        return Err(NonZeroExit.into());
     }
 
-    publish_thumbnail(&temporary, target_path)?;
-
     Ok(())
+}
+
+/// ffmpeg ran to its end and reported failure (as opposed to not starting or
+/// being stopped at its timeout).
+#[derive(Debug)]
+struct NonZeroExit;
+
+impl std::fmt::Display for NonZeroExit {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ffmpeg returned non-zero status")
+    }
+}
+
+impl std::error::Error for NonZeroExit {}
+
+/// Extra ffmpeg runs one video search may make after the first attempts.
+pub const VIDEO_FLAT_SEARCH_RUNS: usize = 7;
+/// Time one video search may take. It is checked before each extra run, and a
+/// run that starts gets at most what is left of it, so the search ends within
+/// this time (and always within [`VIDEO_JOB_DEADLINE`]).
+pub const VIDEO_FLAT_SEARCH_BUDGET: Duration = Duration::from_secs(60);
+/// Time one whole video job may take in [`render_video_thumb`], from its start
+/// to its last ffmpeg run: the three first attempts (each within
+/// [`VIDEO_THUMB_TIMEOUT`], 135 s together) and the search. It has to stay well
+/// under the result stall timeout of the bulk coordinator (`RESULT_STALL_TIMEOUT`
+/// in `services/thumb_service.rs`, 180 s), which fails Render all when no result
+/// completes within it; a test there holds the relation.
+pub(crate) const VIDEO_JOB_DEADLINE: Duration = Duration::from_secs(150);
+/// A search run is not started with less than this left of the search budget or
+/// the job deadline: ffmpeg would be stopped before it opens the file.
+const VIDEO_SEARCH_MIN_RUN: Duration = Duration::from_secs(1);
+/// Seeks of the search when the duration is unknown, in seconds.
+const VIDEO_UNKNOWN_DURATION_SEEKS: [f64; 6] = [2.0, 5.0, 15.0, 30.0, 60.0, 120.0];
+
+/// The bounds of a video frame search; it stops at the first one reached and
+/// the caller keeps the frame it has.
+#[derive(Debug, Clone, Copy)]
+struct VideoSearchBudget {
+    runs: usize,
+    /// Time of the search itself, from its first candidate.
+    time: Duration,
+    /// Time of the whole job, from the start of the render.
+    deadline: Duration,
+    /// The least time left (of `time` and `deadline`) that a run may start with.
+    min_run: Duration,
+}
+
+impl VideoSearchBudget {
+    const DEFAULT: Self = Self {
+        runs: VIDEO_FLAT_SEARCH_RUNS,
+        time: VIDEO_FLAT_SEARCH_BUDGET,
+        deadline: VIDEO_JOB_DEADLINE,
+        min_run: VIDEO_SEARCH_MIN_RUN,
+    };
+}
+
+/// The seeks of a video search, in order, and what a miss means.
+#[derive(Debug, Clone, PartialEq)]
+struct VideoSearchPlan {
+    seeks: Vec<f64>,
+    /// With an unknown duration a seek that yields no frame is past the end, so
+    /// the search stops there; with a known one the candidate is only skipped.
+    ends_at_first_miss: bool,
+}
+
+/// Candidate seeks after the first seek `first_seek`. A known duration `D`
+/// gives `first_seek + (D - first_seek) * k / 8` for k = 1 to 7; an unknown one
+/// (none, or not positive) the fixed list of [`VIDEO_UNKNOWN_DURATION_SEEKS`]
+/// that lie after `first_seek`. Seeks are written with millisecond precision, so
+/// one that does not move past the previous is dropped.
+fn video_search_plan(first_seek: f64, duration_ms: Option<i64>) -> VideoSearchPlan {
+    let known = duration_ms
+        .filter(|ms| *ms > 0)
+        .map(|ms| ms as f64 / 1000.0);
+    let raw: Vec<f64> = match known {
+        Some(duration) => {
+            let span = (duration - first_seek).max(0.0);
+            (1..=VIDEO_FLAT_SEARCH_RUNS)
+                .map(|k| first_seek + span * k as f64 / 8.0)
+                .collect()
+        }
+        None => VIDEO_UNKNOWN_DURATION_SEEKS.to_vec(),
+    };
+    let mut previous = (first_seek * 1000.0).round();
+    let mut seeks = Vec::with_capacity(raw.len());
+    for seek in raw {
+        let millis = (seek * 1000.0).round();
+        if millis > previous {
+            previous = millis;
+            seeks.push(seek);
+        }
+    }
+    VideoSearchPlan {
+        seeks,
+        ends_at_first_miss: known.is_none(),
+    }
+}
+
+fn probe_thumb_path(target_path: &Path) -> PathBuf {
+    let file_name = target_path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("thumbnail");
+    target_path.with_file_name(format!("{file_name}.probe.tmp.jpg"))
+}
+
+/// Removes its files when dropped, so every way out of a render leaves none.
+struct RemoveOnDrop(Vec<PathBuf>);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+fn decode_frame_file(path: &Path) -> Option<image::RgbImage> {
+    image::open(path).ok().map(|frame| frame.to_rgb8())
+}
+
+/// Renders the thumbnail of a video and reports the frame it was drawn from.
+///
+/// The first step is the usual three attempts (keyframe at the first seek, exact
+/// at the same seek, exact at 0 s), rendered into a temporary file. A frame that
+/// is not flat is published as it is ([`FrameChoice::First`]). A flat one stays
+/// the fallback while later frames are tried (see [`video_search_plan`]), one
+/// keyframe run each into a separate temporary file, within
+/// [`VIDEO_FLAT_SEARCH_RUNS`] runs and [`VIDEO_FLAT_SEARCH_BUDGET`], and the whole
+/// job within [`VIDEO_JOB_DEADLINE`] (a candidate run gets at most the time left,
+/// and a run that times out or cannot be launched ends the search); the first
+/// that is not flat is published ([`FrameChoice::Later`]), else the fallback
+/// ([`FrameChoice::FlatFallback`]). Every run keeps [`LOCAL_VIDEO_INPUT_ARGS`].
+/// An existing target is kept ([`publish_thumbnail`]). An error means no frame
+/// could be rendered, or ffmpeg is not launchable; nothing is left behind.
+pub fn render_video_thumb(
+    ffmpeg_path: &Path,
+    source_path: &Path,
+    target_path: &Path,
+    duration_ms: Option<i64>,
+) -> anyhow::Result<FrameChoice> {
+    render_video_thumb_within(
+        ffmpeg_path,
+        source_path,
+        target_path,
+        duration_ms,
+        VideoSearchBudget::DEFAULT,
+    )
+}
+
+fn render_video_thumb_within(
+    ffmpeg_path: &Path,
+    source_path: &Path,
+    target_path: &Path,
+    duration_ms: Option<i64>,
+    budget: VideoSearchBudget,
+) -> anyhow::Result<FrameChoice> {
+    let job_started = Instant::now();
+    if !is_launchable_tool_path(ffmpeg_path) {
+        return Err(anyhow::anyhow!("ffmpeg is not launchable"));
+    }
+    if let Some(parent) = target_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let first_path = temporary_thumb_path(target_path);
+    let probe_path = probe_thumb_path(target_path);
+    let _cleanup = RemoveOnDrop(vec![first_path.clone(), probe_path.clone()]);
+
+    let first_seek = resolve_video_seek_seconds(duration_ms);
+    // Fast keyframe pass first, then the exact frame, then the first frame.
+    let attempts = [
+        (first_seek, VideoFrameSeek::Keyframe),
+        (first_seek, VideoFrameSeek::Exact),
+        (0.0, VideoFrameSeek::Exact),
+    ];
+    let mut rendered = false;
+    for (index, (seek, frame_seek)) in attempts.into_iter().enumerate() {
+        if index == 2 && first_seek <= 0.0 {
+            break;
+        }
+        let result = run_video_frame(
+            ffmpeg_path,
+            source_path,
+            &first_path,
+            seek,
+            frame_seek,
+            VIDEO_THUMB_TIMEOUT,
+        );
+        if result.is_ok() && first_path.is_file() {
+            rendered = true;
+            break;
+        }
+    }
+    if !rendered {
+        return Err(anyhow::anyhow!("ffmpeg rendered no frame"));
+    }
+    // A frame that cannot be decoded here is published as it is: the search only
+    // ever replaces a frame it has seen to be flat.
+    if !decode_frame_file(&first_path).is_some_and(|frame| is_flat_frame(&frame)) {
+        publish_thumbnail(&first_path, target_path)?;
+        return Ok(FrameChoice::First);
+    }
+
+    let plan = video_search_plan(first_seek, duration_ms);
+    let started = Instant::now();
+    for (run, seek) in plan.seeks.into_iter().enumerate() {
+        let remaining = budget
+            .time
+            .saturating_sub(started.elapsed())
+            .min(budget.deadline.saturating_sub(job_started.elapsed()));
+        if run >= budget.runs || remaining.is_zero() || remaining < budget.min_run {
+            break;
+        }
+        let outcome = run_video_frame(
+            ffmpeg_path,
+            source_path,
+            &probe_path,
+            seek,
+            VideoFrameSeek::Keyframe,
+            remaining.min(VIDEO_THUMB_TIMEOUT),
+        );
+        match outcome {
+            Ok(()) if probe_path.is_file() => {}
+            // The run ended without a frame: a seek past the end, which also
+            // ends the search when the duration is unknown.
+            Ok(()) => {
+                if plan.ends_at_first_miss {
+                    break;
+                }
+                continue;
+            }
+            Err(error) if error.is::<NonZeroExit>() => {
+                if plan.ends_at_first_miss {
+                    break;
+                }
+                continue;
+            }
+            // A run that timed out or could not start: the next seek in the same
+            // file would most likely take as long.
+            Err(_) => break,
+        }
+        if decode_frame_file(&probe_path).is_some_and(|frame| !is_flat_frame(&frame)) {
+            publish_thumbnail(&probe_path, target_path)?;
+            return Ok(FrameChoice::Later);
+        }
+    }
+    publish_thumbnail(&first_path, target_path)?;
+    Ok(FrameChoice::FlatFallback)
 }
 
 fn temporary_thumb_path(target_path: &Path) -> PathBuf {
@@ -2104,5 +2375,500 @@ mod tests {
             }
         });
         assert!(!sample_is_flat(&rgba_of(&rows)));
+    }
+
+    /// The search for a frame that is not flat in a video (ADR 0089).
+    mod video_search {
+        use super::{fake_tool, horizontal_gradient, rgb_filled};
+        use crate::thumbs::{
+            is_flat_frame, probe_thumb_path, render_video_thumb, render_video_thumb_within,
+            temporary_thumb_path, video_search_plan, FrameChoice, VideoSearchBudget,
+            LOCAL_VIDEO_INPUT_ARGS, VIDEO_FLAT_SEARCH_BUDGET, VIDEO_FLAT_SEARCH_RUNS,
+            VIDEO_JOB_DEADLINE, VIDEO_SEARCH_MIN_RUN, VIDEO_THUMB_TIMEOUT,
+        };
+        use std::path::{Path, PathBuf};
+        use std::time::Duration;
+
+        fn close(actual: &[f64], expected: &[f64]) {
+            assert_eq!(actual.len(), expected.len(), "{actual:?} vs {expected:?}");
+            for (a, e) in actual.iter().zip(expected) {
+                assert!((a - e).abs() < 1e-9, "{actual:?} vs {expected:?}");
+            }
+        }
+
+        #[test]
+        fn a_known_duration_gives_seven_seeks_between_the_first_seek_and_the_end() {
+            // First seek 10 s of an 18 s clip: eight steps of one second.
+            let plan = video_search_plan(10.0, Some(18_000));
+            close(&plan.seeks, &[11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0]);
+            assert!(!plan.ends_at_first_miss);
+            // From 0 s of an 80 s clip: the last seek is at 7/8 of it.
+            let plan = video_search_plan(0.0, Some(80_000));
+            close(&plan.seeks, &[10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]);
+        }
+
+        #[test]
+        fn an_unknown_duration_uses_the_fixed_list_after_the_first_seek() {
+            for unknown in [None, Some(0), Some(-5)] {
+                let plan = video_search_plan(1.0, unknown);
+                close(&plan.seeks, &[2.0, 5.0, 15.0, 30.0, 60.0, 120.0]);
+                assert!(plan.ends_at_first_miss);
+            }
+            close(
+                &video_search_plan(10.0, None).seeks,
+                &[15.0, 30.0, 60.0, 120.0],
+            );
+            // A seek equal to the first one is skipped as well.
+            close(
+                &video_search_plan(5.0, None).seeks,
+                &[15.0, 30.0, 60.0, 120.0],
+            );
+            assert!(video_search_plan(120.0, None).seeks.is_empty());
+        }
+
+        #[test]
+        fn seeks_of_a_very_short_clip_are_increasing_and_inside_it() {
+            let plan = video_search_plan(0.096, Some(120));
+            assert!(plan.seeks.len() <= VIDEO_FLAT_SEARCH_RUNS);
+            let mut previous = 0.096;
+            for seek in plan.seeks {
+                assert!(seek > previous && seek <= 0.120 + 1e-9, "{seek}");
+                previous = seek;
+            }
+        }
+
+        struct Fake {
+            _dir: tempfile::TempDir,
+            ffmpeg: PathBuf,
+            log: PathBuf,
+            source: PathBuf,
+            target: PathBuf,
+            flat: Vec<u8>,
+            busy: Vec<u8>,
+        }
+
+        impl Fake {
+            /// An ffmpeg that logs "seek arguments" per run and then runs
+            /// `behaviour`, a shell fragment that sees $out (the last
+            /// argument), $seek, $FLAT and $BUSY (JPEG files).
+            fn new(behaviour: &str) -> Self {
+                let dir = tempfile::tempdir().unwrap();
+                let flat = dir.path().join("flat.jpg");
+                let busy = dir.path().join("busy.jpg");
+                rgb_filled(390, 219, [0, 0, 0])
+                    .save_with_format(&flat, image::ImageFormat::Jpeg)
+                    .unwrap();
+                horizontal_gradient(390, 219)
+                    .save_with_format(&busy, image::ImageFormat::Jpeg)
+                    .unwrap();
+                let log = dir.path().join("runs.log");
+                let body = format!(
+                    "FLAT='{}'\nBUSY='{}'\nfor a; do out=\"$a\"; done\nprev=''; seek=''\nfor a; do [ \"$prev\" = \"-ss\" ] && seek=\"$a\"; prev=\"$a\"; done\necho \"$seek $*\" >> '{}'\n{behaviour}",
+                    flat.display(),
+                    busy.display(),
+                    log.display()
+                );
+                let ffmpeg = fake_tool(&dir.path().join("bin"), "ffmpeg", &body);
+                let source = dir.path().join("clip.mp4");
+                std::fs::write(&source, b"fake").unwrap();
+                let target = dir.path().join("thumbs/clip.jpg");
+                Self {
+                    flat: std::fs::read(&flat).unwrap(),
+                    busy: std::fs::read(&busy).unwrap(),
+                    _dir: dir,
+                    ffmpeg,
+                    log,
+                    source,
+                    target,
+                }
+            }
+
+            fn render(&self, duration_ms: Option<i64>) -> anyhow::Result<FrameChoice> {
+                render_video_thumb(&self.ffmpeg, &self.source, &self.target, duration_ms)
+            }
+
+            fn runs(&self) -> Vec<String> {
+                std::fs::read_to_string(&self.log)
+                    .unwrap_or_default()
+                    .lines()
+                    .map(str::to_owned)
+                    .collect()
+            }
+
+            fn assert_only_the_target_is_left(&self) {
+                let names: Vec<_> = std::fs::read_dir(self.target.parent().unwrap())
+                    .unwrap()
+                    .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect();
+                assert!(
+                    names.len() <= 1 && names.iter().all(|name| name == "clip.jpg"),
+                    "{names:?}"
+                );
+                assert!(!temporary_thumb_path(&self.target).exists());
+                assert!(!probe_thumb_path(&self.target).exists());
+            }
+        }
+
+        #[test]
+        fn a_frame_that_is_not_flat_is_published_after_one_run_unchanged() {
+            let fake = Fake::new("cp \"$BUSY\" \"$out\"");
+            assert_eq!(fake.render(Some(18_000)).unwrap(), FrameChoice::First);
+            assert_eq!(fake.runs().len(), 1);
+            assert_eq!(std::fs::read(&fake.target).unwrap(), fake.busy);
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn a_flat_clip_is_searched_with_seven_extra_runs_and_keeps_its_first_frame() {
+            let fake = Fake::new("cp \"$FLAT\" \"$out\"");
+            assert_eq!(
+                fake.render(Some(18_000)).unwrap(),
+                FrameChoice::FlatFallback
+            );
+            let runs = fake.runs();
+            assert_eq!(runs.len(), 1 + VIDEO_FLAT_SEARCH_RUNS, "{runs:?}");
+            let seeks: Vec<_> = runs
+                .iter()
+                .map(|run| run.split(' ').next().unwrap())
+                .collect();
+            assert_eq!(
+                seeks,
+                ["10.000", "11.000", "12.000", "13.000", "14.000", "15.000", "16.000", "17.000"]
+            );
+            assert_eq!(std::fs::read(&fake.target).unwrap(), fake.flat);
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn every_run_keeps_the_local_input_arguments() {
+            let fake = Fake::new("cp \"$FLAT\" \"$out\"");
+            fake.render(Some(18_000)).unwrap();
+            let expected = LOCAL_VIDEO_INPUT_ARGS.join(" ");
+            let runs = fake.runs();
+            assert_eq!(runs.len(), 8);
+            for run in runs {
+                assert!(run.contains(&expected), "{run}");
+            }
+        }
+
+        #[test]
+        fn the_first_candidate_that_is_not_flat_is_published() {
+            let fake = Fake::new(
+                "case \"$seek\" in 12.000) cp \"$BUSY\" \"$out\";; *) cp \"$FLAT\" \"$out\";; esac",
+            );
+            assert_eq!(fake.render(Some(18_000)).unwrap(), FrameChoice::Later);
+            // The first attempt and the candidates at 11 s and 12 s.
+            assert_eq!(fake.runs().len(), 3);
+            assert_eq!(std::fs::read(&fake.target).unwrap(), fake.busy);
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn the_search_stops_after_its_run_budget() {
+            let fake = Fake::new("cp \"$FLAT\" \"$out\"");
+            let budget = VideoSearchBudget {
+                runs: 3,
+                ..VideoSearchBudget::DEFAULT
+            };
+            let choice = render_video_thumb_within(
+                &fake.ffmpeg,
+                &fake.source,
+                &fake.target,
+                Some(18_000),
+                budget,
+            )
+            .unwrap();
+            assert_eq!(choice, FrameChoice::FlatFallback);
+            assert_eq!(fake.runs().len(), 4);
+            fake.assert_only_the_target_is_left();
+        }
+
+        /// Small bounds for a test that waits for them; a run may start with
+        /// any time left.
+        fn short(time: Duration, deadline: Duration) -> VideoSearchBudget {
+            VideoSearchBudget {
+                runs: VIDEO_FLAT_SEARCH_RUNS,
+                time,
+                deadline,
+                min_run: Duration::ZERO,
+            }
+        }
+
+        fn render_within(fake: &Fake, budget: VideoSearchBudget) -> FrameChoice {
+            render_video_thumb_within(
+                &fake.ffmpeg,
+                &fake.source,
+                &fake.target,
+                Some(18_000),
+                budget,
+            )
+            .unwrap()
+        }
+
+        #[test]
+        fn a_spent_search_budget_allows_no_candidate() {
+            let fake = Fake::new("cp \"$FLAT\" \"$out\"");
+            let budget = short(Duration::ZERO, VIDEO_JOB_DEADLINE);
+            assert_eq!(render_within(&fake, budget), FrameChoice::FlatFallback);
+            assert_eq!(fake.runs().len(), 1);
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn a_search_run_gets_at_most_the_time_left_of_the_search() {
+            // Every run takes 0.3 s. The search has 0.5 s: the first candidate
+            // finishes, the second is stopped after the 0.2 s that are left and
+            // that ends the search (7 runs of 0.3 s would be 2.4 s).
+            let fake = Fake::new("sleep 0.3\ncp \"$FLAT\" \"$out\"");
+            let budget = short(Duration::from_millis(500), VIDEO_JOB_DEADLINE);
+            let started = std::time::Instant::now();
+            assert_eq!(render_within(&fake, budget), FrameChoice::FlatFallback);
+            assert!(started.elapsed() < Duration::from_millis(1_800));
+            assert_eq!(fake.runs().len(), 3);
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn a_search_run_gets_at_most_the_time_left_of_the_job() {
+            // The job has 0.5 s and the first attempt takes 0.3 s of it: the
+            // search has the 0.2 s that are left, for one run at most, and the
+            // run is stopped (the search budget alone would allow 60 s).
+            let fake = Fake::new("sleep 0.3\ncp \"$FLAT\" \"$out\"");
+            let budget = short(VIDEO_FLAT_SEARCH_BUDGET, Duration::from_millis(500));
+            let started = std::time::Instant::now();
+            assert_eq!(render_within(&fake, budget), FrameChoice::FlatFallback);
+            assert!(started.elapsed() < Duration::from_millis(1_800));
+            assert!(fake.runs().len() <= 2, "{:?}", fake.runs());
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn no_search_run_starts_with_less_than_the_minimum_left() {
+            let fake = Fake::new("sleep 0.3\ncp \"$FLAT\" \"$out\"");
+            // After the first attempt (0.3 s) at most 0.1 s of the job is left.
+            let budget = VideoSearchBudget {
+                min_run: Duration::from_millis(200),
+                ..short(VIDEO_FLAT_SEARCH_BUDGET, Duration::from_millis(400))
+            };
+            assert_eq!(render_within(&fake, budget), FrameChoice::FlatFallback);
+            assert_eq!(fake.runs().len(), 1);
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn a_search_run_that_times_out_ends_the_search_and_the_fallback_is_published() {
+            // The candidate at 11 s hangs. It is stopped at the search budget, and
+            // the candidates after it are not tried although the clip's duration
+            // is known.
+            let fake =
+                Fake::new("case \"$seek\" in 11.000) sleep 5;; *) cp \"$FLAT\" \"$out\";; esac");
+            let budget = short(Duration::from_millis(300), VIDEO_JOB_DEADLINE);
+            let started = std::time::Instant::now();
+            assert_eq!(render_within(&fake, budget), FrameChoice::FlatFallback);
+            assert!(started.elapsed() < Duration::from_secs(3));
+            let runs = fake.runs();
+            assert_eq!(runs.len(), 2, "{runs:?}");
+            assert!(runs[1].starts_with("11.000 "));
+            assert_eq!(std::fs::read(&fake.target).unwrap(), fake.flat);
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn a_search_run_that_cannot_be_launched_ends_the_search() {
+            // The first run works; the tool is then replaced by a file that is
+            // not executable, so every candidate fails to start.
+            let fake = Fake::new("cp \"$FLAT\" \"$out\"\nchmod -x \"$0\"");
+            // `chmod -x` makes the next spawn fail with a permission error, which
+            // is not a non-zero exit and ends the search.
+            assert_eq!(
+                fake.render(Some(18_000)).unwrap(),
+                FrameChoice::FlatFallback
+            );
+            assert_eq!(fake.runs().len(), 1);
+            assert_eq!(std::fs::read(&fake.target).unwrap(), fake.flat);
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn the_job_deadline_leaves_room_for_the_first_step_and_the_stall_timeout() {
+            // Three attempts of the first step at their own timeout, and a search
+            // run is not started with less than the minimum left.
+            assert!(3 * VIDEO_THUMB_TIMEOUT + VIDEO_SEARCH_MIN_RUN < VIDEO_JOB_DEADLINE);
+            assert!(VIDEO_FLAT_SEARCH_BUDGET < VIDEO_JOB_DEADLINE);
+        }
+
+        #[test]
+        fn an_unknown_duration_stops_at_the_first_seek_without_a_frame() {
+            // Frames exist up to 5 s; 15 s is past the end and yields nothing.
+            let fake = Fake::new(
+                "case \"$seek\" in 1.000|2.000|5.000) cp \"$FLAT\" \"$out\";; *) exit 0;; esac",
+            );
+            assert_eq!(fake.render(None).unwrap(), FrameChoice::FlatFallback);
+            let seeks: Vec<_> = fake
+                .runs()
+                .iter()
+                .map(|run| run.split(' ').next().unwrap().to_owned())
+                .collect();
+            assert_eq!(seeks, ["1.000", "2.000", "5.000", "15.000"]);
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn a_known_duration_skips_a_candidate_without_a_frame_and_goes_on() {
+            let fake = Fake::new("case \"$seek\" in 11.000) exit 1;; 12.000) exit 0;; 13.000) cp \"$BUSY\" \"$out\";; *) cp \"$FLAT\" \"$out\";; esac");
+            assert_eq!(fake.render(Some(18_000)).unwrap(), FrameChoice::Later);
+            assert_eq!(fake.runs().len(), 4);
+            assert_eq!(std::fs::read(&fake.target).unwrap(), fake.busy);
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn the_first_step_still_tries_the_exact_frame_and_then_the_start() {
+            let fake = Fake::new("exit 1");
+            assert!(fake.render(Some(18_000)).is_err());
+            let modes: Vec<_> = fake.runs();
+            assert_eq!(modes.len(), 3);
+            assert!(modes[0].contains("-skip_frame nokey"));
+            assert!(!modes[1].contains("-skip_frame"));
+            assert!(modes[2].starts_with("0.000 "));
+            assert!(!fake.target.exists());
+            fake.assert_only_the_target_is_left();
+            // A clip with no usable first seek has no third attempt.
+            std::fs::remove_file(&fake.log).unwrap();
+            assert!(fake.render(Some(0)).is_err());
+            assert_eq!(fake.runs().len(), 2);
+        }
+
+        #[test]
+        fn an_existing_target_is_kept() {
+            let fake = Fake::new("cp \"$FLAT\" \"$out\"");
+            std::fs::create_dir_all(fake.target.parent().unwrap()).unwrap();
+            std::fs::write(&fake.target, b"existing").unwrap();
+            fake.render(Some(18_000)).unwrap();
+            assert_eq!(std::fs::read(&fake.target).unwrap(), b"existing");
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn an_ffmpeg_that_cannot_be_launched_renders_nothing() {
+            let dir = tempfile::tempdir().unwrap();
+            let target = dir.path().join("thumbs/clip.jpg");
+            let result = render_video_thumb(
+                Path::new("/nonexistent/ffmpeg"),
+                &dir.path().join("clip.mp4"),
+                &target,
+                Some(18_000),
+            );
+            assert!(result.is_err());
+            assert!(!target.exists());
+        }
+
+        fn system_ffmpeg() -> Option<&'static Path> {
+            let ffmpeg = Path::new("/usr/bin/ffmpeg");
+            ffmpeg.is_file().then_some(ffmpeg)
+        }
+
+        /// A short-GOP mpeg4 clip of the lavfi sources joined one after the other.
+        fn make_clip(ffmpeg: &Path, path: &Path, sources: &[&str]) {
+            let mut command = std::process::Command::new(ffmpeg);
+            command.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
+            for source in sources {
+                command.args(["-f", "lavfi", "-i", source]);
+            }
+            if sources.len() > 1 {
+                command.args([
+                    "-filter_complex",
+                    &format!("concat=n={}:v=1:a=0", sources.len()),
+                ]);
+            }
+            let status = command
+                .args(["-g", "10", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-y"])
+                .arg(path)
+                .status()
+                .expect("generate video fixture");
+            assert!(status.success());
+        }
+
+        const BLACK_12S: &str = "color=c=black:s=160x120:r=10:d=12";
+        const WHITE_12S: &str = "color=c=white:s=160x120:r=10:d=12";
+        const PICTURE_6S: &str = "testsrc2=s=160x120:r=10:d=6";
+
+        fn rendered_thumb(
+            sources: &[&str],
+            duration_ms: Option<i64>,
+        ) -> Option<(FrameChoice, image::RgbImage)> {
+            let ffmpeg = system_ffmpeg()?;
+            let dir = tempfile::tempdir().unwrap();
+            let video = dir.path().join("clip.mp4");
+            make_clip(ffmpeg, &video, sources);
+            let target = dir.path().join("thumbs/clip.jpg");
+            let choice = render_video_thumb(ffmpeg, &video, &target, duration_ms).unwrap();
+            assert_eq!(image::image_dimensions(&target).unwrap().0, 390);
+            let thumb = image::open(&target).unwrap().to_rgb8();
+            let left: Vec<_> = std::fs::read_dir(target.parent().unwrap())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            assert_eq!(left.len(), 1, "{left:?}");
+            Some((choice, thumb))
+        }
+
+        fn brightest(image: &image::RgbImage) -> u8 {
+            image.pixels().map(|pixel| pixel.0[1]).max().unwrap_or(0)
+        }
+
+        #[test]
+        fn a_black_intro_is_skipped_for_the_first_picture() {
+            let Some((choice, thumb)) = rendered_thumb(&[BLACK_12S, PICTURE_6S], Some(18_000))
+            else {
+                return;
+            };
+            assert_eq!(choice, FrameChoice::Later);
+            assert!(!is_flat_frame(&thumb));
+            assert!(brightest(&thumb) > 100);
+        }
+
+        #[test]
+        fn a_white_intro_is_skipped_for_the_first_picture() {
+            let Some((choice, thumb)) = rendered_thumb(&[WHITE_12S, PICTURE_6S], Some(18_000))
+            else {
+                return;
+            };
+            assert_eq!(choice, FrameChoice::Later);
+            assert!(!is_flat_frame(&thumb));
+        }
+
+        #[test]
+        fn a_black_intro_is_skipped_when_the_duration_is_unknown() {
+            // The first seek is 1 s; the picture starts at 12 s, so the search
+            // walks 2, 5 and 15 s.
+            let Some((choice, thumb)) = rendered_thumb(&[BLACK_12S, PICTURE_6S], None) else {
+                return;
+            };
+            assert_eq!(choice, FrameChoice::Later);
+            assert!(!is_flat_frame(&thumb));
+        }
+
+        #[test]
+        fn an_all_black_clip_keeps_its_first_frame() {
+            let Some((choice, thumb)) =
+                rendered_thumb(&["color=c=black:s=160x120:r=10:d=18"], Some(18_000))
+            else {
+                return;
+            };
+            assert_eq!(choice, FrameChoice::FlatFallback);
+            assert!(is_flat_frame(&thumb));
+        }
+
+        #[test]
+        fn a_clip_that_starts_with_a_picture_is_drawn_from_it() {
+            let Some((choice, thumb)) =
+                rendered_thumb(&["testsrc2=s=160x120:r=10:d=18"], Some(18_000))
+            else {
+                return;
+            };
+            assert_eq!(choice, FrameChoice::First);
+            assert!(!is_flat_frame(&thumb));
+        }
     }
 }

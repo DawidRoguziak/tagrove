@@ -614,30 +614,15 @@ fn process_thumbnail_task(ffmpeg_path: &Path, task: &ThumbnailTask) -> Option<St
 
     if !task.target_path.exists() {
         if task.kind == "video" {
-            let seek_seconds = thumbs::resolve_video_seek_seconds(task.duration_ms);
-            // Fast keyframe pass first, then the exact frame, then the first frame.
-            let attempts = [
-                (seek_seconds, thumbs::VideoFrameSeek::Keyframe),
-                (seek_seconds, thumbs::VideoFrameSeek::Exact),
-                (0.0, thumbs::VideoFrameSeek::Exact),
-            ];
-            for (index, (seek, frame_seek)) in attempts.into_iter().enumerate() {
-                if index == 2 && seek_seconds <= 0.0 {
-                    break;
-                }
-                let result = thumbs::create_video_thumb(
-                    ffmpeg_path,
-                    &task.source_path,
-                    &task.target_path,
-                    seek,
-                    frame_seek,
-                );
-                if result.is_ok() && task.target_path.exists() {
-                    break;
-                }
-            }
+            // The usual attempts, then a search for a frame that is not flat.
+            let _ = thumbs::render_video_thumb(
+                ffmpeg_path,
+                &task.source_path,
+                &task.target_path,
+                task.duration_ms,
+            );
         } else {
-            let _ = thumbs::create_image_thumb(&task.source_path, &task.target_path);
+            let _ = thumbs::render_image_thumb(&task.source_path, &task.target_path);
         }
     }
 

@@ -890,14 +890,19 @@ impl LightboxView {
     /// control took (the stage, the picture, a text, a blank part of the side panel, a
     /// disabled button) takes the focus out of a field or a control, as a press on a
     /// part of the page that cannot be focused does in a browser; the dialog gets it,
-    /// so the arrows go to the previous and next result again. A press on a control
-    /// of the video does the same: the pointer never leaves the arrows to the player,
-    /// a slider or a button of the bar, which only Tab focuses.
+    /// so the arrows go to the previous and next result again; so does a press beside
+    /// the video while a control of the video has the focus. A press on the video
+    /// leaves the focus on its player, whose arrows seek (ADR 0088): a press on the
+    /// picture is marked by the picture (`player_pressed`), and the bar and the
+    /// sliders give the focus themselves and go no further.
     fn dialog_pressed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let on_player = std::mem::take(&mut self.video.player_pressed);
         if !self.session.as_ref().is_some_and(Session::is_active) {
             return;
         }
-        if !window.default_prevented() || self.video_control_focused(window) {
+        if on_player {
+            self.focus_video_player(window, cx);
+        } else if !window.default_prevented() || self.video_control_focused(window) {
             self.focus_dialog(window, cx);
         }
     }
@@ -2091,6 +2096,13 @@ impl LightboxView {
             session.is_active() && !session.confirm().is_open() && !session.is_fullscreen()
         });
         if field_first && self.side_field_focused(window, cx) {
+            self.focus_dialog(window, cx);
+            self.after_change(window, cx);
+            return;
+        }
+        // So does Escape on the video's player or a control of its bar (ADR 0088),
+        // after the speed menu (a layer of its own) and the video's fullscreen.
+        if field_first && self.video_control_focused(window) {
             self.focus_dialog(window, cx);
             self.after_change(window, cx);
             return;

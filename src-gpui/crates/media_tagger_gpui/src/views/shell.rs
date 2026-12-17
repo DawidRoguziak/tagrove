@@ -277,7 +277,7 @@ impl Render for ShellView {
                     .rounded(gpui::px(shape.radius))
                     .border_1()
                     .border_color(color(tokens.roles.border_default))
-                    .shadow(box_shadows(tokens.shadows.md))
+                    .shadow(box_shadows(tokens.shadows.window))
             })
             .child(content)
             // In a box of no size: the lightbox and tutorial draw themselves over the window.

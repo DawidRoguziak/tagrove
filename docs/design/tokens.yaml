@@ -228,6 +228,8 @@ motion:
 #
 # Structured shadows (maps 1-to-1 to media_tagger_client::theme::Shadow):
 #   GPUI note: Outer shadows must only be drawn on opaque fills (shadows_beneath).
+#   window: the rounded main window. It must fade out inside the 10 px transparent
+#   margin (CLIENT_INSET) that clips it: offset + 2 * blur <= 10 (ADR 0090).
 # ==============================================================================
 palettes:
   # ----------------------------------------------------------------------------
@@ -291,6 +293,9 @@ palettes:
         lg:
           - { x: 0, y: 20, blur: 48, spread: 0, color: "#0F121C2E" }
           - { x: 0, y: 2, blur: 8, spread: 0, color: "#0F121C14" }
+        window:
+          - { x: 0, y: 2, blur: 4, spread: 0, color: "#0F121C24" }
+          - { x: 0, y: 0, blur: 1, spread: 0, color: "#0F121C14" }
     dark:
       bg-canvas: "#0E0F13"
       bg-sidebar: "#121319"
@@ -345,6 +350,9 @@ palettes:
         lg:
           - { x: 0, y: 24, blur: 56, spread: 0, color: "#00000099" }
           - { x: 0, y: 4, blur: 12, spread: 0, color: "#00000059" }
+        window:
+          - { x: 0, y: 2, blur: 4, spread: 0, color: "#00000066" }
+          - { x: 0, y: 0, blur: 1, spread: 0, color: "#0000004D" }
 
   # ----------------------------------------------------------------------------
   # 2. PRIMER (Developer Neutral Slate + Primer Blue & Emerald)
@@ -407,6 +415,9 @@ palettes:
         lg:
           - { x: 0, y: 20, blur: 48, spread: 0, color: "#1F23282E" }
           - { x: 0, y: 2, blur: 8, spread: 0, color: "#1F232814" }
+        window:
+          - { x: 0, y: 2, blur: 4, spread: 0, color: "#1F232824" }
+          - { x: 0, y: 0, blur: 1, spread: 0, color: "#1F232814" }
     dark:
       bg-canvas: "#0D1117"
       bg-sidebar: "#11161E"
@@ -461,6 +472,9 @@ palettes:
         lg:
           - { x: 0, y: 24, blur: 56, spread: 0, color: "#00000099" }
           - { x: 0, y: 4, blur: 12, spread: 0, color: "#00000059" }
+        window:
+          - { x: 0, y: 2, blur: 4, spread: 0, color: "#00000066" }
+          - { x: 0, y: 0, blur: 1, spread: 0, color: "#0000004D" }
 
   # ----------------------------------------------------------------------------
   # 3. OBSIDIAN (Cinema Darkroom Obsidian + Electric Cobalt & Ruby)
@@ -525,6 +539,9 @@ palettes:
         lg:
           - { x: 0, y: 20, blur: 48, spread: 0, color: "#0A0A0F2E" }
           - { x: 0, y: 2, blur: 8, spread: 0, color: "#0A0A0F14" }
+        window:
+          - { x: 0, y: 2, blur: 4, spread: 0, color: "#0A0A0F24" }
+          - { x: 0, y: 0, blur: 1, spread: 0, color: "#0A0A0F14" }
     dark:
       bg-canvas: "#08080B"
       bg-sidebar: "#0E0E13"
@@ -579,6 +596,9 @@ palettes:
         lg:
           - { x: 0, y: 24, blur: 56, spread: 0, color: "#000000B8" }
           - { x: 0, y: 4, blur: 12, spread: 0, color: "#00000073" }
+        window:
+          - { x: 0, y: 2, blur: 4, spread: 0, color: "#00000073" }
+          - { x: 0, y: 0, blur: 1, spread: 0, color: "#00000059" }
 
   # ----------------------------------------------------------------------------
   # 4. TEAL & CORAL (Nordic Neutral Slate + Teal & Coral Rose)
@@ -642,6 +662,9 @@ palettes:
         lg:
           - { x: 0, y: 20, blur: 48, spread: 0, color: "#0F191E2E" }
           - { x: 0, y: 2, blur: 8, spread: 0, color: "#0F191E14" }
+        window:
+          - { x: 0, y: 2, blur: 4, spread: 0, color: "#0F191E24" }
+          - { x: 0, y: 0, blur: 1, spread: 0, color: "#0F191E14" }
     dark:
       bg-canvas: "#0C1013"
       bg-sidebar: "#10161B"
@@ -696,3 +719,6 @@ palettes:
         lg:
           - { x: 0, y: 24, blur: 56, spread: 0, color: "#00000099" }
           - { x: 0, y: 4, blur: 12, spread: 0, color: "#00000059" }
+        window:
+          - { x: 0, y: 2, blur: 4, spread: 0, color: "#00000066" }
+          - { x: 0, y: 0, blur: 1, spread: 0, color: "#0000004D" }

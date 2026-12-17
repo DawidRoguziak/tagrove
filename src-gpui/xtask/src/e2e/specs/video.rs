@@ -43,8 +43,10 @@ const PROBE_BOUND_MS: u128 = 2000;
 // An input answered once the application is idle again; a tooltip delay is part of it.
 const INPUT_BOUND_MS: u128 = 5000;
 const STASH: &str = "../stash/broken-later.mp4";
-// The key context of the lightbox's dialog: where a pointer press on the video leaves the focus.
+// The key context of the lightbox's dialog: where Escape on the video and a press beside it leave the focus.
 const DIALOG: &str = "UiModal Lightbox";
+/// The key context of the video's player, which a press on the video focuses (ADR 0088).
+const PLAYER: &str = "VideoPlayer";
 
 pub static VIDEO: Spec = Spec {
     name: "video",
@@ -193,8 +195,14 @@ fn wait_for_advance(cx: &mut Cx<'_>, before: &Snap, timeout_ms: u128) -> Check<S
     Ok(later)
 }
 
+/// Escape closes the lightbox; a first Escape on the video only takes the focus out
+/// of it (ADR 0088).
 fn close_lightbox(cx: &mut Cx<'_>) -> Check {
-    let closed = cx.input("keys", &["Escape"])?;
+    let mut closed = cx.input("keys", &["Escape"])?;
+    if !closed.is_null("lightbox") {
+        check_eq!(last(&closed), DIALOG, "the first Escape left the video");
+        closed = cx.input("keys", &["Escape"])?;
+    }
     check_eq!(closed.at("lightbox"), null, "Escape closes the lightbox");
     Ok(())
 }
@@ -384,17 +392,17 @@ fn vid_2_the_controls_keep_the_session(cx: &mut Cx<'_>) -> Check {
     let session = video(&open)?.at("session").clone();
     check_eq!(video(&open)?.at("state"), "playing");
     let picture = picture_point(cx, "lightbox.videoControls.pause")?;
-    // A click on the picture flips the pause and leaves the focus to the dialog (ADR 0069),
+    // A click on the picture flips the pause and gives the focus to the player (ADR 0088),
     // where Space flips it too.
     let paused = cx.input("click", &[&picture[0], &picture[1]])?;
     check_eq!(video(&paused)?.at("state"), "paused");
-    check_eq!(last(&paused), DIALOG);
+    check_eq!(last(&paused), PLAYER);
     let space = cx.input("keys", &["space"])?;
     check_eq!(video(&space)?.at("state"), "playing");
     let again = cx.input("click", &[&picture[0], &picture[1]])?;
     check_eq!(video(&again)?.at("state"), "paused");
-    // The arrows of the player, focused by Tab, seek by five seconds, within the video.
-    tab_to(cx, "VideoPlayer", 1, 30)?;
+    // The arrows of the player, focused by the click, seek by five seconds, within the video.
+    check_eq!(last(&again), PLAYER);
     cx.input("keys", &["Left"])?;
     let start = video(&cx.input("keys", &["Left"])?)?;
     check_close!(start.at("time"), 0, 0.15, "two seeks back reach the start");
@@ -420,8 +428,8 @@ fn vid_2_the_controls_keep_the_session(cx: &mut Cx<'_>) -> Check {
     check_eq!(video(&muted)?.at("muted"), true);
     check_eq!(
         last(&muted),
-        DIALOG,
-        "a press on the bar leaves the focus to the dialog"
+        PLAYER,
+        "a press on the bar gives the focus to the player"
     );
     // The volume slider is the second slider in the Tab order, after the seek bar.
     tab_to(cx, "UiSlider", 2, 30)?;

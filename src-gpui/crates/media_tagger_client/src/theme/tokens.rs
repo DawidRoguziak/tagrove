@@ -75,6 +75,10 @@ const INDIGO_LIGHT_SHADOWS: Shadows = Shadows {
         Shadow::new(0.0, 20.0, 48.0, 0.0, Rgba::rgba(0x0f121c2e)),
         Shadow::new(0.0, 2.0, 8.0, 0.0, Rgba::rgba(0x0f121c14)),
     ],
+    window: &[
+        Shadow::new(0.0, 2.0, 4.0, 0.0, Rgba::rgba(0x0f121c24)),
+        Shadow::new(0.0, 0.0, 1.0, 0.0, Rgba::rgba(0x0f121c14)),
+    ],
 };
 
 const INDIGO_DARK_ROLES: ColorRoles = ColorRoles {
@@ -133,6 +137,10 @@ const DARK_STANDARD_SHADOWS: Shadows = Shadows {
     lg: &[
         Shadow::new(0.0, 24.0, 56.0, 0.0, Rgba::rgba(0x00000099)),
         Shadow::new(0.0, 4.0, 12.0, 0.0, Rgba::rgba(0x00000059)),
+    ],
+    window: &[
+        Shadow::new(0.0, 2.0, 4.0, 0.0, Rgba::rgba(0x00000066)),
+        Shadow::new(0.0, 0.0, 1.0, 0.0, Rgba::rgba(0x0000004d)),
     ],
 };
 
@@ -196,6 +204,10 @@ const PRIMER_LIGHT_SHADOWS: Shadows = Shadows {
     lg: &[
         Shadow::new(0.0, 20.0, 48.0, 0.0, Rgba::rgba(0x1f23282e)),
         Shadow::new(0.0, 2.0, 8.0, 0.0, Rgba::rgba(0x1f232814)),
+    ],
+    window: &[
+        Shadow::new(0.0, 2.0, 4.0, 0.0, Rgba::rgba(0x1f232824)),
+        Shadow::new(0.0, 0.0, 1.0, 0.0, Rgba::rgba(0x1f232814)),
     ],
 };
 
@@ -307,6 +319,10 @@ const OBSIDIAN_LIGHT_SHADOWS: Shadows = Shadows {
         Shadow::new(0.0, 20.0, 48.0, 0.0, Rgba::rgba(0x0a0a0f2e)),
         Shadow::new(0.0, 2.0, 8.0, 0.0, Rgba::rgba(0x0a0a0f14)),
     ],
+    window: &[
+        Shadow::new(0.0, 2.0, 4.0, 0.0, Rgba::rgba(0x0a0a0f24)),
+        Shadow::new(0.0, 0.0, 1.0, 0.0, Rgba::rgba(0x0a0a0f14)),
+    ],
 };
 
 const OBSIDIAN_DARK_ROLES: ColorRoles = ColorRoles {
@@ -365,6 +381,10 @@ const OBSIDIAN_DARK_SHADOWS: Shadows = Shadows {
     lg: &[
         Shadow::new(0.0, 24.0, 56.0, 0.0, Rgba::rgba(0x000000b8)),
         Shadow::new(0.0, 4.0, 12.0, 0.0, Rgba::rgba(0x00000073)),
+    ],
+    window: &[
+        Shadow::new(0.0, 2.0, 4.0, 0.0, Rgba::rgba(0x00000073)),
+        Shadow::new(0.0, 0.0, 1.0, 0.0, Rgba::rgba(0x00000059)),
     ],
 };
 
@@ -428,6 +448,10 @@ const TEAL_CORAL_LIGHT_SHADOWS: Shadows = Shadows {
     lg: &[
         Shadow::new(0.0, 20.0, 48.0, 0.0, Rgba::rgba(0x0f191e2e)),
         Shadow::new(0.0, 2.0, 8.0, 0.0, Rgba::rgba(0x0f191e14)),
+    ],
+    window: &[
+        Shadow::new(0.0, 2.0, 4.0, 0.0, Rgba::rgba(0x0f191e24)),
+        Shadow::new(0.0, 0.0, 1.0, 0.0, Rgba::rgba(0x0f191e14)),
     ],
 };
 

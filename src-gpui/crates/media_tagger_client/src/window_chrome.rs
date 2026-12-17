@@ -452,6 +452,23 @@ mod tests {
         }
     }
 
+    /// The window's shadow is clipped at the surface's edge, `CLIENT_INSET` outside the
+    /// outline. Taking `blur` as the Gaussian's sigma (the stricter reading; CSS takes it
+    /// as twice the sigma), at two sigmas past the shadow's offset edge less than 3 % of its alpha is left: no visible cut (ADR 0090).
+    #[test]
+    fn the_window_shadow_fades_out_inside_the_shadow_margin() {
+        for theme in Theme::ALL {
+            for shadow in theme.tokens().shadows.window {
+                assert!(!shadow.inset, "{theme:?}");
+                let offset = shadow.offset_x.abs().max(shadow.offset_y.abs());
+                assert!(
+                    offset + shadow.spread + 2.0 * shadow.blur <= CLIENT_INSET,
+                    "{theme:?}: {shadow:?} reaches past the {CLIENT_INSET} px margin"
+                );
+            }
+        }
+    }
+
     #[test]
     fn grips_of_a_rounded_window_cover_its_shadow_margin() {
         let north = ResizeDirection::North.rect_with_inset(CLIENT_INSET);

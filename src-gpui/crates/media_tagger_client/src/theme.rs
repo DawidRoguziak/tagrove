@@ -542,8 +542,8 @@ impl Shadow {
     }
 }
 
-/// The structured elevation shadows of one theme, matching `shadows.{sm,md,lg}` in
-/// `docs/design/tokens.yaml`. Layers are in CSS order (the first is drawn on top).
+/// The structured elevation shadows of one theme, matching `shadows.{sm,md,lg,window}`
+/// in `docs/design/tokens.yaml`. Layers are in CSS order (the first is drawn on top).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shadows {
     /// Raised small controls (active segmented thumb, switch thumb, slider thumb).
@@ -552,6 +552,9 @@ pub struct Shadows {
     pub md: &'static [Shadow],
     /// Modal dialogs.
     pub lg: &'static [Shadow],
+    /// The rounded main window (ADR 0090): small enough to fade out inside the
+    /// window's transparent margin (`window_chrome::CLIENT_INSET`), which clips it.
+    pub window: &'static [Shadow],
 }
 
 /// Corner radii in CSS pixels (`radii` in `docs/design/tokens.yaml`).

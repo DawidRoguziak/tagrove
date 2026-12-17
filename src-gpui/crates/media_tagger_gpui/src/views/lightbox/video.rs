@@ -95,8 +95,8 @@ pub mod glyph {
 /// The size of a glyph in a button (GTK's `IconSize::Button`).
 const GLYPH_SIZE: f32 = 16.0;
 /// The steps of the sliders' keys: the volume by 1 % and 10 % (`set_increments(1.0,
-/// 10.0)`), the seek bar by a thousandth and a hundredth of the video
-/// (`Scale::with_range(0, 1, 0.001)`).
+/// 10.0)`), the seek bar's Page Up and Page Down by a hundredth of the video (its arrows
+/// seek by `SEEK_STEP`, ADR 0088; the first value is unused for it).
 const VOLUME_STEP: (f64, f64) = (1.0, 10.0);
 const SEEK_KEY_STEP: (f64, f64) = (0.001, 0.01);
 
@@ -127,8 +127,11 @@ pub struct VideoParts {
     pub rate_presence: ModalPresence,
     pub rate_timer: Option<Task<()>>,
     /// The open speed menu was opened by a pointer press: a focus inside it goes to
-    /// the dialog when it closes, not back to the speed button.
+    /// the player when it closes, not back to the speed button.
     pub rate_menu_by_pointer: bool,
+    /// The left press that the dialog sees next began on the video's picture: the
+    /// dialog leaves the focus on the player (ADR 0088).
+    pub player_pressed: bool,
     /// The render size last sent.
     pub render_size: Option<(u32, u32)>,
     /// A comparison scenario's video was paused on its first frame.
@@ -158,6 +161,7 @@ impl VideoParts {
             rate_presence: ModalPresence::new(false, false, ModalMotion::POPOVER, Duration::ZERO),
             rate_timer: None,
             rate_menu_by_pointer: false,
+            player_pressed: false,
             render_size: None,
             scripted_pause: false,
         }
@@ -298,20 +302,27 @@ impl LightboxView {
         self.video_control(vec![PlayerCommand::SeekRelative(seconds)], cx);
     }
 
-    /// A left click on the picture flips the pause. The dialog takes the focus, not
-    /// the player: a pointer leaves the arrows to the previous and next result, and
-    /// Space on the dialog flips the pause as well (`dialog_key`).
+    /// A left click on the picture flips the pause and gives the focus to the player,
+    /// whose arrows seek (ADR 0088).
     fn player_clicked(&mut self, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(event, ClickEvent::Keyboard(_)) {
             return;
         }
-        self.focus_dialog(window, cx);
+        self.focus_video_player(window, cx);
         self.video_control(vec![PlayerCommand::TogglePause], cx);
     }
 
+    /// Gives the focus to the video's player: a pointer press anywhere on the video
+    /// (the picture, a slider, a button of the bar) leaves it there, so Arrow left and
+    /// right seek by five seconds and Space and Enter flip the pause (ADR 0088). A
+    /// press beside the video or Escape gives it to the dialog again.
+    pub(super) fn focus_video_player(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.video.player_focus, cx);
+    }
+
     /// Whether a control of the video has the focus: the picture, a slider or a
-    /// button of the bar. A pointer press on one of them leaves the focus to the
-    /// dialog (`LightboxView::dialog_pressed`); Tab still reaches each of them.
+    /// button of the bar. A pointer press on one of them gives the focus to the
+    /// player (`focus_video_player`); Tab reaches each of them.
     pub(super) fn video_control_focused(&self, window: &Window) -> bool {
         let parts = &self.video;
         [
@@ -399,9 +410,9 @@ impl LightboxView {
         if track == Track::Seek && !can_seek {
             return;
         }
-        // The dialog keeps the focus: after a drag the arrows go to the previous and
-        // next result, not to the slider. Tab still focuses the slider and its keys.
-        self.focus_dialog(window, cx);
+        // The player takes the focus: after a press or a drag the arrows seek by five
+        // seconds (ADR 0088). Tab still focuses the slider and its own keys.
+        self.focus_video_player(window, cx);
         match track {
             Track::Seek => self.video.seek_drag.press(fraction),
             Track::Volume => self.video.volume_drag.press(fraction),
@@ -426,6 +437,15 @@ impl LightboxView {
             Track::Volume => (snapshot.volume * 100.0, VOLUME_STEP),
         };
         let max = if track == Track::Seek { 1.0 } else { 100.0 };
+        // The seek bar's arrows seek by five seconds, as the player's do and as its
+        // tooltip says (ADR 0088).
+        if track == Track::Seek {
+            match key {
+                SliderKey::Increase => return self.seek_by(SEEK_STEP, cx),
+                SliderKey::Decrease => return self.seek_by(-SEEK_STEP, cx),
+                _ => {}
+            }
+        }
         let next = match key {
             SliderKey::Increase => value + step,
             SliderKey::Decrease => value - step,
@@ -522,7 +542,7 @@ impl LightboxView {
             layer,
             inside.then(|| {
                 if pointer {
-                    self.dialog_focus(cx)
+                    self.video.player_focus.clone()
                 } else {
                     self.video.rate_focus.clone()
                 }
@@ -534,8 +554,8 @@ impl LightboxView {
     }
 
     /// Closes the speed menu. A focus that was inside goes back to the speed button
-    /// after a key, and to the dialog after a pointer press, whose arrows then go to
-    /// the previous and next result.
+    /// after a key, and to the player after a pointer press, whose arrows then seek
+    /// (ADR 0088).
     fn close_rate_menu_by(&mut self, pointer: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.release_rate_menu_layer(pointer, window, cx) {
             return;
@@ -746,6 +766,11 @@ impl LightboxView {
                         this.seek_by(SEEK_STEP, cx)
                     }))
                     .on_key_down(cx.listener(Self::player_key))
+                    // Marks the press for the dialog's own press, which comes next.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, _| this.video.player_pressed = true),
+                    )
                     .on_click(cx.listener(Self::player_clicked))
             });
         let mut stage_element = stage_element.child(player);
@@ -1316,12 +1341,13 @@ impl LightboxView {
             .h(px(bar.height as f32))
             .overflow_hidden()
             // Over the picture: a press on the bar is not a click on the video. It goes
-            // no further, so the dialog's own press (the focus) is made here.
+            // no further; the player takes the focus, also from a button of the bar
+            // that took it on the press, so the arrows seek (ADR 0088).
             .block_mouse_except_scroll()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
-                    this.dialog_pressed(window, cx);
+                    this.focus_video_player(window, cx);
                     cx.stop_propagation();
                 }),
             )

@@ -1,6 +1,6 @@
 # 0069: In the lightbox a pointer leaves the arrows to the results
 
-- Status: Accepted
+- Status: Accepted; its press on the video (the picture, a slider or a button of the bar) superseded by [0088](0088-gpui-lightbox-pointer-on-the-video-gives-the-arrows-to-the-video.md) (a press on the video gives the arrows to the video)
 - Date: 2026-12-01
 - Areas: lightbox, video, keyboard and focus
 - Related: [lightbox](../subsystems/lightbox.md#the-video), [GPUI architecture](../frontend/gpui-architecture.md#keyboard-and-focus), ADR 0056

@@ -1,6 +1,6 @@
 # 0070: A floating header over the gallery and a rounded window with its own shadow
 
-- Status: Partially superseded by [0086](0086-docked-header-split-settings-and-lightbox-popover.md) (floating header and `GridGeometry::cover`; rounded window shape remains accepted)
+- Status: Partially superseded by [0086](0086-docked-header-split-settings-and-lightbox-popover.md) (floating header and `GridGeometry::cover`; rounded window shape remains accepted); its window shadow superseded by [0090](0090-the-window-shadow-fades-out-inside-its-margin.md)
 - Date: 2026-12-01
 - Areas: GPUI interface, window decorations, gallery
 - Related: [gpui-architecture.md](../frontend/gpui-architecture.md), [library-query-and-gallery.md](../subsystems/library-query-and-gallery.md), plan floating-header (removed, in git history), [ADR 0042](0042-gpui-gallery-grid-logical-offset-and-bounded-pictures.md)

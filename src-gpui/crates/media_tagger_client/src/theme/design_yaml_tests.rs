@@ -286,6 +286,7 @@ fn every_role_and_shadow_of_every_palette_and_mode_matches_tokens_yaml() {
                 ("sm", tokens.shadows.sm),
                 ("md", tokens.shadows.md),
                 ("lg", tokens.shadows.lg),
+                ("window", tokens.shadows.window),
             ] {
                 let yaml_shadows: Vec<Shadow> = list_at(
                     &parsed,

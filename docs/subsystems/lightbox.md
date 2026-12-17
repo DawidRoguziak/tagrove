@@ -289,6 +289,9 @@ videos since epic E21 ([the video](#the-video)).
   no control takes (the stage, the picture, a text, a blank part of the panel, a disabled
   button) does the same, so the arrows go to the previous and next result again
   (`LightboxView::dialog_pressed`, [ADR 0069](../adr/0069-gpui-lightbox-pointer-leaves-the-arrows-to-the-results.md)).
+  Escape on the video's player or a control of its bar, and a press beside the video, do the
+  same; a press on the video gives the arrows to the video
+  ([the video](#the-video), [ADR 0088](../adr/0088-gpui-lightbox-pointer-on-the-video-gives-the-arrows-to-the-video.md)).
   After Enter adds a tag the field keeps the focus for the next one. The keys are off while the
   confirmation is open, a deletion runs, the drawer of a narrow window is open or another
   layer lies above. `0`, `+`, `=` and `-` are an image's and a GIF's.
@@ -492,8 +495,8 @@ Epic E21 plays a video in the lightbox with libmpv and draws its frames as pictu
   `accent` fill and focus ring) keep high contrast over the dark gradient in both Light and
   Dark modes. Raising the volume unmutes, mute keeps the level, unmuting at zero restores
   100 %; seeking waits for a known duration; a snapshot does not move a slider being dragged.
-  The sliders keep their own keys (volume ±1 and ±10, the seek bar a thousandth and a
-  hundredth of the video, Home and End). Tooltips (`lightbox.videoControls.*`,
+  The sliders keep their own keys (volume ±1 and ±10; the seek bar's arrows five seconds
+  back and on, Page Up and Page Down a hundredth of the video; Home and End). Tooltips (`lightbox.videoControls.*`,
   `tooltips.volumeValue`, `tooltips.seekValue` + `seekHint`, `tooltips.playbackSpeed` +
   `playbackSpeedHint`, `tooltips.videoFullscreen` / `exitFullscreen`, with Tier 3 `live_drag`
   during active seek/volume drags) follow the language without restarting playback. The glyphs
@@ -501,21 +504,25 @@ Epic E21 plays a video in the lightbox with libmpv and draws its frames as pictu
 - **Speed menu.** 0.5, 0.75, 1, 1.25, 1.5 and 2× above the speed button, a non-modal layer of
   the layer stack: Escape closes it first, a press beside it only closes it (the press and
   its release are eaten), a choice sets the speed and closes it. A focus that was in the menu
-  goes back to the button when the menu was opened and closed by keys, and to the dialog
+  goes back to the button when the menu was opened and closed by keys, and to the player
   when a pointer press opened or closed it.
-- **Keys and focus.** A pointer never leaves the focus on the video: a left click on the
-  picture toggles the pause, and it, a press on a button of the bar and a press or drag on a
-  slider give the focus to the dialog, where the arrows go to the previous or next result
-  and Space toggles the pause (a held key repeats nothing; ADR 0069). Only Tab focuses the
-  player and the controls. On the focused player (`KeyContext::VideoPlayer`) Arrow left and
-  right seek by five seconds and Space and Enter toggle the pause; the play, mute and
-  fullscreen buttons (`KeyContext::VideoControl`) take the arrows too, on the speed button
-  the arrows do nothing (they never reach the lightbox), and the sliders keep their own keys.
-  Elsewhere the arrows go to the previous or next result; the zoom keys do nothing for a video;
-  `f` and the video bar's single fullscreen button toggle video fullscreen anywhere in the
-  lightbox except a text field (the Action Rail hides its fullscreen button in video mode).
-  Escape: the speed menu, then the video's fullscreen, then the delete confirmation, then the
-  drawer of a narrow window, then the lightbox.
+- **Keys and focus.** A pointer press on the video gives the focus to the player
+  ([ADR 0088](../adr/0088-gpui-lightbox-pointer-on-the-video-gives-the-arrows-to-the-video.md)):
+  a left click on the picture toggles the pause, and it, a press on a button of the bar and a
+  press or drag on a slider leave the focus on the player (`player_pressed`,
+  `focus_video_player`), not on the pressed control. On the focused player
+  (`KeyContext::VideoPlayer`) Arrow left and right seek by five seconds and Space and Enter
+  toggle the pause (a held key repeats nothing). Tab reaches the player and each control: the
+  play, mute and fullscreen buttons (`KeyContext::VideoControl`) take the arrows too, on the
+  speed button the arrows do nothing (they never reach the lightbox), and the sliders keep
+  their own keys. A press beside the video (the stage around the picture, a text, a blank part
+  of the panel) or Escape gives the focus to the dialog, where the arrows go to the previous
+  or next result and Space toggles the pause (`dialog_pressed`, `dialog_key`; ADR 0069). The
+  zoom keys do nothing for a video; `f` and the video bar's single fullscreen button toggle
+  video fullscreen anywhere in the lightbox except a text field (the Action Rail hides its
+  fullscreen button in video mode). Escape: the speed menu, then the video's fullscreen, then
+  the delete confirmation, then the focus out of a focused video control, then the drawer of
+  a narrow window, then the lightbox.
 - **Fullscreen.** The window goes fullscreen through `WindowFullscreen`; the backdrop's
   padding, the floating buttons, the top reserve, the action rail and the side panel go
   (the panel keeps its choice); the bar stays on the picture; the drawer's inertness ends.

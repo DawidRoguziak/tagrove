@@ -258,7 +258,7 @@ fn routes_escape_through_confirmation_drawer_and_lightbox_in_a_narrow_window(
 }
 
 /// Escape order of the epic: the speed menu, then the video's fullscreen, then the
-/// lightbox.
+/// focus out of the video (ADR 0088), then the lightbox.
 #[gpui::test]
 fn escape_closes_the_speed_menu_then_fullscreen_then_the_lightbox(cx: &mut TestAppContext) {
     let fixture = Fixture::new();
@@ -279,6 +279,15 @@ fn escape_closes_the_speed_menu_then_fullscreen_then_the_lightbox(cx: &mut TestA
     settle(&fixture, &mut cx);
     assert!(!fullscreen(&mut cx));
     assert_eq!(selected_id(&window, &cx), Some(1));
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        selected_id(&window, &cx),
+        Some(1),
+        "the focus left the video"
+    );
+    let dialog = view.read_with(&cx, |view, cx| view.focus_handle_of(FocusTarget::Shell, cx));
+    assert!(cx.update(|window, _| dialog.is_focused(window)));
     cx.simulate_keystrokes("escape");
     settle(&fixture, &mut cx);
     assert_eq!(selected_id(&window, &cx), None);
@@ -316,7 +325,7 @@ fn suppresses_held_keys_and_modifiers_on_the_player(cx: &mut TestAppContext) {
     let fixture = Fixture::new();
     let player = Arc::new(FakePlayer::new());
     let (window, mut cx) = playing(&fixture, &player, 0, cx);
-    // The player as Tab reaches it: a press leaves the focus to the dialog.
+    // The player focused, as Tab or a press on the video leaves it (ADR 0088).
     let view = view(&window, &cx);
     let focus = view.read_with(&cx, |view, _| view.video_player_focus().clone());
     cx.update(|window, cx| window.focus(&focus, cx));

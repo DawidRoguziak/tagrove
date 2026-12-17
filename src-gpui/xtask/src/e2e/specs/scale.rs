@@ -27,7 +27,7 @@ use super::{
         select::{Check, Spec, Step, Tier},
         snap::{check, check_eq, Snap},
     },
-    common::{is_greater, js_round, locate, num, px, sleep_ms, Rect},
+    common::{close_lightbox, is_greater, js_round, locate, num, px, sleep_ms, Rect},
 };
 use crate::{
     fsx,
@@ -919,8 +919,9 @@ fn vid_18(cx: &mut Cx<'_>) -> Check {
                 "Escape closes the menu first"
             );
         }
-        let closed = cx.input("keys", &["Escape"])?;
-        check_eq!(closed.at("lightbox"), null, "Escape closes the lightbox");
+        // The speed menu was opened by the pointer, so its release gives the focus back to
+        // the player, whose first Escape only gives it to the dialog (ADR 0088).
+        let closed = close_lightbox(cx)?;
         check_eq!(
             closed.at("notices"),
             [],

@@ -396,6 +396,10 @@
       "noPathsDescription": "选择一个文件夹以开始索引您的媒体库。",
       "retryFailedDescription": "仅对之前生成失败的资源重新生成预览图。"
     },
+    "thumbnails": {
+      "rerenderAnimatedThumbnails": "重新生成视频和 GIF 缩略图",
+      "rerenderAnimatedDescription": "重新绘制所有视频和 GIF 的缩略图；若第一帧为纯色，则改用较晚的帧。"
+    },
     "importExport": {
       "heading": "导入 / 导出",
       "exportCsv": "导出标签 (ZIP)",
@@ -457,6 +461,11 @@
       "removeScanRoot": {
         "heading": "移除扫描路径？",
         "description": "这将从扫描列表中删除该路径，并从应用数据库中删除相关索引记录。磁盘上的原始文件不会被删除。"
+      },
+      "rerenderThumbnails": {
+        "heading": "重新生成视频和 GIF 缩略图？",
+        "description": "所有视频和 GIF 的缩略图都会被重新绘制并替换，媒体库较大时可能耗时较长。其他媒体的缩略图不会改变。你可以随时停止；已替换的缩略图将保持替换后的样子。",
+        "confirm": "重新生成"
       }
     },
     "status": {
@@ -480,6 +489,9 @@
       "thumbsFailedStart": "失败缩略图重试已开始",
       "thumbsFailed": "正在重试失败的缩略图 {{processed}}/{{total}}",
       "thumbsFailedDone": "失败缩略图重试完成",
+      "thumbsRerenderStart": "视频和 GIF 缩略图重新生成已开始",
+      "thumbsRerender": "正在重新生成视频和 GIF 缩略图 {{processed}}/{{total}}",
+      "thumbsRerenderDone": "视频和 GIF 缩略图重新生成完成",
       "libraryClear": "正在清理库 {{processed}}/{{total}}",
       "libraryClearDone": "库清理完成",
       "duplicatesScan": "扫描重复文件 {{processed}}/{{total}}",
@@ -488,6 +500,14 @@
         "ready": "就绪：{{count}}",
         "failed": "失败：{{count}}",
         "skippedFailed": "跳过失败：{{count}}",
+        "laterFrame_one": "{{count}} 个使用了较晚的帧",
+        "laterFrame_few": "{{count}} 个使用了较晚的帧",
+        "laterFrame_many": "{{count}} 个使用了较晚的帧",
+        "laterFrame_other": "{{count}} 个使用了较晚的帧",
+        "flatFallback_one": "{{count}} 个仍为纯色",
+        "flatFallback_few": "{{count}} 个仍为纯色",
+        "flatFallback_many": "{{count}} 个仍为纯色",
+        "flatFallback_other": "{{count}} 个仍为纯色",
         "cancelledAt": "在 {{processed}}/{{total}} 时取消。",
         "processed": "已处理：{{processed}}/{{total}}。"
       }
@@ -500,6 +520,7 @@
         "rescanFolder": "重新扫描文件夹：{{path}}",
         "renderAllThumbs": "为所有已索引资源生成缩略图...",
         "retryFailedThumbs": "重试失败的缩略图...",
+        "rerenderThumbs": "正在重新生成视频和 GIF 缩略图...",
         "clearLibrary": "清理库数据...",
         "findDuplicates": "搜索重复文件名...",
         "applyDuplicateChanges": "应用重复文件更改...",
@@ -515,6 +536,7 @@
         "rescanFolder": "扫描文件夹错误",
         "renderThumbs": "生成缩略图错误",
         "retryThumbs": "重试失败缩略图错误",
+        "rerenderThumbs": "重新生成视频和 GIF 缩略图错误",
         "clearLibrary": "清理库错误",
         "duplicateScan": "重复扫描错误",
         "saveDuplicateChanges": "保存重复更改错误",
@@ -537,6 +559,7 @@
         "doneIndexedPartial": "扫描不完整。已索引：{{indexed}}，已移除：{{removed}}，警告：{{failed}}。已跳过不完整文件夹的清理并保留现有记录。",
         "allThumbnailsLabel": "全部缩略图",
         "failedRetryLabel": "失败缩略图重试",
+        "rerenderThumbnailsLabel": "视频和 GIF 缩略图",
         "stopRequested": "已请求停止。正在完成正在运行的缩略图任务...",
         "noThumbRenderRunning": "当前没有运行的缩略图批量生成。",
         "libraryCleared": "库已清理。资源：{{assets}}，根目录：{{roots}}，缩略图：{{thumbnails}}",

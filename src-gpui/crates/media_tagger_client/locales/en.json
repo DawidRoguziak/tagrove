@@ -396,6 +396,10 @@
       "noPathsDescription": "Choose a folder to start indexing your media library.",
       "retryFailedDescription": "Re-attempt preview generation only for assets that previously failed."
     },
+    "thumbnails": {
+      "rerenderAnimatedThumbnails": "Render video and GIF thumbnails again",
+      "rerenderAnimatedDescription": "Draws every video and GIF thumbnail again, taking a later frame when the first one is flat."
+    },
     "importExport": {
       "heading": "Import / Export",
       "exportCsv": "Export tags (ZIP)",
@@ -457,6 +461,11 @@
       "removeScanRoot": {
         "heading": "Remove scan path?",
         "description": "This removes the path from scan list and deletes related indexed records from app database. Original files on disk are not deleted."
+      },
+      "rerenderThumbnails": {
+        "heading": "Render video and GIF thumbnails again?",
+        "description": "Every video and GIF thumbnail is drawn again and replaced, which can take a long time on a large library. Thumbnails of other media are not changed. You can stop at any time; thumbnails already replaced stay replaced.",
+        "confirm": "Render again"
       }
     },
     "status": {
@@ -480,6 +489,9 @@
       "thumbsFailedStart": "Failed-thumbnail retry started",
       "thumbsFailed": "Retrying failed thumbnails {{processed}}/{{total}}",
       "thumbsFailedDone": "Failed-thumbnail retry finished",
+      "thumbsRerenderStart": "Video and GIF thumbnail re-render started",
+      "thumbsRerender": "Rendering video and GIF thumbnails again {{processed}}/{{total}}",
+      "thumbsRerenderDone": "Video and GIF thumbnail re-render finished",
       "libraryClear": "Clearing library {{processed}}/{{total}}",
       "libraryClearDone": "Library clear finished",
       "duplicatesScan": "Scanning duplicates {{processed}}/{{total}}",
@@ -488,6 +500,14 @@
         "ready": "Ready: {{count}}",
         "failed": "failed: {{count}}",
         "skippedFailed": "skipped failed: {{count}}",
+        "laterFrame_one": "{{count}} got a later frame",
+        "laterFrame_few": "{{count}} got a later frame",
+        "laterFrame_many": "{{count}} got a later frame",
+        "laterFrame_other": "{{count}} got a later frame",
+        "flatFallback_one": "{{count}} stayed flat",
+        "flatFallback_few": "{{count}} stayed flat",
+        "flatFallback_many": "{{count}} stayed flat",
+        "flatFallback_other": "{{count}} stayed flat",
         "cancelledAt": "Cancelled at {{processed}}/{{total}}.",
         "processed": "Processed: {{processed}}/{{total}}."
       }
@@ -500,6 +520,7 @@
         "rescanFolder": "Rescanning folder: {{path}}",
         "renderAllThumbs": "Rendering thumbnails for all indexed assets...",
         "retryFailedThumbs": "Retrying failed thumbnails...",
+        "rerenderThumbs": "Rendering video and GIF thumbnails again...",
         "clearLibrary": "Clearing library data...",
         "findDuplicates": "Searching duplicate file names...",
         "applyDuplicateChanges": "Applying duplicate changes...",
@@ -515,6 +536,7 @@
         "rescanFolder": "Rescan folder error",
         "renderThumbs": "Render thumbnails error",
         "retryThumbs": "Retry failed thumbnails error",
+        "rerenderThumbs": "Render video and GIF thumbnails again error",
         "clearLibrary": "Clear library error",
         "duplicateScan": "Duplicate scan error",
         "saveDuplicateChanges": "Save duplicate changes error",
@@ -548,6 +570,7 @@
         "doneIndexedPartial": "Partial scan. Indexed: {{indexed}}, removed: {{removed}}, warnings: {{failed}}. Cleanup was skipped for incomplete folders and existing records were preserved.",
         "allThumbnailsLabel": "All thumbnails",
         "failedRetryLabel": "Failed thumbnails retry",
+        "rerenderThumbnailsLabel": "Video and GIF thumbnails",
         "stopRequested": "Stop requested. Finishing in-flight thumbnail tasks...",
         "noThumbRenderRunning": "No thumbnail bulk render is running.",
         "libraryCleared": "Library cleared. Assets: {{assets}}, roots: {{roots}}, thumbnails: {{thumbnails}}",

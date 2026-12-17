@@ -121,6 +121,7 @@ impl Fixture {
             .on_add_scan_root(|_| Ok(()))
             .on_render_all_thumbnails(|| Ok(rendered()))
             .on_render_failed_thumbnails(|| Ok(rendered()))
+            .on_rerender_video_thumbnails(|| Ok(rendered()))
             .on_cancel_render_all_thumbnails(|| Ok(true))
             .on_remove_scan_root(|_| {
                 Ok(RemoveRootSummary {
@@ -510,6 +511,62 @@ fn the_list_toggle_works_while_the_row_actions_are_locked(cx: &mut TestAppContex
         .settings()
         .remove_root_confirm()
         .is_none()));
+}
+
+fn rerender_open(window: &WindowHandle<ShellView>, cx: &VisualTestContext) -> bool {
+    view(window, cx).read_with(cx, |view, cx| view.rerender_modal().read(cx).is_open())
+}
+
+/// "Render video and GIF thumbnails again": the button asks first, No changes nothing,
+/// the confirmation runs it on the runner of Render all, and a running operation
+/// disables the button.
+#[gpui::test]
+fn the_rerender_button_asks_first_and_its_confirmation_renders_again(cx: &mut TestAppContext) {
+    let fixture = Fixture::with_roots(1);
+    let (window, mut cx) = open_settings(&fixture, cx);
+    assert!(drawn(settings::RERENDER_ID, &mut cx));
+    assert!(!rerender_open(&window, &cx));
+
+    press(settings::RERENDER_ID, &mut cx);
+    assert!(rerender_open(&window, &cx));
+    assert!(drawn(settings::RERENDER_CONFIRM_ID, &mut cx));
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        fixture.calls("rerender_video_thumbnails"),
+        0,
+        "it only asked"
+    );
+
+    press(settings::RERENDER_CANCEL_ID, &mut cx);
+    let_dialogs_fade(&mut cx);
+    assert!(!rerender_open(&window, &cx));
+    settle(&fixture, &mut cx);
+    assert_eq!(fixture.calls("rerender_video_thumbnails"), 0);
+
+    press(settings::RERENDER_ID, &mut cx);
+    press(settings::RERENDER_CONFIRM_ID, &mut cx);
+    assert!(model(&window, &cx, |model| model
+        .settings()
+        .thumbnail_render_running()));
+    assert!(
+        drawn(settings::STOP_RENDER_ID, &mut cx),
+        "Stop works for it too"
+    );
+    settle(&fixture, &mut cx);
+    let_dialogs_fade(&mut cx);
+    assert!(!rerender_open(&window, &cx));
+    assert_eq!(fixture.calls("rerender_video_thumbnails"), 1);
+    assert_eq!(fixture.calls("render_all_thumbnails"), 0);
+    assert!(!model(&window, &cx, |model| model
+        .settings()
+        .thumbnail_render_running()));
+
+    // While another operation holds the runner the button does nothing.
+    command(&window, SettingsCommand::RenderAllThumbnails, &mut cx);
+    press(settings::RERENDER_ID, &mut cx);
+    assert!(!rerender_open(&window, &cx));
+    settle(&fixture, &mut cx);
+    assert_eq!(fixture.calls("rerender_video_thumbnails"), 1);
 }
 
 /// ScanSettingsSection.test.tsx "disables controls when locked and without roots", and

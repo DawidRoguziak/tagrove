@@ -396,6 +396,10 @@
       "noPathsDescription": "미디어 라이브러리 인덱싱을 시작할 폴더를 선택하세요.",
       "retryFailedDescription": "이전에 실패한 항목만 미리보기 생성을 다시 시도합니다."
     },
+    "thumbnails": {
+      "rerenderAnimatedThumbnails": "동영상 및 GIF 썸네일 다시 렌더링",
+      "rerenderAnimatedDescription": "모든 동영상과 GIF의 썸네일을 다시 그리며, 첫 프레임이 단색이면 이후 프레임을 사용합니다."
+    },
     "importExport": {
       "heading": "가져오기 / 내보내기",
       "exportCsv": "태그 내보내기 (ZIP)",
@@ -457,6 +461,11 @@
       "removeScanRoot": {
         "heading": "스캔 경로를 제거할까요?",
         "description": "이 작업은 스캔 목록에서 경로를 제거하고, 앱 데이터베이스에서 관련 인덱스 레코드를 삭제합니다. 디스크의 원본 파일은 삭제되지 않습니다."
+      },
+      "rerenderThumbnails": {
+        "heading": "동영상 및 GIF 썸네일을 다시 렌더링할까요?",
+        "description": "모든 동영상과 GIF의 썸네일을 다시 그려 교체합니다. 라이브러리가 크면 오래 걸릴 수 있습니다. 다른 미디어의 썸네일은 바뀌지 않습니다. 언제든 중지할 수 있으며, 이미 교체된 썸네일은 그대로 유지됩니다.",
+        "confirm": "다시 렌더링"
       }
     },
     "status": {
@@ -480,6 +489,9 @@
       "thumbsFailedStart": "실패한 썸네일 재시도 시작됨",
       "thumbsFailed": "실패한 썸네일 재시도 중 {{processed}}/{{total}}",
       "thumbsFailedDone": "실패한 썸네일 재시도 완료",
+      "thumbsRerenderStart": "동영상 및 GIF 썸네일 다시 렌더링 시작됨",
+      "thumbsRerender": "동영상 및 GIF 썸네일 다시 렌더링 중 {{processed}}/{{total}}",
+      "thumbsRerenderDone": "동영상 및 GIF 썸네일 다시 렌더링 완료",
       "libraryClear": "라이브러리 정리 중 {{processed}}/{{total}}",
       "libraryClearDone": "라이브러리 정리 완료",
       "duplicatesScan": "중복 검색 중 {{processed}}/{{total}}",
@@ -488,6 +500,14 @@
         "ready": "준비됨: {{count}}",
         "failed": "실패: {{count}}",
         "skippedFailed": "실패로 건너뜀: {{count}}",
+        "laterFrame_one": "이후 프레임 사용: {{count}}",
+        "laterFrame_few": "이후 프레임 사용: {{count}}",
+        "laterFrame_many": "이후 프레임 사용: {{count}}",
+        "laterFrame_other": "이후 프레임 사용: {{count}}",
+        "flatFallback_one": "단색 유지: {{count}}",
+        "flatFallback_few": "단색 유지: {{count}}",
+        "flatFallback_many": "단색 유지: {{count}}",
+        "flatFallback_other": "단색 유지: {{count}}",
         "cancelledAt": "{{processed}}/{{total}}에서 취소됨.",
         "processed": "처리됨: {{processed}}/{{total}}."
       }
@@ -500,6 +520,7 @@
         "rescanFolder": "폴더 재스캔 중: {{path}}",
         "renderAllThumbs": "인덱싱된 모든 자산의 썸네일 렌더링 중...",
         "retryFailedThumbs": "실패한 썸네일 재시도 중...",
+        "rerenderThumbs": "동영상 및 GIF 썸네일 다시 렌더링 중...",
         "clearLibrary": "라이브러리 데이터 정리 중...",
         "findDuplicates": "중복 파일 이름 검색 중...",
         "applyDuplicateChanges": "중복 변경 사항 적용 중...",
@@ -515,6 +536,7 @@
         "rescanFolder": "폴더 재스캔 오류",
         "renderThumbs": "썸네일 렌더링 오류",
         "retryThumbs": "실패한 썸네일 재시도 오류",
+        "rerenderThumbs": "동영상 및 GIF 썸네일 다시 렌더링 오류",
         "clearLibrary": "라이브러리 정리 오류",
         "duplicateScan": "중복 스캔 오류",
         "saveDuplicateChanges": "중복 변경 사항 저장 오류",
@@ -537,6 +559,7 @@
         "doneIndexedPartial": "부분 스캔. 인덱싱: {{indexed}}, 제거: {{removed}}, 경고: {{failed}}. 불완전한 폴더의 정리를 건너뛰고 기존 레코드를 보존했습니다.",
         "allThumbnailsLabel": "모든 썸네일",
         "failedRetryLabel": "실패한 썸네일 재시도",
+        "rerenderThumbnailsLabel": "동영상 및 GIF 썸네일",
         "stopRequested": "중지 요청됨. 진행 중인 썸네일 작업을 마무리하는 중...",
         "noThumbRenderRunning": "실행 중인 썸네일 일괄 렌더링이 없습니다.",
         "libraryCleared": "라이브러리 정리됨. 자산: {{assets}}, 루트: {{roots}}, 썸네일: {{thumbnails}}",

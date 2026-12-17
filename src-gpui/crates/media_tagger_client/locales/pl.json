@@ -396,6 +396,10 @@
       "noPathsDescription": "Wybierz folder, aby rozpocząć indeksowanie biblioteki mediów.",
       "retryFailedDescription": "Ponów generowanie podglądów tylko dla zasobów z poprzednim błędem."
     },
+    "thumbnails": {
+      "rerenderAnimatedThumbnails": "Renderuj ponownie miniaturki wideo i GIF",
+      "rerenderAnimatedDescription": "Rysuje od nowa miniaturki wszystkich plików wideo i GIF. Gdy pierwsza klatka jest jednolita, bierze późniejszą."
+    },
     "importExport": {
       "heading": "Import / Export",
       "exportCsv": "Eksportuj tagi (ZIP)",
@@ -457,6 +461,11 @@
       "removeScanRoot": {
         "heading": "Usunąć ścieżkę skanowania?",
         "description": "To usuwa ścieżkę z listy skanowania i kasuje powiązane rekordy indeksu z bazy aplikacji. Oryginalne pliki na dysku nie są usuwane."
+      },
+      "rerenderThumbnails": {
+        "heading": "Renderować ponownie miniaturki wideo i GIF?",
+        "description": "Miniaturki wszystkich plików wideo i GIF zostaną narysowane od nowa i podmienione, co w dużej bibliotece może trwać długo. Miniaturki pozostałych plików nie zmienią się. Możesz przerwać w dowolnej chwili; już podmienione miniaturki pozostaną podmienione.",
+        "confirm": "Renderuj ponownie"
       }
     },
     "status": {
@@ -480,6 +489,9 @@
       "thumbsFailedStart": "Rozpoczęto ponawianie nieudanych miniaturek",
       "thumbsFailed": "Ponawianie nieudanych miniaturek {{processed}}/{{total}}",
       "thumbsFailedDone": "Ponawianie nieudanych miniaturek zakończone",
+      "thumbsRerenderStart": "Rozpoczęto ponowny render miniaturek wideo i GIF",
+      "thumbsRerender": "Ponowne renderowanie miniaturek wideo i GIF {{processed}}/{{total}}",
+      "thumbsRerenderDone": "Ponowny render miniaturek wideo i GIF zakończony",
       "libraryClear": "Czyszczenie biblioteki {{processed}}/{{total}}",
       "libraryClearDone": "Czyszczenie biblioteki zakończone",
       "duplicatesScan": "Skanowanie duplikatów {{processed}}/{{total}}",
@@ -488,6 +500,14 @@
         "ready": "Gotowe: {{count}}",
         "failed": "błędy: {{count}}",
         "skippedFailed": "pominięte błędne: {{count}}",
+        "laterFrame_one": "{{count}} z późniejszą klatką",
+        "laterFrame_few": "{{count}} z późniejszą klatką",
+        "laterFrame_many": "{{count}} z późniejszą klatką",
+        "laterFrame_other": "{{count}} z późniejszą klatką",
+        "flatFallback_one": "{{count}} pozostała jednolita",
+        "flatFallback_few": "{{count}} pozostały jednolite",
+        "flatFallback_many": "{{count}} pozostało jednolitych",
+        "flatFallback_other": "{{count}} pozostało jednolitych",
         "cancelledAt": "Anulowano przy {{processed}}/{{total}}.",
         "processed": "Przetworzono: {{processed}}/{{total}}."
       }
@@ -500,6 +520,7 @@
         "rescanFolder": "Ponowne skanowanie folderu: {{path}}",
         "renderAllThumbs": "Renderowanie miniaturek dla wszystkich zindeksowanych zasobów...",
         "retryFailedThumbs": "Ponawianie nieudanych miniaturek...",
+        "rerenderThumbs": "Ponowne renderowanie miniaturek wideo i GIF...",
         "clearLibrary": "Czyszczenie danych biblioteki...",
         "findDuplicates": "Wyszukiwanie duplikatów nazw plików...",
         "applyDuplicateChanges": "Stosowanie zmian duplikatów...",
@@ -515,6 +536,7 @@
         "rescanFolder": "Błąd ponownego skanu folderu",
         "renderThumbs": "Błąd renderowania miniaturek",
         "retryThumbs": "Błąd ponawiania nieudanych miniaturek",
+        "rerenderThumbs": "Błąd ponownego renderowania miniaturek wideo i GIF",
         "clearLibrary": "Błąd czyszczenia biblioteki",
         "duplicateScan": "Błąd skanowania duplikatów",
         "saveDuplicateChanges": "Błąd zapisu zmian duplikatów",
@@ -548,6 +570,7 @@
         "doneIndexedPartial": "Skan częściowy. Zindeksowano: {{indexed}}, usunięto: {{removed}}, ostrzeżenia: {{failed}}. Pominięto czyszczenie niekompletnych folderów i zachowano istniejące rekordy.",
         "allThumbnailsLabel": "Wszystkie miniaturki",
         "failedRetryLabel": "Ponowienie nieudanych miniaturek",
+        "rerenderThumbnailsLabel": "Miniaturki wideo i GIF",
         "stopRequested": "Wysłano prośbę o zatrzymanie. Kończenie trwających zadań...",
         "noThumbRenderRunning": "Nie trwa hurtowe renderowanie miniaturek.",
         "libraryCleared": "Biblioteka wyczyszczona. Zasoby: {{assets}}, ścieżki: {{roots}}, miniaturki: {{thumbnails}}",

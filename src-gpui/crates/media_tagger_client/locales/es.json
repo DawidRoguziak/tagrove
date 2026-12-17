@@ -396,6 +396,10 @@
       "noPathsDescription": "Elige una carpeta para comenzar a indexar tu biblioteca multimedia.",
       "retryFailedDescription": "Reintenta generar vistas previas solo para los elementos que fallaron."
     },
+    "thumbnails": {
+      "rerenderAnimatedThumbnails": "Volver a generar miniaturas de vídeos y GIF",
+      "rerenderAnimatedDescription": "Vuelve a dibujar todas las miniaturas de vídeos y GIF, con un fotograma posterior cuando el primero es uniforme."
+    },
     "importExport": {
       "heading": "Importar / Exportar",
       "exportCsv": "Exportar etiquetas (ZIP)",
@@ -457,6 +461,11 @@
       "removeScanRoot": {
         "heading": "¿Eliminar ruta de escaneo?",
         "description": "Esto elimina la ruta de la lista de escaneo y borra los registros indexados relacionados de la base de datos de la app. Los archivos originales en el disco no se eliminan."
+      },
+      "rerenderThumbnails": {
+        "heading": "¿Volver a generar las miniaturas de vídeos y GIF?",
+        "description": "Todas las miniaturas de vídeos y GIF se dibujan de nuevo y se sustituyen, lo que puede tardar mucho en una biblioteca grande. Las miniaturas de otros archivos no cambian. Puedes detenerlo en cualquier momento; las miniaturas ya sustituidas se quedan sustituidas.",
+        "confirm": "Volver a generar"
       }
     },
     "status": {
@@ -480,6 +489,9 @@
       "thumbsFailedStart": "Reintento de miniaturas fallidas iniciado",
       "thumbsFailed": "Reintentando miniaturas fallidas {{processed}}/{{total}}",
       "thumbsFailedDone": "Reintento de miniaturas fallidas finalizado",
+      "thumbsRerenderStart": "Ha comenzado la nueva generación de miniaturas de vídeos y GIF",
+      "thumbsRerender": "Generando de nuevo miniaturas de vídeos y GIF {{processed}}/{{total}}",
+      "thumbsRerenderDone": "Ha finalizado la nueva generación de miniaturas de vídeos y GIF",
       "libraryClear": "Vaciando biblioteca {{processed}}/{{total}}",
       "libraryClearDone": "Vaciado de biblioteca finalizado",
       "duplicatesScan": "Escaneando duplicados {{processed}}/{{total}}",
@@ -488,6 +500,14 @@
         "ready": "Listas: {{count}}",
         "failed": "fallidas: {{count}}",
         "skippedFailed": "fallidas omitidas: {{count}}",
+        "laterFrame_one": "{{count}} con un fotograma posterior",
+        "laterFrame_few": "{{count}} con un fotograma posterior",
+        "laterFrame_many": "{{count}} con un fotograma posterior",
+        "laterFrame_other": "{{count}} con un fotograma posterior",
+        "flatFallback_one": "{{count}} se quedó uniforme",
+        "flatFallback_few": "{{count}} se quedaron uniformes",
+        "flatFallback_many": "{{count}} se quedaron uniformes",
+        "flatFallback_other": "{{count}} se quedaron uniformes",
         "cancelledAt": "Cancelado en {{processed}}/{{total}}.",
         "processed": "Procesadas: {{processed}}/{{total}}."
       }
@@ -500,6 +520,7 @@
         "rescanFolder": "Reescaneando carpeta: {{path}}",
         "renderAllThumbs": "Generando miniaturas para todos los recursos indexados...",
         "retryFailedThumbs": "Reintentando miniaturas fallidas...",
+        "rerenderThumbs": "Generando de nuevo miniaturas de vídeos y GIF...",
         "clearLibrary": "Eliminando datos de la biblioteca...",
         "findDuplicates": "Buscando nombres de archivo duplicados...",
         "applyDuplicateChanges": "Aplicando cambios de duplicados...",
@@ -515,6 +536,7 @@
         "rescanFolder": "Error al reescanear carpeta",
         "renderThumbs": "Error al generar miniaturas",
         "retryThumbs": "Error al reintentar miniaturas fallidas",
+        "rerenderThumbs": "Error al volver a generar miniaturas de vídeos y GIF",
         "clearLibrary": "Error al vaciar la biblioteca",
         "duplicateScan": "Error de escaneo de duplicados",
         "saveDuplicateChanges": "Error al guardar cambios de duplicados",
@@ -537,6 +559,7 @@
         "doneIndexedPartial": "Escaneo parcial. Indexados: {{indexed}}, eliminados: {{removed}}, avisos: {{failed}}. Se omitió la limpieza de las carpetas incompletas y se conservaron los registros existentes.",
         "allThumbnailsLabel": "Todas las miniaturas",
         "failedRetryLabel": "Reintento de miniaturas fallidas",
+        "rerenderThumbnailsLabel": "Miniaturas de vídeos y GIF",
         "stopRequested": "Se solicitó detener. Finalizando tareas de miniaturas en curso...",
         "noThumbRenderRunning": "No hay una generación masiva de miniaturas en curso.",
         "libraryCleared": "Biblioteca vaciada. Recursos: {{assets}}, raíces: {{roots}}, miniaturas: {{thumbnails}}",

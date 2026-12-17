@@ -119,6 +119,11 @@ pub enum ThumbnailInput {
     },
     /// The retry timer started with `token` fired.
     RetryDue { token: RequestToken },
+    /// Forget every entry and undelivered event, as if no tile had ever asked: the
+    /// files behind the keys were replaced under the same version token, so what was
+    /// delivered, what is on its way and what failed are all stale. A reply or timer
+    /// that still arrives is ignored by its token; the views ask again.
+    Reset,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -285,6 +290,13 @@ impl ThumbnailPipeline {
         }
     }
 
+    /// Drops every entry and event; cancels each request that is in flight.
+    fn reset(&mut self) -> Vec<ThumbnailEffect> {
+        self.events.clear();
+        let keys: Vec<ThumbnailKey> = self.entries.keys().cloned().collect();
+        keys.iter().filter_map(|key| self.abandon(key)).collect()
+    }
+
     /// The key that waits for `token` in `phase`, no longer awaiting it. `None`
     /// for the token of a request or timer that was cancelled, superseded or
     /// already handled: its input is dropped without touching the state.
@@ -366,6 +378,7 @@ impl Model for ThumbnailPipeline {
             ThumbnailInput::Cancel { key } => self.abandon(&key).into_iter().collect(),
             ThumbnailInput::Reply { token, reply } => self.on_reply(token, reply),
             ThumbnailInput::RetryDue { token } => self.on_retry_due(token),
+            ThumbnailInput::Reset => self.reset(),
         }
     }
 }
@@ -893,6 +906,59 @@ mod tests {
             .is_empty());
         assert_eq!(pipeline.in_flight(), 1);
         assert!(second > timer);
+    }
+
+    #[test]
+    fn a_reset_forgets_every_entry_and_event_and_the_views_ask_again() {
+        let mut pipeline = ThumbnailPipeline::new();
+        let delivered = fetch_token(&pipeline.handle(request(ThumbnailMode::Visible)));
+        pipeline.handle(ThumbnailInput::Reply {
+            token: delivered,
+            reply: ThumbnailReply::Ready(image(VERSION)),
+        });
+        let second = ThumbnailKey::new(2, VERSION);
+        let waiting = fetch_token(&pipeline.handle(ThumbnailInput::Request {
+            key: second.clone(),
+            mode: ThumbnailMode::Visible,
+        }));
+        let third = ThumbnailKey::new(3, VERSION);
+        let failing = fetch_token(&pipeline.handle(ThumbnailInput::Request {
+            key: third.clone(),
+            mode: ThumbnailMode::Visible,
+        }));
+        let (timer, _) = retry_token(&pipeline.handle(ThumbnailInput::Reply {
+            token: failing,
+            reply: ThumbnailReply::NotFound,
+        }));
+
+        let effects = pipeline.handle(ThumbnailInput::Reset);
+
+        // Only the request that was in flight needs cancelling.
+        assert_eq!(effects, [ThumbnailEffect::Cancel { token: waiting }]);
+        assert!(pipeline.is_empty());
+        assert!(pipeline.take_events().is_empty());
+        // Late answers and timers of the old showings change nothing.
+        assert!(pipeline
+            .handle(ThumbnailInput::Reply {
+                token: waiting,
+                reply: ThumbnailReply::Ready(image(VERSION)),
+            })
+            .is_empty());
+        assert!(pipeline
+            .handle(ThumbnailInput::RetryDue { token: timer })
+            .is_empty());
+        assert!(pipeline.take_events().is_empty());
+        // Every view asks again, as for a first showing.
+        for key in [key(1), second, third] {
+            let effects = pipeline.handle(ThumbnailInput::Request {
+                key,
+                mode: ThumbnailMode::Visible,
+            });
+            assert!(matches!(
+                &effects[..],
+                [ThumbnailEffect::Fetch { request, .. }] if request.retry == 0
+            ));
+        }
     }
 
     #[test]

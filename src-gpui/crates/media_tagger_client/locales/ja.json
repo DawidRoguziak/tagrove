@@ -396,6 +396,10 @@
       "noPathsDescription": "フォルダを選択してメディアライブラリのインデックス作成を開始します。",
       "retryFailedDescription": "以前に失敗した項目のみプレビュー生成を再試行します。"
     },
+    "thumbnails": {
+      "rerenderAnimatedThumbnails": "動画とGIFのサムネイルを再生成",
+      "rerenderAnimatedDescription": "すべての動画とGIFのサムネイルを描き直し、最初のフレームが単色の場合は後のフレームを使います。"
+    },
     "importExport": {
       "heading": "インポート / エクスポート",
       "exportCsv": "タグをエクスポート (ZIP)",
@@ -457,6 +461,11 @@
       "removeScanRoot": {
         "heading": "スキャンパスを削除しますか？",
         "description": "この操作はパスをスキャンリストから削除し、関連するインデックス記録をアプリのデータベースから削除します。元ファイルはディスク上から削除されません。"
+      },
+      "rerenderThumbnails": {
+        "heading": "動画とGIFのサムネイルを再生成しますか？",
+        "description": "すべての動画とGIFのサムネイルを描き直して置き換えます。大きなライブラリでは時間がかかることがあります。他のメディアのサムネイルは変わりません。いつでも停止できます。すでに置き換えたサムネイルはそのまま残ります。",
+        "confirm": "再生成"
       }
     },
     "status": {
@@ -480,6 +489,9 @@
       "thumbsFailedStart": "失敗したサムネイルの再試行を開始しました",
       "thumbsFailed": "失敗したサムネイルを再試行中 {{processed}}/{{total}}",
       "thumbsFailedDone": "失敗したサムネイルの再試行が完了しました",
+      "thumbsRerenderStart": "動画とGIFのサムネイル再生成を開始しました",
+      "thumbsRerender": "動画とGIFのサムネイルを再生成中 {{processed}}/{{total}}",
+      "thumbsRerenderDone": "動画とGIFのサムネイル再生成が完了しました",
       "libraryClear": "ライブラリを削除中 {{processed}}/{{total}}",
       "libraryClearDone": "ライブラリ削除が完了しました",
       "duplicatesScan": "重複をスキャン中 {{processed}}/{{total}}",
@@ -488,6 +500,14 @@
         "ready": "準備完了: {{count}}",
         "failed": "失敗: {{count}}",
         "skippedFailed": "失敗をスキップ: {{count}}",
+        "laterFrame_one": "後のフレームを使用: {{count}}",
+        "laterFrame_few": "後のフレームを使用: {{count}}",
+        "laterFrame_many": "後のフレームを使用: {{count}}",
+        "laterFrame_other": "後のフレームを使用: {{count}}",
+        "flatFallback_one": "単色のまま: {{count}}",
+        "flatFallback_few": "単色のまま: {{count}}",
+        "flatFallback_many": "単色のまま: {{count}}",
+        "flatFallback_other": "単色のまま: {{count}}",
         "cancelledAt": "{{processed}}/{{total}} でキャンセルしました。",
         "processed": "処理済み: {{processed}}/{{total}}。"
       }
@@ -500,6 +520,7 @@
         "rescanFolder": "フォルダーを再スキャン中: {{path}}",
         "renderAllThumbs": "インデックス済みアセットのサムネイルをすべて生成中...",
         "retryFailedThumbs": "失敗したサムネイルを再試行中...",
+        "rerenderThumbs": "動画とGIFのサムネイルを再生成中...",
         "clearLibrary": "ライブラリデータを削除中...",
         "findDuplicates": "重複ファイル名を検索中...",
         "applyDuplicateChanges": "重複の変更を適用中...",
@@ -515,6 +536,7 @@
         "rescanFolder": "フォルダー再スキャンエラー",
         "renderThumbs": "サムネイル生成エラー",
         "retryThumbs": "失敗サムネイル再試行エラー",
+        "rerenderThumbs": "動画とGIFのサムネイル再生成エラー",
         "clearLibrary": "ライブラリ削除エラー",
         "duplicateScan": "重複スキャンエラー",
         "saveDuplicateChanges": "重複変更の保存エラー",
@@ -537,6 +559,7 @@
         "doneIndexedPartial": "部分スキャン。インデックス: {{indexed}}、削除: {{removed}}、警告: {{failed}}。不完全なフォルダーのクリーンアップをスキップし、既存のレコードを保持しました。",
         "allThumbnailsLabel": "すべてのサムネイル",
         "failedRetryLabel": "失敗サムネイルの再試行",
+        "rerenderThumbnailsLabel": "動画とGIFのサムネイル",
         "stopRequested": "停止が要求されました。進行中のサムネイルタスクを完了しています...",
         "noThumbRenderRunning": "サムネイルの一括生成は実行されていません。",
         "libraryCleared": "ライブラリを削除しました。アセット: {{assets}}、ルート: {{roots}}、サムネイル: {{thumbnails}}",

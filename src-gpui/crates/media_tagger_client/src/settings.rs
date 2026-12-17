@@ -40,7 +40,7 @@ pub mod transfer;
 pub use duplicates::{DuplicateAction, DuplicateChange, DuplicateResolver};
 pub use model::{
     FolderPickerRequest, OperationId, Settings, SettingsCall, SettingsCommand, SettingsEffect,
-    SettingsInput, SettingsReply, SETTINGS_TICKET_BASE,
+    SettingsInput, SettingsReply, ThumbnailRender, SETTINGS_TICKET_BASE,
 };
 pub use navigation::{SettingsGroup, SettingsSection};
 pub use status::{OperationSection, ProgressEvent, SectionStatus, StatusMessage};

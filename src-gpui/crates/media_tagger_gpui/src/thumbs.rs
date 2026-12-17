@@ -35,7 +35,7 @@ use media_tagger_client::{
     gallery::{PictureCache, ThumbnailDemand, TileRequest, TileThumbnail, PICTURE_CACHE_BUDGET},
     lightbox::with_edge_border,
     model::Driver,
-    thumbs::{ThumbnailEvent, ThumbnailFetcher, ThumbnailKey, ThumbnailPipeline},
+    thumbs::{ThumbnailEvent, ThumbnailFetcher, ThumbnailInput, ThumbnailKey, ThumbnailPipeline},
 };
 use media_tagger_core::models::TAG_ICON_SIZE;
 
@@ -79,6 +79,8 @@ pub struct Thumbnails {
     /// Pictures the cache dropped whose textures are still in the atlas.
     retired: Vec<Picture>,
     decoding: usize,
+    /// Bumped by [`Thumbnails::flush`]: a decode that started before it is stale.
+    generation: u64,
     decoder: Decoder,
     _pump: Task<()>,
 }
@@ -128,6 +130,7 @@ impl Thumbnails {
             resolver: Vec::new(),
             retired: Vec::new(),
             decoding: 0,
+            generation: 0,
             decoder: Arc::new(decode_picture),
             _pump: pump,
         }
@@ -180,6 +183,23 @@ impl Thumbnails {
         }
         self.resolver = tiles;
         self.apply();
+    }
+
+    /// The thumbnail files behind the keys were replaced under the same version token
+    /// (the re-render of video and GIF thumbnails): forgets every decoded picture, every
+    /// pipeline entry and every demand, then asks again for the tiles in range. The
+    /// pictures' textures leave the atlas at the next [`Self::release_textures`]. A decode
+    /// that is still running ends in a dropped picture, and an answer of the old
+    /// requests is ignored by its token. Lightbox originals are not thumbnails and stay.
+    pub fn flush(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
+        self.driver.handle(ThumbnailInput::Reset);
+        self.driver.model_mut().take_events();
+        self.demand = ThumbnailDemand::new();
+        let dropped = self.pictures.clear();
+        self.retired.extend(dropped);
+        self.apply();
+        cx.notify();
     }
 
     fn apply(&mut self) {
@@ -255,6 +275,7 @@ impl Thumbnails {
     ) {
         let renderer = cx.svg_renderer();
         let decoder = self.decoder.clone();
+        let generation = self.generation;
         // A panic of the decoder ends here as a failed decode, not in the task below.
         let decoded =
             cx.background_spawn(async move { guarded(|| decoder(image.bytes, renderer)) });
@@ -262,7 +283,7 @@ impl Thumbnails {
         cx.spawn(async move |this, cx| {
             let picture = decoded.await;
             this.update(cx, |thumbnails, cx| {
-                thumbnails.decoded(key, picture, current, cx)
+                thumbnails.decoded(key, picture, current, generation, cx)
             })
             .ok();
         })
@@ -274,9 +295,15 @@ impl Thumbnails {
         key: ThumbnailKey,
         picture: Option<(Picture, usize)>,
         current: bool,
+        generation: u64,
         cx: &mut Context<Self>,
     ) {
         self.decoding = self.decoding.saturating_sub(1);
+        if generation != self.generation {
+            // Decoded from a file that was replaced since: its tile asked again.
+            cx.notify();
+            return;
+        }
         self.demand.decoded(&key, picture.is_some());
         if let Some((picture, bytes)) = picture {
             // Bytes of another source version than the one asked for are shown while

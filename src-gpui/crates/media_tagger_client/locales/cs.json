@@ -396,6 +396,10 @@
       "noPathsDescription": "Vyberte složku pro spuštění indexování knihovny médií.",
       "retryFailedDescription": "Znovu spustí generování náhledů pouze pro dříve neúspěšné položky."
     },
+    "thumbnails": {
+      "rerenderAnimatedThumbnails": "Znovu vykreslit náhledy videí a GIFů",
+      "rerenderAnimatedDescription": "Znovu nakreslí náhledy všech videí a GIFů a vezme pozdější snímek, když je první jednobarevný."
+    },
     "importExport": {
       "heading": "Import / Export",
       "exportCsv": "Exportovat tagy (ZIP)",
@@ -457,6 +461,11 @@
       "removeScanRoot": {
         "heading": "Odstranit cestu skenování?",
         "description": "Tímto odstraníte cestu ze seznamu skenování a smažete související záznamy z databáze aplikace. Původní soubory na disku nebudou smazány."
+      },
+      "rerenderThumbnails": {
+        "heading": "Znovu vykreslit náhledy videí a GIFů?",
+        "description": "Náhledy všech videí a GIFů se nakreslí znovu a nahradí se, což může u velké knihovny trvat dlouho. Náhledy ostatních médií se nezmění. Můžete kdykoli zastavit; již nahrazené náhledy zůstanou nahrazené.",
+        "confirm": "Vykreslit znovu"
       }
     },
     "status": {
@@ -480,6 +489,9 @@
       "thumbsFailedStart": "Opakování neúspěšných náhledů bylo zahájeno",
       "thumbsFailed": "Opakování neúspěšných náhledů {{processed}}/{{total}}",
       "thumbsFailedDone": "Opakování neúspěšných náhledů bylo dokončeno",
+      "thumbsRerenderStart": "Opětovné generování náhledů videí a GIFů bylo zahájeno",
+      "thumbsRerender": "Opětovné generování náhledů videí a GIFů {{processed}}/{{total}}",
+      "thumbsRerenderDone": "Opětovné generování náhledů videí a GIFů bylo dokončeno",
       "libraryClear": "Mazání knihovny {{processed}}/{{total}}",
       "libraryClearDone": "Mazání knihovny bylo dokončeno",
       "duplicatesScan": "Hledání duplicit {{processed}}/{{total}}",
@@ -488,6 +500,14 @@
         "ready": "Připraveno: {{count}}",
         "failed": "neúspěšné: {{count}}",
         "skippedFailed": "přeskočené neúspěšné: {{count}}",
+        "laterFrame_one": "{{count}} s pozdějším snímkem",
+        "laterFrame_few": "{{count}} s pozdějším snímkem",
+        "laterFrame_many": "{{count}} s pozdějším snímkem",
+        "laterFrame_other": "{{count}} s pozdějším snímkem",
+        "flatFallback_one": "{{count}} zůstal jednobarevný",
+        "flatFallback_few": "{{count}} zůstaly jednobarevné",
+        "flatFallback_many": "{{count}} zůstalo jednobarevných",
+        "flatFallback_other": "{{count}} zůstalo jednobarevných",
         "cancelledAt": "Zrušeno při {{processed}}/{{total}}.",
         "processed": "Zpracováno: {{processed}}/{{total}}."
       }
@@ -500,6 +520,7 @@
         "rescanFolder": "Opakované skenování složky: {{path}}",
         "renderAllThumbs": "Generování náhledů pro všechna indexovaná média...",
         "retryFailedThumbs": "Opakování neúspěšných náhledů...",
+        "rerenderThumbs": "Opětovné generování náhledů videí a GIFů...",
         "clearLibrary": "Mazání dat knihovny...",
         "findDuplicates": "Hledání duplicitních názvů souborů...",
         "applyDuplicateChanges": "Použití změn duplicit...",
@@ -515,6 +536,7 @@
         "rescanFolder": "Chyba při skenování složky",
         "renderThumbs": "Chyba při generování náhledů",
         "retryThumbs": "Chyba při opakování náhledů",
+        "rerenderThumbs": "Chyba při opětovném generování náhledů videí a GIFů",
         "clearLibrary": "Chyba při mazání knihovny",
         "duplicateScan": "Chyba při hledání duplicit",
         "saveDuplicateChanges": "Chyba při ukládání změn duplicit",
@@ -548,6 +570,7 @@
         "doneIndexedPartial": "Částečné skenování. Indexováno: {{indexed}}, odstraněno: {{removed}}, upozornění: {{failed}}. Čištění neúplných složek bylo přeskočeno a existující záznamy byly zachovány.",
         "allThumbnailsLabel": "Všechny náhledy",
         "failedRetryLabel": "Opakování neúspěšných náhledů",
+        "rerenderThumbnailsLabel": "Náhledy videí a GIFů",
         "stopRequested": "Požadováno zastavení. Dokončují se probíhající úlohy náhledů...",
         "noThumbRenderRunning": "Není spuštěno hromadné generování náhledů.",
         "libraryCleared": "Knihovna vymazána. Média: {{assets}}, kořeny: {{roots}}, náhledy: {{thumbnails}}",

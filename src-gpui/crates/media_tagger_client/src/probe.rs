@@ -737,6 +737,8 @@ pub mod dialog {
     pub const LIGHTBOX: &str = "lightbox";
     pub const REMOVE_ROOT: &str = "remove-root";
     pub const CLEAR_LIBRARY: &str = "clear-library";
+    /// The confirmation of "Render video and GIF thumbnails again".
+    pub const RERENDER_THUMBNAILS: &str = "rerender-thumbnails";
     pub const DUPLICATES: &str = "duplicates";
     pub const DUPLICATE_DELETE: &str = "duplicate-delete";
     pub const RESTORE_CONFIRM: &str = "restore-confirm";
@@ -748,11 +750,12 @@ pub mod dialog {
     pub const MISSING_SOURCE: &str = "missing-source";
     pub const RECOVERY: &str = "recovery";
     pub const TUTORIAL: &str = "tutorial";
-    pub const ALL: [&str; 12] = [
+    pub const ALL: [&str; 13] = [
         TAG_LIST,
         LIGHTBOX,
         REMOVE_ROOT,
         CLEAR_LIBRARY,
+        RERENDER_THUMBNAILS,
         DUPLICATES,
         DUPLICATE_DELETE,
         RESTORE_CONFIRM,
@@ -799,6 +802,9 @@ impl ModelFacts {
         }
         if settings.clear_confirm_open() {
             dialogs.push(dialog::CLEAR_LIBRARY);
+        }
+        if settings.rerender_confirm_open() {
+            dialogs.push(dialog::RERENDER_THUMBNAILS);
         }
         if settings.duplicate_dialog_open() {
             dialogs.push(dialog::DUPLICATES);

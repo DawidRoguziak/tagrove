@@ -396,6 +396,10 @@
       "noPathsDescription": "Scegli una cartella per iniziare a indicizzare la libreria multimediale.",
       "retryFailedDescription": "Riprova la generazione delle anteprime solo per gli elementi non riusciti."
     },
+    "thumbnails": {
+      "rerenderAnimatedThumbnails": "Rigenera le miniature di video e GIF",
+      "rerenderAnimatedDescription": "Ridisegna tutte le miniature di video e GIF, usando un fotogramma successivo quando il primo è uniforme."
+    },
     "importExport": {
       "heading": "Importa / Esporta",
       "exportCsv": "Esporta tag (ZIP)",
@@ -457,6 +461,11 @@
       "removeScanRoot": {
         "heading": "Rimuovere percorso di scansione?",
         "description": "Rimuove il percorso dalla lista di scansione e cancella i record indicizzati correlati dal database dell'app. I file originali sul disco non vengono eliminati."
+      },
+      "rerenderThumbnails": {
+        "heading": "Rigenerare le miniature di video e GIF?",
+        "description": "Tutte le miniature di video e GIF vengono ridisegnate e sostituite, e con una libreria grande può richiedere molto tempo. Le miniature degli altri file non cambiano. Puoi fermarti in qualsiasi momento; le miniature già sostituite restano sostituite.",
+        "confirm": "Rigenera"
       }
     },
     "status": {
@@ -480,6 +489,9 @@
       "thumbsFailedStart": "Riavvio miniature fallite",
       "thumbsFailed": "Riprovo miniature fallite {{processed}}/{{total}}",
       "thumbsFailedDone": "Riprova miniature completata",
+      "thumbsRerenderStart": "Rigenerazione delle miniature di video e GIF avviata",
+      "thumbsRerender": "Rigenerazione delle miniature di video e GIF {{processed}}/{{total}}",
+      "thumbsRerenderDone": "Rigenerazione delle miniature di video e GIF completata",
       "libraryClear": "Pulizia libreria {{processed}}/{{total}}",
       "libraryClearDone": "Pulizia libreria completata",
       "duplicatesScan": "Scansione duplicati {{processed}}/{{total}}",
@@ -488,6 +500,14 @@
         "ready": "Pronte: {{count}}",
         "failed": "fallite: {{count}}",
         "skippedFailed": "fallite saltate: {{count}}",
+        "laterFrame_one": "{{count}} con un fotogramma successivo",
+        "laterFrame_few": "{{count}} con un fotogramma successivo",
+        "laterFrame_many": "{{count}} con un fotogramma successivo",
+        "laterFrame_other": "{{count}} con un fotogramma successivo",
+        "flatFallback_one": "{{count}} è rimasta uniforme",
+        "flatFallback_few": "{{count}} sono rimaste uniformi",
+        "flatFallback_many": "{{count}} sono rimaste uniformi",
+        "flatFallback_other": "{{count}} sono rimaste uniformi",
         "cancelledAt": "Annullato a {{processed}}/{{total}}.",
         "processed": "Elaborate: {{processed}}/{{total}}."
       }
@@ -500,6 +520,7 @@
         "rescanFolder": "Riscansione cartella: {{path}}",
         "renderAllThumbs": "Generazione miniature per tutte le risorse indicizzate...",
         "retryFailedThumbs": "Riprovo miniature fallite...",
+        "rerenderThumbs": "Rigenerazione delle miniature di video e GIF...",
         "clearLibrary": "Pulizia dati libreria...",
         "findDuplicates": "Ricerca nomi file duplicati...",
         "applyDuplicateChanges": "Applicazione modifiche duplicati...",
@@ -515,6 +536,7 @@
         "rescanFolder": "Errore scansione cartella",
         "renderThumbs": "Errore generazione miniature",
         "retryThumbs": "Errore riprova miniature",
+        "rerenderThumbs": "Errore rigenerazione miniature di video e GIF",
         "clearLibrary": "Errore pulizia libreria",
         "duplicateScan": "Errore scansione duplicati",
         "saveDuplicateChanges": "Errore salvataggio modifiche duplicati",
@@ -537,6 +559,7 @@
         "doneIndexedPartial": "Scansione parziale. Indicizzati: {{indexed}}, rimossi: {{removed}}, avvisi: {{failed}}. La pulizia è stata ignorata per le cartelle incomplete e i record esistenti sono stati conservati.",
         "allThumbnailsLabel": "Tutte le miniature",
         "failedRetryLabel": "Riprova miniature fallite",
+        "rerenderThumbnailsLabel": "Miniature di video e GIF",
         "stopRequested": "Arresto richiesto. Completamento operazioni miniature in corso...",
         "noThumbRenderRunning": "Nessuna generazione massiva di miniature in esecuzione.",
         "libraryCleared": "Libreria pulita. Risorse: {{assets}}, radici: {{roots}}, miniature: {{thumbnails}}",

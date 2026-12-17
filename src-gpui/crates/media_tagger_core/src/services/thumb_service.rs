@@ -421,6 +421,28 @@ fn render_bulk_thumbnails_inner(
             }
         }
 
+        // A forced run replaces files that keep their version token, so its
+        // reply must come after the last replacement: nothing more is
+        // enqueued, and every job already accepted (running or queued) is
+        // waited for and published, whatever the cancel flag says. Render all
+        // and Retry failed only publish files that did not exist and keep
+        // returning at once.
+        if cancelled && force {
+            wait_out_pending_renders(
+                app,
+                mode,
+                total,
+                &completion_rx,
+                &mut pending,
+                &mut processed,
+                &mut generated,
+                &mut failed,
+                &mut writes,
+                &mut frames,
+                &mut kept_after_failure,
+            )?;
+        }
+
         // Paths and failure markers commit together. A clear (epoch bump)
         // since this page was read drops every collected result, and
         // compare-and-set losers against a re-index are dropped too; their
@@ -626,6 +648,48 @@ fn wait_next_render_result_with_stall(
             }
         }
     }
+}
+
+/// Waits for every job of `pending` and processes its result, without looking at
+/// the cancel flag; the stall deadline still bounds each wait, so a lost worker
+/// ends it with an error instead of a hang.
+#[allow(clippy::too_many_arguments)]
+fn wait_out_pending_renders(
+    app: &impl crate::services::progress::ProgressSink,
+    mode: BulkRenderMode,
+    total: usize,
+    completion_receiver: &Receiver<ThumbnailTaskResult>,
+    pending: &mut HashMap<i64, PendingRenderTask>,
+    processed: &mut usize,
+    generated: &mut usize,
+    failed: &mut usize,
+    writes: &mut Vec<ThumbnailWrite>,
+    frames: &mut HashMap<i64, thumbs::FrameChoice>,
+    kept_after_failure: &mut HashSet<i64>,
+) -> AppResult<()> {
+    let never_cancelled = std::sync::atomic::AtomicBool::new(false);
+    while !pending.is_empty() {
+        let Some(result) = wait_next_render_result(completion_receiver, &never_cancelled)? else {
+            break;
+        };
+        let Some(task) = pending.remove(&result.asset_id) else {
+            continue;
+        };
+        process_bulk_result(
+            app,
+            mode,
+            total,
+            processed,
+            generated,
+            failed,
+            writes,
+            frames,
+            kept_after_failure,
+            task,
+            result,
+        );
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3948,7 +4012,7 @@ mod tests {
     #[test]
     fn a_rerender_stops_on_cancel_and_frees_the_coordinator() {
         use crate::services::thumb_scheduler::test_support::{wait_for_pending, WAIT};
-        let (_dir, state, started) = controlled_bulk_state_of(false, "gif");
+        let (dir, state, started) = controlled_bulk_state_of(false, "gif");
         let worker_state = Arc::clone(&state);
         let (done_tx, done_rx) = mpsc::channel();
         let worker = std::thread::spawn(move || {
@@ -3969,22 +4033,51 @@ mod tests {
         let permit = state.database.admit().unwrap();
         assert!(super::render_all_thumbnails(&state, &permit, &|_| Ok(())).is_err());
         assert!(cancel_render_all_thumbnails(&state).unwrap());
-        let summary = done_rx.recv_timeout(WAIT).unwrap().unwrap();
-        worker.join().unwrap();
-        assert!(summary.cancelled);
-        assert_eq!((summary.total, summary.processed), (60, 0));
+        // A forced run replaces files under the same version token, so the
+        // reply waits for every job that was accepted: nothing replaces a file
+        // after it.
+        assert!(
+            done_rx
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "the summary waits for the jobs that run and the ones queued"
+        );
+        assert!(state.thumbnail_render_all_running.load(Ordering::SeqCst));
+        let mut started_ids = std::collections::HashSet::new();
         for job in running {
+            started_ids.insert(job.asset_id);
             job.release.send(()).unwrap();
         }
         for _ in 16..48 {
-            started
-                .recv_timeout(WAIT)
-                .unwrap()
-                .release
-                .send(())
-                .unwrap();
+            let job = started.recv_timeout(WAIT).unwrap();
+            started_ids.insert(job.asset_id);
+            job.release.send(()).unwrap();
         }
+        let summary = done_rx.recv_timeout(WAIT).unwrap().unwrap();
+        worker.join().unwrap();
+        // The summary comes after the jobs: their writes are published and
+        // counted; the 12 assets that were never enqueued are not processed.
+        assert!(summary.cancelled);
+        assert_eq!((summary.total, summary.processed), (60, 48));
+        assert_eq!(
+            (summary.generated, summary.failed, summary.stale),
+            (48, 0, 0)
+        );
+        let conn = db::open_connection(&dir.path().join("media.db")).unwrap();
+        let published: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM assets WHERE thumb_path IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(published, 48);
+        // No forced job starts or runs after the reply.
         wait_for_pending(&state.thumb_scheduler, 0);
+        assert!(started
+            .recv_timeout(std::time::Duration::from_millis(300))
+            .is_err());
+        assert_eq!(started_ids.len(), 48);
         assert!(!state.thumbnail_render_all_running.load(Ordering::SeqCst));
         assert!(!cancel_render_all_thumbnails(&state).unwrap());
     }

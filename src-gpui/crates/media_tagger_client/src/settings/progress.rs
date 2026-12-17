@@ -17,8 +17,11 @@ const SCAN_PHASES: [&str; 5] = ["counting", "scanning", "cleanup", "scan-empty",
 pub enum PhaseFilter {
     /// `isScanProgressPhase`.
     Scan,
-    /// `isThumbnailProgressPhase`: every phase starting with `thumbs`.
+    /// `isThumbnailProgressPhase`: every phase starting with `thumbs`, except the
+    /// ones of the forced re-render of video and GIF thumbnails.
     Thumbnails,
+    /// The phases of "Render video and GIF thumbnails again": `thumbs-rerender*`.
+    ThumbnailsRerender,
     /// `isLibraryClearProgressPhase`: every phase starting with `library-clear`.
     LibraryClear,
     /// `isDuplicateScanProgressPhase`: every phase starting with `duplicates-scan`.
@@ -30,6 +33,7 @@ impl PhaseFilter {
         match self {
             Self::Scan => is_scan_progress_phase(phase),
             Self::Thumbnails => is_thumbnail_progress_phase(phase),
+            Self::ThumbnailsRerender => is_thumbnail_rerender_progress_phase(phase),
             Self::LibraryClear => is_library_clear_progress_phase(phase),
             Self::DuplicateScan => is_duplicate_scan_progress_phase(phase),
         }
@@ -40,9 +44,19 @@ pub fn is_scan_progress_phase(phase: &str) -> bool {
     SCAN_PHASES.contains(&phase)
 }
 
+/// A phase of "Render all" or "Retry failed": starts with `thumbs` but is none of the
+/// re-render's own (`thumbs-rerender*`), so the two never show each other's lines. The
+/// `thumbs-warn` line belongs to every bulk render.
 pub fn is_thumbnail_progress_phase(phase: &str) -> bool {
-    phase.starts_with("thumbs")
+    phase.starts_with("thumbs") && !phase.starts_with(RERENDER_PREFIX)
 }
+
+/// A phase of the forced re-render of video and GIF thumbnails.
+pub fn is_thumbnail_rerender_progress_phase(phase: &str) -> bool {
+    phase.starts_with(RERENDER_PREFIX) || phase == "thumbs-warn"
+}
+
+const RERENDER_PREFIX: &str = "thumbs-rerender";
 
 pub fn is_library_clear_progress_phase(phase: &str) -> bool {
     phase.starts_with("library-clear")
@@ -71,6 +85,9 @@ pub fn phase_key(phase: &str) -> Option<&'static str> {
         "thumbs-failed-start" => "settings.progress.thumbsFailedStart",
         "thumbs-failed" => "settings.progress.thumbsFailed",
         "thumbs-failed-done" => "settings.progress.thumbsFailedDone",
+        "thumbs-rerender-start" => "settings.progress.thumbsRerenderStart",
+        "thumbs-rerender" => "settings.progress.thumbsRerender",
+        "thumbs-rerender-done" => "settings.progress.thumbsRerenderDone",
         "library-clear" => "settings.progress.libraryClear",
         "library-clear-done" => "settings.progress.libraryClearDone",
         "duplicates-scan" => "settings.progress.duplicatesScan",
@@ -102,6 +119,10 @@ pub struct ThumbnailCounts {
     pub processed: usize,
     pub total: usize,
     pub cancelled: bool,
+    /// Thumbnails drawn from a later frame because the first one was flat.
+    pub later_frame: usize,
+    /// Thumbnails that stayed on a flat first frame.
+    pub flat_fallback: usize,
 }
 
 impl From<&media_tagger_core::models::ThumbnailRenderSummary> for ThumbnailCounts {
@@ -113,6 +134,8 @@ impl From<&media_tagger_core::models::ThumbnailRenderSummary> for ThumbnailCount
             processed: summary.processed,
             total: summary.total,
             cancelled: summary.cancelled,
+            later_frame: summary.later_frame,
+            flat_fallback: summary.flat_fallback,
         }
     }
 }
@@ -139,6 +162,23 @@ pub fn thumbnail_summary(label: &str, counts: &ThumbnailCounts, i18n: &I18n<'_>)
             &Params::new().with_count(count(counts.skipped_failed))
         ),
     );
+    // The frame counts only when a render chose a later frame or kept a flat one, so the
+    // line of a render of stills reads as it always did.
+    let mut base = base;
+    if counts.later_frame > 0 {
+        base.push_str(", ");
+        base.push_str(&i18n.t_with(
+            "settings.progress.thumbnailSummary.laterFrame",
+            &Params::new().with_count(count(counts.later_frame)),
+        ));
+    }
+    if counts.flat_fallback > 0 {
+        base.push_str(", ");
+        base.push_str(&i18n.t_with(
+            "settings.progress.thumbnailSummary.flatFallback",
+            &Params::new().with_count(count(counts.flat_fallback)),
+        ));
+    }
     let reach = Params::new()
         .with("processed", counts.processed)
         .with("total", counts.total);
@@ -173,6 +213,29 @@ mod tests {
             assert!(!PhaseFilter::Thumbnails.accepts(phase), "{phase}");
         }
         assert!(PhaseFilter::Thumbnails.accepts("thumbs-failed-done"));
+        // Render all and the re-render keep to their own phases; the warning is shared.
+        for phase in [
+            "thumbs-rerender-start",
+            "thumbs-rerender",
+            "thumbs-rerender-done",
+        ] {
+            assert!(PhaseFilter::ThumbnailsRerender.accepts(phase), "{phase}");
+            assert!(!PhaseFilter::Thumbnails.accepts(phase), "{phase}");
+        }
+        for phase in [
+            "thumbs-start",
+            "thumbs",
+            "thumbs-done",
+            "thumbs-failed-start",
+            "thumbs-failed",
+            "thumbs-failed-done",
+        ] {
+            assert!(PhaseFilter::Thumbnails.accepts(phase), "{phase}");
+            assert!(!PhaseFilter::ThumbnailsRerender.accepts(phase), "{phase}");
+        }
+        assert!(PhaseFilter::Thumbnails.accepts("thumbs-warn"));
+        assert!(PhaseFilter::ThumbnailsRerender.accepts("thumbs-warn"));
+        assert!(!PhaseFilter::ThumbnailsRerender.accepts("scanning"));
         assert!(PhaseFilter::LibraryClear.accepts("library-clear-done"));
         assert!(PhaseFilter::DuplicateScan.accepts("duplicates-scan"));
         assert!(!PhaseFilter::Scan.accepts("thumbs"));
@@ -194,6 +257,15 @@ mod tests {
             ("thumbs-failed-start", "settings.progress.thumbsFailedStart"),
             ("thumbs-failed", "settings.progress.thumbsFailed"),
             ("thumbs-failed-done", "settings.progress.thumbsFailedDone"),
+            (
+                "thumbs-rerender-start",
+                "settings.progress.thumbsRerenderStart",
+            ),
+            ("thumbs-rerender", "settings.progress.thumbsRerender"),
+            (
+                "thumbs-rerender-done",
+                "settings.progress.thumbsRerenderDone",
+            ),
             ("library-clear", "settings.progress.libraryClear"),
             ("library-clear-done", "settings.progress.libraryClearDone"),
             ("duplicates-scan", "settings.progress.duplicatesScan"),
@@ -223,6 +295,18 @@ mod tests {
             ("thumbs-failed-start", "Failed-thumbnail retry started"),
             ("thumbs-failed", "Retrying failed thumbnails 2/7"),
             ("thumbs-failed-done", "Failed-thumbnail retry finished"),
+            (
+                "thumbs-rerender-start",
+                "Video and GIF thumbnail re-render started",
+            ),
+            (
+                "thumbs-rerender",
+                "Rendering video and GIF thumbnails again 2/7",
+            ),
+            (
+                "thumbs-rerender-done",
+                "Video and GIF thumbnail re-render finished",
+            ),
             ("library-clear", "Clearing library 2/7"),
             ("library-clear-done", "Library clear finished"),
             ("duplicates-scan", "Scanning duplicates 2/7"),
@@ -261,11 +345,26 @@ mod tests {
             processed: 6,
             total: 6,
             cancelled: false,
+            later_frame: 0,
+            flat_fallback: 0,
         };
         assert_eq!(
             thumbnail_summary("All thumbnails", &counts, &i18n),
             "All thumbnails. Ready: 3, failed: 1, skipped failed: 2. Processed: 6/6."
         );
+        counts.later_frame = 2;
+        counts.flat_fallback = 1;
+        assert_eq!(
+            thumbnail_summary("All thumbnails", &counts, &i18n),
+            "All thumbnails. Ready: 3, failed: 1, skipped failed: 2, 2 got a later frame, 1 stayed flat. Processed: 6/6."
+        );
+        counts.later_frame = 1;
+        counts.flat_fallback = 0;
+        assert_eq!(
+            thumbnail_summary("All thumbnails", &counts, &i18n),
+            "All thumbnails. Ready: 3, failed: 1, skipped failed: 2, 1 got a later frame. Processed: 6/6."
+        );
+        counts.later_frame = 0;
         counts.cancelled = true;
         counts.processed = 4;
         assert_eq!(

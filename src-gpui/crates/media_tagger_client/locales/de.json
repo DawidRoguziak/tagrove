@@ -396,6 +396,10 @@
       "noPathsDescription": "Wählen Sie einen Ordner, um die Indizierung Ihrer Bibliothek zu starten.",
       "retryFailedDescription": "Erstellt Vorschaubilder nur für Elemente mit vorherigem Fehler erneut."
     },
+    "thumbnails": {
+      "rerenderAnimatedThumbnails": "Video- und GIF-Vorschaubilder neu erstellen",
+      "rerenderAnimatedDescription": "Zeichnet alle Vorschaubilder von Videos und GIFs neu und nimmt ein späteres Bild, wenn das erste einfarbig ist."
+    },
     "importExport": {
       "heading": "Import / Export",
       "exportCsv": "Tags exportieren (ZIP)",
@@ -457,6 +461,11 @@
       "removeScanRoot": {
         "heading": "Scanpfad entfernen?",
         "description": "Dies entfernt den Pfad aus der Scanliste und löscht zugehörige indizierte Datensätze aus der App-Datenbank. Originaldateien auf der Festplatte werden nicht gelöscht."
+      },
+      "rerenderThumbnails": {
+        "heading": "Video- und GIF-Vorschaubilder neu erstellen?",
+        "description": "Alle Vorschaubilder von Videos und GIFs werden neu gezeichnet und ersetzt; bei einer großen Bibliothek kann das lange dauern. Vorschaubilder anderer Medien bleiben unverändert. Du kannst jederzeit abbrechen; bereits ersetzte Vorschaubilder bleiben ersetzt.",
+        "confirm": "Neu erstellen"
       }
     },
     "status": {
@@ -480,6 +489,9 @@
       "thumbsFailedStart": "Wiederholung fehlgeschlagener Vorschaubilder gestartet",
       "thumbsFailed": "Fehlgeschlagene Vorschaubilder werden erneut versucht {{processed}}/{{total}}",
       "thumbsFailedDone": "Wiederholung fehlgeschlagener Vorschaubilder abgeschlossen",
+      "thumbsRerenderStart": "Neuerstellung der Video- und GIF-Vorschaubilder gestartet",
+      "thumbsRerender": "Video- und GIF-Vorschaubilder werden neu erstellt {{processed}}/{{total}}",
+      "thumbsRerenderDone": "Neuerstellung der Video- und GIF-Vorschaubilder abgeschlossen",
       "libraryClear": "Bibliothek wird geleert {{processed}}/{{total}}",
       "libraryClearDone": "Bibliotheksbereinigung abgeschlossen",
       "duplicatesScan": "Suche nach Duplikaten {{processed}}/{{total}}",
@@ -488,6 +500,14 @@
         "ready": "Bereit: {{count}}",
         "failed": "fehlgeschlagen: {{count}}",
         "skippedFailed": "fehlgeschlagene übersprungen: {{count}}",
+        "laterFrame_one": "{{count}} mit späterem Bild",
+        "laterFrame_few": "{{count}} mit späterem Bild",
+        "laterFrame_many": "{{count}} mit späterem Bild",
+        "laterFrame_other": "{{count}} mit späterem Bild",
+        "flatFallback_one": "{{count}} blieb einfarbig",
+        "flatFallback_few": "{{count}} blieben einfarbig",
+        "flatFallback_many": "{{count}} blieben einfarbig",
+        "flatFallback_other": "{{count}} blieben einfarbig",
         "cancelledAt": "Abgebrochen bei {{processed}}/{{total}}.",
         "processed": "Verarbeitet: {{processed}}/{{total}}."
       }
@@ -500,6 +520,7 @@
         "rescanFolder": "Ordner wird neu gescannt: {{path}}",
         "renderAllThumbs": "Vorschaubilder für alle indizierten Assets werden erstellt...",
         "retryFailedThumbs": "Fehlgeschlagene Vorschaubilder werden erneut versucht...",
+        "rerenderThumbs": "Video- und GIF-Vorschaubilder werden neu erstellt...",
         "clearLibrary": "Bibliotheksdaten werden gelöscht...",
         "findDuplicates": "Suche nach doppelten Dateinamen...",
         "applyDuplicateChanges": "Duplikatänderungen werden angewendet...",
@@ -515,6 +536,7 @@
         "rescanFolder": "Fehler beim Rescan des Ordners",
         "renderThumbs": "Fehler beim Erstellen der Vorschaubilder",
         "retryThumbs": "Fehler beim erneuten Versuch der Vorschaubilder",
+        "rerenderThumbs": "Fehler beim Neuerstellen der Video- und GIF-Vorschaubilder",
         "clearLibrary": "Fehler beim Löschen der Bibliothek",
         "duplicateScan": "Fehler beim Duplikatscan",
         "saveDuplicateChanges": "Fehler beim Speichern der Duplikatänderungen",
@@ -537,6 +559,7 @@
         "doneIndexedPartial": "Teilweiser Scan. Indiziert: {{indexed}}, entfernt: {{removed}}, Warnungen: {{failed}}. Die Bereinigung wurde für unvollständige Ordner übersprungen und vorhandene Einträge wurden beibehalten.",
         "allThumbnailsLabel": "Alle Vorschaubilder",
         "failedRetryLabel": "Wiederholung fehlgeschlagener Vorschaubilder",
+        "rerenderThumbnailsLabel": "Video- und GIF-Vorschaubilder",
         "stopRequested": "Stopp angefordert. Laufende Vorschaubild-Aufgaben werden abgeschlossen...",
         "noThumbRenderRunning": "Keine Massen-Vorschaubild-Erstellung läuft.",
         "libraryCleared": "Bibliothek geleert. Assets: {{assets}}, Roots: {{roots}}, Vorschaubilder: {{thumbnails}}",

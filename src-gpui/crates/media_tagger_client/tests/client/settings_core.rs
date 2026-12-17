@@ -463,6 +463,8 @@ fn a_thumbnail_summary_carries_the_label_of_its_own_operation() {
         processed: 1,
         total: 1,
         cancelled: false,
+        later_frame: 0,
+        flat_fallback: 0,
     };
     for (command_to_run, label_key) in [
         (

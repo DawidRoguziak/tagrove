@@ -396,6 +396,10 @@
       "noPathsDescription": "Choisissez un dossier pour commencer à indexer votre bibliothèque.",
       "retryFailedDescription": "Relance la génération d'aperçus uniquement pour les éléments en échec."
     },
+    "thumbnails": {
+      "rerenderAnimatedThumbnails": "Régénérer les miniatures des vidéos et des GIF",
+      "rerenderAnimatedDescription": "Redessine toutes les miniatures de vidéos et de GIF, avec une image plus tardive quand la première est uniforme."
+    },
     "importExport": {
       "heading": "Import / Export",
       "exportCsv": "Exporter les tags (ZIP)",
@@ -457,6 +461,11 @@
       "removeScanRoot": {
         "heading": "Supprimer le chemin d’analyse ?",
         "description": "Cela retire le chemin de la liste d’analyse et supprime les enregistrements indexés associés de la base de données de l’application. Les fichiers originaux sur disque ne sont pas supprimés."
+      },
+      "rerenderThumbnails": {
+        "heading": "Régénérer les miniatures des vidéos et des GIF ?",
+        "description": "Toutes les miniatures de vidéos et de GIF sont redessinées et remplacées, ce qui peut prendre beaucoup de temps sur une grande bibliothèque. Les miniatures des autres médias ne changent pas. Vous pouvez arrêter à tout moment ; les miniatures déjà remplacées le restent.",
+        "confirm": "Régénérer"
       }
     },
     "status": {
@@ -480,6 +489,9 @@
       "thumbsFailedStart": "Nouvelle tentative des miniatures échouées démarrée",
       "thumbsFailed": "Nouvelle tentative des miniatures échouées {{processed}}/{{total}}",
       "thumbsFailedDone": "Nouvelle tentative des miniatures échouées terminée",
+      "thumbsRerenderStart": "Nouvelle génération des miniatures de vidéos et de GIF démarrée",
+      "thumbsRerender": "Nouvelle génération des miniatures de vidéos et de GIF {{processed}}/{{total}}",
+      "thumbsRerenderDone": "Nouvelle génération des miniatures de vidéos et de GIF terminée",
       "libraryClear": "Effacement de la bibliothèque {{processed}}/{{total}}",
       "libraryClearDone": "Effacement de la bibliothèque terminé",
       "duplicatesScan": "Recherche des doublons {{processed}}/{{total}}",
@@ -488,6 +500,14 @@
         "ready": "Prêtes : {{count}}",
         "failed": "échecs : {{count}}",
         "skippedFailed": "échecs ignorés : {{count}}",
+        "laterFrame_one": "{{count}} avec une image plus tardive",
+        "laterFrame_few": "{{count}} avec une image plus tardive",
+        "laterFrame_many": "{{count}} avec une image plus tardive",
+        "laterFrame_other": "{{count}} avec une image plus tardive",
+        "flatFallback_one": "{{count}} est restée uniforme",
+        "flatFallback_few": "{{count}} sont restées uniformes",
+        "flatFallback_many": "{{count}} sont restées uniformes",
+        "flatFallback_other": "{{count}} sont restées uniformes",
         "cancelledAt": "Annulé à {{processed}}/{{total}}.",
         "processed": "Traitées : {{processed}}/{{total}}."
       }
@@ -500,6 +520,7 @@
         "rescanFolder": "Nouvelle analyse du dossier : {{path}}",
         "renderAllThumbs": "Génération des miniatures pour tous les éléments indexés...",
         "retryFailedThumbs": "Nouvelle tentative des miniatures échouées...",
+        "rerenderThumbs": "Nouvelle génération des miniatures de vidéos et de GIF...",
         "clearLibrary": "Effacement des données de la bibliothèque...",
         "findDuplicates": "Recherche des noms de fichiers en double...",
         "applyDuplicateChanges": "Application des modifications de doublons...",
@@ -515,6 +536,7 @@
         "rescanFolder": "Erreur d’analyse du dossier",
         "renderThumbs": "Erreur de génération des miniatures",
         "retryThumbs": "Erreur de nouvelle tentative des miniatures",
+        "rerenderThumbs": "Erreur de nouvelle génération des miniatures de vidéos et de GIF",
         "clearLibrary": "Erreur d’effacement de la bibliothèque",
         "duplicateScan": "Erreur de recherche des doublons",
         "saveDuplicateChanges": "Erreur d’enregistrement des modifications de doublons",
@@ -548,6 +570,7 @@
         "doneIndexedPartial": "Analyse partielle. Indexés : {{indexed}}, supprimés : {{removed}}, avertissements : {{failed}}. Le nettoyage a été ignoré pour les dossiers incomplets et les enregistrements existants ont été conservés.",
         "allThumbnailsLabel": "Toutes les miniatures",
         "failedRetryLabel": "Nouvelle tentative des miniatures échouées",
+        "rerenderThumbnailsLabel": "Miniatures de vidéos et de GIF",
         "stopRequested": "Arrêt demandé. Fin des tâches de miniatures en cours...",
         "noThumbRenderRunning": "Aucune génération groupée de miniatures n’est en cours.",
         "libraryCleared": "Bibliothèque effacée. Éléments : {{assets}}, chemins racine : {{roots}}, miniatures : {{thumbnails}}",

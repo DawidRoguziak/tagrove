@@ -910,6 +910,88 @@ fn a_thumbnail_decode_that_panics_leaves_the_tile_empty_and_the_next_is_decoded(
     });
 }
 
+/// A re-render of video and GIF thumbnails replaces files under the same version tokens:
+/// the flush forgets every decoded picture (their textures wait to be released), and
+/// the tiles in range ask the backend again and show what it now answers.
+#[gpui::test]
+fn a_flush_drops_every_picture_and_the_tiles_in_range_ask_again(cx: &mut TestAppContext) {
+    let fixture = Fixture::library(0);
+    let requests = Arc::new(AtomicUsize::new(0));
+    let counted = requests.clone();
+    fixture
+        .backend
+        .on_request_thumbnail(move |request, responder| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            responder.respond(ThumbnailReply::Ready(ThumbnailImage {
+                bytes: JPEG.to_vec(),
+                version: request.version,
+            }));
+        });
+    let executor = fixture.executor.clone();
+    let thumbnails = cx.new(|cx| {
+        Thumbnails::with_budget(
+            fixture.backend.clone(),
+            executor.clone() as Arc<dyn Executor>,
+            50 * PICTURE_BYTES,
+            cx,
+        )
+    });
+    let settle_thumbnails = |cx: &mut TestAppContext| loop {
+        cx.run_until_parked();
+        if executor.run_all() == 0 {
+            break;
+        }
+    };
+    thumbnails.update(cx, |thumbnails, _| {
+        thumbnails.sync(window_of_tiles(1, 4), false)
+    });
+    settle_thumbnails(cx);
+    cx.run_until_parked();
+    thumbnails.read_with(cx, |thumbnails, _| {
+        assert_eq!((thumbnails.cached_pictures(), thumbnails.pending()), (4, 0));
+        assert_eq!(thumbnails.retired_pictures(), 0);
+    });
+    assert_eq!(requests.load(Ordering::SeqCst), 4);
+    // Nothing asks again while the version token is the same.
+    thumbnails.update(cx, |thumbnails, _| {
+        thumbnails.sync(window_of_tiles(1, 4), false)
+    });
+    settle_thumbnails(cx);
+    assert_eq!(requests.load(Ordering::SeqCst), 4);
+
+    thumbnails.update(cx, |thumbnails, cx| thumbnails.flush(cx));
+    thumbnails.read_with(cx, |thumbnails, _| {
+        assert_eq!(thumbnails.cached_pictures(), 0, "every picture went");
+        assert_eq!(
+            thumbnails.retired_pictures(),
+            4,
+            "their textures wait for release"
+        );
+        assert_eq!(
+            thumbnails.tiles_in_range(),
+            4,
+            "the tiles in range ask again"
+        );
+    });
+    settle_thumbnails(cx);
+
+    assert_eq!(
+        requests.load(Ordering::SeqCst),
+        8,
+        "one new request per tile"
+    );
+    thumbnails.read_with(cx, |thumbnails, _| {
+        assert_eq!((thumbnails.cached_pictures(), thumbnails.pending()), (4, 0));
+        for id in 1..=4 {
+            let key = ThumbnailKey::new(id, format!("{id:016x}"));
+            assert!(
+                matches!(thumbnails.picture(&key), TilePicture::Ready(_)),
+                "{id}"
+            );
+        }
+    });
+}
+
 /// The tiles of a window of `count` assets starting at `first`, all in view.
 fn window_of_tiles(first: i64, count: i64) -> Vec<TileRequest> {
     (first..first + count)

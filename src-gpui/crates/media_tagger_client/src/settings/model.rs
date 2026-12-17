@@ -103,6 +103,12 @@ pub enum SettingsCommand {
     ConfirmRemoveRoot,
     RenderAllThumbnails,
     RenderFailedThumbnails,
+    /// "Render video and GIF thumbnails again": opens the confirmation.
+    RequestRerenderVideoThumbnails,
+    CancelRerenderVideoThumbnails,
+    /// "Confirm" of the re-render confirmation: renders every video and GIF thumbnail
+    /// again, on the runner like "Render all".
+    RerenderVideoThumbnails,
     /// "Stop thumbnail render": outside the runner, for the render that runs.
     CancelThumbnailRender,
     OpenClearConfirm,
@@ -250,6 +256,17 @@ pub enum SettingsInput {
     Library(LibraryEvent),
 }
 
+/// Which bulk thumbnail render a call runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThumbnailRender {
+    /// `render_all_thumbnails`.
+    All,
+    /// `render_failed_thumbnails`.
+    FailedOnly,
+    /// `rerender_video_thumbnails`: every video and GIF thumbnail again.
+    Rerender,
+}
+
 /// A backend call for the runner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsCall {
@@ -273,10 +290,11 @@ pub enum SettingsCall {
         op: OperationId,
         path: String,
     },
-    /// `render_all_thumbnails`, or `render_failed_thumbnails`.
+    /// `render_all_thumbnails`, `render_failed_thumbnails` or
+    /// `rerender_video_thumbnails`.
     RenderThumbnails {
         op: OperationId,
-        failed_only: bool,
+        mode: ThumbnailRender,
     },
     ClearLibrary {
         op: OperationId,
@@ -370,6 +388,10 @@ pub enum SettingsEffect {
     /// barrier was granted) and before the library is read again: the tags page and the
     /// search follow it.
     TagOperation(TagOperationOutcome),
+    /// A re-render of video and GIF thumbnails ended, whatever its result: files that
+    /// keep their `thumb_version` token may have been replaced, so every decoded
+    /// thumbnail picture is stale and the tiles must ask again.
+    ThumbnailsReplaced,
 }
 
 /// The folder dialog an operation waits for.
@@ -394,6 +416,7 @@ enum Kind {
     Rescan,
     Thumbnails {
         label_key: &'static str,
+        mode: ThumbnailRender,
     },
     Clear {
         ticket: Ticket,
@@ -520,6 +543,7 @@ pub struct Settings {
     cancel_pending: Option<OperationId>,
     remove_root_confirm: Option<String>,
     clear_confirm_open: bool,
+    rerender_confirm_open: bool,
     picker_request: Option<FolderPickerRequest>,
     video_tools: Option<VideoTools>,
     video_tools_requested: bool,
@@ -571,6 +595,7 @@ impl Settings {
             cancel_pending: None,
             remove_root_confirm: None,
             clear_confirm_open: false,
+            rerender_confirm_open: false,
             picker_request: None,
             video_tools: None,
             video_tools_requested: false,
@@ -642,6 +667,11 @@ impl Settings {
 
     pub fn clear_confirm_open(&self) -> bool {
         self.clear_confirm_open
+    }
+
+    /// The confirmation of "Render video and GIF thumbnails again" is open.
+    pub fn rerender_confirm_open(&self) -> bool {
+        self.rerender_confirm_open
     }
 
     /// The video tools, once read; a failed read shows both missing.
@@ -1022,8 +1052,27 @@ impl Settings {
                 };
                 vec![SettingsEffect::Call(SettingsCall::RemoveRoot { op, path })]
             }
-            SettingsCommand::RenderAllThumbnails => self.render_thumbnails(false),
-            SettingsCommand::RenderFailedThumbnails => self.render_thumbnails(true),
+            SettingsCommand::RenderAllThumbnails => self.render_thumbnails(ThumbnailRender::All),
+            SettingsCommand::RenderFailedThumbnails => {
+                self.render_thumbnails(ThumbnailRender::FailedOnly)
+            }
+            SettingsCommand::RequestRerenderVideoThumbnails => {
+                if !self.is_locked() {
+                    self.rerender_confirm_open = true;
+                }
+                Vec::new()
+            }
+            SettingsCommand::CancelRerenderVideoThumbnails => {
+                self.rerender_confirm_open = false;
+                Vec::new()
+            }
+            SettingsCommand::RerenderVideoThumbnails => {
+                // Only the confirmation starts it.
+                if !std::mem::take(&mut self.rerender_confirm_open) {
+                    return Vec::new();
+                }
+                self.render_thumbnails(ThumbnailRender::Rerender)
+            }
             SettingsCommand::CancelThumbnailRender => {
                 let Some(render) = self.thumbnail_render else {
                     return Vec::new();
@@ -1129,26 +1178,33 @@ impl Settings {
         vec![SettingsEffect::Call(SettingsCall::Rescan { op, path })]
     }
 
-    fn render_thumbnails(&mut self, failed_only: bool) -> Vec<SettingsEffect> {
-        let (pending, error_prefix, label_key) = if failed_only {
-            (
+    fn render_thumbnails(&mut self, mode: ThumbnailRender) -> Vec<SettingsEffect> {
+        let (pending, error_prefix, label_key, filter) = match mode {
+            ThumbnailRender::FailedOnly => (
                 "settings.actions.pending.retryFailedThumbs",
                 "settings.actions.errorPrefix.retryThumbs",
                 "settings.actions.summary.failedRetryLabel",
-            )
-        } else {
-            (
+                PhaseFilter::Thumbnails,
+            ),
+            ThumbnailRender::All => (
                 "settings.actions.pending.renderAllThumbs",
                 "settings.actions.errorPrefix.renderThumbs",
                 "settings.actions.summary.allThumbnailsLabel",
-            )
+                PhaseFilter::Thumbnails,
+            ),
+            ThumbnailRender::Rerender => (
+                "settings.actions.pending.rerenderThumbs",
+                "settings.actions.errorPrefix.rerenderThumbs",
+                "settings.actions.summary.rerenderThumbnailsLabel",
+                PhaseFilter::ThumbnailsRerender,
+            ),
         };
         let Some(op) = self.begin(Start {
-            kind: Kind::Thumbnails { label_key },
+            kind: Kind::Thumbnails { label_key, mode },
             section: OperationSection::Scan,
             pending: StatusMessage::key(pending),
             error_prefix,
-            filter: Some(PhaseFilter::Thumbnails),
+            filter: Some(filter),
             global: true,
         }) else {
             return Vec::new();
@@ -1156,7 +1212,7 @@ impl Settings {
         self.thumbnail_render = Some(op);
         vec![SettingsEffect::Call(SettingsCall::RenderThumbnails {
             op,
-            failed_only,
+            mode,
         })]
     }
 
@@ -1313,24 +1369,34 @@ impl Settings {
                     Vec::new()
                 }
             },
-            SettingsReply::Thumbnails(result) => match result {
-                Ok(counts) => {
-                    let label_key = match self.active.as_ref().map(|active| &active.kind) {
-                        Some(Kind::Thumbnails { label_key }) => *label_key,
-                        _ => "settings.actions.summary.allThumbnailsLabel",
-                    };
-                    self.settle(
+            SettingsReply::Thumbnails(result) => {
+                let (label_key, mode) = match self.active.as_ref().map(|active| &active.kind) {
+                    Some(Kind::Thumbnails { label_key, mode }) => (*label_key, *mode),
+                    _ => (
+                        "settings.actions.summary.allThumbnailsLabel",
+                        ThumbnailRender::All,
+                    ),
+                };
+                // A re-render replaces files under the same version token, so its
+                // end tells the pictures to go whatever the result: a failed or
+                // cancelled one may have replaced some already.
+                let replaced = (mode == ThumbnailRender::Rerender)
+                    .then_some(SettingsEffect::ThumbnailsReplaced);
+                let mut effects = match result {
+                    Ok(counts) => self.settle(
                         true,
                         false,
                         true,
                         StatusMessage::ThumbnailSummary { label_key, counts },
-                    )
-                }
-                Err(error) => {
-                    self.fail(error.text());
-                    Vec::new()
-                }
-            },
+                    ),
+                    Err(error) => {
+                        self.fail(error.text());
+                        Vec::new()
+                    }
+                };
+                effects.splice(0..0, replaced);
+                effects
+            }
             SettingsReply::Cleared(result) => {
                 let Some(Kind::Clear { ticket }) = self.active.as_ref().map(|active| &active.kind)
                 else {

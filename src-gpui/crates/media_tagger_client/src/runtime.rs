@@ -124,7 +124,7 @@ use crate::{
     },
     settings::{
         duplicates::{AppliedDuplicates, DuplicateScan},
-        model::{ClearedLibrary, FolderAddition, RemovedRoot, VideoTools},
+        model::{ClearedLibrary, FolderAddition, RemovedRoot, ThumbnailRender, VideoTools},
         progress::ThumbnailCounts,
         tags::{
             run_tags_call, TagOperationOutcome, TagsCall, TagsCommand, TagsEffect, TagsInput,
@@ -449,6 +449,9 @@ pub struct AppRuntime {
     query_events: Vec<QueryEvent>,
     /// The settings page's operations, confirmations and video tools.
     settings: Settings,
+    /// Re-renders of video and GIF thumbnails that ended since the adapter last asked
+    /// ([`Self::take_thumbnail_flushes`]).
+    thumbnail_flushes: usize,
     /// The tags page of the settings: categories, the list and the edit modal.
     tags_page: TagsPage,
     scan_roots: Vec<ScanRoot>,
@@ -504,6 +507,7 @@ impl AppRuntime {
             tag_list_apply: false,
             query_events: Vec::new(),
             settings: Settings::new(),
+            thumbnail_flushes: 0,
             tags_page: TagsPage::new(),
             scan_roots: Vec::new(),
             scan_roots_error: None,
@@ -632,6 +636,16 @@ impl AppRuntime {
     /// The icons of tags: the cached PNG bytes by tag and version.
     pub fn tag_icons(&self) -> &TagIcons {
         &self.tag_icons
+    }
+
+    /// How many re-renders of video and GIF thumbnails ended since the last call. A
+    /// re-render replaces thumbnail files under the same `thumb_version` token, so the
+    /// adapter drops every decoded thumbnail picture and resets its pipeline
+    /// ([`ThumbnailInput::Reset`]) when this is not zero, and the tiles ask again.
+    /// Render all and Retry failed never raise it: they
+    /// only publish thumbnails that did not exist.
+    pub fn take_thumbnail_flushes(&mut self) -> usize {
+        std::mem::take(&mut self.thumbnail_flushes)
     }
 
     /// The `(tag_id, version)` of the icons that are no longer wanted since the last
@@ -1285,6 +1299,7 @@ impl AppRuntime {
                     }
                 }
                 SettingsEffect::TagOperation(outcome) => self.tag_operation_ended(outcome, effects),
+                SettingsEffect::ThumbnailsReplaced => self.thumbnail_flushes += 1,
             }
         }
         // The operation that ended may have been the startup scan, or its list of
@@ -1663,14 +1678,14 @@ impl RuntimeRunner {
                 },
                 reply(op, SettingsReply::RootRemoved),
             ),
-            SettingsCall::RenderThumbnails { op, failed_only } => dispatch.call(
+            SettingsCall::RenderThumbnails { op, mode } => dispatch.call(
                 "thumbnail render",
                 move || {
                     let _subscription = subscription;
-                    let summary = if failed_only {
-                        backend.render_failed_thumbnails()
-                    } else {
-                        backend.render_all_thumbnails()
+                    let summary = match mode {
+                        ThumbnailRender::FailedOnly => backend.render_failed_thumbnails(),
+                        ThumbnailRender::All => backend.render_all_thumbnails(),
+                        ThumbnailRender::Rerender => backend.rerender_video_thumbnails(),
                     };
                     summary.map(|summary| ThumbnailCounts::from(&summary))
                 },

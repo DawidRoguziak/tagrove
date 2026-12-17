@@ -621,6 +621,13 @@ impl Runtime {
         // tickets of its own, and no view is one: dropped here so that it does not
         // pile up with every write.
         self.driver.model_mut().take_library_events();
+        // A re-render of video and GIF thumbnails ended: the files behind the same
+        // version tokens were replaced, so every decoded thumbnail goes and the tiles
+        // ask again.
+        if self.driver.model_mut().take_thumbnail_flushes() > 0 {
+            self.thumbnails
+                .update(cx, |thumbnails, cx| thumbnails.flush(cx));
+        }
         // The icons whose bytes the client dropped: their pictures go with them.
         let released = self.driver.model_mut().take_released_tag_icons();
         if !released.is_empty() {

@@ -147,6 +147,9 @@ pub const CHOOSE_FOLDER_ID: &str = "settings-choose-folder";
 pub const RESCAN_ALL_ID: &str = "settings-rescan-all";
 pub const RENDER_ALL_ID: &str = "settings-render-all-thumbnails";
 pub const RENDER_FAILED_ID: &str = "settings-render-failed-thumbnails";
+pub const RERENDER_ID: &str = "settings-rerender-animated-thumbnails";
+pub const RERENDER_CONFIRM_ID: &str = "settings-rerender-animated-confirm";
+pub const RERENDER_CANCEL_ID: &str = "settings-rerender-animated-cancel";
 pub const STOP_RENDER_ID: &str = "settings-stop-thumbnail-render";
 pub const EXPAND_ROOTS_ID: &str = "settings-roots-expand";
 
@@ -353,6 +356,8 @@ pub struct SettingsView {
     about_link_focus: [FocusHandle; 2],
     remove_modal: Entity<ModalState>,
     clear_modal: Entity<ModalState>,
+    /// The confirmation of "Render video and GIF thumbnails again".
+    rerender_modal: Entity<ModalState>,
     remove_snapshot: ModalSnapshot<String>,
     /// The duplicate resolver, the confirmation of a batch with deletes that lies over
     /// it, and the overwrite confirmation of a restore.
@@ -375,6 +380,7 @@ impl SettingsView {
         let page_focus = cx.focus_handle();
         let remove_modal = cx.new(ModalState::new);
         let clear_modal = cx.new(ModalState::new);
+        let rerender_modal = cx.new(ModalState::new);
         let resolver_modal = cx.new(|cx| {
             let mut modal = ModalState::new(cx);
             modal.set_restore_focus(Some(page_focus.clone()));
@@ -447,6 +453,11 @@ impl SettingsView {
                     view.command(SettingsCommand::CloseClearConfirm, cx);
                 }
             }),
+            cx.subscribe_in(&rerender_modal, window, |view, _, event, _, cx| {
+                if *event == ModalEvent::Dismiss {
+                    view.command(SettingsCommand::CancelRerenderVideoThumbnails, cx);
+                }
+            }),
         ];
         subscriptions.extend(tag_subscriptions);
         // A page that goes away with the resolver or tag delete popover open releases
@@ -483,6 +494,7 @@ impl SettingsView {
             about_link_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             remove_modal,
             clear_modal,
+            rerender_modal,
             remove_snapshot: ModalSnapshot::new(),
             resolver_modal,
             duplicate_delete_modal,
@@ -540,6 +552,11 @@ impl SettingsView {
     /// The clear confirmation's dialog.
     pub fn clear_modal(&self) -> &Entity<ModalState> {
         &self.clear_modal
+    }
+
+    /// The confirmation of "Render video and GIF thumbnails again".
+    pub fn rerender_modal(&self) -> &Entity<ModalState> {
+        &self.rerender_modal
     }
 
     /// The duplicate resolver's dialog.
@@ -803,6 +820,7 @@ impl SettingsView {
         let locked = settings.is_locked();
         let remove_open = settings.remove_root_confirm().is_some();
         let clear_open = settings.clear_confirm_open();
+        let rerender_open = settings.rerender_confirm_open();
         let resolver_open = settings.duplicate_dialog_open();
         let delete_open = settings.pending_duplicate_delete().is_some();
         let overwrite_open = settings.pending_import_db_source().is_some();
@@ -810,6 +828,7 @@ impl SettingsView {
         for (modal, open) in [
             (self.remove_modal.clone(), remove_open),
             (self.clear_modal.clone(), clear_open),
+            (self.rerender_modal.clone(), rerender_open),
             (self.resolver_modal.clone(), resolver_open),
             (self.duplicate_delete_modal.clone(), delete_open),
             (self.import_overwrite_modal.clone(), overwrite_open),
@@ -1851,6 +1870,32 @@ impl SettingsView {
                     ),
             )
             .child(
+                group_row(theme, false, false)
+                    .child(row_label(
+                        theme,
+                        i18n.t("settings.thumbnails.rerenderAnimatedThumbnails"),
+                        i18n.t("settings.thumbnails.rerenderAnimatedDescription"),
+                    ))
+                    .child(
+                        div().flex_none().child(hooks::target(
+                            Target::Button("settings.thumbnails.rerenderAnimatedThumbnails"),
+                            Button::new(
+                                RERENDER_ID,
+                                i18n.t("settings.thumbnails.rerenderAnimatedThumbnails"),
+                            )
+                            .debug_selector(RERENDER_ID)
+                            .variant(ButtonVariant::Secondary)
+                            .button_size(ButtonSize::Sm)
+                            .disabled(locked)
+                            .on_click(self.send_on_click(|| {
+                                RuntimeInput::settings(
+                                    SettingsCommand::RequestRerenderVideoThumbnails,
+                                )
+                            })),
+                        )),
+                    ),
+            )
+            .child(
                 group_row(theme, false, true)
                     .child(row_label(
                         theme,
@@ -2711,13 +2756,13 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// The remove-root and clear-library confirmation modals.
+    /// The remove-root, clear-library and re-render confirmation modals.
     fn dialogs(
         &mut self,
         i18n: &I18n<'_>,
         theme: Theme,
         cx: &mut Context<Self>,
-    ) -> [AnyElement; 2] {
+    ) -> [AnyElement; 3] {
         let roles = &theme.tokens().roles;
         let settings = self.runtime.read(cx).model().settings();
         let locked = settings.is_locked();
@@ -2838,7 +2883,62 @@ impl SettingsView {
                             )),
                     ),
             );
-        [remove.into_any_element(), clear.into_any_element()]
+        let rerender = Modal::new("settings-rerender-thumbnails-dialog", &self.rerender_modal)
+            .label(i18n.t("settings.dialogs.rerenderThumbnails.heading"))
+            .size(ModalSize::Small)
+            .flush(true)
+            .theme(theme)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(modal::header_band(
+                        theme,
+                        None,
+                        i18n.t("settings.dialogs.rerenderThumbnails.heading"),
+                        None,
+                        None,
+                    ))
+                    .child(
+                        div()
+                            .p(px(18.0))
+                            .child(text("settings.dialogs.rerenderThumbnails.description")),
+                    )
+                    .child(
+                        modal::footer_band(theme)
+                            .child(
+                                Button::new(RERENDER_CANCEL_ID, i18n.t("common.cancel"))
+                                    .debug_selector(RERENDER_CANCEL_ID)
+                                    .variant(ButtonVariant::Secondary)
+                                    .button_size(ButtonSize::Sm)
+                                    .disabled(locked)
+                                    .on_click(self.send_on_click(|| {
+                                        RuntimeInput::settings(
+                                            SettingsCommand::CancelRerenderVideoThumbnails,
+                                        )
+                                    })),
+                            )
+                            .child(hooks::target(
+                                Target::Button("settings.dialogs.rerenderThumbnails.confirm"),
+                                Button::new(
+                                    RERENDER_CONFIRM_ID,
+                                    i18n.t("settings.dialogs.rerenderThumbnails.confirm"),
+                                )
+                                .debug_selector(RERENDER_CONFIRM_ID)
+                                .variant(ButtonVariant::Primary)
+                                .button_size(ButtonSize::Sm)
+                                .disabled(locked)
+                                .on_click(self.send_on_click(|| {
+                                    RuntimeInput::settings(SettingsCommand::RerenderVideoThumbnails)
+                                })),
+                            )),
+                    ),
+            );
+        [
+            remove.into_any_element(),
+            clear.into_any_element(),
+            rerender.into_any_element(),
+        ]
     }
 }
 

@@ -255,6 +255,8 @@ fn a_thumbnail_summary_reads_as_a_completed_or_a_cancelled_render() {
         processed: 11,
         total: 11,
         cancelled: false,
+        later_frame: 0,
+        flat_fallback: 0,
     };
     assert_eq!(
         thumbnail_summary("All thumbnails", &completed, &en),
@@ -267,6 +269,8 @@ fn a_thumbnail_summary_reads_as_a_completed_or_a_cancelled_render() {
         processed: 8,
         total: 20,
         cancelled: true,
+        later_frame: 0,
+        flat_fallback: 0,
     };
     assert_eq!(
         thumbnail_summary("Retry failed", &cancelled, &en),
@@ -557,6 +561,219 @@ fn one_stop_request_is_admitted_and_the_render_keeps_its_lock() {
     assert!(!fx.locked());
     assert!(!fx.runtime().settings().thumbnail_render_running());
     assert!(fx.scan_line().contains("render failed"));
+}
+
+// "Render video and GIF thumbnails again": a confirmation, then the runner of Render all,
+// its own phases and summary, and the signal that tells the pictures to go.
+
+fn rerender_summary(
+    processed: usize,
+    total: usize,
+    cancelled: bool,
+    later_frame: usize,
+    flat_fallback: usize,
+) -> ThumbnailRenderSummary {
+    ThumbnailRenderSummary {
+        later_frame,
+        flat_fallback,
+        ..render_summary(processed, total, cancelled)
+    }
+}
+
+impl Fixture {
+    fn confirmed_rerender(&mut self) {
+        self.command(SettingsCommand::RequestRerenderVideoThumbnails);
+        self.command(SettingsCommand::RerenderVideoThumbnails);
+    }
+
+    fn thumbnail_flushes(&mut self) -> usize {
+        self.driver.model_mut().take_thumbnail_flushes()
+    }
+}
+
+#[test]
+fn the_rerender_asks_first_and_only_the_confirmation_starts_it() {
+    let mut fx = Fixture::started();
+    fx.backend
+        .on_rerender_video_thumbnails(|| Ok(rerender_summary(3, 3, false, 2, 1)));
+
+    // Without the confirmation nothing runs.
+    fx.command(SettingsCommand::RerenderVideoThumbnails);
+    assert_eq!(fx.executor.pending(), 0);
+    assert!(!fx.locked());
+
+    fx.command(SettingsCommand::RequestRerenderVideoThumbnails);
+    assert!(fx.runtime().settings().rerender_confirm_open());
+    assert_eq!(fx.executor.pending(), 0, "asking calls nothing");
+    assert!(!fx.locked());
+    fx.command(SettingsCommand::CancelRerenderVideoThumbnails);
+    assert!(!fx.runtime().settings().rerender_confirm_open());
+    fx.command(SettingsCommand::RerenderVideoThumbnails);
+    assert_eq!(
+        fx.executor.pending(),
+        0,
+        "a cancelled question starts nothing"
+    );
+
+    fx.confirmed_rerender();
+    assert!(!fx.runtime().settings().rerender_confirm_open());
+    assert!(fx.locked());
+    assert!(fx.runtime().settings().thumbnail_render_running());
+    assert_eq!(
+        fx.scan_line(),
+        "Rendering video and GIF thumbnails again..."
+    );
+    // The runner is exclusive: Render all, Retry failed and a second question wait.
+    let pending = fx.executor.pending();
+    fx.command(SettingsCommand::RenderAllThumbnails);
+    fx.command(SettingsCommand::RenderFailedThumbnails);
+    fx.command(SettingsCommand::RequestRerenderVideoThumbnails);
+    assert_eq!(fx.executor.pending(), pending);
+    assert!(!fx.runtime().settings().rerender_confirm_open());
+
+    fx.settle();
+    assert!(!fx.locked());
+    assert!(!fx.runtime().settings().thumbnail_render_running());
+    assert_eq!(
+        fx.scan_line(),
+        "Video and GIF thumbnails. Ready: 3, failed: 0, skipped failed: 0, 2 got a later frame, 1 stayed flat. Processed: 3/3."
+    );
+    assert_eq!(fx.calls("rerender_video_thumbnails"), 1);
+    assert_eq!(fx.calls("render_all_thumbnails"), 0);
+    assert_eq!(fx.calls("render_failed_thumbnails"), 0);
+}
+
+#[test]
+fn a_busy_runner_does_not_open_the_rerender_question() {
+    let mut fx = Fixture::started();
+    fx.backend.on_rescan_all_roots(|| Ok(summary(1, 0)));
+    fx.command(SettingsCommand::RescanAll);
+    assert!(fx.locked());
+
+    fx.command(SettingsCommand::RequestRerenderVideoThumbnails);
+
+    assert!(!fx.runtime().settings().rerender_confirm_open());
+}
+
+#[test]
+fn a_rerender_can_be_stopped_and_says_where_it_stopped() {
+    let mut fx = Fixture::started();
+    fx.backend
+        .on_rerender_video_thumbnails(|| Ok(rerender_summary(4, 10, true, 1, 0)))
+        .on_cancel_render_all_thumbnails(|| Ok(true));
+    fx.confirmed_rerender();
+
+    fx.command(SettingsCommand::CancelThumbnailRender);
+    fx.command(SettingsCommand::CancelThumbnailRender);
+    assert!(fx.runtime().settings().cancel_thumbnail_pending());
+    assert_eq!(fx.executor.pending(), 2, "the render and one stop request");
+    fx.answer_nth(1);
+    assert_eq!(fx.calls("cancel_render_all_thumbnails"), 1);
+    assert!(fx.locked(), "the stop answer ends nothing");
+    assert_eq!(
+        fx.scan_line(),
+        "Stop requested. Finishing in-flight thumbnail tasks..."
+    );
+
+    fx.settle();
+    assert!(!fx.locked());
+    assert_eq!(
+        fx.scan_line(),
+        "Video and GIF thumbnails. Ready: 4, failed: 0, skipped failed: 0, 1 got a later frame. Cancelled at 4/10."
+    );
+}
+
+#[test]
+fn a_failed_rerender_ends_with_its_own_error_line() {
+    let mut fx = Fixture::started();
+    fx.backend
+        .on_rerender_video_thumbnails(|| Err(BackendError::rejected("ffmpeg went away")));
+    fx.confirmed_rerender();
+    fx.settle();
+
+    assert!(!fx.locked());
+    assert_eq!(
+        fx.scan_line(),
+        "Render video and GIF thumbnails again error: ffmpeg went away"
+    );
+}
+
+#[test]
+fn a_rerender_and_render_all_show_only_their_own_progress() {
+    let mut fx = Fixture::started();
+    fx.backend
+        .on_rerender_video_thumbnails(|| Ok(rerender_summary(1, 1, false, 0, 0)))
+        .on_render_all_thumbnails(|| Ok(render_summary(1, 1, false)));
+
+    fx.confirmed_rerender();
+    fx.progress_for_active(progress("thumbs", 1, 9, "Rendering thumbnails"));
+    fx.progress_for_active(progress("thumbs-start", 0, 9, "Thumbnail render started"));
+    assert_eq!(
+        fx.scan_progress(),
+        None,
+        "Render all's phases are not its own"
+    );
+    fx.progress_for_active(progress("thumbs-rerender", 2, 9, "x"));
+    assert_eq!(fx.scan_progress(), Some(2));
+    assert_eq!(
+        fx.scan_line(),
+        "Rendering video and GIF thumbnails again 2/9"
+    );
+    fx.progress_for_active(progress("thumbs-rerender-done", 9, 9, "x"));
+    assert_eq!(fx.scan_line(), "Video and GIF thumbnail re-render finished");
+    fx.settle();
+
+    fx.command(SettingsCommand::RenderAllThumbnails);
+    fx.progress_for_active(progress("thumbs-rerender", 5, 9, "x"));
+    assert_eq!(
+        fx.scan_progress(),
+        None,
+        "the re-render's phases are not Render all's"
+    );
+    fx.progress_for_active(progress("thumbs", 3, 9, "x"));
+    assert_eq!(fx.scan_progress(), Some(3));
+    assert_eq!(fx.scan_line(), "Rendering thumbnails 3/9");
+    fx.settle();
+}
+
+#[test]
+fn the_pictures_are_told_to_go_once_per_finished_rerender_and_never_for_render_all() {
+    let mut fx = Fixture::started();
+    fx.backend
+        .on_render_all_thumbnails(|| Ok(render_summary(2, 2, false)))
+        .on_render_failed_thumbnails(|| Ok(render_summary(1, 1, false)));
+    fx.command(SettingsCommand::RenderAllThumbnails);
+    fx.settle();
+    fx.command(SettingsCommand::RenderFailedThumbnails);
+    fx.settle();
+    assert_eq!(fx.thumbnail_flushes(), 0, "stills were never replaced");
+
+    // Success: nothing while it runs, one when it ends.
+    fx.backend
+        .on_rerender_video_thumbnails(|| Ok(rerender_summary(2, 2, false, 1, 0)));
+    fx.confirmed_rerender();
+    assert_eq!(fx.thumbnail_flushes(), 0);
+    fx.settle();
+    assert_eq!(fx.thumbnail_flushes(), 1);
+    assert_eq!(fx.thumbnail_flushes(), 0, "taken once");
+
+    // Cancelled and failed ones may have replaced files already.
+    fx.backend
+        .on_rerender_video_thumbnails(|| Ok(rerender_summary(1, 5, true, 0, 0)));
+    fx.confirmed_rerender();
+    fx.settle();
+    assert_eq!(fx.thumbnail_flushes(), 1);
+    fx.backend
+        .on_rerender_video_thumbnails(|| Err(BackendError::rejected("boom")));
+    fx.confirmed_rerender();
+    fx.settle();
+    assert_eq!(fx.thumbnail_flushes(), 1);
+
+    // A question that was answered no never reaches the pictures.
+    fx.command(SettingsCommand::RequestRerenderVideoThumbnails);
+    fx.command(SettingsCommand::CancelRerenderVideoThumbnails);
+    fx.settle();
+    assert_eq!(fx.thumbnail_flushes(), 0);
 }
 
 // startupScan.test.tsx

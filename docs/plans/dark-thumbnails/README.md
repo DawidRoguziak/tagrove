@@ -1,6 +1,44 @@
 # Flat (black or uniform) video and GIF thumbnails
 
-Status: proposed (2026-12-17). Standalone plan, not a port epic.
+Status: implemented (2026-12-17). Standalone plan, not a port epic. Decision record:
+[ADR 0089](../../adr/0089-flat-video-and-gif-thumbnails-search-a-later-frame.md); owning doc:
+[thumbnails](../../subsystems/thumbnails.md).
+
+Commits: `29cde19` (stage 1: detector and GIF search), `4e5e71a` (stage 2: video search),
+`b8801fe` (stage 3: forced re-render, core and port), `f4517fc` (stage 4: settings action and
+client), and the documentation and ADR of stage 5.
+
+## Deviations from the plan
+
+- **GIF budgets.** The plan had only 300 frames and `MAX_DECODE_PIXELS`. The search also has a
+  pixel budget (`GIF_FLAT_SEARCH_PIXELS`, 200 million canvas pixels) and a time budget
+  (`GIF_FLAT_SEARCH_TIME`, 3 s), and tests each later frame on a strided sample of the region
+  the thumbnail shows before it builds the thumbnail. A GIF is told by its signature, not by
+  its kind.
+- **Video job deadline.** Besides the 60 s search budget and 7 runs, one `VIDEO_JOB_DEADLINE`
+  of 150 s covers the whole job; a search run gets at most what is left and none starts with
+  less than 1 s; a run that times out or cannot be launched ends the search.
+- **Stall timeout.** `RESULT_STALL_TIMEOUT` of the bulk coordinator is now
+  2 x `VIDEO_JOB_DEADLINE` + 30 s = 330 s (it was 180 s), because a forced waiter can see no
+  result for a running ordinary job and then its own rerun; a test holds the relation.
+- **Cancellation.** A cancelled forced run waits for every job it already accepted and
+  publishes it before it replies (the plan said cancellation works as for the other modes);
+  Render all and Retry failed still return at once.
+- **Failed forced render.** The earlier file stays recorded (a ready write of the same path,
+  no failure marker) and the asset counts as failed.
+- **Flush.** The client flush is `SettingsEffect::ThumbnailsReplaced` ->
+  `AppRuntime::take_thumbnail_flushes` -> `Thumbnails::flush` (`ThumbnailInput::Reset` and a
+  generation counter that drops decodes started before it), and it runs at the end of every
+  re-render, whatever its result.
+- **Progress and wording.** The re-render has its own phases (`thumbs-rerender-start`,
+  `thumbs-rerender`, `thumbs-rerender-done`) and phase filter, so it and Render all never show
+  each other's lines; the confirmation is a `rerender-thumbnails` dialog of the state probe.
+  The English summary reads "N got a later frame" and "N stayed flat"; the 10 other locales
+  (Polish included) carry their own wording, checked by `cargo xtask locale:check`.
+- **Frame counts.** `later_frame` and `flat_fallback` are counted for every bulk mode, not
+  only the re-render, and only for published (not stale) results.
+- **Stage 5 check.** The `/verify-mediatagger` session with the black-intro MP4 and GIF is
+  not part of this documentation stage (it is display-bound).
 
 ## Goal
 
@@ -10,7 +48,7 @@ on that is not flat. When every frame tried is flat, the thumbnail stays the fra
 today.
 Settings gain an action that renders every video and GIF thumbnail again.
 
-## How it works today
+## How it worked before this change
 
 - `thumb_scheduler.rs::process_thumbnail_task`: a video gets up to three ffmpeg attempts
   (`Keyframe` at `resolve_video_seek_seconds(duration)`, `Exact` at the same seek,
@@ -65,20 +103,20 @@ The existing attempts stay the first step and their result is kept as the **fall
    (`<stem>.probe.tmp.jpg`), decoded and checked;
 3. the first non-flat candidate is published as the target; when all are flat (or the
    search budget runs out) the fallback is published;
-4. budget: at most 7 extra runs and `VIDEO_DARK_SEARCH_BUDGET` (start: 60 s) for the whole
+4. budget: at most 7 extra runs and `VIDEO_FLAT_SEARCH_BUDGET` (start: 60 s) for the whole
    search, on top of the existing 45 s per attempt.
 
 Implementation: `thumbs::create_video_thumb` gets a variant that writes to a given
 temporary path without publishing; a new `thumbs::render_video_thumb(ffmpeg, task,
 DarkSearch)` holds the whole loop (today's three attempts + search) and returns which
-frame won (`First`, `Later { seek }`, `FallbackDark`), and `process_thumbnail_task`
+frame won (`First`, `Later { seek }`, `FlatFallback`), and `process_thumbnail_task`
 calls only it. Every run still passes `LOCAL_VIDEO_INPUT_ARGS` (ADR 0028).
 
 ### 3. GIF: the first frame that is not flat
 
 `create_image_thumb` for a GIF source uses `image::codecs::gif::GifDecoder::into_frames`:
 frame 1 is scaled/cropped as today (fallback); when flat, the next frames are composited,
-scaled and checked, and the first non-flat one wins. Bounds: `GIF_DARK_SEARCH_FRAMES`
+scaled and checked, and the first non-flat one wins. Bounds: `GIF_FLAT_SEARCH_FRAMES`
 (start: 300 frames) and the same `MAX_DECODE_PIXELS` per frame; then the fallback.
 Animated WebP/APNG stay as they are (out of scope; the same helper can take them later).
 

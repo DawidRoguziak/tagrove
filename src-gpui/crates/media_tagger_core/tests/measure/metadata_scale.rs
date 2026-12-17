@@ -79,7 +79,14 @@ fn metadata_scale_measurements() {
         let mut pages = 0;
         let mut seen = 0;
         loop {
-            let page = db::thumbnail_candidates_page(&conn, after, i64::MAX, 7, false).unwrap();
+            let page = db::thumbnail_candidates_page(
+                &conn,
+                after,
+                i64::MAX,
+                7,
+                db::ThumbnailCandidates::All,
+            )
+            .unwrap();
             if page.is_empty() {
                 break;
             }

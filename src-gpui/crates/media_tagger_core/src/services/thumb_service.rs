@@ -25,19 +25,26 @@ use crate::{
 const RESULT_WAIT_TIMEOUT_MS: u64 = 50;
 /// Maximum time a batch coordinator may see no completed result at all before
 /// declaring the pipeline stalled (worker loss, poisoned queues) and failing.
-/// A video job ends within `thumbs::VIDEO_JOB_DEADLINE` (150 s), so one slow
-/// video cannot look like a stall; a test holds the margin between the two.
-const RESULT_STALL_TIMEOUT: Duration = Duration::from_secs(180);
+/// A video job ends within `thumbs::VIDEO_JOB_DEADLINE` (150 s), but a forced
+/// waiter that meets a running ordinary job of the same target waits for that
+/// job and then for its own forced rerun (`thumb_scheduler::enqueue_waiter`),
+/// so it may see no result for two whole jobs. The timeout is two deadlines
+/// plus 30 s (330 s): no slow video, rerun or not, can look like a stall; a
+/// test holds the margin.
+const RESULT_STALL_TIMEOUT: Duration =
+    Duration::from_secs(thumbs::VIDEO_JOB_DEADLINE.as_secs() * 2 + 30);
 /// Rows per bulk publication transaction; background bulk work yields to
 /// user metadata writes between these transactions.
 const BULK_PUBLISH_CHUNK: usize = 256;
 const SOURCE_MISSING: &str = "source file not found";
 const RENDER_FAILED: &str = "thumbnail generation failed";
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum BulkRenderMode {
     All,
     FailedOnly,
+    /// Every video and GIF again, replacing current targets (forced tasks).
+    ForceVideo,
 }
 
 struct PendingRenderTask {
@@ -111,6 +118,16 @@ pub fn render_failed_thumbnails(
     render_bulk_thumbnails(state, permit, app, BulkRenderMode::FailedOnly)
 }
 
+/// Renders every video and GIF thumbnail again, replacing current targets,
+/// with the coordinator, cancellation and progress of Render all.
+pub fn render_video_thumbnails(
+    state: &AppState,
+    permit: &OperationPermit,
+    app: &impl crate::services::progress::ProgressSink,
+) -> AppResult<ThumbnailRenderSummary> {
+    render_bulk_thumbnails(state, permit, app, BulkRenderMode::ForceVideo)
+}
+
 pub fn cancel_render_all_thumbnails(state: &AppState) -> AppResult<bool> {
     let running = state.thumbnail_render_all_running.load(Ordering::SeqCst);
     if running {
@@ -151,11 +168,11 @@ fn render_bulk_thumbnails_inner(
     app: &impl crate::services::progress::ProgressSink,
     mode: BulkRenderMode,
 ) -> AppResult<ThumbnailRenderSummary> {
+    let candidates_of = mode.candidates();
+    let force = mode == BulkRenderMode::ForceVideo;
     let (ceiling, total): (i64, usize) = {
         let _thumbs = thumb_read_section(state);
-        permit.connection()?.query_row(
-            "SELECT COALESCE(MAX(a.id), 0), COUNT(*) FROM assets a WHERE ?1 = 0 OR EXISTS (SELECT 1 FROM thumbnail_failures tf WHERE tf.asset_id = a.id AND tf.source_record_version = a.record_version)",
-            [matches!(mode, BulkRenderMode::FailedOnly)], |row| Ok((row.get(0)?, row.get(1)?)))?
+        db::thumbnail_candidates_extent(&*permit.connection()?, candidates_of)?
     };
     let _ = emit_progress(
         app,
@@ -169,8 +186,15 @@ fn render_bulk_thumbnails_inner(
     let mut failed = 0usize;
     let mut skipped_failed = 0usize;
     let mut processed = 0usize;
+    let mut later_frame = 0usize;
+    let mut flat_fallback = 0usize;
     let mut cancelled = false;
     let mut writes = Vec::<ThumbnailWrite>::new();
+    // Frames drawn by this page's renders, counted once they are published.
+    let mut frames = HashMap::<i64, thumbs::FrameChoice>::new();
+    // Assets of this page whose forced render failed: counted as failed while
+    // their kept thumbnail is written back as ready.
+    let mut kept_after_failure = HashSet::<i64>::new();
     let mut pending = HashMap::<i64, PendingRenderTask>::new();
     let (completion_tx, completion_rx) = mpsc::channel::<ThumbnailTaskResult>();
 
@@ -194,7 +218,7 @@ fn render_bulk_thumbnails_inner(
                     after,
                     ceiling,
                     candidate_page_size,
-                    matches!(mode, BulkRenderMode::FailedOnly),
+                    candidates_of,
                 )?,
                 state.thumbnail_generation.load(Ordering::SeqCst),
             )
@@ -248,7 +272,9 @@ fn render_bulk_thumbnails_inner(
                 }
             }
 
-            if target.exists() {
+            // A forced run draws a reachable source again even when its target
+            // exists; an unreachable one keeps what it has, as in Render all.
+            if target.exists() && !(force && source_reachable) {
                 generated += 1;
                 processed += 1;
                 let target = target.to_string_lossy();
@@ -301,6 +327,7 @@ fn render_bulk_thumbnails_inner(
                     duration_ms: asset.duration_ms,
                     source_version: version.clone(),
                     legacy_thumb,
+                    force,
                 },
                 ThumbnailPriority::Low,
                 completion_tx.clone(),
@@ -337,6 +364,8 @@ fn render_bulk_thumbnails_inner(
                     &mut generated,
                     &mut failed,
                     &mut writes,
+                    &mut frames,
+                    &mut kept_after_failure,
                     task,
                     result,
                 );
@@ -358,6 +387,8 @@ fn render_bulk_thumbnails_inner(
                 &mut generated,
                 &mut failed,
                 &mut writes,
+                &mut frames,
+                &mut kept_after_failure,
             );
         } else {
             while !pending.is_empty() {
@@ -382,6 +413,8 @@ fn render_bulk_thumbnails_inner(
                     &mut generated,
                     &mut failed,
                     &mut writes,
+                    &mut frames,
+                    &mut kept_after_failure,
                     task,
                     result,
                 );
@@ -394,9 +427,12 @@ fn render_bulk_thumbnails_inner(
         // produced files are removed.
         let stale_ids = publish_bulk_results(state, permit, &writes, generation)?;
         for id in &stale_ids {
-            if writes.iter().any(|write| {
-                write.asset_id == *id && matches!(write.outcome, ThumbnailWriteOutcome::Ready(_))
-            }) {
+            if !kept_after_failure.contains(id)
+                && writes.iter().any(|write| {
+                    write.asset_id == *id
+                        && matches!(write.outcome, ThumbnailWriteOutcome::Ready(_))
+                })
+            {
                 generated -= 1;
             } else {
                 failed -= 1;
@@ -407,7 +443,18 @@ fn render_bulk_thumbnails_inner(
             generated -= unwritten_ready;
             stale += unwritten_ready;
         }
+        for (asset_id, frame) in frames.drain() {
+            if stale_ids.contains(&asset_id) {
+                continue;
+            }
+            match frame {
+                thumbs::FrameChoice::Later => later_frame += 1,
+                thumbs::FrameChoice::FlatFallback => flat_fallback += 1,
+                thumbs::FrameChoice::First => {}
+            }
+        }
         writes.clear();
+        kept_after_failure.clear();
         if cancelled {
             break;
         }
@@ -439,6 +486,8 @@ fn render_bulk_thumbnails_inner(
         processed,
         total,
         cancelled,
+        later_frame,
+        flat_fallback,
     })
 }
 
@@ -474,12 +523,44 @@ fn process_bulk_result(
     generated: &mut usize,
     failed: &mut usize,
     writes: &mut Vec<ThumbnailWrite>,
+    frames: &mut HashMap<i64, thumbs::FrameChoice>,
+    kept_after_failure: &mut HashSet<i64>,
     task: PendingRenderTask,
     result: ThumbnailTaskResult,
 ) {
     *processed += 1;
+    if result.forced_render_failed {
+        // The re-render failed but the earlier thumbnail is still valid: it
+        // stays recorded (a ready write of the same path, no failure marker)
+        // and the run reports the failure.
+        if let Some(path) = result.thumb_path {
+            *failed += 1;
+            kept_after_failure.insert(result.asset_id);
+            writes.push(ready_write(
+                result.asset_id,
+                path,
+                task.version,
+                task.record_version,
+            ));
+            let _ = emit_progress(
+                app,
+                "thumbs-warn",
+                *processed,
+                total,
+                format!(
+                    "Cannot render thumbnail again for {}; the earlier one is kept",
+                    task.asset_path
+                ),
+            );
+            emit_render_progress(app, mode.progress_phase(), *processed, total);
+            return;
+        }
+    }
     if let Some(path) = result.thumb_path {
         *generated += 1;
+        if let Some(frame) = result.frame {
+            frames.insert(result.asset_id, frame);
+        }
         writes.push(ready_write(
             result.asset_id,
             path,
@@ -558,13 +639,25 @@ fn drain_ready_render_results(
     generated: &mut usize,
     failed: &mut usize,
     writes: &mut Vec<ThumbnailWrite>,
+    frames: &mut HashMap<i64, thumbs::FrameChoice>,
+    kept_after_failure: &mut HashSet<i64>,
 ) {
     while let Ok(result) = completion_receiver.try_recv() {
         let Some(task) = pending.remove(&result.asset_id) else {
             continue;
         };
         process_bulk_result(
-            app, mode, total, processed, generated, failed, writes, task, result,
+            app,
+            mode,
+            total,
+            processed,
+            generated,
+            failed,
+            writes,
+            frames,
+            kept_after_failure,
+            task,
+            result,
         );
     }
 }
@@ -822,6 +915,7 @@ fn thumbnail_request_section<F: FnOnce(PendingThumbnail) + Send + 'static>(
             duration_ms: asset.duration_ms,
             source_version: version,
             legacy_thumb,
+            force: false,
         },
         if mode.prefetch {
             ThumbnailPriority::High
@@ -1179,10 +1273,19 @@ fn delete_thumbnail_files(paths: Vec<String>) -> usize {
 }
 
 impl BulkRenderMode {
+    fn candidates(self) -> db::ThumbnailCandidates {
+        match self {
+            Self::All => db::ThumbnailCandidates::All,
+            Self::FailedOnly => db::ThumbnailCandidates::FailedOnly,
+            Self::ForceVideo => db::ThumbnailCandidates::VideosAndGifs,
+        }
+    }
+
     fn start_phase(self) -> &'static str {
         match self {
             Self::All => "thumbs-start",
             Self::FailedOnly => "thumbs-failed-start",
+            Self::ForceVideo => "thumbs-rerender-start",
         }
     }
 
@@ -1190,6 +1293,7 @@ impl BulkRenderMode {
         match self {
             Self::All => "thumbs",
             Self::FailedOnly => "thumbs-failed",
+            Self::ForceVideo => "thumbs-rerender",
         }
     }
 
@@ -1197,6 +1301,7 @@ impl BulkRenderMode {
         match self {
             Self::All => "thumbs-done",
             Self::FailedOnly => "thumbs-failed-done",
+            Self::ForceVideo => "thumbs-rerender-done",
         }
     }
 
@@ -1204,6 +1309,7 @@ impl BulkRenderMode {
         match self {
             Self::All => "Thumbnail render started",
             Self::FailedOnly => "Failed-thumbnail retry started",
+            Self::ForceVideo => "Video and GIF thumbnail re-render started",
         }
     }
 
@@ -1211,6 +1317,7 @@ impl BulkRenderMode {
         match self {
             Self::All => "Thumbnail render",
             Self::FailedOnly => "Failed-thumbnail retry",
+            Self::ForceVideo => "Video and GIF thumbnail re-render",
         }
     }
 }
@@ -1249,6 +1356,9 @@ mod tests {
         // video fails the whole bulk render.
         let margin = std::time::Duration::from_secs(20);
         assert!(crate::thumbs::VIDEO_JOB_DEADLINE + margin < RESULT_STALL_TIMEOUT);
+        // A forced waiter that met a running ordinary job of its target waits
+        // for that job and then its forced rerun before its first result.
+        assert!(crate::thumbs::VIDEO_JOB_DEADLINE * 2 + margin < RESULT_STALL_TIMEOUT);
     }
 
     #[test]
@@ -1260,6 +1370,8 @@ mod tests {
                 asset_id: 42,
                 thumb_path: Some("C:/tmp/thumb-42.jpg".to_string()),
                 source_version: crate::thumbs::SourceVersion::new("C:/tmp/source-42.jpg", 10, 0),
+                frame: None,
+                forced_render_failed: false,
             })
             .expect("send completion");
 
@@ -1462,6 +1574,18 @@ mod tests {
         Arc<AppState>,
         mpsc::Receiver<crate::services::thumb_scheduler::test_support::StartedJob>,
     ) {
+        controlled_bulk_state_of(retry, "image")
+    }
+
+    /// Sixty assets of `kind` on a controlled scheduler of 16 CPUs.
+    fn controlled_bulk_state_of(
+        retry: bool,
+        kind: &str,
+    ) -> (
+        tempfile::TempDir,
+        Arc<AppState>,
+        mpsc::Receiver<crate::services::thumb_scheduler::test_support::StartedJob>,
+    ) {
         let dir = tempdir().unwrap();
         let db_path = dir.path().join("media.db");
         let conn = db::open_connection(&db_path).unwrap();
@@ -1470,7 +1594,7 @@ mod tests {
         for id in 0..60 {
             let source = dir.path().join(format!("source-{id}.png"));
             fs::write(&source, b"controlled processor fixture").unwrap();
-            db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, kind, 1, None)).unwrap();
         }
         if retry {
             for id in 1..=60 {
@@ -1510,6 +1634,7 @@ mod tests {
                                     0,
                                 ),
                                 legacy_thumb: None,
+                                force: false,
                             },
                             ThumbnailPriority::High,
                         )
@@ -1546,16 +1671,24 @@ mod tests {
     #[test]
     fn both_bulk_actions_expand_submission_window_and_restore_browsing_after_success() {
         use crate::services::thumb_scheduler::test_support::{wait_for_pending, WAIT};
-        for retry in [false, true] {
-            let (_dir, state, started) = controlled_bulk_state(retry);
+        for mode in [
+            super::BulkRenderMode::All,
+            super::BulkRenderMode::FailedOnly,
+            super::BulkRenderMode::ForceVideo,
+        ] {
+            let (_dir, state, started) = match mode {
+                super::BulkRenderMode::All => controlled_bulk_state(false),
+                super::BulkRenderMode::FailedOnly => controlled_bulk_state(true),
+                super::BulkRenderMode::ForceVideo => controlled_bulk_state_of(false, "gif"),
+            };
             let worker_state = Arc::clone(&state);
             let (done_tx, done_rx) = mpsc::channel();
             let worker = std::thread::spawn(move || {
                 let permit = worker_state.database.admit().unwrap();
-                let render = if retry {
-                    super::render_failed_thumbnails
-                } else {
-                    super::render_all_thumbnails
+                let render = match mode {
+                    super::BulkRenderMode::All => super::render_all_thumbnails,
+                    super::BulkRenderMode::FailedOnly => super::render_failed_thumbnails,
+                    super::BulkRenderMode::ForceVideo => super::render_video_thumbnails,
                 };
                 done_tx
                     .send(render(&worker_state, &permit, &|_| Ok(())))
@@ -1702,6 +1835,7 @@ mod tests {
                         duration_ms: None,
                         source_version: crate::thumbs::SourceVersion::new("shared-source", 1, 0),
                         legacy_thumb: None,
+                        force: false,
                     },
                     ThumbnailPriority::Low,
                 )
@@ -2658,6 +2792,9 @@ mod tests {
         }
     }
 
+    /// `(asset_id, force)` of every render, in order.
+    type RenderLog = Arc<Mutex<Vec<(i64, bool)>>>;
+
     /// A state whose renderer writes a placeholder file and counts renders.
     fn counting_bulk_state(
         db_path: &Path,
@@ -3530,24 +3667,417 @@ mod tests {
         db::upsert_asset(&conn, &new_asset(&source, "image", 1, None)).unwrap();
         let (state, _) = counting_bulk_state(&db_path, &thumbs);
         let permit = state.database.admit().unwrap();
-        for (failed_only, start, done) in [
-            (false, "thumbs-start", "thumbs-done"),
-            (true, "thumbs-failed-start", "thumbs-failed-done"),
+        for (mode, start, done) in [
+            (super::BulkRenderMode::All, "thumbs-start", "thumbs-done"),
+            (
+                super::BulkRenderMode::FailedOnly,
+                "thumbs-failed-start",
+                "thumbs-failed-done",
+            ),
+            (
+                super::BulkRenderMode::ForceVideo,
+                "thumbs-rerender-start",
+                "thumbs-rerender-done",
+            ),
         ] {
             let phases = std::sync::Mutex::new(Vec::new());
             let sink = |progress: crate::models::ScanProgress| {
                 phases.lock().unwrap().push(progress.phase);
                 Ok(())
             };
-            if failed_only {
-                super::render_failed_thumbnails(&state, &permit, &sink).unwrap();
-            } else {
-                super::render_all_thumbnails(&state, &permit, &sink).unwrap();
-            }
+            super::render_bulk_thumbnails(&state, &permit, &sink, mode).unwrap();
             let phases = phases.into_inner().unwrap();
             assert_eq!(phases.first().map(String::as_str), Some(start));
             assert_eq!(phases.last().map(String::as_str), Some(done));
         }
+    }
+
+    /// A state whose renderer writes a new file on every run and reports a
+    /// frame by the source name: `intro` a later frame, `dark` the flat
+    /// fallback, anything else the first frame. It logs `(asset_id, force)`.
+    fn frame_bulk_state(db_path: &Path, thumbs: &Path) -> (AppState, RenderLog) {
+        use crate::thumbs::FrameChoice;
+        let mut state = app_state_at(db_path, thumbs, 1);
+        let runs: RenderLog = Arc::default();
+        let log = Arc::clone(&runs);
+        state.thumb_scheduler = ThumbnailScheduler::with_outcome_processor(
+            2,
+            "ffmpeg".into(),
+            Arc::new(move |_, task| {
+                let run = {
+                    let mut log = log.lock().unwrap();
+                    log.push((task.asset_id, task.force));
+                    log.len()
+                };
+                if task.target_path.exists() && !task.force {
+                    return crate::services::thumb_scheduler::ProcessedTask {
+                        thumb_path: Some(task.target_path.to_string_lossy().into()),
+                        frame: None,
+                        forced_render_failed: false,
+                    };
+                }
+                fs::write(&task.target_path, format!("render {run}")).unwrap();
+                let name = task.source_path.to_string_lossy();
+                let frame = if name.contains("intro") {
+                    FrameChoice::Later
+                } else if name.contains("dark") {
+                    FrameChoice::FlatFallback
+                } else {
+                    FrameChoice::First
+                };
+                crate::services::thumb_scheduler::ProcessedTask {
+                    thumb_path: Some(task.target_path.to_string_lossy().into()),
+                    frame: Some(frame),
+                    forced_render_failed: false,
+                }
+            }),
+        );
+        (state, runs)
+    }
+
+    fn rerender(state: &AppState) -> crate::models::ThumbnailRenderSummary {
+        let permit = state.database.admit().unwrap();
+        super::render_video_thumbnails(state, &permit, &|_| Ok(())).unwrap()
+    }
+
+    /// A library of one picture, two GIFs and a video, each with its source.
+    fn mixed_library(dir: &Path) -> (PathBuf, PathBuf, rusqlite::Connection) {
+        let db_path = dir.join("media.db");
+        let thumbs = dir.join("thumbs");
+        fs::create_dir_all(&thumbs).unwrap();
+        let conn = db::open_connection(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        for (name, kind) in [
+            ("photo.png", "image"),
+            ("intro.gif", "gif"),
+            ("dark.mp4", "video"),
+            ("plain.gif", "gif"),
+        ] {
+            let source = dir.join(name);
+            fs::write(&source, b"source").unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, kind, 1, None)).unwrap();
+        }
+        (db_path, thumbs, conn)
+    }
+
+    #[test]
+    fn a_rerender_replaces_only_video_and_gif_thumbnails_and_counts_their_frames() {
+        let dir = tempdir().unwrap();
+        let (db_path, thumbs, conn) = mixed_library(dir.path());
+        let (state, runs) = frame_bulk_state(&db_path, &thumbs);
+
+        // Render all fills the frame counts too.
+        let first = render_all(&state);
+        assert_eq!(
+            (first.generated, first.later_frame, first.flat_fallback),
+            (4, 1, 1)
+        );
+        let before: Vec<_> = (1..=4)
+            .map(|id| fs::read(thumb_path_of(&conn, id).unwrap()).unwrap())
+            .collect();
+        runs.lock().unwrap().clear();
+
+        let summary = rerender(&state);
+        assert_eq!(
+            (
+                summary.total,
+                summary.processed,
+                summary.generated,
+                summary.failed,
+                summary.skipped_failed,
+                summary.stale,
+                summary.later_frame,
+                summary.flat_fallback,
+                summary.cancelled
+            ),
+            (3, 3, 3, 0, 0, 0, 1, 1, false)
+        );
+        let mut forced_runs = runs.lock().unwrap().clone();
+        forced_runs.sort_unstable();
+        assert_eq!(forced_runs, vec![(2, true), (3, true), (4, true)]);
+        let after: Vec<_> = (1..=4)
+            .map(|id| fs::read(thumb_path_of(&conn, id).unwrap()).unwrap())
+            .collect();
+        assert_eq!(after[0], before[0], "the picture's thumbnail changed");
+        for index in 1..4 {
+            assert_ne!(
+                after[index],
+                before[index],
+                "asset {} kept its file",
+                index + 1
+            );
+        }
+        // One file per asset: no temporary file is left.
+        assert_eq!(fs::read_dir(&thumbs).unwrap().count(), 4);
+    }
+
+    /// A source that goes away between the page read and the forced render
+    /// keeps its current thumbnail, counted as Render all counts the kept
+    /// thumbnail of an unreachable source: generated, the row and the file
+    /// unchanged, no failure marker.
+    #[test]
+    fn a_source_gone_before_its_forced_render_keeps_its_thumbnail_like_render_all() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("media.db");
+        let thumbs = dir.path().join("thumbs");
+        fs::create_dir_all(&thumbs).unwrap();
+        let conn = db::open_connection(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        let source = dir.path().join("gone.gif");
+        fs::write(&source, b"source").unwrap();
+        db::upsert_asset(&conn, &new_asset(&source, "gif", 1, None)).unwrap();
+        let (mut state, _) = frame_bulk_state(&db_path, &thumbs);
+        assert_eq!(render_all(&state).generated, 1);
+        let path = thumb_path_of(&conn, 1).expect("rendered");
+        let bytes = fs::read(&path).unwrap();
+        // The real processor, after the source is gone.
+        state.thumb_scheduler = ThumbnailScheduler::with_outcome_processor(
+            1,
+            "ffmpeg".into(),
+            Arc::new(|ffmpeg, task| {
+                let _ = fs::remove_file(&task.source_path);
+                crate::services::thumb_scheduler::process_thumbnail_task(ffmpeg, task)
+            }),
+        );
+
+        let summary = rerender(&state);
+        assert_eq!(
+            (
+                summary.total,
+                summary.processed,
+                summary.generated,
+                summary.failed,
+                summary.stale
+            ),
+            (1, 1, 1, 0, 0)
+        );
+        assert_eq!(thumb_path_of(&conn, 1).as_deref(), Some(path.as_str()));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(db::list_failed_thumbnail_asset_ids(&conn)
+            .unwrap()
+            .is_empty());
+        // Render all over the unreachable source counts it the same way.
+        let render_all_summary = render_all(&state);
+        assert_eq!(
+            (render_all_summary.generated, render_all_summary.failed),
+            (1, 0)
+        );
+    }
+
+    #[test]
+    fn a_rerender_ignores_failure_markers_and_the_failure_memory() {
+        let dir = tempdir().unwrap();
+        let (db_path, thumbs, conn) = mixed_library(dir.path());
+        let (state, _) = frame_bulk_state(&db_path, &thumbs);
+        // The GIF failed before, on demand in this process too.
+        db::record_thumbnail_failure(&conn, 2, 1, Some("fixture")).unwrap();
+        let record_version = db::get_asset_for_thumbnail(&conn, 2)
+            .unwrap()
+            .unwrap()
+            .record_version;
+        state
+            .thumb_scheduler
+            .remember_interactive_failure(2, record_version);
+        assert_eq!(render_all(&state).skipped_failed, 1);
+        assert_eq!(request_now(&state, 2).unwrap(), None);
+
+        let summary = rerender(&state);
+        assert_eq!((summary.generated, summary.failed), (3, 0));
+        assert!(db::list_failed_thumbnail_asset_ids(&conn)
+            .unwrap()
+            .is_empty());
+        assert!(thumb_path_of(&conn, 2).is_some());
+        assert!(request_now(&state, 2).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_rerender_keeps_the_thumbnail_of_a_missing_source_like_render_all() {
+        let dir = tempdir().unwrap();
+        let (db_path, thumbs, conn) = mixed_library(dir.path());
+        let (state, runs) = frame_bulk_state(&db_path, &thumbs);
+        render_all(&state);
+        let kept = thumb_path_of(&conn, 2).unwrap();
+        let kept_bytes = fs::read(&kept).unwrap();
+        // One GIF goes offline with its thumbnail, the other one without.
+        fs::remove_file(dir.path().join("intro.gif")).unwrap();
+        fs::remove_file(dir.path().join("plain.gif")).unwrap();
+        fs::remove_file(thumb_path_of(&conn, 4).unwrap()).unwrap();
+        conn.execute("UPDATE assets SET thumb_path = NULL WHERE id = 4", [])
+            .unwrap();
+        runs.lock().unwrap().clear();
+
+        let summary = rerender(&state);
+        assert_eq!((summary.generated, summary.failed), (2, 1));
+        assert_eq!(*runs.lock().unwrap(), vec![(3, true)]);
+        assert_eq!(thumb_path_of(&conn, 2).as_deref(), Some(kept.as_str()));
+        assert_eq!(fs::read(&kept).unwrap(), kept_bytes);
+        assert_eq!(db::list_failed_thumbnail_asset_ids(&conn).unwrap(), vec![4]);
+    }
+
+    #[test]
+    fn a_clear_during_a_rerender_drops_its_writes_and_frame_counts() {
+        let dir = tempdir().unwrap();
+        let (db_path, thumbs, _conn) = mixed_library(dir.path());
+        let (state, _) = frame_bulk_state(&db_path, &thumbs);
+        render_all(&state);
+        let permit = state.database.admit().unwrap();
+        let generation = &state.thumbnail_generation;
+        let summary = super::render_video_thumbnails(
+            &state,
+            &permit,
+            &|progress: crate::models::ScanProgress| {
+                if progress.phase == "thumbs-rerender" && progress.processed == progress.total {
+                    generation.fetch_add(1, Ordering::SeqCst);
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                summary.processed,
+                summary.generated,
+                summary.stale,
+                summary.later_frame,
+                summary.flat_fallback
+            ),
+            (3, 0, 3, 0, 0)
+        );
+    }
+
+    #[test]
+    fn a_rerender_stops_on_cancel_and_frees_the_coordinator() {
+        use crate::services::thumb_scheduler::test_support::{wait_for_pending, WAIT};
+        let (_dir, state, started) = controlled_bulk_state_of(false, "gif");
+        let worker_state = Arc::clone(&state);
+        let (done_tx, done_rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let permit = worker_state.database.admit().unwrap();
+            done_tx
+                .send(super::render_video_thumbnails(
+                    &worker_state,
+                    &permit,
+                    &|_| Ok(()),
+                ))
+                .unwrap();
+        });
+        wait_for_pending(&state.thumb_scheduler, 48);
+        let running: Vec<_> = (0..16)
+            .map(|_| started.recv_timeout(WAIT).unwrap())
+            .collect();
+        // One bulk operation at a time, and Stop reaches this one.
+        let permit = state.database.admit().unwrap();
+        assert!(super::render_all_thumbnails(&state, &permit, &|_| Ok(())).is_err());
+        assert!(cancel_render_all_thumbnails(&state).unwrap());
+        let summary = done_rx.recv_timeout(WAIT).unwrap().unwrap();
+        worker.join().unwrap();
+        assert!(summary.cancelled);
+        assert_eq!((summary.total, summary.processed), (60, 0));
+        for job in running {
+            job.release.send(()).unwrap();
+        }
+        for _ in 16..48 {
+            started
+                .recv_timeout(WAIT)
+                .unwrap()
+                .release
+                .send(())
+                .unwrap();
+        }
+        wait_for_pending(&state.thumb_scheduler, 0);
+        assert!(!state.thumbnail_render_all_running.load(Ordering::SeqCst));
+        assert!(!cancel_render_all_thumbnails(&state).unwrap());
+    }
+
+    /// A forced re-render whose ffmpeg fails after a first good render: the
+    /// run reports every video as failed, while the earlier thumbnails, their
+    /// rows and the absence of failure markers stay as they were.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_rerender_counts_as_failed_and_keeps_the_earlier_thumbnails() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("media.db");
+        let thumbs = dir.path().join("thumbs");
+        fs::create_dir_all(&thumbs).unwrap();
+        let conn = db::open_connection(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+        for name in ["one.mp4", "two.mp4"] {
+            let source = dir.path().join(name);
+            fs::write(&source, b"not decoded by the fake ffmpeg").unwrap();
+            db::upsert_asset(&conn, &new_asset(&source, "video", 1, None)).unwrap();
+        }
+        // A picture that is not flat, so one run renders each video.
+        let frame = dir.path().join("frame.jpg");
+        image::RgbImage::from_fn(390, 220, |x, y| {
+            image::Rgb([(x % 256) as u8, (y % 256) as u8, 90])
+        })
+        .save_with_format(&frame, image::ImageFormat::Jpeg)
+        .unwrap();
+        let broken = dir.path().join("broken");
+        let ffmpeg = dir.path().join("ffmpeg");
+        fs::write(
+            &ffmpeg,
+            format!(
+                "#!/bin/sh\nfor a; do out=\"$a\"; done\n[ -e '{}' ] && exit 1\ncp '{}' \"$out\"\n",
+                broken.display(),
+                frame.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&ffmpeg, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut state = app_state_at(&db_path, &thumbs, 1);
+        state.thumb_scheduler = ThumbnailScheduler::new(2, ffmpeg);
+
+        let first = render_all(&state);
+        assert_eq!((first.generated, first.failed), (2, 0));
+        let rows: Vec<_> = (1..=2).map(|id| thumb_path_of(&conn, id)).collect();
+        let bytes: Vec<_> = rows
+            .iter()
+            .map(|path| fs::read(path.as_deref().unwrap()).unwrap())
+            .collect();
+
+        fs::write(&broken, b"").unwrap();
+        let permit = state.database.admit().unwrap();
+        let warnings = Mutex::new(0usize);
+        let summary = super::render_video_thumbnails(
+            &state,
+            &permit,
+            &|progress: crate::models::ScanProgress| {
+                if progress.phase == "thumbs-warn" {
+                    *warnings.lock().unwrap() += 1;
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                summary.total,
+                summary.processed,
+                summary.generated,
+                summary.failed,
+                summary.stale,
+                summary.later_frame,
+                summary.flat_fallback
+            ),
+            (2, 2, 0, 2, 0, 0, 0)
+        );
+        assert_eq!(*warnings.lock().unwrap(), 2);
+        assert_eq!(
+            (1..=2)
+                .map(|id| thumb_path_of(&conn, id))
+                .collect::<Vec<_>>(),
+            rows
+        );
+        for (path, before) in rows.iter().zip(&bytes) {
+            assert_eq!(&fs::read(path.as_deref().unwrap()).unwrap(), before);
+        }
+        assert!(db::list_failed_thumbnail_asset_ids(&conn)
+            .unwrap()
+            .is_empty());
+        assert_eq!(fs::read_dir(&thumbs).unwrap().count(), 2);
     }
 
     #[cfg(unix)]

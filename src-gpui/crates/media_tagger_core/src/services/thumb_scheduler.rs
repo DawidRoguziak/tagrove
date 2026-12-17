@@ -78,6 +78,12 @@ pub struct ThumbnailTask {
     /// cache version. The default processor moves it to the target when the
     /// current rules draw the same picture, and removes it after a fresh render.
     pub legacy_thumb: Option<PathBuf>,
+    /// A forced render ("render video and GIF thumbnails again"): it renders
+    /// even when the current target exists and renames its file over it
+    /// (`thumbs::Publication::Replace`). An ordinary task keeps an existing
+    /// target. A forced request never takes the result of an ordinary render
+    /// that was already running when it arrived (see `enqueue_waiter`).
+    pub force: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +93,22 @@ pub struct ThumbnailTaskResult {
     /// Version snapshot taken when the task was created. If it no longer
     /// matches the database record, the caller must discard the file.
     pub source_version: crate::thumbs::SourceVersion,
+    /// The frame a render of this job drew from; `None` when the job rendered
+    /// nothing (an existing or adopted file, an unreachable source, a failure).
+    pub frame: Option<thumbs::FrameChoice>,
+    /// A forced render failed and `thumb_path` is the thumbnail that was there
+    /// before (or the adopted legacy one): still a valid picture to keep, but
+    /// the re-render the bulk run asked for did not happen.
+    pub forced_render_failed: bool,
+}
+
+/// What the processor of one job produced.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ProcessedTask {
+    pub thumb_path: Option<String>,
+    pub frame: Option<thumbs::FrameChoice>,
+    /// See [`ThumbnailTaskResult::forced_render_failed`].
+    pub forced_render_failed: bool,
 }
 
 #[derive(Clone)]
@@ -123,6 +145,35 @@ struct ScheduledJob {
     task: ThumbnailTask,
     priority: ThumbnailPriority,
     waiters: Vec<JobWaiter>,
+    /// A worker runs the job; its task no longer changes.
+    running: bool,
+    /// Forced requests that met this job while it ran as an ordinary render.
+    /// They need a render that starts after them, so when this one ends the
+    /// job is queued again as a forced one for them alone.
+    rerun: Option<ForcedRerun>,
+}
+
+struct ForcedRerun {
+    task: ThumbnailTask,
+    priority: ThumbnailPriority,
+    waiters: Vec<JobWaiter>,
+}
+
+impl ScheduledJob {
+    fn new(task: ThumbnailTask, priority: ThumbnailPriority, waiters: Vec<JobWaiter>) -> Self {
+        Self {
+            task,
+            priority,
+            waiters,
+            running: false,
+            rerun: None,
+        }
+    }
+
+    /// Waiters of the job and of its pending forced rerun, which share one bound.
+    fn attached_waiters(&self) -> usize {
+        self.waiters.len() + self.rerun.as_ref().map_or(0, |rerun| rerun.waiters.len())
+    }
 }
 
 struct JobWaiter {
@@ -149,7 +200,19 @@ impl WaiterSink {
     }
 }
 
-type TaskProcessor = Arc<dyn Fn(&Path, &ThumbnailTask) -> Option<String> + Send + Sync + 'static>;
+type TaskProcessor = Arc<dyn Fn(&Path, &ThumbnailTask) -> ProcessedTask + Send + Sync + 'static>;
+/// A processor that reports only the published path (no frame), as most tests use.
+#[cfg(test)]
+type PathProcessor = Arc<dyn Fn(&Path, &ThumbnailTask) -> Option<String> + Send + Sync + 'static>;
+
+#[cfg(test)]
+fn path_only(processor: PathProcessor) -> TaskProcessor {
+    Arc::new(move |ffmpeg, task| ProcessedTask {
+        thumb_path: processor(ffmpeg, task),
+        frame: None,
+        forced_render_failed: false,
+    })
+}
 
 impl ThumbnailScheduler {
     pub fn from_available_parallelism(ffmpeg_path: PathBuf) -> Self {
@@ -161,7 +224,7 @@ impl ThumbnailScheduler {
     }
 
     pub fn new(worker_count: usize, ffmpeg_path: PathBuf) -> Self {
-        Self::with_processor(worker_count, ffmpeg_path, Arc::new(process_thumbnail_task))
+        Self::with_outcome_processor(worker_count, ffmpeg_path, Arc::new(process_thumbnail_task))
     }
 
     pub fn enqueue(
@@ -293,21 +356,37 @@ impl ThumbnailScheduler {
             ));
         }
 
-        if state.jobs.contains_key(&key) {
-            if state
-                .jobs
-                .get(&key)
-                .is_some_and(|job| job.waiters.len() >= MAX_WAITERS_PER_JOB)
-            {
+        if let Some(job) = state.jobs.get_mut(&key) {
+            if job.attached_waiters() >= MAX_WAITERS_PER_JOB {
                 return Err(format!(
                     "thumbnail job waiter limit reached ({MAX_WAITERS_PER_JOB} waiters)"
                 ));
             }
-            let current = state
-                .jobs
-                .get(&key)
-                .map(|job| job.priority)
-                .expect("existing thumbnail job to be present");
+            if task.force && !job.task.force {
+                if job.running {
+                    // The running ordinary render may have started before the
+                    // forced request's reason to render again: the request waits
+                    // for a forced render queued when this one ends.
+                    match &mut job.rerun {
+                        Some(rerun) => {
+                            rerun.priority = stronger_priority(rerun.priority, priority);
+                            rerun.waiters.push(waiter);
+                        }
+                        None => {
+                            job.rerun = Some(ForcedRerun {
+                                task,
+                                priority,
+                                waiters: vec![waiter],
+                            })
+                        }
+                    }
+                    return Ok(());
+                }
+                // A queued ordinary job becomes forced; its waiters get the
+                // forced render, which serves them as well.
+                job.task.force = true;
+            }
+            let current = job.priority;
             let target = stronger_priority(current, priority);
             // A queued job moves to the target queue; an Interactive repeat
             // also moves to the front (LIFO). Running jobs are in no queue.
@@ -332,14 +411,9 @@ impl ThumbnailScheduler {
             return Ok(());
         }
 
-        state.jobs.insert(
-            key.clone(),
-            ScheduledJob {
-                task: task.clone(),
-                priority,
-                waiters: vec![waiter],
-            },
-        );
+        state
+            .jobs
+            .insert(key.clone(), ScheduledJob::new(task, priority, vec![waiter]));
 
         push_to_queue(&mut state, priority, key);
 
@@ -348,7 +422,16 @@ impl ThumbnailScheduler {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn with_processor(
+        worker_count: usize,
+        ffmpeg_path: PathBuf,
+        processor: PathProcessor,
+    ) -> Self {
+        Self::with_outcome_processor(worker_count, ffmpeg_path, path_only(processor))
+    }
+
+    pub(crate) fn with_outcome_processor(
         worker_count: usize,
         ffmpeg_path: PathBuf,
         processor: TaskProcessor,
@@ -411,7 +494,8 @@ fn worker_loop(shared: Arc<SchedulerShared>) {
 
             loop {
                 if let Some(key) = pop_runnable_key(&mut state) {
-                    let task = if let Some(job) = state.jobs.get(&key) {
+                    let task = if let Some(job) = state.jobs.get_mut(&key) {
+                        job.running = true;
                         job.task.clone()
                     } else {
                         continue;
@@ -434,7 +518,7 @@ fn worker_loop(shared: Arc<SchedulerShared>) {
         // result: waiters would block forever and a bulk command holding the
         // coordination channel would hang. Convert the panic into a failed
         // result (None path) and always deliver to every waiter.
-        let thumb_path = catch_unwind(AssertUnwindSafe(|| {
+        let processed = catch_unwind(AssertUnwindSafe(|| {
             (shared.processor)(shared.ffmpeg_path.as_path(), &task)
         }))
         .unwrap_or_else(|_| {
@@ -442,7 +526,7 @@ fn worker_loop(shared: Arc<SchedulerShared>) {
                 "thumbnail processor panicked for asset {}",
                 task.source_version.path
             );
-            None
+            ProcessedTask::default()
         });
 
         let waiters = {
@@ -454,22 +538,36 @@ fn worker_loop(shared: Arc<SchedulerShared>) {
                 state.active_videos = state.active_videos.saturating_sub(1);
             }
             state.active_jobs -= 1;
-            let waiters = state
+            let (waiters, rerun) = state
                 .jobs
                 .remove(&key)
-                .map(|job| job.waiters)
+                .map(|job| (job.waiters, job.rerun))
                 .unwrap_or_default();
-            // Finishing one job frees at most one worker/video slot, so waking
-            // a single idle worker avoids a thundering-herd scan of the queue.
-            shared.condvar.notify_one();
+            // Forced requests that arrived while this ordinary render ran get
+            // their own forced render; the job keeps its one entry, so the
+            // pending-job bound is unchanged.
+            if let Some(rerun) = rerun {
+                state.jobs.insert(
+                    key.clone(),
+                    ScheduledJob::new(rerun.task, rerun.priority, rerun.waiters),
+                );
+                push_to_queue(&mut state, rerun.priority, key);
+                shared.condvar.notify_all();
+            } else {
+                // Finishing one job frees at most one worker/video slot, so
+                // waking a single idle worker avoids a thundering-herd scan.
+                shared.condvar.notify_one();
+            }
             waiters
         };
 
         for waiter in waiters {
             let result = ThumbnailTaskResult {
                 asset_id: waiter.asset_id,
-                thumb_path: thumb_path.clone(),
+                thumb_path: processed.thumb_path.clone(),
                 source_version: task.source_version.clone(),
+                frame: processed.frame,
+                forced_render_failed: processed.forced_render_failed,
             };
             // A panicking callback must not take the worker thread down.
             let _ = catch_unwind(AssertUnwindSafe(|| waiter.sink.deliver(result)));
@@ -479,9 +577,10 @@ fn worker_loop(shared: Arc<SchedulerShared>) {
 
 /// Whether a job counts against the video cap. A video job carrying a legacy
 /// thumbnail normally only renames that file (ADR 0020), so it must not wait
-/// behind ffmpeg renders; if the rename fails it renders outside the cap.
+/// behind ffmpeg renders; if the rename fails it renders outside the cap. A
+/// forced video job always renders.
 fn uses_video_slot(task: &ThumbnailTask) -> bool {
-    task.kind == "video" && task.legacy_thumb.is_none()
+    task.kind == "video" && (task.force || task.legacy_thumb.is_none())
 }
 
 fn pop_runnable_key(state: &mut SchedulerState) -> Option<String> {
@@ -595,39 +694,73 @@ fn is_owned_legacy(legacy: &Path, target: &Path) -> bool {
             })
 }
 
-fn process_thumbnail_task(ffmpeg_path: &Path, task: &ThumbnailTask) -> Option<String> {
+pub(crate) fn process_thumbnail_task(ffmpeg_path: &Path, task: &ThumbnailTask) -> ProcessedTask {
     if !task.source_path.exists() {
         // An unreachable source can be neither checked nor rendered, so its
-        // recorded legacy thumbnail stays in use (ADR 0018, ADR 0020).
-        return task
-            .legacy_thumb
-            .as_deref()
-            .filter(|path| is_owned_legacy(path, &task.target_path))
-            .map(|path| path.to_string_lossy().into_owned());
+        // recorded legacy thumbnail stays in use (ADR 0018, ADR 0020). A
+        // forced task was enqueued because its source was reachable and its
+        // current target may exist: that target is kept as well, as Render all
+        // keeps the thumbnail of an unreachable source (counted as generated,
+        // no failure marker), never replaced by a failure.
+        let current = task
+            .force
+            .then_some(task.target_path.as_path())
+            .filter(|target| {
+                std::fs::symlink_metadata(target).is_ok_and(|metadata| metadata.is_file())
+            });
+        return ProcessedTask {
+            thumb_path: current
+                .or_else(|| {
+                    task.legacy_thumb
+                        .as_deref()
+                        .filter(|path| is_owned_legacy(path, &task.target_path))
+                })
+                .map(|path| path.to_string_lossy().into_owned()),
+            frame: None,
+            forced_render_failed: false,
+        };
     }
 
-    if !task.target_path.exists() {
+    // An ordinary task adopts an unchanged legacy picture instead of drawing
+    // it again; a forced one draws, and adopts only when its render fails.
+    if !task.force && !task.target_path.exists() {
+        if let Some(legacy) = &task.legacy_thumb {
+            adopt_legacy_thumbnail(task, legacy);
+        }
+    }
+
+    let mut frame = None;
+    if task.force || !task.target_path.exists() {
+        let publication = if task.force {
+            thumbs::Publication::Replace
+        } else {
+            thumbs::Publication::KeepExisting
+        };
+        frame = if task.kind == "video" {
+            // The usual attempts, then a search for a frame that is not flat.
+            thumbs::render_video_thumb_as(
+                ffmpeg_path,
+                &task.source_path,
+                &task.target_path,
+                task.duration_ms,
+                publication,
+            )
+            .ok()
+        } else {
+            thumbs::render_image_thumb_as(&task.source_path, &task.target_path, publication).ok()
+        };
+    }
+
+    // A forced render that failed keeps the current target when there is one
+    // (the rename never happened), or falls back to the legacy picture.
+    if task.force && frame.is_none() && !task.target_path.exists() {
         if let Some(legacy) = &task.legacy_thumb {
             adopt_legacy_thumbnail(task, legacy);
         }
     }
 
     if !task.target_path.exists() {
-        if task.kind == "video" {
-            // The usual attempts, then a search for a frame that is not flat.
-            let _ = thumbs::render_video_thumb(
-                ffmpeg_path,
-                &task.source_path,
-                &task.target_path,
-                task.duration_ms,
-            );
-        } else {
-            let _ = thumbs::render_image_thumb(&task.source_path, &task.target_path);
-        }
-    }
-
-    if !task.target_path.exists() {
-        return None;
+        return ProcessedTask::default();
     }
 
     // A freshly rendered target supersedes the recorded file. Requests that
@@ -640,7 +773,13 @@ fn process_thumbnail_task(ffmpeg_path: &Path, task: &ThumbnailTask) -> Option<St
         let _ = std::fs::remove_file(legacy);
     }
 
-    Some(task.target_path.to_string_lossy().to_string())
+    ProcessedTask {
+        thumb_path: Some(task.target_path.to_string_lossy().to_string()),
+        frame,
+        // A forced task always renders, so no frame means its render failed and
+        // the target is the earlier picture.
+        forced_render_failed: task.force && frame.is_none(),
+    }
 }
 
 #[cfg(test)]
@@ -681,7 +820,7 @@ pub(crate) mod test_support {
         let scheduler = ThumbnailScheduler::with_concurrency_and_processor(
             ThumbnailConcurrency::from_parallelism(NonZeroUsize::new(cpus)),
             "ffmpeg".into(),
-            Arc::new(move |_, task| {
+            path_only(Arc::new(move |_, task| {
                 if !drain_flag.load(Ordering::Acquire) {
                     let (release, wait) = mpsc::channel();
                     started_tx
@@ -702,7 +841,7 @@ pub(crate) mod test_support {
                     let _ = std::fs::write(&task.target_path, b"thumbnail");
                 }
                 Some(task.target_path.to_string_lossy().into_owned())
-            }),
+            })),
         );
         assert!(scheduler.is_healthy());
         (scheduler, started_rx, DrainSwitch(drain))
@@ -778,7 +917,323 @@ mod tests {
             duration_ms: None,
             source_version: crate::thumbs::SourceVersion::new(source, 1, 0),
             legacy_thumb: None,
+            force: false,
         }
+    }
+
+    fn forced(mut task: ThumbnailTask) -> ThumbnailTask {
+        task.force = true;
+        task
+    }
+
+    type RunLog = Arc<Mutex<Vec<(i64, bool)>>>;
+
+    /// One worker whose processor logs `(asset_id, force)` per run, answers
+    /// `<target>#forced` or `<target>#plain`, and holds its first run until
+    /// `release` opens (`started` opens when that run begins).
+    fn logging_scheduler() -> (ThumbnailScheduler, RunLog, Arc<Gate>, Arc<Gate>) {
+        let log: RunLog = Arc::default();
+        let (started, release) = (Gate::new(), Gate::new());
+        let (log_clone, started_clone, release_clone) =
+            (Arc::clone(&log), Arc::clone(&started), Arc::clone(&release));
+        let scheduler = ThumbnailScheduler::with_processor(
+            1,
+            "ffmpeg".into(),
+            Arc::new(move |_, task| {
+                let first = {
+                    let mut log = log_clone.lock().expect("log lock");
+                    log.push((task.asset_id, task.force));
+                    log.len() == 1
+                };
+                if first {
+                    started_clone.open();
+                    release_clone.wait();
+                }
+                let how = if task.force { "forced" } else { "plain" };
+                Some(format!("{}#{how}", task.target_path.to_string_lossy()))
+            }),
+        );
+        (scheduler, log, started, release)
+    }
+
+    fn path_of(receiver: &mpsc::Receiver<ThumbnailTaskResult>) -> String {
+        receiver
+            .recv_timeout(Duration::from_secs(5))
+            .expect("result")
+            .thumb_path
+            .expect("rendered path")
+    }
+
+    #[test]
+    fn a_forced_request_upgrades_a_queued_ordinary_job() {
+        let (scheduler, log, started, release) = logging_scheduler();
+        let busy = scheduler
+            .enqueue(task(0, "C:/tmp/busy.jpg"), ThumbnailPriority::Low)
+            .expect("busy");
+        started.wait();
+        let plain = scheduler
+            .enqueue(task(1, "C:/tmp/shared.jpg"), ThumbnailPriority::Low)
+            .expect("plain");
+        let forced_waiter = scheduler
+            .enqueue(forced(task(2, "C:/tmp/shared.jpg")), ThumbnailPriority::Low)
+            .expect("forced");
+        release.open();
+        path_of(&busy);
+        // One render, forced, serves both waiters.
+        assert_eq!(path_of(&plain), "C:/tmp/shared.jpg#forced");
+        assert_eq!(path_of(&forced_waiter), "C:/tmp/shared.jpg#forced");
+        assert_eq!(*log.lock().unwrap(), vec![(0, false), (1, true)]);
+    }
+
+    #[test]
+    fn a_forced_request_that_meets_a_running_ordinary_job_gets_a_render_after_it() {
+        let (scheduler, log, started, release) = logging_scheduler();
+        let plain = scheduler
+            .enqueue(task(1, "C:/tmp/shared.jpg"), ThumbnailPriority::Low)
+            .expect("plain");
+        started.wait();
+        let first_forced = scheduler
+            .enqueue(forced(task(2, "C:/tmp/shared.jpg")), ThumbnailPriority::Low)
+            .expect("forced");
+        let second_forced = scheduler
+            .enqueue(
+                forced(task(3, "C:/tmp/shared.jpg")),
+                ThumbnailPriority::High,
+            )
+            .expect("forced again");
+        // An ordinary request still joins the running render.
+        let late_plain = scheduler
+            .enqueue(task(4, "C:/tmp/shared.jpg"), ThumbnailPriority::Low)
+            .expect("late plain");
+        // The rerun waits inside the same job entry: no extra pending job.
+        super::test_support::wait_for_pending(&scheduler, 1);
+        release.open();
+        assert_eq!(path_of(&plain), "C:/tmp/shared.jpg#plain");
+        assert_eq!(path_of(&late_plain), "C:/tmp/shared.jpg#plain");
+        assert_eq!(path_of(&first_forced), "C:/tmp/shared.jpg#forced");
+        assert_eq!(path_of(&second_forced), "C:/tmp/shared.jpg#forced");
+        assert_eq!(*log.lock().unwrap(), vec![(1, false), (2, true)]);
+        super::test_support::wait_for_pending(&scheduler, 0);
+    }
+
+    #[test]
+    fn an_ordinary_request_joins_a_queued_or_running_forced_job() {
+        // Queued.
+        let (scheduler, log, started, release) = logging_scheduler();
+        let busy = scheduler
+            .enqueue(task(0, "C:/tmp/busy.jpg"), ThumbnailPriority::Low)
+            .expect("busy");
+        started.wait();
+        let forced_waiter = scheduler
+            .enqueue(forced(task(1, "C:/tmp/shared.jpg")), ThumbnailPriority::Low)
+            .expect("forced");
+        let plain = scheduler
+            .enqueue(task(2, "C:/tmp/shared.jpg"), ThumbnailPriority::High)
+            .expect("plain");
+        release.open();
+        path_of(&busy);
+        assert_eq!(path_of(&forced_waiter), "C:/tmp/shared.jpg#forced");
+        assert_eq!(path_of(&plain), "C:/tmp/shared.jpg#forced");
+        assert_eq!(*log.lock().unwrap(), vec![(0, false), (1, true)]);
+
+        // Running: an ordinary or a forced request joins it, one render in all.
+        let (scheduler, log, started, release) = logging_scheduler();
+        let running = scheduler
+            .enqueue(forced(task(1, "C:/tmp/shared.jpg")), ThumbnailPriority::Low)
+            .expect("forced");
+        started.wait();
+        let plain = scheduler
+            .enqueue(task(2, "C:/tmp/shared.jpg"), ThumbnailPriority::Low)
+            .expect("plain");
+        let forced_again = scheduler
+            .enqueue(forced(task(3, "C:/tmp/shared.jpg")), ThumbnailPriority::Low)
+            .expect("forced again");
+        release.open();
+        for receiver in [&running, &plain, &forced_again] {
+            assert_eq!(path_of(receiver), "C:/tmp/shared.jpg#forced");
+        }
+        assert_eq!(*log.lock().unwrap(), vec![(1, true)]);
+    }
+
+    #[test]
+    fn waiters_of_a_pending_forced_rerun_count_against_the_waiter_limit() {
+        let (scheduler, _log, started, release) = logging_scheduler();
+        let mut receivers = vec![scheduler
+            .enqueue(task(1, "C:/tmp/limit.jpg"), ThumbnailPriority::Low)
+            .expect("running")];
+        started.wait();
+        for asset_id in 2..super::MAX_WAITERS_PER_JOB as i64 {
+            receivers.push(
+                scheduler
+                    .enqueue(task(asset_id, "C:/tmp/limit.jpg"), ThumbnailPriority::Low)
+                    .expect("ordinary waiter"),
+            );
+        }
+        // The last free place goes to a forced request, which waits for a rerun.
+        receivers.push(
+            scheduler
+                .enqueue(
+                    forced(task(9_000, "C:/tmp/limit.jpg")),
+                    ThumbnailPriority::Low,
+                )
+                .expect("forced waiter"),
+        );
+        for request in [
+            task(9_001, "C:/tmp/limit.jpg"),
+            forced(task(9_002, "C:/tmp/limit.jpg")),
+        ] {
+            assert!(scheduler
+                .enqueue(request, ThumbnailPriority::High)
+                .unwrap_err()
+                .contains("waiter limit"));
+        }
+        release.open();
+        let forced_result = receivers.pop().unwrap();
+        assert_eq!(path_of(&forced_result), "C:/tmp/limit.jpg#forced");
+        for receiver in receivers {
+            assert_eq!(path_of(&receiver), "C:/tmp/limit.jpg#plain");
+        }
+    }
+
+    #[test]
+    fn the_result_carries_the_frame_the_render_drew_from() {
+        let scheduler = ThumbnailScheduler::with_outcome_processor(
+            1,
+            "ffmpeg".into(),
+            Arc::new(|_, task| super::ProcessedTask {
+                thumb_path: Some(task.target_path.to_string_lossy().into_owned()),
+                frame: Some(crate::thumbs::FrameChoice::Later),
+                forced_render_failed: false,
+            }),
+        );
+        let result = scheduler
+            .enqueue(task(1, "C:/tmp/frame.jpg"), ThumbnailPriority::Low)
+            .expect("enqueue")
+            .recv_timeout(Duration::from_secs(2))
+            .expect("result");
+        assert_eq!(result.frame, Some(crate::thumbs::FrameChoice::Later));
+    }
+
+    /// A picture source of two halves and a stale file at its target.
+    fn picture_with_old_target(dir: &std::path::Path) -> ThumbnailTask {
+        let source = dir.join("source.png");
+        image::RgbImage::from_fn(64, 48, |x, _| {
+            if x < 32 {
+                image::Rgb([255, 0, 0])
+            } else {
+                image::Rgb([0, 0, 255])
+            }
+        })
+        .save(&source)
+        .unwrap();
+        let target = dir.join("thumbs/target.jpg");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, b"old thumbnail").unwrap();
+        let mut job = task(1, &target.to_string_lossy());
+        job.source_path = source;
+        job
+    }
+
+    fn names_in(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_forced_task_replaces_an_existing_target_and_an_ordinary_one_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let job = picture_with_old_target(dir.path());
+        let ffmpeg = std::path::Path::new("ffmpeg");
+
+        let kept = super::process_thumbnail_task(ffmpeg, &job);
+        assert!(!kept.forced_render_failed);
+        assert_eq!(
+            kept.thumb_path,
+            Some(job.target_path.to_string_lossy().into_owned())
+        );
+        assert_eq!(kept.frame, None);
+        assert_eq!(std::fs::read(&job.target_path).unwrap(), b"old thumbnail");
+
+        let replaced = super::process_thumbnail_task(ffmpeg, &forced(job.clone()));
+        assert!(!replaced.forced_render_failed);
+        assert_eq!(replaced.thumb_path, kept.thumb_path);
+        assert_eq!(replaced.frame, Some(crate::thumbs::FrameChoice::First));
+        let bytes = std::fs::read(&job.target_path).unwrap();
+        assert_ne!(bytes, b"old thumbnail");
+        assert_eq!(
+            image::guess_format(&bytes).unwrap(),
+            image::ImageFormat::Jpeg
+        );
+        assert_eq!(names_in(job.target_path.parent().unwrap()), ["target.jpg"]);
+    }
+
+    #[test]
+    fn a_failed_forced_task_keeps_the_current_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let job = picture_with_old_target(dir.path());
+        std::fs::write(&job.source_path, b"not a picture").unwrap();
+        let result =
+            super::process_thumbnail_task(std::path::Path::new("ffmpeg"), &forced(job.clone()));
+        assert_eq!(
+            result.thumb_path,
+            Some(job.target_path.to_string_lossy().into_owned())
+        );
+        assert_eq!(result.frame, None);
+        assert!(result.forced_render_failed);
+        assert_eq!(std::fs::read(&job.target_path).unwrap(), b"old thumbnail");
+        assert_eq!(names_in(job.target_path.parent().unwrap()), ["target.jpg"]);
+
+        // Every waiter of the job is told, the kept path included.
+        let scheduler = ThumbnailScheduler::new(1, "ffmpeg".into());
+        let delivered = scheduler
+            .enqueue(forced(job.clone()), ThumbnailPriority::Low)
+            .expect("enqueue")
+            .recv_timeout(Duration::from_secs(5))
+            .expect("result");
+        assert!(delivered.forced_render_failed);
+        assert_eq!(delivered.thumb_path, result.thumb_path);
+        assert_eq!(std::fs::read(&job.target_path).unwrap(), b"old thumbnail");
+    }
+
+    #[test]
+    fn a_forced_task_of_an_unreachable_source_keeps_the_current_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let job = forced(picture_with_old_target(dir.path()));
+        std::fs::remove_file(&job.source_path).unwrap();
+        let result = super::process_thumbnail_task(std::path::Path::new("ffmpeg"), &job);
+        assert_eq!(
+            result,
+            super::ProcessedTask {
+                thumb_path: Some(job.target_path.to_string_lossy().into_owned()),
+                frame: None,
+                forced_render_failed: false,
+            }
+        );
+        assert_eq!(std::fs::read(&job.target_path).unwrap(), b"old thumbnail");
+        // Without a target, a forced task of an unreachable source has nothing to keep.
+        std::fs::remove_file(&job.target_path).unwrap();
+        assert_eq!(
+            super::process_thumbnail_task(std::path::Path::new("ffmpeg"), &job),
+            super::ProcessedTask::default()
+        );
+    }
+
+    #[test]
+    fn a_forced_task_draws_instead_of_adopting_a_legacy_file_and_removes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut job = forced(picture_with_old_target(dir.path()));
+        std::fs::remove_file(&job.target_path).unwrap();
+        let legacy = dir.path().join("thumbs/legacy.jpg");
+        std::fs::write(&legacy, b"legacy picture").unwrap();
+        job.legacy_thumb = Some(legacy.clone());
+        let result = super::process_thumbnail_task(std::path::Path::new("ffmpeg"), &job);
+        assert_eq!(result.frame, Some(crate::thumbs::FrameChoice::First));
+        assert_ne!(std::fs::read(&job.target_path).unwrap(), b"legacy picture");
+        assert!(!legacy.exists());
     }
 
     #[test]
@@ -1295,12 +1750,12 @@ mod tests {
         let ffmpeg = std::path::Path::new("/nonexistent/ffmpeg");
 
         // Unreachable source: the outside file is not served.
-        assert_eq!(super::process_thumbnail_task(ffmpeg, &job), None);
+        assert_eq!(super::process_thumbnail_task(ffmpeg, &job).thumb_path, None);
         // Reachable source: the outside file is not adopted or removed.
         let source = dir.path().join("clip.mp4");
         std::fs::write(&source, b"not decoded").unwrap();
         job.source_path = source;
-        assert_eq!(super::process_thumbnail_task(ffmpeg, &job), None);
+        assert_eq!(super::process_thumbnail_task(ffmpeg, &job).thumb_path, None);
         assert_eq!(std::fs::read(&outside).unwrap(), b"user file");
         assert!(!target.exists());
 
@@ -1309,7 +1764,7 @@ mod tests {
         std::fs::rename(&outside, &inside).unwrap();
         job.legacy_thumb = Some(inside.clone());
         assert_eq!(
-            super::process_thumbnail_task(ffmpeg, &job),
+            super::process_thumbnail_task(ffmpeg, &job).thumb_path,
             Some(target.to_string_lossy().into_owned())
         );
         assert!(!inside.exists());
@@ -1612,7 +2067,7 @@ mod tests {
             job.kind = "video".into();
             job.source_path = source.clone();
             job.duration_ms = Some(duration_ms);
-            let result = super::process_thumbnail_task(&ffmpeg, &job);
+            let result = super::process_thumbnail_task(&ffmpeg, &job).thumb_path;
             let runs = std::fs::read_to_string(log).unwrap_or_default();
             (result, target, runs.lines().count())
         };
@@ -1644,7 +2099,7 @@ mod tests {
         job.legacy_thumb = Some(outside.clone());
 
         assert_eq!(
-            super::process_thumbnail_task(std::path::Path::new("ffmpeg"), &job),
+            super::process_thumbnail_task(std::path::Path::new("ffmpeg"), &job).thumb_path,
             Some(target.to_string_lossy().into_owned())
         );
         assert!(target.is_file());

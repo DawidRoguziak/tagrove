@@ -255,21 +255,10 @@ fn is_flat(path: &Path) -> bool {
     media_tagger_core::thumbs::is_flat_frame(&image::open(path).unwrap().to_rgb8())
 }
 
-/// A clip or GIF that opens on a black frame is drawn from a later frame by the
-/// bulk renderer, and the published thumbnails are not flat.
-#[test]
-fn render_all_draws_a_black_intro_clip_and_gif_from_a_later_picture() {
-    let ffmpeg = Path::new("/usr/bin/ffmpeg");
-    if !ffmpeg.is_file() {
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir(dir.path().join("thumbs")).unwrap();
-    let conn = db::open_connection(&dir.path().join("media.db")).unwrap();
-    db::init_schema(&conn).unwrap();
-
-    // 12 s of black, then 6 s of a test picture, one keyframe per second.
-    let video = dir.path().join("black-intro.mp4");
+/// Indexes an 18 s clip: 12 s of black, then 6 s of a test picture, one
+/// keyframe per second.
+fn index_black_intro_clip(ffmpeg: &Path, dir: &Path, conn: &rusqlite::Connection) -> i64 {
+    let video = dir.join("black-intro.mp4");
     let output = Command::new(ffmpeg)
         .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
         .args(["-f", "lavfi", "-i", "color=c=black:s=160x120:r=10:d=12"])
@@ -284,9 +273,9 @@ fn render_all_draws_a_black_intro_clip_and_gif_from_a_later_picture() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let video_id = {
+    {
         db::upsert_asset(
-            &conn,
+            conn,
             &NewAsset {
                 path: video.to_string_lossy().into_owned(),
                 kind: "video".into(),
@@ -305,10 +294,12 @@ fn render_all_draws_a_black_intro_clip_and_gif_from_a_later_picture() {
             |row| row.get::<_, i64>(0),
         )
         .unwrap()
-    };
+    }
+}
 
-    // A GIF of three black frames, then a red and white one.
-    let gif = dir.path().join("black-first.gif");
+/// Indexes a GIF of three black frames, then a red and white one.
+fn index_black_first_gif(dir: &Path, conn: &rusqlite::Connection) -> i64 {
+    let gif = dir.join("black-first.gif");
     {
         let mut encoder =
             image::codecs::gif::GifEncoder::new_with_speed(fs::File::create(&gif).unwrap(), 30);
@@ -326,7 +317,30 @@ fn render_all_draws_a_black_intro_clip_and_gif_from_a_later_picture() {
                 .unwrap();
         }
     }
-    let gif_id = index_fixture(&conn, &gif, "gif");
+    index_fixture(conn, &gif, "gif")
+}
+
+fn published(rows: &[(i64, Option<String>)], id: i64) -> String {
+    rows.iter()
+        .find(|(row_id, _)| *row_id == id)
+        .and_then(|(_, path)| path.clone())
+        .expect("published thumbnail")
+}
+
+/// A clip or GIF that opens on a black frame is drawn from a later frame by the
+/// bulk renderer, and the published thumbnails are not flat.
+#[test]
+fn render_all_draws_a_black_intro_clip_and_gif_from_a_later_picture() {
+    let ffmpeg = Path::new("/usr/bin/ffmpeg");
+    if !ffmpeg.is_file() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("thumbs")).unwrap();
+    let conn = db::open_connection(&dir.path().join("media.db")).unwrap();
+    db::init_schema(&conn).unwrap();
+    let video_id = index_black_intro_clip(ffmpeg, dir.path(), &conn);
+    let gif_id = index_black_first_gif(dir.path(), &conn);
 
     let state = bulk_state(dir.path());
     let permit = state.database.admit().unwrap();
@@ -336,17 +350,84 @@ fn render_all_draws_a_black_intro_clip_and_gif_from_a_later_picture() {
         (2, 2, 0)
     );
 
+    assert_eq!((summary.later_frame, summary.flat_fallback), (2, 0));
+
     let rows = thumb_rows(&conn);
     for id in [video_id, gif_id] {
-        let path = rows
-            .iter()
-            .find(|(row_id, _)| *row_id == id)
-            .and_then(|(_, path)| path.clone())
-            .expect("published thumbnail");
+        let path = published(&rows, id);
         let path = Path::new(&path);
         assert!(path.starts_with(&state.thumbs_dir));
         assert!(!is_flat(path), "{} is flat", path.display());
     }
     // The temporary files of the search are gone: one file per asset.
     assert_eq!(fs::read_dir(&state.thumbs_dir).unwrap().count(), 2);
+}
+
+/// Render all, then the forced re-render of every video and GIF over a library
+/// whose clip and GIF thumbnails are flat (drawn before the flat-frame rule):
+/// both are drawn again from a later picture in place, and the picture's
+/// thumbnail and row are left alone.
+#[test]
+fn rerendering_video_and_gif_thumbnails_replaces_flat_ones_and_leaves_pictures() {
+    let ffmpeg = Path::new("/usr/bin/ffmpeg");
+    if !ffmpeg.is_file() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("thumbs")).unwrap();
+    let conn = db::open_connection(&dir.path().join("media.db")).unwrap();
+    db::init_schema(&conn).unwrap();
+    let picture = dir.path().join("picture.png");
+    image::RgbImage::from_fn(64, 48, |x, y| {
+        image::Rgb([(x * 4) as u8, (y * 5) as u8, 128])
+    })
+    .save(&picture)
+    .unwrap();
+    let picture_id = index_fixture(&conn, &picture, "image");
+    let video_id = index_black_intro_clip(ffmpeg, dir.path(), &conn);
+    let gif_id = index_black_first_gif(dir.path(), &conn);
+    let state = bulk_state(dir.path());
+    let permit = state.database.admit().unwrap();
+
+    let first = thumb_service::render_all_thumbnails(&state, &permit, &|_| Ok(())).unwrap();
+    assert_eq!((first.total, first.generated, first.failed), (3, 3, 0));
+    let rows_before = thumb_rows(&conn);
+    let picture_thumb = published(&rows_before, picture_id);
+    let picture_bytes = fs::read(&picture_thumb).unwrap();
+    let picture_modified = fs::metadata(&picture_thumb).unwrap().modified().unwrap();
+    // Thumbnails of the earlier rule: the black first frame.
+    for id in [video_id, gif_id] {
+        image::RgbImage::new(390, 220)
+            .save_with_format(published(&rows_before, id), image::ImageFormat::Jpeg)
+            .unwrap();
+        assert!(is_flat(Path::new(&published(&rows_before, id))));
+    }
+
+    let summary = thumb_service::render_video_thumbnails(&state, &permit, &|_| Ok(())).unwrap();
+    assert_eq!(
+        (
+            summary.total,
+            summary.processed,
+            summary.generated,
+            summary.failed,
+            summary.stale,
+            summary.later_frame,
+            summary.flat_fallback,
+            summary.cancelled
+        ),
+        (2, 2, 2, 0, 0, 2, 0, false)
+    );
+    // The rows keep their paths: the files were replaced in place.
+    assert_eq!(thumb_rows(&conn), rows_before);
+    for id in [video_id, gif_id] {
+        let path = published(&rows_before, id);
+        assert!(!is_flat(Path::new(&path)), "{path} is still flat");
+    }
+    assert_eq!(fs::read(&picture_thumb).unwrap(), picture_bytes);
+    assert_eq!(
+        fs::metadata(&picture_thumb).unwrap().modified().unwrap(),
+        picture_modified
+    );
+    // One file per asset: no temporary file of the forced renders is left.
+    assert_eq!(fs::read_dir(&state.thumbs_dir).unwrap().count(), 3);
 }

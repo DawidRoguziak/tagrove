@@ -1581,6 +1581,131 @@ fn render_failed_thumbnails_retries_only_failed_ones() {
         .any(|phase| phase == "thumbs-failed-done"));
 }
 
+/// Writes `name` in the media directory with the system ffmpeg: `sources`
+/// (lavfi inputs) one after the other.
+fn ffmpeg_media(ffmpeg: &Path, core: &TempCore, name: &str, sources: &[&str], codec: &[&str]) {
+    let mut command = std::process::Command::new(ffmpeg);
+    command.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
+    for source in sources {
+        command.args(["-f", "lavfi", "-i", source]);
+    }
+    let concat = format!("concat=n={}:v=1:a=0", sources.len());
+    let status = command
+        .args(["-filter_complex", &concat])
+        .args(codec)
+        .arg("-y")
+        .arg(core.media_dir().join(name))
+        .status()
+        .expect("run ffmpeg");
+    assert!(status.success(), "ffmpeg could not write {name}");
+}
+
+#[test]
+fn rerender_video_thumbnails_draws_videos_and_gifs_again_and_leaves_pictures() {
+    let ffmpeg = Path::new("/usr/bin/ffmpeg");
+    if !ffmpeg.is_file() {
+        return;
+    }
+    let core = TempCore::start_with_ffmpeg(ffmpeg);
+    core.write_image("picture.png");
+    // Both open on black, then show a test picture.
+    ffmpeg_media(
+        ffmpeg,
+        &core,
+        "intro.mp4",
+        &[
+            "color=c=black:s=160x120:r=10:d=12",
+            "testsrc2=s=160x120:r=10:d=6",
+        ],
+        &["-g", "10", "-c:v", "mpeg4", "-pix_fmt", "yuv420p"],
+    );
+    ffmpeg_media(
+        ffmpeg,
+        &core,
+        "intro.gif",
+        &[
+            "color=c=black:s=64x48:r=10:d=0.3",
+            "testsrc2=s=64x48:r=10:d=0.3",
+        ],
+        &[],
+    );
+    let backend = core.backend();
+    backend
+        .scan_folder(TempCore::text(&core.media_dir()))
+        .unwrap();
+    let first = backend.render_all_thumbnails().unwrap();
+    assert_eq!((first.total, first.generated, first.failed), (3, 3, 0));
+    let gallery = everything(backend, "gallery").items;
+    let thumb_of = |name: &str| -> String {
+        let id = gallery
+            .iter()
+            .find(|item| item.file_name == name)
+            .expect("indexed")
+            .id;
+        backend
+            .get_asset_details(id)
+            .unwrap()
+            .unwrap()
+            .thumb_path
+            .expect("a recorded thumbnail")
+    };
+    let picture = thumb_of("picture.png");
+    let picture_bytes = fs::read(&picture).unwrap();
+    let picture_modified = fs::metadata(&picture).unwrap().modified().unwrap();
+    // Stand-ins for thumbnails drawn before the flat-frame rule.
+    for name in ["intro.mp4", "intro.gif"] {
+        fs::write(thumb_of(name), b"an older thumbnail").unwrap();
+    }
+    let (seen, subscription) = phases(backend);
+
+    let summary = backend.rerender_video_thumbnails().unwrap();
+    drop(subscription);
+
+    assert_eq!(
+        (
+            summary.total,
+            summary.processed,
+            summary.generated,
+            summary.failed,
+            summary.later_frame,
+            summary.flat_fallback,
+            summary.cancelled
+        ),
+        (2, 2, 2, 0, 2, 0, false)
+    );
+    for name in ["intro.mp4", "intro.gif"] {
+        assert!(is_jpeg(&fs::read(thumb_of(name)).unwrap()), "{name}");
+    }
+    assert_eq!(fs::read(&picture).unwrap(), picture_bytes);
+    assert_eq!(
+        fs::metadata(&picture).unwrap().modified().unwrap(),
+        picture_modified
+    );
+    let seen = seen.lock().unwrap();
+    assert_eq!(
+        seen.first().map(String::as_str),
+        Some("thumbs-rerender-start")
+    );
+    assert_eq!(
+        seen.last().map(String::as_str),
+        Some("thumbs-rerender-done")
+    );
+    assert!(seen.iter().any(|phase| phase == "thumbs-rerender"));
+    // One file per asset: no temporary file is left.
+    assert_eq!(fs::read_dir(core.thumbs_dir()).unwrap().count(), 3);
+}
+
+#[test]
+fn rerender_video_thumbnails_of_a_library_without_videos_or_gifs_renders_nothing() {
+    let core = library(2);
+    let summary = core.backend().rerender_video_thumbnails().unwrap();
+    assert_eq!(
+        (summary.total, summary.processed, summary.generated),
+        (0, 0, 0)
+    );
+    assert!(!summary.cancelled);
+}
+
 #[test]
 fn cancel_render_all_thumbnails_answers_false_when_no_render_runs() {
     let core = library(1);

@@ -523,6 +523,12 @@ pub struct ThumbnailRenderSummary {
     pub processed: usize,
     pub total: usize,
     pub cancelled: bool,
+    /// Published thumbnails drawn from a later frame because the first one was
+    /// flat (videos and GIFs); a part of `generated`.
+    pub later_frame: usize,
+    /// Published thumbnails that stayed on a flat first frame because no later
+    /// frame within the search bounds was better; a part of `generated`.
+    pub flat_fallback: usize,
 }
 
 #[derive(Debug, Serialize)]

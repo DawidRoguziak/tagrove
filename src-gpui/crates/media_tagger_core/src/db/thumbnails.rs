@@ -2,22 +2,59 @@ use super::*;
 
 pub const MAX_THUMBNAIL_CANDIDATE_PAGE: usize = 2048;
 
+/// The assets a bulk thumbnail run visits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThumbnailCandidates {
+    /// Every asset (Render all).
+    All,
+    /// Assets with a failure marker of their current record version (Retry failed).
+    FailedOnly,
+    /// Videos and GIFs (render video and GIF thumbnails again).
+    VideosAndGifs,
+}
+
+impl ThumbnailCandidates {
+    /// The SQL flags `(failed_only, videos_and_gifs)` of the candidate queries.
+    fn flags(self) -> (bool, bool) {
+        (self == Self::FailedOnly, self == Self::VideosAndGifs)
+    }
+}
+
+/// `(MAX(id), COUNT(*))` of the candidates: the ceiling a bulk run stops at
+/// and the total it reports.
+pub fn thumbnail_candidates_extent(
+    conn: &Connection,
+    candidates: ThumbnailCandidates,
+) -> anyhow::Result<(i64, usize)> {
+    let (failed_only, videos_and_gifs) = candidates.flags();
+    Ok(conn.query_row(
+        "SELECT COALESCE(MAX(a.id), 0), COUNT(*) FROM assets a
+         WHERE (?1 = 0 OR EXISTS (SELECT 1 FROM thumbnail_failures tf WHERE tf.asset_id = a.id AND tf.source_record_version = a.record_version))
+           AND (?2 = 0 OR a.kind IN ('video', 'gif'))",
+        params![failed_only, videos_and_gifs],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?)
+}
+
 pub fn thumbnail_candidates_page(
     conn: &Connection,
     after: i64,
     ceiling: i64,
     limit: usize,
-    failed_only: bool,
+    candidates: ThumbnailCandidates,
 ) -> anyhow::Result<Vec<(ThumbnailAsset, bool)>> {
+    let (failed_only, videos_and_gifs) = candidates.flags();
     let mut stmt = conn.prepare("SELECT a.id, a.path, a.kind, a.modified_at, a.duration_ms, a.thumb_path, a.size_bytes, a.fingerprint_mtime_ns, a.record_version,
         tf.asset_id IS NOT NULL FROM assets a LEFT JOIN thumbnail_failures tf ON tf.asset_id = a.id AND tf.source_record_version = a.record_version
-        WHERE a.id > ?1 AND a.id <= ?2 AND (?4 = 0 OR tf.asset_id IS NOT NULL) ORDER BY a.id LIMIT ?3")?;
+        WHERE a.id > ?1 AND a.id <= ?2 AND (?4 = 0 OR tf.asset_id IS NOT NULL) AND (?5 = 0 OR a.kind IN ('video', 'gif'))
+        ORDER BY a.id LIMIT ?3")?;
     let rows = stmt.query_map(
         params![
             after,
             ceiling,
             limit.min(MAX_THUMBNAIL_CANDIDATE_PAGE) as i64,
-            failed_only
+            failed_only,
+            videos_and_gifs
         ],
         |row| {
             Ok((
@@ -429,17 +466,80 @@ mod candidate_page_tests {
         )
         .unwrap();
         assert_eq!(
-            thumbnail_candidates_page(&conn, 0, 2055, 768, false)
+            thumbnail_candidates_page(&conn, 0, 2055, 768, ThumbnailCandidates::All)
                 .unwrap()
                 .len(),
             768
         );
-        let page = thumbnail_candidates_page(&conn, 0, 2055, usize::MAX, false).unwrap();
+        let page = thumbnail_candidates_page(&conn, 0, 2055, usize::MAX, ThumbnailCandidates::All)
+            .unwrap();
         assert_eq!(page.len(), MAX_THUMBNAIL_CANDIDATE_PAGE);
         let after = page.last().unwrap().0.id;
-        let tail = thumbnail_candidates_page(&conn, after, 2055, usize::MAX, false).unwrap();
+        let tail =
+            thumbnail_candidates_page(&conn, after, 2055, usize::MAX, ThumbnailCandidates::All)
+                .unwrap();
         assert_eq!(tail.len(), 7);
         assert_eq!(tail.first().unwrap().0.id, after + 1);
+    }
+
+    #[test]
+    fn videos_and_gifs_candidates_skip_every_other_kind_and_keep_failures() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        for (path, kind) in [
+            ("a.png", "image"),
+            ("b.gif", "gif"),
+            ("c.mp4", "video"),
+            ("d.webp", "image"),
+            ("e.mkv", "video"),
+        ] {
+            conn.execute(
+                "INSERT INTO assets(path, kind, size_bytes, modified_at) VALUES (?1, ?2, 1, 1)",
+                params![path, kind],
+            )
+            .unwrap();
+        }
+        // A failure marker does not keep a video out (the forced run ignores it)
+        // and does not bring an image in.
+        record_thumbnail_failure(&conn, 1, 1, Some("fixture")).unwrap();
+        record_thumbnail_failure(&conn, 3, 1, Some("fixture")).unwrap();
+        let ids = |after: i64, ceiling: i64, limit: usize| -> Vec<(i64, bool)> {
+            thumbnail_candidates_page(
+                &conn,
+                after,
+                ceiling,
+                limit,
+                ThumbnailCandidates::VideosAndGifs,
+            )
+            .unwrap()
+            .into_iter()
+            .map(|(asset, failed)| (asset.id, failed))
+            .collect()
+        };
+        assert_eq!(ids(0, 5, 10), vec![(2, false), (3, true), (5, false)]);
+        // Keyset pages and the ceiling hold as for the other modes.
+        assert_eq!(ids(0, 5, 2), vec![(2, false), (3, true)]);
+        assert_eq!(ids(3, 5, 2), vec![(5, false)]);
+        assert_eq!(ids(0, 4, 10), vec![(2, false), (3, true)]);
+        assert_eq!(
+            thumbnail_candidates_extent(&conn, ThumbnailCandidates::VideosAndGifs).unwrap(),
+            (5, 3)
+        );
+        assert_eq!(
+            thumbnail_candidates_extent(&conn, ThumbnailCandidates::All).unwrap(),
+            (5, 5)
+        );
+        assert_eq!(
+            thumbnail_candidates_extent(&conn, ThumbnailCandidates::FailedOnly).unwrap(),
+            (3, 2)
+        );
+        let failed: Vec<i64> =
+            thumbnail_candidates_page(&conn, 0, 5, 10, ThumbnailCandidates::FailedOnly)
+                .unwrap()
+                .into_iter()
+                .map(|(asset, _)| asset.id)
+                .collect();
+        assert_eq!(failed, vec![1, 3]);
     }
 
     fn scanned_asset(conn: &Connection, path: &str, mtime_ns: i64) -> crate::thumbs::SourceVersion {

@@ -61,6 +61,8 @@ fn rendered() -> ThumbnailRenderSummary {
         processed: 1,
         total: 1,
         cancelled: false,
+        later_frame: 0,
+        flat_fallback: 0,
     }
 }
 

@@ -40,6 +40,19 @@ pub fn render_failed_thumbnails_service(
     .map_err(|e| e.to_string())
 }
 
+/// Renders every video and GIF thumbnail again, replacing the current ones.
+/// Shares the bulk coordinator (one bulk operation at a time) and the Stop
+/// action (`cancel_render_all_thumbnails`) with the two renders above.
+pub fn render_video_thumbnails_service(
+    state: &AppState,
+    progress: &impl ProgressSink,
+) -> Result<ThumbnailRenderSummary, String> {
+    with_thumb_operation(state, |permit| {
+        thumb_service::render_video_thumbnails(state, permit, progress)
+    })
+    .map_err(|e| e.to_string())
+}
+
 pub fn clear_all_thumbnails_service(
     state: &AppState,
     progress: &impl ProgressSink,

@@ -76,6 +76,8 @@ fn render_summary(processed: usize, total: usize, cancelled: bool) -> ThumbnailR
         processed,
         total,
         cancelled,
+        later_frame: 0,
+        flat_fallback: 0,
     }
 }
 
@@ -1434,6 +1436,8 @@ fn a_render_blocks_other_operations_and_a_cancelled_one_says_where_it_stopped() 
             processed: 6,
             total: 10,
             cancelled: true,
+            later_frame: 0,
+            flat_fallback: 0,
         })
     });
     fx.command(SettingsCommand::RenderAllThumbnails);

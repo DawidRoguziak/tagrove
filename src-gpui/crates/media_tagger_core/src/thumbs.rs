@@ -346,6 +346,18 @@ pub fn create_image_thumb(source_path: &Path, target_path: &Path) -> anyhow::Res
     render_image_thumb(source_path, target_path).map(|_| ())
 }
 
+/// How a finished render reaches its target path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Publication {
+    /// An existing target wins: the new file is dropped. Every ordinary render.
+    KeepExisting,
+    /// The new file is renamed over an existing target, which is atomic on one
+    /// file system (the temporary file sits beside the target), so a reader sees
+    /// the old picture or the new one, never a missing or partial file. A forced
+    /// render ("render video and GIF thumbnails again").
+    Replace,
+}
+
 /// Renders the thumbnail of a picture and reports the frame it was drawn from.
 ///
 /// A GIF is recognized by its signature, not by the extension or the media
@@ -353,6 +365,15 @@ pub fn create_image_thumb(source_path: &Path, target_path: &Path) -> anyhow::Res
 /// mislabelled file must be handled by what it contains. Any other picture is
 /// drawn exactly as before and reports [`FrameChoice::First`].
 pub fn render_image_thumb(source_path: &Path, target_path: &Path) -> anyhow::Result<FrameChoice> {
+    render_image_thumb_as(source_path, target_path, Publication::KeepExisting)
+}
+
+/// [`render_image_thumb`] with a chosen [`Publication`].
+pub fn render_image_thumb_as(
+    source_path: &Path,
+    target_path: &Path,
+    publication: Publication,
+) -> anyhow::Result<FrameChoice> {
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -384,8 +405,9 @@ pub fn render_image_thumb(source_path: &Path, target_path: &Path) -> anyhow::Res
     }
     let temporary = temporary_thumb_path(target_path);
     let _ = fs::remove_file(&temporary);
+    let _cleanup = RemoveOnDrop(vec![temporary.clone()]);
     thumb.save_with_format(&temporary, image::ImageFormat::Jpeg)?;
-    publish_thumbnail(&temporary, target_path)?;
+    publish_thumbnail(&temporary, target_path, publication)?;
     Ok(choice)
 }
 
@@ -536,7 +558,7 @@ pub fn create_video_thumb(
         frame_seek,
         VIDEO_THUMB_TIMEOUT,
     )?;
-    publish_thumbnail(&temporary, target_path)
+    publish_thumbnail(&temporary, target_path, Publication::KeepExisting)
 }
 
 /// One ffmpeg run that writes the frame at `seek_seconds` to `output` (any
@@ -622,10 +644,12 @@ pub const VIDEO_FLAT_SEARCH_RUNS: usize = 7;
 pub const VIDEO_FLAT_SEARCH_BUDGET: Duration = Duration::from_secs(60);
 /// Time one whole video job may take in [`render_video_thumb`], from its start
 /// to its last ffmpeg run: the three first attempts (each within
-/// [`VIDEO_THUMB_TIMEOUT`], 135 s together) and the search. It has to stay well
-/// under the result stall timeout of the bulk coordinator (`RESULT_STALL_TIMEOUT`
-/// in `services/thumb_service.rs`, 180 s), which fails Render all when no result
-/// completes within it; a test there holds the relation.
+/// [`VIDEO_THUMB_TIMEOUT`], 135 s together) and the search. Twice this time has
+/// to stay well under the result stall timeout of the bulk coordinator
+/// (`RESULT_STALL_TIMEOUT` in `services/thumb_service.rs`, 330 s), which fails a
+/// bulk render when no result completes within it: a forced waiter may wait for a
+/// running ordinary job and then its own forced rerun. A test there holds the
+/// relation.
 pub(crate) const VIDEO_JOB_DEADLINE: Duration = Duration::from_secs(150);
 /// A search run is not started with less than this left of the search budget or
 /// the job deadline: ffmpeg would be stopped before it opens the file.
@@ -732,7 +756,8 @@ fn decode_frame_file(path: &Path) -> Option<image::RgbImage> {
 /// and a run that times out or cannot be launched ends the search); the first
 /// that is not flat is published ([`FrameChoice::Later`]), else the fallback
 /// ([`FrameChoice::FlatFallback`]). Every run keeps [`LOCAL_VIDEO_INPUT_ARGS`].
-/// An existing target is kept ([`publish_thumbnail`]). An error means no frame
+/// An existing target is kept ([`Publication::KeepExisting`]; see
+/// [`render_video_thumb_as`] for replacing it). An error means no frame
 /// could be rendered, or ffmpeg is not launchable; nothing is left behind.
 pub fn render_video_thumb(
     ffmpeg_path: &Path,
@@ -740,12 +765,31 @@ pub fn render_video_thumb(
     target_path: &Path,
     duration_ms: Option<i64>,
 ) -> anyhow::Result<FrameChoice> {
+    render_video_thumb_as(
+        ffmpeg_path,
+        source_path,
+        target_path,
+        duration_ms,
+        Publication::KeepExisting,
+    )
+}
+
+/// [`render_video_thumb`] with a chosen [`Publication`]. With
+/// [`Publication::Replace`] a failed render leaves an existing target as it is.
+pub fn render_video_thumb_as(
+    ffmpeg_path: &Path,
+    source_path: &Path,
+    target_path: &Path,
+    duration_ms: Option<i64>,
+    publication: Publication,
+) -> anyhow::Result<FrameChoice> {
     render_video_thumb_within(
         ffmpeg_path,
         source_path,
         target_path,
         duration_ms,
         VideoSearchBudget::DEFAULT,
+        publication,
     )
 }
 
@@ -755,6 +799,7 @@ fn render_video_thumb_within(
     target_path: &Path,
     duration_ms: Option<i64>,
     budget: VideoSearchBudget,
+    publication: Publication,
 ) -> anyhow::Result<FrameChoice> {
     let job_started = Instant::now();
     if !is_launchable_tool_path(ffmpeg_path) {
@@ -798,7 +843,7 @@ fn render_video_thumb_within(
     // A frame that cannot be decoded here is published as it is: the search only
     // ever replaces a frame it has seen to be flat.
     if !decode_frame_file(&first_path).is_some_and(|frame| is_flat_frame(&frame)) {
-        publish_thumbnail(&first_path, target_path)?;
+        publish_thumbnail(&first_path, target_path, publication)?;
         return Ok(FrameChoice::First);
     }
 
@@ -841,11 +886,11 @@ fn render_video_thumb_within(
             Err(_) => break,
         }
         if decode_frame_file(&probe_path).is_some_and(|frame| !is_flat_frame(&frame)) {
-            publish_thumbnail(&probe_path, target_path)?;
+            publish_thumbnail(&probe_path, target_path, publication)?;
             return Ok(FrameChoice::Later);
         }
     }
-    publish_thumbnail(&first_path, target_path)?;
+    publish_thumbnail(&first_path, target_path, publication)?;
     Ok(FrameChoice::FlatFallback)
 }
 
@@ -857,8 +902,16 @@ fn temporary_thumb_path(target_path: &Path) -> PathBuf {
     target_path.with_file_name(format!("{file_name}.tmp.jpg"))
 }
 
-fn publish_thumbnail(temporary: &Path, target: &Path) -> anyhow::Result<()> {
-    if target.exists() {
+/// Moves a finished temporary file to its target. [`Publication::Replace`]
+/// renames it over an existing target (never delete-then-write, so the target
+/// is never missing); [`Publication::KeepExisting`] drops it when the target
+/// exists.
+fn publish_thumbnail(
+    temporary: &Path,
+    target: &Path,
+    publication: Publication,
+) -> anyhow::Result<()> {
+    if publication == Publication::KeepExisting && target.exists() {
         let _ = fs::remove_file(temporary);
         return Ok(());
     }
@@ -2116,6 +2169,37 @@ mod tests {
     }
 
     #[test]
+    fn a_replacing_picture_render_renames_over_an_existing_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("clip.gif");
+        let black = rgb_filled(64, 64, [0, 0, 0]);
+        write_gif(&source, &[black.clone(), black, red_and_white(64)]);
+        let target = dir.path().join("thumbs/clip.jpg");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, b"existing").unwrap();
+
+        // An ordinary render keeps the existing target and leaves nothing else.
+        assert_eq!(
+            render_image_thumb(&source, &target).unwrap(),
+            FrameChoice::Later
+        );
+        assert_eq!(std::fs::read(&target).unwrap(), b"existing");
+        assert!(!temporary_thumb_path(&target).exists());
+
+        // A replacing one puts the new picture in its place.
+        assert_eq!(
+            super::render_image_thumb_as(&source, &target, super::Publication::Replace).unwrap(),
+            FrameChoice::Later
+        );
+        assert!(is_reddish(centre(&image::open(&target).unwrap().to_rgb8())));
+        let names: Vec<_> = std::fs::read_dir(target.parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("clip.jpg")]);
+    }
+
+    #[test]
     fn an_all_black_gif_falls_back_to_the_first_frame() {
         let black = rgb_filled(64, 64, [0, 0, 0]);
         let (choice, thumb, bytes) = rendered(&[black.clone(), black.clone(), black.clone()]);
@@ -2382,7 +2466,7 @@ mod tests {
         use super::{fake_tool, horizontal_gradient, rgb_filled};
         use crate::thumbs::{
             is_flat_frame, probe_thumb_path, render_video_thumb, render_video_thumb_within,
-            temporary_thumb_path, video_search_plan, FrameChoice, VideoSearchBudget,
+            temporary_thumb_path, video_search_plan, FrameChoice, Publication, VideoSearchBudget,
             LOCAL_VIDEO_INPUT_ARGS, VIDEO_FLAT_SEARCH_BUDGET, VIDEO_FLAT_SEARCH_RUNS,
             VIDEO_JOB_DEADLINE, VIDEO_SEARCH_MIN_RUN, VIDEO_THUMB_TIMEOUT,
         };
@@ -2576,6 +2660,7 @@ mod tests {
                 &fake.target,
                 Some(18_000),
                 budget,
+                Publication::KeepExisting,
             )
             .unwrap();
             assert_eq!(choice, FrameChoice::FlatFallback);
@@ -2601,6 +2686,7 @@ mod tests {
                 &fake.target,
                 Some(18_000),
                 budget,
+                Publication::KeepExisting,
             )
             .unwrap()
         }
@@ -2737,6 +2823,41 @@ mod tests {
             std::fs::remove_file(&fake.log).unwrap();
             assert!(fake.render(Some(0)).is_err());
             assert_eq!(fake.runs().len(), 2);
+        }
+
+        #[test]
+        fn a_replacing_render_renames_over_an_existing_target() {
+            let fake = Fake::new("cp \"$BUSY\" \"$out\"");
+            std::fs::create_dir_all(fake.target.parent().unwrap()).unwrap();
+            std::fs::write(&fake.target, b"existing").unwrap();
+            let choice = super::super::render_video_thumb_as(
+                &fake.ffmpeg,
+                &fake.source,
+                &fake.target,
+                Some(18_000),
+                Publication::Replace,
+            )
+            .unwrap();
+            assert_eq!(choice, FrameChoice::First);
+            assert_eq!(std::fs::read(&fake.target).unwrap(), fake.busy);
+            fake.assert_only_the_target_is_left();
+        }
+
+        #[test]
+        fn a_failed_replacing_render_keeps_the_existing_target() {
+            let fake = Fake::new("exit 1");
+            std::fs::create_dir_all(fake.target.parent().unwrap()).unwrap();
+            std::fs::write(&fake.target, b"existing").unwrap();
+            let result = super::super::render_video_thumb_as(
+                &fake.ffmpeg,
+                &fake.source,
+                &fake.target,
+                Some(18_000),
+                Publication::Replace,
+            );
+            assert!(result.is_err());
+            assert_eq!(std::fs::read(&fake.target).unwrap(), b"existing");
+            fake.assert_only_the_target_is_left();
         }
 
         #[test]

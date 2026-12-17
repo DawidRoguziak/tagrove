@@ -463,6 +463,11 @@ pub trait Backend: Send + Sync + 'static {
     fn render_all_thumbnails(&self) -> BackendResult<ThumbnailRenderSummary>;
     /// Renders the thumbnails that failed before, with progress.
     fn render_failed_thumbnails(&self) -> BackendResult<ThumbnailRenderSummary>;
+    /// Renders every video and GIF thumbnail again, replacing the current
+    /// ones, with progress (`thumbs-rerender-start`, `thumbs-rerender`,
+    /// `thumbs-rerender-done`). One bulk render at a time; Stop
+    /// (`cancel_render_all_thumbnails`) ends it too.
+    fn rerender_video_thumbnails(&self) -> BackendResult<ThumbnailRenderSummary>;
     /// Asks a running bulk render to stop. `false`: none is running. Takes no
     /// lock and returns at once.
     fn cancel_render_all_thumbnails(&self) -> BackendResult<bool>;

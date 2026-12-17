@@ -209,6 +209,7 @@ fake_backend! {
     backfill_animation_flags / on_backfill_animation_flags / BackfillAnimationFlags(cursor: i64) -> AnimationBackfill;
     render_all_thumbnails / on_render_all_thumbnails / RenderAllThumbnails() -> ThumbnailRenderSummary;
     render_failed_thumbnails / on_render_failed_thumbnails / RenderFailedThumbnails() -> ThumbnailRenderSummary;
+    rerender_video_thumbnails / on_rerender_video_thumbnails / RerenderVideoThumbnails() -> ThumbnailRenderSummary;
     cancel_render_all_thumbnails / on_cancel_render_all_thumbnails / CancelRenderAllThumbnails() -> bool;
     clear_all_thumbnails / on_clear_all_thumbnails / ClearAllThumbnails() -> usize;
     export_tags_csv / on_export_tags_csv / ExportTagsCsv(path: String) -> CsvExportSummary;

@@ -905,6 +905,7 @@ fn steady_scroll_visible_thumbnail_wait_baseline() {
                         duration_ms: None,
                         source_version: version,
                         legacy_thumb: None,
+                        force: false,
                     },
                     priority,
                     Box::new(move |result| {

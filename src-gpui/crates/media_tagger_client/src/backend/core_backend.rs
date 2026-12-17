@@ -666,6 +666,13 @@ impl Backend for CoreBackend {
         ))
     }
 
+    fn rerender_video_thumbnails(&self) -> BackendResult<ThumbnailRenderSummary> {
+        rejected(thumbs::render_video_thumbnails_service(
+            self.state()?,
+            &self.progress_sink(),
+        ))
+    }
+
     fn cancel_render_all_thumbnails(&self) -> BackendResult<bool> {
         Ok(thumb_service::cancel_render_all_thumbnails(self.state()?)?)
     }
@@ -884,6 +891,8 @@ pub mod test_support {
         backend: CoreBackend,
         state: Arc<AppState>,
         root: tempfile::TempDir,
+        /// The ffmpeg the core starts with; `None`: one that does not exist.
+        ffmpeg: Option<PathBuf>,
     }
 
     impl Default for TempCore {
@@ -897,16 +906,31 @@ pub mod test_support {
         ///
         /// When the temporary profile cannot be created or opened.
         pub fn start() -> Self {
+            Self::start_with(None)
+        }
+
+        /// A core that renders video thumbnails with `ffmpeg` (a test checks
+        /// that it exists first and skips otherwise).
+        ///
+        /// # Panics
+        ///
+        /// When the temporary profile cannot be created or opened.
+        pub fn start_with_ffmpeg(ffmpeg: &Path) -> Self {
+            Self::start_with(Some(ffmpeg.to_path_buf()))
+        }
+
+        fn start_with(ffmpeg: Option<PathBuf>) -> Self {
             let root = tempfile::Builder::new()
                 .prefix("media-tagger-client-test-")
                 .tempdir()
                 .expect("create a temporary directory");
             fs::create_dir_all(root.path().join("media")).expect("create the media directory");
-            let (backend, state) = open(&root.path().join("data"));
+            let (backend, state) = open(&root.path().join("data"), ffmpeg.as_deref());
             Self {
                 backend,
                 state,
                 root,
+                ffmpeg,
             }
         }
 
@@ -922,13 +946,15 @@ pub mod test_support {
                 backend,
                 state,
                 root,
+                ffmpeg,
             } = self;
             drop((backend, state));
-            let (backend, state) = open(&root.path().join("data"));
+            let (backend, state) = open(&root.path().join("data"), ffmpeg.as_deref());
             Self {
                 backend,
                 state,
                 root,
+                ffmpeg,
             }
         }
 
@@ -1154,11 +1180,12 @@ pub mod test_support {
         }
     }
 
-    fn open(data_dir: &Path) -> (CoreBackend, Arc<AppState>) {
+    fn open(data_dir: &Path, ffmpeg: Option<&Path>) -> (CoreBackend, Arc<AppState>) {
         fs::create_dir_all(data_dir).expect("create the data directory");
         let (storage, snapshots) = bootstrap::open_storage(data_dir).expect("open the profile");
-        let state = bootstrap::start_workers(&storage, data_dir.join("no-ffmpeg"))
-            .expect("start the thumbnail workers");
+        let ffmpeg = ffmpeg.map_or_else(|| data_dir.join("no-ffmpeg"), Path::to_path_buf);
+        let state =
+            bootstrap::start_workers(&storage, ffmpeg).expect("start the thumbnail workers");
         // The startup connection lives until the workers have started.
         drop(storage);
         let state = Arc::new(state);

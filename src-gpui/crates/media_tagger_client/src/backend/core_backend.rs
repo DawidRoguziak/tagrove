@@ -343,6 +343,11 @@ impl Backend for CoreBackend {
         ))
     }
 
+    fn list_all_tags(&self) -> BackendResult<Vec<TagInfo>> {
+        let database = &self.state()?.database;
+        Ok(tags::list_all_tags_service(database)?)
+    }
+
     fn set_asset_tags(
         &self,
         asset_id: i64,

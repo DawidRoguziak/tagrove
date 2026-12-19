@@ -94,6 +94,15 @@ fn tags_where(conn: &Connection, sql_where: &str, id: i64) -> anyhow::Result<Vec
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Every tag in the library, ordered by name (`NOCASE`), in a single scan.
+pub fn list_all_tags(conn: &Connection) -> anyhow::Result<Vec<TagInfo>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {TAG_INFO_COLUMNS} FROM {TAG_INFO_FROM} ORDER BY t.name ASC"
+    ))?;
+    let rows = stmt.query_map([], tag_info)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// A page of tags, ordered by name (`NOCASE`), with a literal substring filter.
 /// `limit` is clamped to 1..=200.
 pub fn list_tags_page(

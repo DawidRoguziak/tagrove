@@ -79,6 +79,7 @@ macro_rules! fake_backend {
         #[derive(Debug, Clone, PartialEq)]
         pub enum Call {
             $( $variant { $( $arg: $ty ),* }, )*
+            ListAllTags {},
             RequestThumbnail { request: ThumbnailRequest },
         }
 
@@ -87,6 +88,7 @@ macro_rules! fake_backend {
             pub fn method(&self) -> &'static str {
                 match self {
                     $( Self::$variant { .. } => stringify!($method), )*
+                    Self::ListAllTags {} => "list_all_tags",
                     Self::RequestThumbnail { .. } => "request_thumbnail",
                 }
             }
@@ -127,6 +129,35 @@ macro_rules! fake_backend {
                 }
             )*
 
+            fn list_all_tags(&self) -> BackendResult<Vec<TagInfo>> {
+                let handler = lock(&self.list_all_tags_handler).clone();
+                if let Some(handler) = handler {
+                    self.record(Call::ListAllTags {});
+                    let mut handler = lock(&handler);
+                    return (*handler)();
+                }
+                if lock(&self.handlers).list_tags.is_some() {
+                    let mut items = Vec::new();
+                    loop {
+                        let offset = i64::try_from(items.len()).unwrap_or(i64::MAX);
+                        let page = self.list_tags(
+                            String::new(),
+                            offset,
+                            crate::library::VOCABULARY_PAGE_SIZE,
+                        )?;
+                        let empty = page.items.is_empty();
+                        items.extend(page.items);
+                        let total = usize::try_from(page.total).unwrap_or(0);
+                        if empty || items.len() >= total {
+                            break;
+                        }
+                    }
+                    return Ok(items);
+                }
+                self.record(Call::ListAllTags {});
+                Err(unscripted("list_all_tags"))
+            }
+
             fn request_thumbnail(&self, request: ThumbnailRequest, responder: ThumbnailResponder) {
                 self.record(Call::RequestThumbnail { request: request.clone() });
                 let handler = lock(&self.thumbnail_handler).clone();
@@ -150,9 +181,12 @@ fn unscripted(method: &str) -> BackendError {
     BackendError::rejected(format!("FakeBackend: no answer is scripted for {method}"))
 }
 
+type ListAllTagsHandler = dyn FnMut() -> BackendResult<Vec<TagInfo>> + Send;
+
 pub struct FakeBackend {
     calls: Mutex<Vec<Call>>,
     handlers: Mutex<Handlers>,
+    list_all_tags_handler: Mutex<Option<Arc<Mutex<ListAllTagsHandler>>>>,
     thumbnail_handler: Mutex<Option<Arc<Mutex<ThumbnailHandler>>>>,
     held_thumbnails: Mutex<Vec<(ThumbnailRequest, ThumbnailResponder)>>,
     progress: ProgressHub,
@@ -228,6 +262,7 @@ impl Default for FakeBackend {
         let fake = Self {
             calls: Mutex::default(),
             handlers: Mutex::default(),
+            list_all_tags_handler: Mutex::default(),
             thumbnail_handler: Mutex::default(),
             held_thumbnails: Mutex::default(),
             progress: ProgressHub::default(),
@@ -248,6 +283,14 @@ impl FakeBackend {
         let fake = Self::default();
         fake.strict.store(true, Ordering::Relaxed);
         fake
+    }
+
+    pub fn on_list_all_tags(
+        &self,
+        handler: impl FnMut() -> BackendResult<Vec<TagInfo>> + Send + 'static,
+    ) -> &Self {
+        *lock(&self.list_all_tags_handler) = Some(Arc::new(Mutex::new(handler)));
+        self
     }
 
     fn record(&self, call: Call) {

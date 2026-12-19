@@ -169,7 +169,7 @@ fn a_refresh_during_a_pass_joins_it_and_the_superseded_read_is_thrown_away() {
             if fail {
                 Err(BackendError::rejected("superseded"))
             } else {
-                page(&["old"], 400)
+                page(&["old"], 1)
             },
             page(&["new"], 1),
         ]);
@@ -194,9 +194,9 @@ fn a_refresh_during_a_pass_joins_it_and_the_superseded_read_is_thrown_away() {
 }
 
 #[test]
-fn a_reset_during_pagination_publishes_nothing_and_answers_the_reader_at_once() {
+fn a_reset_during_a_read_publishes_nothing_and_answers_the_reader_at_once() {
     let mut fx = Fixture::new();
-    fx.script(vec![page(&["old"], 400)]);
+    fx.script(vec![page(&["old"], 1)]);
 
     fx.refresh(1);
     fx.send(VocabularyInput::Reset);
@@ -207,8 +207,9 @@ fn a_reset_during_pagination_publishes_nothing_and_answers_the_reader_at_once() 
     assert_eq!(
         fx.calls().len(),
         1,
-        "the interrupted pass asks for no more pages"
+        "the interrupted pass starts no category read or retry"
     );
+    assert_eq!(fx.category_calls(), 0);
     assert!(fx.driver.model().is_dirty());
 }
 
@@ -313,7 +314,7 @@ fn a_reset_allows_a_fresh_pass_and_an_obsolete_reply_cannot_end_the_dirty_state(
     // In the order the backend is called: the fresh pass, the obsolete read, the retry.
     fx.script(vec![
         Err(BackendError::rejected("offline")),
-        page(&["stale"], 400),
+        page(&["stale"], 1),
         page(&["current"], 1),
     ]);
 
@@ -344,9 +345,9 @@ fn a_reset_allows_a_fresh_pass_and_an_obsolete_reply_cannot_end_the_dirty_state(
 }
 
 #[test]
-fn disposal_stops_pagination_and_publication() {
+fn disposal_stops_publication_and_future_reads() {
     let mut fx = Fixture::new();
-    fx.script(vec![page(&["stale"], 400)]);
+    fx.script(vec![page(&["stale"], 1)]);
 
     fx.after_mutation(true, 1);
     fx.send(VocabularyInput::Dispose);
@@ -354,6 +355,7 @@ fn disposal_stops_pagination_and_publication() {
     fx.settle();
     assert!(fx.known().is_empty());
     assert_eq!(fx.calls().len(), 1);
+    assert_eq!(fx.category_calls(), 0);
 
     // Nothing is read after the disposal.
     fx.refresh(2);
@@ -442,15 +444,16 @@ fn infos(items: Vec<TagInfo>) -> BackendResult<TagListPage> {
 }
 
 #[test]
-fn the_pass_reads_the_pages_and_then_the_categories_and_publishes_both_at_once() {
+fn the_pass_reads_the_tags_snapshot_and_then_the_categories_and_publishes_both_at_once() {
     let mut fx = Fixture::new();
-    fx.script(vec![numbered(0..200, 201), numbered(200..201, 201)]);
+    let tags: Vec<TagInfo> = (0..201)
+        .map(|index| TagInfo::plain(index as i64 + 1, format!("tag-{index}")))
+        .collect();
+    fx.backend.on_list_all_tags(move || Ok(tags.clone()));
     fx.backend
         .on_list_tag_categories(|| Ok(vec![category(1, "Pets", None, None)]));
 
     fx.refresh(1);
-    fx.executor.run_next();
-    fx.driver.pump();
     fx.executor.run_next();
     fx.driver.pump();
     assert!(
@@ -461,10 +464,7 @@ fn the_pass_reads_the_pages_and_then_the_categories_and_publishes_both_at_once()
     assert!(fx.driver.model().categories().is_empty());
 
     fx.settle();
-    assert_eq!(
-        fx.methods(),
-        ["list_tags", "list_tags", "list_tag_categories"]
-    );
+    assert_eq!(fx.methods(), ["list_all_tags", "list_tag_categories"]);
     assert_eq!(fx.known().len(), 201);
     assert_eq!(fx.driver.model().tags().len(), 201);
     assert_eq!(fx.driver.model().categories().len(), 1);

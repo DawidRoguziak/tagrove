@@ -173,6 +173,11 @@ pub fn set_tag_meta_tags_service(
     Ok(db::set_tag_meta_tags(&mut conn, tag_id, &names)?)
 }
 
+pub fn list_all_tags_service(database: &Arc<DatabaseRuntime>) -> AppResult<Vec<TagInfo>> {
+    let conn = database.admit()?.connection()?;
+    Ok(db::list_all_tags(&conn)?)
+}
+
 pub fn list_tag_categories_service(database: &Arc<DatabaseRuntime>) -> AppResult<Vec<TagCategory>> {
     let conn = database.admit()?.connection()?;
     Ok(db::list_tag_categories(&conn)?)

@@ -2,10 +2,9 @@
 //!
 //! [`KnownTags`] is the shared in-memory vocabulary for search suggestions, the tag
 //! editors, the tag chips and the tag list's fallback. It is a model in the convention
-//! of [`crate::model`]: a refresh reads `list_tags` in pages of
-//! [`VOCABULARY_PAGE_SIZE`] until the reported total is loaded, then
-//! `list_tag_categories`, and only a complete read is published, so a failed later
-//! page keeps the previous vocabulary.
+//! of [`crate::model`]: a refresh reads all tags in one `list_all_tags` snapshot, then
+//! `list_tag_categories`, and only a complete read is published, so a failed read keeps
+//! the previous vocabulary.
 //!
 //! # What it holds
 //!
@@ -54,7 +53,7 @@ use std::{
     sync::Arc,
 };
 
-use media_tagger_core::models::{TagCategory, TagInfo, TagListPage};
+use media_tagger_core::models::{TagCategory, TagInfo};
 
 use super::{query::Ticket, tag_style::TagStyle};
 use crate::{
@@ -87,9 +86,9 @@ pub enum VocabularyInput {
     Reset,
     /// The owner is going away: [`Reset`](Self::Reset), and nothing is read again.
     Dispose,
-    PageLoaded {
+    TagsLoaded {
         token: RequestToken,
-        result: BackendResult<TagListPage>,
+        result: BackendResult<Vec<TagInfo>>,
     },
     CategoriesLoaded {
         token: RequestToken,
@@ -100,14 +99,9 @@ pub enum VocabularyInput {
 /// Work for the runner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VocabularyEffect {
-    /// `list_tags` with an empty query; answered with
-    /// [`VocabularyInput::PageLoaded`].
-    LoadPage {
-        token: RequestToken,
-        offset: i64,
-        limit: i64,
-    },
-    /// `list_tag_categories`, after the last page; answered with
+    /// `list_all_tags` snapshot; answered with [`VocabularyInput::TagsLoaded`].
+    LoadAllTags { token: RequestToken },
+    /// `list_tag_categories`, after the tags snapshot; answered with
     /// [`VocabularyInput::CategoriesLoaded`].
     LoadCategories { token: RequestToken },
 }
@@ -253,16 +247,9 @@ impl KnownTags {
         }
     }
 
-    fn load_page(&mut self, offset: usize) -> (RequestToken, VocabularyEffect) {
+    fn load_all_tags(&mut self) -> (RequestToken, VocabularyEffect) {
         let token = self.tokens.issue();
-        (
-            token,
-            VocabularyEffect::LoadPage {
-                token,
-                offset: i64::try_from(offset).unwrap_or(i64::MAX),
-                limit: VOCABULARY_PAGE_SIZE,
-            },
-        )
+        (token, VocabularyEffect::LoadAllTags { token })
     }
 
     fn refresh(&mut self, ticket: Option<Ticket>, effects: &mut Vec<VocabularyEffect>) {
@@ -276,7 +263,7 @@ impl KnownTags {
             self.answer(ticket, &Ok(Arc::new(Vec::new())));
             return;
         }
-        let (request, effect) = self.load_page(0);
+        let (request, effect) = self.load_all_tags();
         self.pass = Some(Pass {
             requested: self.generation,
             items: Vec::new(),
@@ -320,7 +307,7 @@ impl KnownTags {
 
     /// Starts the running pass over for the current generation.
     fn restart(&mut self, mut pass: Pass, effects: &mut Vec<VocabularyEffect>) {
-        let (request, effect) = self.load_page(0);
+        let (request, effect) = self.load_all_tags();
         pass.requested = self.generation;
         pass.items.clear();
         pass.request = request;
@@ -344,36 +331,27 @@ impl KnownTags {
         Some(pass)
     }
 
-    fn on_page_loaded(
+    fn on_tags_loaded(
         &mut self,
         token: RequestToken,
-        result: BackendResult<TagListPage>,
+        result: BackendResult<Vec<TagInfo>>,
         effects: &mut Vec<VocabularyEffect>,
     ) {
         let Some(mut pass) = self.take_current(token, effects) else {
             return;
         };
-        let page = match result {
-            Ok(page) => page,
+        match result {
+            Ok(items) => {
+                pass.items = items;
+                let token = self.tokens.issue();
+                pass.request = token;
+                self.pass = Some(pass);
+                effects.push(VocabularyEffect::LoadCategories { token });
+            }
             Err(error) => {
                 self.answer(pass.waiters, &Err(error));
-                return;
             }
-        };
-        let empty = page.items.is_empty();
-        pass.items.extend(page.items);
-        let total = usize::try_from(page.total).unwrap_or(0);
-        if !empty && pass.items.len() < total {
-            let (request, effect) = self.load_page(pass.items.len());
-            pass.request = request;
-            self.pass = Some(pass);
-            effects.push(effect);
-            return;
         }
-        let token = self.tokens.issue();
-        pass.request = token;
-        self.pass = Some(pass);
-        effects.push(VocabularyEffect::LoadCategories { token });
     }
 
     fn on_categories_loaded(
@@ -441,8 +419,8 @@ impl Model for KnownTags {
                 self.mounted = false;
                 self.reset();
             }
-            VocabularyInput::PageLoaded { token, result } => {
-                self.on_page_loaded(token, result, &mut effects);
+            VocabularyInput::TagsLoaded { token, result } => {
+                self.on_tags_loaded(token, result, &mut effects);
             }
             VocabularyInput::CategoriesLoaded { token, result } => {
                 self.on_categories_loaded(token, result, &mut effects);
@@ -465,14 +443,10 @@ pub fn run_vocabulary_effect<I, W>(
 {
     let backend = Arc::clone(backend);
     match effect {
-        VocabularyEffect::LoadPage {
-            token,
-            offset,
-            limit,
-        } => dispatch.call(
-            "list_tags",
-            move || backend.list_tags(String::new(), offset, limit),
-            move |result| wrap(VocabularyInput::PageLoaded { token, result }),
+        VocabularyEffect::LoadAllTags { token } => dispatch.call(
+            "list_all_tags",
+            move || backend.list_all_tags(),
+            move |result| wrap(VocabularyInput::TagsLoaded { token, result }),
         ),
         VocabularyEffect::LoadCategories { token } => dispatch.call(
             "list_tag_categories",

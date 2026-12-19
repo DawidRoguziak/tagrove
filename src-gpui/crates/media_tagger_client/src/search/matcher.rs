@@ -30,7 +30,8 @@
 //! allocating per tag. A search can be stopped between tags ([`Cancel`]).
 
 use std::{
-    collections::{BTreeSet, HashSet},
+    cmp::Ordering as CmpOrdering,
+    collections::{BTreeSet, BinaryHeap, HashSet},
     ops::Range,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -102,6 +103,104 @@ pub struct FuzzyMatch {
     pub score: f64,
 }
 
+#[inline]
+fn char_bit(c: char) -> u64 {
+    let idx = match c {
+        'a'..='z' => (c as u32) - ('a' as u32),
+        '0'..='9' => 26 + (c as u32) - ('0' as u32),
+        '_' => 36,
+        '-' => 37,
+        ' ' => 38,
+        other => 39 + ((other as u32) % 25),
+    };
+    1u64 << idx
+}
+
+#[inline]
+fn accepts(candidate: f64, cutoff: f64, inclusive: bool) -> bool {
+    if inclusive {
+        candidate <= cutoff
+    } else {
+        candidate < cutoff
+    }
+}
+
+fn max_errors_for(cutoff: f64, inclusive: bool, m: usize) -> Option<u32> {
+    if !accepts(0.0, cutoff, inclusive) {
+        return None;
+    }
+    let mut max_errors = (cutoff * m as f64).floor().max(0.0) as u32;
+    while accepts(score(max_errors + 1, 0, m), cutoff, inclusive) {
+        max_errors += 1;
+    }
+    while max_errors > 0 && !accepts(score(max_errors, 0, m), cutoff, inclusive) {
+        max_errors -= 1;
+    }
+    Some(max_errors)
+}
+
+fn max_start_for(cutoff: f64, inclusive: bool, m: usize) -> u32 {
+    let mut max_start = (cutoff * DISTANCE).floor().max(0.0) as u32;
+    while accepts(score(0, max_start + 1, m), cutoff, inclusive) {
+        max_start += 1;
+    }
+    while max_start > 0 && !accepts(score(0, max_start, m), cutoff, inclusive) {
+        max_start -= 1;
+    }
+    max_start
+}
+
+#[inline]
+fn exact_substring_score(
+    pattern: &[char],
+    text: &[char],
+    max_start: u32,
+    cutoff: f64,
+    inclusive: bool,
+) -> Option<f64> {
+    let m = pattern.len();
+    if text.len() < m {
+        return None;
+    }
+    let last_start = (max_start as usize).min(text.len() - m);
+    let first = pattern[0];
+    let rest = &pattern[1..];
+    for start in 0..=last_start {
+        if text[start] == first && &text[start + 1..start + m] == rest {
+            let candidate = score(0, start as u32, m);
+            return accepts(candidate, cutoff, inclusive).then_some(candidate);
+        }
+    }
+    None
+}
+
+/// Wrapper that orders `FuzzyMatch` worst-first for a bounded max-heap.
+#[derive(Debug, Clone, Copy)]
+struct WorstMatch(FuzzyMatch);
+
+impl PartialEq for WorstMatch {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == CmpOrdering::Equal
+    }
+}
+
+impl Eq for WorstMatch {}
+
+impl PartialOrd for WorstMatch {
+    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for WorstMatch {
+    fn cmp(&self, other: &Self) -> CmpOrdering {
+        self.0
+            .score
+            .total_cmp(&other.0.score)
+            .then(self.0.index.cmp(&other.0.index))
+    }
+}
+
 /// The vocabulary prepared for searching.
 #[derive(Debug)]
 pub struct TagIndex {
@@ -113,6 +212,8 @@ pub struct TagIndex {
     /// For each character of `chars`: the byte offset in its tag of the character
     /// it was lowercased from.
     origins: Vec<u32>,
+    /// 64-bit character-presence mask per tag for sound prefiltering.
+    masks: Vec<u64>,
 }
 
 impl TagIndex {
@@ -121,15 +222,19 @@ impl TagIndex {
         let mut chars = Vec::with_capacity(size);
         let mut origins = Vec::with_capacity(size);
         let mut starts = Vec::with_capacity(tags.len() + 1);
+        let mut masks = Vec::with_capacity(tags.len());
         for tag in tags.iter() {
             starts.push(u32::try_from(chars.len()).unwrap_or(u32::MAX));
+            let mut mask = 0u64;
             for (at, c) in tag.char_indices() {
                 let origin = u32::try_from(at).unwrap_or(u32::MAX);
                 for lower in c.to_lowercase() {
                     chars.push(lower);
                     origins.push(origin);
+                    mask |= char_bit(lower);
                 }
             }
+            masks.push(mask);
         }
         starts.push(u32::try_from(chars.len()).unwrap_or(u32::MAX));
         Self {
@@ -137,6 +242,7 @@ impl TagIndex {
             chars,
             starts,
             origins,
+            masks,
         }
     }
 
@@ -169,25 +275,97 @@ impl TagIndex {
         if pattern.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
-        let mut scratch = Scratch::new(pattern.len());
-        let mut found = Vec::new();
+        let m = pattern.len();
+        let mut pat_mask = 0u64;
+        let mut pat_bit_counts: Vec<(u64, u32)> = Vec::new();
+        let mut pat_has_duplicate_bits = false;
+        for &c in &pattern {
+            let bit = char_bit(c);
+            if pat_mask & bit == 0 {
+                pat_mask |= bit;
+                pat_bit_counts.push((bit, 1));
+            } else {
+                pat_has_duplicate_bits = true;
+                if let Some((_, count)) = pat_bit_counts.iter_mut().find(|(b, _)| *b == bit) {
+                    *count += 1;
+                }
+            }
+        }
+
+        let mut cutoff = THRESHOLD;
+        let mut inclusive = true;
+        let Some(mut cur_max_errors) = max_errors_for(cutoff, inclusive, m) else {
+            return Ok(Vec::new());
+        };
+        let mut cur_max_start = max_start_for(cutoff, inclusive, m);
+
+        let mut scratch = Scratch::new(m);
+        let mut heap: BinaryHeap<WorstMatch> = BinaryHeap::with_capacity(limit + 1);
         for index in 0..self.tags.len() {
             if index % CANCEL_STRIDE == 0 && cancel.is_cancelled() {
                 return Err(Cancelled);
             }
+            let missing_mask = pat_mask & !self.masks[index];
+            if missing_mask != 0 {
+                let missing_lower_bound = if !pat_has_duplicate_bits {
+                    missing_mask.count_ones()
+                } else {
+                    let mut total = 0u32;
+                    for &(bit, count) in &pat_bit_counts {
+                        if missing_mask & bit != 0 {
+                            total += count;
+                        }
+                    }
+                    total
+                };
+                if missing_lower_bound > cur_max_errors {
+                    continue;
+                }
+            }
             let text = &self.chars[self.span(index)];
-            if let Some(score) = scratch.best_score(&pattern, text) {
-                found.push(FuzzyMatch { index, score });
+            let matched = if cur_max_errors == 0 {
+                exact_substring_score(&pattern, text, cur_max_start, cutoff, inclusive)
+            } else {
+                if text.len() + (cur_max_errors as usize) < m {
+                    continue;
+                }
+                let max_cols =
+                    (cur_max_start as usize + m + cur_max_errors as usize).min(text.len());
+                scratch.best_score_bounded(&pattern, &text[..max_cols], cutoff, inclusive)
+            };
+            if let Some(score) = matched {
+                if heap.len() < limit {
+                    heap.push(WorstMatch(FuzzyMatch { index, score }));
+                    if heap.len() == limit {
+                        cutoff = heap.peek().expect("full heap").0.score;
+                        inclusive = false;
+                        match max_errors_for(cutoff, inclusive, m) {
+                            Some(errors) => {
+                                cur_max_errors = errors;
+                                cur_max_start = max_start_for(cutoff, inclusive, m);
+                            }
+                            None => break,
+                        }
+                    }
+                } else {
+                    heap.pop();
+                    heap.push(WorstMatch(FuzzyMatch { index, score }));
+                    let new_cutoff = heap.peek().expect("full heap").0.score;
+                    if new_cutoff < cutoff {
+                        cutoff = new_cutoff;
+                        match max_errors_for(cutoff, inclusive, m) {
+                            Some(errors) => {
+                                cur_max_errors = errors;
+                                cur_max_start = max_start_for(cutoff, inclusive, m);
+                            }
+                            None => break,
+                        }
+                    }
+                }
             }
         }
-        let order = |a: &FuzzyMatch, b: &FuzzyMatch| {
-            a.score.total_cmp(&b.score).then(a.index.cmp(&b.index))
-        };
-        if found.len() > limit {
-            found.select_nth_unstable_by(limit - 1, order);
-            found.truncate(limit);
-        }
-        found.sort_by(order);
+        let mut found: Vec<FuzzyMatch> = heap.into_iter().map(|entry| entry.0).collect();
+        found.sort_by(|a, b| a.score.total_cmp(&b.score).then(a.index.cmp(&b.index)));
         Ok(found)
     }
 
@@ -265,8 +443,14 @@ impl Scratch {
         }
     }
 
-    /// The best score of `pattern` anywhere in `text`, if it is within the threshold.
-    fn best_score(&mut self, pattern: &[char], text: &[char]) -> Option<f64> {
+    /// The best score of `pattern` anywhere in `text`, if it beats `(cutoff, inclusive)`.
+    fn best_score_bounded(
+        &mut self,
+        pattern: &[char],
+        text: &[char],
+        cutoff: f64,
+        inclusive: bool,
+    ) -> Option<f64> {
         let m = pattern.len();
         for (row, cell) in self.previous.iter_mut().enumerate() {
             *cell = Cell {
@@ -300,8 +484,11 @@ impl Scratch {
             }
             let end = self.current[m];
             let candidate = score(end.errors, end.start, m);
-            if candidate <= THRESHOLD && best.is_none_or(|best| candidate < best) {
+            if accepts(candidate, cutoff, inclusive) && best.is_none_or(|best| candidate < best) {
                 best = Some(candidate);
+                if candidate == 0.0 {
+                    break;
+                }
             }
             std::mem::swap(&mut self.previous, &mut self.current);
         }

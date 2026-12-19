@@ -87,7 +87,7 @@ Suggestion lists of the tag editors are placed over the window next to their fie
 
 ## Known tags and the tag-list browser
 
-The known tags (`library::vocabulary`, the model `KnownTags` inside the library model) are the shared in-memory tag source for suggestions, the tag editors and the tag-list fallback. Hydration pages through `list_tags` in pages of 200 (`VOCABULARY_PAGE_SIZE`) until `total` is loaded; then `list_tag_categories`, and publishes both only when the read is complete; the rules for refreshes, joins and failures are in [metadata coordination](#metadata-coordination). CSV import, database restore and clear-library run inside the library's mutation barrier and reset the tag state before it comes down ([settings operations](settings-operations.md)).
+The known tags (`library::vocabulary`, the model `KnownTags` inside the library model) are the shared in-memory tag source for suggestions, the tag editors and the tag-list fallback. Hydration reads the full vocabulary in one `list_all_tags` snapshot and then `list_tag_categories`, publishing both only when the read is complete; the rules for refreshes, joins and failures are in [metadata coordination](#metadata-coordination). CSV import, database restore and clear-library run inside the library's mutation barrier and reset the tag state before it comes down ([settings operations](settings-operations.md)).
 
 The core stores case-insensitively unique tag names, and `list_tags` (`db::list_tags_page`) returns each tag as a `TagInfo` with its definition (see [tag definitions on the port](#tag-definitions-on-the-port)); the known tags keep the `TagInfo`s (see [the client vocabulary](#the-client-vocabulary)); the tag list still keeps only the names (`TagListPage::names`). It:
 
@@ -228,7 +228,7 @@ and frames.
 | `mutations.rs` | `Mutation`, `TagEdit`, `WriteRequest`, `WriteReply`, `MetadataPatch`, `MetadataCommit` |
 | `tag_state.rs` | `AssetTagState`: canonical tags, the per-asset write queue, identity epochs, tombstones, pins and at most 512 inactive records (`MAX_INACTIVE_RECORDS`) |
 | `details.rs` | `DetailsCache`, at most 256 entries (`MAX_CACHED_DETAILS`) |
-| `vocabulary.rs` | the model `KnownTags`, tag pages of 200 (`VOCABULARY_PAGE_SIZE`), then the categories |
+| `vocabulary.rs` | the model `KnownTags`, single-shot `list_all_tags` snapshot, then the categories |
 | `tag_style.rs` | `TagStyle` (a tag's own colour, else its category's, else the theme's; a tag with its own background takes no text colour from its category) and the contrast helpers for readable text |
 | `query_impact.rs` | whether a write refreshes the current query |
 | `tags.rs` | `normalize_tags` and `is_valid_tag` on the core's `utils/tags.rs` |

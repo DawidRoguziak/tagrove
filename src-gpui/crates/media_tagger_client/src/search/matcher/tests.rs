@@ -369,3 +369,140 @@ fn a_wrong_or_extra_first_query_character_is_not_highlighted() {
     assert_eq!(index.highlight(0, "kat"), [1..3]);
     assert_eq!(index.highlight(0, "xcat"), [0..3]);
 }
+
+/// Verifies the banded/prefiltered `TagIndex::search` produces the exact same
+/// ordered `(index, score)` results as an unoptimized reference Sellers DP across
+/// short, fuzzy, repeated-character, long-offset, and Unicode vocabularies.
+#[test]
+fn optimized_search_matches_reference_dp_exactly() {
+    use super::{score, Cell, FuzzyMatch, THRESHOLD};
+
+    fn ref_best_score(pattern: &[char], text: &[char]) -> Option<f64> {
+        let m = pattern.len();
+        let mut prev: Vec<Cell> = (0..=m)
+            .map(|row| Cell {
+                errors: row as u32,
+                start: 0,
+            })
+            .collect();
+        let mut curr = vec![
+            Cell {
+                errors: 0,
+                start: 0
+            };
+            m + 1
+        ];
+        let mut best: Option<f64> = None;
+        for (column, &c) in text.iter().enumerate() {
+            curr[0] = Cell {
+                errors: 0,
+                start: column as u32 + 1,
+            };
+            for row in 1..=m {
+                let diag = prev[row - 1];
+                let sub = Cell {
+                    errors: diag.errors + u32::from(pattern[row - 1] != c),
+                    start: if row == 1 { column as u32 } else { diag.start },
+                };
+                let skip_t = Cell {
+                    errors: prev[row].errors + 1,
+                    start: prev[row].start,
+                };
+                let skip_p = Cell {
+                    errors: curr[row - 1].errors + 1,
+                    start: curr[row - 1].start,
+                };
+                curr[row] = sub.better(skip_t).better(skip_p);
+            }
+            let end = curr[m];
+            let cand = score(end.errors, end.start, m);
+            if cand <= THRESHOLD && best.is_none_or(|b| cand < b) {
+                best = Some(cand);
+            }
+            std::mem::swap(&mut prev, &mut curr);
+        }
+        best
+    }
+
+    let mut vocab: Vec<String> = vec![
+        "a".into(),
+        "ab".into(),
+        "cat".into(),
+        "coat".into(),
+        "cbt".into(),
+        "cats".into(),
+        "xxcat".into(),
+        "żółw".into(),
+        "ŻÓŁW_długi_tag".into(),
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_cat".into(),
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb_cat".into(),
+        "land_scape_photo_2026".into(),
+        "zzzzzz".into(),
+        "zz_aa_zz".into(),
+        "東京_photo".into(),
+    ];
+    let parts = [
+        "cat", "dog", "land", "scape", "port", "rait", "sun", "set", "night", "macro", "żół",
+        "123", "xyz", "aaa", "bbb", "foo", "bar", "qux",
+    ];
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for _ in 0..800 {
+        let count = 1 + (next() as usize % 5);
+        let mut tag = String::new();
+        for p in 0..count {
+            if p > 0 {
+                tag.push(if next() % 2 == 0 { '_' } else { '-' });
+            }
+            tag.push_str(parts[next() as usize % parts.len()]);
+        }
+        vocab.push(tag);
+    }
+
+    let index = TagIndex::new(Arc::new(vocab.clone()));
+    let queries = [
+        "a",
+        "c",
+        "ca",
+        "at",
+        "cat",
+        "cbt",
+        "caxt",
+        "cats",
+        "land",
+        "lanscap",
+        "portrait",
+        "zzzzzz",
+        "aaaaaa",
+        "żółw",
+        "ółw",
+        "東京",
+        "xyz_123",
+        "nonexistent_tag_xyz",
+        "foo-bar-qux",
+    ];
+    for query in queries {
+        let pattern: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
+        let mut expected: Vec<FuzzyMatch> = vocab
+            .iter()
+            .enumerate()
+            .filter_map(|(i, tag)| {
+                let text: Vec<char> = tag.chars().flat_map(char::to_lowercase).collect();
+                ref_best_score(&pattern, &text).map(|s| FuzzyMatch { index: i, score: s })
+            })
+            .collect();
+        expected.sort_by(|a, b| a.score.total_cmp(&b.score).then(a.index.cmp(&b.index)));
+
+        for limit in [1, 5, 20, 100] {
+            let mut exp = expected.clone();
+            exp.truncate(limit);
+            let actual = index.search(query, limit, &Cancel::new()).unwrap();
+            assert_eq!(actual, exp, "mismatch for query={query:?} limit={limit}");
+        }
+    }
+}

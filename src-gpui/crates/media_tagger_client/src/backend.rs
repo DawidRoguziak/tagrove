@@ -291,6 +291,8 @@ pub trait Backend: Send + Sync + 'static {
     fn get_asset_summaries_by_ids(&self, asset_ids: Vec<i64>) -> BackendResult<Vec<AssetSummary>>;
     fn get_asset_details(&self, asset_id: i64) -> BackendResult<Option<AssetDetails>>;
     fn list_tags(&self, query: String, offset: i64, limit: i64) -> BackendResult<TagListPage>;
+    /// Every tag in the library in name order (`NOCASE`), in a single read.
+    fn list_all_tags(&self) -> BackendResult<Vec<TagInfo>>;
 
     // Tags, favorites and media groups.
 

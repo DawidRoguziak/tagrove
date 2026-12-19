@@ -480,6 +480,34 @@ fn list_tags_pages_the_vocabulary_and_filters_by_text() {
     assert_eq!((second.total, second.items.len()), (3, 1));
 }
 
+#[test]
+fn list_all_tags_returns_complete_sorted_vocabulary_with_definitions() {
+    let core = library(1);
+    let backend = core.backend();
+    let category = backend
+        .create_tag_category("Places".into(), Some(0x1122_33ff), None)
+        .unwrap();
+    let mut expected_names = Vec::with_capacity(250);
+    for i in 0..250usize {
+        let name = format!("t_{i:03}");
+        let cat = (i % 5 == 0).then_some(category.id);
+        let created = backend.create_tag(name.clone(), cat).unwrap();
+        if i == 0 {
+            backend
+                .update_tag_style(created.id, Some(0xaabb_ccff), None)
+                .unwrap();
+        }
+        expected_names.push(name);
+    }
+
+    let all = backend.list_all_tags().unwrap();
+    let names: Vec<String> = all.iter().map(|t| t.name.clone()).collect();
+    assert_eq!(names, expected_names);
+    assert_eq!(all[0].category_id, Some(category.id));
+    assert_eq!(all[0].text_color, Some(0xaabb_ccff));
+    assert_eq!(all[1].category_id, None);
+}
+
 // Tag definitions (tags v2).
 
 fn is_png(bytes: &[u8]) -> bool {

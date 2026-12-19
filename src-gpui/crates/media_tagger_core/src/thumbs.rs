@@ -1,7 +1,7 @@
 use std::{
     cell::RefCell,
     fs,
-    io::{BufReader, BufWriter, Read},
+    io::{BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Output, Stdio},
     thread,
@@ -449,11 +449,16 @@ pub fn render_image_thumb_as(
     Ok(choice)
 }
 
-fn write_jpeg_thumb(path: &Path, thumb: &image::RgbImage) -> anyhow::Result<()> {
-    let mut writer = BufWriter::with_capacity(32 * 1024, fs::File::create(path)?);
+fn write_jpeg_thumb_to<W: Write>(writer: W, thumb: &image::RgbImage) -> anyhow::Result<()> {
+    let mut writer = BufWriter::with_capacity(32 * 1024, writer);
     let mut encoder = image::codecs::jpeg::JpegEncoder::new(&mut writer);
     encoder.encode_image(thumb)?;
+    writer.flush()?;
     Ok(())
+}
+
+fn write_jpeg_thumb(path: &Path, thumb: &image::RgbImage) -> anyhow::Result<()> {
+    write_jpeg_thumb_to(fs::File::create(path)?, thumb)
 }
 
 thread_local! {
@@ -3310,5 +3315,33 @@ mod tests {
             assert_eq!(choice, FrameChoice::First);
             assert!(!is_flat_frame(&thumb));
         }
+    }
+
+    #[test]
+    fn write_jpeg_thumb_propagates_bufwriter_flush_errors() {
+        struct FailingWriter;
+        impl std::io::Write for FailingWriter {
+            fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::StorageFull,
+                    "simulated ENOSPC on flush",
+                ))
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        // A small RGB image encodes well under the 32 KiB BufWriter capacity, so
+        // JpegEncoder::encode_image only fills the buffer and never reaches the
+        // inner writer unless write_jpeg_thumb_to explicitly flushes it.
+        let thumb = image::RgbImage::from_pixel(4, 4, image::Rgb([120, 80, 40]));
+        let err = super::write_jpeg_thumb_to(FailingWriter, &thumb)
+            .expect_err("flush error must be surfaced instead of dropped");
+        assert!(
+            err.to_string().contains("simulated ENOSPC"),
+            "unexpected error: {err}"
+        );
     }
 }

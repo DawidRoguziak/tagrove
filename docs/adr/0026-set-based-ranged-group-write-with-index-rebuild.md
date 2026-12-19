@@ -1,9 +1,9 @@
 # 0026: A ranged media-group write is set-based, writes the new bucket's ordering keys itself, and rebuilds the group indexes when it changes a large part of the library
 
-- Status: Accepted
+- Status: Accepted; `GROUP_WRITE_INDEXES` expanded from three to four indexes by [ADR 0091](0091-favorites-sort-index-and-covering-excluded-tag-scans.md)
 - Date: 2026-11-11
 - Areas: database (media groups, sort keys, indexes), bulk selection, write-lock contention
-- Related: [database](../subsystems/database.md#gallery-and-media-group-ordering), [search, tags, and media groups](../subsystems/search-tags-and-media-groups.md#bulk-selection), [ADR 0004](0004-trigger-maintained-gallery-sort-keys.md), [ADR 0008](0008-selection-spec-resolved-in-rust.md), [ADR 0002](0002-backend-write-priority-and-scan-revisions.md)
+- Related: [database](../subsystems/database.md#gallery-and-media-group-ordering), [search, tags, and media groups](../subsystems/search-tags-and-media-groups.md#bulk-selection), [ADR 0004](0004-trigger-maintained-gallery-sort-keys.md), [ADR 0008](0008-selection-spec-resolved-in-rust.md), [ADR 0002](0002-backend-write-priority-and-scan-revisions.md), [ADR 0091](0091-favorites-sort-index-and-covering-excluded-tag-scans.md)
 
 ## Context
 

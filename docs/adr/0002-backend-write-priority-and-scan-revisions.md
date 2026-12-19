@@ -1,9 +1,9 @@
 # 0002: Prioritize user metadata writes and throttle scan revision bumps
 
-- Status: Accepted
+- Status: Accepted; unconditional final scan revision bump superseded by [ADR 0092](0092-zero-write-rescans-and-conditional-final-scan-revision.md)
 - Date: 2026-11-07
 - Areas: database pool, scanning, library revisions, thumbnails, workflow locks
-- Related: [database persistence](../subsystems/database.md), [scanning and indexing](../subsystems/scanning-and-indexing.md), [thumbnails](../subsystems/thumbnails.md), [system overview](../architecture/system-overview.md#in-process-locking-policy), plan stage 02 of the grid-performance plan (removed after the cutover; in Git history), [ADR 0001](0001-per-asset-metadata-write-queue.md)
+- Related: [database persistence](../subsystems/database.md), [scanning and indexing](../subsystems/scanning-and-indexing.md), [thumbnails](../subsystems/thumbnails.md), [system overview](../architecture/system-overview.md#in-process-locking-policy), plan stage 02 of the grid-performance plan (removed after the cutover; in Git history), [ADR 0001](0001-per-asset-metadata-write-queue.md), [ADR 0092](0092-zero-write-rescans-and-conditional-final-scan-revision.md)
 
 ## Context
 

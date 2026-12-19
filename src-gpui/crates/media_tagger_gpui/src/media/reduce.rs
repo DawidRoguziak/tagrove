@@ -77,8 +77,14 @@ pub fn declared(format: PictureFormat, bytes: &[u8]) -> Option<Declared> {
         PictureFormat::Png => still(image::ImageFormat::Png),
         PictureFormat::Jpeg => {
             // Ask zune-jpeg directly so we never copy the whole JPEG buffer just to
-            // inspect its SOF header (ADR 0051).
-            let mut decoder = zune_jpeg::JpegDecoder::new(Cursor::new(bytes));
+            // inspect its SOF header. Raise zune-jpeg's default 16,384 px dimension
+            // ceiling so sequential JPEGs up to `MAX_STREAMED_SIDE` whose SOF lies past
+            // `HEAD_BYTES` still reach `decode_plan` and `DecodePlan::Reduce`.
+            let options = zune_core::options::DecoderOptions::default()
+                .set_strict_mode(false)
+                .set_max_width(usize::MAX)
+                .set_max_height(usize::MAX);
+            let mut decoder = zune_jpeg::JpegDecoder::new_with_options(Cursor::new(bytes), options);
             decoder.decode_headers().ok()?;
             let (width, height) = decoder.dimensions()?;
             Some(Declared {
@@ -785,4 +791,73 @@ pub fn webp_first_frame(bytes: &[u8], budget: &DecodeBudget) -> Option<Bitmap> {
         height,
         bgra: image.into_raw(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use media_tagger_client::lightbox::{
+        decode_plan, DecodeBudget, DecodePlan, PictureFormat, Reduction,
+    };
+
+    use super::{declared, reduce, Declared};
+
+    fn jpeg_with_app1_prefix(width: u32, height: u32, app1_segments: usize) -> Vec<u8> {
+        let image = image::RgbImage::from_pixel(width, height, image::Rgb([40, 120, 200]));
+        let mut raw = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut raw, 50)
+            .encode_image(&image)
+            .expect("encode jpeg");
+        assert_eq!(&raw[..2], &[0xff, 0xd8]);
+
+        // Inject large APP1 metadata segments right after SOI so SOF lies past HEAD_BYTES (64 KiB).
+        let mut out = Vec::with_capacity(raw.len() + app1_segments * 40_004);
+        out.extend_from_slice(&raw[..2]);
+        for _ in 0..app1_segments {
+            let payload_len: u16 = 40_000;
+            out.extend_from_slice(&[0xff, 0xe1]);
+            out.extend_from_slice(&(payload_len + 2).to_be_bytes());
+            out.resize(out.len() + usize::from(payload_len), 0);
+        }
+        out.extend_from_slice(&raw[2..]);
+        out
+    }
+
+    #[test]
+    fn declared_accepts_jpegs_over_16384_px_so_decode_plan_reduces_them() {
+        // 20,000 x 16 and 16 x 20,000 both exceed zune-jpeg's default 16,384 px limit
+        // while staying within MAX_STREAMED_SIDE (65,535). Two 40 KiB APP1 segments push
+        // SOF beyond HEAD_BYTES (64 KiB) so FilePlan::Read routes through `declared`.
+        for (width, height) in [(20_000, 16), (16, 20_000)] {
+            let bytes = jpeg_with_app1_prefix(width, height, 2);
+            let info = declared(PictureFormat::Jpeg, &bytes)
+                .expect("sequential JPEG > 16,384 px must declare its size");
+            assert_eq!(
+                info,
+                Declared {
+                    size: (width, height),
+                    first_frame: None,
+                }
+            );
+            assert_eq!(
+                decode_plan(
+                    PictureFormat::Jpeg,
+                    Some(info.size),
+                    1,
+                    &DecodeBudget::LIGHTBOX
+                ),
+                DecodePlan::Reduce(Reduction::Scaled)
+            );
+            let reduced = reduce(
+                PictureFormat::Jpeg,
+                Cursor::new(&bytes),
+                &DecodeBudget::LIGHTBOX,
+                &|| true,
+            )
+            .expect("scaled JPEG decode should succeed");
+            assert_eq!(reduced.natural, (width, height));
+            assert!(DecodeBudget::LIGHTBOX.holds(reduced.bitmap.width, reduced.bitmap.height, 1));
+        }
+    }
 }

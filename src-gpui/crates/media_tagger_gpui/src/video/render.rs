@@ -346,7 +346,8 @@ impl Surface {
         }
     }
 
-    /// Like [`Self::frame`], checking out a recycled buffer from `frames` when available.
+    /// Like [`Self::frame`], checking out a recycled buffer from `frames` when a
+    /// replaced untaken or stale-session buffer is pooled (otherwise allocating fresh).
     fn frame_into(&self, frames: &FrameSlot, session: u64, width: u32, height: u32) -> VideoFrame {
         let border = edge_border(width, height);
         let needed =

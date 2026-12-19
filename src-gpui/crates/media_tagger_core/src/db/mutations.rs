@@ -637,7 +637,7 @@ const GROUP_INDEX_REBUILD_MIN_ROWS: i64 = 20_000;
 /// statements over it do the work: the new bucket's ordering keys are
 /// computed once and written with the group fields, only the buckets the rows
 /// leave are recomputed, and a write that changes a large part of the library
-/// rebuilds the three indexes it would otherwise update per row (ADR 0026).
+/// rebuilds the four indexes it would otherwise update per row (ADR 0026, ADR 0091).
 pub(crate) fn set_selection_media_group_in_tx(
     tx: &rusqlite::Transaction<'_>,
     asset_ids: &[i64],

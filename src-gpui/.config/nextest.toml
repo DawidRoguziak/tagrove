@@ -27,7 +27,7 @@ slow-timeout = { period = "5s", terminate-after = 2, grace-period = "1s" }
 [[profile.mutants.overrides]]
 # The core tests that wait on ffmpeg or bulk thumbnail jobs: one 15 s period, still inside
 # cargo-mutants' test timeout.
-filter = 'test(/bulk_enqueue_error_restores_limits|thumbs::tests::.*(system|video_tools|keyframe)|thumbnail_bulk::/)'
+filter = 'test(/bulk_enqueue_error_restores_limits|thumbs::tests::.*(system|video_tools|keyframe)|thumbnail_bulk::|video_duration::tests::native_parser_matches_ffprobe_across_generated_containers/)'
 slow-timeout = { period = "15s", terminate-after = 1, grace-period = "1s" }
 
 [test-groups]
@@ -78,5 +78,5 @@ threads-required = 2
 
 [[profile.default.overrides]]
 # Tests that run the real ffmpeg encoders.
-filter = 'test(/thumbs::tests::.*(system|video_tools|keyframe)|thumbnail_bulk::/)'
+filter = 'test(/thumbs::tests::.*(system|video_tools|keyframe)|thumbnail_bulk::|video_duration::tests::native_parser_matches_ffprobe_across_generated_containers/)'
 threads-required = 2

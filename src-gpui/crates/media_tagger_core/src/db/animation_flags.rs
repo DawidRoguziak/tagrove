@@ -442,4 +442,66 @@ mod tests {
         );
         assert_eq!(mark_still_unprobed_assets(&conn, 512).unwrap(), 0);
     }
+
+    #[test]
+    fn init_schema_rebuilds_colliding_animation_unprobed_index_from_backup() {
+        let conn = library();
+        upsert_scanned_asset(
+            &conn,
+            &asset(Path::new("/media/a.jpg"), "image"),
+            1,
+            "/media",
+            1,
+        )
+        .unwrap();
+
+        // Case 1: colliding index on a foreign table (as in a crafted/legacy backup).
+        conn.execute_batch(
+            "DROP INDEX idx_assets_animation_unprobed;
+             CREATE INDEX idx_assets_animation_unprobed ON tags(name);",
+        )
+        .unwrap();
+        assert!(
+            mark_still_unprobed_assets(&conn, 512).is_err(),
+            "INDEXED BY must reject a foreign-table index before init_schema heals it"
+        );
+        init_schema(&conn).unwrap();
+        assert_eq!(mark_still_unprobed_assets(&conn, 512).unwrap(), 1);
+        let (tbl, sql): (String, String) = conn
+            .query_row(
+                "SELECT tbl_name, sql FROM sqlite_schema
+                 WHERE type = 'index' AND name = 'idx_assets_animation_unprobed'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(tbl, "assets");
+        assert!(
+            sql.contains("WHERE kind = 'image' AND is_animated IS NULL"),
+            "{sql}"
+        );
+
+        // Case 2: colliding index on `assets` with a non-canonical definition.
+        conn.execute_batch(
+            "DROP INDEX idx_assets_animation_unprobed;
+             CREATE INDEX idx_assets_animation_unprobed ON assets(path);",
+        )
+        .unwrap();
+        init_schema(&conn).unwrap();
+        let (tbl, sql): (String, String) = conn
+            .query_row(
+                "SELECT tbl_name, sql FROM sqlite_schema
+                 WHERE type = 'index' AND name = 'idx_assets_animation_unprobed'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(tbl, "assets");
+        assert!(sql.contains("ON assets(id)"), "{sql}");
+        assert!(
+            sql.contains("WHERE kind = 'image' AND is_animated IS NULL"),
+            "{sql}"
+        );
+        assert_eq!(mark_still_unprobed_assets(&conn, 512).unwrap(), 0);
+    }
 }

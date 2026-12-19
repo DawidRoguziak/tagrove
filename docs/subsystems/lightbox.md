@@ -324,8 +324,10 @@ videos since epic E21 ([the video](#the-video)).
   running load gives up before its next step (reading, decoding) once its source is no longer
   shown, and the sources passed in between (a held arrow key) are never read. A read
   cannot be stopped and may never return (a mount that stopped answering): the read of the
-  shown source is waited for, with a spinner on the stage once it has taken a moment
-  (`lightbox-media-loading`), while the read of a source that is no longer shown is given up
+  shown source is waited for—during `StageContent::Pending`, non-video assets immediately
+  render the already-cached gallery thumbnail (`390 px`, when present in `Thumbnails`,
+  without `lightbox-media-image`) underneath the delayed spinner (`lightbox-media-loading`)
+  until the decoded original is ready—while the read of a source that is no longer shown is given up
   after `READ_DEADLINE` (10 s), so the next picture is loaded. The reads given up are
   bounded (`reads_allowed`: one background thread stays free, three reads at most); beyond
   that the shown source waits for one of them to return. The
@@ -362,14 +364,24 @@ videos since epic E21 ([the video](#the-video)).
   two of a turned picture within the budget. A decoder that panics on what a file holds
   does not take the application down: `Originals` catches the panic where it hands the
   read and the decode to the background executor, and the stage shows the media error.
-- **The sizes a decode is planned by**
-  ([ADR 0051](../adr/0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md)).
-  GPUI's decoders allocate by their own reading of a file before they read a pixel. Bytes
+- **The sizes a decode is planned by and direct JPEG decoding**
+  ([ADR 0051](../adr/0051-gpui-lightbox-plans-a-decode-by-what-its-decoder-declares.md),
+  [ADR 0093](../adr/0093-direct-zune-jpeg-decoding-in-gpui-lightbox.md)).
+  Decoders allocate by their own reading of a file before they read a pixel. Bytes
   that are about to be decoded are therefore planned by what that decoder declares
-  (`media::reduce::declared` builds it as GPUI does and asks it), not by a second reading:
-  a header reader of our own and a decoder can find two sizes in one file (GPUI's JPEG
+  (`media::reduce::declared`), not by a second reading:
+  a header reader of our own and a decoder can find two sizes in one file (the JPEG
   decoder gives a restart marker a length and skips what follows; a frame header put there
-  is read by the one and not by the other). The first frame of a GIF counts with the size
+  is read by the one and not by the other). For PNG, BMP, WebP, and GIF, `declared` builds
+  the decoder as GPUI does and asks it; for JPEG, `declared` asks `zune-jpeg` directly
+  without copying the compressed buffer, with lenient parsing (`set_strict_mode(false)`) and
+  raised dimension limits (`usize::MAX`) so sequential JPEGs larger than 16,384 px (up to
+  `MAX_STREAMED_SIDE = 65,535`) whose SOF marker lies past `HEAD_BYTES` still reach
+  `DecodePlan::Reduce(Reduction::Scaled)`. On `DecodePlan::Whole`, common JPEGs (`YCbCr`,
+  `RGB`, `Luma`) also decode directly via `reduce::decode_whole_jpeg` (`zune-jpeg` SIMD
+  with in-place RGBA R↔B swap or 32×32 cache-blocked RGB→BGRA EXIF quarter-turns, avoiding
+  `image`'s buffer copy and GPUI's `SmallVec` frame clone), falling back to GPUI's decoder
+  only for uncommon color spaces such as CMYK/YCCK. The first frame of a GIF counts with the size
   its own descriptor declares (`gif_plan`): GPUI's decoder would allocate the frame at that
   size, up to 65,535 a side, whatever the screen, so a frame the budget does not hold is
   decoded row by row, cut to the screen, and a file that does not hold the rows it declares
@@ -379,9 +391,10 @@ videos since epic E21 ([the video](#the-video)).
   whole decode takes for a moment: beside the file's bytes GPUI's decoders take at most
   3.0 GiB for a PNG (16 bits a channel with an EXIF quarter turn; 2.25 GiB without the turn),
   2.44 GiB for a GIF (a first frame that is not exactly its screen), 2.25 GiB for a WebP (an
-  animation of one frame), 2.06 GiB for a JPEG (progressive, four components) and 1.5 GiB
-  for a BMP and at the end of every still, which GPUI copies once; a crafted WebP takes
-  about 0.4 GiB whatever its size. The sources and the measurement are in ADR 0051.
+  animation of one frame), 2.06 GiB for a JPEG on GPUI's fallback path (progressive, four
+  components) and 1.5 GiB for a BMP and at the end of every GPUI-decoded still, which GPUI
+  copies once; a crafted WebP takes about 0.4 GiB whatever its size. The sources and the
+  measurement are in ADR 0051 and ADR 0093.
 - **The size the viewer uses** is the size of the picture in its file (`Originals::size`),
   not the number of pixels decoded (`Originals::pixel_size`): the fit, the zoom factor (1 to
   12 times the fitted size; a transient `mono_sm` percentage badge appears in the Action Rail

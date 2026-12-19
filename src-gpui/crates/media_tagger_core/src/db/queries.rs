@@ -787,14 +787,15 @@ impl ExcludedIdSet {
 
     #[inline(always)]
     fn contains(&self, id: i64) -> bool {
-        if id >= 0 {
+        if (0..=MAX_BITSET_ASSET_ID).contains(&id) {
             let idx = id as usize;
             let word = idx >> 6;
-            if let Some(&bits) = self.bits.get(word) {
-                return (bits & (1u64 << (idx & 63))) != 0;
-            }
+            self.bits
+                .get(word)
+                .is_some_and(|&bits| (bits & (1u64 << (idx & 63))) != 0)
+        } else {
+            !self.overflow.is_empty() && self.overflow.contains(&id)
         }
-        !self.overflow.is_empty() && self.overflow.contains(&id)
     }
 }
 
@@ -1329,4 +1330,42 @@ pub(super) fn parse_asset_summary_row(row: &rusqlite::Row<'_>) -> rusqlite::Resu
         media_group_key: row.get(12)?,
         media_group_order: row.get(13)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExcludedIdSet, MAX_BITSET_ASSET_ID};
+
+    #[test]
+    fn excluded_id_set_handles_overflow_in_boundary_word() {
+        let mut set = ExcludedIdSet::empty();
+        assert!(set.is_empty());
+        let boundary = MAX_BITSET_ASSET_ID;
+        assert_eq!(boundary % 64, 0);
+
+        // Inserting MAX_BITSET_ASSET_ID allocates word `boundary >> 6` (bit 0).
+        // IDs boundary+1..=boundary+63 map to the same word index but live in `overflow`.
+        set.insert(boundary);
+        set.insert(-1);
+        for id in (boundary + 1)..=(boundary + 63) {
+            if id % 2 == 1 {
+                set.insert(id);
+            }
+        }
+        set.insert(boundary + 64);
+
+        assert!(!set.is_empty());
+        assert!(set.contains(boundary));
+        assert!(set.contains(-1));
+        assert!(!set.contains(-2));
+        for id in (boundary + 1)..=(boundary + 63) {
+            assert_eq!(
+                set.contains(id),
+                id % 2 == 1,
+                "boundary overflow id {id} lookup mismatch"
+            );
+        }
+        assert!(set.contains(boundary + 64));
+        assert!(!set.contains(boundary + 65));
+    }
 }

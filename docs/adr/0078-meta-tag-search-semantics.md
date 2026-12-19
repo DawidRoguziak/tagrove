@@ -1,9 +1,9 @@
 # 0078: Meta-tag search semantics
 
-- Status: Accepted
+- Status: Accepted; covering excluded-tag anti-join moved to Rust `ExcludedIdSet` by [ADR 0091](0091-favorites-sort-index-and-covering-excluded-tag-scans.md)
 - Date: 2026-12-05
 - Areas: database, query sessions, search, client query impact
-- Related: [database](../subsystems/database.md#filter-semantics), [search, tags and media groups](../subsystems/search-tags-and-media-groups.md#meta-tags-in-search), [library query and gallery](../subsystems/library-query-and-gallery.md#the-query-model), plan [tags v2](../plans/tags-v2/README.md) (stage 3), [ADR 0004](0004-trigger-maintained-gallery-sort-keys.md), [ADR 0076](0076-tag-definitions-schema-version-4-and-the-orphan-rule.md), [ADR 0077](0077-tag-definitions-on-the-backend-port.md)
+- Related: [database](../subsystems/database.md#filter-semantics), [search, tags and media groups](../subsystems/search-tags-and-media-groups.md#meta-tags-in-search), [library query and gallery](../subsystems/library-query-and-gallery.md#the-query-model), plan [tags v2](../plans/tags-v2/README.md) (stage 3), [ADR 0004](0004-trigger-maintained-gallery-sort-keys.md), [ADR 0076](0076-tag-definitions-schema-version-4-and-the-orphan-rule.md), [ADR 0077](0077-tag-definitions-on-the-backend-port.md), [ADR 0091](0091-favorites-sort-index-and-covering-excluded-tag-scans.md)
 
 ## Context
 

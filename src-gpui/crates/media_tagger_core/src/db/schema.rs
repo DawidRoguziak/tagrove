@@ -951,6 +951,12 @@ fn assets_has_column(conn: &Connection, name: &str) -> anyhow::Result<bool> {
     )?)
 }
 
+const ANIMATION_UNPROBED_INDEX_SQL: &str = "CREATE INDEX idx_assets_animation_unprobed ON assets(id) WHERE kind = 'image' AND is_animated IS NULL";
+
+fn normalize_sql_whitespace(sql: &str) -> String {
+    sql.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// `is_animated` (ADR 0067): whether a picture of kind `image` (a PNG or a WebP)
 /// is animated, read from its header by the indexer or the backfill
 /// (`usecases::assets::backfill_animation_flags_service`); 0 for every other
@@ -958,6 +964,10 @@ fn assets_has_column(conn: &Connection, name: &str) -> anyhow::Result<bool> {
 /// Nullable and added without a new `performance_schema_version`, so older builds and
 /// their backup validation take a database that has it. The partial index keeps
 /// finding the rows the backfill has yet to read a bounded search.
+///
+/// Because `mark_still_unprobed_assets` forces `INDEXED BY idx_assets_animation_unprobed`,
+/// any colliding index of that name (for example from a restored backup on another table
+/// or with a non-canonical definition) is dropped and recreated here.
 pub(super) fn ensure_assets_is_animated_column(conn: &Connection) -> anyhow::Result<()> {
     if !assets_has_column(conn, "is_animated")? {
         conn.execute(
@@ -965,11 +975,26 @@ pub(super) fn ensure_assets_is_animated_column(conn: &Connection) -> anyhow::Res
             [],
         )?;
     }
-    conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_assets_animation_unprobed ON assets(id)
-         WHERE kind = 'image' AND is_animated IS NULL",
-        [],
-    )?;
+    let existing: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT tbl_name, sql FROM sqlite_schema
+             WHERE type = 'index' AND name = 'idx_assets_animation_unprobed'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let matches_canonical = existing.as_ref().is_some_and(|(tbl_name, sql)| {
+        tbl_name == "assets"
+            && sql
+                .as_deref()
+                .is_some_and(|s| normalize_sql_whitespace(s) == ANIMATION_UNPROBED_INDEX_SQL)
+    });
+    if !matches_canonical {
+        if existing.is_some() {
+            conn.execute("DROP INDEX IF EXISTS idx_assets_animation_unprobed", [])?;
+        }
+        conn.execute(ANIMATION_UNPROBED_INDEX_SQL, [])?;
+    }
     Ok(())
 }
 
@@ -1339,9 +1364,9 @@ const GROUP_WRITE_INDEXES: [(&str, &str); 4] = [
 ];
 
 /// Runs `write` with the group-write indexes dropped and recreates them
-/// afterwards, all inside the caller's transaction (ADR 0026).
+/// afterwards, all inside the caller's transaction (ADR 0026, ADR 0091).
 ///
-/// Maintaining these three indexes costs about 2 µs per changed row and index
+/// Maintaining these four indexes costs about 2 µs per changed row and index
 /// even with a warm cache, and far more once the dirty pages outgrow the page
 /// cache; rebuilding one by sorting costs about 0.5 s per 1,000,000 rows. A
 /// write that changes a large part of the library is therefore cheaper with

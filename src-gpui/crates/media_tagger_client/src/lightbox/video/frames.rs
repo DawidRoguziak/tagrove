@@ -87,8 +87,10 @@ const FRAME_BUFFER_POOL_LIMIT: usize = 3;
 #[derive(Default)]
 struct SlotState {
     frame: Option<VideoFrame>,
-    /// Up to [`FRAME_BUFFER_POOL_LIMIT`] recycled BGRA buffers ready for the render
-    /// thread to reuse instead of re-allocating 8–32 MiB per frame.
+    /// Up to [`FRAME_BUFFER_POOL_LIMIT`] recycled BGRA buffers from frames that never
+    /// became a `gpui::RenderImage` (untaken frames replaced in the slot during UI lag
+    /// or bursts, and discarded stale-session frames). Displayed frames move their
+    /// `Vec<u8>` into `gpui::RenderImage`, which does not expose buffer extraction.
     pool: Vec<Vec<u8>>,
     /// A wake was raised for the waiting frame and it has not been taken since.
     wake_owed: bool,
@@ -171,8 +173,15 @@ impl FrameSlot {
     }
 
     /// Drops a waiting frame of a session other than `session`.
+    /// When `session` is `None` (playback closed), drops any waiting frame without
+    /// recycling and clears the buffer pool so idle sessions do not pin memory.
     pub fn retain_session(&self, session: Option<u64>) {
         let mut state = self.state();
+        if session.is_none() {
+            state.frame = None;
+            state.pool.clear();
+            return;
+        }
         if state
             .frame
             .as_ref()
@@ -184,25 +193,27 @@ impl FrameSlot {
         }
     }
 
-    /// Checks out a pooled buffer sized for at least `min_capacity` bytes, or
-    /// allocates a new one if no pooled buffer fits.
+    /// Checks out a pooled buffer sized for at least `min_capacity` bytes (and at most
+    /// `2 * min_capacity`), or returns an empty `Vec` after clearing mismatched pooled
+    /// buffers if none fit.
     pub fn checkout_buffer(&self, min_capacity: usize) -> Vec<u8> {
         let mut state = self.state();
+        let max_capacity = min_capacity.saturating_mul(2);
         if let Some(pos) = state
             .pool
             .iter()
-            .position(|buf| buf.capacity() >= min_capacity && buf.capacity() <= min_capacity * 2)
+            .position(|buf| buf.capacity() >= min_capacity && buf.capacity() <= max_capacity)
         {
             return state.pool.swap_remove(pos);
         }
-        // Discard stale buffers from a different resolution so we do not hold old sizes.
-        if !state.pool.is_empty() && state.pool.iter().all(|buf| buf.capacity() < min_capacity) {
-            state.pool.clear();
-        }
+        // Discard stale buffers from a different resolution (either undersized or
+        // oversized) so we do not pin old allocations or block new sizes from pooling.
+        state.pool.clear();
         Vec::new()
     }
 
-    /// Returns a no-longer-needed BGRA buffer to the bounded pool.
+    /// Returns an unused BGRA buffer (for example from a discarded stale-session frame)
+    /// to the bounded pool.
     pub fn recycle_buffer(&self, buf: Vec<u8>) {
         self.state().recycle(buf);
     }
@@ -297,5 +308,47 @@ mod tests {
         assert!(!no_rows.is_well_formed());
         assert!(!VideoFrame::filled(1, 0, 3, [0; 4]).is_well_formed());
         assert!(VideoFrame::filled(1, 3, 1, [0; 4]).is_well_formed());
+    }
+
+    #[test]
+    fn checkout_buffer_evicts_oversized_buffers_on_downsize() {
+        let slot = FrameSlot::new();
+        // 4K vs 720p is a 9x pixel ratio; use scaled capacities with the same ratio.
+        let large_cap = 9 * 4096;
+        let small_cap = 4096;
+        for _ in 0..super::FRAME_BUFFER_POOL_LIMIT {
+            slot.recycle_buffer(Vec::with_capacity(large_cap));
+        }
+
+        // Downsizing misses the oversized buffers and evicts all of them.
+        let miss = slot.checkout_buffer(small_cap);
+        assert_eq!(miss.capacity(), 0);
+        assert!(slot.state().pool.is_empty());
+
+        // Subsequent smaller buffers can now enter the pool and be reused.
+        let small = Vec::with_capacity(small_cap);
+        let small_ptr = small.as_ptr();
+        slot.recycle_buffer(small);
+        let reused = slot.checkout_buffer(small_cap);
+        assert_eq!(reused.as_ptr(), small_ptr);
+
+        // Large min_capacity values must not overflow min_capacity * 2.
+        slot.recycle_buffer(Vec::with_capacity(small_cap));
+        assert_eq!(slot.checkout_buffer(usize::MAX).capacity(), 0);
+        assert!(slot.state().pool.is_empty());
+    }
+
+    #[test]
+    fn retain_session_none_drops_waiting_frame_without_recycling_and_clears_pool() {
+        let slot = FrameSlot::new();
+        slot.recycle_buffer(Vec::with_capacity(8192));
+        slot.publish(VideoFrame::filled(1, 16, 16, [1, 2, 3, 0xff]));
+        assert!(slot.has_frame());
+
+        slot.retain_session(None);
+
+        assert!(!slot.has_frame());
+        assert!(slot.state().pool.is_empty());
+        assert_eq!(slot.checkout_buffer(1024).capacity(), 0);
     }
 }

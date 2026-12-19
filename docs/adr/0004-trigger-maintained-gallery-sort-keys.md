@@ -1,9 +1,9 @@
 # 0004: Trigger-maintained gallery sort keys with an exact filtered order
 
-- Status: Accepted
+- Status: Accepted; tag filter statement superseded by [ADR 0078](0078-meta-tag-search-semantics.md); covering favorites/excluded-tag scans extended by [ADR 0091](0091-favorites-sort-index-and-covering-excluded-tag-scans.md)
 - Date: 2026-11-07
 - Areas: database schema, query semantics, scanning, CSV import, backup/restore
-- Related: [database persistence](../subsystems/database.md), [library query and gallery](../subsystems/library-query-and-gallery.md), [data safety and portability](../subsystems/data-safety-and-portability.md), plan stage 03 of the grid-performance plan (removed after the cutover; in Git history), [ADR 0002](0002-backend-write-priority-and-scan-revisions.md), [ADR 0026](0026-set-based-ranged-group-write-with-index-rebuild.md)
+- Related: [database persistence](../subsystems/database.md), [library query and gallery](../subsystems/library-query-and-gallery.md), [data safety and portability](../subsystems/data-safety-and-portability.md), plan stage 03 of the grid-performance plan (removed after the cutover; in Git history), [ADR 0002](0002-backend-write-priority-and-scan-revisions.md), [ADR 0026](0026-set-based-ranged-group-write-with-index-rebuild.md), [ADR 0078](0078-meta-tag-search-semantics.md), [ADR 0091](0091-favorites-sort-index-and-covering-excluded-tag-scans.md)
 
 ## Context
 

@@ -36,7 +36,8 @@ const SCAN_REVISION_INTERVAL: Duration = Duration::from_secs(1);
 /// Query sessions and duplicate snapshots live only in process memory, so the
 /// revision has to move before readers can observe new rows for long, not with
 /// every commit. The first batch bumps at once, later batches at most once per
-/// interval, and the scan always bumps when it ends or fails.
+/// interval, and the scan bumps when it ends or fails if any committed batch
+/// remains uncovered (ADR 0092).
 #[derive(Debug)]
 struct ScanRevisionThrottle {
     interval: Duration,
@@ -147,14 +148,15 @@ impl SeenAssetIds {
 
     #[inline(always)]
     fn contains(&self, id: i64) -> bool {
-        if id >= 0 {
+        if (0..=MAX_SEEN_BITSET_ID).contains(&id) {
             let idx = id as usize;
             let word = idx >> 6;
-            if let Some(&bits) = self.bits.get(word) {
-                return (bits & (1u64 << (idx & 63))) != 0;
-            }
+            self.bits
+                .get(word)
+                .is_some_and(|&bits| (bits & (1u64 << (idx & 63))) != 0)
+        } else {
+            !self.overflow.is_empty() && self.overflow.contains(&id)
         }
-        !self.overflow.is_empty() && self.overflow.contains(&id)
     }
 }
 
@@ -783,9 +785,15 @@ mod tests {
         drop(writer);
         assert_eq!(revision(&runtime), before + 1);
 
-        // The success path always bumps, and Drop then has nothing to do.
+        // The success path bumps when an uncovered commit exists, and Drop then has nothing to do.
         let mut writer = super::ScanWriter::new(&permit, super::SCAN_DB_BATCH_SIZE).unwrap();
         writer.revisions.committed(false, std::time::Instant::now());
+        writer.finish().unwrap();
+        drop(writer);
+        assert_eq!(revision(&runtime), before + 2);
+
+        // No-op scan with zero uncovered commits leaves the revision untouched.
+        let mut writer = super::ScanWriter::new(&permit, super::SCAN_DB_BATCH_SIZE).unwrap();
         writer.finish().unwrap();
         drop(writer);
         assert_eq!(revision(&runtime), before + 2);
@@ -1310,5 +1318,36 @@ mod tests {
             super::scan_roots(std::slice::from_ref(&outer_str), &state, &permit, &noop).unwrap();
         assert_eq!(prune_outer.removed, 1);
         assert!(revision(&runtime) > rev_after_first);
+    }
+
+    #[test]
+    fn seen_asset_ids_handles_overflow_in_boundary_word() {
+        let mut seen = super::SeenAssetIds::default();
+        let boundary = super::MAX_SEEN_BITSET_ID;
+        assert_eq!(boundary % 64, 0);
+
+        // Inserting MAX_SEEN_BITSET_ID allocates word `boundary >> 6` (bit 0).
+        // IDs boundary+1..=boundary+63 map to the same word index but live in `overflow`.
+        seen.insert(boundary);
+        seen.insert(-1);
+        for id in (boundary + 1)..=(boundary + 63) {
+            if id % 2 == 1 {
+                seen.insert(id);
+            }
+        }
+        seen.insert(boundary + 64);
+
+        assert!(seen.contains(boundary));
+        assert!(seen.contains(-1));
+        assert!(!seen.contains(-2));
+        for id in (boundary + 1)..=(boundary + 63) {
+            assert_eq!(
+                seen.contains(id),
+                id % 2 == 1,
+                "boundary overflow id {id} lookup mismatch"
+            );
+        }
+        assert!(seen.contains(boundary + 64));
+        assert!(!seen.contains(boundary + 65));
     }
 }

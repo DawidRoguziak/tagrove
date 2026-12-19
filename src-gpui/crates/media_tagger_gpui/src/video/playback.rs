@@ -209,6 +209,10 @@ impl VideoPlayback {
     }
 
     /// Takes the newest frame of the slot, if it is the session's.
+    ///
+    /// Stale-session or malformed frames return their BGRA buffer to the slot's pool;
+    /// displayed frames move `frame.bgra` into `gpui::RenderImage`, which does not
+    /// expose buffer extraction for normal-playback recycling.
     fn take_frame(&mut self) -> bool {
         let Some(frame) = self.frames.take() else {
             return false;

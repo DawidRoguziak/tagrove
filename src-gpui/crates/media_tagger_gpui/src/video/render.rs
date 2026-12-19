@@ -426,11 +426,10 @@ pub fn opaque_rows_into(
         return;
     }
 
-    let mut dst_row_idx = 0usize;
     let rows = std::iter::repeat_n(0, border)
         .chain(0..height)
         .chain(std::iter::repeat_n(height - 1, border));
-    for y in rows {
+    for (dst_row_idx, y) in rows.enumerate() {
         let s = &source[y * stride..y * stride + row];
         let d = &mut out[dst_row_idx * out_row..(dst_row_idx + 1) * out_row];
         let left_px = [s[0], s[1], s[2], 0xff];
@@ -446,7 +445,6 @@ pub fn opaque_rows_into(
             d[cursor..cursor + 4].copy_from_slice(&right_px);
             cursor += 4;
         }
-        dst_row_idx += 1;
     }
 }
 

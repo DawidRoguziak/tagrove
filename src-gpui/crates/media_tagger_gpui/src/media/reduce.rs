@@ -260,9 +260,9 @@ fn apply_orientation_bgra(
                             for y in ty..y_end {
                                 let dst_x = y;
                                 let src_row = &src_px[y * w..y * w + w];
-                                for x in tx..x_end {
+                                for (x, &px) in (tx..x_end).zip(&src_row[tx..x_end]) {
                                     let dst_y = w - 1 - x;
-                                    dst_px[dst_y * dst_w + dst_x] = src_row[x];
+                                    dst_px[dst_y * dst_w + dst_x] = px;
                                 }
                             }
                         }
@@ -290,9 +290,9 @@ fn apply_orientation_bgra(
                             for y in ty..y_end {
                                 let dst_x = h - 1 - y;
                                 let src_row = &src_px[y * w..y * w + w];
-                                for x in tx..x_end {
+                                for (x, &px) in (tx..x_end).zip(&src_row[tx..x_end]) {
                                     let dst_y = w - 1 - x;
-                                    dst_px[dst_y * dst_w + dst_x] = src_row[x];
+                                    dst_px[dst_y * dst_w + dst_x] = px;
                                 }
                             }
                         }

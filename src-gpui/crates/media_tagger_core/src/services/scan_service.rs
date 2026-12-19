@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::{mpsc, Arc, Mutex},
     thread,
@@ -109,11 +110,51 @@ impl<'a> ScanWriter<'a> {
         rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)
     }
 
-    /// The unconditional bump after all roots; its failure fails the scan.
+    /// Bumps the library revision if any committed batch is still uncovered;
+    /// a no-op rescan with no query-visible changes leaves the revision untouched.
     fn finish(&mut self) -> AppResult<()> {
-        db::bump_library_revision(&self.conn)?;
-        self.revisions.committed(true, Instant::now());
+        if self.revisions.unbumped_commits {
+            db::bump_library_revision(&self.conn)?;
+            self.revisions.committed(true, Instant::now());
+        }
         Ok(())
+    }
+}
+
+/// Compact in-memory set of asset IDs seen under the current scan root, backed
+/// by a dense bitset for ordinary positive IDs and a `HashSet` overflow.
+#[derive(Default)]
+struct SeenAssetIds {
+    bits: Vec<u64>,
+    overflow: HashSet<i64>,
+}
+
+const MAX_SEEN_BITSET_ID: i64 = 32_000_000;
+
+impl SeenAssetIds {
+    fn insert(&mut self, id: i64) {
+        if (0..=MAX_SEEN_BITSET_ID).contains(&id) {
+            let idx = id as usize;
+            let word = idx >> 6;
+            if word >= self.bits.len() {
+                self.bits.resize(word + 1, 0);
+            }
+            self.bits[word] |= 1u64 << (idx & 63);
+        } else {
+            self.overflow.insert(id);
+        }
+    }
+
+    #[inline(always)]
+    fn contains(&self, id: i64) -> bool {
+        if id >= 0 {
+            let idx = id as usize;
+            let word = idx >> 6;
+            if let Some(&bits) = self.bits.get(word) {
+                return (bits & (1u64 << (idx & 63))) != 0;
+            }
+        }
+        !self.overflow.is_empty() && self.overflow.contains(&id)
     }
 }
 
@@ -190,6 +231,7 @@ fn scan_roots_in_batches(
     let mut indexed = 0usize;
     let mut removed = 0usize;
     let mut failed = 0usize;
+    let mut total_db_writes = 0usize;
     let mut completion = ScanCompletion::Complete;
     let mut writer = ScanWriter::new(permit, batch_size)?;
 
@@ -251,7 +293,8 @@ fn scan_roots_in_batches(
         }
         drop(result_sender);
 
-        let mut unchanged_ids = Vec::<i64>::new();
+        let mut missing_mapping_ids = Vec::<i64>::new();
+        let mut seen_ids = SeenAssetIds::default();
         let mut unchanged_count = 0usize;
         let mut queued = 0usize;
         let mut discovery_failures = 0usize;
@@ -292,8 +335,10 @@ fn scan_roots_in_batches(
                     &mut writer,
                     &mut discovery_batch,
                     &task_sender,
-                    &mut unchanged_ids,
+                    &mut seen_ids,
+                    &mut missing_mapping_ids,
                     &mut unchanged_count,
+                    &mut total_db_writes,
                     &mut queued,
                     root_str,
                     generation,
@@ -302,6 +347,7 @@ fn scan_roots_in_batches(
                     &mut writer,
                     &result_receiver,
                     &mut pending_writes,
+                    &mut seen_ids,
                     &mut completed_changed,
                     &mut changed_indexed,
                     &mut changed_failed,
@@ -330,8 +376,10 @@ fn scan_roots_in_batches(
             &mut writer,
             &mut discovery_batch,
             &task_sender,
-            &mut unchanged_ids,
+            &mut seen_ids,
+            &mut missing_mapping_ids,
             &mut unchanged_count,
+            &mut total_db_writes,
             &mut queued,
             root_str,
             generation,
@@ -340,6 +388,7 @@ fn scan_roots_in_batches(
             &mut writer,
             &result_receiver,
             &mut pending_writes,
+            &mut seen_ids,
             &mut completed_changed,
             &mut changed_indexed,
             &mut changed_failed,
@@ -349,11 +398,11 @@ fn scan_roots_in_batches(
         )?;
         drop(task_sender);
 
-        if !unchanged_ids.is_empty() {
+        if !missing_mapping_ids.is_empty() {
             writer.yield_to_user_writes();
-            db::touch_scan_root_assets(&writer.conn, &unchanged_ids, root_str, generation)?;
-            unchanged_count += unchanged_ids.len();
-            unchanged_ids.clear();
+            db::touch_scan_root_assets(&writer.conn, &missing_mapping_ids, root_str, generation)?;
+            total_db_writes += missing_mapping_ids.len();
+            missing_mapping_ids.clear();
         }
         while completed_changed < queued {
             let result = result_receiver
@@ -363,6 +412,7 @@ fn scan_roots_in_batches(
                 &mut writer,
                 result,
                 &mut pending_writes,
+                &mut seen_ids,
                 &mut completed_changed,
                 &mut changed_indexed,
                 &mut changed_failed,
@@ -385,8 +435,14 @@ fn scan_roots_in_batches(
                 );
             }
         }
-        changed_indexed +=
-            flush_scan_batch(&mut writer, &mut pending_writes, root_str, generation)?;
+        changed_indexed += flush_scan_batch(
+            &mut writer,
+            &mut pending_writes,
+            &mut seen_ids,
+            root_str,
+            generation,
+        )?;
+        total_db_writes += changed_indexed;
         indexed += unchanged_count + changed_indexed;
         failed += discovery.traversal_errors + discovery_failures + changed_failed;
 
@@ -400,13 +456,24 @@ fn scan_roots_in_batches(
         let root_scan_complete =
             discovery.is_complete() && discovery_failures == 0 && changed_failed == 0;
         if root_scan_complete {
-            writer.yield_to_user_writes();
-            let removed_for_root =
-                db::prune_completed_scan_root_generation(&writer.conn, root_str, generation)?;
-            if removed_for_root > 0 {
-                // The prune bumped inside its own transaction.
-                writer.revisions.committed(true, Instant::now());
-            }
+            let existing_root_ids = db::list_scan_root_asset_ids(&writer.conn, root_str)?;
+            let stale_asset_ids: Vec<i64> = existing_root_ids
+                .into_iter()
+                .filter(|&id| !seen_ids.contains(id))
+                .collect();
+            let removed_for_root = if stale_asset_ids.is_empty() {
+                0
+            } else {
+                writer.yield_to_user_writes();
+                let removed_now =
+                    db::prune_scan_root_asset_ids(&writer.conn, root_str, &stale_asset_ids)?;
+                total_db_writes += stale_asset_ids.len();
+                if removed_now > 0 {
+                    // The prune bumped inside its own transaction.
+                    writer.revisions.committed(true, Instant::now());
+                }
+                removed_now
+            };
             removed += removed_for_root;
             let _ = emit_progress(
                 app,
@@ -437,7 +504,9 @@ fn scan_roots_in_batches(
     }
 
     writer.finish()?;
-    db::optimize(&writer.conn)?;
+    if total_db_writes > 0 {
+        db::optimize(&writer.conn)?;
+    }
     if std::env::var_os("MEDIATAGGER_PERF").is_some() {
         eprintln!(
             "[perf] name=scan elapsed_ms={} indexed={indexed} removed={removed} failed={failed} revision_bumps={} user_write_yields={} yield_ms={}",
@@ -468,8 +537,10 @@ fn dispatch_discovery_batch(
     writer: &mut ScanWriter<'_>,
     batch: &mut Vec<(PathBuf, String, indexer::FileFingerprint)>,
     sender: &mpsc::SyncSender<(PathBuf, String, indexer::FileFingerprint)>,
-    unchanged_ids: &mut Vec<i64>,
+    seen_ids: &mut SeenAssetIds,
+    missing_mapping_ids: &mut Vec<i64>,
     unchanged_count: &mut usize,
+    total_db_writes: &mut usize,
     queued: &mut usize,
     root: &str,
     generation: i64,
@@ -481,30 +552,32 @@ fn dispatch_discovery_batch(
         .iter()
         .map(|(path, _, _)| path.to_string_lossy().to_string())
         .collect::<Vec<_>>();
-    let existing = db::list_asset_fingerprints_by_paths(&writer.conn, &paths)?;
+    let existing = db::list_asset_fingerprints_for_root_paths(&writer.conn, root, &paths)?;
     for (path, kind, fingerprint) in batch.drain(..) {
         let path_text = path.to_string_lossy().to_string();
-        let current = existing.get(&path_text);
-        if current.is_some_and(|value| {
-            value.kind == kind
-                && value.size_bytes == fingerprint.size_bytes
-                && value.modified_at_ns == fingerprint.modified_at_ns
-        }) {
-            if let Some(current) = current {
-                unchanged_ids.push(current.id);
+        if let Some((current, mapped_to_root)) = existing.get(&path_text) {
+            if current.kind == kind
+                && current.size_bytes == fingerprint.size_bytes
+                && current.modified_at_ns == fingerprint.modified_at_ns
+            {
+                seen_ids.insert(current.id);
+                *unchanged_count += 1;
+                if !mapped_to_root {
+                    missing_mapping_ids.push(current.id);
+                }
+                continue;
             }
-        } else {
-            sender
-                .send((path, kind, fingerprint))
-                .map_err(|e| anyhow::anyhow!("scan task queue disconnected: {e}"))?;
-            *queued += 1;
         }
+        sender
+            .send((path, kind, fingerprint))
+            .map_err(|e| anyhow::anyhow!("scan task queue disconnected: {e}"))?;
+        *queued += 1;
     }
-    if unchanged_ids.len() >= writer.batch_size {
+    if missing_mapping_ids.len() >= writer.batch_size {
         writer.yield_to_user_writes();
-        db::touch_scan_root_assets(&writer.conn, unchanged_ids, root, generation)?;
-        *unchanged_count += unchanged_ids.len();
-        unchanged_ids.clear();
+        db::touch_scan_root_assets(&writer.conn, missing_mapping_ids, root, generation)?;
+        *total_db_writes += missing_mapping_ids.len();
+        missing_mapping_ids.clear();
     }
     Ok(())
 }
@@ -512,6 +585,7 @@ fn dispatch_discovery_batch(
 fn flush_scan_batch(
     writer: &mut ScanWriter<'_>,
     pending: &mut Vec<indexer::IndexedItem>,
+    seen_ids: &mut SeenAssetIds,
     root: &str,
     generation: i64,
 ) -> AppResult<usize> {
@@ -521,8 +595,9 @@ fn flush_scan_batch(
     writer.yield_to_user_writes();
     let bump = writer.revisions.due(Instant::now());
     let tx = writer.begin_immediate()?;
+    let mut batch_ids = Vec::with_capacity(pending.len());
     for item in pending.iter() {
-        db::upsert_indexed_asset(
+        let id = db::upsert_indexed_asset_returning_id(
             &tx,
             &item.asset,
             item.fingerprint_mtime_ns,
@@ -530,6 +605,7 @@ fn flush_scan_batch(
             root,
             generation,
         )?;
+        batch_ids.push(id);
     }
     // Sessions are in-memory, so a crash cannot leave a stale one behind; a
     // live process sees these rows after the next throttled, final, or
@@ -538,6 +614,9 @@ fn flush_scan_batch(
         db::bump_library_revision_in_tx(&tx)?;
     }
     tx.commit()?;
+    for id in batch_ids {
+        seen_ids.insert(id);
+    }
     writer.revisions.committed(bump, Instant::now());
     let written = pending.len();
     pending.clear();
@@ -549,6 +628,7 @@ fn drain_ready_scan_results(
     writer: &mut ScanWriter<'_>,
     receiver: &mpsc::Receiver<indexer::IndexResult>,
     pending: &mut Vec<indexer::IndexedItem>,
+    seen_ids: &mut SeenAssetIds,
     completed: &mut usize,
     indexed: &mut usize,
     failed: &mut usize,
@@ -558,7 +638,8 @@ fn drain_ready_scan_results(
 ) -> AppResult<()> {
     while let Ok(result) = receiver.try_recv() {
         accept_scan_result(
-            writer, result, pending, completed, indexed, failed, warnings, root, generation,
+            writer, result, pending, seen_ids, completed, indexed, failed, warnings, root,
+            generation,
         )?;
     }
     Ok(())
@@ -569,6 +650,7 @@ fn accept_scan_result(
     writer: &mut ScanWriter<'_>,
     result: indexer::IndexResult,
     pending: &mut Vec<indexer::IndexedItem>,
+    seen_ids: &mut SeenAssetIds,
     completed: &mut usize,
     indexed: &mut usize,
     failed: &mut usize,
@@ -585,7 +667,7 @@ fn accept_scan_result(
         pending.push(item);
     }
     if pending.len() >= writer.batch_size {
-        *indexed += flush_scan_batch(writer, pending, root, generation)?;
+        *indexed += flush_scan_batch(writer, pending, seen_ids, root, generation)?;
     }
     Ok(())
 }
@@ -1138,7 +1220,9 @@ mod tests {
             is_animated: None,
         }];
 
-        let written = super::flush_scan_batch(&mut writer, &mut pending, "root", 1).unwrap();
+        let mut seen_ids = super::SeenAssetIds::default();
+        let written =
+            super::flush_scan_batch(&mut writer, &mut pending, &mut seen_ids, "root", 1).unwrap();
 
         assert_eq!(written, 1);
         assert!(
@@ -1146,5 +1230,85 @@ mod tests {
             "the batch waited for the user write"
         );
         user_write.join().unwrap();
+    }
+
+    #[test]
+    fn unchanged_rescan_keeps_revision_and_handles_overlapping_roots_and_deletes() {
+        let (dir, runtime) = writer_fixture();
+        let outer = dir.path().join("outer");
+        let inner = outer.join("inner");
+        fs::create_dir_all(&inner).unwrap();
+        image::RgbImage::new(2, 2)
+            .save(outer.join("top.png"))
+            .unwrap();
+        image::RgbImage::new(2, 2)
+            .save(inner.join("nested.png"))
+            .unwrap();
+
+        let outer_str = outer.to_string_lossy().to_string();
+        let inner_str = inner.to_string_lossy().to_string();
+        {
+            let conn = runtime.admit().unwrap().connection().unwrap();
+            db::add_scan_root(&conn, &outer_str).unwrap();
+            db::add_scan_root(&conn, &inner_str).unwrap();
+        }
+        let state = crate::test_support::app_state_over(
+            runtime.clone(),
+            &dir.path().join("media.db"),
+            &dir.path().join("thumbs"),
+            1,
+        );
+        let permit = runtime.admit().unwrap();
+        let noop = |_: crate::models::ScanProgress| Ok(());
+
+        // 1. Initial scan of outer indexes both files and creates mappings for outer.
+        let first =
+            super::scan_roots(std::slice::from_ref(&outer_str), &state, &permit, &noop).unwrap();
+        assert_eq!(first.indexed, 2);
+        assert_eq!(first.removed, 0);
+
+        // 2. Unchanged rescan of outer performs zero revision bumps and keeps mappings intact.
+        let rev_after_first = revision(&runtime);
+        let rescan =
+            super::scan_roots(std::slice::from_ref(&outer_str), &state, &permit, &noop).unwrap();
+        assert_eq!(rescan.indexed, 2);
+        assert_eq!(rescan.removed, 0);
+        assert_eq!(revision(&runtime), rev_after_first);
+
+        // 3. Scanning overlapping inner root creates missing mapping for nested.png without
+        // bumping the library revision (asset itself was unchanged).
+        let overlap =
+            super::scan_roots(std::slice::from_ref(&inner_str), &state, &permit, &noop).unwrap();
+        assert_eq!(overlap.indexed, 1);
+        assert_eq!(overlap.removed, 0);
+        assert_eq!(revision(&runtime), rev_after_first);
+        {
+            let conn = permit.connection().unwrap();
+            assert_eq!(
+                db::list_scan_root_asset_ids(&conn, &inner_str)
+                    .unwrap()
+                    .len(),
+                1
+            );
+            assert_eq!(
+                db::list_scan_root_asset_ids(&conn, &outer_str)
+                    .unwrap()
+                    .len(),
+                2
+            );
+        }
+
+        // 4. Deleting nested.png and scanning ONLY inner removes inner's mapping while outer
+        // still owns the row (removed == 0); scanning outer then prunes the now-orphaned row.
+        fs::remove_file(inner.join("nested.png")).unwrap();
+        let prune_inner =
+            super::scan_roots(std::slice::from_ref(&inner_str), &state, &permit, &noop).unwrap();
+        assert_eq!(prune_inner.removed, 0);
+        assert_eq!(revision(&runtime), rev_after_first);
+
+        let prune_outer =
+            super::scan_roots(std::slice::from_ref(&outer_str), &state, &permit, &noop).unwrap();
+        assert_eq!(prune_outer.removed, 1);
+        assert!(revision(&runtime) > rev_after_first);
     }
 }

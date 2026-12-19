@@ -203,6 +203,45 @@ pub fn list_asset_fingerprints_for_root(
     Ok(out)
 }
 
+pub fn list_asset_fingerprints_for_root_paths(
+    conn: &Connection,
+    root: &str,
+    paths: &[String],
+) -> anyhow::Result<HashMap<String, (ExistingAssetFingerprint, bool)>> {
+    if paths.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let placeholders = vec!["?"; paths.len()].join(",");
+    let sql = format!(
+        "SELECT a.id, a.path, a.kind, a.size_bytes, a.fingerprint_mtime_ns,
+                (ar.asset_id IS NOT NULL)
+         FROM assets a
+         LEFT JOIN asset_scan_roots ar
+           ON ar.asset_id = a.id AND ar.root_path = ?1
+         WHERE a.path IN ({placeholders})"
+    );
+    let mut out = HashMap::with_capacity(paths.len());
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let params = std::iter::once(root).chain(paths.iter().map(String::as_str));
+    let rows = stmt.query_map(rusqlite::params_from_iter(params), |row| {
+        Ok((
+            ExistingAssetFingerprint {
+                id: row.get(0)?,
+                path: row.get(1)?,
+                kind: row.get(2)?,
+                size_bytes: row.get(3)?,
+                modified_at_ns: row.get(4)?,
+            },
+            row.get::<_, bool>(5)?,
+        ))
+    })?;
+    for row in rows {
+        let (fingerprint, mapped) = row?;
+        out.insert(fingerprint.path.clone(), (fingerprint, mapped));
+    }
+    Ok(out)
+}
+
 pub fn list_asset_fingerprints_by_paths(
     conn: &Connection,
     paths: &[String],
@@ -253,15 +292,94 @@ pub fn upsert_indexed_asset(
     root: &str,
     generation: i64,
 ) -> anyhow::Result<()> {
+    upsert_indexed_asset_returning_id(
+        conn,
+        asset,
+        fingerprint_mtime_ns,
+        is_animated,
+        root,
+        generation,
+    )?;
+    Ok(())
+}
+
+/// Upserts an indexed asset, records its mapping to `root`, and returns the asset ID.
+pub fn upsert_indexed_asset_returning_id(
+    conn: &Connection,
+    asset: &NewAsset,
+    fingerprint_mtime_ns: i64,
+    is_animated: Option<bool>,
+    root: &str,
+    generation: i64,
+) -> anyhow::Result<i64> {
     upsert_asset_with_fingerprint(conn, asset, fingerprint_mtime_ns, is_animated)?;
+    let id: i64 = conn
+        .prepare_cached("SELECT id FROM assets WHERE path = ?1")?
+        .query_row(params![asset.path], |row| row.get(0))?;
     conn.prepare_cached(
         "INSERT INTO asset_scan_roots(asset_id, root_path, last_seen_generation)
-         SELECT id, ?1, ?2 FROM assets WHERE path = ?3
+         VALUES (?1, ?2, ?3)
          ON CONFLICT(asset_id, root_path) DO UPDATE SET
            last_seen_generation = excluded.last_seen_generation",
     )?
-    .execute(params![root, generation, asset.path])?;
-    Ok(())
+    .execute(params![id, root, generation])?;
+    Ok(id)
+}
+
+/// Lists all asset IDs currently mapped to `root` via covering index scan.
+pub fn list_scan_root_asset_ids(conn: &Connection, root: &str) -> anyhow::Result<Vec<i64>> {
+    let mut stmt =
+        conn.prepare_cached("SELECT asset_id FROM asset_scan_roots WHERE root_path = ?1")?;
+    let rows = stmt.query_map(params![root], |row| row.get::<_, i64>(0))?;
+    let mut ids = Vec::new();
+    for row in rows {
+        ids.push(row?);
+    }
+    Ok(ids)
+}
+
+/// Prunes the given vanished `stale_asset_ids` from `root` and, only when at
+/// least one mapping was removed (ADR 0025), runs the global orphan sweeps and
+/// conditionally bumps the library revision inside the same transaction.
+pub fn prune_scan_root_asset_ids(
+    conn: &Connection,
+    root: &str,
+    stale_asset_ids: &[i64],
+) -> anyhow::Result<usize> {
+    if stale_asset_ids.is_empty() {
+        return Ok(0);
+    }
+    let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let mut deleted_mappings = 0usize;
+    {
+        let mut stmt = tx.prepare_cached(
+            "DELETE FROM asset_scan_roots WHERE asset_id = ?1 AND root_path = ?2",
+        )?;
+        for &asset_id in stale_asset_ids {
+            deleted_mappings += stmt.execute(params![asset_id, root])?;
+        }
+    }
+    if deleted_mappings == 0 {
+        tx.commit()?;
+        return Ok(0);
+    }
+    let removed = tx.execute(
+        "DELETE FROM assets
+         WHERE NOT EXISTS (
+           SELECT 1 FROM asset_scan_roots ar WHERE ar.asset_id = assets.id
+         )",
+        [],
+    )?;
+    tx.execute(
+        "DELETE FROM thumbnail_failures WHERE asset_id NOT IN (SELECT id FROM assets)",
+        [],
+    )?;
+    cleanup_orphan_tags(&tx)?;
+    if removed > 0 {
+        bump_library_revision_in_tx(&tx)?;
+    }
+    tx.commit()?;
+    Ok(removed)
 }
 
 pub fn touch_scan_root_assets(
@@ -301,7 +419,9 @@ pub fn prune_completed_scan_root_generation(
 ) -> anyhow::Result<usize> {
     let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     let stale_mappings = tx.execute(
-        "DELETE FROM asset_scan_roots WHERE root_path = ?1 AND last_seen_generation != ?2",
+        "DELETE FROM asset_scan_roots
+         WHERE root_path = ?1
+           AND (last_seen_generation < ?2 OR last_seen_generation > ?2)",
         params![root, generation],
     )?;
     if stale_mappings == 0 {

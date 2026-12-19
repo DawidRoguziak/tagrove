@@ -603,7 +603,17 @@ impl Daemon {
         .map_err(|error| error.message)?;
         assert_baked_identifier(Some(&baked.stdout))?;
 
-        let number = self.start_display(&scratch)?;
+        let xvfb_help = tool::exec(
+            "Xvfb",
+            &["-help".to_owned()],
+            Some(&process::inherited_env()),
+            None,
+            Some(&self.root),
+        )
+        .map_err(|error| error.message)?;
+        let xvfb_has_crtcs =
+            xvfb_help.stdout.contains("-crtcs") || xvfb_help.stderr.contains("-crtcs");
+        let number = self.start_display(&scratch, xvfb_has_crtcs)?;
         self.set_manifest("display", string(format!(":{number}")));
         let display_pid = guard(&self.display).as_ref().map(|display| display.pid);
         self.set_manifest("displayPid", Value::from(display_pid));
@@ -636,7 +646,7 @@ impl Daemon {
 
     /// The private Xvfb on an explicit high display number, never the lowest free one (which
     /// can be :0 or :1). Another server that wins the race for a number makes it try the next.
-    fn start_display(&self, scratch: &Path) -> Result<String, String> {
+    fn start_display(&self, scratch: &Path, xvfb_has_crtcs: bool) -> Result<String, String> {
         let xauthority = scratch.join("Xauthority");
         OpenOptions::new()
             .write(true)
@@ -666,20 +676,31 @@ impl Daemon {
             let mut command = process::command(&self.root, "Xvfb");
             // -displayfd names the standard output: the number arrives on a pipe of our own
             // (the private-display proof reads argv[0], argv[1] and -auth only).
+            let screen_spec = format!("{SCREEN_WIDTH}x{SCREEN_HEIGHT}x24");
+            let crtc_spec = format!("1@{SCREEN_WIDTH}x{SCREEN_HEIGHT}");
+            let mut xvfb_args: Vec<&str> = vec![
+                name.as_str(),
+                "-displayfd",
+                "1",
+                "-screen",
+                "0",
+                screen_spec.as_str(),
+            ];
+            if xvfb_has_crtcs {
+                // Newer Xvfb initializes its default RandR CRTC at 1280x1024 even when
+                // `-screen 0` is 1440x900, clamping pointer motion at x = 1279.
+                xvfb_args.extend(["-crtcs", crtc_spec.as_str()]);
+            }
+            let xauthority_str = xauthority.to_string_lossy();
+            xvfb_args.extend([
+                "-nolisten",
+                "tcp",
+                "-auth",
+                xauthority_str.as_ref(),
+                "-noreset",
+            ]);
             command
-                .args([
-                    name.as_str(),
-                    "-displayfd",
-                    "1",
-                    "-screen",
-                    "0",
-                    &format!("{SCREEN_WIDTH}x{SCREEN_HEIGHT}x24"),
-                    "-nolisten",
-                    "tcp",
-                    "-auth",
-                    &xauthority.to_string_lossy(),
-                    "-noreset",
-                ])
+                .args(xvfb_args)
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(log);

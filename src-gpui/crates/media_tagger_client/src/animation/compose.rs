@@ -357,6 +357,60 @@ impl CompactCanvas {
     /// [`AreaReducer::finish`] gives it). `None` for a target larger than the canvas
     /// or memory not to be had.
     pub fn reduced(&self, target: (u32, u32)) -> Option<Vec<u8>> {
+        if target == self.size {
+            let total = usize::try_from(self.size.0)
+                .ok()?
+                .checked_mul(usize::try_from(self.size.1).ok()?)?;
+            let bytes = total.checked_mul(4)?;
+            let mut out = zeroed(bytes)?;
+            let dst = out.as_chunks_mut::<4>().0;
+            match &self.pixels {
+                Pixels::Rgba(canvas) => {
+                    for (d, &[r, g, b, a]) in dst.iter_mut().zip(canvas.as_chunks::<4>().0) {
+                        *d = [b, g, r, a];
+                    }
+                }
+                Pixels::Indexed {
+                    indexes,
+                    drawn,
+                    palette,
+                } => {
+                    let mut lut = [[0u8; 4]; 256];
+                    for (entry, &[r, g, b]) in lut.iter_mut().zip(palette.iter()) {
+                        *entry = [b, g, r, 255];
+                    }
+                    let (dst_chunks, tail_dst) = dst.as_chunks_mut::<8>();
+                    let (idx_chunks, tail_idx) = indexes.as_chunks::<8>();
+                    for ((d8, i8), &mask) in dst_chunks.iter_mut().zip(idx_chunks).zip(drawn.iter())
+                    {
+                        if mask == 0 {
+                            continue;
+                        }
+                        if mask == 0xFF {
+                            for (d, &idx) in d8.iter_mut().zip(i8) {
+                                *d = lut[usize::from(idx)];
+                            }
+                        } else {
+                            for (bit, (d, &idx)) in d8.iter_mut().zip(i8).enumerate() {
+                                if mask & (1 << bit) != 0 {
+                                    *d = lut[usize::from(idx)];
+                                }
+                            }
+                        }
+                    }
+                    if !tail_dst.is_empty() {
+                        let mask = drawn[indexes.len() / 8];
+                        for (bit, (d, &idx)) in tail_dst.iter_mut().zip(tail_idx).enumerate() {
+                            if mask & (1 << bit) != 0 {
+                                *d = lut[usize::from(idx)];
+                            }
+                        }
+                    }
+                }
+            }
+            return Some(out);
+        }
+
         let mut reducer = AreaReducer::new(self.size, target, RowOrder::TopDown)?;
         let width = self.size.0 as usize;
         match &self.pixels {
@@ -370,17 +424,21 @@ impl CompactCanvas {
                 drawn,
                 palette,
             } => {
+                let mut lut = [[0u8; 4]; 256];
+                for (entry, &[r, g, b]) in lut.iter_mut().zip(palette.iter()) {
+                    *entry = [r, g, b, 255];
+                }
                 let mut row = zeroed(width * 4)?;
                 for (y, line) in indexes.chunks_exact(width).enumerate() {
-                    for (x, (pixel, index)) in
+                    let row_start = y * width;
+                    for (x, (pixel, &index)) in
                         row.as_chunks_mut::<4>().0.iter_mut().zip(line).enumerate()
                     {
-                        let at = y * width + x;
-                        *pixel = match palette.get(usize::from(*index)) {
-                            Some([red, green, blue]) if drawn[at / 8] & (1 << (at % 8)) != 0 => {
-                                [*red, *green, *blue, 255]
-                            }
-                            _ => [0, 0, 0, 0],
+                        let at = row_start + x;
+                        *pixel = if drawn[at / 8] & (1 << (at % 8)) != 0 {
+                            lut[usize::from(index)]
+                        } else {
+                            [0, 0, 0, 0]
                         };
                     }
                     reducer.push_row(&row, Samples::Rgba);
@@ -686,5 +744,29 @@ mod tests {
             canvas.restore(saved);
             assert_eq!(pixels(&canvas), pattern(), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn indexed_identity_fast_path_handles_partial_masks_all_drawn_and_tail_pixels() {
+        // 13x5 = 65 pixels (8 full 8-pixel chunks + 1 tail pixel) with all-clear,
+        // all-drawn (0xFF), partial bitmasks, and an out-of-palette index (9).
+        let mut indexed = CompactCanvas::indexed((13, 5), &PALETTE).unwrap();
+        let mut rgba = CompactCanvas::rgba((13, 5)).unwrap();
+        let full = rect(0, 0, 13, 5);
+        for y in 0..5u32 {
+            let row: Vec<u8> = match y {
+                0 => vec![0; 13],                                 // transparent (0) -> all clear
+                1 => vec![1; 13],                                 // all drawn (0xFF chunks)
+                2 => (0..13).map(|x| (x % 3) as u8).collect(),    // partial mask (0 skipped)
+                3 => vec![2, 2, 9, 1, 0, 2, 1, 2, 1, 2, 9, 1, 2], // includes out-of-palette 9
+                _ => vec![1; 13],                                 // hits tail pixel #64
+            };
+            assert!(indexed.draw_indexed_row(full, y, &row, None, Some(0)));
+            assert!(rgba.draw_indexed_row(full, y, &row, Some(&PALETTE), Some(0)));
+        }
+        assert_eq!(
+            indexed.reduced((13, 5)).unwrap(),
+            rgba.reduced((13, 5)).unwrap()
+        );
     }
 }

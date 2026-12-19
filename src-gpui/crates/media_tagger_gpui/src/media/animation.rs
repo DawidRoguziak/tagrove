@@ -665,6 +665,8 @@ struct ApngComposer {
     composed: u32,
     /// The default image (`IDAT`) is no frame of the animation and is skipped.
     skip_default: bool,
+    /// Reused RGBA conversion scratch row for non-RGBA APNG frames.
+    row_buffer: Vec<u8>,
 }
 
 impl ApngComposer {
@@ -688,6 +690,7 @@ impl ApngComposer {
             frames,
             composed: 0,
             skip_default,
+            row_buffer: Vec::new(),
         })
     }
 
@@ -743,27 +746,41 @@ impl ApngComposer {
         let Some(lines) = buffer.get(..output.line_size * output.height as usize) else {
             return Step::Failed;
         };
-        let mut row = vec![0u8; width * 4];
-        for (index, line) in lines.chunks_exact(output.line_size.max(1)).enumerate() {
-            let Some(line) = line.get(..width * samples) else {
-                return Step::Failed;
-            };
-            for (pixel, sample) in row
-                .as_chunks_mut::<4>()
-                .0
-                .iter_mut()
-                .zip(line.chunks_exact(samples))
-            {
-                *pixel = match *sample {
-                    [gray] => [gray, gray, gray, 255],
-                    [gray, alpha] => [gray, gray, gray, alpha],
-                    [red, green, blue] => [red, green, blue, 255],
-                    [red, green, blue, alpha] => [red, green, blue, alpha],
-                    _ => [0, 0, 0, 0],
+        if output.color_type == png::ColorType::Rgba {
+            for (index, line) in lines.chunks_exact(output.line_size.max(1)).enumerate() {
+                let Some(line) = line.get(..width * 4) else {
+                    return Step::Failed;
                 };
+                if !self.canvas.draw_rgba_row(rect, index as u32, line, blend) {
+                    return Step::Failed;
+                }
             }
-            if !self.canvas.draw_rgba_row(rect, index as u32, &row, blend) {
-                return Step::Failed;
+        } else {
+            self.row_buffer.resize(width * 4, 0);
+            for (index, line) in lines.chunks_exact(output.line_size.max(1)).enumerate() {
+                let Some(line) = line.get(..width * samples) else {
+                    return Step::Failed;
+                };
+                for (pixel, sample) in self
+                    .row_buffer
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(line.chunks_exact(samples))
+                {
+                    *pixel = match *sample {
+                        [gray] => [gray, gray, gray, 255],
+                        [gray, alpha] => [gray, gray, gray, alpha],
+                        [red, green, blue] => [red, green, blue, 255],
+                        _ => [0, 0, 0, 0],
+                    };
+                }
+                if !self
+                    .canvas
+                    .draw_rgba_row(rect, index as u32, &self.row_buffer, blend)
+                {
+                    return Step::Failed;
+                }
             }
         }
         let denominator = if control.delay_den == 0 {

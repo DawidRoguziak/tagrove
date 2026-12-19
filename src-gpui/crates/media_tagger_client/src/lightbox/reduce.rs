@@ -334,6 +334,53 @@ pub enum RowOrder {
     BottomUp,
 }
 
+/// Exact unsigned division `n / d` for `d in [2, 2^55)` and `0 <= n < 256 * d`
+/// using one 64x64->128-bit high multiply and one shift (no `DIV` instruction).
+/// Falls back to hardware division outside that range.
+#[derive(Clone, Copy)]
+struct FastDiv {
+    divisor: u64,
+    mul: u64,
+    shift: u32,
+}
+
+impl FastDiv {
+    fn new(divisor: u64) -> Self {
+        if (2..(1u64 << 55)).contains(&divisor) {
+            if divisor.is_power_of_two() {
+                Self {
+                    divisor,
+                    mul: 1u64 << 63,
+                    shift: divisor.trailing_zeros() - 1,
+                }
+            } else {
+                let k = divisor.ilog2();
+                let mul = (1u128 << (64 + k)).div_ceil(u128::from(divisor)) as u64;
+                Self {
+                    divisor,
+                    mul,
+                    shift: k,
+                }
+            }
+        } else {
+            Self {
+                divisor,
+                mul: 0,
+                shift: 0,
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn div(self, n: u64) -> u64 {
+        if self.mul != 0 {
+            (((u128::from(n) * u128::from(self.mul)) >> 64) as u64) >> self.shift
+        } else {
+            n / self.divisor
+        }
+    }
+}
+
 /// Reduces a picture whose rows arrive one at a time, with an area filter: every
 /// pixel of the result is the mean of the source pixels it covers, each weighted
 /// by the part of it that lies inside (a box filter with exact, fractional edges;
@@ -347,18 +394,26 @@ pub enum RowOrder {
 /// not reduced at all comes out as it went in.
 ///
 /// It holds the result (four bytes a pixel: blue, green, red, alpha, not
-/// premultiplied, which is what the adapter's texture takes) and two rows of sums,
-/// whatever the height of the source.
+/// premultiplied, which is what the adapter's texture takes) and at most two rows
+/// of sums, whatever the height of the source (and zero sum buffers when
+/// `source == target`).
 pub struct AreaReducer {
     source: (u32, u32),
     target: (u32, u32),
     order: RowOrder,
-    /// The sums of the source row being pushed, [`SUMS`] per result pixel: blue,
-    /// green and red times their weight, that weight, and alpha, each times the
-    /// covered width.
+    /// True while every pushed row has been opaque (`Gray`, `Rgb`, `Bgr`, `Bgrx`),
+    /// allowing 3-lane sums without per-pixel alpha weighting. Flips lazily to
+    /// 5-lane alpha mode if an alpha row arrives.
+    opaque: bool,
+    /// Precomputed fixed-point reciprocal for `source.0 * source.1`.
+    weight_div: FastDiv,
+    /// Precomputed fixed-point reciprocal for `OPAQUE_COLOR_WEIGHT * source.0 * source.1`.
+    opaque_div: FastDiv,
+    /// The sums of the source row being pushed: 3 lanes `[B, G, R]` in opaque mode
+    /// or 5 lanes `[B*w, G*w, R*w, w, A]` in alpha mode. Empty when `source == target`.
     line: Vec<u64>,
     /// The same, summed over the source rows of the result row being filled and
-    /// weighted by the covered height.
+    /// weighted by the covered height. Empty when `source == target`.
     sums: Vec<u64>,
     /// What is left to fill of the result row, in units of which a source row has
     /// `target.1` and a result row `source.1`.
@@ -378,19 +433,32 @@ impl AreaReducer {
             return None;
         }
         let width = usize::try_from(target.0).ok()?;
-        let row = width.checked_mul(SUMS)?;
         let bytes = width
             .checked_mul(4)?
             .checked_mul(usize::try_from(target.1).ok()?)?;
         let mut pixels = Vec::new();
         pixels.try_reserve_exact(bytes).ok()?;
         pixels.resize(bytes, 0);
+
+        let identity = source == target;
+        let (line, sums) = if identity {
+            (Vec::new(), Vec::new())
+        } else {
+            let row = width.checked_mul(OPAQUE_SUMS)?;
+            (vec![0; row], vec![0; row])
+        };
+        let weight = u64::from(source.0) * u64::from(source.1);
+        let opaque_weight = weight.saturating_mul(OPAQUE_COLOR_WEIGHT);
+
         Some(Self {
             source,
             target,
             order,
-            line: vec![0; row],
-            sums: vec![0; row],
+            opaque: true,
+            weight_div: FastDiv::new(weight),
+            opaque_div: FastDiv::new(opaque_weight),
+            line,
+            sums,
             room: u64::from(source.1),
             pushed: 0,
             filled: 0,
@@ -408,6 +476,34 @@ impl AreaReducer {
         self.source.1 - self.pushed
     }
 
+    /// Promotes 3-lane opaque scratch buffers to 5-lane alpha-weighted buffers if an
+    /// alpha row arrives.
+    fn switch_to_alpha_mode(&mut self) {
+        let width = self.target.0 as usize;
+        let mut new_sums = vec![0u64; width * SUMS];
+        if self.pushed > 0 {
+            let filled_height = u64::from(self.source.1) - self.room;
+            let row_area = u64::from(self.source.0) * filled_height;
+            let color_w = row_area * OPAQUE_COLOR_WEIGHT;
+            let alpha_sum = row_area * 255;
+            for (dst, src) in new_sums
+                .as_chunks_mut::<SUMS>()
+                .0
+                .iter_mut()
+                .zip(self.sums.as_chunks::<OPAQUE_SUMS>().0)
+            {
+                dst[0] = src[0] * OPAQUE_COLOR_WEIGHT;
+                dst[1] = src[1] * OPAQUE_COLOR_WEIGHT;
+                dst[2] = src[2] * OPAQUE_COLOR_WEIGHT;
+                dst[3] = color_w;
+                dst[4] = alpha_sum;
+            }
+        }
+        self.line.resize(width * SUMS, 0);
+        self.sums = new_sums;
+        self.opaque = false;
+    }
+
     /// Takes the next row of the source: `source.0` pixels of `samples`. `false`,
     /// and nothing is taken, when the row has another length or every row was
     /// pushed already.
@@ -416,61 +512,123 @@ impl AreaReducer {
         if self.pushed >= self.source.1 || row.len() != width * samples.bytes() {
             return false;
         }
-        self.line.fill(0);
+
+        // 1:1 identity fast path: direct BGRA swizzle with zero reducer math.
+        if self.source == self.target {
+            let out_row = match self.order {
+                RowOrder::TopDown => self.pushed,
+                RowOrder::BottomUp => self.target.1 - 1 - self.pushed,
+            } as usize;
+            let stride = width * 4;
+            let out = &mut self.pixels[out_row * stride..(out_row + 1) * stride];
+            swizzle_row_to_bgra(row, samples, out);
+            self.pushed += 1;
+            self.filled += 1;
+            return true;
+        }
+
+        let row_is_opaque = matches!(
+            samples,
+            Samples::Gray | Samples::Rgb | Samples::Bgr | Samples::Bgrx
+        );
+        if self.opaque && !row_is_opaque {
+            self.switch_to_alpha_mode();
+        }
+
         let (source_width, target_width) = (u64::from(self.source.0), u64::from(self.target.0));
-        let line = &mut self.line;
-        match samples {
-            Samples::Gray => spread(
-                line,
-                source_width,
-                target_width,
-                row.iter().map(|gray| [*gray, *gray, *gray, 255]),
-            ),
-            Samples::GrayAlpha => spread(
-                line,
-                source_width,
-                target_width,
-                row.as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|[gray, alpha]| [*gray, *gray, *gray, *alpha]),
-            ),
-            Samples::Rgb => spread(
-                line,
-                source_width,
-                target_width,
-                row.as_chunks::<3>()
-                    .0
-                    .iter()
-                    .map(|[red, green, blue]| [*blue, *green, *red, 255]),
-            ),
-            Samples::Rgba => spread(
-                line,
-                source_width,
-                target_width,
-                row.as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|[red, green, blue, alpha]| [*blue, *green, *red, *alpha]),
-            ),
-            Samples::Bgr => spread(
-                line,
-                source_width,
-                target_width,
-                row.as_chunks::<3>()
-                    .0
-                    .iter()
-                    .map(|[blue, green, red]| [*blue, *green, *red, 255]),
-            ),
-            Samples::Bgrx => spread(
-                line,
-                source_width,
-                target_width,
-                row.as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|[blue, green, red, _]| [*blue, *green, *red, 255]),
-            ),
+        if self.opaque {
+            let line = &mut self.line;
+            match samples {
+                Samples::Gray => spread_opaque(
+                    line,
+                    source_width,
+                    target_width,
+                    row.iter().map(|&gray| [gray, gray, gray]),
+                ),
+                Samples::Rgb => spread_opaque(
+                    line,
+                    source_width,
+                    target_width,
+                    row.as_chunks::<3>()
+                        .0
+                        .iter()
+                        .map(|&[red, green, blue]| [blue, green, red]),
+                ),
+                Samples::Bgr => spread_opaque(
+                    line,
+                    source_width,
+                    target_width,
+                    row.as_chunks::<3>()
+                        .0
+                        .iter()
+                        .map(|&[blue, green, red]| [blue, green, red]),
+                ),
+                Samples::Bgrx => spread_opaque(
+                    line,
+                    source_width,
+                    target_width,
+                    row.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|&[blue, green, red, _]| [blue, green, red]),
+                ),
+                Samples::GrayAlpha | Samples::Rgba => unreachable!(),
+            }
+        } else {
+            let line = &mut self.line;
+            match samples {
+                Samples::Gray => spread_alpha(
+                    line,
+                    source_width,
+                    target_width,
+                    row.iter().map(|&gray| [gray, gray, gray, 255]),
+                ),
+                Samples::GrayAlpha => spread_alpha(
+                    line,
+                    source_width,
+                    target_width,
+                    row.as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&[gray, alpha]| [gray, gray, gray, alpha]),
+                ),
+                Samples::Rgb => spread_alpha(
+                    line,
+                    source_width,
+                    target_width,
+                    row.as_chunks::<3>()
+                        .0
+                        .iter()
+                        .map(|&[red, green, blue]| [blue, green, red, 255]),
+                ),
+                Samples::Rgba => spread_alpha(
+                    line,
+                    source_width,
+                    target_width,
+                    row.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|&[red, green, blue, alpha]| [blue, green, red, alpha]),
+                ),
+                Samples::Bgr => spread_alpha(
+                    line,
+                    source_width,
+                    target_width,
+                    row.as_chunks::<3>()
+                        .0
+                        .iter()
+                        .map(|&[blue, green, red]| [blue, green, red, 255]),
+                ),
+                Samples::Bgrx => spread_alpha(
+                    line,
+                    source_width,
+                    target_width,
+                    row.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|&[blue, green, red, _]| [blue, green, red, 255]),
+                ),
+            }
         }
 
         // A source row is as tall as `target.1` units and a result row as
@@ -478,16 +636,20 @@ impl AreaReducer {
         // it, if any, starts the next one.
         let height = u64::from(self.target.1);
         let first = self.room.min(height);
-        for (sum, value) in self.sums.iter_mut().zip(&self.line) {
+        for (sum, &value) in self.sums.iter_mut().zip(&self.line) {
             *sum += value * first;
         }
         self.room -= first;
         if self.room == 0 {
-            self.fill_row();
+            if self.opaque {
+                self.fill_row_opaque();
+            } else {
+                self.fill_row_alpha();
+            }
             self.room = u64::from(self.source.1);
             let rest = height - first;
             if rest > 0 {
-                for (sum, value) in self.sums.iter_mut().zip(&self.line) {
+                for (sum, &value) in self.sums.iter_mut().zip(&self.line) {
                     *sum = value * rest;
                 }
                 self.room -= rest;
@@ -497,24 +659,58 @@ impl AreaReducer {
         true
     }
 
-    /// Writes the result row whose sums are complete and clears them.
-    fn fill_row(&mut self) {
+    /// Writes the result row for an opaque image using division-free fixed-point scaling.
+    fn fill_row_opaque(&mut self) {
+        let row = match self.order {
+            RowOrder::TopDown => self.filled,
+            RowOrder::BottomUp => self.target.1 - 1 - self.filled,
+        } as usize;
+        let width = self.target.0 as usize * 4;
+        let half_weight = (u64::from(self.source.0) * u64::from(self.source.1)) / 2;
+        let weight_div = self.weight_div;
+        let out = &mut self.pixels[row * width..(row + 1) * width];
+        let pixels = out.as_chunks_mut::<4>().0.iter_mut();
+        for (pixel, sums) in pixels.zip(self.sums.as_chunks_mut::<OPAQUE_SUMS>().0) {
+            pixel[0] = weight_div.div(sums[0] + half_weight) as u8;
+            pixel[1] = weight_div.div(sums[1] + half_weight) as u8;
+            pixel[2] = weight_div.div(sums[2] + half_weight) as u8;
+            pixel[3] = 255;
+            *sums = [0; OPAQUE_SUMS];
+        }
+        self.filled += 1;
+    }
+
+    /// Writes the result row whose alpha-weighted sums are complete and clears them.
+    fn fill_row_alpha(&mut self) {
         let row = match self.order {
             RowOrder::TopDown => self.filled,
             RowOrder::BottomUp => self.target.1 - 1 - self.filled,
         } as usize;
         let width = self.target.0 as usize * 4;
         let weight = u64::from(self.source.0) * u64::from(self.source.1);
+        let half_weight = weight / 2;
+        let weight_div = self.weight_div;
+        let opaque_weight = weight.checked_mul(OPAQUE_COLOR_WEIGHT);
+        let half_opaque_weight = opaque_weight.map_or(0, |w| w / 2);
+        let opaque_div = self.opaque_div;
         let out = &mut self.pixels[row * width..(row + 1) * width];
         let pixels = out.as_chunks_mut::<4>().0.iter_mut();
         for (pixel, sums) in pixels.zip(self.sums.as_chunks_mut::<SUMS>().0) {
             // Never zero: every source pixel weighs at least one.
             let colors = sums[3];
-            for (channel, sum) in pixel[..3].iter_mut().zip(&sums[..3]) {
-                *channel = ((sum + colors / 2) / colors) as u8;
+            if opaque_weight == Some(colors) {
+                pixel[0] = opaque_div.div(sums[0] + half_opaque_weight) as u8;
+                pixel[1] = opaque_div.div(sums[1] + half_opaque_weight) as u8;
+                pixel[2] = opaque_div.div(sums[2] + half_opaque_weight) as u8;
+                pixel[3] = 255;
+            } else {
+                let half_colors = colors / 2;
+                pixel[0] = ((sums[0] + half_colors) / colors) as u8;
+                pixel[1] = ((sums[1] + half_colors) / colors) as u8;
+                pixel[2] = ((sums[2] + half_colors) / colors) as u8;
+                pixel[3] = weight_div.div(sums[4] + half_weight) as u8;
             }
-            pixel[3] = ((sums[4] + weight / 2) / weight) as u8;
-            sums.fill(0);
+            *sums = [0; SUMS];
         }
         self.filled += 1;
     }
@@ -526,51 +722,133 @@ impl AreaReducer {
     }
 }
 
-/// The sums kept per result pixel: three colours, their weight, alpha.
+/// The sums kept per result pixel in opaque mode: blue, green, red.
+const OPAQUE_SUMS: usize = 3;
+
+/// The sums kept per result pixel in alpha mode: three colours, their weight, alpha.
 const SUMS: usize = 5;
+
+/// Colour weight of an opaque (`alpha == 255`) pixel: `255 * 256 + 1 = 65_281`.
+const OPAQUE_COLOR_WEIGHT: u64 = 255 * 256 + 1;
 
 /// The weight of a pixel's colour in a mean: its alpha, and one more so that a
 /// transparent pixel still has a colour where nothing else has one.
+#[inline(always)]
 fn color_weight(alpha: u8) -> u64 {
     u64::from(alpha) * 256 + 1
 }
 
-/// Adds the pixels of a source row (blue, green, red, alpha) to the sums of the
-/// result pixels they cover. A source pixel is `target_width` units wide and a
-/// result pixel `source_width`, so a source pixel lies in one result pixel or
-/// across the edge of two.
-fn spread(
+/// Converts one source row of `samples` directly into BGRA without scaling.
+fn swizzle_row_to_bgra(row: &[u8], samples: Samples, out: &mut [u8]) {
+    let dst = out.as_chunks_mut::<4>().0;
+    match samples {
+        Samples::Gray => {
+            for (d, &g) in dst.iter_mut().zip(row) {
+                *d = [g, g, g, 255];
+            }
+        }
+        Samples::GrayAlpha => {
+            for (d, &[g, a]) in dst.iter_mut().zip(row.as_chunks::<2>().0) {
+                *d = [g, g, g, a];
+            }
+        }
+        Samples::Rgb => {
+            for (d, &[r, g, b]) in dst.iter_mut().zip(row.as_chunks::<3>().0) {
+                *d = [b, g, r, 255];
+            }
+        }
+        Samples::Rgba => {
+            for (d, &[r, g, b, a]) in dst.iter_mut().zip(row.as_chunks::<4>().0) {
+                *d = [b, g, r, a];
+            }
+        }
+        Samples::Bgr => {
+            for (d, &[b, g, r]) in dst.iter_mut().zip(row.as_chunks::<3>().0) {
+                *d = [b, g, r, 255];
+            }
+        }
+        Samples::Bgrx => {
+            for (d, &[b, g, r, _]) in dst.iter_mut().zip(row.as_chunks::<4>().0) {
+                *d = [b, g, r, 255];
+            }
+        }
+    }
+}
+
+/// Adds the opaque pixels of a source row (`[blue, green, red]`) into `line` (3 lanes
+/// per output pixel), overwriting every entry sequentially without needing a zero fill.
+fn spread_opaque(
+    line: &mut [u64],
+    source_width: u64,
+    target_width: u64,
+    pixels: impl Iterator<Item = [u8; 3]>,
+) {
+    let out = line.as_chunks_mut::<OPAQUE_SUMS>().0;
+    let mut at = 0usize;
+    let mut room = source_width;
+    let (mut acc0, mut acc1, mut acc2) = (0u64, 0u64, 0u64);
+    for [blue, green, red] in pixels {
+        let (b, g, r) = (u64::from(blue), u64::from(green), u64::from(red));
+        if room > target_width {
+            acc0 += b * target_width;
+            acc1 += g * target_width;
+            acc2 += r * target_width;
+            room -= target_width;
+        } else {
+            let first = room;
+            out[at] = [acc0 + b * first, acc1 + g * first, acc2 + r * first];
+            at += 1;
+            let rest = target_width - first;
+            acc0 = b * rest;
+            acc1 = g * rest;
+            acc2 = r * rest;
+            room = source_width - rest;
+        }
+    }
+}
+
+/// Adds the pixels of a source row (`[blue, green, red, alpha]`) into `line` (5 lanes
+/// per output pixel), overwriting every entry sequentially without needing a zero fill.
+fn spread_alpha(
     line: &mut [u64],
     source_width: u64,
     target_width: u64,
     pixels: impl Iterator<Item = [u8; 4]>,
 ) {
-    let mut at = 0;
+    let out = line.as_chunks_mut::<SUMS>().0;
+    let mut at = 0usize;
     let mut room = source_width;
+    let (mut acc0, mut acc1, mut acc2, mut acc3, mut acc4) = (0u64, 0u64, 0u64, 0u64, 0u64);
     for [blue, green, red, alpha] in pixels {
         let weight = color_weight(alpha);
-        let weighted = [
-            u64::from(blue) * weight,
-            u64::from(green) * weight,
-            u64::from(red) * weight,
-            weight,
-            u64::from(alpha),
-        ];
-        let first = room.min(target_width);
-        for (sum, value) in line[at..at + SUMS].iter_mut().zip(weighted) {
-            *sum += value * first;
-        }
-        room -= first;
-        if room == 0 {
-            at += SUMS;
-            room = source_width;
+        let w0 = u64::from(blue) * weight;
+        let w1 = u64::from(green) * weight;
+        let w2 = u64::from(red) * weight;
+        let w4 = u64::from(alpha);
+        if room > target_width {
+            acc0 += w0 * target_width;
+            acc1 += w1 * target_width;
+            acc2 += w2 * target_width;
+            acc3 += weight * target_width;
+            acc4 += w4 * target_width;
+            room -= target_width;
+        } else {
+            let first = room;
+            out[at] = [
+                acc0 + w0 * first,
+                acc1 + w1 * first,
+                acc2 + w2 * first,
+                acc3 + weight * first,
+                acc4 + w4 * first,
+            ];
+            at += 1;
             let rest = target_width - first;
-            if rest > 0 {
-                for (sum, value) in line[at..at + SUMS].iter_mut().zip(weighted) {
-                    *sum += value * rest;
-                }
-                room -= rest;
-            }
+            acc0 = w0 * rest;
+            acc1 = w1 * rest;
+            acc2 = w2 * rest;
+            acc3 = weight * rest;
+            acc4 = w4 * rest;
+            room = source_width - rest;
         }
     }
 }
@@ -598,6 +876,234 @@ mod tests {
         }
         assert_eq!(reducer.rows_left(), 0);
         reducer.finish().expect("every row was pushed")
+    }
+
+    #[test]
+    fn fast_div_matches_exact_integer_division_across_edge_divisors() {
+        let divisors = [
+            1u64,
+            2,
+            3,
+            4,
+            5,
+            7,
+            8,
+            15,
+            16,
+            17,
+            255,
+            256,
+            257,
+            1_000,
+            65_281,
+            4096 * 4096,
+            20_000 * 20_000,
+            20_000 * 20_000 * OPAQUE_COLOR_WEIGHT,
+            65_535 * 65_535,
+            65_535 * 65_535 * OPAQUE_COLOR_WEIGHT,
+        ];
+        for d in divisors {
+            let fd = FastDiv::new(d);
+            let half = d / 2;
+            for q in [0u64, 1, 2, 127, 128, 254, 255] {
+                for r in [
+                    0,
+                    1,
+                    half.saturating_sub(1),
+                    half,
+                    (half + 1).min(d - 1),
+                    d - 1,
+                ] {
+                    if r >= d {
+                        continue;
+                    }
+                    let n = q * d + r;
+                    assert_eq!(fd.div(n), n / d, "d={d} q={q} r={r} n={n}");
+                }
+            }
+        }
+    }
+
+    fn reference_reduce(
+        source: (u32, u32),
+        target: (u32, u32),
+        order: RowOrder,
+        rows: &[(&[u8], Samples)],
+    ) -> Vec<u8> {
+        let (sw, sh) = (u64::from(source.0), u64::from(source.1));
+        let (tw, th) = (u64::from(target.0), u64::from(target.1));
+        let mut sums = vec![[0u64; 5]; target.0 as usize];
+        let mut pixels = vec![0u8; target.0 as usize * target.1 as usize * 4];
+        let mut room_y = sh;
+        let mut filled = 0u32;
+        let weight = sw * sh;
+        for &(row, samples) in rows {
+            let mut line = vec![[0u64; 5]; target.0 as usize];
+            let mut at = 0usize;
+            let mut room_x = sw;
+            for x in 0..source.0 as usize {
+                let [b, g, r, a] = match samples {
+                    Samples::Gray => {
+                        let v = row[x];
+                        [v, v, v, 255]
+                    }
+                    Samples::GrayAlpha => {
+                        let v = row[x * 2];
+                        [v, v, v, row[x * 2 + 1]]
+                    }
+                    Samples::Rgb => [row[x * 3 + 2], row[x * 3 + 1], row[x * 3], 255],
+                    Samples::Rgba => [row[x * 4 + 2], row[x * 4 + 1], row[x * 4], row[x * 4 + 3]],
+                    Samples::Bgr => [row[x * 3], row[x * 3 + 1], row[x * 3 + 2], 255],
+                    Samples::Bgrx => [row[x * 4], row[x * 4 + 1], row[x * 4 + 2], 255],
+                };
+                let w = color_weight(a);
+                let vals = [
+                    u64::from(b) * w,
+                    u64::from(g) * w,
+                    u64::from(r) * w,
+                    w,
+                    u64::from(a),
+                ];
+                let first = room_x.min(tw);
+                for k in 0..5 {
+                    line[at][k] += vals[k] * first;
+                }
+                room_x -= first;
+                if room_x == 0 {
+                    at += 1;
+                    room_x = sw;
+                    let rest = tw - first;
+                    if rest > 0 {
+                        for k in 0..5 {
+                            line[at][k] += vals[k] * rest;
+                        }
+                        room_x -= rest;
+                    }
+                }
+            }
+            let first_y = room_y.min(th);
+            for (s, l) in sums.iter_mut().zip(&line) {
+                for k in 0..5 {
+                    s[k] += l[k] * first_y;
+                }
+            }
+            room_y -= first_y;
+            if room_y == 0 {
+                let out_y = match order {
+                    RowOrder::TopDown => filled,
+                    RowOrder::BottomUp => target.1 - 1 - filled,
+                } as usize;
+                let dst =
+                    &mut pixels[out_y * target.0 as usize * 4..(out_y + 1) * target.0 as usize * 4];
+                for (px, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(sums.iter_mut()) {
+                    let c = s[3];
+                    px[0] = ((s[0] + c / 2) / c) as u8;
+                    px[1] = ((s[1] + c / 2) / c) as u8;
+                    px[2] = ((s[2] + c / 2) / c) as u8;
+                    px[3] = ((s[4] + weight / 2) / weight) as u8;
+                    *s = [0; 5];
+                }
+                filled += 1;
+                room_y = sh;
+                let rest_y = th - first_y;
+                if rest_y > 0 {
+                    for (s, l) in sums.iter_mut().zip(&line) {
+                        for k in 0..5 {
+                            s[k] = l[k] * rest_y;
+                        }
+                    }
+                    room_y -= rest_y;
+                }
+            }
+        }
+        pixels
+    }
+
+    #[test]
+    fn area_reducer_fast_paths_match_reference_bit_for_bit() {
+        let cases = [
+            ((7, 5), (7, 5)),
+            ((17, 13), (5, 7)),
+            ((16, 16), (4, 4)),
+            ((13, 9), (13, 4)),
+            ((13, 9), (4, 9)),
+            ((25, 19), (8, 6)),
+        ];
+        let formats = [
+            Samples::Gray,
+            Samples::GrayAlpha,
+            Samples::Rgb,
+            Samples::Rgba,
+            Samples::Bgr,
+            Samples::Bgrx,
+        ];
+        for (source, target) in cases {
+            for order in [RowOrder::TopDown, RowOrder::BottomUp] {
+                for samples in formats {
+                    let row_len = source.0 as usize * samples.bytes();
+                    let raw: Vec<u8> = (0..source.1 as usize * row_len)
+                        .map(|i| {
+                            // Include 0 (transparent), 128 (semi), 255 (opaque) alpha values.
+                            if samples == Samples::Rgba && i % 4 == 3 {
+                                match (i / 4) % 5 {
+                                    0 => 0,
+                                    1 => 128,
+                                    _ => 255,
+                                }
+                            } else if samples == Samples::GrayAlpha && i % 2 == 1 {
+                                match (i / 2) % 3 {
+                                    0 => 0,
+                                    1 => 64,
+                                    _ => 255,
+                                }
+                            } else {
+                                (i.wrapping_mul(53).wrapping_add(17)) as u8
+                            }
+                        })
+                        .collect();
+                    let row_slices: Vec<(&[u8], Samples)> =
+                        raw.chunks_exact(row_len).map(|r| (r, samples)).collect();
+                    let expected = reference_reduce(source, target, order, &row_slices);
+                    let actual = reduce(source, target, samples, order, &raw);
+                    assert_eq!(
+                        actual, expected,
+                        "mismatch for source={source:?} target={target:?} order={order:?} samples={samples:?}"
+                    );
+                }
+            }
+        }
+
+        // Mixed opaque-then-alpha rows (exercises switch_to_alpha_mode mid-image).
+        let (source, target) = ((9u32, 7u32), (4u32, 3u32));
+        let rgb_row: Vec<u8> = (0..9 * 3).map(|i| (i * 11) as u8).collect();
+        let rgba_row: Vec<u8> = (0..9 * 4)
+            .map(|i| {
+                if i % 4 == 3 {
+                    if i % 8 == 3 {
+                        0
+                    } else {
+                        200
+                    }
+                } else {
+                    (i * 7) as u8
+                }
+            })
+            .collect();
+        let mixed: Vec<(&[u8], Samples)> = (0..7)
+            .map(|y| {
+                if y < 3 {
+                    (&rgb_row[..], Samples::Rgb)
+                } else {
+                    (&rgba_row[..], Samples::Rgba)
+                }
+            })
+            .collect();
+        let expected = reference_reduce(source, target, RowOrder::TopDown, &mixed);
+        let mut reducer = AreaReducer::new(source, target, RowOrder::TopDown).unwrap();
+        for &(r, s) in &mixed {
+            assert!(reducer.push_row(r, s));
+        }
+        assert_eq!(reducer.finish().unwrap(), expected);
     }
 
     #[test]

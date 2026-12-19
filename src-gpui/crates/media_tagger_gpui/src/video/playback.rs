@@ -215,6 +215,7 @@ impl VideoPlayback {
         };
         let current = self.driver.model().session();
         if Some(frame.session) != current || !frame.is_well_formed() {
+            self.frames.recycle_buffer(frame.bgra);
             return false;
         }
         self.textures.show(frame)

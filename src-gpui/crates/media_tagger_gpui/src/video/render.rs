@@ -222,7 +222,7 @@ impl RenderContext {
             let (Some(session), Some(_)) = (session, size) else {
                 continue;
             };
-            frames.publish(surface.frame(session, width, height));
+            frames.publish(surface.frame_into(frames, session, width, height));
         }
     }
 }
@@ -328,6 +328,7 @@ impl Surface {
 
     /// The rendered pixels as a frame: rows without padding, the fourth byte 0xff, and
     /// the border of edge pixels the frame's size asks for.
+    #[cfg(test)]
     fn frame(&self, session: u64, width: u32, height: u32) -> VideoFrame {
         let border = edge_border(width, height);
         VideoFrame {
@@ -344,12 +345,109 @@ impl Surface {
             ),
         }
     }
+
+    /// Like [`Self::frame`], checking out a recycled buffer from `frames` when available.
+    fn frame_into(&self, frames: &FrameSlot, session: u64, width: u32, height: u32) -> VideoFrame {
+        let border = edge_border(width, height);
+        let needed =
+            (width as usize + 2 * border as usize) * (height as usize + 2 * border as usize) * 4;
+        let mut bgra = frames.checkout_buffer(needed);
+        opaque_rows_into(
+            &self.buffer[self.offset..],
+            self.stride,
+            width as usize,
+            height as usize,
+            border as usize,
+            &mut bgra,
+        );
+        VideoFrame {
+            session,
+            width,
+            height,
+            border,
+            bgra,
+        }
+    }
 }
 
 /// Bytes between two rows of a target `width` pixels wide: four a pixel, rounded up
 /// to a multiple of [`ALIGNMENT`].
 pub fn row_stride(width: u32) -> usize {
     (width as usize * 4).div_ceil(ALIGNMENT) * ALIGNMENT
+}
+
+/// Copies `src_pixels` into `dst_pixels` while setting every pixel's fourth byte
+/// (alpha) to `0xff` in a single auto-vectorized `u32` OR pass.
+#[inline]
+fn copy_row_opaque(src: &[u8], dst: &mut [u8]) {
+    const ALPHA_MASK: u32 = u32::from_ne_bytes([0, 0, 0, 0xff]);
+    let src_px = src.as_chunks::<4>().0;
+    let dst_px = dst.as_chunks_mut::<4>().0;
+    for (s, d) in src_px.iter().zip(dst_px.iter_mut()) {
+        *d = (u32::from_ne_bytes(*s) | ALPHA_MASK).to_ne_bytes();
+    }
+}
+
+/// Fills `out` with `height` rows of `width` `bgr0` pixels, `stride` bytes apart, as
+/// tight BGRA rows with the fourth byte `0xff`, inside a border of `border` pixels on
+/// every side that repeats the edge pixel. Reuses `out`'s existing allocation.
+pub fn opaque_rows_into(
+    source: &[u8],
+    stride: usize,
+    width: usize,
+    height: usize,
+    border: usize,
+    out: &mut Vec<u8>,
+) {
+    if width == 0 || height == 0 {
+        out.clear();
+        return;
+    }
+    let row = width * 4;
+    let out_row = row + 8 * border;
+    let total = out_row * (height + 2 * border);
+    if out.capacity() < total {
+        // Fresh allocation: `vec![0u8; total]` uses OS calloc zero-pages without eager memset.
+        *out = vec![0u8; total];
+    } else if out.len() != total {
+        out.resize(total, 0);
+    }
+
+    if border == 0 {
+        if stride == row {
+            copy_row_opaque(&source[..row * height], &mut out[..row * height]);
+        } else {
+            for y in 0..height {
+                let s = &source[y * stride..y * stride + row];
+                let d = &mut out[y * row..(y + 1) * row];
+                copy_row_opaque(s, d);
+            }
+        }
+        return;
+    }
+
+    let mut dst_row_idx = 0usize;
+    let rows = std::iter::repeat_n(0, border)
+        .chain(0..height)
+        .chain(std::iter::repeat_n(height - 1, border));
+    for y in rows {
+        let s = &source[y * stride..y * stride + row];
+        let d = &mut out[dst_row_idx * out_row..(dst_row_idx + 1) * out_row];
+        let left_px = [s[0], s[1], s[2], 0xff];
+        let right_px = [s[row - 4], s[row - 3], s[row - 2], 0xff];
+        let mut cursor = 0usize;
+        for _ in 0..border {
+            d[cursor..cursor + 4].copy_from_slice(&left_px);
+            cursor += 4;
+        }
+        copy_row_opaque(s, &mut d[cursor..cursor + row]);
+        cursor += row;
+        for _ in 0..border {
+            d[cursor..cursor + 4].copy_from_slice(&right_px);
+            cursor += 4;
+        }
+        dst_row_idx += 1;
+    }
 }
 
 /// `height` rows of `width` `bgr0` pixels, `stride` bytes apart, as tight BGRA rows
@@ -362,28 +460,8 @@ pub fn opaque_rows(
     height: usize,
     border: usize,
 ) -> Vec<u8> {
-    if width == 0 || height == 0 {
-        return Vec::new();
-    }
-    let row = width * 4;
-    let mut bytes = Vec::with_capacity((row + 8 * border) * (height + 2 * border));
-    let line = |y: usize| &source[y * stride..y * stride + row];
-    let rows = std::iter::repeat_n(0, border)
-        .chain(0..height)
-        .chain(std::iter::repeat_n(height - 1, border));
-    for y in rows {
-        let line = line(y);
-        for _ in 0..border {
-            bytes.extend_from_slice(&line[..4]);
-        }
-        bytes.extend_from_slice(line);
-        for _ in 0..border {
-            bytes.extend_from_slice(&line[row - 4..]);
-        }
-    }
-    for alpha in bytes.iter_mut().skip(3).step_by(4) {
-        *alpha = 0xff;
-    }
+    let mut bytes = Vec::new();
+    opaque_rows_into(source, stride, width, height, border, &mut bytes);
     bytes
 }
 
@@ -478,5 +556,28 @@ mod tests {
         );
         target.set_size(2, 0, 100_000);
         assert_eq!(target.state().size, Some((1, super::MAX_RENDER_SIDE)));
+    }
+
+    #[test]
+    fn frame_slot_recycles_replaced_buffers_and_opaque_rows_into_reuses_capacity() {
+        let slot = super::FrameSlot::new();
+        let target = super::Surface {
+            buffer: vec![0x33; super::row_stride(32) * 16 + super::ALIGNMENT],
+            stride: super::row_stride(32),
+            offset: 0,
+        };
+        let f1 = target.frame_into(&slot, 1, 32, 16);
+        let ptr1 = f1.bgra.as_ptr();
+        slot.publish(f1);
+        // Replacing an untaken frame recycles its BGRA allocation into the pool.
+        let f2 = target.frame_into(&slot, 1, 32, 16);
+        slot.publish(f2);
+        let f3 = target.frame_into(&slot, 1, 32, 16);
+        assert_eq!(
+            f3.bgra.as_ptr(),
+            ptr1,
+            "checked-out frame buffer should reuse the recycled allocation"
+        );
+        assert_eq!(f3.bgra[..4], [0x33, 0x33, 0x33, 0xff]);
     }
 }

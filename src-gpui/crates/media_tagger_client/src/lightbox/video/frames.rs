@@ -82,15 +82,28 @@ impl Debug for VideoFrame {
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
+const FRAME_BUFFER_POOL_LIMIT: usize = 3;
+
 #[derive(Default)]
 struct SlotState {
     frame: Option<VideoFrame>,
+    /// Up to [`FRAME_BUFFER_POOL_LIMIT`] recycled BGRA buffers ready for the render
+    /// thread to reuse instead of re-allocating 8–32 MiB per frame.
+    pool: Vec<Vec<u8>>,
     /// A wake was raised for the waiting frame and it has not been taken since.
     wake_owed: bool,
     wake: Option<Wake>,
     published: u64,
     replaced: u64,
     wakes: u64,
+}
+
+impl SlotState {
+    fn recycle(&mut self, buf: Vec<u8>) {
+        if buf.capacity() > 0 && self.pool.len() < FRAME_BUFFER_POOL_LIMIT {
+            self.pool.push(buf);
+        }
+    }
 }
 
 /// "Latest wins" slot of rendered frames. Cloning it shares the slot.
@@ -122,8 +135,9 @@ impl FrameSlot {
         let wake = {
             let mut state = self.state();
             state.published += 1;
-            if state.frame.replace(frame).is_some() {
+            if let Some(replaced) = state.frame.replace(frame) {
                 state.replaced += 1;
+                state.recycle(replaced.bgra);
             }
             if state.wake_owed {
                 None
@@ -164,8 +178,33 @@ impl FrameSlot {
             .as_ref()
             .is_some_and(|frame| Some(frame.session) != session)
         {
-            state.frame = None;
+            if let Some(dropped) = state.frame.take() {
+                state.recycle(dropped.bgra);
+            }
         }
+    }
+
+    /// Checks out a pooled buffer sized for at least `min_capacity` bytes, or
+    /// allocates a new one if no pooled buffer fits.
+    pub fn checkout_buffer(&self, min_capacity: usize) -> Vec<u8> {
+        let mut state = self.state();
+        if let Some(pos) = state
+            .pool
+            .iter()
+            .position(|buf| buf.capacity() >= min_capacity && buf.capacity() <= min_capacity * 2)
+        {
+            return state.pool.swap_remove(pos);
+        }
+        // Discard stale buffers from a different resolution so we do not hold old sizes.
+        if !state.pool.is_empty() && state.pool.iter().all(|buf| buf.capacity() < min_capacity) {
+            state.pool.clear();
+        }
+        Vec::new()
+    }
+
+    /// Returns a no-longer-needed BGRA buffer to the bounded pool.
+    pub fn recycle_buffer(&self, buf: Vec<u8>) {
+        self.state().recycle(buf);
     }
 
     /// Frames published, frames replaced before they were taken, and wakes raised.

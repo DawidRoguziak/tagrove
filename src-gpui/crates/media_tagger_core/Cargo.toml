@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 anyhow.workspace = true
 csv = "1.3"
+fast_image_resize.workspace = true
 fs2 = "0.4"
 image.workspace = true
 # Scaled (IDCT 1/2-1/8) JPEG decode for thumbnails; no SIMD, no rayon: no unsafe code.

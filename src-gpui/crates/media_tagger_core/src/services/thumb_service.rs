@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -51,6 +51,115 @@ struct PendingRenderTask {
     asset_path: String,
     record_version: i64,
     version: crate::thumbs::SourceVersion,
+    generation: u64,
+}
+
+#[derive(Default)]
+struct GenerationBatch {
+    writes: Vec<ThumbnailWrite>,
+    // Frames drawn by this generation's renders, counted once they are published.
+    frames: HashMap<i64, thumbs::FrameChoice>,
+    // Assets whose forced render failed: counted as failed while their kept
+    // thumbnail is written back as ready.
+    kept_after_failure: HashSet<i64>,
+    // Current thumbnails counted as generated without a write; a clear since
+    // their page was read makes them stale like the written ones.
+    unwritten_ready: usize,
+}
+
+#[derive(Default)]
+struct BulkAccumulator {
+    generated: usize,
+    failed: usize,
+    skipped_failed: usize,
+    processed: usize,
+    stale: usize,
+    later_frame: usize,
+    flat_fallback: usize,
+    batches: BTreeMap<u64, GenerationBatch>,
+}
+
+impl BulkAccumulator {
+    fn batch_mut(&mut self, generation: u64) -> &mut GenerationBatch {
+        self.batches.entry(generation).or_default()
+    }
+
+    fn flush_full_batches(&mut self, state: &AppState, permit: &OperationPermit) -> AppResult<()> {
+        let ready_generations: Vec<u64> = self
+            .batches
+            .iter()
+            .filter_map(|(&gen, batch)| (batch.writes.len() >= BULK_PUBLISH_CHUNK).then_some(gen))
+            .collect();
+        for generation in ready_generations {
+            if let Some(mut batch) = self.batches.remove(&generation) {
+                self.flush_batch(state, permit, generation, &mut batch)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn flush_all_batches(&mut self, state: &AppState, permit: &OperationPermit) -> AppResult<()> {
+        let batches = std::mem::take(&mut self.batches);
+        for (generation, mut batch) in batches {
+            self.flush_batch(state, permit, generation, &mut batch)?;
+        }
+        Ok(())
+    }
+
+    fn flush_batch(
+        &mut self,
+        state: &AppState,
+        permit: &OperationPermit,
+        generation: u64,
+        batch: &mut GenerationBatch,
+    ) -> AppResult<()> {
+        if batch.writes.is_empty() && batch.unwritten_ready == 0 && batch.frames.is_empty() {
+            return Ok(());
+        }
+        // Paths and failure markers commit together. A clear (epoch bump)
+        // since this page was read drops every collected result, and
+        // compare-and-set losers against a re-index are dropped too; their
+        // produced files are removed.
+        let stale_ids: HashSet<i64> =
+            publish_bulk_results(state, permit, &batch.writes, generation)?
+                .into_iter()
+                .collect();
+        if !stale_ids.is_empty() {
+            for write in &batch.writes {
+                if !stale_ids.contains(&write.asset_id) {
+                    continue;
+                }
+                if !batch.kept_after_failure.contains(&write.asset_id)
+                    && matches!(write.outcome, ThumbnailWriteOutcome::Ready(_))
+                {
+                    self.generated -= 1;
+                } else {
+                    self.failed -= 1;
+                }
+            }
+            self.stale += stale_ids.len();
+        }
+        if batch.unwritten_ready > 0
+            && state.thumbnail_generation.load(Ordering::SeqCst) != generation
+        {
+            self.generated -= batch.unwritten_ready;
+            self.stale += batch.unwritten_ready;
+        }
+        for (asset_id, frame) in batch.frames.drain() {
+            if stale_ids.contains(&asset_id) {
+                continue;
+            }
+            match frame {
+                thumbs::FrameChoice::Later => self.later_frame += 1,
+                thumbs::FrameChoice::FlatFallback => self.flat_fallback += 1,
+                thumbs::FrameChoice::First => {}
+            }
+        }
+        batch.writes.clear();
+        batch.kept_after_failure.clear();
+        batch.unwritten_ready = 0;
+        Ok(())
+    }
 }
 
 struct BulkRenderStateGuard<'a>(&'a AppState);
@@ -182,19 +291,8 @@ fn render_bulk_thumbnails_inner(
         format!("{} for {total} assets", mode.start_message()),
     );
 
-    let mut generated = 0usize;
-    let mut failed = 0usize;
-    let mut skipped_failed = 0usize;
-    let mut processed = 0usize;
-    let mut later_frame = 0usize;
-    let mut flat_fallback = 0usize;
+    let mut acc = BulkAccumulator::default();
     let mut cancelled = false;
-    let mut writes = Vec::<ThumbnailWrite>::new();
-    // Frames drawn by this page's renders, counted once they are published.
-    let mut frames = HashMap::<i64, thumbs::FrameChoice>::new();
-    // Assets of this page whose forced render failed: counted as failed while
-    // their kept thumbnail is written back as ready.
-    let mut kept_after_failure = HashSet::<i64>::new();
     let mut pending = HashMap::<i64, PendingRenderTask>::new();
     let (completion_tx, completion_rx) = mpsc::channel::<ThumbnailTaskResult>();
 
@@ -205,11 +303,18 @@ fn render_bulk_thumbnails_inner(
     // remove a cache file.
     let thumbs_root = state.thumbs_dir.canonicalize().ok();
 
-    let mut stale = 0usize;
     let mut after = 0;
     loop {
+        if state
+            .thumbnail_render_all_cancel_requested
+            .load(Ordering::SeqCst)
+        {
+            cancelled = true;
+            break;
+        }
         // Each page captures the clear epoch with its rows: a clear between
-        // pages drops only the pages that started before it.
+        // pages drops only the pages that started before it. Pending jobs keep
+        // running across page fetches instead of draining at every 512-asset boundary.
         let (candidates, generation) = {
             let _thumbs = thumb_read_section(state);
             (
@@ -227,9 +332,6 @@ fn render_bulk_thumbnails_inner(
             break;
         }
         after = candidates.last().expect("nonempty page").0.id;
-        // Current thumbnails counted as generated without a write; a clear
-        // since this page was read makes them stale like the written ones.
-        let mut unwritten_ready = 0usize;
         for (asset, previously_failed) in candidates {
             if state
                 .thumbnail_render_all_cancel_requested
@@ -242,6 +344,34 @@ fn render_bulk_thumbnails_inner(
             let source_path = PathBuf::from(&asset.path);
             let version = source_version_for(&asset);
             let target = thumbs::thumb_target(&state.thumbs_dir, &version);
+
+            // Fast path for non-forced runs: when the current target already
+            // exists on disk and no distinct legacy path is recorded, avoid
+            // stat-ing `source_path` (which may live on a slow HDD or network mount).
+            if !force {
+                let target_str = target.to_string_lossy();
+                let can_skip_source_check = asset.thumb_path.is_none()
+                    || asset.thumb_path.as_deref() == Some(target_str.as_ref());
+                if can_skip_source_check && target.exists() {
+                    acc.generated += 1;
+                    acc.processed += 1;
+                    if previously_failed || asset.thumb_path.as_deref() != Some(target_str.as_ref())
+                    {
+                        acc.batch_mut(generation).writes.push(ready_write(
+                            asset.id,
+                            target_str.into_owned(),
+                            version,
+                            asset.record_version,
+                        ));
+                    } else {
+                        acc.batch_mut(generation).unwritten_ready += 1;
+                    }
+                    emit_render_progress(app, mode.progress_phase(), acc.processed, total);
+                    acc.flush_full_batches(state, permit)?;
+                    continue;
+                }
+            }
+
             // `exists` is false for an unmounted root and for EACCES alike.
             let source_reachable = source_path.exists();
 
@@ -255,19 +385,20 @@ fn render_bulk_thumbnails_inner(
                         .as_deref()
                         .is_some_and(|root| is_owned_thumbnail_file(root, Path::new(existing)))
                 }) {
-                    generated += 1;
-                    processed += 1;
+                    acc.generated += 1;
+                    acc.processed += 1;
                     if previously_failed {
-                        writes.push(ready_write(
+                        acc.batch_mut(generation).writes.push(ready_write(
                             asset.id,
                             existing.to_owned(),
                             version,
                             asset.record_version,
                         ));
                     } else {
-                        unwritten_ready += 1;
+                        acc.batch_mut(generation).unwritten_ready += 1;
                     }
-                    emit_render_progress(app, mode.progress_phase(), processed, total);
+                    emit_render_progress(app, mode.progress_phase(), acc.processed, total);
+                    acc.flush_full_batches(state, permit)?;
                     continue;
                 }
             }
@@ -275,43 +406,45 @@ fn render_bulk_thumbnails_inner(
             // A forced run draws a reachable source again even when its target
             // exists; an unreachable one keeps what it has, as in Render all.
             if target.exists() && !(force && source_reachable) {
-                generated += 1;
-                processed += 1;
+                acc.generated += 1;
+                acc.processed += 1;
                 let target = target.to_string_lossy();
                 // An already-current row is not re-published: the write would
                 // change nothing and still cost an IMMEDIATE transaction slot.
                 if previously_failed || asset.thumb_path.as_deref() != Some(target.as_ref()) {
-                    writes.push(ready_write(
+                    acc.batch_mut(generation).writes.push(ready_write(
                         asset.id,
                         target.into_owned(),
                         version,
                         asset.record_version,
                     ));
                 } else {
-                    unwritten_ready += 1;
+                    acc.batch_mut(generation).unwritten_ready += 1;
                 }
-                emit_render_progress(app, mode.progress_phase(), processed, total);
+                emit_render_progress(app, mode.progress_phase(), acc.processed, total);
+                acc.flush_full_batches(state, permit)?;
                 continue;
             }
 
             if !source_reachable {
                 // No usable thumbnail is recorded, so there is no file to keep.
-                failed += 1;
-                processed += 1;
-                writes.push(failed_write(
+                acc.failed += 1;
+                acc.processed += 1;
+                acc.batch_mut(generation).writes.push(failed_write(
                     asset.id,
                     version,
                     asset.record_version,
                     SOURCE_MISSING,
                 ));
-                emit_render_progress(app, mode.progress_phase(), processed, total);
+                emit_render_progress(app, mode.progress_phase(), acc.processed, total);
+                acc.flush_full_batches(state, permit)?;
                 continue;
             }
 
             if matches!(mode, BulkRenderMode::All) && previously_failed {
-                skipped_failed += 1;
-                processed += 1;
-                emit_render_progress(app, mode.progress_phase(), processed, total);
+                acc.skipped_failed += 1;
+                acc.processed += 1;
+                emit_render_progress(app, mode.progress_phase(), acc.processed, total);
                 continue;
             }
 
@@ -339,6 +472,7 @@ fn render_bulk_thumbnails_inner(
                     asset_path: asset.path,
                     record_version: asset.record_version,
                     version,
+                    generation,
                 },
             );
 
@@ -356,19 +490,8 @@ fn render_bulk_thumbnails_inner(
                     continue;
                 };
 
-                process_bulk_result(
-                    app,
-                    mode,
-                    total,
-                    &mut processed,
-                    &mut generated,
-                    &mut failed,
-                    &mut writes,
-                    &mut frames,
-                    &mut kept_after_failure,
-                    task,
-                    result,
-                );
+                process_bulk_result(app, mode, total, &mut acc, task, result);
+                acc.flush_full_batches(state, permit)?;
             }
 
             if cancelled {
@@ -377,139 +500,81 @@ fn render_bulk_thumbnails_inner(
         }
 
         if cancelled {
-            drain_ready_render_results(
-                app,
-                mode,
-                total,
-                &completion_rx,
-                &mut pending,
-                &mut processed,
-                &mut generated,
-                &mut failed,
-                &mut writes,
-                &mut frames,
-                &mut kept_after_failure,
-            );
-        } else {
-            while !pending.is_empty() {
-                let Some(result) = wait_next_render_result(
-                    &completion_rx,
-                    &state.thumbnail_render_all_cancel_requested,
-                )?
-                else {
-                    cancelled = true;
-                    break;
-                };
-
-                let Some(task) = pending.remove(&result.asset_id) else {
-                    continue;
-                };
-
-                process_bulk_result(
-                    app,
-                    mode,
-                    total,
-                    &mut processed,
-                    &mut generated,
-                    &mut failed,
-                    &mut writes,
-                    &mut frames,
-                    &mut kept_after_failure,
-                    task,
-                    result,
-                );
-            }
-        }
-
-        // A forced run replaces files that keep their version token, so its
-        // reply must come after the last replacement: nothing more is
-        // enqueued, and every job already accepted (running or queued) is
-        // waited for and published, whatever the cancel flag says. Render all
-        // and Retry failed only publish files that did not exist and keep
-        // returning at once.
-        if cancelled && force {
-            wait_out_pending_renders(
-                app,
-                mode,
-                total,
-                &completion_rx,
-                &mut pending,
-                &mut processed,
-                &mut generated,
-                &mut failed,
-                &mut writes,
-                &mut frames,
-                &mut kept_after_failure,
-            )?;
-        }
-
-        // Paths and failure markers commit together. A clear (epoch bump)
-        // since this page was read drops every collected result, and
-        // compare-and-set losers against a re-index are dropped too; their
-        // produced files are removed.
-        let stale_ids = publish_bulk_results(state, permit, &writes, generation)?;
-        for id in &stale_ids {
-            if !kept_after_failure.contains(id)
-                && writes.iter().any(|write| {
-                    write.asset_id == *id
-                        && matches!(write.outcome, ThumbnailWriteOutcome::Ready(_))
-                })
-            {
-                generated -= 1;
-            } else {
-                failed -= 1;
-            }
-        }
-        stale += stale_ids.len();
-        if state.thumbnail_generation.load(Ordering::SeqCst) != generation {
-            generated -= unwritten_ready;
-            stale += unwritten_ready;
-        }
-        for (asset_id, frame) in frames.drain() {
-            if stale_ids.contains(&asset_id) {
-                continue;
-            }
-            match frame {
-                thumbs::FrameChoice::Later => later_frame += 1,
-                thumbs::FrameChoice::FlatFallback => flat_fallback += 1,
-                thumbs::FrameChoice::First => {}
-            }
-        }
-        writes.clear();
-        kept_after_failure.clear();
-        if cancelled {
             break;
         }
     }
 
+    if cancelled {
+        drain_ready_render_results(app, mode, total, &completion_rx, &mut pending, &mut acc);
+    } else {
+        while !pending.is_empty() {
+            let Some(result) = wait_next_render_result(
+                &completion_rx,
+                &state.thumbnail_render_all_cancel_requested,
+            )?
+            else {
+                cancelled = true;
+                break;
+            };
+
+            let Some(task) = pending.remove(&result.asset_id) else {
+                continue;
+            };
+
+            process_bulk_result(app, mode, total, &mut acc, task, result);
+            acc.flush_full_batches(state, permit)?;
+        }
+        if cancelled {
+            drain_ready_render_results(app, mode, total, &completion_rx, &mut pending, &mut acc);
+        }
+    }
+
+    // A forced run replaces files that keep their version token, so its
+    // reply must come after the last replacement: nothing more is
+    // enqueued, and every job already accepted (running or queued) is
+    // waited for and published, whatever the cancel flag says. Render all
+    // and Retry failed only publish files that did not exist and keep
+    // returning at once.
+    if cancelled && force {
+        wait_out_pending_renders(app, mode, total, &completion_rx, &mut pending, &mut acc)?;
+    }
+
+    acc.flush_all_batches(state, permit)?;
+
     let _ = emit_progress(
         app,
         mode.done_phase(),
-        processed,
+        acc.processed,
         total,
         if cancelled {
             format!(
-                "{} cancelled. Ready: {generated}, failed: {failed}, skipped failed: {skipped_failed}",
-                mode.done_message_prefix()
+                "{} cancelled. Ready: {}, failed: {}, skipped failed: {}",
+                mode.done_message_prefix(),
+                acc.generated,
+                acc.failed,
+                acc.skipped_failed
             )
         } else {
             format!(
-                "{} complete. Ready: {generated}, failed: {failed}, skipped failed: {skipped_failed}",
-                mode.done_message_prefix()
+                "{} complete. Ready: {}, failed: {}, skipped failed: {}",
+                mode.done_message_prefix(),
+                acc.generated,
+                acc.failed,
+                acc.skipped_failed
             )
         },
     );
 
     Ok(ThumbnailRenderSummary {
-        stale,
-        generated,
-        failed,
-        skipped_failed,
-        processed,
+        stale: acc.stale,
+        generated: acc.generated,
+        failed: acc.failed,
+        skipped_failed: acc.skipped_failed,
+        processed: acc.processed,
         total,
         cancelled,
-        later_frame,
-        flat_fallback,
+        later_frame: acc.later_frame,
+        flat_fallback: acc.flat_fallback,
     })
 }
 
@@ -536,29 +601,25 @@ fn publish_bulk_results(
     Ok(stale)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn process_bulk_result(
     app: &impl crate::services::progress::ProgressSink,
     mode: BulkRenderMode,
     total: usize,
-    processed: &mut usize,
-    generated: &mut usize,
-    failed: &mut usize,
-    writes: &mut Vec<ThumbnailWrite>,
-    frames: &mut HashMap<i64, thumbs::FrameChoice>,
-    kept_after_failure: &mut HashSet<i64>,
+    acc: &mut BulkAccumulator,
     task: PendingRenderTask,
     result: ThumbnailTaskResult,
 ) {
-    *processed += 1;
+    acc.processed += 1;
+    let processed = acc.processed;
     if result.forced_render_failed {
         // The re-render failed but the earlier thumbnail is still valid: it
         // stays recorded (a ready write of the same path, no failure marker)
         // and the run reports the failure.
         if let Some(path) = result.thumb_path {
-            *failed += 1;
-            kept_after_failure.insert(result.asset_id);
-            writes.push(ready_write(
+            acc.failed += 1;
+            let batch = acc.batch_mut(task.generation);
+            batch.kept_after_failure.insert(result.asset_id);
+            batch.writes.push(ready_write(
                 result.asset_id,
                 path,
                 task.version,
@@ -567,31 +628,32 @@ fn process_bulk_result(
             let _ = emit_progress(
                 app,
                 "thumbs-warn",
-                *processed,
+                processed,
                 total,
                 format!(
                     "Cannot render thumbnail again for {}; the earlier one is kept",
                     task.asset_path
                 ),
             );
-            emit_render_progress(app, mode.progress_phase(), *processed, total);
+            emit_render_progress(app, mode.progress_phase(), processed, total);
             return;
         }
     }
     if let Some(path) = result.thumb_path {
-        *generated += 1;
+        acc.generated += 1;
+        let batch = acc.batch_mut(task.generation);
         if let Some(frame) = result.frame {
-            frames.insert(result.asset_id, frame);
+            batch.frames.insert(result.asset_id, frame);
         }
-        writes.push(ready_write(
+        batch.writes.push(ready_write(
             result.asset_id,
             path,
             task.version,
             task.record_version,
         ));
     } else {
-        *failed += 1;
-        writes.push(failed_write(
+        acc.failed += 1;
+        acc.batch_mut(task.generation).writes.push(failed_write(
             result.asset_id,
             task.version,
             task.record_version,
@@ -600,12 +662,12 @@ fn process_bulk_result(
         let _ = emit_progress(
             app,
             "thumbs-warn",
-            *processed,
+            processed,
             total,
             format!("Cannot render thumbnail for {}", task.asset_path),
         );
     }
-    emit_render_progress(app, mode.progress_phase(), *processed, total);
+    emit_render_progress(app, mode.progress_phase(), processed, total);
 }
 
 fn wait_next_render_result(
@@ -653,19 +715,13 @@ fn wait_next_render_result_with_stall(
 /// Waits for every job of `pending` and processes its result, without looking at
 /// the cancel flag; the stall deadline still bounds each wait, so a lost worker
 /// ends it with an error instead of a hang.
-#[allow(clippy::too_many_arguments)]
 fn wait_out_pending_renders(
     app: &impl crate::services::progress::ProgressSink,
     mode: BulkRenderMode,
     total: usize,
     completion_receiver: &Receiver<ThumbnailTaskResult>,
     pending: &mut HashMap<i64, PendingRenderTask>,
-    processed: &mut usize,
-    generated: &mut usize,
-    failed: &mut usize,
-    writes: &mut Vec<ThumbnailWrite>,
-    frames: &mut HashMap<i64, thumbs::FrameChoice>,
-    kept_after_failure: &mut HashSet<i64>,
+    acc: &mut BulkAccumulator,
 ) -> AppResult<()> {
     let never_cancelled = std::sync::atomic::AtomicBool::new(false);
     while !pending.is_empty() {
@@ -675,54 +731,24 @@ fn wait_out_pending_renders(
         let Some(task) = pending.remove(&result.asset_id) else {
             continue;
         };
-        process_bulk_result(
-            app,
-            mode,
-            total,
-            processed,
-            generated,
-            failed,
-            writes,
-            frames,
-            kept_after_failure,
-            task,
-            result,
-        );
+        process_bulk_result(app, mode, total, acc, task, result);
     }
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn drain_ready_render_results(
     app: &impl crate::services::progress::ProgressSink,
     mode: BulkRenderMode,
     total: usize,
     completion_receiver: &Receiver<ThumbnailTaskResult>,
     pending: &mut HashMap<i64, PendingRenderTask>,
-    processed: &mut usize,
-    generated: &mut usize,
-    failed: &mut usize,
-    writes: &mut Vec<ThumbnailWrite>,
-    frames: &mut HashMap<i64, thumbs::FrameChoice>,
-    kept_after_failure: &mut HashSet<i64>,
+    acc: &mut BulkAccumulator,
 ) {
     while let Ok(result) = completion_receiver.try_recv() {
         let Some(task) = pending.remove(&result.asset_id) else {
             continue;
         };
-        process_bulk_result(
-            app,
-            mode,
-            total,
-            processed,
-            generated,
-            failed,
-            writes,
-            frames,
-            kept_after_failure,
-            task,
-            result,
-        );
+        process_bulk_result(app, mode, total, acc, task, result);
     }
 }
 
@@ -1678,7 +1704,7 @@ mod tests {
         started: &mpsc::Receiver<crate::services::thumb_scheduler::test_support::StartedJob>,
     ) {
         use crate::services::thumb_scheduler::{test_support::WAIT, ThumbnailPriority};
-        for (kind, limit) in [("image", 8), ("video", 2)] {
+        for (kind, limit) in [("image", 8), ("video", 4)] {
             let mut results = Vec::new();
             for id in 0..12 {
                 results.push(
@@ -1905,7 +1931,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        let mut running: Vec<_> = (0..2)
+        let mut running: Vec<_> = (0..4)
             .map(|_| started.recv_timeout(WAIT).unwrap())
             .collect();
         let extra = Mutex::new(Vec::new());
@@ -1915,7 +1941,7 @@ mod tests {
             extra
                 .lock()
                 .unwrap()
-                .extend((2..16).map(|_| started.recv_timeout(WAIT).unwrap()));
+                .extend((4..16).map(|_| started.recv_timeout(WAIT).unwrap()));
             Ok(())
         };
         let permit = state.database.admit().unwrap();
@@ -1924,7 +1950,7 @@ mod tests {
             .to_string()
             .contains("full"));
         running.extend(extra.into_inner().unwrap());
-        for job in running.drain(..14) {
+        for job in running.drain(..12) {
             job.release.send(()).unwrap();
         }
         assert!(started
@@ -1939,7 +1965,9 @@ mod tests {
         // serialize thousands of channel round-trips.
         drain.release_all();
         next.release.send(()).unwrap();
-        running.pop().unwrap().release.send(()).unwrap();
+        for job in running {
+            job.release.send(()).unwrap();
+        }
         while let Ok(job) = started.try_recv() {
             let _ = job.release.send(());
         }
@@ -4192,5 +4220,76 @@ mod tests {
             0
         );
         assert!(fs::symlink_metadata(&socket).is_ok());
+    }
+
+    #[test]
+    fn render_all_streams_across_page_boundaries_without_draining_pending_work() {
+        use crate::services::thumb_scheduler::test_support::{controlled_scheduler, WAIT};
+
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("media.db");
+        let thumbs = dir.path().join("thumbs");
+        fs::create_dir_all(&thumbs).unwrap();
+        let source = dir.path().join("shared.png");
+        fs::write(&source, b"source").unwrap();
+        let conn = db::open_connection(&db_path).unwrap();
+        db::init_schema(&conn).unwrap();
+
+        // 520 assets span two 512-asset candidate pages (1..=512 and 513..=520).
+        let total_assets = 520usize;
+        let tx = conn.unchecked_transaction().unwrap();
+        for i in 1..=total_assets {
+            let path = dir.path().join(format!("img-{i:04}.png"));
+            fs::hard_link(&source, &path).unwrap();
+            db::upsert_asset(&tx, &new_asset(&path, "image", i as i64, None)).unwrap();
+        }
+        tx.commit().unwrap();
+        drop(conn);
+
+        let mut state = app_state_at(&db_path, &thumbs, 4);
+        let (scheduler, started) = controlled_scheduler(4);
+        state.thumb_scheduler = scheduler;
+        let state = Arc::new(state);
+
+        let worker_state = Arc::clone(&state);
+        let run = std::thread::spawn(move || {
+            let permit = worker_state.database.admit().unwrap();
+            super::render_all_thumbnails(&worker_state, &permit, &|_| Ok(()))
+        });
+
+        // Hold the very first job from page 1 while letting the rest of page 1 finish;
+        // page 2 (asset_id > 512) must start while asset #1 is still in flight.
+        let mut held = None;
+        let mut saw_page2_while_page1_held = false;
+        let mut released = 0usize;
+        while released < total_assets - 1 {
+            let job = started.recv_timeout(WAIT).unwrap();
+            if held.is_none() && job.asset_id <= 512 {
+                held = Some(job);
+                continue;
+            }
+            if held.is_some() && job.asset_id > 512 {
+                saw_page2_while_page1_held = true;
+            }
+            job.release.send(()).unwrap();
+            released += 1;
+        }
+        assert!(
+            saw_page2_while_page1_held,
+            "page 2 jobs must start before page 1 drains to zero"
+        );
+        held.unwrap().release.send(()).unwrap();
+
+        let summary = run.join().unwrap().unwrap();
+        assert_eq!(
+            (
+                summary.total,
+                summary.processed,
+                summary.generated,
+                summary.failed,
+                summary.stale
+            ),
+            (total_assets, total_assets, total_assets, 0, 0)
+        );
     }
 }

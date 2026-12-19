@@ -37,6 +37,10 @@ impl ThumbnailConcurrency {
     fn bulk_in_flight_limit(self) -> usize {
         self.bulk.saturating_mul(3).clamp(24, MAX_PENDING_JOBS)
     }
+
+    fn browsing_video_limit(self) -> usize {
+        self.browsing.min(4)
+    }
 }
 
 /// Restores browsing admission even when the bulk coordinator unwinds.
@@ -587,7 +591,10 @@ fn pop_runnable_key(state: &mut SchedulerState) -> Option<String> {
     let (total_limit, video_limit) = if state.bulk_scopes > 0 {
         (state.concurrency.bulk, state.concurrency.bulk)
     } else {
-        (state.concurrency.browsing, 2)
+        (
+            state.concurrency.browsing,
+            state.concurrency.browsing_video_limit(),
+        )
     };
     if state.active_jobs >= total_limit {
         return None;
@@ -1681,23 +1688,30 @@ mod tests {
 
     #[test]
     fn cpu_capacity_preserves_browsing_and_scales_bulk_window() {
-        for (cpus, browsing, bulk, window) in [
-            (None, 4, 4, 24),
-            (Some(1), 2, 1, 24),
-            (Some(2), 2, 2, 24),
-            (Some(8), 6, 8, 24),
-            (Some(16), 8, 16, 48),
-            (Some(32), 8, 32, 96),
-            (Some(256), 8, 256, 768),
-            (Some(1024), 8, 1024, 2048),
-            (Some(usize::MAX), 8, usize::MAX, 2048),
+        for (cpus, browsing, browsing_video, bulk, window) in [
+            (None, 4, 4, 4, 24),
+            (Some(1), 2, 2, 1, 24),
+            (Some(2), 2, 2, 2, 24),
+            (Some(4), 2, 2, 4, 24),
+            (Some(6), 4, 4, 6, 24),
+            (Some(8), 6, 4, 8, 24),
+            (Some(16), 8, 4, 16, 48),
+            (Some(32), 8, 4, 32, 96),
+            (Some(256), 8, 4, 256, 768),
+            (Some(1024), 8, 4, 1024, 2048),
+            (Some(usize::MAX), 8, 4, usize::MAX, 2048),
         ] {
             let limits = super::ThumbnailConcurrency::from_parallelism(
                 cpus.and_then(std::num::NonZeroUsize::new),
             );
             assert_eq!(
-                (limits.browsing, limits.bulk, limits.bulk_in_flight_limit()),
-                (browsing, bulk, window)
+                (
+                    limits.browsing,
+                    limits.browsing_video_limit(),
+                    limits.bulk,
+                    limits.bulk_in_flight_limit()
+                ),
+                (browsing, browsing_video, bulk, window)
             );
         }
     }
@@ -1776,7 +1790,7 @@ mod tests {
         use super::test_support::{controlled_scheduler, WAIT};
         let (scheduler, started) = controlled_scheduler(16);
         let mut results = Vec::new();
-        for id in 0..3 {
+        for id in 0..5 {
             let mut job = task(id, &format!("render-video-{id}.jpg"));
             job.kind = "video".into();
             results.push(
@@ -1785,10 +1799,10 @@ mod tests {
                     .unwrap(),
             );
         }
-        let running: Vec<_> = (0..2)
+        let running: Vec<_> = (0..4)
             .map(|_| started.recv_timeout(WAIT).unwrap())
             .collect();
-        // Both browsing video slots are taken by renders; a third render waits.
+        // All four browsing video slots are taken by renders; a fifth render waits.
         assert!(started.recv_timeout(Duration::from_millis(50)).is_err());
 
         let mut adopt = task(10, "adopt-video.jpg");
@@ -1803,7 +1817,7 @@ mod tests {
         assert_eq!(adopting.asset_id, 10);
         adopting.release.send(()).unwrap();
 
-        // The third render still waits for a video slot.
+        // The fifth render still waits for a video slot.
         assert!(started.recv_timeout(Duration::from_millis(50)).is_err());
         for job in running {
             job.release.send(()).unwrap();
@@ -1823,7 +1837,7 @@ mod tests {
     fn browsing_limits_return_while_bulk_jobs_are_still_running() {
         use super::test_support::{controlled_scheduler, WAIT};
         let (scheduler, started) = controlled_scheduler(16);
-        for (kind, browsing_limit) in [("image", 8), ("video", 2)] {
+        for (kind, browsing_limit) in [("image", 8), ("video", 4)] {
             let mut results = Vec::new();
             for id in 0..20 {
                 let mut job = task(id, &format!("transition-{kind}-{id}.jpg"));

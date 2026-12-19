@@ -1,13 +1,18 @@
 use std::{
+    cell::RefCell,
     fs,
-    io::{BufReader, Read},
+    io::{BufReader, BufWriter, Read},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Output, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
-use image::{imageops::FilterType, metadata::Orientation};
+use fast_image_resize::{
+    images::{Image, ImageRef},
+    FilterType as ResizeFilter, PixelType, ResizeAlg, ResizeOptions, Resizer,
+};
+use image::metadata::Orientation;
 use sha2::{Digest, Sha256};
 
 const IMAGE_THUMB_SIZE: u32 = 390;
@@ -151,12 +156,19 @@ pub fn image_orientation(source_path: &Path) -> anyhow::Result<Orientation> {
     Ok(image::ImageDecoder::orientation(&mut decoder)?)
 }
 
+/// Buffer size for sequential header/stream reads on image files (reduces read
+/// syscalls compared to the default 8 KiB `BufReader` on multi-megabyte JPEGs).
+const IMAGE_READ_BUFFER_BYTES: usize = 64 * 1024;
+
 /// Decodes a baseline or progressive JPEG directly at the smallest IDCT scale
 /// (1/8, 1/4, 1/2 or 1) that still covers the thumbnail, then applies its EXIF
 /// orientation. `None` means the caller must use the general decoder (CMYK,
 /// 16-bit, or a decoder error).
 fn decode_scaled_jpeg(source_path: &Path) -> anyhow::Result<Option<image::DynamicImage>> {
-    let mut decoder = jpeg_decoder::Decoder::new(BufReader::new(fs::File::open(source_path)?));
+    let mut decoder = jpeg_decoder::Decoder::new(BufReader::with_capacity(
+        IMAGE_READ_BUFFER_BYTES,
+        fs::File::open(source_path)?,
+    ));
     if decoder.read_info().is_err() {
         return Ok(None);
     }
@@ -195,10 +207,34 @@ fn decode_scaled_jpeg(source_path: &Path) -> anyhow::Result<Option<image::Dynami
     }))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ImageSignature {
+    Jpeg,
+    Gif,
+    Other,
+}
+
+fn sniff_image_signature(source_path: &Path) -> std::io::Result<ImageSignature> {
+    let mut file = fs::File::open(source_path)?;
+    let mut magic = [0u8; 4];
+    let mut read = 0usize;
+    while read < magic.len() {
+        match file.read(&mut magic[read..])? {
+            0 => break,
+            n => read += n,
+        }
+    }
+    if read >= 3 && magic[..3] == [0xFF, 0xD8, 0xFF] {
+        Ok(ImageSignature::Jpeg)
+    } else if read == 4 && &magic == b"GIF8" {
+        Ok(ImageSignature::Gif)
+    } else {
+        Ok(ImageSignature::Other)
+    }
+}
+
 fn is_jpeg(source_path: &Path) -> std::io::Result<bool> {
-    let mut magic = [0u8; 3];
-    let read = fs::File::open(source_path)?.read(&mut magic)?;
-    Ok(read == 3 && magic == [0xFF, 0xD8, 0xFF])
+    Ok(sniff_image_signature(source_path)? == ImageSignature::Jpeg)
 }
 
 /// Full decode through `image`, checking the budget from the header of the
@@ -221,7 +257,7 @@ fn decode_full(source_path: &Path) -> anyhow::Result<image::DynamicImage> {
         let (request_width, request_height) = oriented_decode_request(width, height, orientation);
         let (request_width, request_height) = (u32::from(request_width), u32::from(request_height));
         if image.width() > request_width || image.height() > request_height {
-            image = image.thumbnail(request_width, request_height);
+            image = resize_dynamic_fit(&image, request_width, request_height);
         }
         image.apply_orientation(orientation);
     }
@@ -379,7 +415,8 @@ pub fn render_image_thumb_as(
         fs::create_dir_all(parent)?;
     }
 
-    let scaled = if is_jpeg(source_path)? {
+    let signature = sniff_image_signature(source_path)?;
+    let decoded = if signature == ImageSignature::Jpeg {
         decode_scaled_jpeg(source_path)?
     } else {
         None
@@ -388,14 +425,14 @@ pub fn render_image_thumb_as(
     // tall-image crop below is decided on the displayed size. The full-size
     // picture is dropped here: a GIF search must not hold it.
     let mut thumb = {
-        let image = match scaled {
+        let image = match decoded {
             Some(image) => image,
             None => decode_full(source_path)?,
         };
         thumbnail_of(&image)
     };
     let mut choice = FrameChoice::First;
-    if is_flat_frame_candidate(source_path, &thumb)? {
+    if signature == ImageSignature::Gif && is_flat_frame(&thumb) {
         // Frame 1 stays the fallback; a later frame replaces it only when it is
         // not flat itself.
         choice = FrameChoice::FlatFallback;
@@ -407,38 +444,183 @@ pub fn render_image_thumb_as(
     let temporary = temporary_thumb_path(target_path);
     let _ = fs::remove_file(&temporary);
     let _cleanup = RemoveOnDrop(vec![temporary.clone()]);
-    thumb.save_with_format(&temporary, image::ImageFormat::Jpeg)?;
+    write_jpeg_thumb(&temporary, &thumb)?;
     publish_thumbnail(&temporary, target_path, publication)?;
     Ok(choice)
+}
+
+fn write_jpeg_thumb(path: &Path, thumb: &image::RgbImage) -> anyhow::Result<()> {
+    let mut writer = BufWriter::with_capacity(32 * 1024, fs::File::create(path)?);
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new(&mut writer);
+    encoder.encode_image(thumb)?;
+    Ok(())
+}
+
+thread_local! {
+    static THUMB_RESIZER: RefCell<Resizer> = RefCell::new(Resizer::new());
+}
+
+/// Exact aspect-preserving fit dimensions matching `image::DynamicImage::thumbnail`.
+fn thumbnail_dimensions(width: u32, height: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    let wratio = f64::from(max_w) / f64::from(width);
+    let hratio = f64::from(max_h) / f64::from(height);
+    let ratio = wratio.min(hratio);
+    let nw = ((f64::from(width) * ratio).round() as u64).max(1);
+    let nh = ((f64::from(height) * ratio).round() as u64).max(1);
+    if nw > u64::from(u32::MAX) {
+        let ratio = f64::from(u32::MAX) / f64::from(width);
+        (
+            u32::MAX,
+            ((f64::from(height) * ratio).round() as u32).max(1),
+        )
+    } else if nh > u64::from(u32::MAX) {
+        let ratio = f64::from(u32::MAX) / f64::from(height);
+        (((f64::from(width) * ratio).round() as u32).max(1), u32::MAX)
+    } else {
+        (nw as u32, nh as u32)
+    }
+}
+
+fn simd_resize_bytes(
+    src_bytes: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+    pixel_type: PixelType,
+    crop: Option<(u32, u32, u32, u32)>,
+) -> Option<Vec<u8>> {
+    let src = ImageRef::new(src_w, src_h, src_bytes, pixel_type).ok()?;
+    let mut dst = Image::new(dst_w, dst_h, pixel_type);
+    let (eff_w, eff_h) = crop.map_or((src_w, src_h), |(_, _, cw, ch)| (cw, ch));
+    // Box convolution matches area averaging for >= 2x downscales at roughly half
+    // the kernel width of Bilinear; Bilinear handles light downscales and upscales.
+    let filter = if eff_w >= dst_w.saturating_mul(2) && eff_h >= dst_h.saturating_mul(2) {
+        ResizeFilter::Box
+    } else {
+        ResizeFilter::Bilinear
+    };
+    let mut options = ResizeOptions::new()
+        .resize_alg(ResizeAlg::Convolution(filter))
+        .use_alpha(false);
+    if let Some((x, y, w, h)) = crop {
+        options = options.crop(f64::from(x), f64::from(y), f64::from(w), f64::from(h));
+    }
+    THUMB_RESIZER.with(|cell| {
+        let mut resizer = cell.borrow_mut();
+        let res = resizer.resize(&src, &mut dst, Some(&options));
+        // Avoid retaining multi-megabyte scratch buffers on worker threads after tall originals.
+        if src_h > 4096 {
+            resizer.reset_internal_buffers();
+        }
+        res.ok()
+    })?;
+    Some(dst.into_vec())
+}
+
+fn resize_to_rgb8(
+    image: &image::DynamicImage,
+    crop: Option<(u32, u32, u32, u32)>,
+    dst_w: u32,
+    dst_h: u32,
+) -> image::RgbImage {
+    let (w, h) = (image.width(), image.height());
+    if w == 0 || h == 0 || dst_w == 0 || dst_h == 0 {
+        return image::RgbImage::new(0, 0);
+    }
+    if crop.is_none() && w == dst_w && h == dst_h {
+        return image.to_rgb8();
+    }
+    match image {
+        image::DynamicImage::ImageRgb8(rgb) => {
+            if let Some(buf) =
+                simd_resize_bytes(rgb.as_raw(), w, h, dst_w, dst_h, PixelType::U8x3, crop)
+            {
+                if let Some(out) = image::RgbImage::from_raw(dst_w, dst_h, buf) {
+                    return out;
+                }
+            }
+        }
+        image::DynamicImage::ImageRgba8(rgba) => {
+            if let Some(buf) =
+                simd_resize_bytes(rgba.as_raw(), w, h, dst_w, dst_h, PixelType::U8x4, crop)
+            {
+                let mut rgb = Vec::with_capacity(dst_w as usize * dst_h as usize * 3);
+                for &[r, g, b, _] in buf.as_chunks::<4>().0 {
+                    rgb.extend_from_slice(&[r, g, b]);
+                }
+                if let Some(out) = image::RgbImage::from_raw(dst_w, dst_h, rgb) {
+                    return out;
+                }
+            }
+        }
+        image::DynamicImage::ImageLuma8(gray) => {
+            if let Some(buf) =
+                simd_resize_bytes(gray.as_raw(), w, h, dst_w, dst_h, PixelType::U8, crop)
+            {
+                let mut rgb = Vec::with_capacity(dst_w as usize * dst_h as usize * 3);
+                for &v in &buf {
+                    rgb.extend_from_slice(&[v, v, v]);
+                }
+                if let Some(out) = image::RgbImage::from_raw(dst_w, dst_h, rgb) {
+                    return out;
+                }
+            }
+        }
+        _ => {
+            let rgb = image.to_rgb8();
+            if let Some(buf) =
+                simd_resize_bytes(rgb.as_raw(), w, h, dst_w, dst_h, PixelType::U8x3, crop)
+            {
+                if let Some(out) = image::RgbImage::from_raw(dst_w, dst_h, buf) {
+                    return out;
+                }
+            }
+        }
+    }
+    // Fallback if fast_image_resize ever declines unusual parameters.
+    if let Some((x, y, cw, ch)) = crop {
+        image
+            .crop_imm(x, y, cw, ch)
+            .resize_exact(dst_w, dst_h, image::imageops::FilterType::Triangle)
+            .to_rgb8()
+    } else {
+        image.thumbnail(dst_w, dst_h).to_rgb8()
+    }
+}
+
+fn resize_dynamic_fit(image: &image::DynamicImage, max_w: u32, max_h: u32) -> image::DynamicImage {
+    let (w, h) = (image.width(), image.height());
+    if w == 0 || h == 0 {
+        return image.clone();
+    }
+    let (dst_w, dst_h) = thumbnail_dimensions(w, h, max_w, max_h);
+    image::DynamicImage::ImageRgb8(resize_to_rgb8(image, None, dst_w, dst_h))
 }
 
 /// The thumbnail rule of every picture: a square crop of the top of a tall
 /// image, otherwise the whole picture scaled into the thumbnail box.
 fn thumbnail_of(image: &image::DynamicImage) -> image::RgbImage {
-    // The source is already near the target size after a scaled decode, so a
-    // cheap filter is enough; `thumbnail` uses its own fast area sampling.
-    if let Some((x, y, size)) = top_biased_square_crop_rect(image.width(), image.height()) {
-        image
-            .crop_imm(x, y, size, size)
-            .resize_exact(IMAGE_THUMB_SIZE, IMAGE_THUMB_SIZE, FilterType::Triangle)
-            .to_rgb8()
+    let (w, h) = (image.width(), image.height());
+    if w == 0 || h == 0 {
+        return image::RgbImage::new(0, 0);
+    }
+    if let Some((x, y, size)) = top_biased_square_crop_rect(w, h) {
+        resize_to_rgb8(
+            image,
+            Some((x, y, size, size)),
+            IMAGE_THUMB_SIZE,
+            IMAGE_THUMB_SIZE,
+        )
     } else {
-        image
-            .thumbnail(IMAGE_THUMB_SIZE, IMAGE_THUMB_SIZE)
-            .to_rgb8()
+        let (dst_w, dst_h) = thumbnail_dimensions(w, h, IMAGE_THUMB_SIZE, IMAGE_THUMB_SIZE);
+        resize_to_rgb8(image, None, dst_w, dst_h)
     }
 }
 
+#[cfg(test)]
 fn is_gif(source_path: &Path) -> std::io::Result<bool> {
-    let mut magic = [0u8; 4];
-    let read = fs::File::open(source_path)?.read(&mut magic)?;
-    Ok(read == 4 && &magic == b"GIF8")
-}
-
-/// Only a GIF whose first thumbnail is flat is searched; the signature is
-/// read after the cheap flat check, so other pictures pay one small read at most.
-fn is_flat_frame_candidate(source_path: &Path, thumb: &image::RgbImage) -> std::io::Result<bool> {
-    Ok(is_flat_frame(thumb) && is_gif(source_path)?)
+    Ok(sniff_image_signature(source_path)? == ImageSignature::Gif)
 }
 
 /// The thumbnail of the first frame after the first that is not flat, within
@@ -2350,6 +2532,59 @@ mod tests {
             .save_with_format(&other, image::ImageFormat::Png)
             .unwrap();
         assert!(!is_gif(&other).unwrap());
+    }
+
+    #[test]
+    fn mislabelled_gif_searches_later_frames_using_magic_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mislabelled = dir.path().join("actually_a_gif.jpg");
+        write_gif(
+            &mislabelled,
+            &[rgb_filled(64, 64, [0, 0, 0]), red_and_white(64)],
+        );
+        let target = dir.path().join("thumbs/out.jpg");
+        assert_eq!(
+            render_image_thumb(&mislabelled, &target).unwrap(),
+            FrameChoice::Later
+        );
+        let thumb = image::open(&target).unwrap().to_rgb8();
+        assert!(is_reddish(centre(&thumb)));
+    }
+
+    #[test]
+    fn simd_thumbnail_of_preserves_dimensions_tall_crop_and_stored_rgba_rgb() {
+        // Exact target size skips resampling and preserves pixels.
+        let exact = image::DynamicImage::ImageRgb8(rgb_filled(390, 200, [12, 34, 56]));
+        let exact_thumb = thumbnail_of(&exact);
+        assert_eq!(exact_thumb.dimensions(), (390, 200));
+        assert_eq!(exact_thumb.get_pixel(10, 10).0, [12, 34, 56]);
+
+        // Small image scales to fit 390 box (matching image::DynamicImage::thumbnail).
+        let small = image::DynamicImage::ImageRgb8(rgb_filled(200, 100, [80, 90, 100]));
+        assert_eq!(thumbnail_of(&small).dimensions(), (390, 195));
+
+        // RGBA8 ignores alpha so stored RGB stays intact (required by GIF/transparent rules).
+        let rgba = image::RgbaImage::from_pixel(800, 400, image::Rgba([200, 40, 20, 0]));
+        let rgba_thumb = thumbnail_of(&image::DynamicImage::ImageRgba8(rgba));
+        assert_eq!(rgba_thumb.dimensions(), (390, 195));
+        assert_eq!(rgba_thumb.get_pixel(195, 97).0, [200, 40, 20]);
+
+        // Grayscale (Luma8) resizes and expands cleanly to RGB8.
+        let gray = image::GrayImage::from_pixel(1000, 500, image::Luma([140]));
+        let gray_thumb = thumbnail_of(&image::DynamicImage::ImageLuma8(gray));
+        assert_eq!(gray_thumb.dimensions(), (390, 195));
+        assert_eq!(gray_thumb.get_pixel(195, 97).0, [140, 140, 140]);
+
+        // Tall portrait uses top-biased square crop (offset 96 px from top, size = width).
+        let mut tall = image::RgbImage::from_pixel(500, 1200, image::Rgb([10, 10, 10]));
+        for y in 96..596 {
+            for x in 0..500 {
+                tall.put_pixel(x, y, image::Rgb([220, 30, 30]));
+            }
+        }
+        let tall_thumb = thumbnail_of(&image::DynamicImage::ImageRgb8(tall));
+        assert_eq!(tall_thumb.dimensions(), (390, 390));
+        assert!(tall_thumb.get_pixel(195, 195).0[0] > 200);
     }
 
     fn gif_with_frames(frames: &[image::RgbImage]) -> (tempfile::TempDir, std::path::PathBuf) {

@@ -17,6 +17,8 @@ media_tagger_client = { path = "crates/media_tagger_client" }
 # Inherited by the core (`*.workspace = true`), with the specifications the Tauri
 # workspace gave it.
 anyhow = "1.0"
+# SIMD image resizer for thumbnails (>= 6.2.0 fixes CVE-2026-139878 crop-box u32 overflow).
+fast_image_resize = "6.2"
 image = { version = "0.25", default-features = true, features = ["jpeg", "png", "gif", "webp"] }
 libc = "0.2"
 # Bundled SQLite >= 3.54 (RUSTSEC-2026-0459, ADR 0032). `fallible_uint` keeps the checked
@@ -45,6 +47,9 @@ debug = false
 
 # Picture decoders and the bundled SQLite run hot in tests (2048 px pictures, large seeds).
 [profile.dev.package.image]
+opt-level = 2
+
+[profile.dev.package.fast_image_resize]
 opt-level = 2
 
 [profile.dev.package.png]

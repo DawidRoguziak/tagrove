@@ -45,7 +45,7 @@ use crate::{
         fonts,
         icon::Icon,
         motion::effective_reduce_motion,
-        spinner::Spinner,
+        spinner::DelayedVeil,
         theme::{box_shadow, color, focus_ring, weight, RingBorder},
         tooltip::TooltipExt,
     },
@@ -385,33 +385,25 @@ pub fn tile(params: TileParams<'_>, cx: &App) -> Stateful<Div> {
                 .object_fit(ObjectFit::Cover),
         ),
         // Invisible for a moment, so a picture that is already cached never flashes
-        // a spinner. The id is the asset's: a slot that scrolls to another asset
-        // starts the delay again.
+        // a spinner or starts a 60 fps rAF loop. The id is the asset's: a slot that
+        // scrolls to another asset starts the delay again.
         TilePicture::Loading => {
             let loader = ElementId::NamedInteger("gallery-tile-loader".into(), asset.id as u64);
-            let veil = div()
-                .debug_selector(move || loader_selector(index))
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
+            tile.child(
+                DelayedVeil::new(
+                    loader,
+                    THUMBNAIL_LOADER,
+                    color(
+                        roles
+                            .bg_input
+                            .with_alpha_percent(tile_layout::LOADER_VEIL_PERCENT),
+                    ),
+                    SpinnerSize::Tile,
+                    theme,
+                )
                 .rounded(px(inner_radius))
-                .bg(color(
-                    roles
-                        .bg_input
-                        .with_alpha_percent(tile_layout::LOADER_VEIL_PERCENT),
-                ))
-                .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme));
-            let reveal =
-                THUMBNAIL_LOADER.with_reduce_motion(crate::ui::motion::effective_reduce_motion(cx));
-            tile.child(veil.with_animation(
-                (loader, "veil"),
-                Animation::new(reveal.total()),
-                move |veil, progress| veil.opacity(reveal.opacity_at_progress(progress)),
-            ))
+                .debug_selector(loader_selector(index)),
+            )
         }
         TilePicture::Empty => tile,
     };

@@ -258,6 +258,9 @@ pub struct Animations {
     drawn: bool,
     /// A frame changed since the window last drew.
     changed: bool,
+    /// Bumped whenever any tile animation (`Owner::Tile(_)`) changes frame or state,
+    /// so gallery views can ignore lightbox-only animation ticks.
+    tile_epoch: u64,
     /// The grid lies under the lightbox: no tile plays.
     covered: bool,
     /// The tiles the grid listed last.
@@ -307,6 +310,7 @@ impl Animations {
             timer_at: None,
             drawn: true,
             changed: false,
+            tile_epoch: 0,
             covered: false,
             tiles: Vec::new(),
             settled: HashMap::new(),
@@ -433,6 +437,9 @@ impl Animations {
         if let Some(player) = self.players.remove(&owner) {
             self.drop_player(player);
             self.changed = true;
+            if matches!(owner, Owner::Tile(_)) {
+                self.tile_epoch = self.tile_epoch.wrapping_add(1);
+            }
             cx.notify();
             self.arm(cx);
         }
@@ -537,7 +544,13 @@ impl Animations {
         self.schedule.set_still(still);
         self.pump(cx);
         self.arm(cx);
+        self.tile_epoch = self.tile_epoch.wrapping_add(1);
         cx.notify();
+    }
+
+    /// Monotonic counter bumped only when a tile animation (`Owner::Tile(_)`) changes.
+    pub fn tile_epoch(&self) -> u64 {
+        self.tile_epoch
     }
 
     /// Whether animations are held on their first frame (comparison/E2E scenarios).
@@ -746,6 +759,12 @@ impl Animations {
         self.trim(cx);
         self.release_finished();
         if !changes.is_empty() {
+            if self.players.iter().any(|(owner, player)| {
+                matches!(owner, Owner::Tile(_))
+                    && changes.iter().any(|change| change.id == player.id)
+            }) {
+                self.tile_epoch = self.tile_epoch.wrapping_add(1);
+            }
             self.changed = true;
             self.drawn = false;
             cx.notify();
@@ -1223,6 +1242,9 @@ impl Animations {
         self.schedule.remove(id);
         self.budget.forget(id);
         self.changed = true;
+        if matches!(owner, Owner::Tile(_)) {
+            self.tile_epoch = self.tile_epoch.wrapping_add(1);
+        }
         cx.notify();
     }
 
@@ -1252,6 +1274,9 @@ impl Animations {
         self.schedule.remove(id);
         self.budget.forget(id);
         self.changed = true;
+        if matches!(owner, Owner::Tile(_)) {
+            self.tile_epoch = self.tile_epoch.wrapping_add(1);
+        }
         cx.notify();
     }
 
@@ -1262,6 +1287,9 @@ impl Animations {
         player.source = None;
         if player.phase == Phase::Opening {
             player.phase = Phase::Failed;
+            if matches!(owner, Owner::Tile(_)) {
+                self.tile_epoch = self.tile_epoch.wrapping_add(1);
+            }
             cx.notify();
         }
     }

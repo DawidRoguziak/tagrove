@@ -119,6 +119,32 @@ mod targeted {
     }
 }
 
+/// Replays retained E2E targets of a mounted `.cached()` view scope when its prepaint
+/// is skipped from cache. No-op outside E2E/test builds.
+#[inline]
+pub fn retain_cached_targets(scope: u64) {
+    #[cfg(any(e2e_profile, test))]
+    super::state::retain_cached_targets(scope);
+    #[cfg(not(any(e2e_profile, test)))]
+    let _ = scope;
+}
+
+/// Begins prepainting a `.cached()` view scope for E2E targets.
+#[inline]
+pub fn enter_cached_targets(scope: u64) {
+    #[cfg(any(e2e_profile, test))]
+    super::state::enter_cached_targets(scope);
+    #[cfg(not(any(e2e_profile, test)))]
+    let _ = scope;
+}
+
+/// Ends prepainting a `.cached()` view scope for E2E targets.
+#[inline]
+pub fn exit_cached_targets() {
+    #[cfg(any(e2e_profile, test))]
+    super::state::exit_cached_targets();
+}
+
 /// The window's root view is being rendered: a frame is drawn. What the frame
 /// before it noted about itself (the tooltip) is forgotten. With the frame log on
 /// (`control::frames`), the frame's line is written once the window has drawn it:

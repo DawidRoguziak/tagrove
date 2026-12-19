@@ -14,10 +14,9 @@
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 use gpui::{
-    canvas, deferred, div, img, point, prelude::*, px, Animation, AnimationExt as _, AnyElement,
-    Bounds, Context, CursorStyle, DispatchPhase, ElementId, FocusHandle, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, Role, ScrollHandle,
-    SharedString, Window,
+    canvas, deferred, div, img, point, prelude::*, px, AnyElement, Bounds, Context, CursorStyle,
+    DispatchPhase, ElementId, FocusHandle, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ObjectFit, Pixels, Point, Role, ScrollHandle, SharedString, Window,
 };
 use media_tagger_client::{
     bulk::{
@@ -41,7 +40,7 @@ use crate::{
         fonts,
         icon::Icon,
         scrollbar::OverlayScrollbar,
-        spinner::Spinner,
+        spinner::DelayedVeil,
         theme::{color, fading_shadows, focus_ring, weight, RingBorder},
         tooltip::TooltipExt,
     },
@@ -777,26 +776,18 @@ fn thumbnail(
             .object_fit(ObjectFit::Contain)
             .into_any_element(),
         TilePicture::Loading => {
+            let _ = reduce_motion;
             let loader = ElementId::NamedInteger(id.0.into(), id.1 as u64);
-            let veil = div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(color(
+            DelayedVeil::new(
+                loader,
+                THUMBNAIL_LOADER,
+                color(
                     roles
                         .bg_canvas
                         .with_alpha_percent(measures::LOADER_VEIL_PERCENT),
-                ))
-                .child(Spinner::new(loader.clone(), SpinnerSize::Tile).theme(theme));
-            let reveal = THUMBNAIL_LOADER.with_reduce_motion(reduce_motion);
-            veil.with_animation(
-                (loader, "veil"),
-                Animation::new(reveal.total()),
-                move |veil, progress| veil.opacity(reveal.opacity_at_progress(progress)),
+                ),
+                SpinnerSize::Tile,
+                theme,
             )
             .into_any_element()
         }

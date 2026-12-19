@@ -1,9 +1,11 @@
 //! Loading spinners: the small arc beside a status text and the ring of a gallery tile,
 //! optionally shown only after a delay (`.thumbnail-loader`).
 
+use std::time::Duration;
+
 use gpui::{
-    div, percentage, prelude::*, px, svg, Animation, AnimationExt as _, App, ElementId, Hsla,
-    Transformation, Window,
+    div, percentage, prelude::*, px, svg, Animation, AnimationExt as _, App, Context, ElementId,
+    Hsla, Pixels, Task, Transformation, Window,
 };
 use media_tagger_client::{
     controls::{spinner_visuals, DelayedReveal, SpinnerSize},
@@ -11,6 +13,126 @@ use media_tagger_client::{
 };
 
 use super::theme::{self, color};
+
+/// One-shot delay gate stored in GPUI's keyed element state. While `ready` is false,
+/// no animation or spinner is mounted, so normal thumbnail/image loads under the reveal
+/// delay trigger zero `request_animation_frame` loops. Dropped automatically when the
+/// loading element leaves the tree, cancelling the timer.
+struct DelayGate {
+    ready: bool,
+    _timer: Option<Task<()>>,
+}
+
+impl DelayGate {
+    fn new(delay: Duration, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let timer = cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            this.update_in(cx, |gate, window, _| {
+                gate.ready = true;
+                gate._timer = None;
+                window.refresh();
+            })
+            .ok();
+        });
+        Self {
+            ready: false,
+            _timer: Some(timer),
+        }
+    }
+}
+
+/// Returns `true` once `delay` has elapsed since `id` first mounted in `window`.
+pub fn delayed_reveal_ready(
+    id: ElementId,
+    delay: Duration,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    if delay.is_zero() {
+        return true;
+    }
+    let gate = window.use_keyed_state((id, "delay-gate"), cx, |window, cx| {
+        DelayGate::new(delay, window, cx)
+    });
+    gate.read(cx).ready
+}
+
+/// Full-size loading veil + centered [`Spinner`] whose animation and paint wait until
+/// `reveal.delay` elapses (preventing invisible 60 fps rAF loops during fast loads).
+#[derive(IntoElement)]
+pub struct DelayedVeil {
+    id: ElementId,
+    reveal: DelayedReveal,
+    bg: Hsla,
+    radius: Option<Pixels>,
+    theme: Theme,
+    size: SpinnerSize,
+    debug_selector: Option<String>,
+}
+
+impl DelayedVeil {
+    pub fn new(
+        id: impl Into<ElementId>,
+        reveal: DelayedReveal,
+        bg: Hsla,
+        size: SpinnerSize,
+        theme: Theme,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            reveal,
+            bg,
+            radius: None,
+            theme,
+            size,
+            debug_selector: None,
+        }
+    }
+
+    pub fn rounded(mut self, radius: Pixels) -> Self {
+        self.radius = Some(radius);
+        self
+    }
+
+    pub fn debug_selector(mut self, selector: impl Into<String>) -> Self {
+        self.debug_selector = Some(selector.into());
+        self
+    }
+}
+
+impl RenderOnce for DelayedVeil {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let reveal = self
+            .reveal
+            .with_reduce_motion(super::motion::effective_reduce_motion(cx));
+        let ready = delayed_reveal_ready(self.id.clone(), reveal.delay, window, cx);
+        let mut base = div().absolute().top_0().left_0().size_full();
+        if let Some(selector) = self.debug_selector {
+            base = base.debug_selector(move || selector.clone());
+        }
+        if !ready {
+            return base.into_any_element();
+        }
+        let veil = base
+            .flex()
+            .items_center()
+            .justify_center()
+            .when_some(self.radius, |veil, radius| veil.rounded(radius))
+            .bg(self.bg)
+            .child(Spinner::new(self.id.clone(), self.size).theme(self.theme));
+        if reveal.fade.is_zero() {
+            veil.into_any_element()
+        } else {
+            let easing = reveal.easing;
+            veil.with_animation(
+                (self.id, "veil"),
+                Animation::new(reveal.fade),
+                move |veil, progress| veil.opacity(easing.sample(progress)),
+            )
+            .into_any_element()
+        }
+    }
+}
 
 /// The arc of DaisyUI's `loading-spinner` mask: a circle of radius 9.5 drawn for 42 of
 /// its length, with round caps.
@@ -70,12 +192,25 @@ impl RenderOnce for Spinner {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme.unwrap_or_else(|| theme::active(cx));
         let visuals = spinner_visuals(theme.tokens(), self.size);
+        let size = px(visuals.size);
+        let reveal = self
+            .reveal
+            .map(|r| r.with_reduce_motion(super::motion::effective_reduce_motion(cx)));
+        if let Some(reveal) = reveal {
+            if !delayed_reveal_ready(self.id.clone(), reveal.delay, window, cx) {
+                return div()
+                    .id(self.id)
+                    .relative()
+                    .flex_none()
+                    .size(size)
+                    .into_any_element();
+            }
+        }
         let arc_color = visuals
             .arc
             .map(color)
             .or(self.color)
             .unwrap_or_else(|| window.text_style().color);
-        let size = px(visuals.size);
         let arc = svg()
             .data(match self.size {
                 SpinnerSize::ExtraSmall => SMALL_ARC,
@@ -112,24 +247,18 @@ impl RenderOnce for Spinner {
                 )
             })
             .child(arc);
-        match self.reveal {
-            Some(reveal) => {
-                let reveal = reveal.with_reduce_motion(super::motion::effective_reduce_motion(cx));
-                if reveal.total().is_zero() {
-                    spinner.into_any_element()
-                } else {
-                    spinner
-                        .with_animation(
-                            (self.id, "reveal"),
-                            Animation::new(reveal.total()),
-                            move |spinner, progress| {
-                                spinner.opacity(reveal.opacity_at_progress(progress))
-                            },
-                        )
-                        .into_any_element()
-                }
+        match reveal {
+            Some(reveal) if !reveal.fade.is_zero() => {
+                let easing = reveal.easing;
+                spinner
+                    .with_animation(
+                        (self.id, "reveal"),
+                        Animation::new(reveal.fade),
+                        move |spinner, progress| spinner.opacity(easing.sample(progress)),
+                    )
+                    .into_any_element()
             }
-            None => spinner.into_any_element(),
+            _ => spinner.into_any_element(),
         }
     }
 }

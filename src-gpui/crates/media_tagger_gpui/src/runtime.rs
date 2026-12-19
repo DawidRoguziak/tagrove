@@ -593,8 +593,16 @@ impl Runtime {
 
     /// Applies a command and starts what it asks for.
     pub fn send(&mut self, input: RuntimeInput, cx: &mut Context<Self>) {
+        // Viewport demand only updates internal query demand and queues page loads;
+        // visible state changes only when the loaded pages arrive in `pump`.
+        let silent = matches!(
+            &input,
+            RuntimeInput::Query(media_tagger_client::library::QueryInput::SetViewport(_))
+        );
         self.driver.handle(input);
-        self.publish(cx);
+        if !silent {
+            self.publish(cx);
+        }
     }
 
     /// Applies every reply that is waiting. Returns how many there were.

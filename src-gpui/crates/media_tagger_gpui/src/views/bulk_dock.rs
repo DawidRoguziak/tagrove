@@ -416,7 +416,11 @@ impl BulkDock {
                 this.sync(window, cx)
             }),
             // A picture of an order tile arrived.
-            cx.observe(&thumbnails, |_, _, cx| cx.notify()),
+            cx.observe(&thumbnails, |_, thumbnails, cx| {
+                if thumbnails.read(cx).has_board_demand() {
+                    cx.notify();
+                }
+            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
                     this.cancel_drags(cx);

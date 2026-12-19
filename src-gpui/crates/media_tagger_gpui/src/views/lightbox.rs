@@ -514,8 +514,8 @@ impl LightboxView {
                 }
             }),
             // The poster of a video arrived.
-            cx.observe(&thumbnails, |this, _, cx| {
-                if this.session.is_some() {
+            cx.observe(&thumbnails, |this, thumbnails, cx| {
+                if this.session.is_some() && thumbnails.read(cx).has_poster_demand() {
                     cx.notify();
                 }
             }),
@@ -1003,6 +1003,7 @@ impl LightboxView {
         let events = self
             .runtime
             .update(cx, |runtime, _| runtime.take_lightbox_events());
+        let had_no_events = events.is_empty();
         for event in events {
             let LightboxEvent::DeleteSettled { request, result } = event;
             let notice = match &mut self.session {
@@ -1013,7 +1014,21 @@ impl LightboxView {
                 self.announce(notice, window, cx);
             }
         }
-        let shown = Shown::of(&self.runtime.read(cx).model().lightbox());
+        let (shown, language) = {
+            let model = self.runtime.read(cx).model();
+            (Shown::of(&model.lightbox()), model.language())
+        };
+        if had_no_events
+            && shown.is_none()
+            && self.session.is_none()
+            && self.shown.is_none()
+            && language == self.language
+            && !self.modal.read(cx).is_present()
+            && !self.notice_modal.read(cx).is_present()
+            && self.notices.is_empty()
+        {
+            return;
+        }
         match shown {
             Some(shown) => {
                 if !self.is_open() {

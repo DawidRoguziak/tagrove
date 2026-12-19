@@ -140,6 +140,7 @@ impl GalleryView {
                 GestureEffect::RequestFrame => wants_frame = true,
             }
         }
+        self.sync_grid_cache(cx);
         cx.notify();
         wants_frame
     }

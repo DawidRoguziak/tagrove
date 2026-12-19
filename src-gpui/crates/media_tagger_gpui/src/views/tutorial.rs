@@ -655,6 +655,9 @@ impl TutorialView {
                 runtime.animations().read(cx).is_still(),
             )
         };
+        if !open && !self.was_open && !self.modal.read(cx).is_present() {
+            return;
+        }
         self.modal
             .update(cx, |state, cx| state.set_open(open, window, cx));
         if open {

@@ -44,12 +44,17 @@ struct Notes {
     /// Where the frame drew the named targets (`hooks::target`, ADR 0063); forgotten
     /// when the next frame starts.
     targets: Vec<DrawnTarget>,
+    /// Targets recorded inside `.cached()` view scopes so a cache-hit frame still
+    /// reports their last drawn positions when the parent retains the scope.
+    scoped_targets: Vec<(u64, String, Located)>,
+    active_target_scope: Option<u64>,
 }
 
 /// A named target as a frame drew it.
 struct DrawnTarget {
     name: String,
     at: Located,
+    scope: Option<u64>,
     /// Drawn again in the same frame somewhere else: no place is the target's.
     twice: bool,
 }
@@ -176,16 +181,61 @@ pub fn take_dialog_answer() -> Option<DialogAnswer> {
 /// second prepaint of the same element) changes nothing; another place makes the
 /// name ambiguous for this frame.
 pub fn target_drawn(name: String, at: Located) {
-    with(
-        |notes| match notes.targets.iter_mut().find(|drawn| drawn.name == name) {
+    with(|notes| {
+        let scope = notes.active_target_scope;
+        if let Some(scope) = scope {
+            notes.scoped_targets.push((scope, name.clone(), at));
+        }
+        match notes.targets.iter_mut().find(|drawn| drawn.name == name) {
             Some(drawn) => drawn.twice |= drawn.at != at,
             None => notes.targets.push(DrawnTarget {
                 name,
                 at,
+                scope,
                 twice: false,
             }),
-        },
-    );
+        }
+    });
+}
+
+/// Replays retained target positions of a mounted `.cached()` scope for the current frame.
+pub fn retain_cached_targets(scope: u64) {
+    with(|notes| {
+        let entries: Vec<(String, Located)> = notes
+            .scoped_targets
+            .iter()
+            .filter(|(s, _, _)| *s == scope)
+            .map(|(_, name, at)| (name.clone(), *at))
+            .collect();
+        for (name, at) in entries {
+            match notes.targets.iter_mut().find(|drawn| drawn.name == name) {
+                Some(drawn) => drawn.twice |= drawn.at != at,
+                None => notes.targets.push(DrawnTarget {
+                    name,
+                    at,
+                    scope: Some(scope),
+                    twice: false,
+                }),
+            }
+        }
+    });
+}
+
+/// Begins prepainting a `.cached()` scope: clears stale targets of `scope` so fresh
+/// `hooks::target` prepaints replace them without triggering `twice`.
+pub fn enter_cached_targets(scope: u64) {
+    with(|notes| {
+        notes.targets.retain(|drawn| drawn.scope != Some(scope));
+        notes.scoped_targets.retain(|(s, _, _)| *s != scope);
+        notes.active_target_scope = Some(scope);
+    });
+}
+
+/// Ends prepainting a `.cached()` scope.
+pub fn exit_cached_targets() {
+    with(|notes| {
+        notes.active_target_scope = None;
+    });
 }
 
 /// Where the last frame drew the target `name`, or why there is no one place.

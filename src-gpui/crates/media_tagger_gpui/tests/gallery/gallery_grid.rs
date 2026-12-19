@@ -1964,6 +1964,96 @@ mod ported {
         assert!(bounds(gallery::picture_selector(0), &mut cx).is_some());
         assert!(bounds(gallery::loader_selector(0), &mut cx).is_none());
     }
+
+    #[gpui::test]
+    fn cached_grid_skips_rebuilds_during_search_typing_and_retains_targets(
+        cx: &mut TestAppContext,
+    ) {
+        let fixture = Fixture::library(200).with_thumbnails();
+        let (window, mut cx) = open(&fixture, cx);
+        cx.update(|window, _| window.activate_window());
+        settle(&fixture, &mut cx);
+
+        let gallery = gallery_view(&window, &cx);
+        let renders_before = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+        assert!(renders_before > 0);
+        // Focus the search field and type draft characters without submitting.
+        let search_input =
+            gallery.read_with(&cx, |gallery, cx| gallery.search().read(cx).input().clone());
+        cx.update(|window, cx| {
+            let handle = search_input.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        });
+        // First keystroke activates keyboard focus-visible once; subsequent typing
+        // and caret blinks must hit the `.cached()` tile grid with zero rebuilds.
+        cx.simulate_input("c");
+        cx.run_until_parked();
+        let renders_after_first = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+
+        for ch in ["a", "t", "s"] {
+            cx.simulate_input(ch);
+            cx.run_until_parked();
+        }
+        // Advance past multiple caret blink intervals to trigger text-input-only redraws.
+        for _ in 0..3 {
+            cx.executor().advance_clock(Duration::from_millis(650));
+            cx.run_until_parked();
+        }
+        let renders_after_typing = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+        assert_eq!(
+            renders_after_typing, renders_after_first,
+            "typing and caret blinks in the search field must not rebuild cached gallery tiles"
+        );
+        // Scrolling still invalidates the cached tile grid as expected.
+        wheel(240.0, Modifiers::none(), &mut cx);
+        settle(&fixture, &mut cx);
+        let renders_after_scroll = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+        assert!(
+            renders_after_scroll > renders_after_typing,
+            "scrolling must invalidate and re-render the cached tile grid"
+        );
+    }
+
+    #[gpui::test]
+    fn thumbnail_decodes_coalesce_notifications_and_settle_cleanly(cx: &mut TestAppContext) {
+        let fixture = Fixture::library(60);
+        let (window, mut cx) = open(&fixture, cx);
+        let thumbnails = runtime(&window, &cx).read_with(&cx, |r, _| r.thumbnails().clone());
+        let notifies = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&notifies);
+        let _sub = cx.update(|_, cx| {
+            cx.observe(&thumbnails, move |_, _| {
+                counter.fetch_add(1, Ordering::Relaxed);
+            })
+        });
+
+        let held = fixture.backend.held_thumbnails();
+        assert!(
+            held.len() >= 20,
+            "expected at least 20 visible tiles in flight, got {}",
+            held.len()
+        );
+        let total_answered = held.len();
+        for request in held {
+            fixture.backend.answer_thumbnail(0, ready(&request));
+        }
+        settle(&fixture, &mut cx);
+
+        assert_eq!(
+            thumbnails.read_with(&cx, |t, _| t.pending()),
+            0,
+            "all coalesced decodes must settle to pending == 0"
+        );
+        assert!(
+            bounds(gallery::picture_selector(0), &mut cx).is_some(),
+            "decoded pictures must be visible after coalesced batch"
+        );
+        let seen = notifies.load(Ordering::Relaxed);
+        assert!(
+            seen < total_answered,
+            "expected coalesced notifications (< {total_answered}), got {seen}"
+        );
+    }
 }
 
 /// Measurements, built only with the feature `measure` (ignored; they print numbers).

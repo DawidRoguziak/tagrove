@@ -326,9 +326,14 @@ impl TagListModal {
                 }
             }),
             // A decoded tag icon draws on the next frame.
-            cx.observe(&runtime.read(cx).tag_icon_images().clone(), |_, _, cx| {
-                cx.notify()
-            }),
+            cx.observe(
+                &runtime.read(cx).tag_icon_images().clone(),
+                |this, _, cx| {
+                    if this.modal.read(cx).is_present() {
+                        cx.notify();
+                    }
+                },
+            ),
             cx.observe_in(&runtime, window, |this, _, window, cx| {
                 this.sync(window, cx)
             }),
@@ -485,6 +490,10 @@ impl TagListModal {
                 model.language(),
             )
         };
+        let modal_present = self.modal.read(cx).is_present();
+        if !open && !modal_present && language == self.language && self.chip_focus.is_empty() {
+            return;
+        }
         self.modal.update(cx, |modal, cx| {
             modal.set_close_on_escape(!applying, cx);
             modal.set_close_on_overlay_click(!applying);

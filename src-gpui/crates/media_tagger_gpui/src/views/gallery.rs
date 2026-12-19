@@ -43,9 +43,11 @@ use std::{
 };
 
 use gpui::{
-    canvas, div, prelude::*, px, AnyElement, ClickEvent, Context, Entity, EventEmitter,
-    FocusHandle, Focusable as _, MouseButton, MouseDownEvent, Pixels, ScrollEvent, SharedString,
-    Size, Subscription, Task, Window,
+    canvas, div, prelude::*, px, relative, AnyElement, AnyView, Bounds, ClickEvent, Context,
+    EdgesRefinement, Element, ElementId, Entity, EventEmitter, FocusHandle, Focusable as _,
+    GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseDownEvent, Pixels, Position,
+    ScrollEvent, SharedString, Size, SizeRefinement, StyleRefinement, Subscription, Task,
+    WeakEntity, Window,
 };
 use media_tagger_client::{
     controls::{AlertTone, ButtonVariant, SliderRange, TooltipContent, TooltipPlacement},
@@ -108,7 +110,7 @@ use crate::{
         logo::logo,
         slider::{Slider, SliderEvent},
         theme::{self, color, weight},
-        tooltip::{TooltipExt, TooltipOptions},
+        tooltip::{self, TooltipExt, TooltipOptions},
         window_frame,
     },
 };
@@ -145,11 +147,166 @@ const DOCK_MOUNT_MOTION: ModalMotion = ModalMotion {
 
 type DemandStamp = (u64, Option<LibraryRange>, bool);
 
+/// Stable scope ID used to keep `.cached()` grid tooltips and E2E targets alive
+/// across cache-hit frames without double-recording on cache misses.
+const GRID_CACHE_SCOPE: u64 = 1;
+
+fn grid_cache_style() -> StyleRefinement {
+    StyleRefinement {
+        position: Some(Position::Absolute),
+        inset: EdgesRefinement {
+            top: Some(px(0.0).into()),
+            left: Some(px(0.0).into()),
+            ..Default::default()
+        },
+        size: SizeRefinement {
+            width: Some(relative(1.0).into()),
+            height: Some(relative(1.0).into()),
+        },
+        ..Default::default()
+    }
+}
+
+/// Captures every input that changes what `GridBodyView` draws so unrelated runtime
+/// notifications (search typing, lightbox playback, closed modals) skip rebuilding
+/// the 72–135 gallery tiles.
+#[derive(Clone, PartialEq)]
+struct GridPaintStamp {
+    theme: Theme,
+    language: media_tagger_client::i18n::Language,
+    reduce_motion: bool,
+    load_failed: bool,
+    empty: bool,
+    query_version: u64,
+    total: usize,
+    selection_enabled: bool,
+    selection_key: u64,
+    layout: GridLayout,
+    scroll_top_bits: u64,
+    paused: bool,
+    viewport_size: Option<Size<Pixels>>,
+    hovered_tile: Option<(usize, u64)>,
+    exiting_hover_active: bool,
+    drag_preview: Option<(i64, i64, i64, i64)>,
+    scale_bits: u32,
+}
+
+/// Thin `.cached()` child view that builds only the virtual grid body (group plates,
+/// tiles, load error banner, status footer, drag selection rectangle) while keeping
+/// `GalleryView` as the coordinator for header, scrollbar, timeline, and dock.
+struct GridBodyView {
+    gallery: WeakEntity<GalleryView>,
+    renders: u64,
+}
+
+impl GridBodyView {
+    fn new(gallery: WeakEntity<GalleryView>) -> Self {
+        Self {
+            gallery,
+            renders: 0,
+        }
+    }
+}
+
+impl Render for GridBodyView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders = self.renders.saturating_add(1);
+        let Some(gallery) = self.gallery.upgrade() else {
+            return div().into_any_element();
+        };
+        let (children, keep_animating) =
+            gallery.update(cx, |gallery, cx| gallery.render_grid_body(window, cx));
+        if keep_animating {
+            let weak = cx.weak_entity();
+            window.on_next_frame(move |_, cx| {
+                weak.update(cx, |_, cx| cx.notify()).ok();
+            });
+        }
+        CachedScopeElement {
+            scope: GRID_CACHE_SCOPE,
+            child: div()
+                .relative()
+                .size_full()
+                .children(children)
+                .into_any_element(),
+        }
+        .into_any_element()
+    }
+}
+
+/// Wraps a `.cached()` view's subtree so its tooltips and E2E targets are scoped to
+/// `scope` during prepaint: fresh prepaints replace prior entries cleanly while cache
+/// hits retain them via `retain_cached_scope` / `retain_cached_targets`.
+struct CachedScopeElement {
+    scope: u64,
+    child: AnyElement,
+}
+
+impl Element for CachedScopeElement {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        tooltip::enter_cached_scope(self.scope, window, cx);
+        hooks::enter_cached_targets(self.scope);
+        self.child.prepaint(window, cx);
+        hooks::exit_cached_targets();
+        tooltip::exit_cached_scope(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
 pub struct GalleryView {
     runtime: Entity<Runtime>,
     thumbnails: Entity<Thumbnails>,
     /// The animations of the tiles in view (epic E20).
     animations: Entity<Animations>,
+    /// Last tile-animation epoch applied to `grid_body` (ignores lightbox-only ticks).
+    seen_tile_anim_epoch: u64,
+    /// Cached child view that renders the virtual tile grid.
+    grid_body: Entity<GridBodyView>,
+    /// Last stamp notified to `grid_body`.
+    grid_paint_stamp: Option<GridPaintStamp>,
+    /// Keeps `grid_body` stepping while a 90 ms tile selection ring fades in.
+    selection_anim_until: Option<Instant>,
     /// The window's scale factor as the last frame drew it: a tile's animation is
     /// decoded at the tile's size in device pixels.
     scale: f32,
@@ -260,6 +417,9 @@ impl GalleryView {
         });
         let thumbnails = runtime.read(cx).thumbnails().clone();
         let animations = runtime.read(cx).animations().clone();
+        let seen_tile_anim_epoch = animations.read(cx).tile_epoch();
+        let weak_self = cx.weak_entity();
+        let grid_body = cx.new(|_| GridBodyView::new(weak_self));
         let search = cx.new(|cx| SearchBar::new(runtime.clone(), window, cx));
         let subscriptions = vec![
             cx.subscribe(&tile_size, |this, _, event, cx| {
@@ -286,10 +446,18 @@ impl GalleryView {
                 this.sync_dock(window, cx);
                 this.refresh(cx);
             }),
-            // A picture arrived or failed: the tiles are drawn again.
-            cx.observe(&thumbnails, |_, _, cx| cx.notify()),
-            // A tile's animation moved to its next frame.
-            cx.observe(&animations, |_, _, cx| cx.notify()),
+            // A picture arrived or failed: only the cached tile grid redraws.
+            cx.observe(&thumbnails, |this, _, cx| {
+                this.grid_body.update(cx, |_, cx| cx.notify());
+            }),
+            // A tile's animation moved to its next frame (lightbox-only ticks are ignored).
+            cx.observe(&animations, |this, animations, cx| {
+                let epoch = animations.read(cx).tile_epoch();
+                if epoch != this.seen_tile_anim_epoch {
+                    this.seen_tile_anim_epoch = epoch;
+                    this.grid_body.update(cx, |_, cx| cx.notify());
+                }
+            }),
             cx.observe_window_bounds(window, |_, _, cx| cx.notify()),
             cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
@@ -348,6 +516,10 @@ impl GalleryView {
             runtime,
             thumbnails,
             animations,
+            seen_tile_anim_epoch,
+            grid_body,
+            grid_paint_stamp: None,
+            selection_anim_until: None,
             scale: 1.0,
             search,
             settings_opener,
@@ -395,6 +567,56 @@ impl GalleryView {
         view.sync_selection_layer(window, cx);
         view.sync_dock(window, cx);
         view
+    }
+
+    /// How many times the cached tile grid has rendered (for tests and benchmarks).
+    pub fn grid_renders(&self, cx: &App) -> u64 {
+        self.grid_body.read(cx).renders
+    }
+
+    fn current_grid_paint_stamp(&self, cx: &App) -> GridPaintStamp {
+        let runtime = self.runtime.read(cx);
+        let model = runtime.model();
+        let query = model.query();
+        let selection = model.selection();
+        let drag_preview = self.gesture.preview().map(|preview| {
+            let r = preview.rectangle;
+            (
+                r.left.to_bits() as i64,
+                r.top.to_bits() as i64,
+                r.width.to_bits() as i64,
+                r.height.to_bits() as i64,
+            )
+        });
+        GridPaintStamp {
+            theme: theme::active(cx),
+            language: model.language(),
+            reduce_motion: crate::ui::motion::effective_reduce_motion(cx),
+            load_failed: model.gallery_load_failed(),
+            empty: empty_state(model).is_some(),
+            query_version: query.version(),
+            total: query.total(),
+            selection_enabled: selection.enabled(),
+            selection_key: selection.key(),
+            layout: *self.grid.layout(),
+            scroll_top_bits: self.grid.scroll_top().to_bits(),
+            paused: self.grid.paused(),
+            viewport_size: self.viewport_size,
+            hovered_tile: self.hovered_tile,
+            exiting_hover_active: self.exiting_hover_tile.is_some(),
+            drag_preview,
+            scale_bits: self.scale.to_bits(),
+        }
+    }
+
+    /// Notifies `grid_body` only when a grid-relevant input changed since the last
+    /// render, keeping the tile subtree cached across unrelated UI updates.
+    pub(super) fn sync_grid_cache(&mut self, cx: &mut Context<Self>) {
+        let stamp = self.current_grid_paint_stamp(cx);
+        if self.grid_paint_stamp.as_ref() != Some(&stamp) {
+            self.grid_paint_stamp = Some(stamp);
+            self.grid_body.update(cx, |_, cx| cx.notify());
+        }
     }
 
     /// The bulk dock, while selection mode is on.
@@ -627,6 +849,7 @@ impl GalleryView {
                 .update(cx, |thumbnails, _| thumbnails.sync(tiles, paused));
         }
         self.sync_animations(cx);
+        self.sync_grid_cache(cx);
         cx.notify();
     }
 
@@ -1184,6 +1407,23 @@ impl GalleryView {
         )
     }
 
+    /// Renders the cached tile grid subtree and reports whether a short tile-local
+    /// animation (hover exit fade or selection ring entrance) needs another frame.
+    fn render_grid_body(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Vec<AnyElement>, bool) {
+        let theme = theme::active(cx);
+        let (i18n, load_failed) = {
+            let runtime = self.runtime.read(cx);
+            (runtime.i18n(), runtime.model().gallery_load_failed())
+        };
+        let (elements, anim_active) = self.grid_body(load_failed, &i18n, theme, window, cx);
+        self.grid_paint_stamp = Some(self.current_grid_paint_stamp(cx));
+        (elements, anim_active)
+    }
+
     /// The rendered rows, the footer and the load error banner, each placed relative
     /// to the top of the viewport.
     fn grid_body(
@@ -1193,9 +1433,10 @@ impl GalleryView {
         theme: Theme,
         window: &mut Window,
         cx: &Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> (Vec<AnyElement>, bool) {
         let now = cx.background_executor().now();
         let reduce_motion = crate::ui::motion::effective_reduce_motion(cx);
+        let mut keep_animating = false;
         let exiting_hover = match self.exiting_hover_tile {
             Some((exit_idx, started_at)) if !reduce_motion => {
                 let raw = (now.saturating_duration_since(started_at).as_secs_f32()
@@ -1206,6 +1447,7 @@ impl GalleryView {
                     None
                 } else {
                     window.request_animation_frame();
+                    keep_animating = true;
                     Some((exit_idx, 1.0 - MOTION.easings.out.sample(raw)))
                 }
             }
@@ -1340,6 +1582,9 @@ impl GalleryView {
                                 now,
                                 frame_selection_anim,
                             );
+                            if animate_selection && !reduce_motion {
+                                self.selection_anim_until = Some(now + Duration::from_millis(100));
+                            }
                             let on_hover: Option<grid::HoverHandler> = row_visible.then(|| {
                                 Box::new(cx.listener(move |this, is_hovered: &bool, _, cx| {
                                     let reduce = crate::ui::motion::effective_reduce_motion(cx);
@@ -1364,7 +1609,7 @@ impl GalleryView {
                                                 this.hover_generation.wrapping_add(1);
                                             this.hovered_tile =
                                                 Some((index, this.hover_generation));
-                                            cx.notify();
+                                            this.grid_body.update(cx, |_, cx| cx.notify());
                                         }
                                     } else if this.hovered_tile.map(|(i, _)| i) == Some(index) {
                                         this.hovered_tile = None;
@@ -1372,7 +1617,7 @@ impl GalleryView {
                                             this.exiting_hover_tile =
                                                 Some((index, cx.background_executor().now()));
                                         }
-                                        cx.notify();
+                                        this.grid_body.update(cx, |_, cx| cx.notify());
                                     }
                                 })) as grid::HoverHandler
                             });
@@ -1478,7 +1723,14 @@ impl GalleryView {
                     .into_any_element(),
             );
         }
-        elements
+        if let Some(until) = self.selection_anim_until {
+            if now < until {
+                keep_animating = true;
+            } else {
+                self.selection_anim_until = None;
+            }
+        }
+        (elements, keep_animating)
     }
 }
 
@@ -1495,21 +1747,14 @@ impl Render for GalleryView {
                 model.query().total(),
             )
         };
-        // Textures of pictures the cache dropped since the last frame.
-        self.thumbnails
-            .update(cx, |thumbnails, cx| thumbnails.release_textures(window, cx));
-        // And of the tiles' animation frames; a frame that only moved an animation
-        // is no work for the E2E control surface.
-        if self
-            .animations
-            .update(cx, |animations, cx| animations.drawn(window, cx))
-        {
-            hooks::media_frame_drawn();
-        }
         let scale = window.scale_factor();
         if scale != self.scale {
             self.scale = scale;
             self.sync_animations(cx);
+            let weak_grid = self.grid_body.downgrade();
+            window.defer(cx, move |_, cx| {
+                weak_grid.update(cx, |_, cx| cx.notify()).ok();
+            });
         }
         let header = self.header(total, &i18n, theme, window, cx);
         let body = match empty {
@@ -1517,6 +1762,10 @@ impl Render for GalleryView {
                 vec![self.empty_body(state, load_failed, &i18n, theme, window)]
             }
             None => {
+                // Keep tooltips and E2E targets of the cached tile grid alive on
+                // cache-hit frames; a cache miss clears and refreshes them in prepaint.
+                tooltip::retain_cached_scope(GRID_CACHE_SCOPE, window, cx);
+                hooks::retain_cached_targets(GRID_CACHE_SCOPE);
                 // The position bar and the month timeline first: their tab stops come
                 // before the banner's Retry, as in the Solid DOM. Nothing of the grid
                 // lies under them (the tile area keeps clear of the right 34 px).
@@ -1525,7 +1774,11 @@ impl Render for GalleryView {
                 let mut body: Vec<AnyElement> = Vec::new();
                 body.extend(self.scrollbar(&i18n, theme, window, cx));
                 body.extend(self.timeline_rail(&i18n, theme, window, cx));
-                body.extend(self.grid_body(load_failed, &i18n, theme, window, cx));
+                body.push(
+                    AnyView::from(self.grid_body.clone())
+                        .cached(grid_cache_style())
+                        .into_any_element(),
+                );
                 body
             }
         };

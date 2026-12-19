@@ -26,7 +26,7 @@
 //! every picture it drops is taken out of the atlas as well
 //! ([`Thumbnails::release_textures`]); GPUI itself never frees an image texture.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use gpui::{App, AppContext as _, Context, Image, ImageFormat, RenderImage, SvgRenderer, Task};
 use media_tagger_client::{
@@ -59,6 +59,14 @@ pub enum TilePicture {
     Empty,
 }
 
+/// One thumbnail whose background decode finished, queued for the next [`Thumbnails::pump`].
+struct DecodedThumb {
+    key: ThumbnailKey,
+    picture: Option<(Picture, usize)>,
+    current: bool,
+    generation: u64,
+}
+
 pub struct Thumbnails {
     driver: Driver<ThumbnailPipeline, ThumbnailFetcher>,
     demand: ThumbnailDemand,
@@ -79,6 +87,10 @@ pub struct Thumbnails {
     /// Pictures the cache dropped whose textures are still in the atlas.
     retired: Vec<Picture>,
     decoding: usize,
+    /// Finished decodes waiting to be applied in one coalesced [`Self::pump`] batch.
+    completed_decodes: Arc<Mutex<Vec<DecodedThumb>>>,
+    /// Wakes the foreground pump task for both pipeline replies and finished decodes.
+    wake: WakeSignal,
     /// Bumped by [`Thumbnails::flush`]: a decode that started before it is stale.
     generation: u64,
     decoder: Decoder,
@@ -104,11 +116,12 @@ impl Thumbnails {
     ) -> Self {
         let signal = WakeSignal::new();
         let wake = signal.clone();
+        let driver_wake = signal.clone();
         let driver = Driver::with_wake(
             ThumbnailPipeline::new(),
             ThumbnailFetcher::new(backend),
             executor,
-            move || wake.raise(),
+            move || driver_wake.raise(),
         );
         let pump = cx.spawn(async move |this, cx| loop {
             signal.wait().await;
@@ -130,6 +143,8 @@ impl Thumbnails {
             resolver: Vec::new(),
             retired: Vec::new(),
             decoding: 0,
+            completed_decodes: Arc::new(Mutex::new(Vec::new())),
+            wake,
             generation: 0,
             decoder: Arc::new(decode_picture),
             _pump: pump,
@@ -239,13 +254,24 @@ impl Thumbnails {
         }
     }
 
-    /// Applies every answer that is waiting and starts the decode of each picture
-    /// that arrived. Returns how many answers there were.
+    /// Whether the bulk dock's order board currently asks for any thumbnail.
+    pub fn has_board_demand(&self) -> bool {
+        !self.board.is_empty()
+    }
+
+    /// Whether the lightbox currently asks for a video poster thumbnail.
+    pub fn has_poster_demand(&self) -> bool {
+        !self.poster.is_empty()
+    }
+
+    /// Applies every answer and every finished decode that is waiting, starting the
+    /// decode of each newly arrived picture and coalescing notifications into at most
+    /// one `cx.notify()` per batch. Returns how many pipeline answers were applied.
     pub fn pump(&mut self, cx: &mut Context<Self>) -> usize {
         let applied = self.driver.pump();
-        let mut changed = false;
+        let mut demand_changed = false;
         for event in self.driver.model_mut().take_events() {
-            changed |= self.demand.on_event(&event);
+            demand_changed |= self.demand.on_event(&event);
             if let ThumbnailEvent::Ready {
                 key,
                 image,
@@ -258,9 +284,22 @@ impl Thumbnails {
                 }
             }
         }
-        if changed {
+        if demand_changed {
             // A cached-only miss may now ask for a render.
             self.apply();
+        }
+        let finished = {
+            let mut queue = self
+                .completed_decodes
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            std::mem::take(&mut *queue)
+        };
+        let decodes_applied = !finished.is_empty();
+        for item in finished {
+            self.apply_decoded(item);
+        }
+        if demand_changed || decodes_applied {
             cx.notify();
         }
         applied
@@ -276,42 +315,40 @@ impl Thumbnails {
         let renderer = cx.svg_renderer();
         let decoder = self.decoder.clone();
         let generation = self.generation;
-        // A panic of the decoder ends here as a failed decode, not in the task below.
-        let decoded =
-            cx.background_spawn(async move { guarded(|| decoder(image.bytes, renderer)) });
+        let completed = Arc::clone(&self.completed_decodes);
+        let wake = self.wake.clone();
         self.decoding += 1;
-        cx.spawn(async move |this, cx| {
-            let picture = decoded.await;
-            this.update(cx, |thumbnails, cx| {
-                thumbnails.decoded(key, picture, current, generation, cx)
-            })
-            .ok();
+        // A panic of the decoder ends here as a failed decode; the result is queued
+        // and drained in one coalesced foreground `pump` instead of notifying per tile.
+        cx.background_spawn(async move {
+            let picture = guarded(|| decoder(image.bytes, renderer));
+            completed
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(DecodedThumb {
+                    key,
+                    picture,
+                    current,
+                    generation,
+                });
+            wake.raise();
         })
         .detach();
     }
 
-    fn decoded(
-        &mut self,
-        key: ThumbnailKey,
-        picture: Option<(Picture, usize)>,
-        current: bool,
-        generation: u64,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_decoded(&mut self, item: DecodedThumb) {
         self.decoding = self.decoding.saturating_sub(1);
-        if generation != self.generation {
+        if item.generation != self.generation {
             // Decoded from a file that was replaced since: its tile asked again.
-            cx.notify();
             return;
         }
-        self.demand.decoded(&key, picture.is_some());
-        if let Some((picture, bytes)) = picture {
+        self.demand.decoded(&item.key, item.picture.is_some());
+        if let Some((picture, bytes)) = item.picture {
             // Bytes of another source version than the one asked for are shown while
             // the tile is in range and never kept for a later showing.
-            let dropped = self.pictures.insert(key, picture, bytes, current);
+            let dropped = self.pictures.insert(item.key, picture, bytes, item.current);
             self.retired.extend(dropped);
         }
-        cx.notify();
     }
 
     /// Takes the textures of dropped pictures out of the sprite atlas of every
@@ -346,10 +383,15 @@ impl Thumbnails {
         self.driver.model().in_flight() + self.decoding
     }
 
-    /// Whether an answer waits in the pipeline's inbox for the next [`Self::pump`].
+    /// Whether an answer or finished decode waits for the next [`Self::pump`].
     /// Reads only; the E2E control surface asks it (ADR 0053).
     pub fn has_waiting(&self) -> bool {
         self.driver.has_waiting()
+            || !self
+                .completed_decodes
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_empty()
     }
 
     /// Tiles in range.

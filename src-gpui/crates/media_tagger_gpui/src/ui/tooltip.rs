@@ -191,6 +191,8 @@ struct DrawnTarget {
     bounds: Bounds<Pixels>,
     placement: TooltipPlacement,
     live_drag: bool,
+    focus_handle: Option<FocusHandle>,
+    cached_scope: Option<u64>,
     drawn_frame: u64,
 }
 
@@ -260,6 +262,8 @@ struct WindowTooltips {
     exit_timer: Option<Task<()>>,
     /// Cached last rendered opacity for tests/inspection.
     last_opacity: f32,
+    /// Active `.cached()` view scope while its children prepaint.
+    active_cached_scope: Option<u64>,
 }
 
 impl Default for WindowTooltips {
@@ -285,6 +289,7 @@ impl Default for WindowTooltips {
             enter_timer: None,
             exit_timer: None,
             last_opacity: 0.0,
+            active_cached_scope: None,
         }
     }
 }
@@ -389,6 +394,57 @@ fn handle_keystroke(window: &mut Window, cx: &mut App) {
     }
 }
 
+/// Marks a `.cached()` subtree's tooltip targets as still alive for the current frame
+/// when the subtree's prepaint is skipped from cache.
+pub fn retain_cached_scope(scope: u64, window: &mut Window, cx: &mut App) {
+    ensure_registry(cx);
+    let reg = cx.global_mut::<TooltipRegistry>();
+    let state = reg.window_mut(window);
+    let current_frame = state.frame_id;
+    let mut focused = state.frame_focused_target;
+    let mut live = state.frame_live_target;
+    for (&target_id, target) in &mut state.targets {
+        if target.cached_scope == Some(scope) {
+            target.drawn_frame = current_frame;
+            if target.has_content() {
+                if target.live_drag && live.is_none() {
+                    live = Some(target_id);
+                }
+                if focused.is_none()
+                    && target
+                        .focus_handle
+                        .as_ref()
+                        .is_some_and(|handle| handle.is_focused(window))
+                {
+                    focused = Some(target_id);
+                }
+            }
+        }
+    }
+    state.frame_focused_target = focused;
+    state.frame_live_target = live;
+}
+
+/// Begins prepainting a `.cached()` subtree: clears any previously retained tooltip
+/// targets of `scope` so fresh `TitleKeeper` prepaints replace them cleanly.
+pub fn enter_cached_scope(scope: u64, window: &mut Window, cx: &mut App) {
+    ensure_registry(cx);
+    let reg = cx.global_mut::<TooltipRegistry>();
+    let state = reg.window_mut(window);
+    state
+        .targets
+        .retain(|_, target| target.cached_scope != Some(scope));
+    state.active_cached_scope = Some(scope);
+}
+
+/// Ends prepainting a `.cached()` subtree.
+pub fn exit_cached_scope(window: &mut Window, cx: &mut App) {
+    ensure_registry(cx);
+    let reg = cx.global_mut::<TooltipRegistry>();
+    let state = reg.window_mut(window);
+    state.active_cached_scope = None;
+}
+
 fn handle_mouse_down(window: &mut Window, cx: &mut App) {
     ensure_registry(cx);
     let live_active = {
@@ -403,25 +459,35 @@ fn handle_mouse_down(window: &mut Window, cx: &mut App) {
         return;
     }
     hooks::tooltip_cancelled();
-    let reg = cx.global_mut::<TooltipRegistry>();
-    reg.presses.press();
-    let state = reg.window_mut(window);
-    if let Some(waiting) = state.warmup.waiting_target() {
-        state.latched_until_leave = Some(waiting);
-    } else if state.warmup.visible_target().is_some() {
-        // Click while an open tooltip was showing: dismiss immediately, and allow a fresh
-        // cold wait once the pointer moves freely again.
-        state.latched_until_leave = None;
+    let changed = {
+        let reg = cx.global_mut::<TooltipRegistry>();
+        reg.presses.press();
+        let state = reg.window_mut(window);
+        let had_anything = state.warmup.state() != TooltipWarmupState::Idle
+            || state.closing.is_some()
+            || state.delay_timer.is_some()
+            || state.enter_timer.is_some()
+            || state.exit_timer.is_some();
+        if let Some(waiting) = state.warmup.waiting_target() {
+            state.latched_until_leave = Some(waiting);
+        } else if state.warmup.visible_target().is_some() {
+            // Click while an open tooltip was showing: dismiss immediately, and allow a fresh
+            // cold wait once the pointer moves freely again.
+            state.latched_until_leave = None;
+        }
+        state.warmup.dismiss_instant();
+        state.focus_owned = false;
+        state.closing = None;
+        state.delay_timer = None;
+        state.enter_timer = None;
+        state.exit_timer = None;
+        state.held_since = None;
+        state.timer_generation = state.timer_generation.wrapping_add(1);
+        had_anything
+    };
+    if changed {
+        window.refresh();
     }
-    state.warmup.dismiss_instant();
-    state.focus_owned = false;
-    state.closing = None;
-    state.delay_timer = None;
-    state.enter_timer = None;
-    state.exit_timer = None;
-    state.held_since = None;
-    state.timer_generation = state.timer_generation.wrapping_add(1);
-    window.refresh();
 }
 
 fn handle_wheel(window: &mut Window, cx: &mut App) {
@@ -931,6 +997,7 @@ impl Element for TitleKeeper {
         if is_focused && state.frame_focused_target.is_none() {
             state.frame_focused_target = Some(target_id);
         }
+        let cached_scope = state.active_cached_scope;
         state.targets.insert(
             target_id,
             DrawnTarget {
@@ -938,6 +1005,8 @@ impl Element for TitleKeeper {
                 bounds: anchor_bounds,
                 placement: self.placement,
                 live_drag: self.live_drag,
+                focus_handle: self.focus_handle.clone(),
+                cached_scope,
                 drawn_frame,
             },
         );

@@ -149,8 +149,11 @@ impl Slider {
     }
 
     pub fn set_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.label = label.into();
-        cx.notify();
+        let label = label.into();
+        if label != self.label {
+            self.label = label;
+            cx.notify();
+        }
     }
 
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {

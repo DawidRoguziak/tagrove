@@ -248,6 +248,17 @@ impl Render for ShellView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The root is rendered once for every frame the window draws.
         hooks::frame_drawn(cx);
+        // Release dropped thumbnail textures and advance the shared animation clock
+        // here at the shell root so cached child views never leak GPU textures or
+        // stall animations when their render is skipped.
+        let (thumbnails, animations) = {
+            let runtime = self.runtime.read(cx);
+            (runtime.thumbnails().clone(), runtime.animations().clone())
+        };
+        thumbnails.update(cx, |thumbnails, cx| thumbnails.release_textures(window, cx));
+        if animations.update(cx, |animations, cx| animations.drawn(window, cx)) {
+            hooks::media_frame_drawn();
+        }
         let theme = theme::active(cx);
         let content = match &self.content {
             Content::Gallery(gallery) => gallery.clone().into_any_element(),

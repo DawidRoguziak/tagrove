@@ -257,9 +257,14 @@ fn a_tag_write_widens_its_impact_to_the_meta_tags_of_the_changed_tags() {
     );
 }
 
-/// `EXPLAIN QUERY PLAN` of the statement `filtered_order_query` builds.
+/// `EXPLAIN QUERY PLAN` of the statement(s) `filtered_order_query` builds.
 fn plan(conn: &Connection, include: &[&str], exclude: &[&str]) -> Vec<String> {
-    let FilteredOrderQuery::Filtered { sql, values } = filtered_order_query(
+    let FilteredOrderQuery::Filtered {
+        sql,
+        values,
+        excluded_ids_query,
+        ..
+    } = filtered_order_query(
         conn,
         &strings(include),
         &strings(exclude),
@@ -267,14 +272,29 @@ fn plan(conn: &Connection, include: &[&str], exclude: &[&str]) -> Vec<String> {
         false,
         None,
     )
-    .unwrap() else {
+    .unwrap()
+    else {
         panic!("a filtered statement");
     };
-    let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-    let rows = stmt
-        .query_map(rusqlite::params_from_iter(values.iter()), |row| row.get(3))
-        .unwrap();
-    rows.collect::<Result<_, _>>().unwrap()
+    let mut steps = Vec::new();
+    for (stmt_sql, stmt_values) in std::iter::once((sql.as_str(), values.as_slice())).chain(
+        excluded_ids_query
+            .as_ref()
+            .map(|q| (q.sql.as_str(), q.values.as_slice())),
+    ) {
+        let mut stmt = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {stmt_sql}"))
+            .unwrap();
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(stmt_values.iter()), |row| {
+                row.get(3)
+            })
+            .unwrap();
+        for row in rows {
+            steps.push(row.unwrap());
+        }
+    }
+    steps
 }
 
 #[test]
@@ -325,4 +345,83 @@ fn the_closure_and_the_assignments_are_read_through_indexes() {
         filtered_order_query(&conn, &[], &strings(&["absent"]), None, false, None).unwrap(),
         FilteredOrderQuery::Unfiltered
     ));
+}
+
+#[test]
+fn favorites_and_exclusions_stream_covering_sort_indexes_and_preserve_displaced_group_order() {
+    let mut conn = library(200);
+    // Favorite a subset and place several assets into media groups whose newest
+    // member is either excluded or unfavorited so buckets are displaced.
+    conn.execute_batch(
+        "UPDATE assets SET is_favorite = 1 WHERE id IN (10, 20, 30, 50, 80, 120);
+         UPDATE assets SET media_group_key = 'grp-a', media_group_order = 1 WHERE id = 20;
+         UPDATE assets SET media_group_key = 'grp-a', media_group_order = 2 WHERE id = 150;
+         UPDATE assets SET media_group_key = 'grp-b', media_group_order = 1 WHERE id = 30;
+         UPDATE assets SET media_group_key = 'grp-b', media_group_order = 2 WHERE id = 120;",
+    )
+    .unwrap();
+    tag(&mut conn, 150, &["hide"]);
+    tag(&mut conn, 120, &["hide"]);
+    conn.execute_batch("ANALYZE;").unwrap();
+
+    // 1. favorites_only streams COVERING INDEX idx_assets_favorites_sort with no temp B-tree.
+    let FilteredOrderQuery::Filtered { sql, values, .. } =
+        filtered_order_query(&conn, &[], &[], None, true, None).unwrap()
+    else {
+        panic!("expected filtered query for favorites");
+    };
+    let fav_plan: String = conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap()
+        .query_map(rusqlite::params_from_iter(values.iter()), |row| {
+            row.get::<_, String>(3)
+        })
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        fav_plan.contains("COVERING INDEX idx_assets_favorites_sort")
+            && !fav_plan.contains("TEMP B-TREE"),
+        "favorites_only must stream covering partial index:\n{fav_plan}"
+    );
+
+    // 2. exclude_tag streams COVERING INDEX idx_assets_sort_key with no temp B-tree.
+    let FilteredOrderQuery::Filtered {
+        sql,
+        values,
+        excluded_ids_query,
+        ..
+    } = filtered_order_query(&conn, &[], &strings(&["hide"]), None, false, None).unwrap()
+    else {
+        panic!("expected filtered query for exclusion");
+    };
+    assert!(excluded_ids_query.is_some());
+    let exc_plan: String = conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap()
+        .query_map(rusqlite::params_from_iter(values.iter()), |row| {
+            row.get::<_, String>(3)
+        })
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        exc_plan.contains("COVERING INDEX idx_assets_sort_key")
+            && !exc_plan.contains("TEMP B-TREE"),
+        "exclude_tag must stream covering sort key index:\n{exc_plan}"
+    );
+
+    // 3. Displaced group 'grp-a' (150 unfavorited, only 20 favorited) shifts down to
+    // modified_at(20) instead of staying at modified_at(150); 'grp-b' stays at 120,
+    // with member 30 (order 1) before member 120 (order 2).
+    let fav_ids = list_ordered_asset_ids_with_meta(&conn, &[], &[], None, true, None).unwrap();
+    assert_eq!(fav_ids, vec![30, 120, 80, 50, 20, 10]);
+
+    // Excluding 'hide' removes 120 and 150, displacing both 'grp-b' (to 30) and 'grp-a' (to 20).
+    let fav_exc_ids =
+        list_ordered_asset_ids_with_meta(&conn, &[], &strings(&["hide"]), None, true, None)
+            .unwrap();
+    assert_eq!(fav_exc_ids, vec![80, 50, 30, 20, 10]);
 }

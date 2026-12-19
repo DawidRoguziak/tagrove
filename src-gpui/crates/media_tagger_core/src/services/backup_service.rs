@@ -759,131 +759,185 @@ fn rewrite_staged_paths(
     conn.pragma_update(None, "temp_store", "FILE")?;
     conn.execute_batch("CREATE TEMP TABLE rewritten_assets (id INTEGER PRIMARY KEY, path TEXT NOT NULL, file_name TEXT NOT NULL, thumb_path TEXT, roots TEXT NOT NULL, collision_key TEXT NOT NULL UNIQUE, canonical_path BLOB UNIQUE)")?;
     conn.execute_batch("CREATE TEMP TABLE imported_thumbnails (relative TEXT PRIMARY KEY, path TEXT NOT NULL, basename TEXT); CREATE INDEX imported_thumbnail_basename ON imported_thumbnails(basename)")?;
-    if staging_thumbs.exists() {
-        for entry in walkdir::WalkDir::new(staging_thumbs) {
-            let entry = entry.map_err(|error| error.to_string())?;
-            if entry.file_type().is_file() {
-                let relative = entry
-                    .path()
-                    .strip_prefix(staging_thumbs)
-                    .map_err(|error| error.to_string())?;
-                let key = normalized_relative_path(relative)?;
-                conn.execute(
-                    "INSERT INTO imported_thumbnails VALUES (?1, ?2, ?3)",
-                    rusqlite::params![
-                        key,
-                        entry.path().to_string_lossy(),
-                        entry.file_name().to_str()
-                    ],
-                )
-                .map_err(|error| {
-                    format!("Duplicate thumbnail destination or staging error: {error}")
-                })?;
-            }
-        }
-    }
-    let mut after = 0;
-    loop {
-        let assets = {
-            let mut stmt = conn.prepare(
-                "SELECT id, path, thumb_path FROM assets WHERE id > ?1 ORDER BY id LIMIT 512",
-            )?;
-            let rows = stmt.query_map([after], |row| {
-                Ok(db::BackupAssetPath {
-                    id: row.get(0)?,
-                    path: row.get(1)?,
-                    thumb_path: row.get(2)?,
-                })
-            })?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        if assets.is_empty() {
-            break;
-        }
-        after = assets.last().expect("nonempty page").id;
-        for asset in assets {
-            validate_stored_path(&asset.path)?;
-            let assigned_roots = db::assigned_asset_roots(&conn, asset.id)?
-                .into_iter()
-                .map(|(_, root)| root)
-                .filter(|root| path_is_within_root(&asset.path, root))
-                .collect::<Vec<_>>();
-            if assigned_roots.is_empty() {
-                return Err(format!(
-                    "Asset path is outside its declared root mappings: {}",
-                    asset.path
-                )
-                .into());
-            }
-            let next_path = if mappings.is_empty() {
-                asset.path.clone()
-            } else {
-                mapped_path(&asset.path, &mappings)
-                    .ok_or_else(|| format!("Asset path has no root mapping: {}", asset.path))?
-            };
-            validate_stored_path(&next_path)?;
-            let mut rewritten_roots = Vec::with_capacity(assigned_roots.len());
-            for assigned_root in assigned_roots {
-                let target_root = if mappings.is_empty() {
-                    assigned_root.as_str()
-                } else {
-                    mappings
-                        .iter()
-                        .find(|mapping| path_strings_equal(&mapping.source_root, &assigned_root))
-                        .map(|mapping| mapping.target_root.as_str())
-                        .ok_or_else(|| {
-                            format!("Missing target mapping for scan root: {assigned_root}")
-                        })?
-                };
-                if !path_is_within_root(&next_path, target_root) {
-                    return Err(format!("Mapped asset path escapes scan root: {next_path}").into());
-                }
-                validate_existing_path_within_root(&next_path, target_root)?;
-                rewritten_roots.push(target_root.to_string());
-            }
-            let target_key = if cfg!(any(windows, target_os = "macos")) {
-                next_path.to_lowercase()
-            } else {
-                next_path.clone()
-            };
-            let canonical = if Path::new(&next_path).exists() {
-                Some(
-                    Path::new(&next_path)
-                        .canonicalize()?
-                        .as_os_str()
-                        .as_encoded_bytes()
-                        .to_vec(),
-                )
+    // Pre-canonicalize each unique target root once instead of once per asset.
+    let mut canonical_roots = std::collections::HashMap::<String, Option<PathBuf>>::new();
+    let root_candidates: Vec<&str> = if mappings.is_empty() {
+        roots.iter().map(String::as_str).collect()
+    } else {
+        mappings.iter().map(|m| m.target_root.as_str()).collect()
+    };
+    for root in root_candidates {
+        if !canonical_roots.contains_key(root) {
+            let root_path = Path::new(root);
+            let canonical = if root_path.exists() {
+                Some(root_path.canonicalize()?)
             } else {
                 None
             };
-            let file_name = next_path
-                .rsplit(['\\', '/'])
-                .next()
-                .unwrap_or("")
-                .to_string();
-            let next_thumb = match asset.thumb_path.as_deref() {
-                Some(value) => {
-                    resolve_imported_thumbnail(value, manifest, staging_thumbs, live_thumbs, &conn)?
-                }
-                None => None,
-            };
-            conn.execute(
-                "INSERT INTO rewritten_assets VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                rusqlite::params![
-                    asset.id,
-                    next_path,
-                    file_name,
-                    next_thumb,
-                    serde_json::to_string(&rewritten_roots).map_err(|e| e.to_string())?,
-                    target_key,
-                    canonical
-                ],
-            )
-            .map_err(|error| {
-                format!("Path mapping collision or staging error for {next_path}: {error}")
-            })?;
+            canonical_roots.insert(root.to_string(), canonical);
         }
+    }
+
+    // Wrap all temporary staging inserts in one transaction so SQLite does not
+    // autocommit every thumbnail and asset row individually.
+    {
+        let stage_tx = conn.unchecked_transaction()?;
+        if staging_thumbs.exists() {
+            let mut insert_thumb =
+                stage_tx.prepare_cached("INSERT INTO imported_thumbnails VALUES (?1, ?2, ?3)")?;
+            for entry in walkdir::WalkDir::new(staging_thumbs) {
+                let entry = entry.map_err(|error| error.to_string())?;
+                if entry.file_type().is_file() {
+                    let relative = entry
+                        .path()
+                        .strip_prefix(staging_thumbs)
+                        .map_err(|error| error.to_string())?;
+                    let key = normalized_relative_path(relative)?;
+                    insert_thumb
+                        .execute(rusqlite::params![
+                            key,
+                            entry.path().to_string_lossy(),
+                            entry.file_name().to_str()
+                        ])
+                        .map_err(|error| {
+                            format!("Duplicate thumbnail destination or staging error: {error}")
+                        })?;
+                }
+            }
+        }
+        let mut after = 0;
+        loop {
+            let assets = {
+                let mut stmt = stage_tx.prepare_cached(
+                    "SELECT id, path, thumb_path FROM assets WHERE id > ?1 ORDER BY id LIMIT 512",
+                )?;
+                let rows = stmt.query_map([after], |row| {
+                    Ok(db::BackupAssetPath {
+                        id: row.get(0)?,
+                        path: row.get(1)?,
+                        thumb_path: row.get(2)?,
+                    })
+                })?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            if assets.is_empty() {
+                break;
+            }
+            after = assets.last().expect("nonempty page").id;
+            let mut insert_rewritten = stage_tx.prepare_cached(
+                "INSERT INTO rewritten_assets VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for asset in assets {
+                validate_stored_path(&asset.path)?;
+                let assigned_roots = db::assigned_asset_roots(&stage_tx, asset.id)?
+                    .into_iter()
+                    .map(|(_, root)| root)
+                    .filter(|root| path_is_within_root(&asset.path, root))
+                    .collect::<Vec<_>>();
+                if assigned_roots.is_empty() {
+                    return Err(format!(
+                        "Asset path is outside its declared root mappings: {}",
+                        asset.path
+                    )
+                    .into());
+                }
+                let next_path = if mappings.is_empty() {
+                    asset.path.clone()
+                } else {
+                    mapped_path(&asset.path, &mappings)
+                        .ok_or_else(|| format!("Asset path has no root mapping: {}", asset.path))?
+                };
+                validate_stored_path(&next_path)?;
+                let mut rewritten_roots = Vec::with_capacity(assigned_roots.len());
+                let mut canonical_target_file: Option<PathBuf> = None;
+                for assigned_root in assigned_roots {
+                    let target_root = if mappings.is_empty() {
+                        assigned_root.as_str()
+                    } else {
+                        mappings
+                            .iter()
+                            .find(|mapping| {
+                                path_strings_equal(&mapping.source_root, &assigned_root)
+                            })
+                            .map(|mapping| mapping.target_root.as_str())
+                            .ok_or_else(|| {
+                                format!("Missing target mapping for scan root: {assigned_root}")
+                            })?
+                    };
+                    if !path_is_within_root(&next_path, target_root) {
+                        return Err(
+                            format!("Mapped asset path escapes scan root: {next_path}").into()
+                        );
+                    }
+                    let canonical_root = match canonical_roots.get(target_root) {
+                        Some(entry) => entry.as_deref(),
+                        None => {
+                            let root_path = Path::new(target_root);
+                            let resolved = if root_path.exists() {
+                                Some(root_path.canonicalize()?)
+                            } else {
+                                None
+                            };
+                            canonical_roots.insert(target_root.to_string(), resolved);
+                            canonical_roots
+                                .get(target_root)
+                                .and_then(|entry| entry.as_deref())
+                        }
+                    };
+                    if let Some(resolved) =
+                        validate_existing_path_within_root(&next_path, target_root, canonical_root)?
+                    {
+                        canonical_target_file = Some(resolved);
+                    }
+                    rewritten_roots.push(target_root.to_string());
+                }
+                let target_key = if cfg!(any(windows, target_os = "macos")) {
+                    next_path.to_lowercase()
+                } else {
+                    next_path.clone()
+                };
+                let canonical = match canonical_target_file {
+                    Some(resolved) => Some(resolved.as_os_str().as_encoded_bytes().to_vec()),
+                    None if Path::new(&next_path).exists() => Some(
+                        Path::new(&next_path)
+                            .canonicalize()?
+                            .as_os_str()
+                            .as_encoded_bytes()
+                            .to_vec(),
+                    ),
+                    None => None,
+                };
+                let file_name = next_path
+                    .rsplit(['\\', '/'])
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+                let next_thumb = match asset.thumb_path.as_deref() {
+                    Some(value) => resolve_imported_thumbnail(
+                        value,
+                        manifest,
+                        staging_thumbs,
+                        live_thumbs,
+                        &stage_tx,
+                    )?,
+                    None => None,
+                };
+                insert_rewritten
+                    .execute(rusqlite::params![
+                        asset.id,
+                        next_path,
+                        file_name,
+                        next_thumb,
+                        serde_json::to_string(&rewritten_roots).map_err(|e| e.to_string())?,
+                        target_key,
+                        canonical
+                    ])
+                    .map_err(|error| {
+                        format!("Path mapping collision or staging error for {next_path}: {error}")
+                    })?;
+            }
+        }
+        stage_tx.commit()?;
     }
 
     let root_settings = db::list_scan_root_settings(&conn)?;
@@ -891,18 +945,23 @@ fn rewrite_staged_paths(
     if !mappings.is_empty() {
         tx.execute("DELETE FROM asset_scan_roots", [])?;
         tx.execute("DELETE FROM scan_roots", [])?;
+        let mut insert_root = tx
+            .prepare_cached("INSERT INTO scan_roots(path, auto_scan_on_startup) VALUES (?1, ?2)")?;
         for mapping in &mappings {
-            tx.execute(
-                "INSERT INTO scan_roots(path, auto_scan_on_startup) VALUES (?1, ?2)",
-                rusqlite::params![
-                    mapping.target_root,
-                    root_settings
-                        .iter()
-                        .any(|root| root.path == mapping.source_root && root.auto_scan_on_startup)
-                ],
-            )?;
+            insert_root.execute(rusqlite::params![
+                mapping.target_root,
+                root_settings
+                    .iter()
+                    .any(|root| root.path == mapping.source_root && root.auto_scan_on_startup)
+            ])?;
         }
     }
+    let mut update_asset = tx.prepare_cached(
+        "UPDATE assets SET path=?1, file_name=?2, file_name_key=?3, thumb_path=?4 WHERE id=?5",
+    )?;
+    let mut insert_asset_root = tx.prepare_cached(
+        "INSERT INTO asset_scan_roots(asset_id, root_path, last_seen_generation) VALUES (?1, ?2, 0)",
+    )?;
     let mut rewritten = tx.prepare(
         "SELECT id, path, file_name, thumb_path, roots FROM rewritten_assets ORDER BY id",
     )?;
@@ -914,16 +973,16 @@ fn rewrite_staged_paths(
         let thumb_path: Option<String> = row.get(3)?;
         let root_paths: Vec<String> =
             serde_json::from_str(&row.get::<_, String>(4)?).map_err(|e| e.to_string())?;
-        tx.execute(
-            "UPDATE assets SET path=?1, file_name=?2, file_name_key=?3, thumb_path=?4 WHERE id=?5",
-            rusqlite::params![path, file_name, canonical_key(&file_name), thumb_path, id],
-        )?;
+        update_asset.execute(rusqlite::params![
+            path,
+            file_name,
+            canonical_key(&file_name),
+            thumb_path,
+            id
+        ])?;
         if !mappings.is_empty() {
             for root_path in root_paths {
-                tx.execute(
-                    "INSERT INTO asset_scan_roots(asset_id, root_path, last_seen_generation) VALUES (?1, ?2, 0)",
-                    rusqlite::params![id, root_path],
-                )?;
+                insert_asset_root.execute(rusqlite::params![id, root_path])?;
             }
         }
     }
@@ -941,6 +1000,8 @@ fn rewrite_staged_paths(
     }
     drop(rows);
     drop(rewritten);
+    drop(update_asset);
+    drop(insert_asset_root);
     tx.execute("DELETE FROM thumbnail_failures", [])?;
     tx.commit()?;
     Ok(())
@@ -1024,16 +1085,20 @@ fn path_strings_equal(left: &str, right: &str) -> bool {
         .eq_ignore_ascii_case(right.replace('\\', "/").trim_end_matches('/'))
 }
 
-fn validate_existing_path_within_root(path: &str, root: &str) -> AppResult<()> {
+fn validate_existing_path_within_root(
+    path: &str,
+    root: &str,
+    canonical_root: Option<&Path>,
+) -> AppResult<Option<PathBuf>> {
+    let Some(canonical_root) = canonical_root else {
+        return Ok(None);
+    };
     let candidate = Path::new(path);
     let root = Path::new(root);
-    if !root.exists() {
-        return Ok(());
-    }
-    if candidate.exists() && !candidate.is_file() {
+    let candidate_exists = candidate.exists();
+    if candidate_exists && !candidate.is_file() {
         return Err(format!("Media path is not a regular file: {path}").into());
     }
-    let canonical_root = root.canonicalize()?;
     let relative = if let Ok(relative) = candidate.strip_prefix(root) {
         relative.to_path_buf()
     } else {
@@ -1049,7 +1114,7 @@ fn validate_existing_path_within_root(path: &str, root: &str) -> AppResult<()> {
                 let resolved = current.canonicalize().map_err(|_| {
                     format!("Media path contains an unresolved symbolic link: {path}")
                 })?;
-                if !resolved.starts_with(&canonical_root) {
+                if !resolved.starts_with(canonical_root) {
                     return Err(format!(
                         "Media path escapes its scan root through a symlink: {path}"
                     )
@@ -1061,10 +1126,16 @@ fn validate_existing_path_within_root(path: &str, root: &str) -> AppResult<()> {
             Err(error) => return Err(error.into()),
         }
     }
-    if candidate.exists() && !candidate.canonicalize()?.starts_with(&canonical_root) {
-        return Err(format!("Media path escapes its scan root through a symlink: {path}").into());
+    if candidate_exists {
+        let resolved = candidate.canonicalize()?;
+        if !resolved.starts_with(canonical_root) {
+            return Err(
+                format!("Media path escapes its scan root through a symlink: {path}").into(),
+            );
+        }
+        return Ok(Some(resolved));
     }
-    Ok(())
+    Ok(None)
 }
 
 fn normalized_relative_path(path: &Path) -> AppResult<String> {
@@ -1123,11 +1194,8 @@ fn resolve_imported_thumbnail(
             return Ok(None);
         };
         let Some(path) = conn
-            .query_row(
-                "SELECT path FROM imported_thumbnails WHERE relative = ?1",
-                [relative],
-                |row| row.get(0),
-            )
+            .prepare_cached("SELECT path FROM imported_thumbnails WHERE relative = ?1")?
+            .query_row([relative], |row| row.get(0))
             .optional()?
         else {
             return Ok(None);
@@ -1137,8 +1205,8 @@ fn resolve_imported_thumbnail(
         let Some(name) = old_thumb.rsplit(['\\', '/']).next() else {
             return Ok(None);
         };
-        let mut stmt =
-            conn.prepare("SELECT path FROM imported_thumbnails WHERE basename = ?1 LIMIT 2")?;
+        let mut stmt = conn
+            .prepare_cached("SELECT path FROM imported_thumbnails WHERE basename = ?1 LIMIT 2")?;
         let candidates = stmt
             .query_map([name], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1832,6 +1900,7 @@ mod tests {
             }
             conn.execute_batch(
                 "DROP INDEX idx_assets_sort_key;
+                 DROP INDEX IF EXISTS idx_assets_favorites_sort;
                  DROP INDEX idx_assets_group_bucket;
                  ALTER TABLE assets DROP COLUMN sort_bucket_time;
                  ALTER TABLE assets DROP COLUMN sort_bucket_id;

@@ -61,8 +61,8 @@ pub fn assigned_asset_roots(
     conn: &Connection,
     asset_id: i64,
 ) -> anyhow::Result<Vec<(i64, String)>> {
-    let mut stmt =
-        conn.prepare("SELECT asset_id, root_path FROM asset_scan_roots WHERE asset_id = ?1")?;
+    let mut stmt = conn
+        .prepare_cached("SELECT asset_id, root_path FROM asset_scan_roots WHERE asset_id = ?1")?;
     let rows = stmt.query_map([asset_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
@@ -544,6 +544,27 @@ fn meta_tag_closure_cte(name: &str, seeds: usize) -> String {
     )
 }
 
+/// Execution strategy for a filtered gallery order query.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FilteredOrderStrategy {
+    /// Streams directly in `SORT_KEY_ORDER_SQL` from a covering index
+    /// (`idx_assets_favorites_sort` or `idx_assets_sort_key`).
+    CoveringSortKey { has_groups: bool },
+    /// Library has no media groups: rows are all singletons, sorted by
+    /// `(modified_at DESC, id DESC)`.
+    ZeroGroups,
+    /// Library has media groups and the filter does not stream in sort-key order:
+    /// only grouped rows enter the bucket hash map; singletons sort in place.
+    General,
+}
+
+/// Optional separate query that collects excluded asset IDs into an in-memory
+/// bitset, avoiding 1M SQLite `NOT IN` B-tree probes during covering-index scans.
+pub(super) struct ExcludedIdQuery {
+    pub sql: String,
+    pub values: Vec<rusqlite::types::Value>,
+}
+
 /// The statement a filtered query runs, or why none is needed.
 pub(super) enum FilteredOrderQuery {
     /// An included tag does not exist, so its closure is empty and nothing matches.
@@ -555,7 +576,24 @@ pub(super) enum FilteredOrderQuery {
     Filtered {
         sql: String,
         values: Vec<rusqlite::types::Value>,
+        strategy: FilteredOrderStrategy,
+        /// When set (on covering sort-key scans with excluded tags), `sql` streams
+        /// the covering index directly without `NOT IN`, and these excluded IDs
+        /// are filtered in Rust via a compact bitset.
+        excluded_ids_query: Option<ExcludedIdQuery>,
     },
+}
+
+/// O(1) check via partial index `idx_assets_group_bucket` whether the library
+/// contains any media-grouped asset.
+fn has_media_groups(conn: &Connection) -> anyhow::Result<bool> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT EXISTS(
+           SELECT 1 FROM assets
+           WHERE media_group_key IS NOT NULL AND trim(media_group_key) <> ''
+         )",
+    )?;
+    Ok(stmt.query_row([], |row| row.get(0))?)
 }
 
 /// Builds the statement of a filtered query. Tag filters follow ADR 0078: each
@@ -617,7 +655,7 @@ pub(super) fn filtered_order_query(
             }
         }
     }
-    if !excluded.is_empty() {
+    if !excluded.is_empty() && !(included.is_empty() && kind.is_none() && meta_filter.is_none()) {
         // One closure of every excluded tag. Uncorrelated: SQLite builds the
         // excluded-ID set once instead of probing asset_tags per row. asset_id is
         // NOT NULL, so NOT IN is exactly NOT EXISTS here.
@@ -642,35 +680,162 @@ pub(super) fn filtered_order_query(
         None => {}
     }
 
-    if where_clauses.is_empty() {
+    if where_clauses.is_empty() && excluded.is_empty() {
         return Ok(FilteredOrderQuery::Unfiltered);
     }
+    let covering_order_eligible = included.is_empty() && kind.is_none() && meta_filter.is_none();
+    let excluded_ids_query = if covering_order_eligible && !excluded.is_empty() {
+        let cte = meta_tag_closure_cte("excluded", excluded.len());
+        Some(ExcludedIdQuery {
+            sql: format!(
+                "WITH RECURSIVE {cte}
+                 SELECT asset_id FROM asset_tags WHERE tag_id IN (SELECT id FROM excluded)"
+            ),
+            values: excluded.iter().copied().map(Value::Integer).collect(),
+        })
+    } else {
+        None
+    };
+
     let with = if closures.is_empty() {
         String::new()
     } else {
         format!("WITH RECURSIVE {} ", closures.join(", "))
     };
-    let sql = format!(
-        "{with}SELECT a.id, a.modified_at, a.sort_bucket_id, a.sort_group_null_order,
-                a.media_group_order
-         FROM assets a
-         WHERE {}",
-        where_clauses.join(" AND ")
-    );
+    let has_groups = has_media_groups(conn)?;
+    let strategy = if covering_order_eligible {
+        FilteredOrderStrategy::CoveringSortKey { has_groups }
+    } else if !has_groups {
+        FilteredOrderStrategy::ZeroGroups
+    } else {
+        FilteredOrderStrategy::General
+    };
+    let where_clause = if where_clauses.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", where_clauses.join(" AND "))
+    };
+    let sql = match strategy {
+        FilteredOrderStrategy::CoveringSortKey { has_groups: false } => format!(
+            "{with}SELECT a.id, a.modified_at
+             FROM assets a
+             {where_clause}
+             ORDER BY {SORT_KEY_ORDER_SQL}"
+        ),
+        FilteredOrderStrategy::CoveringSortKey { has_groups: true } => format!(
+            "{with}SELECT a.id, a.modified_at, a.sort_bucket_time, a.sort_bucket_id
+             FROM assets a
+             {where_clause}
+             ORDER BY {SORT_KEY_ORDER_SQL}"
+        ),
+        FilteredOrderStrategy::ZeroGroups => format!(
+            "{with}SELECT a.id, a.modified_at
+             FROM assets a
+             {where_clause}"
+        ),
+        FilteredOrderStrategy::General => format!(
+            "{with}SELECT a.id, a.modified_at, a.sort_bucket_id, a.sort_group_null_order,
+                    a.media_group_order,
+                    (a.media_group_key IS NOT NULL AND trim(a.media_group_key) <> '')
+             FROM assets a
+             {where_clause}"
+        ),
+    };
     closure_values.extend(values);
     Ok(FilteredOrderQuery::Filtered {
         sql,
         values: closure_values,
+        strategy,
+        excluded_ids_query,
     })
 }
 
-/// One filtered row with the stored keys needed to rebuild its bucket order.
+/// Compact set of excluded asset IDs backed by an L2-cache-friendly bitset for
+/// ordinary positive IDs, with a `HashSet` fallback for negative or sparse IDs.
+struct ExcludedIdSet {
+    bits: Vec<u64>,
+    overflow: HashSet<i64>,
+}
+
+/// Upper bound of the dense bitset (32M IDs = 4 MiB max).
+const MAX_BITSET_ASSET_ID: i64 = 32_000_000;
+
+impl ExcludedIdSet {
+    fn empty() -> Self {
+        Self {
+            bits: Vec::new(),
+            overflow: HashSet::new(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.bits.is_empty() && self.overflow.is_empty()
+    }
+
+    fn insert(&mut self, id: i64) {
+        if (0..=MAX_BITSET_ASSET_ID).contains(&id) {
+            let idx = id as usize;
+            let word = idx >> 6;
+            if word >= self.bits.len() {
+                self.bits.resize(word + 1, 0);
+            }
+            self.bits[word] |= 1u64 << (idx & 63);
+        } else {
+            self.overflow.insert(id);
+        }
+    }
+
+    #[inline(always)]
+    fn contains(&self, id: i64) -> bool {
+        if id >= 0 {
+            let idx = id as usize;
+            let word = idx >> 6;
+            if let Some(&bits) = self.bits.get(word) {
+                return (bits & (1u64 << (idx & 63))) != 0;
+            }
+        }
+        !self.overflow.is_empty() && self.overflow.contains(&id)
+    }
+}
+
+fn load_excluded_ids(
+    conn: &Connection,
+    query: &ExcludedIdQuery,
+    cancel_check: &impl Fn() -> bool,
+) -> anyhow::Result<Option<ExcludedIdSet>> {
+    let mut stmt = conn.prepare(&query.sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(query.values.iter()), |row| {
+        row.get::<_, i64>(0)
+    })?;
+    let mut set = ExcludedIdSet::empty();
+    for (index, row) in rows.enumerate() {
+        if index % CANCEL_CHECK_INTERVAL == 0 && cancel_check() {
+            return Ok(None);
+        }
+        set.insert(row?);
+    }
+    Ok(Some(set))
+}
+
+/// One filtered row with the stored keys needed to rebuild its bucket order in place.
 struct FilteredOrderRow {
+    bucket_time: i64,
+    bucket_id: i64,
     id: i64,
     modified_at: i64,
     bucket: i64,
     null_order: i64,
     group_order: Option<f64>,
+}
+
+/// A media-group bucket whose newest or highest-ID member was filtered out, so it
+/// shifts below its whole-bucket position in the covering sort-key scan.
+struct DisplacedBucket {
+    bucket_time: i64,
+    bucket_id: i64,
+    original_bucket: i64,
+    start: usize,
+    len: usize,
 }
 
 /// Builds the ordered matching-ID list (and, with filters, its timeline
@@ -702,7 +867,7 @@ pub fn try_list_ordered_asset_ids_with_meta(
 ) -> anyhow::Result<Option<OrderedAssetIds>> {
     use super::query_sections::SectionBuilder;
 
-    let (sql, values) =
+    let (sql, values, strategy, excluded_ids_query) =
         match filtered_order_query(conn, tags_and, tags_not, kind, favorites_only, meta_filter)? {
             FilteredOrderQuery::NoMatch => {
                 return Ok(Some(OrderedAssetIds {
@@ -727,75 +892,345 @@ pub fn try_list_ordered_asset_ids_with_meta(
                     sections: None,
                 }));
             }
-            FilteredOrderQuery::Filtered { sql, values } => (sql, values),
+            FilteredOrderQuery::Filtered {
+                sql,
+                values,
+                strategy,
+                excluded_ids_query,
+            } => (sql, values, strategy, excluded_ids_query),
         };
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
-        Ok(FilteredOrderRow {
-            id: row.get(0)?,
-            modified_at: row.get(1)?,
-            bucket: row.get(2)?,
-            null_order: row.get(3)?,
-            group_order: row.get(4)?,
-        })
-    })?;
-    let mut matched = Vec::new();
-    // Matching-member statistics per bucket: (newest modified_at, highest ID).
-    let mut buckets = HashMap::<i64, (i64, i64)>::new();
-    for (index, row) in rows.enumerate() {
-        if index % CANCEL_CHECK_INTERVAL == 0 && cancel_check() {
-            return Ok(None);
-        }
-        let row = row?;
-        buckets
-            .entry(row.bucket)
-            .and_modify(|(time, id)| {
-                *time = (*time).max(row.modified_at);
-                *id = (*id).max(row.id);
-            })
-            .or_insert((row.modified_at, row.id));
-        matched.push(row);
-    }
-    if cancel_check() {
-        return Ok(None);
-    }
 
-    let mut keyed = matched
-        .into_iter()
-        .map(|row| (buckets[&row.bucket], row))
-        .collect::<Vec<_>>();
-    keyed.sort_unstable_by(|(left_bucket, left), (right_bucket, right)| {
-        right_bucket
-            .0
-            .cmp(&left_bucket.0)
-            .then(right_bucket.1.cmp(&left_bucket.1))
-            .then(left.null_order.cmp(&right.null_order))
-            // SQLite sorts NULL first and compares numbers by value (-0.0 = 0.0);
-            // stored orders are never NaN.
-            .then_with(|| match (left.group_order, right.group_order) {
-                (None, None) => std::cmp::Ordering::Equal,
-                (None, Some(_)) => std::cmp::Ordering::Less,
-                (Some(_), None) => std::cmp::Ordering::Greater,
-                (Some(l), Some(r)) => l.partial_cmp(&r).unwrap_or(std::cmp::Ordering::Equal),
-            })
-            .then(right.modified_at.cmp(&left.modified_at))
-            .then(right.id.cmp(&left.id))
-    });
-    if cancel_check() {
-        return Ok(None);
+    match strategy {
+        FilteredOrderStrategy::CoveringSortKey { has_groups: false } => {
+            let excluded_ids = match &excluded_ids_query {
+                Some(query) => match load_excluded_ids(conn, query, &cancel_check)? {
+                    Some(set) => set,
+                    None => return Ok(None),
+                },
+                None => ExcludedIdSet::empty(),
+            };
+            let has_exclusions = !excluded_ids.is_empty();
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+            })?;
+            let mut ids = Vec::new();
+            let mut sections = SectionBuilder::default();
+            for (index, row) in rows.enumerate() {
+                if index % CANCEL_CHECK_INTERVAL == 0 && cancel_check() {
+                    return Ok(None);
+                }
+                let (id, modified_at) = row?;
+                if has_exclusions && excluded_ids.contains(id) {
+                    continue;
+                }
+                sections.push(modified_at, id);
+                ids.push(id);
+            }
+            if cancel_check() {
+                return Ok(None);
+            }
+            Ok(Some(OrderedAssetIds {
+                ids,
+                sections: Some(sections.finish()),
+            }))
+        }
+        FilteredOrderStrategy::CoveringSortKey { has_groups: true } => {
+            let excluded_ids = match &excluded_ids_query {
+                Some(query) => match load_excluded_ids(conn, query, &cancel_check)? {
+                    Some(set) => set,
+                    None => return Ok(None),
+                },
+                None => ExcludedIdSet::empty(),
+            };
+            let has_exclusions = !excluded_ids.is_empty();
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            })?;
+
+            let mut in_place_ids = Vec::<i64>::new();
+            let mut in_place_keys = Vec::<(i64, i64)>::new();
+            let mut displaced_ids = Vec::<i64>::new();
+            let mut displaced = Vec::<DisplacedBucket>::new();
+
+            let mut in_run = false;
+            let mut run_stored_time = 0i64;
+            let mut run_stored_id = 0i64;
+            let mut run_max_time = 0i64;
+            let mut run_max_id = 0i64;
+            let mut run_first_id = 0i64;
+            let mut run_extra_ids = Vec::<i64>::new();
+
+            let flush_run = |in_place_ids: &mut Vec<i64>,
+                             in_place_keys: &mut Vec<(i64, i64)>,
+                             displaced_ids: &mut Vec<i64>,
+                             displaced: &mut Vec<DisplacedBucket>,
+                             stored_time: i64,
+                             stored_id: i64,
+                             max_time: i64,
+                             max_id: i64,
+                             first_id: i64,
+                             extra_ids: &mut Vec<i64>| {
+                if max_time == stored_time && max_id == stored_id {
+                    in_place_ids.push(first_id);
+                    in_place_keys.push((stored_time, stored_id));
+                    for &extra in extra_ids.iter() {
+                        in_place_ids.push(extra);
+                        in_place_keys.push((stored_time, stored_id));
+                    }
+                } else {
+                    let start = displaced_ids.len();
+                    displaced_ids.push(first_id);
+                    displaced_ids.extend_from_slice(extra_ids);
+                    displaced.push(DisplacedBucket {
+                        bucket_time: max_time,
+                        bucket_id: max_id,
+                        original_bucket: stored_id,
+                        start,
+                        len: 1 + extra_ids.len(),
+                    });
+                }
+                extra_ids.clear();
+            };
+
+            for (index, row) in rows.enumerate() {
+                if index % CANCEL_CHECK_INTERVAL == 0 && cancel_check() {
+                    return Ok(None);
+                }
+                let (id, modified_at, stored_time, stored_id) = row?;
+                if has_exclusions && excluded_ids.contains(id) {
+                    continue;
+                }
+                if in_run && stored_id == run_stored_id {
+                    run_max_time = run_max_time.max(modified_at);
+                    run_max_id = run_max_id.max(id);
+                    run_extra_ids.push(id);
+                } else {
+                    if in_run {
+                        flush_run(
+                            &mut in_place_ids,
+                            &mut in_place_keys,
+                            &mut displaced_ids,
+                            &mut displaced,
+                            run_stored_time,
+                            run_stored_id,
+                            run_max_time,
+                            run_max_id,
+                            run_first_id,
+                            &mut run_extra_ids,
+                        );
+                    }
+                    in_run = true;
+                    run_stored_time = stored_time;
+                    run_stored_id = stored_id;
+                    run_max_time = modified_at;
+                    run_max_id = id;
+                    run_first_id = id;
+                }
+            }
+            if in_run {
+                flush_run(
+                    &mut in_place_ids,
+                    &mut in_place_keys,
+                    &mut displaced_ids,
+                    &mut displaced,
+                    run_stored_time,
+                    run_stored_id,
+                    run_max_time,
+                    run_max_id,
+                    run_first_id,
+                    &mut run_extra_ids,
+                );
+            }
+            if cancel_check() {
+                return Ok(None);
+            }
+
+            if displaced.is_empty() {
+                let mut sections = SectionBuilder::default();
+                for &(bucket_time, bucket_id) in &in_place_keys {
+                    sections.push(bucket_time, bucket_id);
+                }
+                return Ok(Some(OrderedAssetIds {
+                    ids: in_place_ids,
+                    sections: Some(sections.finish()),
+                }));
+            }
+
+            displaced.sort_unstable_by(|left, right| {
+                right
+                    .bucket_time
+                    .cmp(&left.bucket_time)
+                    .then(right.bucket_id.cmp(&left.bucket_id))
+            });
+            if cancel_check() {
+                return Ok(None);
+            }
+
+            let total = in_place_ids.len() + displaced_ids.len();
+            let mut ids = Vec::with_capacity(total);
+            let mut sections = SectionBuilder::default();
+            let mut i = 0usize;
+            let mut d = 0usize;
+            while i < in_place_ids.len() && d < displaced.len() {
+                let in_key = in_place_keys[i];
+                let disp = &displaced[d];
+                if in_key >= (disp.bucket_time, disp.bucket_id) {
+                    sections.push(in_key.0, in_key.1);
+                    ids.push(in_place_ids[i]);
+                    i += 1;
+                } else {
+                    for &id in &displaced_ids[disp.start..disp.start + disp.len] {
+                        sections.push(disp.bucket_time, disp.original_bucket);
+                        ids.push(id);
+                    }
+                    d += 1;
+                }
+            }
+            while i < in_place_ids.len() {
+                let in_key = in_place_keys[i];
+                sections.push(in_key.0, in_key.1);
+                ids.push(in_place_ids[i]);
+                i += 1;
+            }
+            while d < displaced.len() {
+                let disp = &displaced[d];
+                for &id in &displaced_ids[disp.start..disp.start + disp.len] {
+                    sections.push(disp.bucket_time, disp.original_bucket);
+                    ids.push(id);
+                }
+                d += 1;
+            }
+
+            Ok(Some(OrderedAssetIds {
+                ids,
+                sections: Some(sections.finish()),
+            }))
+        }
+        FilteredOrderStrategy::ZeroGroups => {
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
+                Ok((row.get::<_, i64>(1)?, row.get::<_, i64>(0)?))
+            })?;
+            let mut matched = Vec::<(i64, i64)>::new();
+            for (index, row) in rows.enumerate() {
+                if index % CANCEL_CHECK_INTERVAL == 0 && cancel_check() {
+                    return Ok(None);
+                }
+                matched.push(row?);
+            }
+            if cancel_check() {
+                return Ok(None);
+            }
+            matched.sort_unstable_by(|left, right| right.cmp(left));
+            if cancel_check() {
+                return Ok(None);
+            }
+            let mut ids = Vec::with_capacity(matched.len());
+            let mut sections = SectionBuilder::default();
+            for &(modified_at, id) in &matched {
+                sections.push(modified_at, id);
+                ids.push(id);
+            }
+            Ok(Some(OrderedAssetIds {
+                ids,
+                sections: Some(sections.finish()),
+            }))
+        }
+        FilteredOrderStrategy::General => {
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
+                let id: i64 = row.get(0)?;
+                let modified_at: i64 = row.get(1)?;
+                let bucket: i64 = row.get(2)?;
+                let null_order: i64 = row.get(3)?;
+                let group_order: Option<f64> = row.get(4)?;
+                let is_grouped: bool = row.get(5)?;
+                Ok((
+                    FilteredOrderRow {
+                        bucket_time: modified_at,
+                        bucket_id: id,
+                        id,
+                        modified_at,
+                        bucket,
+                        null_order,
+                        group_order,
+                    },
+                    is_grouped,
+                ))
+            })?;
+            let mut matched = Vec::<FilteredOrderRow>::new();
+            // Matching-member statistics for grouped rows only: (newest modified_at, highest ID).
+            let mut buckets = HashMap::<i64, (i64, i64)>::new();
+            let mut grouped_indices = Vec::<usize>::new();
+            for (index, row) in rows.enumerate() {
+                if index % CANCEL_CHECK_INTERVAL == 0 && cancel_check() {
+                    return Ok(None);
+                }
+                let (row, is_grouped) = row?;
+                if is_grouped {
+                    buckets
+                        .entry(row.bucket)
+                        .and_modify(|(time, id)| {
+                            *time = (*time).max(row.modified_at);
+                            *id = (*id).max(row.id);
+                        })
+                        .or_insert((row.modified_at, row.id));
+                    grouped_indices.push(matched.len());
+                }
+                matched.push(row);
+            }
+            if cancel_check() {
+                return Ok(None);
+            }
+            for idx in grouped_indices {
+                let row = &mut matched[idx];
+                let (time, id) = buckets[&row.bucket];
+                row.bucket_time = time;
+                row.bucket_id = id;
+            }
+            matched.sort_unstable_by(|left, right| {
+                right
+                    .bucket_time
+                    .cmp(&left.bucket_time)
+                    .then(right.bucket_id.cmp(&left.bucket_id))
+                    .then(left.null_order.cmp(&right.null_order))
+                    // SQLite sorts NULL first and compares numbers by value (-0.0 = 0.0);
+                    // stored orders are never NaN.
+                    .then_with(|| match (left.group_order, right.group_order) {
+                        (None, None) => std::cmp::Ordering::Equal,
+                        (None, Some(_)) => std::cmp::Ordering::Less,
+                        (Some(_), None) => std::cmp::Ordering::Greater,
+                        (Some(l), Some(r)) => {
+                            l.partial_cmp(&r).unwrap_or(std::cmp::Ordering::Equal)
+                        }
+                    })
+                    .then(right.modified_at.cmp(&left.modified_at))
+                    .then(right.id.cmp(&left.id))
+            });
+            if cancel_check() {
+                return Ok(None);
+            }
+            // A fresh allocation: collecting in place would keep the wider row buffer
+            // as the retained session vector's capacity.
+            let mut ids = Vec::with_capacity(matched.len());
+            let mut sections = SectionBuilder::default();
+            for row in &matched {
+                sections.push(row.bucket_time, row.bucket);
+                ids.push(row.id);
+            }
+            Ok(Some(OrderedAssetIds {
+                ids,
+                sections: Some(sections.finish()),
+            }))
+        }
     }
-    // A fresh allocation: collecting in place would keep the wider row buffer
-    // as the retained session vector's capacity.
-    let mut ids = Vec::with_capacity(keyed.len());
-    let mut sections = SectionBuilder::default();
-    for ((bucket_time, _), row) in &keyed {
-        sections.push(*bucket_time, row.bucket);
-        ids.push(row.id);
-    }
-    Ok(Some(OrderedAssetIds {
-        ids,
-        sections: Some(sections.finish()),
-    }))
 }
 
 /// Placeholder counts for summary lookups. A page is at most 256 IDs.

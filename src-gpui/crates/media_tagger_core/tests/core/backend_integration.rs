@@ -1058,6 +1058,7 @@ mod sort_key_maintenance {
             // or index, and the former duplicate indexes still present.
             conn.execute_batch(
                 "DROP INDEX idx_assets_sort_key;
+                 DROP INDEX IF EXISTS idx_assets_favorites_sort;
                  DROP INDEX idx_assets_group_bucket;
                  DROP TRIGGER assets_sort_key_insert_singleton;
                  DROP TRIGGER assets_sort_key_insert_grouped;

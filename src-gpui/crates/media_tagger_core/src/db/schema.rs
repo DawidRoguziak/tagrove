@@ -186,6 +186,7 @@ pub fn init_schema(conn: &Connection) -> anyhow::Result<()> {
     // in a restored backup (ADR 0004).
     install_sort_key_triggers(conn)?;
     conn.execute_batch(SORT_KEY_INDEX_SQL)?;
+    conn.execute_batch(FAVORITES_SORT_KEY_INDEX_SQL)?;
     conn.execute_batch(
         "
         DROP INDEX IF EXISTS idx_assets_kind;
@@ -1321,14 +1322,20 @@ const SORT_KEY_INDEX_SQL: &str = "CREATE INDEX IF NOT EXISTS idx_assets_sort_key
           sort_bucket_time DESC, sort_bucket_id DESC, sort_group_null_order,
           media_group_order, modified_at DESC, id DESC
         )";
+const FAVORITES_SORT_KEY_INDEX_SQL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_assets_favorites_sort ON assets(
+          sort_bucket_time DESC, sort_bucket_id DESC, sort_group_null_order,
+          media_group_order, modified_at DESC, id DESC
+        ) WHERE is_favorite = 1";
 
 /// The `assets` indexes a media-group write changes for every row it touches
 /// (key, normalized key, order and the derived ordering keys), with the SQL
 /// `init_schema` creates them with.
-const GROUP_WRITE_INDEXES: [(&str, &str); 3] = [
+const GROUP_WRITE_INDEXES: [(&str, &str); 4] = [
     ("idx_assets_group_normalized", GROUP_NORMALIZED_INDEX_SQL),
     ("idx_assets_group_bucket", GROUP_BUCKET_INDEX_SQL),
     ("idx_assets_sort_key", SORT_KEY_INDEX_SQL),
+    ("idx_assets_favorites_sort", FAVORITES_SORT_KEY_INDEX_SQL),
 ];
 
 /// Runs `write` with the group-write indexes dropped and recreates them
@@ -1354,13 +1361,14 @@ pub(crate) fn with_group_write_indexes_rebuilt<T>(
     let mut stats = Vec::new();
     if has_stats {
         let mut stmt = conn.prepare(
-            "SELECT idx, stat FROM sqlite_stat1 WHERE tbl = 'assets' AND idx IN (?1, ?2, ?3)",
+            "SELECT idx, stat FROM sqlite_stat1 WHERE tbl = 'assets' AND idx IN (?1, ?2, ?3, ?4)",
         )?;
         let rows = stmt.query_map(
             params![
                 GROUP_WRITE_INDEXES[0].0,
                 GROUP_WRITE_INDEXES[1].0,
-                GROUP_WRITE_INDEXES[2].0
+                GROUP_WRITE_INDEXES[2].0,
+                GROUP_WRITE_INDEXES[3].0
             ],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )?;

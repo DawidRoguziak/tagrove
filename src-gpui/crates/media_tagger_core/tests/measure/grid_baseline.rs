@@ -374,6 +374,7 @@ fn sort_key_backfill_plan_and_bulk_group_baseline() {
         }
         conn.execute_batch(
             "DROP INDEX idx_assets_sort_key;
+             DROP INDEX IF EXISTS idx_assets_favorites_sort;
              DROP INDEX idx_assets_group_bucket;
              UPDATE assets SET sort_bucket_time = NULL, sort_bucket_id = NULL,
                                sort_group_null_order = NULL;

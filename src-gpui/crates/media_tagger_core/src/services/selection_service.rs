@@ -81,15 +81,15 @@ pub fn apply_selection_mutation(
                     }
                 }
                 Normalized::ToggleFavorite => {
-                    let summary = db::toggle_assets_favorite_bulk_in_tx(tx, ids)?;
-                    let processed = summary.processed_asset_ids.len();
+                    let (processed, is_favorite, revision) =
+                        db::toggle_selection_favorite_in_tx(tx, ids)?;
                     SelectionMutationResult::Ready {
                         processed_assets: processed,
                         updated_assets: processed,
-                        revision: summary.revision,
+                        revision,
                         query_impact: TagQueryImpact::None,
                         vocabulary_changed: false,
-                        is_favorite: Some(summary.is_favorite),
+                        is_favorite: Some(is_favorite),
                         media_group_key: None,
                     }
                 }

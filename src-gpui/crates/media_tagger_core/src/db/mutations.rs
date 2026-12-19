@@ -378,6 +378,134 @@ pub(crate) fn toggle_assets_favorite_bulk_in_tx(
     })
 }
 
+const FAVORITE_BATCH_CHUNK_SIZE: usize = 500;
+
+fn run_favorite_select_chunk(
+    tx: &rusqlite::Transaction<'_>,
+    chunk: &[i64],
+) -> anyhow::Result<(usize, bool)> {
+    let mut sql = String::from(
+        "SELECT COUNT(*), COALESCE(MAX(CASE WHEN is_favorite = 0 THEN 1 ELSE 0 END), 0) \
+         FROM assets WHERE id IN (",
+    );
+    for idx in 0..chunk.len() {
+        if idx > 0 {
+            sql.push(',');
+        }
+        sql.push('?');
+    }
+    sql.push(')');
+    let mut stmt = tx.prepare_cached(&sql)?;
+    let (count, any_unfav): (i64, bool) = stmt
+        .query_row(rusqlite::params_from_iter(chunk.iter().copied()), |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+    Ok((count as usize, any_unfav))
+}
+
+fn run_favorite_update_chunk(
+    tx: &rusqlite::Transaction<'_>,
+    is_favorite: bool,
+    chunk: &[i64],
+) -> anyhow::Result<()> {
+    use std::fmt::Write as _;
+    let mut sql = String::from("UPDATE assets SET is_favorite = ?1 WHERE id IN (");
+    for idx in 0..chunk.len() {
+        if idx > 0 {
+            sql.push(',');
+        }
+        let _ = write!(sql, "?{}", idx + 2);
+    }
+    sql.push_str(") AND is_favorite != ?1");
+    let mut stmt = tx.prepare_cached(&sql)?;
+    let mut values: Vec<rusqlite::types::Value> = Vec::with_capacity(chunk.len() + 1);
+    values.push(rusqlite::types::Value::Integer(if is_favorite {
+        1
+    } else {
+        0
+    }));
+    values.extend(chunk.iter().copied().map(rusqlite::types::Value::Integer));
+    stmt.execute(rusqlite::params_from_iter(values))?;
+    Ok(())
+}
+
+/// Set-based ranged favorite toggle matching [`toggle_assets_favorite_bulk_in_tx`]:
+/// sets every existing asset in `asset_ids` to favorite unless all already are,
+/// in which case all are cleared. Returns `(processed_count, is_favorite, revision)`.
+pub(crate) fn toggle_selection_favorite_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    asset_ids: &[i64],
+) -> anyhow::Result<(usize, bool, i64)> {
+    let mut sorted: Vec<i64> = asset_ids.iter().copied().filter(|&id| id > 0).collect();
+    if sorted.is_empty() {
+        return Ok((0, false, current_library_revision(tx)?));
+    }
+    sorted.sort_unstable();
+    sorted.dedup();
+
+    // Coalesce contiguous integer ID runs into BETWEEN intervals and keep
+    // sparse IDs in fixed-size IN(...) batches so we avoid staging a temp table.
+    let mut ranges: Vec<(i64, i64)> = Vec::new();
+    let mut sparse: Vec<i64> = Vec::new();
+    let mut idx = 0usize;
+    while idx < sorted.len() {
+        let start = sorted[idx];
+        let mut end = start;
+        while idx + 1 < sorted.len() && sorted[idx + 1] == end + 1 {
+            idx += 1;
+            end = sorted[idx];
+        }
+        if end - start >= 3 {
+            ranges.push((start, end));
+        } else {
+            for id in start..=end {
+                sparse.push(id);
+            }
+        }
+        idx += 1;
+    }
+
+    let mut processed = 0usize;
+    let mut any_unfavorited = false;
+    if !ranges.is_empty() {
+        let mut range_select = tx.prepare_cached(
+            "SELECT COUNT(*), COALESCE(MAX(CASE WHEN is_favorite = 0 THEN 1 ELSE 0 END), 0) \
+             FROM assets WHERE id BETWEEN ?1 AND ?2",
+        )?;
+        for &(lo, hi) in &ranges {
+            let (count, unfav): (i64, bool) =
+                range_select.query_row(params![lo, hi], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            processed += count as usize;
+            any_unfavorited |= unfav;
+        }
+    }
+    for chunk in sparse.chunks(FAVORITE_BATCH_CHUNK_SIZE) {
+        let (count, unfav) = run_favorite_select_chunk(tx, chunk)?;
+        processed += count;
+        any_unfavorited |= unfav;
+    }
+
+    let is_favorite = any_unfavorited;
+    let revision = if processed == 0 {
+        current_library_revision(tx)?
+    } else {
+        if !ranges.is_empty() {
+            let mut range_update = tx.prepare_cached(
+                "UPDATE assets SET is_favorite = ?1 \
+                 WHERE id BETWEEN ?2 AND ?3 AND is_favorite != ?1",
+            )?;
+            for &(lo, hi) in &ranges {
+                range_update.execute(params![is_favorite, lo, hi])?;
+            }
+        }
+        for chunk in sparse.chunks(FAVORITE_BATCH_CHUNK_SIZE) {
+            run_favorite_update_chunk(tx, is_favorite, chunk)?;
+        }
+        bump_scoped_revision(tx, &["favorites".into()])?
+    };
+    Ok((processed, is_favorite, revision))
+}
+
 pub fn set_asset_media_group(
     conn: &Connection,
     asset_id: i64,
@@ -982,8 +1110,37 @@ pub(super) fn apply_csv_record_batches(
         let mut rows_applied = 0usize;
         let mut assets_matched = 0usize;
         let mut assets_updated = 0usize;
+        let mut tag_id_cache = HashMap::<String, i64>::new();
         let mut find_assets_stmt =
-            tx.prepare("SELECT id FROM assets WHERE file_name_key = ?1 ORDER BY id ASC")?;
+            tx.prepare_cached("SELECT id FROM assets WHERE file_name_key = ?1 ORDER BY id ASC")?;
+        let mut list_tags_stmt = tx.prepare_cached(
+            "SELECT t.name
+             FROM tags t
+             JOIN asset_tags at ON at.tag_id = t.id
+             WHERE at.asset_id = ?1
+             ORDER BY t.name ASC",
+        )?;
+        let mut insert_tag_stmt =
+            tx.prepare_cached("INSERT OR IGNORE INTO tags(name) VALUES (?1)")?;
+        let mut select_tag_id_stmt =
+            tx.prepare_cached("SELECT id FROM tags WHERE name = ?1 COLLATE NOCASE")?;
+        let mut insert_asset_tag_stmt = tx
+            .prepare_cached("INSERT OR IGNORE INTO asset_tags(asset_id, tag_id) VALUES (?1, ?2)")?;
+        let mut bump_tag_count_stmt =
+            tx.prepare_cached("UPDATE assets SET tag_count = tag_count + ?1 WHERE id = ?2")?;
+        let mut read_state_stmt = tx.prepare_cached(
+            "SELECT is_favorite, media_group_key, media_group_order FROM assets WHERE id = ?1",
+        )?;
+        let mut update_favorite_stmt =
+            tx.prepare_cached("UPDATE assets SET is_favorite = ?1 WHERE id = ?2")?;
+        let mut update_group_stmt = tx.prepare_cached(
+            "UPDATE assets SET media_group_key = ?1, media_group_order = ?2,
+              media_group_key_normalized = CASE
+                WHEN ?1 IS NULL OR trim(?1) = '' THEN NULL
+                ELSE lower(trim(?1))
+              END
+             WHERE id = ?3",
+        )?;
         let mut sort_keys = DeferredSortKeys::begin(tx)?;
 
         let mut rows_read = 0;
@@ -1012,43 +1169,86 @@ pub(super) fn apply_csv_record_batches(
                 rows_applied += 1;
                 for asset_id in asset_ids {
                     assets_matched += 1;
-                    let existing = split_legacy_feff(&list_asset_tags(tx, asset_id)?);
-                    let merged = merge_tags(&existing, &record.tags);
-                    let normalized_existing = existing;
                     let mut changed = false;
 
-                    if merged != normalized_existing {
-                        set_asset_tags_in_tx(tx, asset_id, &merged)?;
-                        changed = true;
-                    }
-                    if let Some(next_favorite) = record.favorite {
-                        let current_favorite = get_asset_favorite(tx, asset_id)?;
-                        if current_favorite != next_favorite {
-                            set_asset_favorite(tx, asset_id, next_favorite)?;
-                            changed = true;
+                    if !record.tags.is_empty() {
+                        let raw_existing = list_tags_stmt
+                            .query_map(params![asset_id], |row| row.get::<_, String>(0))?
+                            .collect::<Result<Vec<_>, _>>()?;
+                        let has_legacy_feff = raw_existing.iter().any(|t| t.contains('\u{FEFF}'));
+                        if has_legacy_feff {
+                            let existing = split_legacy_feff(&raw_existing);
+                            let merged = merge_tags(&existing, &record.tags);
+                            if merged != existing {
+                                set_asset_tags_in_tx(tx, asset_id, &merged)?;
+                                changed = true;
+                            }
+                        } else {
+                            let mut added_count = 0i64;
+                            for tag in &record.tags {
+                                if raw_existing.iter().any(|existing| existing == tag) {
+                                    continue;
+                                }
+                                let tag_id = if let Some(&id) = tag_id_cache.get(tag) {
+                                    id
+                                } else {
+                                    insert_tag_stmt.execute(params![tag])?;
+                                    let id: i64 = select_tag_id_stmt
+                                        .query_row(params![tag], |row| row.get(0))?;
+                                    tag_id_cache.insert(tag.clone(), id);
+                                    id
+                                };
+                                added_count += insert_asset_tag_stmt
+                                    .execute(params![asset_id, tag_id])?
+                                    as i64;
+                            }
+                            if added_count > 0 {
+                                bump_tag_count_stmt.execute(params![added_count, asset_id])?;
+                                changed = true;
+                            }
                         }
                     }
-                    if record.media_group_key.is_some() || record.media_group_order.is_some() {
-                        let (current_group_key, current_group_order) =
-                            get_asset_media_group(tx, asset_id)?;
-                        let next_group_key = record
-                            .media_group_key
-                            .clone()
-                            .unwrap_or(current_group_key.clone());
-                        let next_group_order =
-                            record.media_group_order.unwrap_or(current_group_order);
-                        if current_group_key != next_group_key
-                            || current_group_order != next_group_order
-                        {
-                            set_asset_media_group(
-                                tx,
-                                asset_id,
-                                next_group_key.as_deref(),
-                                next_group_order,
-                            )?;
-                            sort_keys.touch(current_group_key.as_deref());
-                            sort_keys.touch(next_group_key.as_deref());
-                            changed = true;
+
+                    let needs_favorite = record.favorite.is_some();
+                    let needs_group =
+                        record.media_group_key.is_some() || record.media_group_order.is_some();
+                    if needs_favorite || needs_group {
+                        let (current_favorite, current_group_key, current_group_order): (
+                            bool,
+                            Option<String>,
+                            Option<f64>,
+                        ) = read_state_stmt
+                            .query_row(params![asset_id], |row| {
+                                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                            })
+                            .optional()?
+                            .unwrap_or((false, None, None));
+
+                        if let Some(next_favorite) = record.favorite {
+                            if current_favorite != next_favorite {
+                                update_favorite_stmt.execute(params![next_favorite, asset_id])?;
+                                changed = true;
+                            }
+                        }
+                        if needs_group {
+                            let next_group_key = record
+                                .media_group_key
+                                .clone()
+                                .unwrap_or_else(|| current_group_key.clone());
+                            let next_group_order =
+                                record.media_group_order.unwrap_or(current_group_order);
+                            if current_group_key != next_group_key
+                                || current_group_order != next_group_order
+                            {
+                                update_group_stmt.execute(params![
+                                    next_group_key.as_deref(),
+                                    next_group_order,
+                                    asset_id
+                                ])?;
+                                sort_keys.touch(current_group_key.as_deref());
+                                sort_keys.touch(next_group_key.as_deref());
+                                changed = true;
+                            }
                         }
                     }
                     assets_updated += usize::from(changed);
@@ -1056,6 +1256,14 @@ pub(super) fn apply_csv_record_batches(
             }
         }
         drop(find_assets_stmt);
+        drop(list_tags_stmt);
+        drop(insert_tag_stmt);
+        drop(select_tag_id_stmt);
+        drop(insert_asset_tag_stmt);
+        drop(bump_tag_count_stmt);
+        drop(read_state_stmt);
+        drop(update_favorite_stmt);
+        drop(update_group_stmt);
         sort_keys.finish(tx)?;
         Ok(CsvRecordCounts {
             rows_read,

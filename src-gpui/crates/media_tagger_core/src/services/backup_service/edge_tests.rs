@@ -759,14 +759,22 @@ fn restored_asset_paths_may_not_leave_their_root_through_a_symbolic_link() {
     symlink(root.join("real"), root.join("inner")).unwrap();
     symlink(&outside, root.join("escape")).unwrap();
     symlink(base.join("gone"), root.join("dangling")).unwrap();
+    let canonical_root = root.canonicalize().unwrap();
     let check = |path: PathBuf| {
-        validate_existing_path_within_root(path.to_str().unwrap(), root.to_str().unwrap())
-            .map_err(|error| error.to_string())
+        validate_existing_path_within_root(
+            path.to_str().unwrap(),
+            root.to_str().unwrap(),
+            Some(canonical_root.as_path()),
+        )
+        .map_err(|error| error.to_string())
     };
 
     // A link to a folder inside the root is followed and accepted, as is a missing file.
-    assert_eq!(check(root.join("inner/a.jpg")), Ok(()));
-    assert_eq!(check(root.join("real/missing.jpg")), Ok(()));
+    assert_eq!(
+        check(root.join("inner/a.jpg")),
+        Ok(Some(root.join("real/a.jpg")))
+    );
+    assert_eq!(check(root.join("real/missing.jpg")), Ok(None));
     // A link out of the root is refused even when the file below it does not exist.
     let escape = check(root.join("escape/missing.jpg")).unwrap_err();
     assert!(

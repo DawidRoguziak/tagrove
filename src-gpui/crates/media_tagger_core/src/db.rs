@@ -1673,7 +1673,7 @@ mod tests {
                 .expect("drop trigger");
         }
         conn.execute_batch(
-            "DROP INDEX idx_assets_sort_key; ALTER TABLE assets DROP COLUMN sort_bucket_time;",
+            "DROP INDEX idx_assets_sort_key; DROP INDEX IF EXISTS idx_assets_favorites_sort; ALTER TABLE assets DROP COLUMN sort_bucket_time;",
         )
         .expect("drop column");
         assert!(validate_backup_database(&conn, false).is_err());
@@ -2786,6 +2786,189 @@ mod tests {
             assert!(result.processed_asset_ids.is_empty());
             assert_eq!(result.revision, revision + 3);
         }
+    }
+
+    #[test]
+    fn selection_favorite_toggle_matches_bulk_for_contiguous_sparse_and_edge_inputs() {
+        let conn = Connection::open_in_memory().expect("db");
+        init_schema(&conn).expect("schema");
+        for i in 1..=520i64 {
+            insert_asset(&conn, &format!("/tmp/f_{i:04}.png"), "image", i);
+        }
+        // Pre-favorite one element in a contiguous run and one in a sparse set.
+        set_asset_favorite(&conn, 5, true).expect("favorite");
+        set_asset_favorite(&conn, 102, true).expect("favorite");
+        let rev0 = current_library_revision(&conn).expect("revision");
+
+        // Mix a contiguous run (1..=12), sparse odd/even IDs spanning > 500 elements
+        // (100, 102, ..., 520), duplicates, missing IDs, and non-positive IDs.
+        let mut ids: Vec<i64> = (1..=12).collect();
+        ids.extend((100..=520).step_by(2));
+        ids.extend([12, 100, 0, -5, 9999]);
+        let expected_existing = 12 + ((520 - 100) / 2 + 1);
+
+        let (processed, is_favorite, rev1) = {
+            let tx = conn.unchecked_transaction().expect("tx");
+            let out = super::toggle_selection_favorite_in_tx(&tx, &ids).expect("toggle on");
+            tx.commit().expect("commit");
+            out
+        };
+        assert_eq!(processed, expected_existing);
+        assert!(is_favorite);
+        assert_eq!(rev1, rev0 + 1);
+        for id in (1..=12).chain((100..=520).step_by(2)) {
+            assert!(
+                super::get_asset_details(&conn, id)
+                    .unwrap()
+                    .unwrap()
+                    .summary
+                    .is_favorite,
+                "asset {id} should be favorited"
+            );
+        }
+        // Untouched neighbor stays unfavorited.
+        assert!(
+            !super::get_asset_details(&conn, 13)
+                .unwrap()
+                .unwrap()
+                .summary
+                .is_favorite
+        );
+        assert!(
+            !super::get_asset_details(&conn, 101)
+                .unwrap()
+                .unwrap()
+                .summary
+                .is_favorite
+        );
+
+        // Second toggle over the same set clears all selected favorites.
+        let (processed, is_favorite, rev2) = {
+            let tx = conn.unchecked_transaction().expect("tx");
+            let out = super::toggle_selection_favorite_in_tx(&tx, &ids).expect("toggle off");
+            tx.commit().expect("commit");
+            out
+        };
+        assert_eq!(processed, expected_existing);
+        assert!(!is_favorite);
+        assert_eq!(rev2, rev1 + 1);
+        for id in (1..=12).chain((100..=520).step_by(2)) {
+            assert!(
+                !super::get_asset_details(&conn, id)
+                    .unwrap()
+                    .unwrap()
+                    .summary
+                    .is_favorite,
+                "asset {id} should be unfavorited"
+            );
+        }
+
+        // Empty or missing-only selections are no-ops without bumping revision.
+        for empty in [&[][..], &[0, -2, 9999][..]] {
+            let tx = conn.unchecked_transaction().expect("tx");
+            let (count, fav, rev) =
+                super::toggle_selection_favorite_in_tx(&tx, empty).expect("noop");
+            tx.commit().expect("commit");
+            assert_eq!(count, 0);
+            assert!(!fav);
+            assert_eq!(rev, rev2);
+        }
+    }
+
+    #[test]
+    fn csv_import_batches_delta_merges_tags_skips_noop_and_splits_legacy_feff() {
+        let mut conn = Connection::open_in_memory().expect("db");
+        init_schema(&conn).expect("schema");
+        insert_asset(&conn, "/tmp/delta.png", "image", 1);
+        insert_asset(&conn, "/tmp/legacy.png", "image", 2);
+        // Seed asset 1 with an existing tag and asset 2 with a legacy U+FEFF compound tag.
+        super::set_asset_tags(&conn, 1, &["alpha".to_string()]).expect("seed tag");
+        conn.execute("INSERT INTO tags(name) VALUES (?1)", ["one\u{FEFF}two"])
+            .expect("legacy tag");
+        let legacy_tag_id: i64 = conn
+            .query_row(
+                "SELECT id FROM tags WHERE name = ?1",
+                ["one\u{FEFF}two"],
+                |r| r.get(0),
+            )
+            .expect("legacy tag id");
+        conn.execute(
+            "INSERT INTO asset_tags(asset_id, tag_id) VALUES (2, ?1)",
+            [legacy_tag_id],
+        )
+        .expect("assign legacy");
+        conn.execute("UPDATE assets SET tag_count = 1 WHERE id = 2", [])
+            .expect("tag_count");
+
+        let rev_before = current_library_revision(&conn).expect("rev");
+        let summary = super::import_csv_records(
+            &mut conn,
+            &[
+                super::CsvImportRecord {
+                    file_name_key: "delta.png".to_string(),
+                    tags: vec![
+                        "alpha".to_string(),
+                        "beta".to_string(),
+                        "beta".to_string(),
+                        "gamma".to_string(),
+                    ],
+                    favorite: Some(true),
+                    media_group_key: Some(Some("set-a".to_string())),
+                    media_group_order: Some(Some(1.0)),
+                },
+                super::CsvImportRecord {
+                    file_name_key: "legacy.png".to_string(),
+                    tags: vec!["three".to_string()],
+                    favorite: None,
+                    media_group_key: None,
+                    media_group_order: None,
+                },
+            ],
+        )
+        .expect("import");
+        assert_eq!(summary.assets_matched, 2);
+        assert_eq!(summary.assets_updated, 2);
+        assert_eq!(
+            current_library_revision(&conn).expect("rev"),
+            rev_before + 1
+        );
+
+        let d1 = super::get_asset_details(&conn, 1).unwrap().unwrap();
+        assert_eq!(d1.tags, vec!["alpha", "beta", "gamma"]);
+        let tc1: i64 = conn
+            .query_row("SELECT tag_count FROM assets WHERE id = 1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(tc1, 3);
+        assert!(d1.summary.is_favorite);
+        assert_eq!(d1.summary.media_group_key.as_deref(), Some("set-a"));
+
+        let d2 = super::get_asset_details(&conn, 2).unwrap().unwrap();
+        assert_eq!(d2.tags, vec!["one", "three", "two"]);
+        let tc2: i64 = conn
+            .query_row("SELECT tag_count FROM assets WHERE id = 2", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(tc2, 3);
+
+        // Re-importing the exact same state for asset 1 is a no-op and does not bump revision.
+        let rev_mid = current_library_revision(&conn).expect("rev");
+        let noop = super::import_csv_records(
+            &mut conn,
+            &[super::CsvImportRecord {
+                file_name_key: "delta.png".to_string(),
+                tags: vec!["alpha".to_string(), "gamma".to_string()],
+                favorite: Some(true),
+                media_group_key: Some(Some("set-a".to_string())),
+                media_group_order: Some(Some(1.0)),
+            }],
+        )
+        .expect("noop import");
+        assert_eq!(noop.assets_matched, 1);
+        assert_eq!(noop.assets_updated, 0);
+        assert_eq!(current_library_revision(&conn).expect("rev"), rev_mid);
     }
 
     #[test]

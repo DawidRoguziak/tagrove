@@ -14,19 +14,19 @@ pub struct UnprobedAnimation {
     pub fingerprint_mtime_ns: i64,
 }
 
+const MARK_STILL_UNPROBED_SQL: &str = "UPDATE assets SET is_animated = 0
+         WHERE id IN (
+           SELECT id FROM assets INDEXED BY idx_assets_animation_unprobed
+           WHERE kind = 'image' AND is_animated IS NULL
+             AND lower(path) NOT LIKE '%.png' AND lower(path) NOT LIKE '%.webp'
+           LIMIT ?1)";
+
 /// Marks as still (`0`), without reading a file, up to `limit` rows of kind `image`
 /// with no flag whose file is no PNG and no WebP by its extension. Returns how many.
 /// The flag `0` changes no query result: no revision.
 pub fn mark_still_unprobed_assets(conn: &Connection, limit: usize) -> anyhow::Result<usize> {
-    Ok(conn.execute(
-        "UPDATE assets SET is_animated = 0
-         WHERE id IN (
-           SELECT id FROM assets
-           WHERE kind = 'image' AND is_animated IS NULL
-             AND lower(path) NOT LIKE '%.png' AND lower(path) NOT LIKE '%.webp'
-           LIMIT ?1)",
-        params![limit as i64],
-    )?)
+    let mut stmt = conn.prepare_cached(MARK_STILL_UNPROBED_SQL)?;
+    Ok(stmt.execute(params![limit as i64])?)
 }
 
 /// Up to `limit` rows of kind `image` with no flag and an id after `after`, in id
@@ -409,5 +409,37 @@ mod tests {
             error.to_string().contains("invalid animation flags"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn mark_still_unprobed_uses_partial_index_even_after_analyze_on_empty_unprobed_set() {
+        let conn = library();
+        for i in 1..=100 {
+            let p = format!("/media/{i}.jpg");
+            upsert_indexed_asset(
+                &conn,
+                &asset(Path::new(&p), "image"),
+                1,
+                Some(false),
+                "/media",
+                1,
+            )
+            .unwrap();
+        }
+        conn.execute_batch("ANALYZE;").unwrap();
+        let mut stmt = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {MARK_STILL_UNPROBED_SQL}"))
+            .unwrap();
+        let plan = stmt
+            .query_map(params![512i64], |row| row.get::<_, String>(3))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            plan.contains("idx_assets_animation_unprobed"),
+            "mark_still_unprobed_assets must use partial index after ANALYZE:\n{plan}"
+        );
+        assert_eq!(mark_still_unprobed_assets(&conn, 512).unwrap(), 0);
     }
 }

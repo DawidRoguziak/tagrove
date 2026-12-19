@@ -108,23 +108,27 @@ pub fn list_pending_file_operations(
     rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
 }
 
+pub(super) const DUPLICATE_FILE_NAME_COUNTS_SQL: &str = "
+        WITH duplicate_names AS (
+          SELECT file_name_key, COUNT(*) AS asset_count
+          FROM assets
+          WHERE file_name_key <> ''
+          GROUP BY file_name_key
+          HAVING COUNT(*) > 1
+        )
+        SELECT
+          d.file_name_key,
+          (SELECT MIN(a.file_name) FROM assets a WHERE a.file_name_key = d.file_name_key) AS file_name_display,
+          d.asset_count
+        FROM duplicate_names d
+        ORDER BY d.asset_count DESC, d.file_name_key ASC
+        ";
+
 pub fn list_duplicate_file_name_counts(
     conn: &Connection,
 ) -> anyhow::Result<Vec<DuplicateFileNameCount>> {
     let mut out = Vec::new();
-    let mut stmt = conn.prepare(
-        "
-        SELECT
-          file_name_key,
-          MIN(file_name) AS file_name_display,
-          COUNT(*) AS asset_count
-        FROM assets
-        WHERE trim(file_name) <> ''
-        GROUP BY file_name_key
-        HAVING COUNT(*) > 1
-        ORDER BY asset_count DESC, file_name_key ASC
-        ",
-    )?;
+    let mut stmt = conn.prepare_cached(DUPLICATE_FILE_NAME_COUNTS_SQL)?;
     let rows = stmt.query_map([], |row| {
         Ok(DuplicateFileNameCount {
             file_name_key: row.get(0)?,
@@ -205,24 +209,24 @@ pub fn rename_asset_file_by_id(
     Ok(Some((old_path, old_thumb_path)))
 }
 
-pub fn list_duplicate_groups(conn: &Connection) -> anyhow::Result<Vec<DuplicateGroup>> {
-    let mut groups = Vec::<DuplicateGroup>::new();
-    let mut stmt = conn.prepare(
-        "
+pub(super) const DUPLICATE_GROUPS_SQL: &str = "
         WITH duplicate_names AS (
-          SELECT file_name_key, MIN(file_name) AS file_name_display, COUNT(*) AS asset_count
+          SELECT file_name_key, COUNT(*) AS asset_count
           FROM assets
           WHERE file_name_key <> ''
           GROUP BY file_name_key
           HAVING COUNT(*) > 1
         )
-        SELECT d.file_name_key, d.file_name_display, a.id, a.path,
+        SELECT d.file_name_key, a.file_name, a.id, a.path,
                a.record_version, a.size_bytes, a.fingerprint_mtime_ns
         FROM duplicate_names d
         JOIN assets a ON a.file_name_key = d.file_name_key
         ORDER BY d.asset_count DESC, d.file_name_key ASC, a.modified_at DESC, a.id DESC
-        ",
-    )?;
+        ";
+
+pub fn list_duplicate_groups(conn: &Connection) -> anyhow::Result<Vec<DuplicateGroup>> {
+    let mut groups = Vec::<DuplicateGroup>::new();
+    let mut stmt = conn.prepare_cached(DUPLICATE_GROUPS_SQL)?;
     let rows = stmt.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
@@ -236,13 +240,17 @@ pub fn list_duplicate_groups(conn: &Connection) -> anyhow::Result<Vec<DuplicateG
     })?;
     let mut current_key = String::new();
     for row in rows {
-        let (key, display, id, path, record_version, size_bytes, mtime_ns) = row?;
+        let (key, file_name, id, path, record_version, size_bytes, mtime_ns) = row?;
         if current_key != key {
             current_key = key;
             groups.push(DuplicateGroup {
-                file_name: display,
+                file_name,
                 assets: Vec::new(),
             });
+        } else if let Some(group) = groups.last_mut() {
+            if file_name < group.file_name {
+                group.file_name = file_name;
+            }
         }
         if let Some(group) = groups.last_mut() {
             group.assets.push(DuplicateAsset {

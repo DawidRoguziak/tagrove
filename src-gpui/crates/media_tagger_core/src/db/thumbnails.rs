@@ -14,9 +14,49 @@ pub enum ThumbnailCandidates {
 }
 
 impl ThumbnailCandidates {
-    /// The SQL flags `(failed_only, videos_and_gifs)` of the candidate queries.
-    fn flags(self) -> (bool, bool) {
-        (self == Self::FailedOnly, self == Self::VideosAndGifs)
+    fn extent_sql(self) -> &'static str {
+        match self {
+            Self::All => "SELECT COALESCE(MAX(id), 0), COUNT(*) FROM assets",
+            Self::FailedOnly => {
+                "SELECT COALESCE(MAX(a.id), 0), COUNT(*)
+                 FROM thumbnail_failures tf
+                 JOIN assets a ON a.id = tf.asset_id AND tf.source_record_version = a.record_version"
+            }
+            Self::VideosAndGifs => {
+                "SELECT COALESCE(MAX(a.id), 0), COUNT(*)
+                 FROM assets a
+                 WHERE a.kind IN ('video', 'gif')"
+            }
+        }
+    }
+
+    fn page_sql(self) -> &'static str {
+        match self {
+            Self::All => {
+                "SELECT a.id, a.path, a.kind, a.modified_at, a.duration_ms, a.thumb_path, a.size_bytes, a.fingerprint_mtime_ns, a.record_version,
+                        tf.asset_id IS NOT NULL
+                 FROM assets a
+                 LEFT JOIN thumbnail_failures tf ON tf.asset_id = a.id AND tf.source_record_version = a.record_version
+                 WHERE a.id > ?1 AND a.id <= ?2
+                 ORDER BY a.id LIMIT ?3"
+            }
+            Self::FailedOnly => {
+                "SELECT a.id, a.path, a.kind, a.modified_at, a.duration_ms, a.thumb_path, a.size_bytes, a.fingerprint_mtime_ns, a.record_version,
+                        1
+                 FROM thumbnail_failures tf
+                 JOIN assets a ON a.id = tf.asset_id AND tf.source_record_version = a.record_version
+                 WHERE tf.asset_id > ?1 AND tf.asset_id <= ?2
+                 ORDER BY tf.asset_id LIMIT ?3"
+            }
+            Self::VideosAndGifs => {
+                "SELECT a.id, a.path, a.kind, a.modified_at, a.duration_ms, a.thumb_path, a.size_bytes, a.fingerprint_mtime_ns, a.record_version,
+                        tf.asset_id IS NOT NULL
+                 FROM assets a
+                 LEFT JOIN thumbnail_failures tf ON tf.asset_id = a.id AND tf.source_record_version = a.record_version
+                 WHERE a.id > ?1 AND a.id <= ?2 AND a.kind IN ('video', 'gif')
+                 ORDER BY a.id LIMIT ?3"
+            }
+        }
     }
 }
 
@@ -26,14 +66,8 @@ pub fn thumbnail_candidates_extent(
     conn: &Connection,
     candidates: ThumbnailCandidates,
 ) -> anyhow::Result<(i64, usize)> {
-    let (failed_only, videos_and_gifs) = candidates.flags();
-    Ok(conn.query_row(
-        "SELECT COALESCE(MAX(a.id), 0), COUNT(*) FROM assets a
-         WHERE (?1 = 0 OR EXISTS (SELECT 1 FROM thumbnail_failures tf WHERE tf.asset_id = a.id AND tf.source_record_version = a.record_version))
-           AND (?2 = 0 OR a.kind IN ('video', 'gif'))",
-        params![failed_only, videos_and_gifs],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?)
+    let mut stmt = conn.prepare_cached(candidates.extent_sql())?;
+    Ok(stmt.query_row([], |row| Ok((row.get(0)?, row.get(1)?)))?)
 }
 
 pub fn thumbnail_candidates_page(
@@ -43,18 +77,12 @@ pub fn thumbnail_candidates_page(
     limit: usize,
     candidates: ThumbnailCandidates,
 ) -> anyhow::Result<Vec<(ThumbnailAsset, bool)>> {
-    let (failed_only, videos_and_gifs) = candidates.flags();
-    let mut stmt = conn.prepare("SELECT a.id, a.path, a.kind, a.modified_at, a.duration_ms, a.thumb_path, a.size_bytes, a.fingerprint_mtime_ns, a.record_version,
-        tf.asset_id IS NOT NULL FROM assets a LEFT JOIN thumbnail_failures tf ON tf.asset_id = a.id AND tf.source_record_version = a.record_version
-        WHERE a.id > ?1 AND a.id <= ?2 AND (?4 = 0 OR tf.asset_id IS NOT NULL) AND (?5 = 0 OR a.kind IN ('video', 'gif'))
-        ORDER BY a.id LIMIT ?3")?;
+    let mut stmt = conn.prepare_cached(candidates.page_sql())?;
     let rows = stmt.query_map(
         params![
             after,
             ceiling,
-            limit.min(MAX_THUMBNAIL_CANDIDATE_PAGE) as i64,
-            failed_only,
-            videos_and_gifs
+            limit.min(MAX_THUMBNAIL_CANDIDATE_PAGE) as i64
         ],
         |row| {
             Ok((
@@ -690,5 +718,67 @@ mod candidate_page_tests {
             .collect();
         assert_eq!(summary, vec![(3, false), (2, true), (1, false)]);
         assert!(commit_thumbnail_results(&conn, &[]).unwrap().is_empty());
+    }
+
+    fn query_plan(conn: &Connection, sql: &str, params: &[&dyn rusqlite::ToSql]) -> String {
+        let mut stmt = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .expect("explain");
+        let rows = stmt
+            .query_map(params, |row| row.get::<_, String>(3))
+            .expect("query plan");
+        rows.map(|r| r.expect("plan row"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn thumbnail_candidate_queries_use_dedicated_index_plans_after_analyze() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        let tx = conn.unchecked_transaction().unwrap();
+        for i in 1..=200i64 {
+            let kind = if i <= 4 { "video" } else { "image" };
+            tx.execute(
+                "INSERT INTO assets(path, file_name, file_name_key, kind, size_bytes, modified_at, fingerprint_mtime_ns, is_animated, indexed_at)
+                 VALUES (?1, ?2, ?3, ?4, 10, ?5, ?6, 0, 1)",
+                params![format!("/m/{i}.jpg"), format!("{i}.jpg"), format!("{i}.jpg"), kind, i, i],
+            )
+            .unwrap();
+        }
+        for id in (10..=200i64).step_by(10) {
+            tx.execute(
+                "INSERT INTO thumbnail_failures(asset_id, failure_count, last_error, last_failed_at, asset_modified_at, source_record_version)
+                 VALUES (?1, 1, 'err', 1, ?1, 1)",
+                params![id],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch("ANALYZE;").unwrap();
+
+        let failed_extent = query_plan(&conn, ThumbnailCandidates::FailedOnly.extent_sql(), &[]);
+        assert!(
+            failed_extent.contains("SCAN tf")
+                && failed_extent.contains("SEARCH a USING INTEGER PRIMARY KEY"),
+            "FailedOnly extent must drive from thumbnail_failures:\n{failed_extent}"
+        );
+
+        let failed_page = query_plan(
+            &conn,
+            ThumbnailCandidates::FailedOnly.page_sql(),
+            params![0i64, i64::MAX, 512i64],
+        );
+        assert!(
+            failed_page.contains("SEARCH tf USING INTEGER PRIMARY KEY")
+                && failed_page.contains("SEARCH a USING INTEGER PRIMARY KEY"),
+            "FailedOnly page must range-scan thumbnail_failures PK:\n{failed_page}"
+        );
+
+        let vg_extent = query_plan(&conn, ThumbnailCandidates::VideosAndGifs.extent_sql(), &[]);
+        assert!(
+            vg_extent.contains("COVERING INDEX idx_assets_gallery_kind_favorite"),
+            "VideosAndGifs extent must use covering kind index:\n{vg_extent}"
+        );
     }
 }

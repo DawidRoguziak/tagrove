@@ -2617,6 +2617,50 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_queries_use_covering_index_after_analyze_and_pick_min_display_name() {
+        let conn = Connection::open_in_memory().expect("db");
+        init_schema(&conn).expect("schema");
+
+        // Mixed-case duplicates: ASCII 'P' (0x50) < 'p' (0x70), even when lowercase is newer.
+        insert_asset(&conn, "/media/a/Photo.jpg", "image", 10);
+        insert_asset(&conn, "/media/b/photo.jpg", "image", 20);
+        for i in 0..100 {
+            insert_asset(&conn, &format!("/media/u/unique_{i}.jpg"), "image", 100 + i);
+        }
+        conn.execute_batch("ANALYZE;").expect("analyze");
+
+        for (label, sql) in [
+            ("counts", super::queries::DUPLICATE_FILE_NAME_COUNTS_SQL),
+            ("groups", super::queries::DUPLICATE_GROUPS_SQL),
+        ] {
+            let mut stmt = conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .expect("explain");
+            let plan = stmt
+                .query_map([], |row| row.get::<_, String>(3))
+                .expect("plan")
+                .map(|r| r.expect("row"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(
+                plan.contains("COVERING INDEX idx_assets_file_name_key"),
+                "{label} must scan idx_assets_file_name_key as a covering index:\n{plan}"
+            );
+        }
+
+        let counts = list_duplicate_file_name_counts(&conn).expect("counts");
+        assert_eq!(counts.len(), 1);
+        assert_eq!(counts[0].file_name_key, "photo.jpg");
+        assert_eq!(counts[0].file_name_display, "Photo.jpg");
+        assert_eq!(counts[0].asset_count, 2);
+
+        let groups = super::list_duplicate_groups(&conn).expect("groups");
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].file_name, "Photo.jpg");
+        assert_eq!(groups[0].assets.len(), 2);
+    }
+
+    #[test]
     fn rename_asset_file_updates_path_and_clears_thumbnail_reference() {
         let conn = Connection::open_in_memory().expect("db");
         init_schema(&conn).expect("schema");

@@ -3127,6 +3127,8 @@ dependencies = [
  "open",
  "png 0.18.1",
  "tempfile",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

@@ -494,8 +494,7 @@ pub fn load_file(
     match file_plan(&head, length, budget, limits) {
         FilePlan::Refused(_) => None,
         FilePlan::Read => {
-            file.seek(SeekFrom::Start(0)).ok()?;
-            read_bounded(file, length, limits.read).map(Loaded::Bytes)
+            read_bounded_after_head(head, file, length, limits.read).map(Loaded::Bytes)
         }
         FilePlan::Stream(_) => {
             file.seek(SeekFrom::Start(0)).ok()?;
@@ -504,22 +503,28 @@ pub fn load_file(
     }
 }
 
-/// Reads `reader` to its end if that is within `limit` bytes; `length` is what the
-/// file said it holds. The limit is held against what is read as well: a file can
-/// grow after it was asked, and some (those of `/proc`) hold more than they say.
-fn read_bounded(reader: impl Read, length: u64, limit: u64) -> Option<Vec<u8>> {
-    if length > limit {
+/// Finishes reading `reader` into the already-read `head` buffer without seeking back
+/// to byte 0, enforcing `limit` against actual bytes read (guarding growing or `/proc`
+/// files).
+fn read_bounded_after_head(
+    mut head: Vec<u8>,
+    reader: impl Read,
+    length: u64,
+    limit: u64,
+) -> Option<Vec<u8>> {
+    if length > limit || head.len() as u64 > limit {
         return None;
     }
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(usize::try_from(length).ok()?)
-        .ok()?;
-    reader
-        .take(limit.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() as u64 <= limit).then_some(bytes)
+    let remaining_hint = usize::try_from(length).ok()?.saturating_sub(head.len());
+    head.try_reserve_exact(remaining_hint).ok()?;
+    let max_more = limit.saturating_sub(head.len() as u64).saturating_add(1);
+    reader.take(max_more).read_to_end(&mut head).ok()?;
+    (head.len() as u64 <= limit).then_some(head)
+}
+
+#[cfg(test)]
+fn read_bounded(reader: impl Read, length: u64, limit: u64) -> Option<Vec<u8>> {
+    read_bounded_after_head(Vec::new(), reader, length, limit)
 }
 
 fn pixel_size(picture: &Picture) -> Option<(u32, u32)> {
@@ -611,6 +616,12 @@ pub fn decode(
             decoded.animated = true;
             return Some(decoded);
         }
+        DecodePlan::Whole if format == PictureFormat::Jpeg => {
+            if let Some(reduced) = reduce::decode_whole_jpeg(&bytes) {
+                return decoded_reduced(reduced);
+            }
+            ImageFormat::Jpeg
+        }
         DecodePlan::Whole => match format {
             PictureFormat::Gif => ImageFormat::Gif,
             PictureFormat::Png => ImageFormat::Png,
@@ -623,17 +634,23 @@ pub fn decode(
         .to_image_data(renderer)
         .ok()?;
     let natural = pixel_size(&picture)?;
-    // A picture of one frame that may share a texture page is copied with its
-    // border; it is small.
-    if picture.frame_count() == 1 && edge_border(natural.0, natural.1) > 0 {
-        let bitmap = Bitmap {
-            width: natural.0,
-            height: natural.1,
-            bgra: picture.as_bytes(0)?.to_vec(),
-        };
-        let mut decoded = decoded_bitmap(bitmap, natural)?;
-        decoded.animated = animated;
-        return Some(decoded);
+    // A picture of one frame that may share a texture page gets its border directly
+    // from the decoded frame bytes without an extra `.to_vec()` copy.
+    if picture.frame_count() == 1 {
+        let border = edge_border(natural.0, natural.1);
+        if border > 0 {
+            let bordered = Bitmap {
+                bgra: with_edge_border(picture.as_bytes(0)?, natural.0, natural.1)?,
+                width: natural.0 + 2 * border,
+                height: natural.1 + 2 * border,
+            };
+            return Some(Decoded {
+                picture: picture_of(bordered)?,
+                natural,
+                border,
+                animated,
+            });
+        }
     }
     Some(Decoded {
         picture,

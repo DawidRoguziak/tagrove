@@ -43,6 +43,8 @@ image = { version = "0.25.10", default-features = false, features = ["bmp", "gif
 png = "0.18.1"
 gif = "0.14.2"
 jpeg-decoder = { version = "0.3.2", default-features = false }
+zune-core = { version = "0.5.3", default-features = false }
+zune-jpeg = { version = "0.5.15", default-features = false, features = ["x86", "neon"] }
 
 # Two more crates that are in Cargo.lock already, at these versions, because GPUI uses
 # them (`open`: ADR 0052, `chrono`: ADR 0055). `open` starts the system's launcher for a link of the About section

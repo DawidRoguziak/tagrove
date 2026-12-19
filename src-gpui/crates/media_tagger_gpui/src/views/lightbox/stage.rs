@@ -514,19 +514,48 @@ impl LightboxView {
                         .child(i18n.t("lightbox.mediaError.image")),
                 ),
             ),
-            // A picture that is there at once never shows it: the ring appears after
-            // a delay, as a tile's does.
-            StageContent::Pending => stage_element.child(
-                centered().child(
-                    div()
-                        .debug_selector(|| MEDIA_LOADING_SELECTOR.to_owned())
-                        .child(
-                            Spinner::new("lightbox-media-spinner", SpinnerSize::Stage)
-                                .reveal(THUMBNAIL_LOADER)
-                                .theme(frame.theme),
+            // While the full original decodes, immediately show the already-cached
+            // 390 px thumbnail underneath (without `IMAGE_SELECTOR`, which belongs
+            // only to the decoded original) and keep the delayed spinner above it.
+            StageContent::Pending => {
+                let preview = if !frame.kind.is_video() {
+                    match self.thumbnails.read(cx).picture(
+                        &media_tagger_client::gallery::layout::thumbnail_key(
+                            &frame.shown.selected.summary,
                         ),
-                ),
-            ),
+                    ) {
+                        crate::thumbs::TilePicture::Ready(thumb) => Some(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    gpui::img(thumb)
+                                        .size_full()
+                                        .object_fit(gpui::ObjectFit::Contain),
+                                ),
+                        ),
+                        crate::thumbs::TilePicture::Loading | crate::thumbs::TilePicture::Empty => {
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                stage_element.children(preview).child(
+                    centered().child(
+                        div()
+                            .debug_selector(|| MEDIA_LOADING_SELECTOR.to_owned())
+                            .child(
+                                Spinner::new("lightbox-media-spinner", SpinnerSize::Stage)
+                                    .reveal(THUMBNAIL_LOADER)
+                                    .theme(frame.theme),
+                            ),
+                    ),
+                )
+            }
             StageContent::Image | StageContent::Gif => {
                 // An animation draws its frame once it has one; until then, and when
                 // it cannot be decoded, the picture of the originals (its first

@@ -1710,3 +1710,45 @@ fn a_read_that_panics_is_the_media_error_and_the_next_picture_loads(cx: &mut Tes
         assert_eq!(originals.size(), Some((WIDTH, HEIGHT)));
     });
 }
+
+#[gpui::test]
+fn direct_jpeg_decode_matches_gpui_across_all_eight_exif_orientations(cx: &mut TestAppContext) {
+    // Non-square dimensions exceeding one 32x32 transpose tile so partial edge
+    // blocks are exercised alongside full tiles.
+    let (w, h) = (73u32, 41u32);
+    let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            rgb.push(((x * 3) & 255) as u8);
+            rgb.push(((y * 6) & 255) as u8);
+            rgb.push((((x + y) * 2) & 255) as u8);
+        }
+    }
+    let base_jpeg = jpeg_of(w, h, &rgb, ExtendedColorType::Rgb8);
+    let renderer = cx.update(|cx| cx.svg_renderer());
+
+    for orientation in 1u16..=8 {
+        let mut payload = b"Exif\0\0".to_vec();
+        payload.extend_from_slice(&exif(orientation));
+        let bytes = jpeg_with_segment(&base_jpeg, 0xe1, &payload);
+
+        let actual = decode(Loaded::Bytes(bytes.clone()), &DecodeBudget::LIGHTBOX, cx)
+            .expect("direct jpeg decode");
+        let (aw, ah, actual_pixels) = frame(&actual);
+
+        let expected_pic = gpui::Image::from_bytes(gpui::ImageFormat::Jpeg, bytes)
+            .to_image_data(renderer.clone())
+            .expect("gpui reference decode");
+        let expected_size = expected_pic.size(0);
+        assert_eq!(
+            (aw, ah),
+            (expected_size.width.0 as u32, expected_size.height.0 as u32),
+            "dimensions mismatch for EXIF orientation {orientation}"
+        );
+        assert_eq!(
+            actual_pixels.as_slice(),
+            expected_pic.as_bytes(0).unwrap(),
+            "pixel mismatch for EXIF orientation {orientation}"
+        );
+    }
+}

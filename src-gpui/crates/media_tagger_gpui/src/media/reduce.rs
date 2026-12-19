@@ -22,7 +22,7 @@
 
 use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
 
-use image::{metadata::Orientation, DynamicImage, ImageDecoder as _, ImageReader, RgbaImage};
+use image::{metadata::Orientation, DynamicImage, ImageDecoder as _, ImageReader};
 use media_tagger_client::lightbox::{
     reduction_refusal, AreaReducer, Coding, DecodeBudget, PictureFormat, RowOrder, Samples,
     MAX_STREAMED_SIDE,
@@ -75,7 +75,17 @@ pub fn declared(format: PictureFormat, bytes: &[u8]) -> Option<Declared> {
     };
     match format {
         PictureFormat::Png => still(image::ImageFormat::Png),
-        PictureFormat::Jpeg => still(image::ImageFormat::Jpeg),
+        PictureFormat::Jpeg => {
+            // Ask zune-jpeg directly so we never copy the whole JPEG buffer just to
+            // inspect its SOF header (ADR 0051).
+            let mut decoder = zune_jpeg::JpegDecoder::new(Cursor::new(bytes));
+            decoder.decode_headers().ok()?;
+            let (width, height) = decoder.dimensions()?;
+            Some(Declared {
+                size: (u32::try_from(width).ok()?, u32::try_from(height).ok()?),
+                first_frame: None,
+            })
+        }
         PictureFormat::Bmp => still(image::ImageFormat::Bmp),
         PictureFormat::Webp => {
             let decoder = image::codecs::webp::WebPDecoder::new(Cursor::new(bytes)).ok()?;
@@ -163,6 +173,319 @@ fn orientation_of(exif: Option<&[u8]>) -> Orientation {
         .unwrap_or(Orientation::NoTransforms)
 }
 
+/// Cache-blocked 32×32 pixel orientation transform over tightly packed 4-byte
+/// BGRA pixels (`[u8; 4]`), avoiding `image`'s unblocked per-pixel scatter on
+/// quarter-turn EXIF rotations.
+fn apply_orientation_bgra(
+    mut bgra: Vec<u8>,
+    width: u32,
+    height: u32,
+    orientation: Orientation,
+) -> Option<Bitmap> {
+    let w = width as usize;
+    let h = height as usize;
+    if bgra.len() != w.checked_mul(h)?.checked_mul(4)? {
+        return None;
+    }
+    match orientation {
+        Orientation::NoTransforms => Some(Bitmap {
+            width,
+            height,
+            bgra,
+        }),
+        Orientation::FlipHorizontal => {
+            let pixels = bgra.as_chunks_mut::<4>().0;
+            for row in pixels.chunks_exact_mut(w) {
+                row.reverse();
+            }
+            Some(Bitmap {
+                width,
+                height,
+                bgra,
+            })
+        }
+        Orientation::Rotate180 => {
+            bgra.as_chunks_mut::<4>().0.reverse();
+            Some(Bitmap {
+                width,
+                height,
+                bgra,
+            })
+        }
+        Orientation::FlipVertical => {
+            let row_bytes = w * 4;
+            for y in 0..(h / 2) {
+                let (top, bottom) = bgra.split_at_mut((h - 1 - y) * row_bytes);
+                top[y * row_bytes..(y + 1) * row_bytes].swap_with_slice(&mut bottom[..row_bytes]);
+            }
+            Some(Bitmap {
+                width,
+                height,
+                bgra,
+            })
+        }
+        Orientation::Rotate90
+        | Orientation::Rotate270
+        | Orientation::Rotate90FlipH
+        | Orientation::Rotate270FlipH => {
+            const TILE: usize = 32;
+            let dst_w = h;
+            let dst_h = w;
+            let mut out = Vec::new();
+            out.try_reserve_exact(bgra.len()).ok()?;
+            out.resize(bgra.len(), 0);
+            let src_px = bgra.as_chunks::<4>().0;
+            let dst_px = out.as_chunks_mut::<4>().0;
+            match orientation {
+                Orientation::Rotate90 => {
+                    for ty in (0..h).step_by(TILE) {
+                        let y_end = (ty + TILE).min(h);
+                        for tx in (0..w).step_by(TILE) {
+                            let x_end = (tx + TILE).min(w);
+                            for y in ty..y_end {
+                                let dst_x = h - 1 - y;
+                                let src_row = &src_px[y * w..y * w + w];
+                                for x in tx..x_end {
+                                    dst_px[x * dst_w + dst_x] = src_row[x];
+                                }
+                            }
+                        }
+                    }
+                }
+                Orientation::Rotate270 => {
+                    for ty in (0..h).step_by(TILE) {
+                        let y_end = (ty + TILE).min(h);
+                        for tx in (0..w).step_by(TILE) {
+                            let x_end = (tx + TILE).min(w);
+                            for y in ty..y_end {
+                                let dst_x = y;
+                                let src_row = &src_px[y * w..y * w + w];
+                                for x in tx..x_end {
+                                    let dst_y = w - 1 - x;
+                                    dst_px[dst_y * dst_w + dst_x] = src_row[x];
+                                }
+                            }
+                        }
+                    }
+                }
+                Orientation::Rotate90FlipH => {
+                    for ty in (0..h).step_by(TILE) {
+                        let y_end = (ty + TILE).min(h);
+                        for tx in (0..w).step_by(TILE) {
+                            let x_end = (tx + TILE).min(w);
+                            for y in ty..y_end {
+                                let src_row = &src_px[y * w..y * w + w];
+                                for x in tx..x_end {
+                                    dst_px[x * dst_w + y] = src_row[x];
+                                }
+                            }
+                        }
+                    }
+                }
+                Orientation::Rotate270FlipH => {
+                    for ty in (0..h).step_by(TILE) {
+                        let y_end = (ty + TILE).min(h);
+                        for tx in (0..w).step_by(TILE) {
+                            let x_end = (tx + TILE).min(w);
+                            for y in ty..y_end {
+                                let dst_x = h - 1 - y;
+                                let src_row = &src_px[y * w..y * w + w];
+                                for x in tx..x_end {
+                                    let dst_y = w - 1 - x;
+                                    dst_px[dst_y * dst_w + dst_x] = src_row[x];
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => unreachable!(),
+            }
+            Some(Bitmap {
+                width: dst_w as u32,
+                height: dst_h as u32,
+                bgra: out,
+            })
+        }
+    }
+}
+
+/// Converts tightly packed 3-byte RGB into 4-byte BGRA while applying a quarter-turn
+/// EXIF `orientation` in a single cache-blocked 32×32 pass, avoiding `image`'s
+/// unblocked rotation, RGB→RGBA copy, and scalar R/B swap.
+fn rgb_quarter_turn_to_bgra(
+    rgb: &[u8],
+    width: u32,
+    height: u32,
+    orientation: Orientation,
+) -> Option<Bitmap> {
+    let w = width as usize;
+    let h = height as usize;
+    let pixels = w.checked_mul(h)?;
+    if rgb.len() != pixels.checked_mul(3)? {
+        return None;
+    }
+    let out_bytes = pixels.checked_mul(4)?;
+    let src = rgb.as_chunks::<3>().0;
+    const TILE: usize = 32;
+    let dst_w = h;
+    let dst_h = w;
+    // `vec![0u8; out_bytes]` uses calloc/zero-pages on Linux instead of an eager memset.
+    let mut out = vec![0u8; out_bytes];
+    let dst_px = out.as_chunks_mut::<4>().0;
+    match orientation {
+        Orientation::Rotate90 => {
+            for ty in (0..h).step_by(TILE) {
+                let y_end = (ty + TILE).min(h);
+                for tx in (0..w).step_by(TILE) {
+                    let x_end = (tx + TILE).min(w);
+                    for y in ty..y_end {
+                        let dst_x = h - 1 - y;
+                        let src_row = &src[y * w..y * w + w];
+                        for x in tx..x_end {
+                            let p = src_row[x];
+                            dst_px[x * dst_w + dst_x] = [p[2], p[1], p[0], 255];
+                        }
+                    }
+                }
+            }
+        }
+        Orientation::Rotate270 => {
+            for ty in (0..h).step_by(TILE) {
+                let y_end = (ty + TILE).min(h);
+                for tx in (0..w).step_by(TILE) {
+                    let x_end = (tx + TILE).min(w);
+                    for y in ty..y_end {
+                        let dst_x = y;
+                        let src_row = &src[y * w..y * w + w];
+                        for x in tx..x_end {
+                            let p = src_row[x];
+                            dst_px[(w - 1 - x) * dst_w + dst_x] = [p[2], p[1], p[0], 255];
+                        }
+                    }
+                }
+            }
+        }
+        Orientation::Rotate90FlipH => {
+            for ty in (0..h).step_by(TILE) {
+                let y_end = (ty + TILE).min(h);
+                for tx in (0..w).step_by(TILE) {
+                    let x_end = (tx + TILE).min(w);
+                    for y in ty..y_end {
+                        let src_row = &src[y * w..y * w + w];
+                        for x in tx..x_end {
+                            let p = src_row[x];
+                            dst_px[x * dst_w + y] = [p[2], p[1], p[0], 255];
+                        }
+                    }
+                }
+            }
+        }
+        Orientation::Rotate270FlipH => {
+            for ty in (0..h).step_by(TILE) {
+                let y_end = (ty + TILE).min(h);
+                for tx in (0..w).step_by(TILE) {
+                    let x_end = (tx + TILE).min(w);
+                    for y in ty..y_end {
+                        let dst_x = h - 1 - y;
+                        let src_row = &src[y * w..y * w + w];
+                        for x in tx..x_end {
+                            let p = src_row[x];
+                            dst_px[(w - 1 - x) * dst_w + dst_x] = [p[2], p[1], p[0], 255];
+                        }
+                    }
+                }
+            }
+        }
+        _ => return None,
+    }
+    Some(Bitmap {
+        width: dst_w as u32,
+        height: dst_h as u32,
+        bgra: out,
+    })
+}
+
+/// Decodes an in-budget JPEG via `zune-jpeg`'s SIMD RGB/Luma path and fuses
+/// RGB→BGRA conversion with cache-blocked EXIF orientation in one pass, avoiding
+/// `image`'s extra file copy, RGB→RGBA expansion, unblocked rotation, scalar R/B
+/// swap, and GPUI's `SmallVec` clone. Returns `None` for uncommon color spaces
+/// (e.g. CMYK/YCCK) so the caller falls back to GPUI's decoder.
+pub(super) fn decode_whole_jpeg(bytes: &[u8]) -> Option<Reduced> {
+    use zune_core::colorspace::ColorSpace;
+    use zune_core::options::DecoderOptions;
+
+    let mut probe = zune_jpeg::JpegDecoder::new(Cursor::new(bytes));
+    probe.decode_headers().ok()?;
+    let input_cs = probe.input_colorspace()?;
+    let (width, height) = probe.dimensions()?;
+    let (width, height) = (u32::try_from(width).ok()?, u32::try_from(height).ok()?);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let orientation = orientation_of(probe.exif().map(Vec::as_slice));
+    let turned = matches!(
+        orientation,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    );
+    let natural = if turned {
+        (height, width)
+    } else {
+        (width, height)
+    };
+
+    match input_cs {
+        ColorSpace::YCbCr | ColorSpace::RGB => {
+            if !turned {
+                // Create decoder with RGBA output configured *before* decode_headers
+                // (zune-jpeg picks its SIMD converter during header parsing), then swap
+                // R↔B + flip/180 in-place with zero second pixel allocation.
+                let mut decoder = zune_jpeg::JpegDecoder::new_with_options(
+                    Cursor::new(bytes),
+                    DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA),
+                );
+                let mut bgra = decoder.decode().ok()?;
+                for px in bgra.as_chunks_mut::<4>().0.iter_mut() {
+                    px.swap(0, 2);
+                }
+                let bitmap = apply_orientation_bgra(bgra, width, height, orientation)?;
+                Some(Reduced { bitmap, natural })
+            } else {
+                // Quarter-turn EXIF rotation needs a destination buffer anyway: decode
+                // compact 3-byte RGB and fuse RGB→BGRA into the 32×32 blocked transpose.
+                let mut decoder = zune_jpeg::JpegDecoder::new_with_options(
+                    Cursor::new(bytes),
+                    DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB),
+                );
+                let rgb = decoder.decode().ok()?;
+                let bitmap = rgb_quarter_turn_to_bgra(&rgb, width, height, orientation)?;
+                Some(Reduced { bitmap, natural })
+            }
+        }
+        ColorSpace::Luma => {
+            let mut decoder = zune_jpeg::JpegDecoder::new_with_options(
+                Cursor::new(bytes),
+                DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::Luma),
+            );
+            let luma = decoder.decode().ok()?;
+            let pixels = (width as usize).checked_mul(height as usize)?;
+            if luma.len() != pixels {
+                return None;
+            }
+            let mut bgra = Vec::new();
+            bgra.try_reserve_exact(pixels.checked_mul(4)?).ok()?;
+            for &g in &luma {
+                bgra.extend_from_slice(&[g, g, g, 255]);
+            }
+            let bitmap = apply_orientation_bgra(bgra, width, height, orientation)?;
+            Some(Reduced { bitmap, natural })
+        }
+        _ => None,
+    }
+}
+
 /// The reduced picture as its file orients it (EXIF), which is how GPUI's decoder
 /// and the webview show a picture. A quarter turn copies the reduced picture once.
 fn oriented(bitmap: Bitmap, source: (u32, u32), orientation: Orientation) -> Option<Reduced> {
@@ -174,25 +497,8 @@ fn oriented(bitmap: Bitmap, source: (u32, u32), orientation: Orientation) -> Opt
             | Orientation::Rotate270FlipH
     );
     let natural = if turned { (source.1, source.0) } else { source };
-    if orientation == Orientation::NoTransforms {
-        return Some(Reduced { bitmap, natural });
-    }
-    // The order of the channels does not matter to a turn or a flip.
-    let mut image = DynamicImage::ImageRgba8(RgbaImage::from_raw(
-        bitmap.width,
-        bitmap.height,
-        bitmap.bgra,
-    )?);
-    image.apply_orientation(orientation);
-    let image = image.into_rgba8();
-    Some(Reduced {
-        bitmap: Bitmap {
-            width: image.width(),
-            height: image.height(),
-            bgra: image.into_raw(),
-        },
-        natural,
-    })
+    let bitmap = apply_orientation_bgra(bitmap.bgra, bitmap.width, bitmap.height, orientation)?;
+    Some(Reduced { bitmap, natural })
 }
 
 fn finished(reducer: AreaReducer, source: (u32, u32), orientation: Orientation) -> Option<Reduced> {

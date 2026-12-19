@@ -43,7 +43,7 @@ Rendering creates the parent directory, removes any old sibling temporary file, 
 
 ## Video probing and rendering
 
-Video duration is collected during indexing. The probe tries derived `ffprobe` candidates in order and accepts the first finite, non-negative duration, rounded to milliseconds. If none succeeds, it invokes the resolved `ffmpeg` and parses the duration from stderr. Every probe process has a 12-second timeout. Pipe readers drain stdout and stderr while the child runs and retain at most 64 KiB per stream. Timeout/error paths terminate and reap the child before returning.
+Video duration is collected during indexing. `probe_video_duration_ms` first tries a pure-Rust single-file container header parser (`video_duration.rs`) for ISO BMFF (`MP4`/`MOV` `moov`/`mvhd`), Matroska/WebM (`Segment`/`Info`/`Duration`), and single-RIFF AVI (`hdrl`/`strh`/`avih`). When the container header cannot be read unambiguously (fragmented MP4, OpenDML AVI, streaming/unfinalized containers, or other formats), the probe tries derived `ffprobe` candidates in order and accepts the first finite, non-negative duration, rounded to milliseconds; if none succeeds, it invokes the resolved `ffmpeg` and parses the duration from stderr. Every probe process has a 12-second timeout. Pipe readers are spawned only for piped streams, drain while the child runs, and retain at most 64 KiB per stream. Timeout/error paths terminate and reap the child before returning.
 
 The render seek is chosen from the stored duration:
 
@@ -62,7 +62,7 @@ The clamp keeps a known positive seek at most `duration - 0.001` seconds. Render
 2. `Exact` at the chosen seek, because some inputs yield no frame in keyframe mode (for example a 0.5 s clip with a single keyframe);
 3. `Exact` at zero seconds, only when the chosen seek is positive.
 
-Both probing and rendering poll child completion every 25 ms. A timed-out child is killed and waited on.
+Both probing and rendering wait on child exit via `pidfd_open` + `poll` on Linux (falling back to short exponential backoff polling from 500 µs up to 10 ms if `pidfd_open` is unavailable). A timed-out child is killed and waited on.
 
 **Flat first frame.** The frame of the three attempts is checked with `is_flat_frame` (see [image and GIF rendering](#image-and-gif-rendering)). A frame that is not flat, or that cannot be decoded for the check, is published as it is (`FrameChoice::First`), so an ordinary video costs one extra decode of its 390 px JPEG. A flat one stays the fallback while later frames are tried ([ADR 0089](../adr/0089-flat-video-and-gif-thumbnails-search-a-later-frame.md)):
 

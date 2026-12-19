@@ -16,7 +16,8 @@ const TALL_IMAGE_TOP_OFFSET_PX: u32 = 96;
 const VIDEO_SEEK_DURATION_EPSILON: f64 = 0.001;
 const VIDEO_THUMB_TIMEOUT: Duration = Duration::from_secs(45);
 const VIDEO_PROBE_TIMEOUT: Duration = Duration::from_secs(12);
-const VIDEO_TOOL_POLL_INTERVAL: Duration = Duration::from_millis(25);
+const VIDEO_TOOL_POLL_MIN: Duration = Duration::from_micros(500);
+const VIDEO_TOOL_POLL_MAX: Duration = Duration::from_millis(10);
 
 /// Bump when thumbnail identity inputs or rendering rules change. Version 2
 /// hashes path, size bytes, and nanosecond mtime instead of seconds-resolution
@@ -949,6 +950,17 @@ pub fn probe_video_duration_ms(ffmpeg_path: &Path, source_path: &Path) -> Option
         return None;
     }
 
+    if let Some(duration_ms) = crate::video_duration::probe_container_duration_ms(source_path) {
+        return Some(duration_ms);
+    }
+
+    probe_video_duration_ms_via_tools(ffmpeg_path, source_path)
+}
+
+pub(crate) fn probe_video_duration_ms_via_tools(
+    ffmpeg_path: &Path,
+    source_path: &Path,
+) -> Option<i64> {
     for ffprobe_path in ffprobe_candidates(ffmpeg_path) {
         if !is_launchable_tool_path(&ffprobe_path) {
             continue;
@@ -1129,18 +1141,24 @@ fn run_command_output_with_timeout(
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     thread::scope(|scope| {
-        let stdout_reader = scope.spawn(move || drain_diagnostics(stdout));
-        let stderr_reader = scope.spawn(move || drain_diagnostics(stderr));
+        let stdout_reader = stdout.map(|pipe| scope.spawn(move || drain_diagnostics(pipe)));
+        let stderr_reader = stderr.map(|pipe| scope.spawn(move || drain_diagnostics(pipe)));
         let status = wait_for_exit_with_timeout(&mut child, timeout);
         if !matches!(status, Ok(Some(_))) {
             terminate_child(&mut child);
         }
-        let stdout = stdout_reader
-            .join()
-            .map_err(|_| anyhow::anyhow!("stdout reader panicked"))??;
-        let stderr = stderr_reader
-            .join()
-            .map_err(|_| anyhow::anyhow!("stderr reader panicked"))??;
+        let stdout = match stdout_reader {
+            Some(reader) => reader
+                .join()
+                .map_err(|_| anyhow::anyhow!("stdout reader panicked"))??,
+            None => Vec::new(),
+        };
+        let stderr = match stderr_reader {
+            Some(reader) => reader
+                .join()
+                .map_err(|_| anyhow::anyhow!("stderr reader panicked"))??,
+            None => Vec::new(),
+        };
         let status = status?.ok_or_else(|| {
             anyhow::anyhow!(
                 "video tool execution timed out after {}ms",
@@ -1155,19 +1173,17 @@ fn run_command_output_with_timeout(
     })
 }
 
-fn drain_diagnostics(reader: Option<impl std::io::Read>) -> std::io::Result<Vec<u8>> {
+fn drain_diagnostics(mut reader: impl std::io::Read) -> std::io::Result<Vec<u8>> {
     const MAX_DIAGNOSTICS: usize = 64 * 1024;
     let mut retained = Vec::new();
-    if let Some(mut reader) = reader {
-        let mut buffer = [0; 8192];
-        loop {
-            let count = reader.read(&mut buffer)?;
-            if count == 0 {
-                break;
-            }
-            let keep = count.min(MAX_DIAGNOSTICS - retained.len());
-            retained.extend_from_slice(&buffer[..keep]);
+    let mut buffer = [0; 8192];
+    loop {
+        let count = reader.read(&mut buffer)?;
+        if count == 0 {
+            break;
         }
+        let keep = count.min(MAX_DIAGNOSTICS - retained.len());
+        retained.extend_from_slice(&buffer[..keep]);
     }
     Ok(retained)
 }
@@ -1176,17 +1192,85 @@ fn wait_for_exit_with_timeout(
     child: &mut Child,
     timeout: Duration,
 ) -> std::io::Result<Option<ExitStatus>> {
+    if let Some(status) = child.try_wait()? {
+        return Ok(Some(status));
+    }
     let deadline = Instant::now() + timeout;
+
+    #[cfg(target_os = "linux")]
+    if let Some(outcome) = wait_for_exit_pidfd(child, deadline)? {
+        return Ok(outcome);
+    }
+
+    wait_for_exit_backoff(child, deadline)
+}
+
+#[cfg(target_os = "linux")]
+fn wait_for_exit_pidfd(
+    child: &mut Child,
+    deadline: Instant,
+) -> std::io::Result<Option<Option<ExitStatus>>> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    let pid = child.id() as libc::pid_t;
+    // SAFETY: `child` has not been reaped yet so its PID belongs to this child
+    // (even as a zombie). `SYS_pidfd_open` opens a CLOEXEC descriptor for `pid`.
+    let raw_fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0 as libc::c_uint) };
+    if raw_fd < 0 {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(Some(status)));
+        }
+        return Ok(None);
+    }
+    // SAFETY: `raw_fd` is a newly created valid file descriptor owned by this scope.
+    let pidfd = unsafe { OwnedFd::from_raw_fd(raw_fd as libc::c_int) };
+
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(Some(child.try_wait()?));
+        }
+        let timeout_ms = remaining.as_millis().min(i32::MAX as u128).max(1) as libc::c_int;
+        let mut pfd = libc::pollfd {
+            fd: pidfd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: `pfd` points to a valid single `pollfd` struct with an open `pidfd`.
+        let rc = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+        if rc > 0 {
+            if let Some(status) = child.try_wait()? {
+                return Ok(Some(Some(status)));
+            }
+        } else if rc == 0 {
+            if Instant::now() >= deadline {
+                return Ok(Some(child.try_wait()?));
+            }
+        } else {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Ok(None);
+        }
+    }
+}
+
+fn wait_for_exit_backoff(
+    child: &mut Child,
+    deadline: Instant,
+) -> std::io::Result<Option<ExitStatus>> {
+    let mut interval = VIDEO_TOOL_POLL_MIN;
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
         }
-
-        if Instant::now() >= deadline {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
             return Ok(None);
         }
-
-        thread::sleep(VIDEO_TOOL_POLL_INTERVAL);
+        thread::sleep(interval.min(remaining));
+        interval = (interval * 2).min(VIDEO_TOOL_POLL_MAX);
     }
 }
 

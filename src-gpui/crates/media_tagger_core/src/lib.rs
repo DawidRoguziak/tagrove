@@ -10,3 +10,4 @@ pub mod test_support;
 pub mod thumbs;
 pub mod usecases;
 pub mod utils;
+pub(crate) mod video_duration;

@@ -1,6 +1,7 @@
 use std::{
     cell::Cell,
     fs,
+    io::{BufRead, BufReader},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -203,7 +204,7 @@ fn build_asset(
         .flatten();
 
     if kind == "image" || kind == "gif" {
-        if let Ok((w, h)) = image::image_dimensions(filesystem_path) {
+        if let Some((w, h)) = read_image_dimensions(filesystem_path) {
             width = Some(w as i64);
             height = Some(h as i64);
         }
@@ -225,6 +226,31 @@ fn build_asset(
         fingerprint_mtime_ns: fingerprint.modified_at_ns,
         is_animated,
     })
+}
+
+/// Reads the raw stored `(width, height)` of an image or GIF from its header
+/// without decoding pixels or applying EXIF orientation.
+///
+/// JPEGs go through `jpeg_decoder::Decoder::read_info` on a buffered stream so
+/// only header markers before the scan payload are read, avoiding `image`'s
+/// `zune-jpeg` decoder reading the entire file into memory first. Other
+/// supported formats already read headers only via `image::ImageReader`.
+fn read_image_dimensions(path: &Path) -> Option<(u32, u32)> {
+    let file = fs::File::open(path).ok()?;
+    let mut reader = BufReader::new(file);
+    let head = reader.fill_buf().ok()?;
+    if head.len() >= 3 && head[..3] == [0xFF, 0xD8, 0xFF] {
+        let mut decoder = jpeg_decoder::Decoder::new(reader);
+        decoder.read_info().ok()?;
+        let info = decoder.info()?;
+        let (w, h) = (u32::from(info.width), u32::from(info.height));
+        return (w > 0 && h > 0).then_some((w, h));
+    }
+    image::ImageReader::new(reader)
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
 }
 
 /// Whether the picture of kind `image` at `path` is animated: only a PNG or a WebP
@@ -565,5 +591,104 @@ mod tests {
         let apng_named_jpg = tmp.path().join("moving.jpg");
         write_apng(&apng_named_jpg, 2, 2);
         assert_eq!(animation_flag(&apng_named_jpg), Some(false));
+    }
+
+    fn write_jpeg(path: &Path, width: u32, height: u32) {
+        let img = image::RgbImage::new(width, height);
+        let mut out = fs::File::create(path).expect("create jpeg");
+        image::codecs::jpeg::JpegEncoder::new(&mut out)
+            .encode(&img, width, height, image::ExtendedColorType::Rgb8)
+            .expect("encode jpeg");
+    }
+
+    /// Minimal APP1 Exif segment carrying Orientation = 6 (Rotate90).
+    fn exif_orientation_6_app1() -> Vec<u8> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(b"Exif\0\0");
+        // Little-endian TIFF header ("II", 42, IFD0 offset 8).
+        payload.extend_from_slice(b"II");
+        payload.extend_from_slice(&42u16.to_le_bytes());
+        payload.extend_from_slice(&8u32.to_le_bytes());
+        // IFD0: 1 entry -> Orientation tag (0x0112), SHORT (3), count 1, value 6.
+        payload.extend_from_slice(&1u16.to_le_bytes());
+        payload.extend_from_slice(&0x0112u16.to_le_bytes());
+        payload.extend_from_slice(&3u16.to_le_bytes());
+        payload.extend_from_slice(&1u32.to_le_bytes());
+        payload.extend_from_slice(&6u16.to_le_bytes());
+        payload.extend_from_slice(&0u16.to_le_bytes());
+        payload.extend_from_slice(&0u32.to_le_bytes());
+
+        let mut segment = vec![0xFF, 0xE1];
+        segment.extend_from_slice(&((payload.len() + 2) as u16).to_be_bytes());
+        segment.extend_from_slice(&payload);
+        segment
+    }
+
+    #[test]
+    fn jpeg_dimensions_cover_baseline_progressive_exif_raw_and_corrupt_headers() {
+        let tmp = tempdir().expect("tempdir");
+
+        // 1. Standard baseline JPEG (SOF0).
+        let baseline = tmp.path().join("baseline.jpg");
+        write_jpeg(&baseline, 13, 7);
+        let item = indexed(&baseline, "image", Path::new("ffmpeg"));
+        assert_eq!((item.asset.width, item.asset.height), (Some(13), Some(7)));
+
+        // 2. EXIF APP1 Orientation=6 (Rotate90) keeps raw unrotated dimensions.
+        let rotated = tmp.path().join("rotated.jpeg");
+        let raw = fs::read(&baseline).expect("read baseline");
+        let mut with_exif = Vec::with_capacity(raw.len() + 64);
+        with_exif.extend_from_slice(&raw[..2]); // SOI
+        with_exif.extend_from_slice(&exif_orientation_6_app1());
+        with_exif.extend_from_slice(&raw[2..]);
+        fs::write(&rotated, with_exif).expect("write rotated jpeg");
+        assert_eq!(
+            crate::thumbs::image_orientation(&rotated).expect("exif orientation"),
+            image::metadata::Orientation::Rotate90
+        );
+        let item = indexed(&rotated, "image", Path::new("ffmpeg"));
+        assert_eq!((item.asset.width, item.asset.height), (Some(13), Some(7)));
+
+        // 3. Progressive JPEG (SOF2).
+        let progressive = tmp.path().join("progressive.jpg");
+        let sof2: &[u8] = &[
+            0xFF, 0xD8, // SOI
+            0xFF, 0xC2, 0x00, 0x0B, 0x08, 0x00, 0x11, 0x00, 0x1D, 0x01, 0x01, 0x11,
+            0x00, // SOF2: 29x17
+            0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, // SOS
+            0xFF, 0xD9, // EOI
+        ];
+        fs::write(&progressive, sof2).expect("write progressive jpeg");
+        let item = indexed(&progressive, "image", Path::new("ffmpeg"));
+        assert_eq!((item.asset.width, item.asset.height), (Some(29), Some(17)));
+
+        // 4. Truncated / corrupt JPEGs leave dimensions absent without failing indexing.
+        for (name, bytes) in [
+            ("truncated_sof.jpg", &[0xFFu8, 0xD8, 0xFF, 0xC0, 0x00][..]),
+            (
+                "no_sof.jpg",
+                &[0xFFu8, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00][..],
+            ),
+        ] {
+            let corrupt = tmp.path().join(name);
+            fs::write(&corrupt, bytes).expect("write corrupt jpeg");
+            let item = indexed(&corrupt, "image", Path::new("ffmpeg"));
+            assert_eq!(
+                (item.asset.width, item.asset.height),
+                (None, None),
+                "{name}"
+            );
+        }
+
+        // 5. Other supported still formats (BMP, WebP) still read header dimensions.
+        let bmp = tmp.path().join("sample.bmp");
+        image::RgbImage::new(5, 4).save(&bmp).expect("write bmp");
+        let item = indexed(&bmp, "image", Path::new("ffmpeg"));
+        assert_eq!((item.asset.width, item.asset.height), (Some(5), Some(4)));
+
+        let webp = tmp.path().join("sample.webp");
+        image::RgbImage::new(6, 9).save(&webp).expect("write webp");
+        let item = indexed(&webp, "image", Path::new("ffmpeg"));
+        assert_eq!((item.asset.width, item.asset.height), (Some(6), Some(9)));
     }
 }

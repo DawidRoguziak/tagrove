@@ -325,9 +325,14 @@ videos since epic E21 ([the video](#the-video)).
   shown, and the sources passed in between (a held arrow key) are never read. A read
   cannot be stopped and may never return (a mount that stopped answering): the read of the
   shown source is waited for—during `StageContent::Pending`, non-video assets immediately
-  render the already-cached gallery thumbnail (`390 px`, when present in `Thumbnails`,
-  without `lightbox-media-image`) underneath the delayed spinner (`lightbox-media-loading`)
-  until the decoded original is ready—while the read of a source that is no longer shown is given up
+  render the already-cached gallery thumbnail (when present in `Thumbnails`, without
+  `lightbox-image`, using `lightbox-pending-preview`) underneath the delayed spinner
+  (`lightbox-media-loading`) until the decoded original is ready, except that cropped tall
+  images (`height / width >= 1.6`, or EXIF 90°/270°-rotated tall images whose tile
+  thumbnail is a `390 × 390` square crop) skip the preview to avoid a framing jump when the
+  full original arrives, and eligible previews are capped to `floor(thumb_pixels / scale_factor)`
+  logical pixels (`pending_preview_size`) so the borderless shared-atlas thumbnail texture
+  is never upscaled past its own device pixels ([ADR 0050](../adr/0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md))—while the read of a source that is no longer shown is given up
   after `READ_DEADLINE` (10 s), so the next picture is loaded. The reads given up are
   bounded (`reads_allowed`: one background thread stays free, three reads at most); beyond
   that the shown source waits for one of them to return. The

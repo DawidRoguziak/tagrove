@@ -25,7 +25,8 @@ use media_tagger_client::{
         bordered_rect,
         image_controls::WHEEL_LINE,
         layout::{confirm, floating, rail, stage, video},
-        media_summary, ImageRect, LightboxCommand, StageContent, StageCursor, WheelMode,
+        media_summary, pending_preview_size, ImageRect, LightboxCommand, StageContent, StageCursor,
+        WheelMode,
     },
     theme::{RADII, TYPOGRAPHY},
 };
@@ -36,8 +37,9 @@ use super::{
     DETAILS_ERROR_SELECTOR, DETAILS_LOADING_SELECTOR, DETAILS_NOTICE_SELECTOR,
     FAVORITE_FAILED_SELECTOR, FAVORITE_ID, FLOATING_CLOSE_ID, FULLSCREEN_ID, GROUP_FAILED_SELECTOR,
     IMAGE_SELECTOR, MEDIA_COLUMN_SELECTOR, MEDIA_ERROR_SELECTOR, MEDIA_LOADING_SELECTOR,
-    NAVIGATION_RETRY_ID, NAVIGATION_SELECTOR, NEXT_ID, PREV_ID, RAIL_SELECTOR, RESET_ZOOM_ID,
-    RETRY_DETAILS_ID, STAGE_SELECTOR, SUMMARY_SELECTOR, TRIGGER_ID, ZOOM_BADGE_SELECTOR,
+    NAVIGATION_RETRY_ID, NAVIGATION_SELECTOR, NEXT_ID, PENDING_PREVIEW_SELECTOR, PREV_ID,
+    RAIL_SELECTOR, RESET_ZOOM_ID, RETRY_DETAILS_ID, STAGE_SELECTOR, SUMMARY_SELECTOR, TRIGGER_ID,
+    ZOOM_BADGE_SELECTOR,
 };
 use crate::animations::Owner;
 use crate::control::hooks::{self, Target};
@@ -515,8 +517,13 @@ impl LightboxView {
                 ),
             ),
             // While the full original decodes, immediately show the already-cached
-            // 390 px thumbnail underneath (without `IMAGE_SELECTOR`, which belongs
+            // gallery thumbnail underneath (without `IMAGE_SELECTOR`, which belongs
             // only to the decoded original) and keep the delayed spinner above it.
+            // Tall images (`height / width >= 1.6`) are skipped because their tile
+            // thumbnail is a top-biased square crop that would jump when the full
+            // image arrives; eligible previews are capped to the thumbnail's natural
+            // device size so the borderless shared-atlas texture is never upscaled
+            // (ADR 0050).
             StageContent::Pending => {
                 let preview = if !frame.kind.is_video() {
                     match self.thumbnails.read(cx).picture(
@@ -524,19 +531,36 @@ impl LightboxView {
                             &frame.shown.selected.summary,
                         ),
                     ) {
-                        crate::thumbs::TilePicture::Ready(thumb) => Some(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(
-                                    gpui::img(thumb)
-                                        .size_full()
-                                        .object_fit(gpui::ObjectFit::Contain),
-                                ),
-                        ),
+                        crate::thumbs::TilePicture::Ready(thumb) => {
+                            let thumb_size = thumb.size(0);
+                            let thumb_pixels = (
+                                u32::try_from(thumb_size.width.0).unwrap_or(0),
+                                u32::try_from(thumb_size.height.0).unwrap_or(0),
+                            );
+                            pending_preview_size(
+                                frame.shown.selected.summary.width,
+                                frame.shown.selected.summary.height,
+                                thumb_pixels,
+                                window.scale_factor(),
+                            )
+                            .map(|(w, h)| {
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        gpui::img(thumb)
+                                            .debug_selector(|| PENDING_PREVIEW_SELECTOR.to_owned())
+                                            .w(px(w))
+                                            .h(px(h))
+                                            .max_w_full()
+                                            .max_h_full()
+                                            .object_fit(gpui::ObjectFit::Contain),
+                                    )
+                            })
+                        }
                         crate::thumbs::TilePicture::Loading | crate::thumbs::TilePicture::Empty => {
                             None
                         }

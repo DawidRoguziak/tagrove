@@ -20,7 +20,7 @@ use media_tagger_client::{
     lightbox::LightboxCommand,
     overlay::Phase,
     prefs::MemoryPrefsStore,
-    runtime::RuntimeConfig,
+    runtime::{RuntimeConfig, RuntimeInput},
     theme::ThemeName,
 };
 use media_tagger_core::models::{
@@ -31,13 +31,13 @@ use media_tagger_gpui::{
     animations::{Animations, Owner, TileAnimation},
     media::animation::Fit,
     profile,
-    runtime::RuntimeParts,
+    runtime::{Runtime, RuntimeParts},
     views::{
         gallery,
         lightbox::{self, LightboxView},
         shell::ShellView,
     },
-    window::{init_application, open_main_window},
+    window::{init_application, main_window_options, open_main_window},
 };
 
 /// Draws the lightbox's animation, as the stage does, and tells the animations that
@@ -2035,4 +2035,99 @@ fn a_gif_that_cannot_play_shows_its_first_frame_or_the_media_error(cx: &mut Test
     assert!(animations.read_with(&cx, |animations, _| animations
         .frame(Owner::Lightbox)
         .is_none()));
+}
+
+/// Evicting a paused animated tile from `FrameBudget` while the lightbox plays its own
+/// animation must bump `tile_epoch` and notify observers so the `.cached()`
+/// `GridBodyView` rebuilds instead of replaying freed GPU atlas textures.
+#[gpui::test]
+fn evicting_a_paused_tile_bumps_tile_epoch_and_invalidates_cached_grid_body(
+    cx: &mut TestAppContext,
+) {
+    // Tile 0: 4x4 GIF, 2 frames -> 2 * 144 = 288 bytes.
+    // Asset 1: static JPEG so opening the lightbox first proves opening alone keeps
+    // `GridBodyView` cached.
+    // Asset 2: 8x8 GIF stored as `"image"` (so it plays only in the lightbox); one
+    // frame with its 1px border is 10 * 10 * 4 = 400 bytes, so `288 + 400 > 500`
+    // evicts the paused tile 0 from the 500-byte frame budget.
+    let library = Library::new(vec![
+        ("gif", gif_bytes(&[0, 1], 10, gif::Repeat::Infinite)),
+        ("image", JPEG.to_vec()),
+        (
+            "image",
+            gif_of_side(8, &[0, 1, 2], 10, gif::Repeat::Infinite),
+        ),
+    ]);
+    let window = cx
+        .update(|cx| -> gpui::Result<WindowHandle<ShellView>> {
+            init_application(ThemeName::Dark, cx)?;
+            let animations = cx.new(|cx| Animations::with_budget(500, cx));
+            let runtime = cx.new(|cx| Runtime::with_animations(library.parts(), animations, cx));
+            let options = main_window_options(profile::E2E, cx);
+            let window = cx.open_window(options, |window, cx| {
+                cx.new(|cx| ShellView::new(runtime.clone(), window, cx))
+            })?;
+            runtime.update(cx, |runtime, cx| runtime.send(RuntimeInput::Start, cx));
+            Ok(window)
+        })
+        .expect("open shell with tight animation budget");
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.update(|window, _| window.activate_window());
+    settle(&library, &mut cx);
+    pass(300, &library, &mut cx);
+
+    let animations = animations_of(&window, &cx);
+    let gallery = window
+        .read_with(&cx, |shell, _| shell.gallery().cloned())
+        .expect("window is open")
+        .expect("gallery is mounted");
+    assert!(
+        drawn(gallery::animation_selector(0), &mut cx),
+        "tile 0 plays before the lightbox opens"
+    );
+    assert!(animations.read_with(&cx, |a, _| a.frame(Owner::Tile(1)).is_some()));
+
+    // Opening the lightbox on a static JPEG pauses tile 0 without evicting it and
+    // leaves the `.cached()` `GridBodyView` untouched.
+    select(&library, &window, 1, &mut cx);
+    pass(300, &library, &mut cx);
+    let epoch_before = animations.read_with(&cx, |a, _| a.tile_epoch());
+    let renders_before = gallery.read_with(&cx, |g, cx| g.grid_renders(cx));
+    assert!(
+        animations.read_with(&cx, |a, _| a.frame(Owner::Tile(1)).is_some()),
+        "tile 0 keeps its paused frames while budget still has room"
+    );
+
+    // Switching the lightbox to the 8x8 animated asset exceeds the 500-byte budget and
+    // evicts the paused tile 0.
+    select(&library, &window, 2, &mut cx);
+    pass(300, &library, &mut cx);
+    animations.read_with(&cx, |a, _| {
+        assert!(
+            a.frame(Owner::Tile(1)).is_none(),
+            "paused tile 0 was evicted by FrameBudget"
+        );
+        assert!(
+            a.tile_epoch() > epoch_before,
+            "evicting a tile animation must bump tile_epoch"
+        );
+        assert_eq!(
+            a.retired_pictures(),
+            0,
+            "retired textures were released on draw"
+        );
+    });
+    let renders_after = gallery.read_with(&cx, |g, cx| g.grid_renders(cx));
+    assert!(
+        renders_after > renders_before,
+        "cached GridBodyView must rebuild when a paused tile's frames are evicted"
+    );
+    assert!(
+        !drawn(gallery::animation_selector(0), &mut cx),
+        "tile 0 no longer paints its evicted animation frame"
+    );
+    assert!(
+        drawn(gallery::picture_selector(0), &mut cx),
+        "tile 0 falls back to its thumbnail"
+    );
 }

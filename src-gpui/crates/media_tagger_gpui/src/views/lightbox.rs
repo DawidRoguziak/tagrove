@@ -118,6 +118,7 @@ pub const DIALOG_SELECTOR: &str = "lightbox-dialog";
 pub const MEDIA_COLUMN_SELECTOR: &str = "lightbox-media-column";
 pub const STAGE_SELECTOR: &str = "lightbox-media-stage";
 pub const IMAGE_SELECTOR: &str = "lightbox-image";
+pub const PENDING_PREVIEW_SELECTOR: &str = "lightbox-pending-preview";
 pub const VIDEO_POSTER_SELECTOR: &str = "lightbox-video-poster";
 pub const DETAILS_LOADING_SELECTOR: &str = "lightbox-details-loading";
 pub const DETAILS_ERROR_SELECTOR: &str = "lightbox-details-error";

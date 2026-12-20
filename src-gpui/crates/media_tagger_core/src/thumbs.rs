@@ -461,6 +461,8 @@ fn write_jpeg_thumb(path: &Path, thumb: &image::RgbImage) -> anyhow::Result<()> 
     write_jpeg_thumb_to(fs::File::create(path)?, thumb)
 }
 
+const MAX_RETAINED_RESIZER_BYTES: usize = 2 * 1024 * 1024;
+
 thread_local! {
     static THUMB_RESIZER: RefCell<Resizer> = RefCell::new(Resizer::new());
 }
@@ -514,8 +516,10 @@ fn simd_resize_bytes(
     THUMB_RESIZER.with(|cell| {
         let mut resizer = cell.borrow_mut();
         let res = resizer.resize(&src, &mut dst, Some(&options));
-        // Avoid retaining multi-megabyte scratch buffers on worker threads after tall originals.
-        if src_h > 4096 {
+        // Avoid retaining multi-megabyte scratch buffers on persistent worker threads
+        // (for u8 formats fast_image_resize runs vertical convolution first, so wide
+        // originals with src_h <= 4096 can also allocate multi-MiB internal buffers).
+        if resizer.size_of_internal_buffers() > MAX_RETAINED_RESIZER_BYTES {
             resizer.reset_internal_buffers();
         }
         res.ok()
@@ -3342,6 +3346,60 @@ mod tests {
         assert!(
             err.to_string().contains("simulated ENOSPC"),
             "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn simd_resize_resets_large_internal_buffers_for_wide_images_and_retains_small_ones() {
+        use fast_image_resize::{
+            images::{Image, ImageRef},
+            FilterType as ResizeFilter, PixelType, ResizeAlg, ResizeOptions, Resizer,
+        };
+
+        super::THUMB_RESIZER.with(|cell| cell.borrow_mut().reset_internal_buffers());
+
+        // Small image: scratch buffers stay below MAX_RETAINED_RESIZER_BYTES and are retained.
+        let small = vec![128u8; 800 * 600 * 3];
+        let resized = super::simd_resize_bytes(&small, 800, 600, 390, 293, PixelType::U8x3, None);
+        assert!(resized.is_some());
+        let retained_small =
+            super::THUMB_RESIZER.with(|cell| cell.borrow().size_of_internal_buffers());
+        assert!(
+            retained_small > 0 && retained_small <= super::MAX_RETAINED_RESIZER_BYTES,
+            "small image buffers should be retained, got {retained_small} bytes"
+        );
+
+        // Wide image with src_h <= 4096: vertical-first convolution buffer grows with
+        // src_w * dst_h * bpp, exceeding MAX_RETAINED_RESIZER_BYTES despite src_h <= 4096.
+        let wide_w = 3000u32;
+        let wide_h = 800u32;
+        let wide = vec![64u8; wide_w as usize * wide_h as usize * 3];
+
+        // Prove the unguarded resizer really exceeds MAX_RETAINED_RESIZER_BYTES on this input.
+        let mut probe = Resizer::new();
+        let probe_src = ImageRef::new(wide_w, wide_h, &wide, PixelType::U8x3).unwrap();
+        let mut probe_dst = Image::new(390, 390, PixelType::U8x3);
+        let probe_opts = ResizeOptions::new()
+            .resize_alg(ResizeAlg::Convolution(ResizeFilter::Box))
+            .use_alpha(false);
+        probe
+            .resize(&probe_src, &mut probe_dst, Some(&probe_opts))
+            .unwrap();
+        assert!(
+            probe.size_of_internal_buffers() > super::MAX_RETAINED_RESIZER_BYTES,
+            "test input must allocate > {} bytes of internal buffers (got {})",
+            super::MAX_RETAINED_RESIZER_BYTES,
+            probe.size_of_internal_buffers()
+        );
+
+        let resized_wide =
+            super::simd_resize_bytes(&wide, wide_w, wide_h, 390, 390, PixelType::U8x3, None);
+        assert!(resized_wide.is_some());
+        let retained_after_wide =
+            super::THUMB_RESIZER.with(|cell| cell.borrow().size_of_internal_buffers());
+        assert_eq!(
+            retained_after_wide, 0,
+            "wide image with src_h <= 4096 must reset oversized THUMB_RESIZER buffers"
         );
     }
 }

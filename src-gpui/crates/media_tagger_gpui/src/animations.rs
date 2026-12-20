@@ -1124,7 +1124,7 @@ impl Animations {
             self.budget.hold(id, false);
         }
         for other in evicted {
-            self.evicted(other);
+            self.evicted(other, cx);
         }
         // A stream reached the end of its first play when its decoder read the file
         // again: a file of one frame is a still picture, as for a whole cycle
@@ -1296,7 +1296,7 @@ impl Animations {
 
     /// The budget took the frames of an animation that does not play: it is opened
     /// again when it plays again.
-    fn evicted(&mut self, id: AnimationId) {
+    fn evicted(&mut self, id: AnimationId, cx: &mut Context<Self>) {
         let owner = self
             .players
             .iter()
@@ -1307,6 +1307,14 @@ impl Animations {
                 self.schedule.remove(player.id);
                 self.retired
                     .extend(player.singles.into_iter().map(|(_, picture)| picture));
+                if let Some(pending) = player.pending {
+                    self.retired.push(pending.picture);
+                }
+                if matches!(owner, Owner::Tile(_)) {
+                    self.changed = true;
+                    self.tile_epoch = self.tile_epoch.wrapping_add(1);
+                    cx.notify();
+                }
             }
         }
     }

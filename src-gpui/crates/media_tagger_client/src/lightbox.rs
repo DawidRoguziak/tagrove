@@ -53,10 +53,11 @@ pub use image_controls::{
 pub use info::{format_bytes, format_duration, info_rows, media_summary, InfoRow};
 pub use intents::{rebased, WriteState};
 pub use media::{
-    bordered_rect, decode_refusal, edge_border, gif_first_frame, probe_dimensions, sniff_format,
-    source_refusal, webp_frame_count, with_edge_border, DecodeRefusal, LoadState, MediaSource,
-    PictureFormat, StageContent, StageKind, MAX_DECODED_PIXELS, MAX_SIDE, MAX_SOURCE_BYTES,
-    SHARED_TEXTURE_SIDE,
+    bordered_rect, decode_refusal, edge_border, gif_first_frame, pending_preview_size,
+    probe_dimensions, sniff_format, source_refusal, webp_frame_count, with_edge_border,
+    DecodeRefusal, LoadState, MediaSource, PictureFormat, StageContent, StageKind,
+    MAX_DECODED_PIXELS, MAX_SIDE, MAX_SOURCE_BYTES, SHARED_TEXTURE_SIDE, TALL_THUMB_CROP_RATIO,
+    TALL_THUMB_CROP_SIZE,
 };
 pub use model::{
     DeletedAsset, DeletedSource, Lightbox, LightboxCommand, LightboxEffect, LightboxEnv,

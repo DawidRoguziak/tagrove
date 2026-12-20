@@ -1258,6 +1258,169 @@ fn shows_the_next_picture_although_the_read_of_the_one_before_never_returns(
     assert!(!drawn(lightbox::MEDIA_LOADING_SELECTOR, &mut cx));
 }
 
+/// While the full original is still loading (`StageContent::Pending`), the lightbox
+/// shows the cached gallery thumbnail capped to its natural device pixel size (never
+/// upscaled on the shared atlas page, ADR 0050) and skips thumbnails of tall images
+/// (`height / width >= 1.6`, or EXIF-rotated tall images with a 390x390 square crop).
+#[gpui::test]
+fn pending_preview_caps_normal_thumbnails_to_natural_size_and_skips_cropped_tall_images(
+    cx: &mut TestAppContext,
+) {
+    use image::ImageEncoder as _;
+
+    let encode_jpeg = |w: u32, h: u32| -> Vec<u8> {
+        let mut bytes = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 85)
+            .write_image(
+                &vec![120u8; (w * h * 3) as usize],
+                w,
+                h,
+                image::ExtendedColorType::Rgb8,
+            )
+            .expect("encode synthetic JPEG");
+        bytes
+    };
+
+    let thumb_normal = encode_jpeg(120, 80);
+    let thumb_square_crop = encode_jpeg(390, 390);
+
+    let fixture = Fixture::new();
+    let dims: [(i64, i64); TOTAL] = [
+        (1200, 800),  // asset 1: normal landscape (< 1.6)
+        (1000, 1600), // asset 2: tall portrait at exact 1.6 threshold
+        (1080, 1920), // asset 3: tall portrait (> 1.6)
+        (1920, 1080), // asset 4: EXIF 90/270-rotated tall portrait with 390x390 square thumb
+        (800, 800),
+        (800, 800),
+    ];
+    let root = fixture.media.path().to_path_buf();
+    let make_rows = {
+        let root = root.clone();
+        move || {
+            (0..TOTAL)
+                .map(|index| {
+                    let mut summary = summary_of(index, &IMAGES, &root);
+                    summary.width = Some(dims[index].0);
+                    summary.height = Some(dims[index].1);
+                    summary
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    let page_rows = make_rows.clone();
+    let detail_rows = make_rows.clone();
+    fixture
+        .backend
+        .on_start_asset_query(move |_| {
+            Ok(StartAssetQueryResult::Ready {
+                session_id: 1,
+                revision: 1,
+                total: TOTAL,
+                offset: 0,
+                items: make_rows(),
+            })
+        })
+        .on_get_asset_query_page(move |_, offset, _| {
+            Ok(AssetQueryPageResult::Ready {
+                session_id: 1,
+                revision: 1,
+                total: TOTAL,
+                offset,
+                items: page_rows().split_off(offset.min(TOTAL)),
+            })
+        })
+        .on_get_asset_details(move |asset_id| {
+            let index = usize::try_from(asset_id - 1).expect("asset index");
+            let summary = detail_rows()[index].clone();
+            let path = root.join(&summary.file_name);
+            Ok(Some(AssetDetails {
+                summary,
+                path: path.to_string_lossy().into_owned(),
+                size_bytes: JPEG.len() as i64,
+                thumb_path: None,
+                tags: vec!["cat".to_owned()],
+            }))
+        })
+        .on_request_thumbnail(move |request, responder| {
+            let bytes = if request.asset_id == 1 {
+                thumb_normal.clone()
+            } else {
+                thumb_square_crop.clone()
+            };
+            responder.respond(ThumbnailReply::Ready(ThumbnailImage {
+                bytes,
+                version: request.version,
+            }));
+        });
+
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    // Keep every original read pending so the stage remains in `StageContent::Pending`.
+    let executor = cx.executor();
+    let originals = view.read_with(&cx, |view, _| view.originals().clone());
+    originals.update(&mut cx, |originals, _| {
+        originals.set_reader(Box::new(move |_, _| {
+            let answered = executor.timer(STALL);
+            Box::pin(async move {
+                answered.await;
+                None
+            })
+        }));
+    });
+
+    // Asset 1 (1200x800, 120x80 thumb): shows pending preview capped at natural size.
+    open_tile(&fixture, 0, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(1));
+    assert!(drawn(lightbox::MEDIA_LOADING_SELECTOR, &mut cx));
+    assert!(!drawn(lightbox::IMAGE_SELECTOR, &mut cx));
+    let scale = cx.update(|window, _| window.scale_factor());
+    let bounds = cx
+        .debug_bounds(lightbox::PENDING_PREVIEW_SELECTOR)
+        .expect("normal non-cropped image shows pending thumbnail preview");
+    let max_w = (120.0 / scale).floor();
+    let max_h = (80.0 / scale).floor();
+    assert!(
+        bounds.size.width > px(0.0) && bounds.size.width <= px(max_w),
+        "preview width {:?} must stay within natural device pixels ({max_w} logical px)",
+        bounds.size.width
+    );
+    assert!(
+        bounds.size.height > px(0.0) && bounds.size.height <= px(max_h),
+        "preview height {:?} must stay within natural device pixels ({max_h} logical px)",
+        bounds.size.height
+    );
+
+    // Asset 2 (1000x1600, exact 1.6 threshold): cropped square thumb -> skipped.
+    cx.simulate_keystrokes("right");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(2));
+    assert!(drawn(lightbox::MEDIA_LOADING_SELECTOR, &mut cx));
+    assert!(
+        !drawn(lightbox::PENDING_PREVIEW_SELECTOR, &mut cx),
+        "exact 1.6 tall image must skip cropped thumbnail preview"
+    );
+
+    // Asset 3 (1080x1920, > 1.6): cropped square thumb -> skipped.
+    cx.simulate_keystrokes("right");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(3));
+    assert!(drawn(lightbox::MEDIA_LOADING_SELECTOR, &mut cx));
+    assert!(
+        !drawn(lightbox::PENDING_PREVIEW_SELECTOR, &mut cx),
+        "tall image (> 1.6) must skip cropped thumbnail preview"
+    );
+
+    // Asset 4 (1920x1080 stored with 390x390 cropped thumb): EXIF-rotated tall -> skipped.
+    cx.simulate_keystrokes("right");
+    settle(&fixture, &mut cx);
+    assert_eq!(selected_id(&window, &cx), Some(4));
+    assert!(drawn(lightbox::MEDIA_LOADING_SELECTOR, &mut cx));
+    assert!(
+        !drawn(lightbox::PENDING_PREVIEW_SELECTOR, &mut cx),
+        "EXIF-rotated tall image with 390x390 square thumb must skip preview"
+    );
+}
+
 /// LightboxModal.test.tsx, "retains the GIF node through details and metadata
 /// changes": the first frame is decoded once; details and a favorite write keep the
 /// same picture. The stage draws no GIF chip since the animation plays (epic E20).

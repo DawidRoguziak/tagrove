@@ -152,6 +152,17 @@ impl Runtime {
     /// The runtime of the application in `parts.config`; it also makes that theme the
     /// active one.
     pub fn new(parts: RuntimeParts, cx: &mut Context<Self>) -> Self {
+        let animations = cx.new(Animations::new);
+        Self::with_animations(parts, animations, cx)
+    }
+
+    /// Like [`Self::new`], with a caller-supplied [`Animations`] entity (used by tests
+    /// that exercise tight animation frame budgets inside a full [`ShellView`]).
+    pub fn with_animations(
+        parts: RuntimeParts,
+        animations: Entity<Animations>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let signal = WakeSignal::new();
         let wake = signal.clone();
         let thumbnails = {
@@ -159,7 +170,6 @@ impl Runtime {
             let executor = parts.executor.clone();
             cx.new(|cx| Thumbnails::new(backend, executor, cx))
         };
-        let animations = cx.new(Animations::new);
         let tag_icon_images = cx.new(|_| TagIcons::new());
         let backend = parts.backend.clone();
         let executor = parts.executor.clone();

@@ -24,13 +24,13 @@ struct DelayGate {
 }
 
 impl DelayGate {
-    fn new(delay: Duration, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let timer = cx.spawn_in(window, async move |this, cx| {
+    fn new(delay: Duration, cx: &mut Context<Self>) -> Self {
+        let timer = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
-            this.update_in(cx, |gate, window, _| {
+            this.update(cx, |gate, cx| {
                 gate.ready = true;
                 gate._timer = None;
-                window.refresh();
+                cx.notify();
             })
             .ok();
         });
@@ -51,9 +51,7 @@ pub fn delayed_reveal_ready(
     if delay.is_zero() {
         return true;
     }
-    let gate = window.use_keyed_state((id, "delay-gate"), cx, |window, cx| {
-        DelayGate::new(delay, window, cx)
-    });
+    let gate = window.use_keyed_state((id, "delay-gate"), cx, |_, cx| DelayGate::new(delay, cx));
     gate.read(cx).ready
 }
 
@@ -260,5 +258,150 @@ impl RenderOnce for Spinner {
             }
             _ => spinner.into_any_element(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use gpui::{
+        div, prelude::*, px, size, AnyView, Context, Entity, StyleRefinement, TestAppContext,
+        VisualTestContext, Window,
+    };
+    use media_tagger_client::{
+        controls::{DelayedReveal, SpinnerSize, THUMBNAIL_LOADER},
+        theme::Theme,
+    };
+
+    use super::{DelayedVeil, Spinner};
+    use crate::ui;
+
+    struct CachedSibling {
+        renders: u64,
+    }
+
+    impl Render for CachedSibling {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.renders += 1;
+            div().size(px(120.0))
+        }
+    }
+
+    struct VeilSibling {
+        renders: u64,
+    }
+
+    impl Render for VeilSibling {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.renders += 1;
+            let reveal = DelayedReveal {
+                fade: Duration::ZERO,
+                ..THUMBNAIL_LOADER
+            };
+            div().relative().size(px(120.0)).child(DelayedVeil::new(
+                "test-veil",
+                reveal,
+                gpui::hsla(0.0, 0.0, 0.0, 0.5),
+                SpinnerSize::Tile,
+                Theme::default(),
+            ))
+        }
+    }
+
+    struct SpinnerSibling {
+        renders: u64,
+    }
+
+    impl Render for SpinnerSibling {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.renders += 1;
+            let reveal = DelayedReveal {
+                fade: Duration::ZERO,
+                ..THUMBNAIL_LOADER
+            };
+            div().relative().size(px(120.0)).child(
+                Spinner::new("test-spinner", SpinnerSize::Stage)
+                    .reveal(reveal)
+                    .still(true)
+                    .theme(Theme::default()),
+            )
+        }
+    }
+
+    struct RootView {
+        cached: Entity<CachedSibling>,
+        veil: Entity<VeilSibling>,
+        spinner: Entity<SpinnerSibling>,
+    }
+
+    impl Render for RootView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .child(AnyView::from(self.cached.clone()).cached(StyleRefinement::default()))
+                .child(self.veil.clone())
+                .child(self.spinner.clone())
+        }
+    }
+
+    #[gpui::test]
+    fn delay_gate_reveals_spinner_and_veil_without_invalidating_cached_sibling(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(ui::init);
+        let cached = cx.new(|_| CachedSibling { renders: 0 });
+        let veil = cx.new(|_| VeilSibling { renders: 0 });
+        let spinner = cx.new(|_| SpinnerSibling { renders: 0 });
+        let window = cx.add_window({
+            let cached = cached.clone();
+            let veil = veil.clone();
+            let spinner = spinner.clone();
+            move |_, _| RootView {
+                cached,
+                veil,
+                spinner,
+            }
+        });
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, _| window.resize(size(px(360.0), px(160.0))));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+
+        let cached_before = cached.read_with(&cx, |v, _| v.renders);
+        let veil_before = veil.read_with(&cx, |v, _| v.renders);
+        let spinner_before = spinner.read_with(&cx, |v, _| v.renders);
+        assert!(cached_before >= 1);
+
+        // Before the reveal delay elapses, neither gate is ready.
+        cx.executor()
+            .advance_clock(THUMBNAIL_LOADER.delay - Duration::from_millis(50));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+        assert_eq!(veil.read_with(&cx, |v, _| v.renders), veil_before);
+        assert_eq!(spinner.read_with(&cx, |v, _| v.renders), spinner_before);
+
+        // Advance past the 300 ms THUMBNAIL_LOADER delay and draw the notified frame.
+        cx.executor().advance_clock(Duration::from_millis(70));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+
+        assert!(
+            veil.read_with(&cx, |v, _| v.renders) > veil_before,
+            "DelayedVeil owner must re-render when DelayGate notifies"
+        );
+        assert!(
+            spinner.read_with(&cx, |v, _| v.renders) > spinner_before,
+            "Spinner owner must re-render when DelayGate notifies"
+        );
+        let cached_after = cached.read_with(&cx, |v, _| v.renders);
+        assert_eq!(
+            cached_after, cached_before,
+            "DelayGate notification must not invalidate a sibling .cached() view"
+        );
     }
 }

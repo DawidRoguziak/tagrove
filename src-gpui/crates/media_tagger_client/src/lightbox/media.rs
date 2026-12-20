@@ -287,6 +287,54 @@ pub const MAX_SIDE: u32 = 16_384;
 /// texture of its own.
 pub const SHARED_TEXTURE_SIDE: u32 = 1024;
 
+/// Matches `TALL_IMAGE_RATIO_THRESHOLD` and `IMAGE_THUMB_SIZE` in `media_tagger_core::thumbs`:
+/// images whose displayed `height / width >= 1.6` get a top-biased `390 × 390` square crop
+/// rather than a full-frame fit, so showing that tile thumbnail as a `Pending` lightbox
+/// preview would cause a framing jump once the full original finishes decoding.
+pub const TALL_THUMB_CROP_RATIO: f32 = 1.6;
+pub const TALL_THUMB_CROP_SIZE: u32 = 390;
+
+/// Logical box `(width, height)` for the `StageContent::Pending` gallery-thumbnail
+/// preview, or `None` when the cached thumbnail must not be shown.
+///
+/// - Skips thumbnails of tall images cropped by `thumbs::top_biased_square_crop_rect`
+///   (`height / width >= 1.6`, or stored `width / height >= 1.6` whose EXIF-oriented
+///   thumbnail became a `390 × 390` square crop).
+/// - Caps the drawn size to `floor(thumb_pixels / scale_factor)` on both axes so the
+///   borderless thumbnail texture on GPUI's shared `1024 × 1024` sprite atlas is never
+///   upscaled past its own device pixels (ADR 0050).
+pub fn pending_preview_size(
+    summary_width: Option<i64>,
+    summary_height: Option<i64>,
+    thumb_pixels: (u32, u32),
+    scale_factor: f32,
+) -> Option<(f32, f32)> {
+    let (thumb_w, thumb_h) = thumb_pixels;
+    if thumb_w == 0 || thumb_h == 0 || !scale_factor.is_finite() || scale_factor <= 0.0 {
+        return None;
+    }
+    if let (Some(w), Some(h)) = (summary_width, summary_height) {
+        if w > 0 && h > 0 {
+            let (w, h) = (w as f32, h as f32);
+            if h / w >= TALL_THUMB_CROP_RATIO {
+                return None;
+            }
+            if w / h >= TALL_THUMB_CROP_RATIO
+                && thumb_w == TALL_THUMB_CROP_SIZE
+                && thumb_h == TALL_THUMB_CROP_SIZE
+            {
+                return None;
+            }
+        }
+    }
+    let width = (thumb_w as f32 / scale_factor).floor();
+    let height = (thumb_h as f32 / scale_factor).floor();
+    if width < 1.0 || height < 1.0 {
+        return None;
+    }
+    Some((width, height))
+}
+
 /// The width of the border of repeated edge pixels the adapter adds around a
 /// picture before it becomes a texture: one pixel for a picture that may share a
 /// texture page, none for one that has a texture of its own or would pass
@@ -948,5 +996,71 @@ mod tests {
         expected.extend_from_slice(&picture);
         expected.push(0x3b);
         assert_eq!(gif_first_frame(&whole), Some(expected));
+    }
+
+    #[test]
+    fn pending_preview_size_skips_cropped_tall_images_and_caps_to_natural_device_pixels() {
+        // Below the 1.6 tall-image crop threshold: allowed, capped to natural device size.
+        assert_eq!(
+            pending_preview_size(Some(1000), Some(1599), (244, 390), 1.0),
+            Some((244.0, 390.0))
+        );
+        assert_eq!(
+            pending_preview_size(Some(1920), Some(1080), (390, 219), 1.0),
+            Some((390.0, 219.0))
+        );
+        // HiDPI and fractional scale factors floor so rendered device px <= thumb pixels.
+        assert_eq!(
+            pending_preview_size(Some(1920), Some(1080), (390, 219), 2.0),
+            Some((195.0, 109.0))
+        );
+        assert_eq!(
+            pending_preview_size(Some(1920), Some(1080), (390, 219), 1.5),
+            Some((260.0, 146.0))
+        );
+        // True square image keeps its 390x390 preview.
+        assert_eq!(
+            pending_preview_size(Some(1000), Some(1000), (390, 390), 1.0),
+            Some((390.0, 390.0))
+        );
+        // Exact 1.6 threshold and taller portrait images are square-cropped -> skipped.
+        assert_eq!(
+            pending_preview_size(Some(1000), Some(1600), (390, 390), 1.0),
+            None
+        );
+        assert_eq!(
+            pending_preview_size(Some(1080), Some(1920), (390, 390), 1.0),
+            None
+        );
+        // EXIF 90/270-rotated tall portrait: stored landscape ratio >= 1.6 with 390x390 square thumb -> skipped.
+        assert_eq!(
+            pending_preview_size(Some(1920), Some(1080), (390, 390), 1.0),
+            None
+        );
+        // Missing dimensions fall back to natural size; degenerate inputs return None.
+        assert_eq!(
+            pending_preview_size(None, None, (390, 260), 1.0),
+            Some((390.0, 260.0))
+        );
+        assert_eq!(
+            pending_preview_size(Some(800), Some(600), (0, 260), 1.0),
+            None
+        );
+        assert_eq!(
+            pending_preview_size(Some(800), Some(600), (390, 0), 1.0),
+            None
+        );
+        assert_eq!(
+            pending_preview_size(Some(800), Some(600), (390, 260), 0.0),
+            None
+        );
+        assert_eq!(
+            pending_preview_size(Some(800), Some(600), (390, 260), f32::NAN),
+            None
+        );
+        assert_eq!(
+            pending_preview_size(Some(800), Some(600), (1, 1), 2.0),
+            None
+        );
     }
 }

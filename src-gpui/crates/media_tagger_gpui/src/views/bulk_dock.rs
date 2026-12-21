@@ -143,6 +143,9 @@ const CATEGORY_LIST_MAX_HEIGHT: f32 = CATEGORY_LIST_ROWS as f32 * 32.0
     + (CATEGORY_LIST_ROWS - 1) as f32 * 2.0
     + 2.0 * 4.0
     + 2.0 * 1.0;
+/// Width cap for the >4 category dropdown popover (aligned with Precision Studio popover
+/// widths so long category names truncate cleanly instead of overflowing the 640 px dock).
+pub const CATEGORY_LIST_MAX_WIDTH: f32 = 260.0;
 
 /// The element id and debug selector of an option of the category list; also the
 /// value of a segment of the segmented switch without the prefix.
@@ -1119,6 +1122,8 @@ impl BulkDock {
         let open = self.category_layer.is_some();
         let mut button = Button::new(CATEGORY_BUTTON_ID, current_label)
             .variant(ButtonVariant::Ghost)
+            .truncate(true)
+            .max_width(CATEGORY_LIST_MAX_WIDTH)
             .inert(!mount_open)
             .tooltip_content(TooltipContent::tier2(
                 i18n.t("tooltips.tagCategory"),
@@ -1152,7 +1157,10 @@ impl BulkDock {
                         .variant(ButtonVariant::Ghost)
                         .theme(theme)
                         .full_width(true)
+                        .truncate(true)
                         .pressed(category == current)
+                        .tooltip_content(TooltipContent::tier1(label.clone()))
+                        .tooltip_placement(TooltipPlacement::Right)
                         .inert(!open);
                     if open {
                         if let Some(handle) = focus.get(index) {
@@ -1197,8 +1205,10 @@ impl BulkDock {
                                 .when(offset_y != 0.0, |el| el.top(px(offset_y)))
                                 .opacity(opacity)
                                 .track_scroll(&self.category_scroll.handle)
+                                .overflow_x_hidden()
                                 .overflow_y_scroll()
                                 .max_h(px(CATEGORY_LIST_MAX_HEIGHT))
+                                .max_w(px(CATEGORY_LIST_MAX_WIDTH))
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.0))

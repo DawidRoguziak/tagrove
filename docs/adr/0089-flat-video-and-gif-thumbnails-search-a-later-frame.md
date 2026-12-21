@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-17
 - Areas: thumbnails (rendering, cache identity, scheduler, Render all), settings operations, the Backend port
-- Related: [thumbnails](../subsystems/thumbnails.md), [settings operations](../subsystems/settings-operations.md#thumbnail-bulk-actions-and-cancellation), [plan dark-thumbnails](../plans/dark-thumbnails/README.md), [ADR 0006](0006-thumb-uri-scheme.md), [ADR 0018](0018-render-all-keeps-thumbnails-of-unreachable-sources.md), [ADR 0020](0020-exif-orientation-and-legacy-thumbnail-adoption.md), [ADR 0028](0028-media-tools-open-only-the-file-they-are-given.md)
+- Related: [thumbnails](../subsystems/thumbnails.md), [settings operations](../subsystems/settings-operations.md#thumbnail-bulk-actions-and-cancellation), plan dark-thumbnails (removed; in Git history), [ADR 0006](0006-thumb-uri-scheme.md), [ADR 0018](0018-render-all-keeps-thumbnails-of-unreachable-sources.md), [ADR 0020](0020-exif-orientation-and-legacy-thumbnail-adoption.md), [ADR 0028](0028-media-tools-open-only-the-file-they-are-given.md)
 
 ## Context
 

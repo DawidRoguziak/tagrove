@@ -177,6 +177,7 @@ Synced across Gallery, Lightbox, Bulk Dock, Tag Editor, and all 8 Settings pages
 | Bulk favorite toggle | 2 | `Favorite selected` / `Unfavorite selected` | `Applies to all selected items` | — | `top` |
 | Bulk clear selection (`×`) | 1 | `Clear selection ({N} selected)` | — | `Esc` | `top` |
 | Bulk category selector | 2 | `Tag category` | `Filter suggestions to one tag category` | — | `top` |
+| Bulk category dropdown option | 1 | `{category_name}` | — | — | `right` |
 | Bulk generate UUID button | 2 | `Generate group key` | `Create a fresh unique media group ID` | — | `top` |
 | Bulk `Sort in larger view` | 2 | `Open order board` | `Drag or use arrow keys to arrange items` | — | `top` |
 | Order board tile filename | 3 | `{file_name}` | `Drag or use arrow keys to reorder` | — | `top` |

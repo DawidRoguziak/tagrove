@@ -20,14 +20,15 @@
 //! active item) goes with it, the draft stays in the runtime.
 
 use std::{
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use gpui::{
-    actions, deferred, div, prelude::*, px, relative, AnyElement, App, Context, Div, Entity,
-    FocusHandle, Focusable, FontWeight, HighlightStyle, KeyBinding, MouseButton, Role,
+    actions, canvas, deferred, div, prelude::*, px, relative, AnyElement, App, Context, Div,
+    Entity, FocusHandle, Focusable, FontWeight, HighlightStyle, KeyBinding, MouseButton, Role,
     SharedString, Stateful, StyledText, Subscription, Task, WeakEntity, Window,
 };
 use media_tagger_client::{
@@ -106,6 +107,9 @@ pub const VALIDATION_SELECTOR: &str = "search-validation";
 pub const NOTICE_SELECTOR: &str = "search-notice";
 /// The box of the chips before the input; drawn only while there are chips.
 pub const CHIPS_SELECTOR: &str = "search-chips";
+/// The compact `+N` hidden-chip count badge drawn before `CHIPS_SELECTOR` when leading
+/// chips overflow completely out of view on the left.
+pub const CHIPS_OVERFLOW_SELECTOR: &str = "search-chips-overflow";
 
 /// The debug selector of the chip at `index`.
 pub fn chip_selector(index: usize) -> String {
@@ -186,6 +190,11 @@ pub struct SearchBar {
     language: Language,
     /// The draft has chips, so the input shows no placeholder.
     chips_shown: bool,
+    /// Whether the search chips currently overflow on the left edge (measured during
+    /// prepaint so the left-edge fade scrim paints on the same frame).
+    chips_overflowing: Rc<Cell<bool>>,
+    /// Number of completely hidden leading chips shown in the compact `+N` badge.
+    hidden_chips: usize,
     /// Popover open/close animation (`130ms`/`90ms`, `-4px -> 0`, `Busy::UiTransition`).
     popup_presence: ModalPresence,
     popup_started: Instant,
@@ -333,6 +342,8 @@ impl SearchBar {
             frame_focus: cx.focus_handle(),
             language,
             chips_shown,
+            chips_overflowing: Rc::new(Cell::new(false)),
+            hidden_chips: 0,
             popup_presence: ModalPresence::new(
                 false,
                 reduced,
@@ -455,6 +466,17 @@ impl SearchBar {
     /// The scroll state of the suggestion list, with its bar.
     pub fn suggestions_scroll(&self) -> &ScrollArea {
         &self.suggestions_scroll
+    }
+
+    /// Whether the search chips currently overflow on the left edge (painted with the
+    /// left-edge fade scrim).
+    pub fn chips_overflowing(&self) -> bool {
+        self.chips_overflowing.get()
+    }
+
+    /// Number of completely hidden leading chips reported in the `+N` indicator.
+    pub fn hidden_chips(&self) -> usize {
+        self.hidden_chips
     }
 
     /// The suggestion list's accessible name (`listboxAriaLabel` of
@@ -671,6 +693,11 @@ impl SearchBar {
 
     fn key(&mut self, key: ComboboxKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let (handled, effects) = self.combobox.key(key);
+        if handled && matches!(key, ComboboxKey::Up | ComboboxKey::Down) {
+            if let Some(index) = self.combobox.active() {
+                self.suggestions_scroll.handle.scroll_to_item(index);
+            }
+        }
         self.run(effects, window, cx);
         handled
     }
@@ -966,6 +993,7 @@ fn chip_element(
     theme: Theme,
     bar: WeakEntity<SearchBar>,
     runtime: WeakEntity<Runtime>,
+    chip_rights: Rc<RefCell<Vec<f32>>>,
 ) -> AnyElement {
     let roles = &theme.tokens().roles;
     let colors = chip_layout::tag_colors(roles, chip.kind, look.style);
@@ -1009,8 +1037,21 @@ fn chip_element(
         hooks::target(Target::Button(&target), remove).into_any_element(),
     ))
     .element()
+    .relative()
     .debug_selector(move || chip_selector(index))
     .whitespace_nowrap()
+    .child(
+        canvas(
+            move |bounds, _, _| {
+                if let Some(slot) = chip_rights.borrow_mut().get_mut(index) {
+                    *slot = f32::from(bounds.right()) + metrics.border;
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0(),
+    )
     .into_any_element()
 }
 
@@ -1231,9 +1272,16 @@ impl Render for SearchBar {
 
         // The chips stand before the input on one line. When they do not fit, their box
         // gives way down to nothing and shows their end, so the last chips and the
-        // caret stay in view; arrows never enter them.
+        // caret stay in view; a left-edge fade scrim and compact `+N` hidden-chip count
+        // signal left overflow without hard-clipping text against the magnifier icon.
         let draft = self.draft(cx);
         let split = split_draft(&draft);
+        if split.chips.is_empty() {
+            self.chips_overflowing.set(false);
+            self.hidden_chips = 0;
+        } else {
+            self.hidden_chips = self.hidden_chips.min(split.chips.len().saturating_sub(1));
+        }
         let names: Vec<String> = split
             .chips
             .iter()
@@ -1243,22 +1291,65 @@ impl Render for SearchBar {
         show_icons(&self.runtime, &looks, window, cx);
         let icons = self.runtime.read(cx).tag_icon_images().clone();
         let icons = icons.read(cx);
-        let chips = (!split.chips.is_empty()).then(|| {
+        let tokens_width: Rc<Cell<Option<f32>>> = Rc::new(Cell::new(None));
+        let overflow_badge = (self.hidden_chips > 0).then(|| {
+            let hidden = self.hidden_chips;
             div()
-                .debug_selector(|| CHIPS_SELECTOR.to_owned())
+                .id(CHIPS_OVERFLOW_SELECTOR)
+                .debug_selector(|| CHIPS_OVERFLOW_SELECTOR.to_owned())
                 .flex()
-                .min_w_0()
-                .overflow_hidden()
-                .justify_end()
+                .flex_none()
                 .items_center()
-                .gap(px(chip_layout::ROW_GAP))
-                // A press on a chip only puts the focus in the input (D15).
+                .justify_center()
+                .h(px(chip_layout::height()))
+                .px(px(chip_layout::OVERFLOW_BADGE_PADDING_X))
+                .rounded(px(RADII.xs))
+                .border_1()
+                .border_color(color(roles.border_default))
+                .bg(color(roles.bg_active))
+                .font_family(fonts::MONO)
+                .text_size(px(TYPOGRAPHY.mono_sm.size))
+                .line_height(px(TYPOGRAPHY.mono_sm.line_height_px()))
+                .text_color(color(roles.text_secondary))
+                .whitespace_nowrap()
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
                         window.prevent_default();
                         this.focus(window, cx);
                     }),
+                )
+                .child(format!("+{hidden}"))
+        });
+        let chips = (!split.chips.is_empty()).then(|| {
+            let content_left: Rc<Cell<Option<f32>>> = Rc::new(Cell::new(None));
+            let content_width: Rc<Cell<Option<f32>>> = Rc::new(Cell::new(None));
+            let chip_rights: Rc<RefCell<Vec<f32>>> =
+                Rc::new(RefCell::new(vec![0.0; split.chips.len()]));
+            let content_left_probe = content_left.clone();
+            let content_width_probe = content_width.clone();
+            let tokens_width_read = tokens_width.clone();
+            let chip_rights_read = chip_rights.clone();
+            let chips_overflowing = self.chips_overflowing.clone();
+            let current_hidden = self.hidden_chips;
+            let this_for_prepaint = this.clone();
+            let bg_input = roles.bg_input;
+            let inner_row = div()
+                .relative()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(chip_layout::ROW_GAP))
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            content_left_probe.set(Some(f32::from(bounds.left())));
+                            content_width_probe.set(Some(f32::from(bounds.size.width)));
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
                 )
                 .children(split.chips.iter().zip(&looks).enumerate().map(
                     |(index, (chip, look))| {
@@ -1271,16 +1362,102 @@ impl Render for SearchBar {
                             theme,
                             this.clone(),
                             runtime.clone(),
+                            chip_rights.clone(),
                         )
                     },
-                ))
+                ));
+            let left_fade_scrim = canvas(
+                move |bounds, window, cx| {
+                    let chips_left = f32::from(bounds.left());
+                    let overflowing = content_left
+                        .get()
+                        .is_some_and(|left| left < chips_left - 0.5);
+                    chips_overflowing.set(overflowing);
+                    let available_without_badge = tokens_width_read.get().map(|w| {
+                        (w - chip_layout::INPUT_MIN_WIDTH - chip_layout::ROW_GAP).max(0.0)
+                    });
+                    let next_hidden = if overflowing {
+                        match (content_width.get(), available_without_badge) {
+                            (Some(cw), Some(avail)) => chip_layout::hidden_overflow_count(
+                                &chip_rights_read.borrow(),
+                                cw,
+                                chips_left,
+                                avail,
+                            ),
+                            _ => 0,
+                        }
+                    } else {
+                        0
+                    };
+                    if next_hidden != current_hidden {
+                        let view = this_for_prepaint.clone();
+                        window.defer(cx, move |_, cx| {
+                            view.update(cx, |this, cx| {
+                                if this.hidden_chips != next_hidden {
+                                    this.hidden_chips = next_hidden;
+                                    cx.notify();
+                                }
+                            })
+                            .ok();
+                        });
+                    }
+                    overflowing
+                },
+                move |bounds, overflowing, window, _| {
+                    if overflowing {
+                        let fade = gpui::linear_gradient(
+                            90.,
+                            gpui::linear_color_stop(
+                                color(bg_input),
+                                chip_layout::OVERFLOW_FADE_SOLID_STOP,
+                            ),
+                            gpui::linear_color_stop(color(bg_input.with_alpha_percent(0)), 1.0),
+                        );
+                        window.paint_quad(gpui::fill(bounds, fade));
+                    }
+                },
+            )
+            .absolute()
+            .left_0()
+            .top_0()
+            .bottom_0()
+            .w(px(chip_layout::OVERFLOW_FADE_WIDTH))
+            .max_w_full();
+            div()
+                .debug_selector(|| CHIPS_SELECTOR.to_owned())
+                .relative()
+                .flex()
+                .min_w_0()
+                .overflow_hidden()
+                .justify_end()
+                .items_center()
+                // A press on a chip only puts the focus in the input (D15).
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| {
+                        window.prevent_default();
+                        this.focus(window, cx);
+                    }),
+                )
+                .child(inner_row)
+                .child(left_fade_scrim)
         });
         let tokens = div()
+            .relative()
             .flex()
             .flex_1()
             .min_w_0()
             .items_center()
             .gap(px(chip_layout::ROW_GAP))
+            .child(
+                canvas(
+                    move |bounds, _, _| tokens_width.set(Some(f32::from(bounds.size.width))),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .children(overflow_badge)
             .children(chips)
             .child(hooks::target(Target::SearchField, input));
 

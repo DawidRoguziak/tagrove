@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-05
 - Areas: settings, interface, client models, tags
-- Related: [settings operations](../subsystems/settings-operations.md#tags-page), [search, tags and media groups](../subsystems/search-tags-and-media-groups.md#tag-definitions-on-the-port), plan tags v2 (`docs/plans/tags-v2/README.md`, stage 7), [ADR 0075](0075-settings-show-one-page-at-a-time.md), [ADR 0077](0077-tag-definitions-on-the-backend-port.md), [ADR 0054](0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md)
+- Related: [settings operations](../subsystems/settings-operations.md#tags-page), [search, tags and media groups](../subsystems/search-tags-and-media-groups.md#tag-definitions-on-the-port), plan tags v2 (stage 7; removed, in Git history), [ADR 0075](0075-settings-show-one-page-at-a-time.md), [ADR 0077](0077-tag-definitions-on-the-backend-port.md), [ADR 0054](0054-gpui-file-dialogs-keep-the-pinned-gpui-titles-and-no-filter.md)
 
 ## Context
 

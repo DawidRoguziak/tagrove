@@ -200,10 +200,18 @@ impl GalleryView {
     }
 
     /// A primary press on the bar's track at window position `y`.
-    fn scrollbar_press(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+    fn scrollbar_press(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Like the Solid bar's prevented pointerdown, the press keeps the focus where
-        // it is, and the grid's own press handler does not run.
+        // it is (along with its `:focus-visible` ring), and the grid's own press handler
+        // does not run.
+        window.prevent_default();
         cx.stop_propagation();
+        focus_visible::press_kept_focus(window, cx);
         let Some(bounds) = self.scrollbar_bounds.get() else {
             return;
         };
@@ -346,7 +354,7 @@ impl GalleryView {
             .hover(move |style| style.bg(color(visuals.track_hover)))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event, _, cx| this.scrollbar_press(event, cx)),
+                cx.listener(|this, event, window, cx| this.scrollbar_press(event, window, cx)),
             )
             .on_action(
                 cx.listener(|this, _: &LineDown, _, cx| this.scrollbar_key(ScrollbarKey::Down, cx)),

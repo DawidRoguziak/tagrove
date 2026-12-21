@@ -111,18 +111,18 @@ pub use tags::{
     EDITOR_BASIC_RESET_COLOR_ID, EDITOR_BODY_ID, EDITOR_CATEGORY_SELECTOR, EDITOR_CLOSE_ID,
     EDITOR_CLOSE_X_ID, EDITOR_COLOR_DEFAULT_ID, EDITOR_DELETE_ID, EDITOR_DIALOG_ID,
     EDITOR_ICON_CHOOSE_ID, EDITOR_ICON_PASTE_KBD_ID, EDITOR_ICON_PREVIEW_SELECTOR,
-    EDITOR_ICON_REMOVE_ID, EDITOR_LIVE_CHIP_SELECTOR, EDITOR_LOADER_SELECTOR,
-    EDITOR_MEDIA_COUNT_SELECTOR, EDITOR_MEMBERS_LABEL_ID, EDITOR_MEMBERS_MORE_SELECTOR,
-    EDITOR_MEMBERS_SELECTOR, EDITOR_META_TAGS_SELECTOR, EDITOR_NAME_ID, EDITOR_NOTICE_SELECTOR,
-    EDITOR_OPERATION_SELECTOR, EDITOR_RENAME_ID, EDITOR_SHOW_ID, EDITOR_SLOT_SELECTOR,
-    EDITOR_TEXT_COLOR_SELECTOR, FILTER_BAR_SELECTOR, FILTER_CLEAR_ID, FILTER_FIELD_ID,
-    LIST_CLEAR_FILTERS_ID, LIST_EMPTY_SELECTOR, LIST_ERROR_SELECTOR, LIST_LOADER_SELECTOR,
-    LIST_NOTICE_SELECTOR, LIST_RETRY_ID, LIST_SELECTOR, MAINTENANCE_NOTICE_SELECTOR,
-    MERGE_CANCEL_ID, MERGE_CONFIRM_ID, MERGE_MESSAGE_SELECTOR, NEW_CATEGORY_FIELD_ID,
-    NEW_TAG_FIELD_ID, NEW_TAG_ID, TABLE_HEADER_SELECTOR, TABLE_SELECTOR, TAGS_CARD_SELECTOR,
-    TAGS_SECTION_SELECTOR, TAGS_STATUS_SELECTOR, TAG_DELETE_CANCEL_ID, TAG_DELETE_CONFIRM_ID,
-    TAG_DELETE_MESSAGE_SELECTOR, TAG_DELETE_POPOVER_SELECTOR, TAG_DELETE_SCRIM_SELECTOR,
-    TOTAL_BADGE_SELECTOR,
+    EDITOR_ICON_REMOVE_ID, EDITOR_LIVE_CHIP_PULSE_SELECTOR, EDITOR_LIVE_CHIP_SELECTOR,
+    EDITOR_LOADER_SELECTOR, EDITOR_MEDIA_COUNT_SELECTOR, EDITOR_MEMBERS_LABEL_ID,
+    EDITOR_MEMBERS_MORE_SELECTOR, EDITOR_MEMBERS_SELECTOR, EDITOR_META_TAGS_SELECTOR,
+    EDITOR_NAME_ID, EDITOR_NOTICE_SELECTOR, EDITOR_OPERATION_SELECTOR, EDITOR_RENAME_ID,
+    EDITOR_SHOW_ID, EDITOR_SLOT_SELECTOR, EDITOR_TEXT_COLOR_SELECTOR, FILTER_BAR_SELECTOR,
+    FILTER_CLEAR_ID, FILTER_FIELD_ID, LIST_CLEAR_FILTERS_ID, LIST_EMPTY_SELECTOR,
+    LIST_ERROR_SELECTOR, LIST_LOADER_SELECTOR, LIST_NOTICE_SELECTOR, LIST_RETRY_ID, LIST_SELECTOR,
+    MAINTENANCE_NOTICE_SELECTOR, MERGE_CANCEL_ID, MERGE_CONFIRM_ID, MERGE_MESSAGE_SELECTOR,
+    NEW_CATEGORY_FIELD_ID, NEW_TAG_FIELD_ID, NEW_TAG_ID, TABLE_HEADER_SELECTOR, TABLE_SELECTOR,
+    TAGS_CARD_SELECTOR, TAGS_SECTION_SELECTOR, TAGS_STATUS_SELECTOR, TAG_DELETE_CANCEL_ID,
+    TAG_DELETE_CONFIRM_ID, TAG_DELETE_MESSAGE_SELECTOR, TAG_DELETE_POPOVER_SELECTOR,
+    TAG_DELETE_SCRIM_SELECTOR, TOTAL_BADGE_SELECTOR,
 };
 
 /// Element id of the Back to library button.
@@ -542,6 +542,11 @@ impl SettingsView {
     /// The shared `DisclosureState` of a legal text on the About page.
     pub fn legal_disclosure(&self, text: LegalText) -> &Entity<DisclosureState> {
         &self.legal_disclosure[text as usize]
+    }
+
+    /// The shared `DisclosureState` driving the extra scan-roots drawer on the Scan page.
+    pub fn roots_disclosure(&self) -> &Entity<DisclosureState> {
+        &self.roots_disclosure
     }
 
     /// The remove confirmation's dialog.
@@ -1472,7 +1477,15 @@ impl SettingsView {
         } else {
             &[]
         };
-        let (extra_present, extra_open, extra_animating, extra_opacity, extra_measured) = {
+        let (
+            extra_present,
+            extra_open,
+            extra_animating,
+            extra_opacity,
+            extra_measured,
+            extra_panel_focus,
+            extra_trigger_focus,
+        ) = {
             let state = self.roots_disclosure.read(cx);
             (
                 state.is_present(),
@@ -1480,6 +1493,8 @@ impl SettingsView {
                 state.is_animating(cx),
                 state.opacity(cx),
                 state.measured_height(),
+                state.panel_focus().clone(),
+                state.focus_handle(cx),
             )
         };
         if extra_animating && !extra_roots.is_empty() {
@@ -1660,6 +1675,7 @@ impl SettingsView {
                 .inset_0();
                 let inner = div()
                     .relative()
+                    .track_focus(&extra_panel_focus)
                     .flex_none()
                     .w_full()
                     .flex()
@@ -1722,6 +1738,7 @@ impl SettingsView {
                                     EXPAND_ROOTS_ID,
                                     i18n.t(expand_toggle_key(self.roots_expanded)),
                                 )
+                                .track_focus(&extra_trigger_focus)
                                 .debug_selector(EXPAND_ROOTS_ID)
                                 .variant(ButtonVariant::Ghost)
                                 .button_size(ButtonSize::Xs)

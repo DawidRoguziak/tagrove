@@ -250,10 +250,12 @@ enum Write {
         request: u64,
         ids: Vec<i64>,
         key: Option<String>,
+        draft_generation: u64,
     },
     SpecGroup {
         request: u64,
         key: Option<String>,
+        draft_generation: u64,
     },
 }
 
@@ -275,6 +277,9 @@ pub struct Bulk {
     summaries_for: Option<(u64, u64, u64)>,
     metadata_retry: u64,
     group_draft: String,
+    /// Counts edits of [`group_draft`](Self::group_draft), so a settling group write
+    /// does not overwrite a newer draft typed while it was in flight.
+    group_draft_generation: u64,
     /// The user typed the group key of this selection: derived keys leave it alone.
     dirty: bool,
     order: Vec<i64>,
@@ -315,6 +320,7 @@ impl Bulk {
             summaries_for: None,
             metadata_retry: 0,
             group_draft: String::new(),
+            group_draft_generation: 0,
             dirty: false,
             order: Vec::new(),
             order_version: 0,
@@ -439,6 +445,7 @@ impl Bulk {
         self.initialized = None;
         self.dirty = false;
         self.group_draft.clear();
+        self.group_draft_generation += 1;
         let order = if env.selection.ranged() {
             Vec::new()
         } else {
@@ -842,6 +849,7 @@ impl Bulk {
         effects: &mut Vec<BulkEffect>,
     ) {
         let context = self.context(env);
+        let draft_generation = self.group_draft_generation;
         let key =
             Some(normalize_group_key(&self.group_draft).to_owned()).filter(|key| !key.is_empty());
         let blocked = !env.selection.enabled() || env.selection.busy();
@@ -858,7 +866,11 @@ impl Bulk {
             self.group_failed = false;
             return self.send(
                 context,
-                Write::SpecGroup { request, key },
+                Write::SpecGroup {
+                    request,
+                    key,
+                    draft_generation,
+                },
                 mutation,
                 effects,
             );
@@ -904,7 +916,12 @@ impl Bulk {
         };
         self.send(
             context,
-            Write::Groups { request, ids, key },
+            Write::Groups {
+                request,
+                ids,
+                key,
+                draft_generation,
+            },
             mutation,
             effects,
         );
@@ -975,9 +992,13 @@ impl Bulk {
                                 processed: processed_assets,
                                 requested: context.count,
                             });
-                            self.applied_tags = merge_tag_lists(&self.applied_tags, &[tag]);
+                            if processed_assets > 0 {
+                                self.applied_tags = merge_tag_lists(&self.applied_tags, &[tag]);
+                            } else {
+                                self.tag_failed = true;
+                            }
                         }
-                        valid
+                        processed_assets > 0 && valid
                     }
                     // Stale: nothing was written.
                     _ => {
@@ -1033,7 +1054,12 @@ impl Bulk {
                     _ => self.favorite_failed |= current,
                 }
             }
-            Write::Groups { request, ids, key } => {
+            Write::Groups {
+                request,
+                ids,
+                key,
+                draft_generation,
+            } => {
                 self.group_writes = self.group_writes.saturating_sub(1);
                 let outcome = match result {
                     Ok(MutationOutcome::MediaGroupsSet(summary)) => {
@@ -1044,7 +1070,9 @@ impl Bulk {
                             };
                             self.partial = Some(partial);
                             self.set_order(ids);
-                            self.group_draft = key.unwrap_or_default();
+                            if self.group_draft_generation == draft_generation {
+                                self.group_draft = key.unwrap_or_default();
+                            }
                             self.conflicting = false;
                             if partial.is_partial() {
                                 GroupSaveResult::Partial(partial)
@@ -1062,7 +1090,11 @@ impl Bulk {
                 };
                 self.group_settled(request, outcome);
             }
-            Write::SpecGroup { request, key } => {
+            Write::SpecGroup {
+                request,
+                key,
+                draft_generation,
+            } => {
                 self.group_writes = self.group_writes.saturating_sub(1);
                 let outcome = match result {
                     Ok(MutationOutcome::Selection(SelectionMutationResult::Ready {
@@ -1075,7 +1107,9 @@ impl Bulk {
                                 requested: context.count,
                             };
                             self.partial = Some(partial);
-                            self.group_draft = key.unwrap_or_default();
+                            if self.group_draft_generation == draft_generation {
+                                self.group_draft = key.unwrap_or_default();
+                            }
                             if partial.is_partial() {
                                 GroupSaveResult::Partial(partial)
                             } else {
@@ -1132,7 +1166,10 @@ impl Bulk {
                 BulkCommand::SetGroupKeyDraft(value) => {
                     self.synchronize(env);
                     self.dirty = true;
-                    self.group_draft = value;
+                    if self.group_draft != value {
+                        self.group_draft = value;
+                        self.group_draft_generation += 1;
+                    }
                 }
                 BulkCommand::AddTag {
                     request,

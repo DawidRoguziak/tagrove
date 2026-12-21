@@ -124,7 +124,7 @@ Renaming a tag (merging it into the tag that already has the new name) and delet
 
 The resolver's form (`settings::duplicates::DuplicateResolver`) belongs to the page. It starts over when the dialog opens or the scan generation changes: every rename draft is the file's current name and nothing is staged. Staged changes are kept by asset ID, so one asset has at most one rename or delete:
 
-- "Generate UUID" writes a version 4 UUID with the file's current extension into the draft only; it is made from the standard library's per-process hash keys, which is enough for a file name and is not a cryptographic source.
+- "Generate UUID" writes a version 4 UUID with the file's current extension into the draft and updates an already-staged rename (without staging an unstaged asset or replacing a staged delete); it is made from the standard library's per-process hash keys, which is enough for a file name and is not a cryptographic source.
 - "Queue rename" stages the trimmed draft unless it is empty; editing a staged rename updates its staged value.
 - "Queue delete" replaces a staged rename; Unmark delete and Clear action remove the staged action.
 

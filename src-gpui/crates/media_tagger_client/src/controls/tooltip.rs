@@ -952,6 +952,14 @@ pub const TOOLTIP_SITES: &[TooltipSite] = &[
     ),
     site(
         "views/bulk_dock.rs",
+        "category-option",
+        Data("the full label of a category dropdown option"),
+        None,
+        Right,
+        1,
+    ),
+    site(
+        "views/bulk_dock.rs",
         "generate-uuid",
         Keys(&["tooltips.generateGroupKey"]),
         Some("tooltips.generateGroupKeyHint"),

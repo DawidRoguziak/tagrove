@@ -186,11 +186,17 @@ impl Mutation {
                 asset_id,
                 key,
                 order,
-            } => Self::SetMediaGroup {
-                asset_id,
-                key: group_key(key),
-                order,
-            },
+            } => {
+                let key = group_key(key);
+                let order = key
+                    .as_ref()
+                    .and_then(|_| order.filter(|value| value.is_finite()));
+                Self::SetMediaGroup {
+                    asset_id,
+                    key,
+                    order,
+                }
+            }
             Self::SetMediaGroupInSelection { selection, key } => Self::SetMediaGroupInSelection {
                 selection,
                 key: group_key(key),
@@ -603,7 +609,13 @@ pub(super) fn patches(sent: &Sent, reply: &WriteReply) -> Option<Vec<(i64, Metad
                 .processed_asset_ids
                 .iter()
                 .map(|id| {
-                    let order = orders.get(id).copied().flatten();
+                    let order = summary.media_group_key.as_ref().and_then(|_| {
+                        orders
+                            .get(id)
+                            .copied()
+                            .flatten()
+                            .filter(|value| value.is_finite())
+                    });
                     (*id, group(summary.media_group_key.clone(), order))
                 })
                 .collect()
@@ -811,6 +823,85 @@ mod tests {
                 order: None,
             }
         );
+    }
+
+    #[test]
+    fn blank_or_none_group_key_clears_order_for_single_and_bulk_mutations() {
+        for key in [Some("   ".into()), None] {
+            let normalized = Mutation::SetMediaGroup {
+                asset_id: 1,
+                key,
+                order: Some(5.0),
+            }
+            .normalized();
+            assert_eq!(
+                normalized,
+                Mutation::SetMediaGroup {
+                    asset_id: 1,
+                    key: None,
+                    order: None,
+                }
+            );
+            let (_, sent) = request_of(normalized, None).unwrap();
+            let patched = patches(&sent, &WriteReply::Done).unwrap();
+            assert_eq!(patched.len(), 1);
+            assert_eq!(patched[0].1.summary.media_group_key, Some(None));
+            assert_eq!(patched[0].1.summary.media_group_order, Some(None));
+        }
+
+        // Non-finite orders are also dropped on single-asset normalization.
+        for bad_order in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(
+                Mutation::SetMediaGroup {
+                    asset_id: 1,
+                    key: Some("Trip".into()),
+                    order: Some(bad_order),
+                }
+                .normalized(),
+                Mutation::SetMediaGroup {
+                    asset_id: 1,
+                    key: Some("Trip".into()),
+                    order: None,
+                }
+            );
+        }
+
+        // Bulk group patches clear order whenever the backend returns key = None.
+        let sent = Sent::SetMediaGroups {
+            updates: vec![
+                MediaGroupUpdate {
+                    asset_id: 1,
+                    media_group_order: Some(5.0),
+                },
+                MediaGroupUpdate {
+                    asset_id: 2,
+                    media_group_order: Some(f64::NAN),
+                },
+            ],
+        };
+        let cleared = WriteReply::MediaGroupsSet(BulkMediaGroupSummary {
+            processed_asset_ids: vec![1, 2],
+            processed_assets: 2,
+            updated_assets: 2,
+            media_group_key: None,
+        });
+        let patched = patches(&sent, &cleared).unwrap();
+        assert_eq!(patched.len(), 2);
+        for (_, patch) in patched {
+            assert_eq!(patch.summary.media_group_key, Some(None));
+            assert_eq!(patch.summary.media_group_order, Some(None));
+        }
+
+        // With a non-null key, finite orders stay and non-finite orders become None.
+        let kept = WriteReply::MediaGroupsSet(BulkMediaGroupSummary {
+            processed_asset_ids: vec![1, 2],
+            processed_assets: 2,
+            updated_assets: 2,
+            media_group_key: Some("Trip".into()),
+        });
+        let patched = patches(&sent, &kept).unwrap();
+        assert_eq!(patched[0].1.summary.media_group_order, Some(Some(5.0)));
+        assert_eq!(patched[1].1.summary.media_group_order, Some(None));
     }
 
     #[test]

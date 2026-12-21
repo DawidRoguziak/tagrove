@@ -943,8 +943,8 @@ impl Render for TutorialView {
                     ),
             );
 
-        // Footer band: Skip left (hidden on last slide), 12 step dots center, Prev + Next/Finish right.
-        let skip_slot = if !shown.is_last {
+        // Footer band: Skip left (hidden on last slide), 12 step dots centered, Prev + Next/Finish right.
+        let skip_button = (!shown.is_last).then(|| {
             hooks::target(
                 Target::Control("tutorial-skip"),
                 Button::new(TUTORIAL_SKIP_ID, skip_label)
@@ -954,73 +954,70 @@ impl Render for TutorialView {
                     .theme(theme)
                     .on_click(cx.listener(|view, _, _, cx| view.dismiss(cx))),
             )
-            .into_any_element()
-        } else {
-            div().w(px(44.0)).flex_none().into_any_element()
-        };
+        });
 
-        let dots =
-            div()
-                .flex()
-                .items_center()
-                .gap(px(2.0))
-                .children((0..TUTORIAL_SLIDES.len()).map(|index| {
-                    let active = index == shown.slide_index;
-                    let handle = self.dot_focus[index].clone();
-                    let focused = focus_visible::ring_shows(&handle, window, cx);
-                    let pill_w = if active { 16.0 } else { 6.0 };
-                    let fill = if active {
-                        color(roles.accent)
-                    } else {
-                        color(roles.bg_active)
-                    };
-                    let hover_fill = if active {
-                        color(roles.accent)
-                    } else {
-                        color(roles.text_muted)
-                    };
-                    let target_id = format!("tutorial-dot-{index}");
-                    let elem_id = dot_id(index);
-                    let label = dot_labels
-                        .get(index)
-                        .cloned()
-                        .unwrap_or_else(|| SharedString::from(format!("{}", index + 1)));
-                    hooks::target(
-                        Target::Control(&target_id),
-                        div()
-                            .id(elem_id.clone())
-                            .debug_selector(move || elem_id.to_string())
-                            .role(Role::Button)
-                            .aria_label(label)
-                            .relative()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .h(px(20.0))
-                            .px(px(3.0))
-                            .rounded(px(RADII.full))
-                            .cursor_pointer()
-                            .track_focus(&handle)
-                            .when(focused, |el| {
-                                el.child(focus_ring(
-                                    FocusRing::base(tokens),
-                                    RADII.full,
-                                    RingBorder::NONE,
-                                ))
-                            })
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.go_to(index, window, cx);
-                            }))
-                            .child(
-                                div()
-                                    .w(px(pill_w))
-                                    .h(px(6.0))
-                                    .rounded(px(RADII.full))
-                                    .bg(fill)
-                                    .hover(move |style| style.bg(hover_fill)),
-                            ),
-                    )
-                }));
+        let dots = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(2.0))
+            .children((0..TUTORIAL_SLIDES.len()).map(|index| {
+                let active = index == shown.slide_index;
+                let handle = self.dot_focus[index].clone();
+                let focused = focus_visible::ring_shows(&handle, window, cx);
+                let pill_w = if active { 16.0 } else { 6.0 };
+                let fill = if active {
+                    color(roles.accent)
+                } else {
+                    color(roles.bg_active)
+                };
+                let hover_fill = if active {
+                    color(roles.accent)
+                } else {
+                    color(roles.text_muted)
+                };
+                let target_id = format!("tutorial-dot-{index}");
+                let elem_id = dot_id(index);
+                let label = dot_labels
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| SharedString::from(format!("{}", index + 1)));
+                hooks::target(
+                    Target::Control(&target_id),
+                    div()
+                        .id(elem_id.clone())
+                        .debug_selector(move || elem_id.to_string())
+                        .role(Role::Button)
+                        .aria_label(label)
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .h(px(20.0))
+                        .px(px(3.0))
+                        .rounded(px(RADII.full))
+                        .cursor_pointer()
+                        .track_focus(&handle)
+                        .when(focused, |el| {
+                            el.child(focus_ring(
+                                FocusRing::base(tokens),
+                                RADII.full,
+                                RingBorder::NONE,
+                            ))
+                        })
+                        .on_click(cx.listener(move |view, _, window, cx| {
+                            view.go_to(index, window, cx);
+                        }))
+                        .child(
+                            div()
+                                .w(px(pill_w))
+                                .h(px(6.0))
+                                .rounded(px(RADII.full))
+                                .bg(fill)
+                                .hover(move |style| style.bg(hover_fill)),
+                        ),
+                )
+            }));
 
         let prev_button = hooks::target(
             Target::Control("tutorial-prev"),
@@ -1063,14 +1060,27 @@ impl Render for TutorialView {
             .into_any_element()
         };
 
+        // Equal `flex_1()` side slots keep the step dots horizontally centered and
+        // stationary across all 12 slides regardless of Skip/Next/Get started widths.
         let footer = modal::footer_band(theme)
             .justify_between()
-            .child(skip_slot)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .justify_start()
+                    .children(skip_button),
+            )
             .child(dots)
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .items_center()
+                    .justify_end()
                     .gap(px(8.0))
                     .child(prev_button)
                     .child(primary_button),

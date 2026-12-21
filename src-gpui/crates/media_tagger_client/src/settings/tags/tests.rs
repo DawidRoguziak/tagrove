@@ -3274,3 +3274,164 @@ fn a_tag_written_is_put_where_the_modal_shows_it_by_its_id_only() {
     assert_eq!(editor.tag(), Some(&own));
     assert_eq!(editor.meta_tag_infos(), [changed, tag(101, "tall")]);
 }
+
+#[test]
+fn unicode_tag_case_folding_applies_to_rename_and_meta_tags() {
+    let mut fx = Fixture::new();
+    fx.backend
+        .on_get_tag_definition(|id| Ok(Some(row(id, "Żółw"))))
+        .on_get_tag_links(|_| {
+            Ok(TagLinks {
+                meta_tags: Vec::new(),
+                members: Vec::new(),
+            })
+        })
+        .on_set_tag_meta_tags(|tag_id, names| {
+            let meta_tags = names
+                .into_iter()
+                .enumerate()
+                .map(|(index, name)| tag(100 + index as i64, &name))
+                .collect();
+            Ok(SetTagMetaTagsSummary {
+                tag: tag(tag_id, "Żółw"),
+                meta_tags,
+                vocabulary_changed: false,
+                revision: 2,
+            })
+        });
+    fx.send(TagsCommand::Show);
+    fx.send(TagsCommand::OpenEditor(7));
+    fx.settle();
+    fx.take_calls();
+
+    // Case-only Unicode rename does nothing.
+    fx.send(TagsCommand::RenameTag(" żółw ".into()));
+    fx.settle();
+    assert!(fx.take_calls().is_empty());
+    assert!(!fx.page().tag_operation_busy());
+    assert!(fx.page().editor().unwrap().notice().is_none());
+
+    // Self-link check folds Unicode case ("żółw" == "Żółw").
+    fx.send(TagsCommand::AddMetaTag("żółw".into()));
+    fx.settle();
+    assert!(fx.take_calls().is_empty());
+    assert_eq!(
+        fx.page().editor().unwrap().notice(),
+        Some(&StatusMessage::failed(
+            EDITOR_SAVE_ERROR,
+            tag_errors::SELF_LINK,
+        ))
+    );
+
+    // Adding a Unicode meta-tag clears meta_draft via Unicode-folded same_names,
+    // deduplicates case variants, and RemoveMetaTag matches case-insensitively.
+    fx.send(TagsCommand::AddMetaTag("Łoś".into()));
+    fx.settle();
+    let meta_calls = |fx: &mut Fixture| -> Vec<Vec<String>> {
+        fx.take_calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::SetTagMetaTags {
+                    tag_id: 7,
+                    meta_tags,
+                } => Some(meta_tags),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(meta_calls(&mut fx), [vec!["łoś".to_owned()]]);
+    let editor = fx.page().editor().unwrap();
+    assert!(!editor.meta_tags_pending());
+    assert_eq!(editor.meta_tags(), ["łoś"]);
+
+    // Adding an uppercase Unicode variant is a no-op duplicate.
+    fx.send(TagsCommand::AddMetaTag("ŁOŚ".into()));
+    fx.settle();
+    assert!(fx.take_calls().is_empty());
+
+    // Removing with uppercase Unicode removes the stored lowercase meta-tag.
+    fx.send(TagsCommand::RemoveMetaTag("ŁOŚ".into()));
+    fx.settle();
+    assert_eq!(meta_calls(&mut fx), [Vec::<String>::new()]);
+    assert!(fx.page().editor().unwrap().meta_tags().is_empty());
+}
+
+#[test]
+fn merge_confirm_waits_for_fresh_from_count_when_find_tag_answers_first() {
+    let mut fx = Fixture::renaming(Some(row(9, "cat")));
+    assert_eq!(fx.page().editor().unwrap().media_count(), Some(14));
+
+    // The source tag's count changed in the database since the modal opened.
+    fx.backend.on_get_tag_definition(|id| {
+        Ok(Some(TagDefinitionRow {
+            media_count: 25,
+            ..row(id, "dana")
+        }))
+    });
+    fx.send(TagsCommand::RenameTag("cat".into()));
+    assert_eq!(fx.executor.pending(), 2, "FindTag and GetDefinition queued");
+
+    // Task 0 is FindTag; answering it first must NOT open merge_confirm with stale 14.
+    assert!(fx.executor.run_nth(0));
+    fx.driver.pump();
+    assert!(
+        fx.page().merge_confirm().is_none(),
+        "waits for refreshed source media_count"
+    );
+    assert!(fx.page().tag_operation_busy());
+
+    // Now GetDefinition answers with 25: merge_confirm opens with the fresh count.
+    assert!(fx.executor.run_nth(0));
+    fx.driver.pump();
+    assert_eq!(
+        fx.page().merge_confirm(),
+        Some(MergeConfirm {
+            from: "dana".into(),
+            from_count: 25,
+            to: "cat".into(),
+            to_count: 18,
+        })
+    );
+
+    // Reverse order: GetDefinition answers first, then FindTag.
+    fx.send(TagsCommand::CancelTagMerge);
+    fx.backend.on_get_tag_definition(|id| {
+        Ok(Some(TagDefinitionRow {
+            media_count: 31,
+            ..row(id, "dana")
+        }))
+    });
+    fx.send(TagsCommand::RenameTag("cat".into()));
+    assert_eq!(fx.executor.pending(), 2);
+    assert!(fx.executor.run_nth(1), "GetDefinition runs first");
+    fx.driver.pump();
+    assert!(fx.page().merge_confirm().is_none());
+    assert!(fx.executor.run_nth(0), "FindTag runs second");
+    fx.driver.pump();
+    assert_eq!(
+        fx.page().merge_confirm(),
+        Some(MergeConfirm {
+            from: "dana".into(),
+            from_count: 31,
+            to: "cat".into(),
+            to_count: 18,
+        })
+    );
+
+    // If GetDefinition fails while waiting after FindTag, the operation aborts cleanly.
+    fx.send(TagsCommand::CancelTagMerge);
+    fx.backend
+        .on_get_tag_definition(|_| Err(BackendError::rejected("disk")));
+    fx.send(TagsCommand::RenameTag("cat".into()));
+    assert!(fx.executor.run_nth(0), "FindTag");
+    fx.driver.pump();
+    assert!(fx.page().tag_operation_busy());
+    assert!(fx.executor.run_nth(0), "GetDefinition fails");
+    fx.driver.pump();
+    assert!(fx.page().merge_confirm().is_none());
+    assert!(!fx.page().tag_operation_busy());
+    assert_eq!(
+        fx.page().editor().unwrap().notice(),
+        Some(&StatusMessage::failed(RENAME_TAG_ERROR, "disk"))
+    );
+}

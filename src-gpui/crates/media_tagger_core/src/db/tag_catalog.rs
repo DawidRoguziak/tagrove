@@ -464,7 +464,9 @@ pub fn set_tag_meta_tags(
                 meta_ids.push(meta_id);
             }
         }
-        define_tag_in_tx(tx, tag_id)?;
+        if !meta_ids.is_empty() {
+            define_tag_in_tx(tx, tag_id)?;
+        }
 
         let mut before = {
             let mut stmt =
@@ -485,6 +487,24 @@ pub fn set_tag_meta_tags(
         before.sort_unstable();
         let mut after = meta_ids;
         after.sort_unstable();
+        if after.is_empty() && !before.is_empty() {
+            // Removing the last meta-tag from an asset-backed tag that has no
+            // category, colours, icon, or remaining incoming link drops the
+            // all-NULL tag_meta row so it does not linger as an empty definition.
+            // Zero-asset defined tags keep their tag_meta row so they survive
+            // orphan cleanup.
+            tx.prepare_cached(
+                "DELETE FROM tag_meta
+                 WHERE tag_id = ?1
+                   AND category_id IS NULL
+                   AND text_color IS NULL
+                   AND bg_color IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM tag_icons WHERE tag_id = ?1)
+                   AND NOT EXISTS (SELECT 1 FROM tag_links WHERE meta_tag_id = ?1)
+                   AND EXISTS (SELECT 1 FROM asset_tags WHERE tag_id = ?1)",
+            )?
+            .execute(params![tag_id])?;
+        }
         let revision = if before == after {
             current_library_revision(tx)?
         } else {
@@ -1229,18 +1249,83 @@ mod tests {
         assert_eq!(tag_id_by_name(&conn, "new").unwrap(), None);
         assert_eq!(revision(&conn), revision_before);
 
-        // Removing the links leaves the created meta-tags defined.
+        // Removing the links leaves the created meta-tags defined while the
+        // originally undefined asset-backed tag is no longer pinned by an
+        // empty tag_meta row once its last asset is removed.
         set_tag_meta_tags(&mut conn, dana, &[]).unwrap();
         set_tag_meta_tags(&mut conn, blond, &[]).unwrap();
         set_asset_tags(&conn, a, &[]).unwrap();
         sweep(&conn);
         assert_eq!(
             list_tags_page(&conn, "", 0, 10).unwrap().names(),
-            ["blond", "dana", "light", "person"]
+            ["blond", "light", "person"]
         );
         assert_eq!(
             error_text(set_tag_meta_tags(&mut conn, 999, &[])),
             tag_errors::TAG_NOT_FOUND
+        );
+    }
+
+    #[test]
+    fn empty_meta_tags_do_not_leave_an_all_null_tag_meta_row_on_an_undefined_tag() {
+        let mut conn = open();
+        let a = asset(&conn, "/m/a.jpg");
+        set_asset_tags(&conn, a, &tags(&["cat", "styled"])).unwrap();
+        let cat = tag(&conn, "cat");
+        let styled = tag(&conn, "styled");
+        let has_tag_meta = |conn: &Connection, id: i64| -> bool {
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM tag_meta WHERE tag_id = ?1)",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+
+        // Saving an empty list on an undefined tag creates no tag_meta row.
+        let before = revision(&conn);
+        let noop = set_tag_meta_tags(&mut conn, cat, &[]).unwrap();
+        assert_eq!(noop.revision, before);
+        assert!(!has_tag_meta(&conn, cat));
+
+        // Adding a meta-tag defines the tag and bumps the revision; removing
+        // that last meta-tag removes the all-NULL tag_meta row again.
+        let linked = set_tag_meta_tags(&mut conn, cat, &tags(&["blond"])).unwrap();
+        assert!(linked.revision > before);
+        assert!(has_tag_meta(&conn, cat));
+        let cleared = set_tag_meta_tags(&mut conn, cat, &[]).unwrap();
+        assert!(cleared.revision > linked.revision);
+        assert!(!has_tag_meta(&conn, cat));
+        let meta_row: (Option<i64>, Option<i64>, Option<i64>, Option<i64>) = conn
+            .query_row(
+                "SELECT tm.tag_id, tm.category_id, tm.text_color, tm.bg_color
+                 FROM tags t LEFT JOIN tag_meta tm ON tm.tag_id = t.id
+                 WHERE t.name = 'cat'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(meta_row, (None, None, None, None));
+
+        // A tag with a real definition (style/category/icon) keeps its tag_meta row
+        // when its last meta-tag is removed.
+        update_tag_style(&mut conn, styled, Some(0xff0000ff), None).unwrap();
+        set_tag_meta_tags(&mut conn, styled, &tags(&["blond"])).unwrap();
+        set_tag_meta_tags(&mut conn, styled, &[]).unwrap();
+        assert!(has_tag_meta(&conn, styled));
+
+        // An explicitly created zero-asset tag also keeps its tag_meta row after
+        // adding and removing a meta-tag so it survives orphan cleanup.
+        let manual = create_tag(&mut conn, "manual", None).unwrap().id;
+        set_tag_meta_tags(&mut conn, manual, &tags(&["blond"])).unwrap();
+        set_tag_meta_tags(&mut conn, manual, &[]).unwrap();
+        assert!(has_tag_meta(&conn, manual));
+
+        set_asset_tags(&conn, a, &[]).unwrap();
+        sweep(&conn);
+        assert_eq!(
+            list_tags_page(&conn, "", 0, 10).unwrap().names(),
+            ["blond", "manual", "styled"]
         );
     }
 

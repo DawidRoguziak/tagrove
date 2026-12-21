@@ -110,6 +110,8 @@ pub struct VideoParts {
     pub volume_focus: FocusHandle,
     pub rate_focus: FocusHandle,
     pub fullscreen_focus: FocusHandle,
+    /// Container focus handle for the open speed menu (keeps Tab contained inside).
+    pub rate_menu_focus: FocusHandle,
     pub rate_entries: Vec<FocusHandle>,
     pub seek_drag: media_tagger_client::lightbox::video::SliderDrag,
     /// Pointer hover fraction (`0.0..=1.0`) along the seekbar track so the seekbar
@@ -150,6 +152,7 @@ impl VideoParts {
             volume_focus: stop(cx),
             rate_focus: stop(cx),
             fullscreen_focus: stop(cx),
+            rate_menu_focus: cx.focus_handle(),
             rate_entries: PLAYBACK_RATES.iter().map(|_| stop(cx)).collect(),
             seek_drag: Default::default(),
             seek_hover: None,
@@ -476,16 +479,6 @@ impl LightboxView {
             return;
         }
         self.video.rate_menu_by_pointer = pointer;
-        let view = cx.entity().downgrade();
-        self.video.rate_menu = Some(layers::register(
-            LayerOptions::nonmodal(move |window, cx| {
-                view.update(cx, |view, cx| view.close_rate_menu(window, cx))
-                    .ok();
-            }),
-            window,
-            cx,
-        ));
-        self.drive_rate_presence(true, window, cx);
         // The entry of the rate that plays has the focus, as the popover takes it.
         let rate = self
             .video
@@ -499,8 +492,74 @@ impl LightboxView {
             .position(|choice| (choice - rate).abs() < 0.001)
             .unwrap_or(2);
         let entry = self.video.rate_entries[index].clone();
+        let view = cx.entity().downgrade();
+        let mut options =
+            LayerOptions::modal(self.video.rate_menu_focus.clone(), move |window, cx| {
+                view.update(cx, |view, cx| view.close_rate_menu(window, cx))
+                    .ok();
+            });
+        options.initial_focus = Some(entry.clone());
+        self.video.rate_menu = Some(layers::register(options, window, cx));
+        self.drive_rate_presence(true, window, cx);
         window.focus(&entry, cx);
         cx.notify();
+    }
+
+    /// ArrowUp / ArrowDown / Home / End navigate the open speed menu's options
+    /// (wrapping at both ends for arrows), Enter / Space pick the focused option and
+    /// close the menu, Escape is handled by the layer stack, and Tab / Shift+Tab stay
+    /// trapped inside the modal menu container.
+    fn rate_menu_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.rate_menu_open() || event.keystroke.modifiers.modified() {
+            return;
+        }
+        let len = self.video.rate_entries.len();
+        if len == 0 {
+            return;
+        }
+        let current = self
+            .video
+            .rate_entries
+            .iter()
+            .position(|entry| entry.is_focused(window));
+        match event.keystroke.key.as_str() {
+            "down" => {
+                let next = current.map_or(0, |index| (index + 1) % len);
+                cx.stop_propagation();
+                let target = self.video.rate_entries[next].clone();
+                window.focus(&target, cx);
+                cx.notify();
+            }
+            "up" => {
+                let next = current.map_or(len - 1, |index| (index + len - 1) % len);
+                cx.stop_propagation();
+                let target = self.video.rate_entries[next].clone();
+                window.focus(&target, cx);
+                cx.notify();
+            }
+            "home" => {
+                cx.stop_propagation();
+                let target = self.video.rate_entries[0].clone();
+                window.focus(&target, cx);
+                cx.notify();
+            }
+            "end" => {
+                cx.stop_propagation();
+                let target = self.video.rate_entries[len - 1].clone();
+                window.focus(&target, cx);
+                cx.notify();
+            }
+            "enter" | "space" => {
+                if let Some(index) = current {
+                    cx.stop_propagation();
+                    if !event.is_held {
+                        self.video_control(vec![PlayerCommand::SetRate(PLAYBACK_RATES[index])], cx);
+                        self.close_rate_menu_by(false, window, cx);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Closes the speed menu; the focus goes back to its button if it was inside.
@@ -532,24 +591,22 @@ impl LightboxView {
         let Some(layer) = self.video.rate_menu.take() else {
             return false;
         };
+        let active = self.is_open();
         let pointer = pointer || std::mem::take(&mut self.video.rate_menu_by_pointer);
-        let inside = self
-            .video
-            .rate_entries
-            .iter()
-            .any(|entry| entry.is_focused(window));
-        layers::release(
-            layer,
-            inside.then(|| {
-                if pointer {
-                    self.video.player_focus.clone()
-                } else {
-                    self.video.rate_focus.clone()
-                }
-            }),
-            window,
-            cx,
-        );
+        let inside = self.video.rate_menu_focus.contains_focused(window, cx);
+        let restore = (active && inside).then(|| {
+            if pointer {
+                self.video.player_focus.clone()
+            } else {
+                self.video.rate_focus.clone()
+            }
+        });
+        if let Some(target) = &restore {
+            window.focus(target, cx);
+        } else if inside {
+            layers::focus_root(window, cx);
+        }
+        layers::release(layer, restore, window, cx);
         true
     }
 
@@ -1456,6 +1513,9 @@ impl LightboxView {
             .id(VIDEO_RATE_MENU_SELECTOR)
             .when(open, |menu| {
                 menu.debug_selector(|| VIDEO_RATE_MENU_SELECTOR.to_owned())
+                    .track_focus(&self.video.rate_menu_focus)
+                    .on_key_down(cx.listener(Self::rate_menu_key))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .occlude()
             })
             .role(Role::Menu)

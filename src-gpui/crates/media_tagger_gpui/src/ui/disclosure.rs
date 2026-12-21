@@ -158,6 +158,14 @@ impl DisclosureState {
         self.measured_height.clone()
     }
 
+    /// Focus handle for the collapsible panel subtree. Custom collapsible containers driven
+    /// by a [`DisclosureState`] must attach `.track_focus(state.panel_focus())` to their
+    /// collapsing panel so [`Self::set_open`] can evacuate focus and mark the subtree inert
+    /// during the `110ms` exit transition.
+    pub fn panel_focus(&self) -> &FocusHandle {
+        &self.panel_focus
+    }
+
     /// Immediately settles the disclosure in `open` without animating or signaling
     /// `Busy::UiTransition` (used on `0ms` asset switches in the Lightbox).
     pub fn reset(&mut self, open: bool, cx: &mut Context<Self>) {

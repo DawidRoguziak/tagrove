@@ -245,14 +245,7 @@ pub fn register(options: LayerOptions, window: &mut Window, cx: &mut App) -> Lay
         },
     );
     if options.modal {
-        window.on_next_frame(move |window, cx| {
-            if cx
-                .try_global::<UiLayers>()
-                .is_some_and(|layers| layers.stack.initial_focus_due(id))
-            {
-                focus_initial(id, window, cx);
-            }
-        });
+        schedule_initial_focus(id, true, window);
     }
     window.refresh();
     id
@@ -286,8 +279,10 @@ pub fn release(id: LayerId, restore_focus: Option<FocusHandle>, window: &mut Win
         let focus_kept = window
             .focused(cx)
             .is_some_and(|focused| is_rendered(&focused, window, cx));
+        let explicit_inert = inert_containers(cx);
         let target_usable = target.as_ref().is_some_and(|target| {
             is_rendered(target, window, cx)
+                && !is_in_inert(target, &explicit_inert, window)
                 && match layers.stack.top_modal() {
                     // A modal makes everything outside it inert.
                     Some(modal) => layers
@@ -365,7 +360,79 @@ pub fn dismiss_top(window: &mut Window, cx: &mut App) -> bool {
     }
 }
 
-/// The focus goes to a layer's designated element, its first tab stop, or itself.
+/// Schedules [`focus_initial`] for a newly registered modal.
+///
+/// In real GPUI, `Window::on_next_frame` callbacks run at the start of the next frame,
+/// *before* `Window::draw` paints the dirty window — whereas on the test platform
+/// `run_until_parked` draws before `simulate_next_frame`. When a modal is registered
+/// outside `draw` (e.g. from a click handler or observer), its container and
+/// `initial_focus` are not in the dispatch tree until that frame finishes drawing.
+/// Defer by one frame when they are not rendered yet, and on that deferred frame keep
+/// focus untouched if the caller or user already placed it on a rendered, non-inert
+/// element inside the modal.
+fn schedule_initial_focus(id: LayerId, allow_defer: bool, window: &mut Window) {
+    window.on_next_frame(move |window, cx| {
+        let due = cx
+            .try_global::<UiLayers>()
+            .is_some_and(|layers| layers.stack.initial_focus_due(id));
+        if !due {
+            return;
+        }
+        if allow_defer && initial_focus_pending_render(id, window, cx) {
+            schedule_initial_focus(id, false, window);
+            return;
+        }
+        if !allow_defer && focus_already_in_modal(id, window, cx) {
+            return;
+        }
+        focus_initial(id, window, cx);
+    });
+}
+
+/// Whether the modal's container or designated `initial_focus` has not been drawn into
+/// the window's dispatch tree yet.
+fn initial_focus_pending_render(id: LayerId, window: &Window, cx: &App) -> bool {
+    let Some(entry) = cx
+        .try_global::<UiLayers>()
+        .and_then(|layers| layers.entries.get(&id))
+    else {
+        return false;
+    };
+    entry
+        .container
+        .as_ref()
+        .is_some_and(|container| !is_rendered(container, window, cx))
+        || entry
+            .initial_focus
+            .as_ref()
+            .is_some_and(|initial| !is_rendered(initial, window, cx))
+}
+
+/// Whether focus is already on a rendered, non-inert element inside `id`'s container
+/// (or on the container itself).
+fn focus_already_in_modal(id: LayerId, window: &Window, cx: &mut App) -> bool {
+    let Some(focused) = window.focused(cx) else {
+        return false;
+    };
+    let Some(container) = cx
+        .try_global::<UiLayers>()
+        .and_then(|layers| layers.entries.get(&id))
+        .and_then(|entry| entry.container.clone())
+    else {
+        return false;
+    };
+    if focused != container && !container.contains(&focused, window) {
+        return false;
+    }
+    if !is_rendered(&focused, window, cx) {
+        return false;
+    }
+    let mut inert = inert_containers(cx);
+    inert.extend(fading_containers(window, cx));
+    !is_in_inert(&focused, &inert, window)
+}
+
+/// The focus goes to a layer's designated element, its first non-inert tab stop, or itself.
 fn focus_initial(id: LayerId, window: &mut Window, cx: &mut App) {
     let Some(entry) = cx
         .try_global::<UiLayers>()
@@ -374,22 +441,38 @@ fn focus_initial(id: LayerId, window: &mut Window, cx: &mut App) {
         return;
     };
     let (container, initial) = (entry.container.clone(), entry.initial_focus.clone());
-    if let Some(initial) = initial.filter(|initial| is_rendered(initial, window, cx)) {
+    let mut inert = inert_containers(cx);
+    inert.extend(fading_containers(window, cx));
+    if let Some(initial) = initial
+        .filter(|initial| is_rendered(initial, window, cx) && !is_in_inert(initial, &inert, window))
+    {
         window.focus(&initial, cx);
         return;
     }
     let Some(container) = container else {
         return;
     };
-    // The container is no tab stop: the next one after it is its first.
+    // The container is no tab stop: walk forward to its first tab stop that is neither
+    // outside the container nor inside an inert/fading subtree (consistent with `walk_tab_stops`).
     window.focus(&container, cx);
-    window.focus_next(cx);
-    let inside = window
-        .focused(cx)
-        .is_some_and(|focused| focused != container && container.contains(&focused, window));
-    if !inside {
-        window.focus(&container, cx);
+    let mut seen = Vec::new();
+    loop {
+        window.focus_next(cx);
+        let Some(focused) = window.focused(cx) else {
+            break;
+        };
+        if focused != container
+            && container.contains(&focused, window)
+            && !is_in_inert(&focused, &inert, window)
+        {
+            return;
+        }
+        if seen.contains(&focused) {
+            break;
+        }
+        seen.push(focused);
     }
+    window.focus(&container, cx);
 }
 
 /// The containers of released modals that the last frame still drew: dialogs that fade
@@ -457,6 +540,12 @@ fn inert_containers(cx: &App) -> Vec<FocusHandle> {
         .unwrap_or_default()
 }
 
+fn is_in_inert(handle: &FocusHandle, inert: &[FocusHandle], window: &Window) -> bool {
+    inert
+        .iter()
+        .any(|container| container == handle || container.contains(handle, window))
+}
+
 /// Inside a modal the focus wraps from its last tab stop to its first and back, and
 /// comes back into it from anywhere outside. Without a modal the tab stops of a dialog
 /// that fades out are passed over. Any container marked `inert` (e.g. a collapsing
@@ -488,10 +577,7 @@ fn walk_tab_stops(forward: bool, window: &mut Window, cx: &mut App) {
             let Some(focused) = window.focused(cx) else {
                 return;
             };
-            let inert = fading
-                .iter()
-                .any(|container| container == &focused || container.contains(&focused, window));
-            if !inert {
+            if !is_in_inert(&focused, &fading, window) {
                 return;
             }
             if seen.contains(&focused) {
@@ -514,10 +600,10 @@ fn walk_tab_stops(forward: bool, window: &mut Window, cx: &mut App) {
         let Some(focused) = window.focused(cx) else {
             break;
         };
-        let in_inert = explicit_inert
-            .iter()
-            .any(|inert| inert == &focused || inert.contains(&focused, window));
-        if focused != container && container.contains(&focused, window) && !in_inert {
+        if focused != container
+            && container.contains(&focused, window)
+            && !is_in_inert(&focused, &explicit_inert, window)
+        {
             return;
         }
         if seen.contains(&focused) {

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-05
 - Areas: data safety, backup format, tags, interface
-- Related: [data safety and portability](../subsystems/data-safety-and-portability.md), [database](../subsystems/database.md), [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), plan [tags v2](../plans/tags-v2/README.md) (stage 5), [ADR 0076](0076-tag-definitions-schema-version-4-and-the-orphan-rule.md), [ADR 0077](0077-tag-definitions-on-the-backend-port.md), [ADR 0081](0081-tag-icons-are-32-px.md) (supersedes the size)
+- Related: [data safety and portability](../subsystems/data-safety-and-portability.md), [database](../subsystems/database.md), [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), plan tags v2 (stage 5; removed, in Git history), [ADR 0076](0076-tag-definitions-schema-version-4-and-the-orphan-rule.md), [ADR 0077](0077-tag-definitions-on-the-backend-port.md), [ADR 0081](0081-tag-icons-are-32-px.md) (supersedes the size)
 
 ## Context
 

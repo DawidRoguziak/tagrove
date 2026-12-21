@@ -3,7 +3,7 @@
 - Status: Accepted; carried out to the end by plan tooling-in-rust (stage 7 removed `package.json`, `bun.lock`, `bunfig.toml`, `biome.json`, `.nvmrc` and the last JavaScript; `lint` and `format:check` went with Biome); its D6 "protected list of `CLAUDE.md`" superseded by [0087](0087-agent-configuration-is-local-and-not-versioned.md) (the list is in `docs/architecture/system-overview.md`)
 - Date: 2026-12-06
 - Areas: developer tooling, build, tests, packaging
-- Related: [plan](../plans/tooling-in-rust/README.md), [setup and build](../development/setup-and-build.md#cargo-xtask), [testing](../development/testing.md#developer-commands), [ADR 0060](0060-one-cargo-workspace-with-the-core-in-src-gpui.md), [ADR 0061](0061-packages-ship-the-gpui-binary-with-git-sources-in-the-flatpak.md) (its "`package.json` carries the same value" superseded by D10), [ADR 0065](0065-test-build-profile-consolidated-test-binaries-and-nextest.md), [ADR 0073](0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md), [ADR 0087](0087-agent-configuration-is-local-and-not-versioned.md)
+- Related: plan tooling-in-rust (removed; in Git history), [setup and build](../development/setup-and-build.md#cargo-xtask), [testing](../development/testing.md#developer-commands), [ADR 0060](0060-one-cargo-workspace-with-the-core-in-src-gpui.md), [ADR 0061](0061-packages-ship-the-gpui-binary-with-git-sources-in-the-flatpak.md) (its "`package.json` carries the same value" superseded by D10), [ADR 0065](0065-test-build-profile-consolidated-test-binaries-and-nextest.md), [ADR 0073](0073-mutation-testing-only-inside-a-bubblewrap-sandbox.md), [ADR 0087](0087-agent-configuration-is-local-and-not-versioned.md)
 
 ## Context
 

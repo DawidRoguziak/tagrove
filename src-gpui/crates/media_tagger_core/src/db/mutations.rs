@@ -407,7 +407,7 @@ fn run_favorite_update_chunk(
     tx: &rusqlite::Transaction<'_>,
     is_favorite: bool,
     chunk: &[i64],
-) -> anyhow::Result<()> {
+) -> anyhow::Result<usize> {
     use std::fmt::Write as _;
     let mut sql = String::from("UPDATE assets SET is_favorite = ?1 WHERE id IN (");
     for idx in 0..chunk.len() {
@@ -425,20 +425,19 @@ fn run_favorite_update_chunk(
         0
     }));
     values.extend(chunk.iter().copied().map(rusqlite::types::Value::Integer));
-    stmt.execute(rusqlite::params_from_iter(values))?;
-    Ok(())
+    Ok(stmt.execute(rusqlite::params_from_iter(values))?)
 }
 
 /// Set-based ranged favorite toggle matching [`toggle_assets_favorite_bulk_in_tx`]:
 /// sets every existing asset in `asset_ids` to favorite unless all already are,
-/// in which case all are cleared. Returns `(processed_count, is_favorite, revision)`.
+/// in which case all are cleared. Returns `(processed_count, updated_count, is_favorite, revision)`.
 pub(crate) fn toggle_selection_favorite_in_tx(
     tx: &rusqlite::Transaction<'_>,
     asset_ids: &[i64],
-) -> anyhow::Result<(usize, bool, i64)> {
+) -> anyhow::Result<(usize, usize, bool, i64)> {
     let mut sorted: Vec<i64> = asset_ids.iter().copied().filter(|&id| id > 0).collect();
     if sorted.is_empty() {
-        return Ok((0, false, current_library_revision(tx)?));
+        return Ok((0, 0, false, current_library_revision(tx)?));
     }
     sorted.sort_unstable();
     sorted.dedup();
@@ -485,6 +484,7 @@ pub(crate) fn toggle_selection_favorite_in_tx(
         any_unfavorited |= unfav;
     }
 
+    let mut updated = 0usize;
     let is_favorite = any_unfavorited;
     let revision = if processed == 0 {
         current_library_revision(tx)?
@@ -495,15 +495,28 @@ pub(crate) fn toggle_selection_favorite_in_tx(
                  WHERE id BETWEEN ?2 AND ?3 AND is_favorite != ?1",
             )?;
             for &(lo, hi) in &ranges {
-                range_update.execute(params![is_favorite, lo, hi])?;
+                updated += range_update.execute(params![is_favorite, lo, hi])?;
             }
         }
         for chunk in sparse.chunks(FAVORITE_BATCH_CHUNK_SIZE) {
-            run_favorite_update_chunk(tx, is_favorite, chunk)?;
+            updated += run_favorite_update_chunk(tx, is_favorite, chunk)?;
         }
         bump_scoped_revision(tx, &["favorites".into()])?
     };
-    Ok((processed, is_favorite, revision))
+    Ok((processed, updated, is_favorite, revision))
+}
+
+fn normalize_media_group_key(media_group_key: Option<&str>) -> Option<&str> {
+    media_group_key
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+fn normalize_media_group_order(
+    media_group_key: Option<&str>,
+    media_group_order: Option<f64>,
+) -> Option<f64> {
+    media_group_key.and(media_group_order.filter(|value| value.is_finite()))
 }
 
 pub fn set_asset_media_group(
@@ -512,6 +525,8 @@ pub fn set_asset_media_group(
     media_group_key: Option<&str>,
     media_group_order: Option<f64>,
 ) -> anyhow::Result<()> {
+    let media_group_key = normalize_media_group_key(media_group_key);
+    let media_group_order = normalize_media_group_order(media_group_key, media_group_order);
     conn.execute(
         "UPDATE assets SET media_group_key = ?1, media_group_order = ?2,
           media_group_key_normalized = CASE
@@ -530,6 +545,8 @@ pub fn set_asset_media_group_with_revision(
     media_group_key: Option<&str>,
     media_group_order: Option<f64>,
 ) -> anyhow::Result<i64> {
+    let media_group_key = normalize_media_group_key(media_group_key);
+    let media_group_order = normalize_media_group_order(media_group_key, media_group_order);
     retry_immediate_transaction(conn, |tx| {
         tx.execute(
             "UPDATE assets SET media_group_key = ?1, media_group_order = ?2,
@@ -565,6 +582,7 @@ pub(crate) fn set_assets_media_group_bulk_in_tx(
     updates: &[(i64, Option<f64>)],
     media_group_key: Option<&str>,
 ) -> anyhow::Result<(Vec<i64>, usize)> {
+    let media_group_key = normalize_media_group_key(media_group_key);
     let mut processed_assets = Vec::new();
     let mut updated_assets = 0usize;
     let mut sort_keys = DeferredSortKeys::begin(tx)?;
@@ -594,8 +612,9 @@ pub(crate) fn set_assets_media_group_bulk_in_tx(
             continue;
         };
 
+        let media_group_order = normalize_media_group_order(media_group_key, *media_group_order);
         processed_assets.push(*asset_id);
-        if current_key.as_deref() == media_group_key && current_order == *media_group_order {
+        if current_key.as_deref() == media_group_key && current_order == media_group_order {
             continue;
         }
 
@@ -654,6 +673,7 @@ pub(crate) fn set_selection_media_group_with(
     media_group_key: Option<&str>,
     rebuild_indexes: Option<bool>,
 ) -> anyhow::Result<(usize, usize)> {
+    let media_group_key = normalize_media_group_key(media_group_key);
     tx.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS selection_group_ids(
            id INTEGER PRIMARY KEY, group_order REAL

@@ -60,6 +60,8 @@ pub struct Button {
     icon_half_turn: bool,
     icon_heavy: bool,
     full_width: bool,
+    truncate: bool,
+    max_width: Option<f32>,
     inert: bool,
     tooltip: Option<TooltipContent>,
     tooltip_placement: TooltipPlacement,
@@ -100,6 +102,8 @@ impl Button {
             icon_half_turn: false,
             icon_heavy: false,
             full_width: false,
+            truncate: false,
+            max_width: None,
             inert: false,
             tooltip: None,
             tooltip_placement: TooltipPlacement::Bottom,
@@ -220,6 +224,19 @@ impl Button {
     /// A text button as wide as its container (`w-full justify-center`).
     pub fn full_width(mut self, full_width: bool) -> Self {
         self.full_width = full_width;
+        self
+    }
+
+    /// Truncates an overflowing text label with an ellipsis (`…`) instead of expanding
+    /// the button beyond its parent or [`Self::max_width`].
+    pub fn truncate(mut self, truncate: bool) -> Self {
+        self.truncate = truncate;
+        self
+    }
+
+    /// Caps the button's width in CSS pixels (typically paired with [`Self::truncate`]).
+    pub fn max_width(mut self, max_width: f32) -> Self {
+        self.max_width = Some(max_width);
         self
     }
 
@@ -574,6 +591,10 @@ impl RenderOnce for Button {
             .shadow(shadows)
             .opacity(rest.opacity)
             .when(self.full_width, |button| button.w_full())
+            .when(self.truncate, |button| button.min_w_0().max_w_full())
+            .when_some(self.max_width, |button, max_width| {
+                button.max_w(px(max_width))
+            })
             .when_some(self.aria_label.clone(), |button, label| {
                 button.aria_label(label)
             })
@@ -618,7 +639,11 @@ impl RenderOnce for Button {
                             }),
                     )
                 })
-                .child(label)
+                .child(if self.truncate {
+                    div().min_w_0().truncate().child(label).into_any_element()
+                } else {
+                    label.into_any_element()
+                })
                 .when_some(self.trailing_icon, |button, (icon, size)| {
                     button.child(
                         Icon::new(icon)

@@ -461,15 +461,16 @@ impl DuplicateResolver {
     }
 
     /// "Generate UUID": the draft becomes `uuid` with the extension of the file's
-    /// current name. Nothing is staged and a staged rename keeps its name. Returns the
-    /// new draft.
+    /// current name. Updates an already-staged rename (consistent with
+    /// [`Self::rename`]), without staging an unstaged asset or replacing a staged
+    /// delete. Returns the new draft.
     pub fn generate_name(&mut self, asset_id: i64, current_name: &str, uuid: &str) -> String {
         let extension = match current_name.rfind('.') {
             Some(dot) if dot > 0 => &current_name[dot..],
             _ => "",
         };
         let name = format!("{uuid}{extension}");
-        self.names.insert(asset_id, name.clone());
+        self.rename(asset_id, &name);
         name
     }
 
@@ -948,6 +949,66 @@ mod tests {
         assert_eq!(form.generate_name(2, "plain", "u"), "u");
         assert!(!form.has_changes());
         assert_eq!(form.rename_value(&groups[0].assets[0]), "u.jpg");
+    }
+
+    #[test]
+    fn generate_name_updates_already_staged_rename_and_bumps_revision() {
+        let groups = vec![group(
+            "dup.png",
+            vec![asset(1, "/a/dup.png"), asset(2, "/b/dup.png")],
+        )];
+        let mut form = DuplicateResolver::new();
+        form.reset(&groups);
+
+        form.rename(1, "custom-name.png");
+        form.queue_rename(1);
+        assert_eq!(
+            form.staged(1),
+            Some(&DuplicateAction::Rename {
+                next_file_name: "custom-name.png".to_owned(),
+            })
+        );
+
+        let rev_before = form.revision();
+        let generated = form.generate_name(1, "dup.png", "11111111-2222-4333-8444-555555555555");
+        assert_eq!(generated, "11111111-2222-4333-8444-555555555555.png");
+        assert!(form.revision() > rev_before);
+        assert_eq!(form.rename_value(&groups[0].assets[0]), generated);
+        assert_eq!(
+            form.staged(1),
+            Some(&DuplicateAction::Rename {
+                next_file_name: generated.clone(),
+            })
+        );
+
+        // Save payload carries the generated UUID, not the stale staged custom name.
+        form.toggle_delete(2);
+        let batch = build_batch(7, &groups, &form.staged_changes()).expect("valid batch");
+        assert_eq!(
+            batch.changes,
+            [
+                DuplicateResolutionChangeInput::Rename {
+                    asset_id: 1,
+                    expected_path: "/a/dup.png".into(),
+                    expected_record_version: 11,
+                    new_file_name: generated,
+                },
+                DuplicateResolutionChangeInput::Delete {
+                    asset_id: 2,
+                    expected_path: "/b/dup.png".into(),
+                    expected_record_version: 12,
+                },
+            ]
+        );
+
+        // Generating a name on a row staged for delete leaves the delete intact and
+        // does not bump revision.
+        let rev_before_delete_gen = form.revision();
+        let generated_del =
+            form.generate_name(2, "dup.png", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+        assert_eq!(generated_del, "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.png");
+        assert_eq!(form.revision(), rev_before_delete_gen);
+        assert_eq!(form.staged(2), Some(&DuplicateAction::Delete));
     }
 
     #[test]

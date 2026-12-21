@@ -500,6 +500,11 @@ impl TagEditor {
 
     fn key(&mut self, key: ComboboxKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let (handled, effects) = self.combobox.key(key);
+        if handled && matches!(key, ComboboxKey::Up | ComboboxKey::Down) {
+            if let Some(index) = self.combobox.active() {
+                self.suggestions_scroll.handle.scroll_to_item(index);
+            }
+        }
         self.run(effects, window, cx);
         handled
     }

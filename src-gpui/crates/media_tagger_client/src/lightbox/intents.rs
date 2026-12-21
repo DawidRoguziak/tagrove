@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crate::library::normalize_tags;
+use crate::library::{normalize_tags, Ticket};
 
 /// Where a write of the lightbox stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -210,7 +210,8 @@ pub(super) struct PendingWrites<T> {
 struct Entry<T> {
     epoch: u64,
     count: usize,
-    failed: bool,
+    latest: Ticket,
+    latest_failed: Option<bool>,
     value: Option<T>,
 }
 
@@ -237,10 +238,12 @@ impl<T> PendingWrites<T> {
             .and_then(|entry| entry.value.as_ref())
     }
 
-    pub fn start(&mut self, asset_id: i64, epoch: u64, value: Option<T>) {
+    pub fn start(&mut self, asset_id: i64, epoch: u64, ticket: Ticket, value: Option<T>) {
         match self.entries.get_mut(&asset_id) {
             Some(entry) if entry.epoch == epoch => {
                 entry.count += 1;
+                entry.latest = ticket;
+                entry.latest_failed = None;
                 entry.value = value;
             }
             _ => {
@@ -249,7 +252,8 @@ impl<T> PendingWrites<T> {
                     Entry {
                         epoch,
                         count: 1,
-                        failed: false,
+                        latest: ticket,
+                        latest_failed: None,
                         value,
                     },
                 );
@@ -257,9 +261,17 @@ impl<T> PendingWrites<T> {
         }
     }
 
-    /// The settled state after the asset's last pending write, otherwise `None`. A
-    /// write of another identity epoch settles on its own and releases nothing.
-    pub fn finish(&mut self, asset_id: i64, epoch: u64, failed: bool) -> Option<WriteState> {
+    /// The settled state after the asset's last pending write, otherwise `None`.
+    /// Reflects the outcome of the latest queued write for the asset rather than
+    /// sticking on an earlier superseded failure. A write of another identity epoch
+    /// settles on its own and releases nothing.
+    pub fn finish(
+        &mut self,
+        asset_id: i64,
+        epoch: u64,
+        ticket: Ticket,
+        failed: bool,
+    ) -> Option<WriteState> {
         let settled = |failed| {
             Some(if failed {
                 WriteState::Failed
@@ -274,12 +286,14 @@ impl<T> PendingWrites<T> {
         else {
             return settled(failed);
         };
-        entry.failed |= failed;
+        if entry.latest == ticket {
+            entry.latest_failed = Some(failed);
+        }
         entry.count = entry.count.saturating_sub(1);
         if entry.count > 0 {
             return None;
         }
-        let failed = entry.failed;
+        let failed = entry.latest_failed.unwrap_or(failed);
         self.entries.remove(&asset_id);
         settled(failed)
     }
@@ -293,6 +307,7 @@ impl<T> PendingWrites<T> {
 #[cfg(test)]
 mod tests {
     use super::{rebased, PendingWrites, TagIntent, TagWrite, WriteState};
+    use crate::library::Ticket;
 
     fn list(tags: &[&str]) -> Vec<String> {
         tags.iter().map(|tag| (*tag).to_owned()).collect()
@@ -451,28 +466,60 @@ mod tests {
     fn pending_writes_count_per_asset_and_identity() {
         let mut writes = PendingWrites::<bool>::default();
         assert!(!writes.has(1, 0));
-        writes.start(1, 0, Some(true));
-        writes.start(1, 0, Some(false));
+        writes.start(1, 0, Ticket(1), Some(true));
+        writes.start(1, 0, Ticket(2), Some(false));
         assert!(writes.has(1, 0));
         assert_eq!(writes.latest(1, 0), Some(&false));
         assert!(!writes.has(1, 1), "another identity epoch");
 
-        assert_eq!(writes.finish(1, 0, true), None);
-        assert_eq!(writes.finish(1, 0, false), Some(WriteState::Failed));
+        // Fail then succeed: latest write succeeded, so failure does not stick.
+        assert_eq!(writes.finish(1, 0, Ticket(1), true), None);
+        assert_eq!(
+            writes.finish(1, 0, Ticket(2), false),
+            Some(WriteState::Idle)
+        );
         assert!(!writes.has(1, 0));
         assert_eq!(writes.len(), 0);
+
+        // Succeed then fail: latest write failed, so Failed is surfaced.
+        writes.start(1, 0, Ticket(3), Some(true));
+        writes.start(1, 0, Ticket(4), Some(false));
+        assert_eq!(writes.finish(1, 0, Ticket(3), false), None);
+        assert_eq!(
+            writes.finish(1, 0, Ticket(4), true),
+            Some(WriteState::Failed)
+        );
+        assert!(!writes.has(1, 0));
+        assert_eq!(writes.len(), 0);
+
+        // Out-of-order settlement (e.g. newer write refused synchronously while
+        // older write is still in flight): still reflects the latest write.
+        writes.start(1, 0, Ticket(5), Some(true));
+        writes.start(1, 0, Ticket(6), Some(false));
+        assert_eq!(writes.finish(1, 0, Ticket(6), true), None);
+        assert_eq!(
+            writes.finish(1, 0, Ticket(5), false),
+            Some(WriteState::Failed)
+        );
+        assert!(!writes.has(1, 0));
     }
 
     #[test]
     fn a_write_of_an_older_identity_releases_nothing() {
         let mut writes = PendingWrites::<bool>::default();
-        writes.start(1, 0, Some(true));
+        writes.start(1, 0, Ticket(1), Some(true));
         // The ID was reused in a new epoch and written again.
-        writes.start(1, 1, Some(true));
+        writes.start(1, 1, Ticket(2), Some(true));
 
-        assert_eq!(writes.finish(1, 0, true), Some(WriteState::Failed));
+        assert_eq!(
+            writes.finish(1, 0, Ticket(1), true),
+            Some(WriteState::Failed)
+        );
         assert!(writes.has(1, 1));
-        assert_eq!(writes.finish(1, 1, false), Some(WriteState::Idle));
+        assert_eq!(
+            writes.finish(1, 1, Ticket(2), false),
+            Some(WriteState::Idle)
+        );
     }
 
     /// Tags typed into another category's field wait for the next write; a merge onto

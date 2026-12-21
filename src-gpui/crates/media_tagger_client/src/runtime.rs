@@ -982,9 +982,11 @@ impl AppRuntime {
                 };
                 if ticket.is_some_and(Self::owns_runtime_ticket) {
                     if let LibraryEvent::MutationSettled { ticket, result } = event {
+                        let before = self.pending_favorites.len();
                         self.pending_favorites
                             .retain(|_, (pending, _)| *pending != ticket);
-                        if result.is_err() {
+                        let is_latest = self.pending_favorites.len() < before;
+                        if is_latest && result.is_err() {
                             self.favorite_failed = true;
                         }
                     }

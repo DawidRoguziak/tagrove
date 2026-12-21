@@ -335,3 +335,73 @@ fn literal_operator_like_tag_names_round_trip_through_the_list_and_search_on_the
     search(&mut fx, "tags", 2);
     search(&mut fx, "tags:6", 1);
 }
+
+#[test]
+fn rapid_click_and_double_click_within_delay_flush_other_tag_and_cancel_same_tag() {
+    use std::time::Duration;
+
+    let backend = scripted(&["alpha", "beta", "gamma"]);
+    let mut fx = Fixture::new(backend);
+    fx.send(RuntimeInput::Start);
+    fx.settle();
+    fx.tag_list(TagListInput::Open);
+    fx.settle();
+
+    // Click(alpha) followed within <220ms by DoubleClick(beta) flushes alpha and excludes beta.
+    fx.tag_list(TagListInput::Click {
+        tag: "alpha".into(),
+        count: 1,
+    });
+    fx.executor.advance_and_run(Duration::from_millis(50));
+    fx.settle();
+    fx.tag_list(TagListInput::DoubleClick { tag: "beta".into() });
+    fx.executor.advance_and_run(SINGLE_CLICK_DELAY);
+    fx.settle();
+    assert_eq!(
+        fx.runtime().tag_list().selections().mode("alpha"),
+        Some(TagSelectionMode::Include)
+    );
+    assert_eq!(
+        fx.runtime().tag_list().selections().mode("beta"),
+        Some(TagSelectionMode::Exclude)
+    );
+
+    // Click(gamma) followed within <220ms by DoubleClick(gamma) cancels the pending click
+    // so gamma becomes excluded without double-toggling.
+    fx.tag_list(TagListInput::Click {
+        tag: "gamma".into(),
+        count: 1,
+    });
+    fx.executor.advance_and_run(Duration::from_millis(50));
+    fx.settle();
+    fx.tag_list(TagListInput::DoubleClick {
+        tag: "gamma".into(),
+    });
+    fx.executor.advance_and_run(SINGLE_CLICK_DELAY);
+    fx.settle();
+    assert_eq!(
+        fx.runtime().tag_list().selections().mode("gamma"),
+        Some(TagSelectionMode::Exclude)
+    );
+
+    // Click(gamma) + DoubleClick(gamma) while excluded switches Exclude -> Include cleanly.
+    fx.tag_list(TagListInput::Click {
+        tag: "gamma".into(),
+        count: 1,
+    });
+    fx.executor.advance_and_run(Duration::from_millis(50));
+    fx.settle();
+    fx.tag_list(TagListInput::DoubleClick {
+        tag: "gamma".into(),
+    });
+    fx.executor.advance_and_run(SINGLE_CLICK_DELAY);
+    fx.settle();
+    assert_eq!(
+        fx.runtime().tag_list().selections().mode("gamma"),
+        Some(TagSelectionMode::Include)
+    );
+    assert_eq!(
+        fx.runtime().tag_list().selections().filter_input(),
+        "alpha gamma -beta"
+    );
+}

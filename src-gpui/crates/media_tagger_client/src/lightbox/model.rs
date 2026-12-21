@@ -202,7 +202,9 @@ pub enum LightboxCommand {
     ToggleFavorite,
     /// `setMediaGroupKeyEditor`.
     SetMediaGroupKeyDraft(String),
-    /// `setMediaGroupOrderEditor`: a draft that is no valid order is refused whole.
+    /// `setMediaGroupOrderEditor`: stores the raw draft; an invalid order stays
+    /// visible and disables Apply ([`LightboxView::media_group_valid`]) until
+    /// corrected or cleared.
     SetMediaGroupOrderDraft(String),
     SaveMediaGroup,
     /// `deleteSelected`; answered with exactly one [`LightboxEvent::DeleteSettled`]
@@ -1049,13 +1051,19 @@ impl Lightbox {
         effects.push(LightboxEffect::query(QueryInput::Refresh));
     }
 
-    fn send(&mut self, write: PendingWrite, mutation: Mutation, effects: &mut Vec<LightboxEffect>) {
+    fn send(
+        &mut self,
+        write: PendingWrite,
+        mutation: Mutation,
+        effects: &mut Vec<LightboxEffect>,
+    ) -> Ticket {
         let ticket = self.ticket();
         self.writes.insert(ticket, write);
         effects.push(LightboxEffect::library(LibraryInput::Mutate {
             ticket,
             mutation,
         }));
+        ticket
     }
 
     /// `drain`: sends the wanted tags of the asset unless a save of them is running.
@@ -1160,14 +1168,14 @@ impl Lightbox {
             .latest(asset_id, identity)
             .copied()
             .unwrap_or(current.summary.is_favorite);
-        self.favorite_writes
-            .start(asset_id, identity, Some(favorite));
-        self.favorite_state = WriteState::Pending;
-        self.send(
+        let ticket = self.send(
             PendingWrite::Favorite { asset_id, identity },
             Mutation::SetFavorite { asset_id, favorite },
             effects,
         );
+        self.favorite_writes
+            .start(asset_id, identity, ticket, Some(favorite));
+        self.favorite_state = WriteState::Pending;
     }
 
     /// `saveMediaGroup`: the drafts as they are; nothing for an order that is not
@@ -1183,10 +1191,8 @@ impl Lightbox {
             GroupOrderDraft::Order(order) => Some(order as f64),
         };
         let identity = env.library.tags().epoch();
-        self.group_writes.start(asset_id, identity, None);
-        self.group_state = WriteState::Pending;
         let key = self.key_draft.clone();
-        self.send(
+        let ticket = self.send(
             PendingWrite::Group {
                 asset_id,
                 identity,
@@ -1201,16 +1207,20 @@ impl Lightbox {
             },
             effects,
         );
+        self.group_writes.start(asset_id, identity, ticket, None);
+        self.group_state = WriteState::Pending;
     }
 
     /// `deleteSelected`.
     fn delete_selected(&mut self, request: u64, effects: &mut Vec<LightboxEffect>) {
         match self.current_id() {
-            Some(asset_id) => self.send(
-                PendingWrite::Delete { request },
-                Mutation::DeleteAsset { asset_id },
-                effects,
-            ),
+            Some(asset_id) => {
+                self.send(
+                    PendingWrite::Delete { request },
+                    Mutation::DeleteAsset { asset_id },
+                    effects,
+                );
+            }
             None => self.events.push(LightboxEvent::DeleteSettled {
                 request,
                 result: Ok(None),
@@ -1266,9 +1276,9 @@ impl Lightbox {
                 }
             }
             PendingWrite::Favorite { asset_id, identity } => {
-                let state = self
-                    .favorite_writes
-                    .finish(asset_id, identity, result.is_err());
+                let state =
+                    self.favorite_writes
+                        .finish(asset_id, identity, ticket, result.is_err());
                 if let Some(state) = state.filter(|_| self.shown(asset_id, identity, env)) {
                     self.favorite_state = state;
                 }
@@ -1291,7 +1301,7 @@ impl Lightbox {
                     let current = self.current.clone();
                     self.publish(current, env, effects);
                 }
-                let state = self.group_writes.finish(asset_id, identity, failed);
+                let state = self.group_writes.finish(asset_id, identity, ticket, failed);
                 if let Some(state) = state.filter(|_| self.shown(asset_id, identity, env)) {
                     self.group_state = state;
                 }
@@ -1307,25 +1317,29 @@ impl Lightbox {
         }
     }
 
-    /// `mutations.subscribe`: a deletion closes the selection it names; published
-    /// values are laid over the shown asset.
+    /// `mutations.subscribe`: a deletion drops any retained tag intents for those
+    /// assets and closes the selection if it names the shown asset; published values
+    /// are laid over the shown asset.
     fn on_commit(
         &mut self,
         commit: MetadataCommit,
         env: &LightboxEnv<'_>,
         effects: &mut Vec<LightboxEffect>,
     ) {
-        let Some(current) = &self.current else {
-            return;
-        };
-        let asset_id = current.id();
         match commit {
             MetadataCommit::Deleted(ids) => {
-                if ids.contains(&asset_id) {
+                for id in &ids {
+                    self.intents.remove(id);
+                }
+                if self.current_id().is_some_and(|id| ids.contains(&id)) {
                     self.select(None, None, env, effects);
                 }
             }
             MetadataCommit::Updated(patches) => {
+                let Some(current) = &self.current else {
+                    return;
+                };
+                let asset_id = current.id();
                 let Some((_, patch)) = patches.into_iter().find(|(id, _)| *id == asset_id) else {
                     return;
                 };
@@ -1500,10 +1514,8 @@ impl Lightbox {
                 self.key_draft = value;
             }
             LightboxCommand::SetMediaGroupOrderDraft(value) => {
-                if parse_media_group_order(&value) != GroupOrderDraft::Invalid {
-                    self.order_dirty = true;
-                    self.order_draft = value;
-                }
+                self.order_dirty = true;
+                self.order_draft = value;
             }
             LightboxCommand::SaveMediaGroup => self.save_media_group(env, effects),
             LightboxCommand::DeleteSelected { request } => self.delete_selected(request, effects),

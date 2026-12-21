@@ -1379,6 +1379,133 @@ fn a_scripted_start_opens_the_delete_confirmation_with_its_word_typed(cx: &mut T
     assert_eq!(fixture.deletions(), [5]);
 }
 
+/// BUG-03 regression: opening the Delete Popover immediately focuses the confirmation
+/// input (so typing `"  yEs  "` enables Confirm without an extra click), and closing
+/// via Escape or Cancel restores focus cleanly to `dialog_focus` before reopening.
+#[gpui::test]
+fn clicking_delete_focuses_the_confirm_input_and_reopening_after_escape_or_cancel_keeps_focus(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    let confirm_focus = view.read_with(&cx, |view, cx| {
+        view.focus_handle_of(FocusTarget::ConfirmInput, cx)
+    });
+    let dialog_focus = view.read_with(&cx, |view, cx| view.focus_handle_of(FocusTarget::Shell, cx));
+
+    click_selector(lightbox::DELETE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_some());
+    assert!(
+        cx.update(|window, _| confirm_focus.is_focused(window)),
+        "initial open must focus confirmation TextInput"
+    );
+    cx.simulate_input("  yEs  ");
+    settle(&fixture, &mut cx);
+    assert!(view.read_with(&cx, |view, _| {
+        view.session()
+            .is_some_and(|session| session.confirm().can_confirm("Yes"))
+    }));
+
+    // Escape closes the popover and restores focus cleanly to dialog_focus.
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_none());
+    assert!(
+        cx.update(|window, _| dialog_focus.is_focused(window)),
+        "Escape must restore focus to dialog_focus"
+    );
+
+    // Reopening after Escape immediately focuses ConfirmInput again.
+    click_selector(lightbox::DELETE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.update(|window, _| confirm_focus.is_focused(window)),
+        "reopening after Escape must focus confirmation TextInput"
+    );
+    cx.simulate_input("Yes");
+    settle(&fixture, &mut cx);
+    assert!(view.read_with(&cx, |view, _| {
+        view.session()
+            .is_some_and(|session| session.confirm().can_confirm("Yes"))
+    }));
+
+    // Cancel closes the popover and restores focus cleanly to dialog_focus.
+    click_selector(lightbox::CONFIRM_CANCEL_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_none());
+    assert!(
+        cx.update(|window, _| dialog_focus.is_focused(window)),
+        "Cancel must restore focus to dialog_focus"
+    );
+
+    // Reopening after Cancel also immediately focuses ConfirmInput.
+    click_selector(lightbox::DELETE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.update(|window, _| confirm_focus.is_focused(window)),
+        "reopening after Cancel must focus confirmation TextInput"
+    );
+}
+
+/// BUG-03 (E2E S26) regression: after launching the `lightbox-delete-confirm` scenario
+/// and dismissing the initial scripted popover with Escape, clicking `@button:lightbox.deleteMedia`
+/// must immediately focus the confirmation TextInput (not drop focus to `UiLayers Shell`)
+/// so typing `"  yEs  "` enables Confirm without clicking inside the field.
+#[gpui::test]
+fn reopening_delete_confirmation_after_scripted_start_focuses_the_input(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let script = ScenarioLightbox {
+        index: 4,
+        ..LIGHTBOX_DELETE_CONFIRM
+    };
+    let (window, mut cx) = open_scripted(&fixture, script, cx);
+    let view = lightbox_view(&window, &cx);
+    let confirm_focus = view.read_with(&cx, |view, cx| {
+        view.focus_handle_of(FocusTarget::ConfirmInput, cx)
+    });
+    let dialog_focus = view.read_with(&cx, |view, cx| view.focus_handle_of(FocusTarget::Shell, cx));
+
+    // Initial scripted start leaves ConfirmInput unfocused for caret-free captures.
+    assert!(!cx.update(|window, _| confirm_focus.is_focused(window)));
+
+    // Escape closes the scripted popover and restores focus to dialog_focus.
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_none());
+    assert!(cx.update(|window, _| dialog_focus.is_focused(window)));
+
+    // Clicking the Action Rail delete button reopens the popover and immediately focuses TextInput.
+    click_selector(lightbox::DELETE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(cx.debug_bounds(lightbox::CONFIRM_SELECTOR).is_some());
+    assert!(
+        cx.update(|window, _| confirm_focus.is_focused(window)),
+        "clicking deleteMedia after scripted start must focus confirmation TextInput"
+    );
+    let last_context = cx.update(|window, _| {
+        window
+            .context_stack()
+            .last()
+            .map(|ctx| format!("{ctx:?}"))
+            .unwrap_or_default()
+    });
+    assert!(
+        last_context.contains("TextInput"),
+        "focus context stack should end in TextInput, got {last_context:?}"
+    );
+
+    // Typing immediately without clicking the input sets typedOk == true.
+    cx.simulate_input("  yEs  ");
+    settle(&fixture, &mut cx);
+    assert!(view.read_with(&cx, |view, _| {
+        view.session()
+            .is_some_and(|session| session.confirm().can_confirm("Yes"))
+    }));
+}
+
 /// GPUI paints a deferred element, which every dialog is, without the text styles of
 /// the ancestors outside it. The field reads its line height while it is prepainted,
 /// so its text sits in the middle of the field and not 3 px below it (the window's

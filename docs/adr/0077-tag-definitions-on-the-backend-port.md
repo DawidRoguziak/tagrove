@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-05
 - Areas: Backend port, database, tags, data safety
-- Related: [search, tags and media groups](../subsystems/search-tags-and-media-groups.md#tag-definitions-on-the-port), [database](../subsystems/database.md#reads-and-writes-of-definitions), [settings operations](../subsystems/settings-operations.md#tag-rename-merge-and-delete), plan [tags v2](../plans/tags-v2/README.md) (stage 2), [ADR 0076](0076-tag-definitions-schema-version-4-and-the-orphan-rule.md)
+- Related: [search, tags and media groups](../subsystems/search-tags-and-media-groups.md#tag-definitions-on-the-port), [database](../subsystems/database.md#reads-and-writes-of-definitions), [settings operations](../subsystems/settings-operations.md#tag-rename-merge-and-delete), plan tags v2 (stage 2; removed, in Git history), [ADR 0076](0076-tag-definitions-schema-version-4-and-the-orphan-rule.md)
 
 ## Context
 

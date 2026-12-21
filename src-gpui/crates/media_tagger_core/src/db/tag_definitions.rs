@@ -288,6 +288,17 @@ pub(super) fn validate_backup_tag_definitions(conn: &Connection) -> anyhow::Resu
         let invalid = conn.query_row(&sql, [], |row| row.get::<_, i64>(0))?;
         anyhow::ensure!(invalid == 0, "backup table {table} contains invalid values");
     }
+    {
+        let mut stmt = conn.prepare("SELECT name FROM tag_categories")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let name: String = row.get(0)?;
+            anyhow::ensure!(
+                normalize_category_name(&name).is_ok(),
+                "backup table tag_categories contains invalid values"
+            );
+        }
+    }
     let oversized = conn.query_row(
         "SELECT COUNT(*) FROM tag_icons WHERE length(png) > ?1",
         [MAX_TAG_ICON_BYTES as i64],
@@ -874,6 +885,40 @@ mod tests {
             .expect_err("a PNG without a header")
             .to_string();
         assert!(error.contains("32x32"), "{error}");
+
+        // Category names must obey normalize_category_name: at most
+        // MAX_TAG_CATEGORY_NAME_CHARS Unicode characters and no control characters.
+        let at_limit = "ż".repeat(MAX_TAG_CATEGORY_NAME_CHARS);
+        let conn = defined_library();
+        conn.execute("UPDATE tag_categories SET name = ?1", [&at_limit])
+            .unwrap();
+        assert_eq!(
+            validate_backup_database(&conn, false).unwrap(),
+            BackupSchemaCompatibility::Current
+        );
+
+        let over_ascii = "x".repeat(MAX_TAG_CATEGORY_NAME_CHARS + 1);
+        let over_unicode = "ż".repeat(MAX_TAG_CATEGORY_NAME_CHARS + 1);
+        for (case, bad_name) in [
+            ("over 64 ASCII chars", over_ascii.as_str()),
+            ("over 64 Unicode chars", over_unicode.as_str()),
+            ("embedded tab control char", "People\tList"),
+            ("embedded newline control char", "People\nList"),
+            ("embedded NUL control char", "People\u{0000}List"),
+            ("embedded BEL control char", "People\u{0007}List"),
+            ("Unicode whitespace only", "\u{2003}\u{2003}"),
+        ] {
+            let conn = defined_library();
+            conn.execute("UPDATE tag_categories SET name = ?1", [bad_name])
+                .unwrap();
+            let error = validate_backup_database(&conn, false)
+                .expect_err(case)
+                .to_string();
+            assert!(
+                error.contains("tag_categories contains invalid values"),
+                "{case}: {error}"
+            );
+        }
     }
 
     #[test]

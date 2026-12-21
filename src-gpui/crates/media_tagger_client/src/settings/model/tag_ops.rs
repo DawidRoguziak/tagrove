@@ -470,4 +470,31 @@ mod tests {
         refreshed(&mut settings, refresh);
         assert!(!settings.is_locked());
     }
+
+    #[test]
+    fn a_unicode_case_only_rename_has_no_removed_name_while_a_real_rename_does() {
+        let case_only = TagOperationOutcome::Renamed {
+            tag_id: 7,
+            from: "Żółw".into(),
+            summary: RenameTagSummary {
+                tag: TagInfo::plain(7, "żółw"),
+                merged: false,
+                assets_updated: 1,
+                revision: 2,
+            },
+        };
+        assert_eq!(case_only.removed_name(), None);
+
+        let renamed = TagOperationOutcome::Renamed {
+            tag_id: 7,
+            from: "Żółw".into(),
+            summary: RenameTagSummary {
+                tag: TagInfo::plain(7, "lis"),
+                merged: false,
+                assets_updated: 1,
+                revision: 3,
+            },
+        };
+        assert_eq!(renamed.removed_name(), Some("Żółw"));
+    }
 }

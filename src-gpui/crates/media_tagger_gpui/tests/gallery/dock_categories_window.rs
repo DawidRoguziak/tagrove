@@ -652,3 +652,85 @@ fn without_categories_tab_leaves_the_tag_field(cx: &mut TestAppContext) {
     assert!(!field_focused(&dock, &mut cx), "Tab moved the focus on");
     assert_eq!(category(&dock, &cx), None);
 }
+
+/// Regression (BUG-05): with 5+ categories including a 50-char category name, the
+/// dropdown popover width stays clamped to `CATEGORY_LIST_MAX_WIDTH` instead of
+/// expanding across the dock, and selecting it also clamps the trigger button width.
+#[gpui::test]
+fn a_long_category_name_clamps_the_dropdown_width_and_truncates(cx: &mut TestAppContext) {
+    const LONG_NAME: &str = "VeryLongCategoryNameThatShouldClampHorizontally123";
+    assert_eq!(LONG_NAME.len(), 50);
+    let fixture = Fixture::library(5);
+    let categories: Vec<TagCategory> = [
+        (10, "group-0"),
+        (11, "group-1"),
+        (12, "group-2"),
+        (13, "group-3"),
+        (14, LONG_NAME),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(position, (id, name))| TagCategory {
+        id,
+        name: name.to_owned(),
+        position: position as i64,
+        text_color: None,
+        bg_color: None,
+    })
+    .collect();
+    fixture
+        .backend
+        .on_list_tag_categories(move || Ok(categories.clone()));
+
+    let (_window, mut cx, dock) = open(&fixture, cx);
+    let button = cx
+        .debug_bounds(bulk_dock::CATEGORY_BUTTON_ID)
+        .expect("the list's button");
+    cx.simulate_click(button.center(), Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert!(dock.read_with(&cx, |dock, _| dock.category_list_open()));
+
+    let panel = cx
+        .debug_bounds(bulk_dock::PANEL_SELECTOR)
+        .expect("the bulk dock panel");
+    let list = cx
+        .debug_bounds(bulk_dock::CATEGORY_LIST_SELECTOR)
+        .expect("the open list");
+    assert!(
+        f32::from(list.size.width) <= bulk_dock::CATEGORY_LIST_MAX_WIDTH + 0.5,
+        "dropdown width must stay clamped to {}px, got {:?}",
+        bulk_dock::CATEGORY_LIST_MAX_WIDTH,
+        list.size.width
+    );
+    assert!(
+        list.right() <= panel.right() + px(1.0),
+        "dropdown must not overflow past the dock's right edge: list={list:?} panel={panel:?}"
+    );
+
+    let long_option_id: &'static str = Box::leak(
+        bulk_dock::category_option_id(Some(14))
+            .to_string()
+            .into_boxed_str(),
+    );
+    let long_option = cx
+        .debug_bounds(long_option_id)
+        .expect("the 50-char category option");
+    assert!(
+        f32::from(long_option.size.width) <= f32::from(list.size.width) + 0.5,
+        "truncated option button fits inside the clamped popover: option={long_option:?} list={list:?}"
+    );
+
+    // Selecting the 50-char category also keeps the trigger button clamped inside the dock.
+    cx.simulate_click(long_option.center(), Modifiers::none());
+    settle(&fixture, &mut cx);
+    assert_eq!(category(&dock, &cx), Some(14));
+    assert!(!dock.read_with(&cx, |dock, _| dock.category_list_open()));
+    let button_after = cx
+        .debug_bounds(bulk_dock::CATEGORY_BUTTON_ID)
+        .expect("the list's button after choosing the long category");
+    assert!(
+        f32::from(button_after.size.width) <= bulk_dock::CATEGORY_LIST_MAX_WIDTH + 0.5,
+        "trigger button width must also stay clamped, got {:?}",
+        button_after.size.width
+    );
+}

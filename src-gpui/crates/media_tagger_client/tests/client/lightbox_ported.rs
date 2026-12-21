@@ -1692,29 +1692,43 @@ fn accepts_pasted_orders_and_saves_their_numeric_value() {
     }
 }
 
-/// "rejects the entire pasted change %j" (every invalid order)
+/// Invalid pasted order drafts stay visible and disable Apply until corrected or cleared.
 #[test]
 fn rejects_the_entire_pasted_change() {
     let mut fx = Fx::opened(3);
+    fx.lightbox(LightboxCommand::SetMediaGroupKeyDraft("group".into()));
     order_draft(&mut fx, "7");
+    assert!(fx.view().media_group_valid());
     for pasted in INVALID_ORDERS {
         order_draft(&mut fx, pasted);
-        assert_eq!(fx.view().media_group_order_editor(), "7", "{pasted:?}");
+        assert_eq!(fx.view().media_group_order_editor(), pasted, "{pasted:?}");
+        assert!(!fx.view().media_group_valid(), "{pasted:?}");
+        fx.lightbox(LightboxCommand::SaveMediaGroup);
+        fx.settle();
+        assert!(fx.group_saves().is_empty(), "{pasted:?}");
     }
+    order_draft(&mut fx, "2");
+    assert!(fx.view().media_group_valid());
+    order_draft(&mut fx, "");
+    assert!(fx.view().media_group_valid());
 }
 
-/// "rejects invalid typed characters and zero"
+/// Invalid typed characters and zero stay visible in the order field and disable Apply.
 #[test]
 fn rejects_invalid_typed_characters_and_zero() {
     let mut fx = Fx::opened(3);
-    for typed in ["0", "-", "+", ".", "e", " ", "x"] {
+    for typed in ["0", "-", "+", ".", "e", " ", "x", "abc", "1.5"] {
         order_draft(&mut fx, typed);
-        assert_eq!(fx.view().media_group_order_editor(), "", "{typed:?}");
+        assert_eq!(fx.view().media_group_order_editor(), typed, "{typed:?}");
+        assert!(!fx.view().media_group_valid(), "{typed:?}");
     }
     order_draft(&mut fx, "2");
+    assert_eq!(fx.view().media_group_order_editor(), "2");
+    assert!(fx.view().media_group_valid());
     for typed in ["2.", "2e", "2+", "2-", "2x"] {
         order_draft(&mut fx, typed);
-        assert_eq!(fx.view().media_group_order_editor(), "2", "{typed:?}");
+        assert_eq!(fx.view().media_group_order_editor(), typed, "{typed:?}");
+        assert!(!fx.view().media_group_valid(), "{typed:?}");
     }
 }
 

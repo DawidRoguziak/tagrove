@@ -2256,6 +2256,62 @@ fn after_a_failed_tile_favorite_write_the_next_toggle_starts_from_the_cached_row
 }
 
 #[test]
+fn rapid_tile_favorite_toggles_reflect_the_latest_settled_outcome() {
+    // Fail then succeed: toggle #1 fails while toggle #2 is queued, then toggle #2
+    // succeeds -> gallery_favorite_failed must not stick.
+    let (mut fx, calls) = favorite_fixture(sequence([
+        Err(BackendError::rejected("i18n:common.libraryBusy")),
+        Ok(()),
+    ]));
+
+    fx.send(RuntimeInput::ToggleAssetFavorite(42));
+    fx.send(RuntimeInput::ToggleAssetFavorite(42));
+    assert_eq!(
+        fx.executor.pending(),
+        1,
+        "second toggle queues behind first"
+    );
+    assert!(!fx.runtime().gallery_favorite_failed());
+
+    // First toggle settles with Err while the second is still queued.
+    assert!(fx.executor.run_nth(0));
+    fx.driver.pump();
+    assert!(
+        !fx.runtime().gallery_favorite_failed(),
+        "superseded failure must not stick while newer toggle is queued"
+    );
+
+    // Second toggle settles with Ok.
+    fx.settle();
+    assert!(!fx.runtime().gallery_favorite_failed());
+    assert!(fx.runtime().pending_favorites.is_empty());
+    assert!(!fx.runtime().query().cached_asset(42).unwrap().is_favorite);
+    assert_eq!(*calls.lock().unwrap(), [(42, true), (42, false)]);
+
+    // Succeed then fail: toggle #1 succeeds, then queued toggle #2 fails ->
+    // gallery_favorite_failed must surface true.
+    let (mut fx, calls) = favorite_fixture(sequence([
+        Ok(()),
+        Err(BackendError::rejected("i18n:common.libraryBusy")),
+    ]));
+
+    fx.send(RuntimeInput::ToggleAssetFavorite(42));
+    fx.send(RuntimeInput::ToggleAssetFavorite(42));
+    assert_eq!(fx.executor.pending(), 1);
+
+    assert!(fx.executor.run_nth(0));
+    fx.driver.pump();
+    assert!(!fx.runtime().gallery_favorite_failed());
+    assert!(fx.runtime().query().cached_asset(42).unwrap().is_favorite);
+
+    fx.settle();
+    assert!(fx.runtime().gallery_favorite_failed());
+    assert!(fx.runtime().pending_favorites.is_empty());
+    assert!(fx.runtime().query().cached_asset(42).unwrap().is_favorite);
+    assert_eq!(*calls.lock().unwrap(), [(42, true), (42, false)]);
+}
+
+#[test]
 fn first_run_tutorial_opens_until_dismissed_persists_once_and_replays_cleanly() {
     use crate::tutorial::TutorialInput;
 

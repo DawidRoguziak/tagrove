@@ -1063,12 +1063,14 @@ impl Settings {
                 Vec::new()
             }
             SettingsCommand::CancelRerenderVideoThumbnails => {
-                self.rerender_confirm_open = false;
+                if !self.is_locked() {
+                    self.rerender_confirm_open = false;
+                }
                 Vec::new()
             }
             SettingsCommand::RerenderVideoThumbnails => {
                 // Only the confirmation starts it.
-                if !std::mem::take(&mut self.rerender_confirm_open) {
+                if self.is_locked() || !std::mem::take(&mut self.rerender_confirm_open) {
                     return Vec::new();
                 }
                 self.render_thumbnails(ThumbnailRender::Rerender)
@@ -1086,14 +1088,21 @@ impl Settings {
                 })]
             }
             SettingsCommand::OpenClearConfirm => {
-                self.clear_confirm_open = true;
+                if !self.is_locked() {
+                    self.clear_confirm_open = true;
+                }
                 Vec::new()
             }
             SettingsCommand::CloseClearConfirm => {
-                self.clear_confirm_open = false;
+                if !self.is_locked() {
+                    self.clear_confirm_open = false;
+                }
                 Vec::new()
             }
             SettingsCommand::ConfirmClear => {
+                if self.is_locked() {
+                    return Vec::new();
+                }
                 self.clear_confirm_open = false;
                 let ticket = Ticket(SETTINGS_TICKET_BASE + self.last_ticket + 1);
                 if self
@@ -1128,7 +1137,9 @@ impl Settings {
             SettingsCommand::CancelImportDbOverwrite => self.cancel_import_db_overwrite(),
             SettingsCommand::ConfirmImportDbOverwrite => self.confirm_import_db_overwrite(),
             SettingsCommand::StartDuplicates => {
-                // The resolver opens even when the scan is refused.
+                if self.is_locked() {
+                    return Vec::new();
+                }
                 self.duplicate_dialog_open = true;
                 self.scan_duplicates()
             }
@@ -1140,7 +1151,9 @@ impl Settings {
             }
             SettingsCommand::RescanDuplicates => self.scan_duplicates(),
             SettingsCommand::CloseDuplicateDialog => {
-                self.duplicate_dialog_open = false;
+                if !self.is_locked() {
+                    self.duplicate_dialog_open = false;
+                }
                 Vec::new()
             }
             SettingsCommand::SaveDuplicateChanges(changes) => self.save_duplicate_changes(changes),

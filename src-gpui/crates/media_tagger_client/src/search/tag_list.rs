@@ -29,8 +29,9 @@
 //!
 //! A click waits [`SINGLE_CLICK_DELAY`] and then includes an inactive tag or makes a
 //! selected one inactive; a click on another tag in the meantime applies the waiting one
-//! first. A double click (or Shift+Enter, Shift+Space) cancels the waiting click and
-//! excludes an inactive or included tag, or includes an excluded one. Apply builds the
+//! first. A double click (or Shift+Enter, Shift+Space) cancels a waiting click on the
+//! same tag (applying a waiting click on another tag first) and excludes an inactive or
+//! included tag, or includes an excluded one. Apply builds the
 //! filter text (`buildFilterInput`) and asks the runtime to apply it
 //! ([`TagListEffect::ApplySearch`]); the runtime answers with
 //! [`TagListInput::ApplySettled`] once the query it started has answered. Success
@@ -515,11 +516,9 @@ impl Model for TagList {
                 if count > 1 || self.applying || !self.open {
                     return effects;
                 }
-                if self
-                    .pending_click
-                    .as_ref()
-                    .is_some_and(|(pending, _)| *pending != tag)
-                {
+                if self.pending_click.as_ref().is_some_and(|(pending, _)| {
+                    normalize_tag_name(pending) != normalize_tag_name(&tag)
+                }) {
                     self.flush_click();
                 }
                 let token = self.tokens.issue();
@@ -533,7 +532,13 @@ impl Model for TagList {
                 if self.applying || !self.open {
                     return effects;
                 }
-                self.cancel_click();
+                if self.pending_click.as_ref().is_some_and(|(pending, _)| {
+                    normalize_tag_name(pending) != normalize_tag_name(&tag)
+                }) {
+                    self.flush_click();
+                } else {
+                    self.cancel_click();
+                }
                 self.selections = self.selections.apply_double(&tag);
             }
             TagListInput::ClickTimerFired(token) => {

@@ -2431,6 +2431,69 @@ fn the_order_field_has_no_increment_keys(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+fn invalid_order_drafts_stay_visible_in_the_field_and_disable_apply(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (window, mut cx) = open(&fixture, cx);
+    let view = lightbox_view(&window, &cx);
+    open_tile(&fixture, 0, &mut cx);
+    click(&fixture, lightbox::GROUP_TOGGLE_ID, &mut cx);
+    cx.executor().advance_clock(Duration::from_millis(160));
+    settle(&fixture, &mut cx);
+
+    let key_input = view.read_with(&cx, |view, _| view.group_key_input().clone());
+    let key_handle = key_input.read_with(&cx, gpui::Focusable::focus_handle);
+    cx.update(|window, cx| window.focus(&key_handle, cx));
+    cx.simulate_input("album");
+    settle(&fixture, &mut cx);
+
+    let input = view.read_with(&cx, |view, _| view.group_order_input().clone());
+    let handle = input.read_with(&cx, gpui::Focusable::focus_handle);
+
+    for invalid in ["1.5", "0", "abc"] {
+        cx.update(|window, cx| window.focus(&handle, cx));
+        cx.simulate_keystrokes("ctrl-a backspace");
+        for ch in invalid.chars() {
+            cx.simulate_input(&ch.to_string());
+        }
+        settle(&fixture, &mut cx);
+        assert_eq!(
+            input.read_with(&cx, |input, _| input.text().to_owned()),
+            invalid,
+            "typed {invalid:?} must stay visible without stripping characters"
+        );
+        let shown = view.read_with(&cx, |view, _| view.shown().unwrap().clone());
+        assert_eq!(shown.group_order, invalid);
+        assert!(!shown.group_valid);
+        click_selector(lightbox::APPLY_GROUP_ID, &mut cx);
+        settle(&fixture, &mut cx);
+        assert!(
+            fixture.calls("set_asset_media_group").is_empty(),
+            "Apply must stay disabled for {invalid:?}"
+        );
+    }
+
+    cx.update(|window, cx| window.focus(&handle, cx));
+    cx.simulate_keystrokes("ctrl-a backspace");
+    cx.simulate_input("2");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        input.read_with(&cx, |input, _| input.text().to_owned()),
+        "2"
+    );
+    assert!(view.read_with(&cx, |view, _| view.shown().unwrap().group_valid));
+    click_selector(lightbox::APPLY_GROUP_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        fixture.calls("set_asset_media_group"),
+        [Call::SetAssetMediaGroup {
+            asset_id: 1,
+            media_group_key: Some("album".into()),
+            media_group_order: Some(2.0),
+        }]
+    );
+}
+
 /// MediaGroupSetter.test.tsx, "keeps Apply disabled while pending": a second Apply
 /// while the first write runs sends nothing.
 #[gpui::test]

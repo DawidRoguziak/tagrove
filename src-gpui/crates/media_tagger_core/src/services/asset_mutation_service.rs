@@ -411,10 +411,10 @@ fn validate_and_prepare(
                     .parent()
                     .context("cannot resolve source parent")?;
                 let new_path = parent.join(&normalized).to_string_lossy().into_owned();
-                if asset.path.eq_ignore_ascii_case(&new_path) {
+                let target_key = new_path.to_lowercase();
+                if asset.path.to_lowercase() == target_key {
                     anyhow::bail!("new file name is the same as current one");
                 }
-                let target_key = new_path.to_lowercase();
                 if !target_paths.insert(target_key.clone()) {
                     anyhow::bail!("duplicate resolution contains colliding targets");
                 }
@@ -424,7 +424,7 @@ fn validate_and_prepare(
                 if db::asset_paths_for_name(conn, &normalized.to_lowercase())?
                     .iter()
                     .any(|row| {
-                        !changed_ids.contains(&row.id) && row.path.eq_ignore_ascii_case(&new_path)
+                        !changed_ids.contains(&row.id) && row.path.to_lowercase() == target_key
                     })
                 {
                     anyhow::bail!("target path is already indexed: {new_path}");
@@ -2113,5 +2113,97 @@ mod tests {
                 accepted
             );
         }
+    }
+
+    #[test]
+    fn case_only_rename_reports_same_name_for_ascii_and_unicode_and_detects_unicode_collisions() {
+        let fixture = journal_fixture();
+        let ascii = fixture.root.join("Photo.jpg");
+        let unicode = fixture.root.join("Żółw.jpg");
+        let other = fixture.root.join("other.jpg");
+        fs::write(&ascii, b"ascii").expect("write ascii");
+        fs::write(&unicode, b"unicode").expect("write unicode");
+        fs::write(&other, b"other").expect("write other");
+        let ascii_id = index_asset(&fixture, &ascii);
+        let unicode_id = index_asset(&fixture, &unicode);
+        let other_id = index_asset(&fixture, &other);
+
+        // ASCII case-only rename hits the same-name guard.
+        let ascii_err = rename_asset(
+            &fixture.conn,
+            &thumbs_dir(&fixture),
+            ascii_id,
+            "photo.jpg".to_string(),
+        )
+        .expect_err("ascii case-only rename");
+        assert!(
+            ascii_err
+                .to_string()
+                .contains("new file name is the same as current one"),
+            "{ascii_err}"
+        );
+
+        // Non-ASCII Unicode case-only rename hits the same-name guard rather
+        // than the misleading batch-source-collision error.
+        let unicode_err = rename_asset(
+            &fixture.conn,
+            &thumbs_dir(&fixture),
+            unicode_id,
+            "żółw.jpg".to_string(),
+        )
+        .expect_err("unicode case-only rename");
+        assert!(
+            unicode_err
+                .to_string()
+                .contains("new file name is the same as current one"),
+            "{unicode_err}"
+        );
+
+        // Renaming another file onto an indexed Unicode case-variant detects
+        // the already-indexed collision consistently with Unicode case-folding.
+        let indexed_err = rename_asset(
+            &fixture.conn,
+            &thumbs_dir(&fixture),
+            other_id,
+            "żółw.jpg".to_string(),
+        )
+        .expect_err("cross-asset unicode collision");
+        assert!(
+            indexed_err
+                .to_string()
+                .contains("target path is already indexed"),
+            "{indexed_err}"
+        );
+
+        // In a batch where the Unicode case-variant is another source, the
+        // batch-source-collision guard still fires.
+        let revision = db::current_library_revision(&fixture.conn).expect("revision");
+        let batch_err = apply_duplicate_resolution_batch(
+            &fixture.conn,
+            &thumbs_dir(&fixture),
+            DuplicateResolutionBatchInput {
+                scan_revision: revision,
+                changes: vec![
+                    DuplicateResolutionChangeInput::Delete {
+                        asset_id: unicode_id,
+                        expected_path: unicode.to_string_lossy().into_owned(),
+                        expected_record_version: 1,
+                    },
+                    DuplicateResolutionChangeInput::Rename {
+                        asset_id: other_id,
+                        expected_path: other.to_string_lossy().into_owned(),
+                        expected_record_version: 1,
+                        new_file_name: "żółw.jpg".to_string(),
+                    },
+                ],
+            },
+        )
+        .expect_err("batch unicode source collision");
+        assert!(
+            batch_err
+                .to_string()
+                .contains("rename targets cannot be another source in the same batch"),
+            "{batch_err}"
+        );
     }
 }

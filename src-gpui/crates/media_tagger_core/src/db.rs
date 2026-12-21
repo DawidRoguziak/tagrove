@@ -2249,6 +2249,37 @@ mod tests {
     }
 
     #[test]
+    fn blank_or_none_media_group_key_clears_media_group_order_across_setters() {
+        let mut conn = Connection::open_in_memory().expect("db");
+        init_schema(&conn).expect("schema");
+        insert_asset(&conn, "/media/a.jpg", "image", 1);
+
+        set_asset_media_group(&conn, 1, Some("group-alpha"), Some(2.0)).expect("seed");
+        set_asset_media_group(&conn, 1, Some("   "), Some(5.0)).expect("blank single");
+        assert_eq!(get_asset_media_group(&conn, 1).expect("read"), (None, None));
+
+        set_asset_media_group_with_revision(&mut conn, 1, Some("group-alpha"), Some(2.0))
+            .expect("seed rev");
+        set_asset_media_group_with_revision(&mut conn, 1, None, Some(5.0)).expect("none rev");
+        assert_eq!(get_asset_media_group(&conn, 1).expect("read"), (None, None));
+
+        set_assets_media_group_bulk(&mut conn, &[(1, Some(2.0))], Some("group-alpha"))
+            .expect("seed bulk");
+        set_assets_media_group_bulk(&mut conn, &[(1, Some(5.0))], Some("   ")).expect("blank bulk");
+        assert_eq!(get_asset_media_group(&conn, 1).expect("read"), (None, None));
+
+        set_assets_media_group_bulk(&mut conn, &[(1, Some(2.0))], Some("group-alpha"))
+            .expect("seed selection");
+        {
+            let tx = conn.unchecked_transaction().expect("tx");
+            super::set_selection_media_group_in_tx(&tx, &[1], Some("   "))
+                .expect("blank selection");
+            tx.commit().expect("commit");
+        }
+        assert_eq!(get_asset_media_group(&conn, 1).expect("read"), (None, None));
+    }
+
+    #[test]
     fn set_assets_media_group_bulk_updates_multiple_assets_in_order() {
         let mut conn = Connection::open_in_memory().expect("db");
         init_schema(&conn).expect("schema");
@@ -2807,13 +2838,14 @@ mod tests {
         ids.extend([12, 100, 0, -5, 9999]);
         let expected_existing = 12 + ((520 - 100) / 2 + 1);
 
-        let (processed, is_favorite, rev1) = {
+        let (processed, updated, is_favorite, rev1) = {
             let tx = conn.unchecked_transaction().expect("tx");
             let out = super::toggle_selection_favorite_in_tx(&tx, &ids).expect("toggle on");
             tx.commit().expect("commit");
             out
         };
         assert_eq!(processed, expected_existing);
+        assert_eq!(updated, expected_existing - 2);
         assert!(is_favorite);
         assert_eq!(rev1, rev0 + 1);
         for id in (1..=12).chain((100..=520).step_by(2)) {
@@ -2843,13 +2875,14 @@ mod tests {
         );
 
         // Second toggle over the same set clears all selected favorites.
-        let (processed, is_favorite, rev2) = {
+        let (processed, updated, is_favorite, rev2) = {
             let tx = conn.unchecked_transaction().expect("tx");
             let out = super::toggle_selection_favorite_in_tx(&tx, &ids).expect("toggle off");
             tx.commit().expect("commit");
             out
         };
         assert_eq!(processed, expected_existing);
+        assert_eq!(updated, expected_existing);
         assert!(!is_favorite);
         assert_eq!(rev2, rev1 + 1);
         for id in (1..=12).chain((100..=520).step_by(2)) {
@@ -2866,10 +2899,11 @@ mod tests {
         // Empty or missing-only selections are no-ops without bumping revision.
         for empty in [&[][..], &[0, -2, 9999][..]] {
             let tx = conn.unchecked_transaction().expect("tx");
-            let (count, fav, rev) =
+            let (count, updated_count, fav, rev) =
                 super::toggle_selection_favorite_in_tx(&tx, empty).expect("noop");
             tx.commit().expect("commit");
             assert_eq!(count, 0);
+            assert_eq!(updated_count, 0);
             assert!(!fav);
             assert_eq!(rev, rev2);
         }

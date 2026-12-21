@@ -122,7 +122,8 @@ impl Search {
     /// and favourites stay). A draft that names it but was not applied loses its text
     /// without a submit. Either way the notice says why; otherwise nothing changes.
     pub fn clear_removed_tag(&mut self, name: &str) -> Option<LibraryFilters> {
-        let names = |tags: &[String]| tags.iter().any(|tag| tag.eq_ignore_ascii_case(name));
+        let target = name.to_lowercase();
+        let names = |tags: &[String]| tags.iter().any(|tag| tag.to_lowercase() == target);
         let notice = SearchNotice::TagRemoved {
             name: name.to_owned(),
         };
@@ -310,6 +311,50 @@ mod tests {
         assert_eq!(search.applied().include, ["cat"]);
         assert_eq!(search.applied_version(), 1);
         assert!(search.notice().is_some());
+    }
+
+    #[test]
+    fn a_removed_unicode_tag_clears_applied_and_draft_searches_case_insensitively() {
+        use super::SearchNotice;
+        use crate::backend::MediaKind;
+
+        let mut search = typed("cat -Żółw");
+        search.handle(SearchCommand::ApplyKind(Some(MediaKind::Video)));
+        let filters = search
+            .clear_removed_tag("żółw")
+            .expect("Unicode case folding matches applied tag");
+        assert_eq!(search.filter_input(), "");
+        assert!(search.applied().include.is_empty() && search.applied().exclude.is_empty());
+        assert_eq!(search.media_kind(), Some(MediaKind::Video));
+        assert_eq!(filters, search.applied().library_filters());
+        assert_eq!(
+            search.notice(),
+            Some(&SearchNotice::TagRemoved {
+                name: "żółw".into(),
+            })
+        );
+
+        let mut applied_lower = typed("żółw");
+        applied_lower
+            .handle(SearchCommand::Submit)
+            .expect("applied");
+        assert!(applied_lower.clear_removed_tag("ŻÓŁW").is_some());
+        assert_eq!(applied_lower.filter_input(), "");
+        assert!(applied_lower.applied().include.is_empty());
+
+        let mut draft_only = typed("cat");
+        draft_only.handle(SearchCommand::Submit).expect("applied");
+        draft_only.handle(SearchCommand::Change("cat Żółw".into()));
+        assert!(draft_only.clear_removed_tag("żółw").is_none());
+        assert_eq!(draft_only.filter_input(), "");
+        assert_eq!(draft_only.applied().include, ["cat"]);
+        assert_eq!(draft_only.applied_version(), 1);
+        assert_eq!(
+            draft_only.notice(),
+            Some(&SearchNotice::TagRemoved {
+                name: "żółw".into(),
+            })
+        );
     }
 
     #[test]

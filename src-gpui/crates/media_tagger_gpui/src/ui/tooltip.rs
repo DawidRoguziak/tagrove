@@ -35,7 +35,7 @@ use std::{
 
 use gpui::{
     deferred, div, point, prelude::*, px, size, AnyElement, App, AvailableSpace, Bounds,
-    DispatchPhase, Edges, Element, ElementId, FocusHandle, Global, GlobalElementId,
+    DispatchPhase, Edges, Element, ElementId, EntityId, FocusHandle, Global, GlobalElementId,
     InspectorElementId, LayoutId, Length, MouseDownEvent, MouseExitEvent, MouseMoveEvent, Pixels,
     Position, ScrollEvent, SharedString, StatefulInteractiveElement, Style, Styled, Task,
     TextStyle, Window, WindowId,
@@ -264,6 +264,8 @@ struct WindowTooltips {
     last_opacity: f32,
     /// Active `.cached()` view scope while its children prepaint.
     active_cached_scope: Option<u64>,
+    /// Root view hosting `TooltipFrameStart` / `TooltipHostElement` for this window.
+    root_view: Option<EntityId>,
 }
 
 impl Default for WindowTooltips {
@@ -290,6 +292,7 @@ impl Default for WindowTooltips {
             exit_timer: None,
             last_opacity: 0.0,
             active_cached_scope: None,
+            root_view: None,
         }
     }
 }
@@ -329,6 +332,20 @@ fn ensure_registry(cx: &mut App) {
     if !cx.has_global::<TooltipRegistry>() {
         let now = cx.background_executor().now();
         cx.set_global(TooltipRegistry::new(now));
+    }
+}
+
+/// Notifies the window's root view (which hosts `TooltipHostElement`) without setting
+/// `window.refreshing = true`, preserving `.cached()` child views (such as the gallery
+/// tile grid) across tooltip transitions and `live_drag` interactions.
+fn notify_host(window: &mut Window, cx: &mut App) {
+    let root_view = cx
+        .try_global::<TooltipRegistry>()
+        .and_then(|reg| reg.windows.get(&window.window_handle().window_id()))
+        .and_then(|state| state.root_view);
+    match root_view {
+        Some(root_view) => cx.notify(root_view),
+        None => window.refresh(),
     }
 }
 
@@ -390,7 +407,7 @@ fn handle_keystroke(window: &mut Window, cx: &mut App) {
     };
     hooks::tooltip_cancelled();
     if changed {
-        window.refresh();
+        notify_host(window, cx);
     }
 }
 
@@ -486,7 +503,7 @@ fn handle_mouse_down(window: &mut Window, cx: &mut App) {
         had_anything
     };
     if changed {
-        window.refresh();
+        notify_host(window, cx);
     }
 }
 
@@ -510,7 +527,7 @@ fn handle_wheel(window: &mut Window, cx: &mut App) {
         had_anything
     };
     if changed {
-        window.refresh();
+        notify_host(window, cx);
     }
 }
 
@@ -527,7 +544,7 @@ fn arm_enter_timer(duration: Duration, window: &mut Window, cx: &mut App) {
                     cx.global_mut::<TooltipRegistry>()
                         .window_mut(window)
                         .enter_timer = None;
-                    window.refresh();
+                    notify_host(window, cx);
                 }
             }
         })
@@ -596,7 +613,7 @@ fn arm_delay_timer(delay: Duration, window: &mut Window, cx: &mut App) {
                 arm_enter_timer(duration, window, cx);
             }
             if should_refresh {
-                window.refresh();
+                notify_host(window, cx);
             }
         })
         .ok();
@@ -630,7 +647,7 @@ fn arm_exit_timer(window: &mut Window, cx: &mut App) {
                 }
             };
             if clear {
-                window.refresh();
+                notify_host(window, cx);
             }
         })
         .ok();
@@ -707,7 +724,7 @@ fn handle_pointer_leave_all(window: &mut Window, cx: &mut App) {
         arm_exit_timer(window, cx);
     }
     if need_refresh {
-        window.refresh();
+        notify_host(window, cx);
     }
 }
 
@@ -746,9 +763,11 @@ fn handle_pointer_move_resolved(window: &mut Window, cx: &mut App) {
                 let is_live = state.targets.get(&target_id).is_some_and(|t| t.live_drag);
 
                 if is_live {
+                    if state.warmup.visible_target() != Some(target_id) || state.closing.is_some() {
+                        need_refresh = true;
+                    }
                     state.warmup.open_live(target_id, now);
                     state.closing = None;
-                    need_refresh = true;
                 } else if held {
                     // Pointer button is held: never show a normal hover tooltip. Track when
                     // the held hover on this target began to distinguish brief drags ending
@@ -817,7 +836,7 @@ fn handle_pointer_move_resolved(window: &mut Window, cx: &mut App) {
                 arm_delay_timer(delay, window, cx);
             }
             if need_refresh {
-                window.refresh();
+                notify_host(window, cx);
             }
         }
     }
@@ -847,7 +866,9 @@ impl Element for TooltipFrameStart {
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         ensure_registry(cx);
+        let root_view = window.current_view();
         let state = cx.global_mut::<TooltipRegistry>().window_mut(window);
+        state.root_view = Some(root_view);
         state.frame_id = state.frame_id.wrapping_add(1);
         state.frame_live_target = None;
         state.frame_focused_target = None;

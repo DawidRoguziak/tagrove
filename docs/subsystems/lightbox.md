@@ -84,7 +84,8 @@ video in [the video](#the-video); animated pictures follow
 - **Favorite and media group.** Pending state is counted per asset and identity epoch and is
   taken over when the asset is selected again in that epoch; a repeated favorite toggle queues
   behind the pending one and reverses it. Group drafts follow canonical values until the user
-  touches them; an order draft that is not a positive safe integer is refused whole.
+  touches them; an invalid order draft stays visible and disables Apply until corrected or
+  cleared.
 - **Delete.** `DeleteSelected { request }` sends `Mutation::DeleteAsset` through the library's
   write queue to the core's use case and to nothing else; the model touches no file. A
   committed deletion closes the selection when the library publishes it, and
@@ -519,11 +520,13 @@ Epic E21 plays a video in the lightbox with libmpv and draws its frames as pictu
   `playbackSpeedHint`, `tooltips.videoFullscreen` / `exitFullscreen`, with Tier 3 `live_drag`
   during active seek/volume drags) follow the language without restarting playback. The glyphs
   are in `assets/video/`. The bar does not fade.
-- **Speed menu.** 0.5, 0.75, 1, 1.25, 1.5 and 2× above the speed button, a non-modal layer of
-  the layer stack: Escape closes it first, a press beside it only closes it (the press and
-  its release are eaten), a choice sets the speed and closes it. A focus that was in the menu
-  goes back to the button when the menu was opened and closed by keys, and to the player
-  when a pointer press opened or closed it.
+- **Speed menu.** 0.5, 0.75, 1, 1.25, 1.5 and 2× above the speed button, a modal popover layer
+  of the layer stack (`layers::priority::LIGHTBOX_POPOVER`): Arrow Up/Down (wrapping), Home/End,
+  and Tab/Shift+Tab (contained inside the menu) move across speed options, Enter/Space or a
+  click picks the speed and closes it, Escape closes it first, and a press beside it only closes
+  it (the press and its release are eaten). A focus that was in the menu goes back to the button
+  when the menu was opened and closed by keys, and to the player when a pointer press opened or
+  closed it.
 - **Keys and focus.** A pointer press on the video gives the focus to the player
   ([ADR 0088](../adr/0088-gpui-lightbox-pointer-on-the-video-gives-the-arrows-to-the-video.md)):
   a left click on the picture toggles the pause, and it, a press on a button of the bar and a

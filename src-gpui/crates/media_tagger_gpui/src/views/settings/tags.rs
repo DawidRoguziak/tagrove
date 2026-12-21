@@ -43,7 +43,7 @@ use std::{
 use gpui::{
     anchored, canvas, deferred, div, list, point, prelude::*, px, Anchor, AnyElement, App, Bounds,
     ClickEvent, Context, Entity, FocusHandle, Focusable, ListAlignment, ListOffset, ListState,
-    MouseButton, Pixels, Role, SharedString, Subscription, Task, Window,
+    MouseButton, MouseDownEvent, Pixels, Point, Role, SharedString, Subscription, Task, Window,
 };
 use media_tagger_client::{
     controls::{
@@ -185,6 +185,7 @@ pub fn icon_source(item: Option<&gpui::ClipboardItem>) -> IconSource {
 pub const EDITOR_DIALOG_ID: &str = "tag-editor";
 pub const EDITOR_BODY_ID: &str = "tag-editor:body";
 pub const EDITOR_LIVE_CHIP_SELECTOR: &str = "tag-editor:live-chip";
+pub const EDITOR_LIVE_CHIP_PULSE_SELECTOR: &str = "tag-editor:live-chip:paste-pulse";
 pub const EDITOR_NOTICE_SELECTOR: &str = "tag-editor:notice";
 pub const EDITOR_MAINTENANCE_SELECTOR: &str = "tag-editor:maintenance";
 pub const EDITOR_LOADER_SELECTOR: &str = "tag-editor:loader";
@@ -319,6 +320,8 @@ enum FocusKey {
     Member(i64),
     /// The pencil of a category's row.
     CategoryPencil(i64),
+    /// The colour palette button of a category's row.
+    CategoryColors(i64),
 }
 
 /// The pickers, quick swatches, disclosure, name field and meta-tag editor of the modal,
@@ -415,6 +418,11 @@ pub(super) struct TagsState {
     new_tag: Entity<TextInput>,
     /// The one category being renamed inline.
     rename: Option<CategoryRename>,
+    /// Where the last pointer press outside an inline category rename field closed it, so
+    /// clicking that same category's rename pencil toggles closed instead of reopening.
+    rename_closed_at: Option<(i64, Point<Pixels>)>,
+    /// The category whose inline rename was closed by the current mouse press on its pencil.
+    press_closed_rename: Option<i64>,
     /// The category whose default colours drawer is open.
     colors_open: Option<i64>,
     /// Last opened category `(id, name)` kept while the drawer fades out.
@@ -601,6 +609,8 @@ impl TagsState {
             filter,
             new_tag,
             rename: None,
+            rename_closed_at: None,
+            press_closed_rename: None,
             colors_open: None,
             colors_snapshot: None,
             category_colors_disclosure,
@@ -1156,6 +1166,8 @@ impl SettingsView {
             .is_some_and(|rename| !categories.iter().any(|category| category.id == rename.id))
         {
             self.tags.rename = None;
+            self.tags.rename_closed_at = None;
+            self.tags.press_closed_rename = None;
         }
         if let Some(rename) = &self.tags.rename {
             let label = i18n.t("settings.tags.categories.nameLabel");
@@ -1613,6 +1625,16 @@ impl SettingsView {
     fn toggle_category_colors(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let closing = self.tags.colors_open == Some(id);
         if closing {
+            if self
+                .tags
+                .category_colors_disclosure
+                .read(cx)
+                .panel_focus()
+                .contains_focused(window, cx)
+            {
+                let button = self.focus_of(FocusKey::CategoryColors(id), window, cx);
+                window.focus(&button, cx);
+            }
             self.tags.colors_open = None;
             self.tags
                 .category_colors_disclosure
@@ -1681,7 +1703,42 @@ impl SettingsView {
             .clone()
     }
 
+    /// Records whether the current left mouse press on category `id`'s rename pencil is the
+    /// same press whose capture-phase `on_mouse_down_out` just closed that category's inline
+    /// rename field.
+    fn press_category_rename(&mut self, id: i64, event: &MouseDownEvent) {
+        self.tags.press_closed_rename =
+            (self.tags.rename_closed_at.take() == Some((id, event.position))).then_some(id);
+    }
+
+    /// Toggles inline rename for category `id`: clicking the active category's pencil closes
+    /// it instead of reopening; clicking another category's pencil switches inline rename to it.
+    fn click_category_rename(
+        &mut self,
+        id: i64,
+        event: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(event, ClickEvent::Mouse(_)) && self.tags.press_closed_rename.take() == Some(id)
+        {
+            return;
+        }
+        if self
+            .tags
+            .rename
+            .as_ref()
+            .is_some_and(|rename| rename.id == id)
+        {
+            self.cancel_category_rename(id, window, cx);
+            return;
+        }
+        self.start_category_rename(id, window, cx);
+    }
+
     fn start_category_rename(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        self.tags.rename_closed_at = None;
+        self.tags.press_closed_rename = None;
         let Some(name) = self
             .runtime
             .read(cx)
@@ -1738,6 +1795,8 @@ impl SettingsView {
         let Some(rename) = self.tags.rename.take().filter(|rename| rename.id == id) else {
             return;
         };
+        self.tags.rename_closed_at = None;
+        self.tags.press_closed_rename = None;
         let name = rename.input.read(cx).text().to_owned();
         drop(rename);
         self.tags_command(TagsCommand::RenameCategory { id, name }, cx);
@@ -1753,6 +1812,8 @@ impl SettingsView {
             .is_some_and(|rename| rename.id == id)
         {
             self.tags.rename = None;
+            self.tags.rename_closed_at = None;
+            self.tags.press_closed_rename = None;
             self.focus_category_pencil(id, window, cx);
             cx.notify();
         }
@@ -1908,6 +1969,10 @@ impl SettingsView {
             .iter()
             .map(|(category, _)| self.focus_of(FocusKey::CategoryPencil(category.id), window, cx))
             .collect();
+        let colors_buttons: Vec<FocusHandle> = categories
+            .iter()
+            .map(|(category, _)| self.focus_of(FocusKey::CategoryColors(category.id), window, cx))
+            .collect();
         let hover_bg = color(roles.bg_hover);
         let rows: Vec<AnyElement> = categories
             .iter()
@@ -1954,17 +2019,20 @@ impl SettingsView {
                         // window, without relying on `is_focused(window)` in `render()` (which
                         // would discard edits on OS window deactivation / `Alt+Tab`). A keyboard
                         // focus move is the blur subscription of `start_category_rename`.
-                        .on_mouse_down_out(cx.listener(move |view, _, _, cx| {
-                            if view
-                                .tags
-                                .rename
-                                .as_ref()
-                                .is_some_and(|rename| rename.id == id)
-                            {
-                                view.tags.rename = None;
-                                cx.notify();
-                            }
-                        }))
+                        .on_mouse_down_out(cx.listener(
+                            move |view, event: &MouseDownEvent, _, cx| {
+                                if view
+                                    .tags
+                                    .rename
+                                    .as_ref()
+                                    .is_some_and(|rename| rename.id == id)
+                                {
+                                    view.tags.rename_closed_at = Some((id, event.position));
+                                    view.tags.rename = None;
+                                    cx.notify();
+                                }
+                            },
+                        ))
                         .child(hooks::target(
                             Target::Control(&format!("tags-category-{id}-rename-field")),
                             input,
@@ -1989,27 +2057,41 @@ impl SettingsView {
                     .flex_none()
                     .items_center()
                     .gap(px(measures::TILE_BUTTONS_GAP))
-                    .child(hooks::target(
-                        Target::Control(&format!("tags-category-{id}-rename")),
-                        icon_button(
-                            CategoryControl::Rename,
-                            IconName::Pencil,
-                            "settings.tags.categories.rename",
-                        )
-                        .track_focus(&pencils[index])
-                        .active(editing.is_some())
-                        .tooltip_content(TooltipContent::tier1(i18n.t("tooltips.renameCategory")))
-                        .tooltip_placement(TooltipPlacement::Top)
-                        .on_click(cx.listener(
-                            move |view, _, window, cx| view.start_category_rename(id, window, cx),
-                        )),
-                    ))
+                    .child(
+                        div()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |view, event, _, _| {
+                                    view.press_category_rename(id, event)
+                                }),
+                            )
+                            .child(hooks::target(
+                                Target::Control(&format!("tags-category-{id}-rename")),
+                                icon_button(
+                                    CategoryControl::Rename,
+                                    IconName::Pencil,
+                                    "settings.tags.categories.rename",
+                                )
+                                .track_focus(&pencils[index])
+                                .active(editing.is_some())
+                                .tooltip_content(TooltipContent::tier1(
+                                    i18n.t("tooltips.renameCategory"),
+                                ))
+                                .tooltip_placement(TooltipPlacement::Top)
+                                .on_click(cx.listener(
+                                    move |view, event, window, cx| {
+                                        view.click_category_rename(id, event, window, cx)
+                                    },
+                                )),
+                            )),
+                    )
                     .child(
                         icon_button(
                             CategoryControl::Colors,
                             IconName::Palette,
                             "settings.tags.categories.colors",
                         )
+                        .track_focus(&colors_buttons[index])
                         .active(is_open)
                         .tooltip_content(TooltipContent::tier2(
                             i18n.t("tooltips.categoryColors"),
@@ -2121,6 +2203,7 @@ impl SettingsView {
                     drawer_opacity,
                     drawer_chevron_turn,
                     drawer_measured,
+                    drawer_panel_focus,
                 ) = {
                     let state = self.tags.category_colors_disclosure.read(cx);
                     (
@@ -2129,6 +2212,7 @@ impl SettingsView {
                         state.opacity(cx),
                         state.chevron_turn(cx),
                         state.measured_height(),
+                        state.panel_focus().clone(),
                     )
                 };
                 if drawer_animating {
@@ -2151,20 +2235,7 @@ impl SettingsView {
                     .on_click(move |_, window, cx| {
                         view_handle
                             .update(cx, |view, cx| {
-                                let next_open = !is_this_open;
-                                if next_open {
-                                    view.tags.colors_open = Some(cat_id);
-                                    view.tags
-                                        .category_colors_disclosure
-                                        .update(cx, |s, cx| s.set_open(true, window, cx));
-                                } else {
-                                    view.tags.colors_open = None;
-                                    view.tags
-                                        .category_colors_disclosure
-                                        .update(cx, |s, cx| s.set_open(false, window, cx));
-                                }
-                                view.sync_tags(window, cx);
-                                cx.notify();
+                                view.toggle_category_colors(cat_id, window, cx)
                             })
                             .ok();
                     })
@@ -2184,6 +2255,8 @@ impl SettingsView {
                             .child(title),
                     );
                 let pickers_panel = div()
+                    .relative()
+                    .track_focus(&drawer_panel_focus)
                     .when(is_this_open, |el| {
                         el.debug_selector({
                             let selector = category_control_id(CategoryControl::Pickers, cat_id);
@@ -2212,7 +2285,17 @@ impl SettingsView {
                                 .child(field_label(theme, i18n.t(slot_key(slot))))
                                 .child(picker)
                         }),
-                    );
+                    )
+                    .when(!drawer_open, |panel| {
+                        panel.child(
+                            div()
+                                .id("tags-category-colors-inert")
+                                .debug_selector(|| "tags-category-colors-inert".to_owned())
+                                .absolute()
+                                .inset_0()
+                                .occlude(),
+                        )
+                    });
                 let measure_cell = drawer_measured.clone();
                 let measure = canvas(
                     move |laid, _, _| {
@@ -2225,11 +2308,6 @@ impl SettingsView {
                 )
                 .absolute()
                 .inset_0();
-                let fade_bg = if is_this_open {
-                    roles.bg_sidebar
-                } else {
-                    roles.bg_surface
-                };
                 let inner = div()
                     .relative()
                     .flex_none()
@@ -2243,7 +2321,7 @@ impl SettingsView {
                             div()
                                 .absolute()
                                 .inset_0()
-                                .bg(color(fade_bg))
+                                .bg(color(roles.bg_sidebar))
                                 .opacity(1.0 - drawer_opacity),
                         )
                     })
@@ -3626,6 +3704,7 @@ impl SettingsView {
             .when_some(paste_pulse_alpha, |chip, alpha| {
                 chip.child(
                     div()
+                        .debug_selector(|| EDITOR_LIVE_CHIP_PULSE_SELECTOR.to_owned())
                         .absolute()
                         .top(px(-3.0))
                         .left(px(-3.0))
@@ -3669,7 +3748,6 @@ impl SettingsView {
             let header_left = div()
                 .flex_1()
                 .min_w_0()
-                .overflow_hidden()
                 .flex()
                 .items_center()
                 .gap(px(8.0))

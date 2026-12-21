@@ -305,8 +305,6 @@ pub struct GalleryView {
     grid_body: Entity<GridBodyView>,
     /// Last stamp notified to `grid_body`.
     grid_paint_stamp: Option<GridPaintStamp>,
-    /// Keeps `grid_body` stepping while a 90 ms tile selection ring fades in.
-    selection_anim_until: Option<Instant>,
     /// The window's scale factor as the last frame drew it: a tile's animation is
     /// decoded at the tile's size in device pixels.
     scale: f32,
@@ -519,7 +517,6 @@ impl GalleryView {
             seen_tile_anim_epoch,
             grid_body,
             grid_paint_stamp: None,
-            selection_anim_until: None,
             scale: 1.0,
             search,
             settings_opener,
@@ -1583,7 +1580,7 @@ impl GalleryView {
                                 frame_selection_anim,
                             );
                             if animate_selection && !reduce_motion {
-                                self.selection_anim_until = Some(now + Duration::from_millis(100));
+                                keep_animating = true;
                             }
                             let on_hover: Option<grid::HoverHandler> = row_visible.then(|| {
                                 Box::new(cx.listener(move |this, is_hovered: &bool, _, cx| {
@@ -1722,13 +1719,6 @@ impl GalleryView {
                     .top(px(rectangle.top as f32))
                     .into_any_element(),
             );
-        }
-        if let Some(until) = self.selection_anim_until {
-            if now < until {
-                keep_animating = true;
-            } else {
-                self.selection_anim_until = None;
-            }
         }
         (elements, keep_animating)
     }

@@ -3110,3 +3110,170 @@ fn closing_tag_editor_while_delete_popover_is_open_forgets_popover_layer_and_res
         "focus must return to the page opener rather than staying on the layer root"
     );
 }
+
+/// Regression (BUG-10): clicking the active category's rename pencil toggles inline rename
+/// closed instead of immediately reopening it; clicking another category's pencil still
+/// switches inline rename cleanly to that category.
+#[gpui::test]
+fn clicking_active_category_rename_pencil_toggles_closed_and_other_pencil_switches(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let pencil_1 = settings::category_control_id(CategoryControl::Rename, 1);
+    let field_1 = settings::category_control_id(CategoryControl::Name, 1);
+    let label_1 = settings::category_control_id(CategoryControl::Label, 1);
+    let pencil_2 = settings::category_control_id(CategoryControl::Rename, 2);
+    let field_2 = settings::category_control_id(CategoryControl::Name, 2);
+
+    // First click opens inline rename on category 1.
+    tags.click(&pencil_1);
+    assert_eq!(tags.renaming(), Some(1));
+    assert!(tags.drawn(&field_1));
+
+    // Second click on the same active pencil toggles inline rename closed.
+    tags.click(&pencil_1);
+    assert_eq!(
+        tags.renaming(),
+        None,
+        "second click on active pencil must close inline rename"
+    );
+    assert!(!tags.drawn(&field_1));
+    assert!(tags.drawn(&label_1));
+
+    // Third click reopens inline rename on category 1.
+    tags.click(&pencil_1);
+    assert_eq!(tags.renaming(), Some(1));
+    assert!(tags.drawn(&field_1));
+
+    // Clicking a different category's pencil while category 1 is active switches to category 2.
+    tags.click(&pencil_2);
+    assert_eq!(
+        tags.renaming(),
+        Some(2),
+        "clicking a different category's pencil must switch inline rename to that category"
+    );
+    assert!(!tags.drawn(&field_1));
+    assert!(tags.drawn(&field_2));
+}
+
+/// Regression (BUG-24a): pasting an icon in the Tag Editor renders the 120ms accent
+/// paste-pulse ring extending outside the live chip without an `overflow_hidden` clip on
+/// `header_left`, and unmounts it once the 120ms pulse completes.
+#[gpui::test]
+fn tag_editor_paste_pulse_ring_renders_unclipped_around_live_chip(cx: &mut TestAppContext) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    tags.fixture.backend.on_set_tag_icon_bytes(|id, _| {
+        Ok(TagInfo {
+            icon_version: Some(9),
+            ..info(id)
+        })
+    });
+    tags.open_editor(3);
+    assert!(!tags.drawn(settings::EDITOR_LIVE_CHIP_PULSE_SELECTOR));
+
+    let image = ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, b"png".to_vec()));
+    tags.cx.update(|_, cx| cx.write_to_clipboard(image));
+    tags.key("ctrl-v");
+
+    // Advance one frame (without crossing 120ms) so the pulse ring is active.
+    assert!(
+        tags.drawn(settings::EDITOR_LIVE_CHIP_PULSE_SELECTOR),
+        "120ms paste-pulse ring must draw after pasted icon lands"
+    );
+    let dialog = tags.bounds(settings::EDITOR_DIALOG_ID);
+    let chip = tags.bounds(settings::EDITOR_LIVE_CHIP_SELECTOR);
+    let pulse = tags.bounds(settings::EDITOR_LIVE_CHIP_PULSE_SELECTOR);
+    assert!(
+        pulse.left() < chip.left()
+            && pulse.top() < chip.top()
+            && pulse.right() > chip.right()
+            && pulse.bottom() > chip.bottom(),
+        "pulse ring must extend outside the live chip on all sides: pulse={pulse:?} chip={chip:?}"
+    );
+    assert!(
+        pulse.left() > dialog.left() && pulse.top() > dialog.top(),
+        "pulse ring fits inside the modal header padding: pulse={pulse:?} dialog={dialog:?}"
+    );
+
+    // After 120ms the pulse ring finishes and unmounts.
+    tags.wait(Duration::from_millis(140));
+    assert!(!tags.drawn(settings::EDITOR_LIVE_CHIP_PULSE_SELECTOR));
+}
+
+/// Regression (BUG-24b): closing the category colours drawer keeps its sidebar surface
+/// fade background, evacuates focus from the collapsing pickers back to the colours button,
+/// prevents Tab from re-entering the collapsing pickers, and occludes pointer clicks on
+/// the pickers during the 110ms close.
+#[gpui::test]
+fn closing_category_color_drawer_evacuates_focus_blocks_tab_and_occludes_pickers(
+    cx: &mut TestAppContext,
+) {
+    let mut tags = Tags::open(ThemeName::Dark, cx);
+    let colors_btn = settings::category_control_id(CategoryControl::Colors, 2);
+    tags.click(&colors_btn);
+    tags.wait(Duration::from_millis(200));
+    assert!(tags.drawn(settings::CATEGORY_COLORS_DRAWER_SELECTOR));
+    assert!(!tags.drawn("tags-category-colors-inert"));
+
+    let panel_focus = tags.page().read_with(&tags.cx, |page, cx| {
+        page.category_colors_disclosure()
+            .read(cx)
+            .panel_focus()
+            .clone()
+    });
+
+    // Focus a control inside the category colour pickers (its hex input).
+    let hex_bounds = tags.bounds("color-hex");
+    tags.cx
+        .simulate_click(hex_bounds.center(), Modifiers::none());
+    tags.settle();
+    assert!(
+        tags.cx
+            .update(|window, cx| panel_focus.contains_focused(window, cx)),
+        "focus must be inside the category colour drawer before closing"
+    );
+
+    // Begin closing (110ms): focus evacuates, inert occlusion mounts over pickers, and
+    // Tab cannot enter the collapsing pickers.
+    tags.take_calls();
+    tags.click(&colors_btn);
+    assert!(tags.drawn(settings::CATEGORY_COLORS_DRAWER_SELECTOR));
+    assert!(
+        tags.drawn("tags-category-colors-inert"),
+        "inert occlusion veil must cover collapsing pickers from frame 0"
+    );
+    assert!(
+        !tags
+            .cx
+            .update(|window, cx| panel_focus.contains_focused(window, cx)),
+        "closing drawer must evacuate focus from its pickers"
+    );
+
+    // Mid-close (~45ms): clicking a swatch inside the collapsing pickers is occluded, and
+    // pressing Tab / Shift+Tab never focuses any control inside `panel_focus`.
+    tags.wait(Duration::from_millis(45));
+    assert!(tags.drawn("tags-category-colors-inert"));
+    let swatch = tags.bounds("color-swatch-0");
+    tags.cx.simulate_click(swatch.center(), Modifiers::none());
+    tags.settle();
+    assert!(
+        !tags
+            .take_calls()
+            .iter()
+            .any(|call| matches!(call, Call::UpdateTagCategory { .. })),
+        "occluding veil must block pointer clicks on collapsing pickers"
+    );
+    for _ in 0..8 {
+        tags.key("tab");
+        assert!(
+            !tags
+                .cx
+                .update(|window, cx| panel_focus.contains_focused(window, cx)),
+            "Tab must never enter the collapsing category colour pickers"
+        );
+    }
+
+    // Settle past 110ms: drawer unmounts cleanly.
+    tags.wait(Duration::from_millis(100));
+    assert!(!tags.drawn(settings::CATEGORY_COLORS_DRAWER_SELECTOR));
+}

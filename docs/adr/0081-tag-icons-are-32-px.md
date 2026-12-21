@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-05
 - Areas: data safety, backup format, tags, interface, memory
-- Related: [data safety and portability](../subsystems/data-safety-and-portability.md), [database](../subsystems/database.md), [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), [GPUI architecture](../frontend/gpui-architecture.md), plan [tags v2](../plans/tags-v2/README.md), [ADR 0079](0079-tag-icons-are-exactly-64-px.md) (whose size this record replaces), [ADR 0050](0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md), [ADR 0077](0077-tag-definitions-on-the-backend-port.md)
+- Related: [data safety and portability](../subsystems/data-safety-and-portability.md), [database](../subsystems/database.md), [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), [GPUI architecture](../frontend/gpui-architecture.md), plan tags v2 (removed; in Git history), [ADR 0079](0079-tag-icons-are-exactly-64-px.md) (whose size this record replaces), [ADR 0050](0050-gpui-lightbox-shows-a-picture-over-the-decode-budget-reduced.md), [ADR 0077](0077-tag-definitions-on-the-backend-port.md)
 
 ## Context
 

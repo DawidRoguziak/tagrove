@@ -150,6 +150,61 @@ impl<R: Read> Read for LimitedReader<R> {
     }
 }
 
+/// Strips a single leading UTF-8 BOM (`0xEF 0xBB 0xBF`) from a byte stream so
+/// spreadsheet-exported CSVs parse cleanly even when the first header is quoted.
+pub(super) struct BomStrippingReader<R> {
+    inner: R,
+    checked: bool,
+    prefix: [u8; 3],
+    prefix_pos: usize,
+    prefix_len: usize,
+}
+
+impl<R> BomStrippingReader<R> {
+    pub(super) fn new(inner: R) -> Self {
+        Self {
+            inner,
+            checked: false,
+            prefix: [0; 3],
+            prefix_pos: 0,
+            prefix_len: 0,
+        }
+    }
+}
+
+impl<R: Read> Read for BomStrippingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if !self.checked {
+            let mut len = 0;
+            while len < self.prefix.len() {
+                match self.inner.read(&mut self.prefix[len..]) {
+                    Ok(0) => break,
+                    Ok(count) => len += count,
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                }
+            }
+            self.checked = true;
+            self.prefix_len = if len == 3 && self.prefix == [0xEF, 0xBB, 0xBF] {
+                0
+            } else {
+                len
+            };
+        }
+        if self.prefix_pos < self.prefix_len {
+            let available = self.prefix_len - self.prefix_pos;
+            let count = buf.len().min(available);
+            buf[..count].copy_from_slice(&self.prefix[self.prefix_pos..self.prefix_pos + count]);
+            self.prefix_pos += count;
+            return Ok(count);
+        }
+        self.inner.read(buf)
+    }
+}
+
 #[cfg(test)]
 fn parse_csv_document(reader: impl Read) -> AppResult<Vec<CsvImportRecord>> {
     parse_csv_document_with_limits(reader, MAX_CSV_RECORDS, MAX_CSV_FIELD_BYTES)
@@ -178,7 +233,7 @@ pub(super) fn parse_csv_to_sink(
 ) -> AppResult<()> {
     let mut reader = csv::ReaderBuilder::new()
         .trim(csv::Trim::All)
-        .from_reader(reader);
+        .from_reader(BomStrippingReader::new(reader));
     let headers = reader.headers()?.clone();
     validate_csv_fields(&headers, 1, max_field_bytes)?;
     let mut indices = [None; CSV_HEADERS.len()];
@@ -652,5 +707,83 @@ mod tests {
             (1, 1, 0)
         );
         unchanged("re-imported export");
+    }
+
+    #[test]
+    fn parser_and_import_accept_utf8_bom_prefixed_csvs() {
+        let bom_plain = format!("\u{FEFF}{HEADERS}a.jpg,cat,1,trip,2\n");
+        let parsed = parse_csv_document(Cursor::new(bom_plain)).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].file_name_key, "a.jpg");
+        assert_eq!(parsed[0].tags, vec!["cat"]);
+        assert_eq!(parsed[0].favorite, Some(true));
+        assert_eq!(parsed[0].media_group_key, Some(Some("trip".to_string())));
+        assert_eq!(parsed[0].media_group_order, Some(Some(2.0)));
+
+        // Quoted first header right after the UTF-8 BOM parses cleanly too.
+        let bom_quoted =
+            "\u{FEFF}\"file_name\",tags,favorite,media_group_key,media_group_order\nb.jpg,dog,0,,\n";
+        let quoted = parse_csv_document(Cursor::new(bom_quoted)).unwrap();
+        assert_eq!(quoted.len(), 1);
+        assert_eq!(quoted[0].file_name_key, "b.jpg");
+        assert_eq!(quoted[0].tags, vec!["dog"]);
+
+        // Full file import through `import_tags_csv` applies a BOM-prefixed file.
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("media.db");
+        let input = dir.path().join("bom.csv");
+        let runtime = crate::services::db_pool::DatabaseRuntime::new(db_path);
+        let permit = runtime.admit().unwrap();
+        {
+            let conn = permit.connection().unwrap();
+            db::init_schema(&conn).unwrap();
+            db::upsert_asset(&conn, &asset("/one/a.jpg")).unwrap();
+        }
+        fs::write(&input, format!("\u{FEFF}{HEADERS}a.jpg,sunset,1,trip,3\n")).unwrap();
+        let summary = super::import_tags_csv(input.to_str().unwrap(), &permit).unwrap();
+        assert_eq!(
+            (
+                summary.rows_read,
+                summary.rows_applied,
+                summary.assets_updated
+            ),
+            (1, 1, 1)
+        );
+        let conn = permit.connection().unwrap();
+        assert_eq!(db::list_asset_tags(&conn, 1).unwrap(), ["sunset"]);
+        assert!(db::get_asset_favorite(&conn, 1).unwrap());
+        assert_eq!(
+            db::get_asset_media_group(&conn, 1).unwrap(),
+            (Some("trip".to_string()), Some(3.0))
+        );
+    }
+
+    #[test]
+    fn bom_stripping_reader_preserves_short_and_non_bom_inputs_under_small_reads() {
+        let read_byte_by_byte = |input: &[u8]| -> Vec<u8> {
+            let mut reader = super::BomStrippingReader::new(Cursor::new(input.to_vec()));
+            let mut out = Vec::new();
+            let mut byte = [0u8; 1];
+            loop {
+                let count = reader.read(&mut byte).unwrap();
+                if count == 0 {
+                    break;
+                }
+                out.extend_from_slice(&byte[..count]);
+            }
+            out
+        };
+        assert_eq!(read_byte_by_byte(b""), b"");
+        assert_eq!(read_byte_by_byte(b"\xEF"), b"\xEF");
+        assert_eq!(read_byte_by_byte(b"\xEF\xBB"), b"\xEF\xBB");
+        assert_eq!(read_byte_by_byte(b"\xEF\xBB\xBF"), b"");
+        assert_eq!(read_byte_by_byte(b"\xEF\xBB\xBFabc"), b"abc");
+        // Non-BOM 3-byte UTF-8 sequence starting with 0xEF (U+FFFD = EF BF BD).
+        assert_eq!(read_byte_by_byte(b"\xEF\xBF\xBDabc"), b"\xEF\xBF\xBDabc");
+        // Only a single leading BOM is stripped.
+        assert_eq!(
+            read_byte_by_byte(b"\xEF\xBB\xBF\xEF\xBB\xBFx"),
+            b"\xEF\xBB\xBFx"
+        );
     }
 }

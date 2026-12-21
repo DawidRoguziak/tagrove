@@ -1281,12 +1281,20 @@ mod selection_spec {
         ));
 
         // A tag write does not change an unfiltered session: the spec stays valid.
+        // Pre-favorite two assets (one in a range, one included) so ToggleFavorite
+        // updates only the remaining 4 unfavorited rows.
+        {
+            let conn = runtime.admit().unwrap().connection().unwrap();
+            db::set_asset_favorite(&conn, 1, true).unwrap();
+            db::set_asset_favorite(&conn, 10, true).unwrap();
+        }
         let favorite =
             apply_selection_mutation(&runtime, &spec, SelectionMutation::ToggleFavorite).unwrap();
         assert!(matches!(
             favorite,
             SelectionMutationResult::Ready {
                 processed_assets: 6,
+                updated_assets: 4,
                 is_favorite: Some(true),
                 ..
             }
@@ -1300,6 +1308,31 @@ mod selection_spec {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(favorites, vec![1, 2, 4, 7, 8, 10]);
+
+        // Toggling again when all 6 are favorites clears and updates all 6.
+        let unfavorite =
+            apply_selection_mutation(&runtime, &spec, SelectionMutation::ToggleFavorite).unwrap();
+        assert!(matches!(
+            unfavorite,
+            SelectionMutationResult::Ready {
+                processed_assets: 6,
+                updated_assets: 6,
+                is_favorite: Some(false),
+                ..
+            }
+        ));
+        // Toggle back to all-favorited so downstream assertions match.
+        let refavorite =
+            apply_selection_mutation(&runtime, &spec, SelectionMutation::ToggleFavorite).unwrap();
+        assert!(matches!(
+            refavorite,
+            SelectionMutationResult::Ready {
+                processed_assets: 6,
+                updated_assets: 6,
+                is_favorite: Some(true),
+                ..
+            }
+        ));
 
         let group = apply_selection_mutation(
             &runtime,

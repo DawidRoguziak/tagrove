@@ -81,11 +81,11 @@ pub fn apply_selection_mutation(
                     }
                 }
                 Normalized::ToggleFavorite => {
-                    let (processed, is_favorite, revision) =
+                    let (processed, updated, is_favorite, revision) =
                         db::toggle_selection_favorite_in_tx(tx, ids)?;
                     SelectionMutationResult::Ready {
                         processed_assets: processed,
-                        updated_assets: processed,
+                        updated_assets: updated,
                         revision,
                         query_impact: TagQueryImpact::None,
                         vocabulary_changed: false,

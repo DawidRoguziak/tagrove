@@ -50,7 +50,6 @@ use gpui::{
     Role, SharedString, Subscription, Task, WeakFocusHandle, Window,
 };
 use media_tagger_client::{
-    bulk::{parse_media_group_order, GroupOrderDraft},
     gallery::{layout::thumbnail_key, TileRequest},
     i18n::{I18n, Language, Params},
     lightbox::{
@@ -243,12 +242,6 @@ pub fn key_bindings() -> Vec<KeyBinding> {
 /// Binds the lightbox's keys. Part of `views::init`.
 pub fn init(cx: &mut App) {
     cx.bind_keys(key_bindings());
-}
-
-/// Whether the order field takes `text` (`parseMediaGroupOrder` of the Solid field's
-/// `onInput` and `onPaste`).
-fn accepts_order(text: &str) -> bool {
-    parse_media_group_order(text) != GroupOrderDraft::Invalid
 }
 
 /// What the tag editor was last given: its props are rebuilt only when one of these
@@ -474,7 +467,6 @@ impl LightboxView {
         };
         let group_key = field(cx, layout::sidebar::FIELD_HEIGHT, window);
         let group_order = field(cx, layout::sidebar::FIELD_HEIGHT, window);
-        group_order.update(cx, |input, _| input.set_accept(Some(accepts_order)));
         let category_filter = field(cx, layout::sidebar::FILTER_HEIGHT, window);
         let confirm_input = field(cx, layout::confirm::FIELD_HEIGHT, window);
         confirm_input.update(cx, |input, cx| input.set_chrome(FieldChrome::Boxed, cx));
@@ -616,6 +608,9 @@ impl LightboxView {
         // A view that goes away with its window shows no poster any more.
         cx.on_release(|this: &mut Self, cx| {
             if let Some(layer) = this.confirm_layer.take() {
+                layers::forget(layer, cx);
+            }
+            if let Some(layer) = this.video.rate_menu.take() {
                 layers::forget(layer, cx);
             }
             this.thumbnails
@@ -761,6 +756,11 @@ impl LightboxView {
         &self.video.rate_focus
     }
 
+    /// The focus handle of a video speed menu option, in `PLAYBACK_RATES` order.
+    pub fn video_rate_entry_focus(&self, index: usize) -> Option<&FocusHandle> {
+        self.video.rate_entries.get(index)
+    }
+
     /// Whether the video's speed menu is open.
     pub fn video_rate_menu_open(&self) -> bool {
         self.rate_menu_open()
@@ -870,7 +870,21 @@ impl LightboxView {
     /// lightbox are the window's, whatever is focused; here the dialog takes the
     /// focus while the lightbox is the top layer.
     pub fn focus_lost(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_open() && self.is_top(cx) {
+        if !self.is_open() {
+            return;
+        }
+        if self
+            .confirm_layer
+            .is_some_and(|layer| layers::is_top(layer, cx))
+        {
+            window.focus(&self.confirm_popover_focus, cx);
+        } else if self
+            .video
+            .rate_menu
+            .is_some_and(|layer| layers::is_top(layer, cx))
+        {
+            window.focus(&self.video.rate_menu_focus, cx);
+        } else if self.is_top(cx) {
             self.focus_dialog(window, cx);
         }
     }
@@ -1162,6 +1176,19 @@ impl LightboxView {
         if let Some(layer) = self.confirm_layer.take() {
             layers::forget(layer, cx);
         }
+        if self.video.rate_menu_focus.contains_focused(window, cx) {
+            layers::focus_root(window, cx);
+        }
+        if let Some(layer) = self.video.rate_menu.take() {
+            layers::forget(layer, cx);
+        }
+        self.video.rate_timer = None;
+        self.video.rate_presence = ModalPresence::new(
+            false,
+            motion::effective_reduce_motion(cx),
+            ModalMotion::POPOVER,
+            now,
+        );
         self.confirm_timer = None;
         self.confirm_presence = ModalPresence::new(
             false,
@@ -1196,6 +1223,10 @@ impl LightboxView {
         if let Some(layer) = self.confirm_layer.take() {
             layers::forget(layer, cx);
         }
+        if let Some(layer) = self.video.rate_menu.take() {
+            layers::forget(layer, cx);
+        }
+        self.video.rate_timer = None;
         self.confirm_timer = None;
         self.scripted = false;
         self.script = None;
@@ -1372,7 +1403,7 @@ impl LightboxView {
                 }
             }
         }
-        self.run_script(&shown, content, cx);
+        let scripted_confirm = self.run_script(&shown, content, cx);
 
         if self.session.is_none() {
             return;
@@ -1414,7 +1445,7 @@ impl LightboxView {
             }
             input.set_disabled(deleting || !active, window, cx);
         });
-        self.sync_confirm_layer(window, cx);
+        self.sync_confirm_layer(scripted_confirm, window, cx);
         self.sync_stage_toasts(&shown, active, window, cx);
         self.sync_sidebar_transition(cx);
         self.apply_tag_fields(&shown, active, language, i18n, window, cx);
@@ -1441,7 +1472,15 @@ impl LightboxView {
 
     /// Synchronizes the anchored Delete Confirmation popover's `ui::layers` registration
     /// and `130ms`/`90ms` `Busy::UiTransition` presence with `Session::confirm()`.
-    fn sync_confirm_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// `scripted_open` is `true` only on the frame `run_script` opens the popover for a
+    /// caret-free scenario capture; any subsequent user-initiated open registers a modal
+    /// layer and focuses the confirmation input immediately.
+    fn sync_confirm_layer(
+        &mut self,
+        scripted_open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let now = self.now(cx);
         let (active, open, deleting) = self.session.as_ref().map_or((false, false, false), |s| {
             (s.is_active(), s.confirm().is_open(), s.confirm().deleting())
@@ -1455,7 +1494,7 @@ impl LightboxView {
                     view.update(cx, |this, cx| this.close_delete_confirm(window, cx))
                         .ok();
                 };
-                let mut options = if self.scripted {
+                let mut options = if scripted_open {
                     LayerOptions::nonmodal(on_escape)
                 } else {
                     let mut opts =
@@ -1465,7 +1504,7 @@ impl LightboxView {
                 };
                 options.close_on_escape = !deleting;
                 self.confirm_layer = Some(layers::register(options, window, cx));
-                if !self.scripted && !deleting {
+                if !scripted_open && !deleting {
                     let input_focus = self.confirm_input.focus_handle(cx);
                     window.focus(&input_focus, cx);
                 }
@@ -1897,22 +1936,23 @@ impl LightboxView {
     }
 
     /// The steps of a comparison scenario after its click, made as its Tauri steps
-    /// make them: once the details are read and the picture is on the stage.
-    fn run_script(&mut self, shown: &Shown, content: StageContent, cx: &mut Context<Self>) {
+    /// make them: once the details are read and the picture is on the stage. Returns
+    /// `true` when this step opened the delete confirmation for a caret-free capture.
+    fn run_script(&mut self, shown: &Shown, content: StageContent, cx: &mut Context<Self>) -> bool {
         let now = self.now(cx);
         let (Some(script), Some(session)) = (self.script, self.session.as_mut()) else {
-            return;
+            return false;
         };
         if !session.is_active() || shown.tag_editing_disabled {
-            return;
+            return false;
         }
         let zooms = script.zoom_in > 0 || script.drag != (0, 0);
         if zooms {
             let Some(viewport) = session.controls().viewport() else {
-                return;
+                return false;
             };
             if !content.is_picture() {
-                return;
+                return false;
             }
             let controls = session.controls_mut();
             for _ in 0..script.zoom_in {
@@ -1928,16 +1968,19 @@ impl LightboxView {
                 }
             }
         } else if !shown.kind().is_video() && !content.is_picture() {
-            return;
+            return false;
         }
+        let mut scripted_confirm = false;
         if let Some(word) = script.delete_confirm {
             session.open_delete_confirm(now);
             session.set_confirm_text(word);
             // The scenario gives nothing the focus.
             session.focus_requests(now);
+            scripted_confirm = true;
         }
         self.script = None;
         cx.notify();
+        scripted_confirm
     }
 
     /// After anything changed: the focus the session asks for, the timer for its next
@@ -1948,7 +1991,7 @@ impl LightboxView {
         self.settle_window_fullscreen(window, cx);
         if let Some(session) = &mut self.session {
             let requests = session.focus_requests(now);
-            if !requests.is_empty() && !self.scripted {
+            if !requests.is_empty() {
                 let generation = session.generation();
                 cx.on_next_frame(window, move |this, window, cx| {
                     let current = this.session.as_ref().is_some_and(|session| {
@@ -2720,9 +2763,31 @@ impl Render for LightboxView {
                 dialog.child(div().id("lightbox-inert").absolute().inset_0().occlude())
             });
 
+        let dialog = dialog.opacity(opacity);
+        let mut scrim = color(
+            roles
+                .scrim
+                .with_alpha_percent(layout::shell::BACKDROP_PERCENT),
+        );
+        scrim.a *= opacity.clamp(0.0, 1.0);
+        // Keep the backdrop scrim as an independent sibling layer (fading only its own
+        // alpha) so `dialog` fades cleanly on its own without parent-opacity stacking
+        // across the scrim and dialog shadows (matching `ui::modal::Modal`).
+        let backdrop = div()
+            .absolute()
+            .inset_0()
+            .rounded(px(frame.window_radius))
+            .bg(scrim)
+            .when(frame.active, |backdrop| {
+                backdrop.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.backdrop_pressed(window, cx)),
+                )
+            });
         let overlay = div()
             .id(BACKDROP_SELECTOR)
             .debug_selector(|| BACKDROP_SELECTOR.to_owned())
+            .relative()
             .occlude()
             .w(px(frame.viewport_width))
             .h(px(frame.viewport_height))
@@ -2735,18 +2800,7 @@ impl Render for LightboxView {
             } else {
                 layout::shell::backdrop_padding(frame.kind, frame.viewport_width)
             }))
-            .bg(color(
-                roles
-                    .scrim
-                    .with_alpha_percent(layout::shell::BACKDROP_PERCENT),
-            ))
-            .opacity(opacity)
-            .when(frame.active, |overlay| {
-                overlay.on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.backdrop_pressed(window, cx)),
-                )
-            })
+            .child(backdrop)
             .child(dialog);
         let delete_popover = self.delete_popover(&frame, window, cx);
         div()

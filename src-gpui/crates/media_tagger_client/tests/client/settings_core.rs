@@ -638,3 +638,57 @@ fn a_maintenance_refusal_for_another_barrier_is_ignored() {
     }));
     assert!(!effects.is_empty());
 }
+
+#[test]
+fn dialog_commands_respect_runner_lock_without_breaking_close_flows() {
+    use media_tagger_core::models::DuplicateScanSummary;
+
+    let mut fx = Fixture::started();
+    fx.backend
+        .on_rescan_all_roots(|| Ok(summary(1)))
+        .on_find_duplicate_assets(|| {
+            Ok(DuplicateScanSummary {
+                groups: Vec::new(),
+                duplicate_groups: 0,
+                duplicate_assets: 0,
+                revision: 1,
+            })
+        });
+
+    // While locked by another operation, StartDuplicates and OpenClearConfirm do nothing.
+    fx.command(SettingsCommand::RescanAll);
+    assert!(fx.runtime().settings().is_locked());
+    fx.command(SettingsCommand::StartDuplicates);
+    fx.command(SettingsCommand::OpenClearConfirm);
+    assert!(!fx.runtime().settings().duplicate_dialog_open());
+    assert!(!fx.runtime().settings().clear_confirm_open());
+    assert_eq!(fx.calls("find_duplicate_assets"), 0);
+    fx.settle();
+
+    // OpenClearConfirm works when unlocked; if another operation then locks the runner,
+    // ConfirmClear and CloseClearConfirm leave the confirmation untouched until unlocked.
+    fx.command(SettingsCommand::OpenClearConfirm);
+    assert!(fx.runtime().settings().clear_confirm_open());
+    fx.command(SettingsCommand::RescanAll);
+    assert!(fx.runtime().settings().is_locked());
+    fx.command(SettingsCommand::ConfirmClear);
+    fx.command(SettingsCommand::CloseClearConfirm);
+    assert!(fx.runtime().settings().clear_confirm_open());
+    assert_eq!(fx.calls("clear_library_data"), 0);
+    fx.settle();
+    assert!(!fx.runtime().settings().is_locked());
+    fx.command(SettingsCommand::CloseClearConfirm);
+    assert!(!fx.runtime().settings().clear_confirm_open());
+
+    // StartDuplicates opens the resolver when unlocked; CloseDuplicateDialog is refused
+    // while its scan holds the lock and works once the scan finishes.
+    fx.command(SettingsCommand::StartDuplicates);
+    assert!(fx.runtime().settings().duplicate_dialog_open());
+    assert!(fx.runtime().settings().is_locked());
+    fx.command(SettingsCommand::CloseDuplicateDialog);
+    assert!(fx.runtime().settings().duplicate_dialog_open());
+    fx.settle();
+    assert!(!fx.runtime().settings().is_locked());
+    fx.command(SettingsCommand::CloseDuplicateDialog);
+    assert!(!fx.runtime().settings().duplicate_dialog_open());
+}

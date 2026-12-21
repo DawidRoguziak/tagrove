@@ -777,3 +777,153 @@ fn fast_click_on_video_seek_and_volume_ends_drag_and_unblocks_progress(cx: &mut 
         .expect("time readout");
     assert!(time_bounds.size.width > gpui::px(0.0));
 }
+
+/// BUG-08 (E2E S24) regression: the video speed menu navigates options with
+/// ArrowDown / ArrowUp (wrapping) and Home / End, applies the focused option on
+/// Enter / Space, keeps Tab / Shift+Tab contained inside the menu without escaping
+/// into background controls, and closes cleanly on Escape.
+#[gpui::test]
+fn the_speed_menu_navigates_with_arrows_traps_tab_and_closes_on_escape(cx: &mut TestAppContext) {
+    use media_tagger_client::lightbox::video::PLAYBACK_RATES;
+
+    let fixture = Fixture::new();
+    let player = Arc::new(FakePlayer::new());
+    let (window, mut cx) = playing(&fixture, &player, 0, cx);
+    let view = view(&window, &cx);
+    let menu_open =
+        |cx: &VisualTestContext| view.read_with(cx, |view, _| view.video_rate_menu_open());
+    let entry_focused = |index: usize, cx: &mut VisualTestContext| {
+        let handle = view
+            .read_with(cx, |view, _| view.video_rate_entry_focus(index).cloned())
+            .expect("rate entry handle");
+        cx.update(|window, _| handle.is_focused(window))
+    };
+
+    // 1. S24 flow: click playbackRate button (current 1x at index 2), ArrowDown -> 1.25x, Enter applies.
+    click(lightbox::VIDEO_RATE_ID, &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(menu_open(&cx));
+    assert!(entry_focused(2, &mut cx), "current rate 1x starts focused");
+
+    player.take_calls();
+    cx.simulate_keystrokes("down");
+    settle(&fixture, &mut cx);
+    assert!(
+        entry_focused(3, &mut cx),
+        "ArrowDown moves focus from 1x to 1.25x"
+    );
+    cx.simulate_keystrokes("enter");
+    settle(&fixture, &mut cx);
+    assert!(!menu_open(&cx), "Enter closes rate_menu");
+    assert_eq!(
+        player.controls(),
+        [(1, PlayerCommand::SetRate(1.25))],
+        "Enter applies 1.25x"
+    );
+    // Simulate player reporting the updated rate.
+    player.emit_snapshot(|s| s.rate = 1.25);
+    settle(&fixture, &mut cx);
+
+    // 2. Open via keyboard from playbackRate button: arrows, Home/End, Tab wrap, Space, and Escape.
+    let press_key = |key: &'static str, cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes(key);
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse(key).expect("keystroke"),
+        });
+    };
+    let rate_focus = view.read_with(&cx, |view, _| view.video_rate_focus().clone());
+    cx.update(|window, cx| window.focus(&rate_focus, cx));
+    settle(&fixture, &mut cx);
+    press_key("enter", &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(menu_open(&cx));
+    assert!(entry_focused(3, &mut cx), "current rate 1.25x focused");
+
+    // ArrowUp moves to 1x; Home jumps to 0.5x; ArrowUp wraps to 2x.
+    cx.simulate_keystrokes("up");
+    settle(&fixture, &mut cx);
+    assert!(entry_focused(2, &mut cx));
+    cx.simulate_keystrokes("home");
+    settle(&fixture, &mut cx);
+    assert!(entry_focused(0, &mut cx));
+    cx.simulate_keystrokes("up");
+    settle(&fixture, &mut cx);
+    let last = PLAYBACK_RATES.len() - 1;
+    assert!(entry_focused(last, &mut cx), "ArrowUp wraps to 2x");
+
+    // Tab at 2x wraps back inside the menu to 0.5x (never escapes to background controls).
+    cx.simulate_keystrokes("tab");
+    settle(&fixture, &mut cx);
+    assert!(entry_focused(0, &mut cx), "Tab stays contained and wraps");
+
+    // Shift+Tab at 0.5x wraps back to 2x; Space picks 2x and returns focus to playbackRate.
+    cx.simulate_keystrokes("shift-tab");
+    settle(&fixture, &mut cx);
+    assert!(entry_focused(last, &mut cx));
+    player.take_calls();
+    press_key("space", &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(!menu_open(&cx));
+    assert_eq!(player.controls(), [(1, PlayerCommand::SetRate(2.0))]);
+    assert!(
+        cx.update(|window, _| rate_focus.is_focused(window)),
+        "keyboard selection returns focus to playbackRate button"
+    );
+
+    // 3. Reopen via keyboard and press Escape: closes only rate_menu and returns focus to playbackRate.
+    press_key("enter", &mut cx);
+    settle(&fixture, &mut cx);
+    assert!(menu_open(&cx));
+    cx.simulate_keystrokes("end");
+    settle(&fixture, &mut cx);
+    assert!(entry_focused(last, &mut cx));
+    cx.simulate_keystrokes("escape");
+    settle(&fixture, &mut cx);
+    assert!(!menu_open(&cx));
+    assert_eq!(selected_id(&window, &cx), Some(1), "lightbox stays open");
+    assert!(
+        cx.update(|window, _| rate_focus.is_focused(window)),
+        "Escape returns focus to playbackRate button"
+    );
+}
+
+/// Regression (E2E VID-2): when real GPUI fires `on_next_frame` at the start of the
+/// next frame *before* drawing the newly opened speed menu, focus must remain on the
+/// current playback rate entry (1.0x) so two Tabs + Enter pick 1.5x rather than 0.75x.
+#[gpui::test]
+fn the_speed_menu_keeps_current_rate_focus_when_next_frame_runs_before_draw(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new();
+    let player = Arc::new(FakePlayer::new());
+    let (window, mut cx) = playing(&fixture, &player, 0, cx);
+    let view = view(&window, &cx);
+    let entry_focused = |index: usize, cx: &mut VisualTestContext| {
+        let handle = view
+            .read_with(cx, |view, _| view.video_rate_entry_focus(index).cloned())
+            .expect("rate entry handle");
+        cx.update(|window, _| handle.is_focused(window))
+    };
+
+    click(lightbox::VIDEO_RATE_ID, &mut cx);
+    // Simulate real GPUI's request_frame order: next-frame callbacks run BEFORE draw.
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    settle(&fixture, &mut cx);
+    assert!(
+        entry_focused(2, &mut cx),
+        "current rate 1x (index 2) must stay focused after real-order frame delivery"
+    );
+
+    player.take_calls();
+    cx.simulate_keystrokes("tab");
+    settle(&fixture, &mut cx);
+    cx.simulate_keystrokes("tab");
+    settle(&fixture, &mut cx);
+    cx.simulate_keystrokes("enter");
+    settle(&fixture, &mut cx);
+    assert_eq!(
+        player.controls(),
+        [(1, PlayerCommand::SetRate(1.5))],
+        "two Tabs from 1.0x followed by Enter must select 1.5x"
+    );
+}

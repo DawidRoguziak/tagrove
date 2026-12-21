@@ -254,6 +254,62 @@ fn a_track_press_centres_the_thumb_and_a_drag_follows_the_pointer(cx: &mut TestA
 }
 
 #[gpui::test]
+fn pressing_and_dragging_the_scrollbar_preserves_focus_visible_on_the_timeline_rail(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::library(100_000, months());
+    let (window, mut cx) = open(&fixture, cx);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+
+    let timeline_focus = read(&window, &cx, |g| g.timeline_focus().clone());
+    // Put keyboard focus on the timeline rail so `:focus-visible` is active.
+    cx.update(|window, cx| window.focus(&timeline_focus, cx));
+    cx.simulate_keystrokes("home");
+    cx.run_until_parked();
+    assert!(cx.update(|window, _| timeline_focus.is_focused(window)));
+    assert!(
+        cx.update(|window, cx| ui::focus_visible::ring_shows(&timeline_focus, window, cx)),
+        "timeline rail shows :focus-visible ring after keyboard input"
+    );
+
+    let bar = bounds(gallery::SCROLLBAR_SELECTOR, &mut cx).expect("the position bar");
+    let thumb = bounds(gallery::SCROLLBAR_THUMB_SELECTOR, &mut cx).expect("the thumb");
+    let start_offset = read(&window, &cx, |g| g.grid().offset());
+
+    // Press and drag the gallery scrollbar thumb.
+    cx.simulate_mouse_down(thumb.center(), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        point(bar.center().x, bar.top() + bar.size.height * 0.5),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+
+    assert!(
+        read(&window, &cx, |g| g.grid().offset()) > start_offset,
+        "dragging scrollbar advances gallery offset"
+    );
+    assert!(
+        cx.update(|window, _| timeline_focus.is_focused(window)),
+        "timeline rail retains focus while dragging scrollbar"
+    );
+    assert!(
+        cx.update(|window, cx| ui::focus_visible::ring_shows(&timeline_focus, window, cx)),
+        "dragging gallery scrollbar preserves :focus-visible ring on timeline rail"
+    );
+
+    cx.simulate_mouse_up(
+        point(bar.center().x, bar.top() + bar.size.height * 0.5),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    assert!(cx.update(|window, _| timeline_focus.is_focused(window)));
+    assert!(cx.update(|window, cx| ui::focus_visible::ring_shows(&timeline_focus, window, cx)));
+}
+
+#[gpui::test]
 fn the_focused_bar_scrolls_by_row_page_and_to_the_ends(cx: &mut TestAppContext) {
     let fixture = Fixture::library(100_000, Vec::new());
     let (window, mut cx) = open(&fixture, cx);

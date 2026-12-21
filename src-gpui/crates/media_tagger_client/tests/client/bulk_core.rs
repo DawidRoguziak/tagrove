@@ -864,3 +864,148 @@ fn a_new_name_added_with_a_category_is_created_in_it() {
         ]
     );
 }
+
+#[test]
+fn a_range_tag_write_with_zero_processed_assets_fails_without_adding_a_chip() {
+    use media_tagger_core::models::SelectionMutationResult;
+
+    let mut fx = Fixture::library();
+    const RANGED: usize = 20_000;
+    fx.backend
+        .on_start_asset_query(|_| {
+            Ok(StartAssetQueryResult::Ready {
+                session_id: 1,
+                revision: 1,
+                total: RANGED,
+                offset: 0,
+                items: (1..=TOTAL).map(asset).collect(),
+            })
+        })
+        .on_apply_selection_mutation(|_, _| {
+            Ok(SelectionMutationResult::Ready {
+                processed_assets: 0,
+                updated_assets: 0,
+                vocabulary_changed: false,
+                query_impact: TagQueryImpact::None,
+                is_favorite: None,
+                media_group_key: None,
+                revision: 2,
+            })
+        });
+    fx.send(RuntimeInput::RefreshLibrary);
+    fx.settle();
+    fx.send(RuntimeInput::Selection(SelectionInput::Interact(
+        Interaction::SelectAll,
+    )));
+    fx.settle();
+    assert!(fx.runtime().bulk().selection_ranged());
+
+    fx.bulk(BulkCommand::AddTag {
+        request: 11,
+        tag: "sunset".into(),
+        category: None,
+    });
+    fx.settle();
+
+    assert_eq!(
+        fx.events(),
+        [BulkEvent::TagSettled {
+            request: 11,
+            saved: false
+        }]
+    );
+    let view = fx.runtime().bulk();
+    assert!(view.tag_save_failed());
+    assert!(view.applied_bulk_tags().is_empty());
+    assert_eq!(
+        view.partial_result(),
+        Some(PartialResult {
+            processed: 0,
+            requested: RANGED
+        })
+    );
+}
+
+#[test]
+fn a_settling_group_write_does_not_overwrite_a_newer_group_draft() {
+    use media_tagger_core::models::SelectionMutationResult;
+
+    let mut fx = Fixture::library();
+    fx.backend
+        .on_set_assets_media_group_bulk(|updates, media_group_key| {
+            let ids: Vec<i64> = updates.iter().map(|update| update.asset_id).collect();
+            Ok(BulkMediaGroupSummary {
+                processed_assets: ids.len(),
+                updated_assets: ids.len(),
+                processed_asset_ids: ids,
+                media_group_key,
+            })
+        });
+    fx.select(&[1, 2]);
+    fx.bulk(BulkCommand::SetGroupKeyDraft("  Trip A  ".into()));
+    fx.bulk(BulkCommand::ApplyGroup {
+        request: 1,
+        order: None,
+    });
+    assert!(fx.runtime().bulk().group_applying());
+
+    // The user edits the draft while the write is still in flight.
+    fx.bulk(BulkCommand::SetGroupKeyDraft("Trip B".into()));
+    fx.settle();
+    assert_eq!(
+        fx.events(),
+        [BulkEvent::GroupSettled {
+            request: 1,
+            result: GroupSaveResult::Saved
+        }]
+    );
+    assert_eq!(fx.runtime().bulk().group_key_draft(), "Trip B");
+
+    // The same guard applies to range-selection group writes (`Write::SpecGroup`).
+    const RANGED: usize = 20_000;
+    fx.backend
+        .on_start_asset_query(|_| {
+            Ok(StartAssetQueryResult::Ready {
+                session_id: 2,
+                revision: 2,
+                total: RANGED,
+                offset: 0,
+                items: (1..=TOTAL).map(asset).collect(),
+            })
+        })
+        .on_apply_selection_mutation(|_, _| {
+            Ok(SelectionMutationResult::Ready {
+                processed_assets: RANGED,
+                updated_assets: RANGED,
+                vocabulary_changed: false,
+                query_impact: TagQueryImpact::None,
+                is_favorite: None,
+                media_group_key: Some("Old".into()),
+                revision: 3,
+            })
+        });
+    fx.send(RuntimeInput::RefreshLibrary);
+    fx.settle();
+    fx.send(RuntimeInput::Selection(SelectionInput::Interact(
+        Interaction::SelectAll,
+    )));
+    fx.settle();
+    assert!(fx.runtime().bulk().selection_ranged());
+
+    fx.bulk(BulkCommand::SetGroupKeyDraft("  Old  ".into()));
+    fx.bulk(BulkCommand::ApplyGroup {
+        request: 2,
+        order: None,
+    });
+    assert!(fx.runtime().bulk().group_applying());
+    fx.bulk(BulkCommand::SetGroupKeyDraft("Newer".into()));
+    fx.settle();
+    assert_eq!(
+        fx.events(),
+        [BulkEvent::GroupSettled {
+            request: 2,
+            result: GroupSaveResult::Saved
+        }]
+    );
+    assert_eq!(fx.runtime().bulk().group_key_draft(), "Newer");
+}

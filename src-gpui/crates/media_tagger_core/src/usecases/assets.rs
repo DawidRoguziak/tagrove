@@ -310,7 +310,9 @@ pub fn set_asset_media_group_service(
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let normalized_order = media_group_order.filter(|value| value.is_finite());
+        let normalized_order = normalized_key
+            .as_ref()
+            .and_then(|_| media_group_order.filter(|value| value.is_finite()));
         let mut conn = state.database.admit()?.user_write_connection()?;
         db::set_asset_media_group_with_revision(
             &mut conn,
@@ -350,7 +352,9 @@ pub fn set_assets_media_group_bulk_service(
             .map(|update| {
                 (
                     update.asset_id,
-                    update.media_group_order.filter(|value| value.is_finite()),
+                    normalized_key
+                        .as_ref()
+                        .and_then(|_| update.media_group_order.filter(|value| value.is_finite())),
                 )
             })
             .collect::<Vec<_>>();
@@ -754,12 +758,21 @@ mod tests {
             (Some("trip".to_string()), Some(2.5))
         );
 
-        super::set_asset_media_group_service(asset_id, Some("   ".to_string()), Some(1.0), &state)
+        super::set_asset_media_group_service(asset_id, Some("   ".to_string()), Some(5.0), &state)
             .expect("blank key");
         assert_eq!(
-            media_group_of(&state, asset_id).0,
-            None,
-            "a blank key is no group"
+            media_group_of(&state, asset_id),
+            (None, None),
+            "a blank key clears both group key and group order"
+        );
+
+        super::set_asset_media_group_service(asset_id, Some("trip".to_string()), Some(2.0), &state)
+            .expect("set group again");
+        super::set_asset_media_group_service(asset_id, None, Some(5.0), &state).expect("none key");
+        assert_eq!(
+            media_group_of(&state, asset_id),
+            (None, None),
+            "a missing key clears both group key and group order"
         );
 
         super::set_asset_media_group_service(
@@ -809,7 +822,22 @@ mod tests {
             super::set_assets_media_group_bulk_service(updates(), Some("  ".into()), &state)
                 .expect("blank key");
         assert_eq!(cleared.media_group_key, None);
-        assert_eq!(media_group_of(&state, asset_id).0, None);
+        assert_eq!(
+            media_group_of(&state, asset_id),
+            (None, None),
+            "a blank bulk key clears both group key and group order"
+        );
+
+        super::set_assets_media_group_bulk_service(updates(), Some("trip".into()), &state)
+            .expect("set bulk group again");
+        let cleared_none = super::set_assets_media_group_bulk_service(updates(), None, &state)
+            .expect("none bulk key");
+        assert_eq!(cleared_none.media_group_key, None);
+        assert_eq!(
+            media_group_of(&state, asset_id),
+            (None, None),
+            "a None bulk key clears both group key and group order"
+        );
     }
 
     #[test]

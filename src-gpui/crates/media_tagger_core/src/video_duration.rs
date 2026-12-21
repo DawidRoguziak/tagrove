@@ -43,7 +43,8 @@ fn read_container_duration_ms<R: Read + Seek>(reader: &mut R, file_len: u64) -> 
     reader.read_exact(&mut head).ok()?;
 
     if &head[0..4] == b"RIFF" && &head[8..12] == b"AVI " {
-        return parse_avi_duration_ms(reader, file_len);
+        let riff_size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
+        return parse_avi_duration_ms(reader, riff_size, file_len);
     }
     if head[0..4] == [0x1A, 0x45, 0xDF, 0xA3] {
         return parse_matroska_duration_ms(reader, file_len);
@@ -447,15 +448,51 @@ fn read_riff_chunk_header<R: Read>(
     Some((fourcc, size, data_end, next_pos))
 }
 
-fn parse_avi_duration_ms<R: Read + Seek>(reader: &mut R, file_len: u64) -> Option<i64> {
+fn parse_avi_duration_ms<R: Read + Seek>(
+    reader: &mut R,
+    riff_size: u32,
+    file_len: u64,
+) -> Option<i64> {
+    if riff_size < 4 {
+        return None;
+    }
+    let riff_end = 8u64.checked_add(u64::from(riff_size))?;
+    if riff_end > file_len {
+        return None;
+    }
+    let padded_riff_size = u64::from(riff_size).checked_add(u64::from(riff_size & 1))?;
+    let mut trail_pos = 8u64.checked_add(padded_riff_size)?;
+    // Reject OpenDML multi-RIFF files (e.g. trailing `RIFF`/`AVIX` chunks, even when
+    // preceded by top-level `JUNK` padding or omitting `LIST`/`odml` inside `hdrl`).
+    for _ in 0..8 {
+        if trail_pos.checked_add(4).is_none_or(|end| end > file_len) {
+            break;
+        }
+        reader.seek(SeekFrom::Start(trail_pos)).ok()?;
+        let mut fourcc = [0u8; 4];
+        reader.read_exact(&mut fourcc).ok()?;
+        if &fourcc == b"RIFF" {
+            return None;
+        }
+        if &fourcc != b"JUNK" {
+            break;
+        }
+        reader.seek(SeekFrom::Start(trail_pos)).ok()?;
+        let (_, _, _, next_pos) = read_riff_chunk_header(reader, trail_pos, file_len)?;
+        if next_pos <= trail_pos {
+            break;
+        }
+        trail_pos = next_pos;
+    }
+
     let mut pos = 12u64;
     reader.seek(SeekFrom::Start(pos)).ok()?;
 
     for _ in 0..MAX_RIFF_CHUNKS {
-        if pos + 8 > file_len {
+        if pos + 8 > riff_end {
             return None;
         }
-        let (fourcc, size, data_end, next_pos) = read_riff_chunk_header(reader, pos, file_len)?;
+        let (fourcc, size, data_end, next_pos) = read_riff_chunk_header(reader, pos, riff_end)?;
         if &fourcc == b"LIST" && size >= 4 {
             let mut list_type = [0u8; 4];
             reader.read_exact(&mut list_type).ok()?;
@@ -654,6 +691,109 @@ mod tests {
             0x18, 0x53, 0x80, 0x67, 0x86, 0x1F, 0x43, 0xB6, 0x75, 0x81, 0x00,
         ]);
         assert_eq!(parse_bytes(&late_info), None);
+    }
+
+    fn riff_chunk(fourcc: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + payload.len() + (payload.len() & 1));
+        out.extend_from_slice(fourcc);
+        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        out.extend_from_slice(payload);
+        if payload.len() & 1 == 1 {
+            out.push(0);
+        }
+        out
+    }
+
+    fn riff_list(list_type: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut payload = Vec::with_capacity(4 + body.len());
+        payload.extend_from_slice(list_type);
+        payload.extend_from_slice(body);
+        riff_chunk(b"LIST", &payload)
+    }
+
+    fn avi_avih(us_per_frame: u32, total_frames: u32) -> Vec<u8> {
+        let mut payload = vec![0u8; 56];
+        payload[0..4].copy_from_slice(&us_per_frame.to_le_bytes());
+        payload[16..20].copy_from_slice(&total_frames.to_le_bytes());
+        riff_chunk(b"avih", &payload)
+    }
+
+    fn avi_strl(fcc_type: &[u8; 4], scale: u32, rate: u32, length: u32) -> Vec<u8> {
+        let mut strh = vec![0u8; 56];
+        strh[0..4].copy_from_slice(fcc_type);
+        strh[20..24].copy_from_slice(&scale.to_le_bytes());
+        strh[24..28].copy_from_slice(&rate.to_le_bytes());
+        strh[32..36].copy_from_slice(&length.to_le_bytes());
+        riff_list(b"strl", &riff_chunk(b"strh", &strh))
+    }
+
+    fn avi_riff(chunks: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(12 + chunks.len());
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&((4 + chunks.len()) as u32).to_le_bytes());
+        out.extend_from_slice(b"AVI ");
+        out.extend_from_slice(chunks);
+        out
+    }
+
+    #[test]
+    fn avi_parses_single_riff_and_rejects_opendml_trailing_riff_and_truncated_headers() {
+        // Single-RIFF AVI prefers max stream duration over avih.
+        let mut hdrl_body = avi_avih(40_000, 50); // 2000 ms
+        hdrl_body.extend(avi_strl(b"vids", 1, 25, 75)); // 3000 ms
+        hdrl_body.extend(avi_strl(b"auds", 1, 1000, 3_500)); // 3500 ms
+        let single = avi_riff(&riff_list(b"hdrl", &hdrl_body));
+        assert_eq!(parse_bytes(&single), Some(3_500));
+
+        // Falls back to avih when no valid strh stream exists.
+        let avih_only = avi_riff(&riff_list(b"hdrl", &avi_avih(40_000, 50)));
+        assert_eq!(parse_bytes(&avih_only), Some(2_000));
+
+        // OpenDML LIST/odml inside hdrl -> None (ffprobe fallback).
+        let mut odml_hdrl = hdrl_body.clone();
+        odml_hdrl.extend(riff_list(b"odml", &riff_chunk(b"dmlh", &[0u8; 4])));
+        let odml_avi = avi_riff(&riff_list(b"hdrl", &odml_hdrl));
+        assert_eq!(parse_bytes(&odml_avi), None);
+
+        // Multi-RIFF AVI without LIST/odml (trailing RIFF/AVIX) -> None.
+        let avix = {
+            let mut out = b"RIFF".to_vec();
+            out.extend_from_slice(&4u32.to_le_bytes());
+            out.extend_from_slice(b"AVIX");
+            out
+        };
+        let mut multi_riff = single.clone();
+        multi_riff.extend(&avix);
+        assert_eq!(parse_bytes(&multi_riff), None);
+
+        // Odd outer RIFF size (word-aligned padding) followed by trailing RIFF/AVIX -> None,
+        // while the same odd outer RIFF size alone still parses cleanly.
+        let mut odd_body = riff_list(b"hdrl", &hdrl_body);
+        odd_body.extend_from_slice(b"JUNK");
+        odd_body.extend_from_slice(&1u32.to_le_bytes());
+        odd_body.push(0); // unpadded odd chunk payload -> outer riff_size is odd
+        let odd_single = avi_riff(&odd_body);
+        assert_eq!(parse_bytes(&odd_single), Some(3_500));
+        let mut odd_multi = odd_single;
+        odd_multi.push(0); // even-alignment pad byte after outer RIFF
+        odd_multi.extend(&avix);
+        assert_eq!(parse_bytes(&odd_multi), None);
+
+        // Top-level JUNK between RIFF/AVI and trailing RIFF/AVIX -> None.
+        let mut junk_multi = single.clone();
+        junk_multi.extend(riff_chunk(b"JUNK", &[0u8; 8]));
+        junk_multi.extend(&avix);
+        assert_eq!(parse_bytes(&junk_multi), None);
+
+        // Truncated outer RIFF (declared riff_end > file_len) -> None.
+        let mut truncated = single.clone();
+        truncated.pop();
+        assert_eq!(parse_bytes(&truncated), None);
+
+        // Malformed outer RIFF size (< 4) -> None.
+        let mut tiny_riff = single;
+        tiny_riff[4..8].copy_from_slice(&3u32.to_le_bytes());
+        assert_eq!(parse_bytes(&tiny_riff), None);
     }
 
     #[test]

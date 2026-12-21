@@ -20,7 +20,7 @@
 //! The cache is not the result: [`PageCache::assets`] lists cached rows only and must
 //! never be indexed as the global result list.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use media_tagger_core::models::AssetSummary;
 
@@ -65,15 +65,30 @@ pub struct SummaryPatch {
 
 impl SummaryPatch {
     pub fn apply(&self, row: &mut AssetSummary) {
+        self.apply_checked(row);
+    }
+
+    fn apply_checked(&self, row: &mut AssetSummary) -> bool {
+        let mut changed = false;
         if let Some(is_favorite) = self.is_favorite {
-            row.is_favorite = is_favorite;
+            if row.is_favorite != is_favorite {
+                row.is_favorite = is_favorite;
+                changed = true;
+            }
         }
         if let Some(key) = &self.media_group_key {
-            row.media_group_key = key.clone();
+            if row.media_group_key != *key {
+                row.media_group_key = key.clone();
+                changed = true;
+            }
         }
         if let Some(order) = self.media_group_order {
-            row.media_group_order = order;
+            if row.media_group_order != order {
+                row.media_group_order = order;
+                changed = true;
+            }
         }
+        changed
     }
 }
 
@@ -98,7 +113,7 @@ pub struct PageCache {
     /// Pages read since then, most recent first; at most [`MAX_CACHED_PAGES`].
     access_order: Vec<usize>,
     /// Rows of the previous query's pages inside the demanded range. Render only.
-    fallback: HashMap<usize, Vec<AssetSummary>>,
+    fallback: HashMap<usize, Vec<Option<AssetSummary>>>,
     /// The pages eviction spares: the first [`MAX_CACHED_PAGES`] of the demanded range.
     active: Option<PageSpan>,
     /// The pages of the latest demanded range. Unlike `active` it survives a refresh, so
@@ -185,7 +200,7 @@ impl PageCache {
         if self.pages.contains_key(&offset) {
             return self.cached_at(index);
         }
-        self.fallback.get(&offset)?.get(index - offset)
+        self.fallback.get(&offset)?.get(index - offset)?.as_ref()
     }
 
     /// The cached row of an asset of the current query, by ID; never a fallback row.
@@ -240,7 +255,7 @@ impl PageCache {
                         }
                         let rows = ids
                             .iter()
-                            .filter_map(|id| self.assets_by_id.get(id).cloned())
+                            .map(|id| self.assets_by_id.get(id).cloned())
                             .collect();
                         self.fallback.insert(page, rows);
                     }
@@ -331,23 +346,66 @@ impl PageCache {
         self.access_order.clear();
     }
 
-    /// Applies a local change to cached rows. Positions never shift.
+    /// Applies a local change to cached rows and fallback rows. Positions never shift.
+    /// Bumps [`version`](Self::version) only when at least one row changed.
     pub fn patch(&mut self, patch: &AssetPatch) {
+        let mut changed = false;
         match patch {
             AssetPatch::Update(changes) => {
                 for (id, change) in changes {
                     if let Some(row) = self.assets_by_id.get_mut(id) {
-                        change.apply(row);
+                        changed |= change.apply_checked(row);
+                    }
+                }
+                if !self.fallback.is_empty() && !changes.is_empty() {
+                    if changes.len() == 1 {
+                        let (id, change) = &changes[0];
+                        for rows in self.fallback.values_mut() {
+                            for row in rows.iter_mut().flatten() {
+                                if row.id == *id {
+                                    changed |= change.apply_checked(row);
+                                }
+                            }
+                        }
+                    } else {
+                        let mut by_id: HashMap<i64, Vec<&SummaryPatch>> =
+                            HashMap::with_capacity(changes.len());
+                        for (id, change) in changes {
+                            by_id.entry(*id).or_default().push(change);
+                        }
+                        for rows in self.fallback.values_mut() {
+                            for row in rows.iter_mut().flatten() {
+                                if let Some(patches) = by_id.get(&row.id) {
+                                    for change in patches {
+                                        changed |= change.apply_checked(row);
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
             AssetPatch::Remove(ids) => {
                 for id in ids {
-                    self.assets_by_id.remove(id);
+                    changed |= self.assets_by_id.remove(id).is_some();
+                }
+                if !ids.is_empty() && !self.fallback.is_empty() {
+                    let removed: HashSet<i64> = ids.iter().copied().collect();
+                    self.fallback.retain(|_, rows| {
+                        for slot in rows.iter_mut() {
+                            if slot.as_ref().is_some_and(|row| removed.contains(&row.id)) {
+                                *slot = None;
+                                changed = true;
+                            }
+                        }
+                        rows.iter().any(Option::is_some)
+                    });
                 }
             }
         }
-        self.version += 1;
+        if changed {
+            self.version += 1;
+        }
     }
 
     /// Drops everything: rows, fallback, demand and access history.
@@ -653,5 +711,64 @@ mod tests {
             cache.merge(offset, page(offset, 1), Merge::Page, 100);
         }
         assert!(!cache.has_page(0), "nothing protects the oldest page now");
+    }
+
+    #[test]
+    fn a_patch_updates_and_removes_fallback_rows_and_bumps_version_only_on_change() {
+        let mut cache = PageCache::new(2);
+        cache.merge(0, page(0, 2), Merge::Replace, 6);
+        cache.set_demand(2, 3, 6);
+        cache.merge(2, page(2, 2), Merge::Page, 6);
+        // Replace page 0 so page 2 (rows 3 and 4) stays as fallback.
+        cache.merge(0, vec![row(11), row(12)], Merge::Replace, 6);
+        assert_eq!(cache.fallback_page_count(), 1);
+        let version = cache.version();
+
+        // Patching or removing uncached IDs changes nothing and does not bump version.
+        cache.patch(&AssetPatch::Update(vec![(
+            999,
+            SummaryPatch {
+                is_favorite: Some(true),
+                ..SummaryPatch::default()
+            },
+        )]));
+        cache.patch(&AssetPatch::Remove(vec![999]));
+        // An update with identical field values changes nothing either.
+        cache.patch(&AssetPatch::Update(vec![(
+            11,
+            SummaryPatch {
+                is_favorite: Some(false),
+                ..SummaryPatch::default()
+            },
+        )]));
+        assert_eq!(cache.version(), version);
+
+        // Updating a fallback row updates it in place and bumps version.
+        cache.patch(&AssetPatch::Update(vec![(
+            3,
+            SummaryPatch {
+                is_favorite: Some(true),
+                media_group_key: Some(Some("trip".into())),
+                media_group_order: Some(Some(1.0)),
+            },
+        )]));
+        assert_eq!(cache.version(), version + 1);
+        let fallback_row = cache.asset_at(2).expect("fallback row still visible");
+        assert_eq!(fallback_row.id, 3);
+        assert!(fallback_row.is_favorite);
+        assert_eq!(fallback_row.media_group_key.as_deref(), Some("trip"));
+
+        // Removing one fallback row leaves a hole without shifting its sibling.
+        cache.patch(&AssetPatch::Remove(vec![3]));
+        assert_eq!(cache.version(), version + 2);
+        assert_eq!(cache.asset_at(2), None);
+        assert_eq!(cache.asset_at(3).map(|row| row.id), Some(4));
+        assert_eq!(cache.fallback_page_count(), 1);
+
+        // Removing the last row in that fallback page drops the empty fallback page.
+        cache.patch(&AssetPatch::Remove(vec![4]));
+        assert_eq!(cache.version(), version + 3);
+        assert_eq!(cache.asset_at(3), None);
+        assert_eq!(cache.fallback_page_count(), 0);
     }
 }

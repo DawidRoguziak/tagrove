@@ -1195,3 +1195,144 @@ fn search_popover_syntax_bar_inserts_operator_prefix_and_keeps_focus(cx: &mut Te
         })
     );
 }
+
+#[gpui::test]
+fn overflowing_search_chips_show_overflow_indicator_and_preserve_unchip_and_remove(
+    cx: &mut TestAppContext,
+) {
+    let fixture = Fixture::new(&[]);
+    let (window, mut cx) = open(&fixture, cx);
+    let search_bar = |cx: &mut VisualTestContext| {
+        window
+            .update(cx, |shell, _, cx| {
+                let gallery = shell.gallery().expect("the gallery").read(cx);
+                let search = gallery.search().read(cx);
+                (search.chips_overflowing(), search.hidden_chips())
+            })
+            .unwrap()
+    };
+
+    key(&fixture, "ctrl-k", &mut cx);
+    type_text(&fixture, "alpha ", &mut cx);
+    assert_eq!(search_bar(&mut cx), (false, 0));
+    assert!(cx.debug_bounds(search::CHIPS_OVERFLOW_SELECTOR).is_none());
+
+    // Type 11 tokens (matching E2E S12) so leading chips overflow on the left.
+    type_text(
+        &fixture,
+        "-beta gamma -delta epsilon zeta eta theta iota kappa lambda ",
+        &mut cx,
+    );
+    let (overflowing, hidden) = search_bar(&mut cx);
+    assert!(overflowing, "11 chips overflow the search bar on the left");
+    assert!(hidden > 0, "hidden leading chips are counted: {hidden}");
+    let frame = cx.debug_bounds(search::FRAME_ID).expect("search frame");
+    let badge = cx
+        .debug_bounds(search::CHIPS_OVERFLOW_SELECTOR)
+        .expect("+N overflow badge");
+    let chips = cx.debug_bounds(search::CHIPS_SELECTOR).expect("chips box");
+    let input = cx.debug_bounds(search::INPUT_SELECTOR).expect("input box");
+    assert_eq!(f32::from(frame.size.height), 30.0);
+    assert!(badge.left() > frame.left(), "{badge:?} {frame:?}");
+    assert!(
+        badge.right() <= chips.left() + gpui::px(0.5),
+        "{badge:?} {chips:?}"
+    );
+    assert!(f32::from(input.size.width) >= 80.0, "{input:?}");
+    assert!(input.right() <= frame.right(), "{input:?} {frame:?}");
+
+    // Backspace still unchips the trailing chip (`lambda`).
+    key(&fixture, "backspace", &mut cx);
+    assert_eq!(
+        input_state(&window, &mut cx),
+        ("lambda".to_owned(), "lambda".len())
+    );
+
+    // Removing the last visible chip via its × still works.
+    let remove_last = cx
+        .debug_bounds(selector(search::chip_remove_selector(9)))
+        .expect("remove kappa chip");
+    click_at(&fixture, remove_last.center(), &mut cx);
+    assert!(!text(&window, &mut cx).contains("kappa"));
+
+    // Clearing removes all chips and hides the overflow cue.
+    let clear = cx.debug_bounds(search::CLEAR_ID).expect("clear button");
+    click_at(&fixture, clear.center(), &mut cx);
+    assert_eq!(search_bar(&mut cx), (false, 0));
+    assert!(cx.debug_bounds(search::CHIPS_OVERFLOW_SELECTOR).is_none());
+}
+
+#[gpui::test]
+fn arrow_navigation_scrolls_active_search_suggestion_into_view(cx: &mut TestAppContext) {
+    let fixture = Fixture::new(&[
+        "tag01", "tag02", "tag03", "tag04", "tag05", "tag06", "tag07", "tag08",
+    ]);
+    let (window, mut cx) = open(&fixture, cx);
+    // Keep window compact so `list::max_height` is smaller than 8 suggestion rows.
+    cx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(360.0)));
+    settle(&fixture, &mut cx);
+
+    key(&fixture, "ctrl-k", &mut cx);
+    type_text(&fixture, "tag", &mut cx);
+    assert_eq!(options(&mut cx), 8);
+
+    let scroll_metrics = |cx: &mut VisualTestContext| {
+        window
+            .update(cx, |shell, _, cx| {
+                let gallery = shell.gallery().expect("the gallery").read(cx);
+                let handle = &gallery.search().read(cx).suggestions_scroll().handle;
+                (
+                    f32::from(handle.offset().y),
+                    f32::from(handle.max_offset().y),
+                )
+            })
+            .unwrap()
+    };
+    let (initial_y, max_y) = scroll_metrics(&mut cx);
+    assert!(
+        max_y > 0.0,
+        "8 suggestions exceed popover max_height (max_y={max_y})"
+    );
+    assert_eq!(initial_y, 0.0);
+
+    // Step Down to the last suggestion (index 7): list must scroll so it is visible.
+    for _ in 0..7 {
+        key(&fixture, "down", &mut cx);
+    }
+    let (scrolled_y, _) = scroll_metrics(&mut cx);
+    assert!(
+        scrolled_y < 0.0,
+        "ArrowDown scrolls suggestions list down (offset_y={scrolled_y})"
+    );
+    let list_bounds = cx.debug_bounds(search::LIST_SELECTOR).expect("list bounds");
+    let last_bounds = cx
+        .debug_bounds(selector(search::option_selector(7)))
+        .expect("last option bounds");
+    assert!(
+        last_bounds.top() >= list_bounds.top() - gpui::px(1.0)
+            && last_bounds.bottom() <= list_bounds.bottom() + gpui::px(1.0),
+        "active last option stays inside popover viewport: {last_bounds:?} vs {list_bounds:?}"
+    );
+
+    // Wrapping Down to index 0 scrolls back to the top item.
+    key(&fixture, "down", &mut cx);
+    let first_bounds = cx
+        .debug_bounds(selector(search::option_selector(0)))
+        .expect("first option bounds");
+    assert!(
+        first_bounds.top() >= list_bounds.top() - gpui::px(1.0)
+            && first_bounds.bottom() <= list_bounds.bottom() + gpui::px(1.0),
+        "wrapping to first option scrolls it into view: {first_bounds:?} vs {list_bounds:?}"
+    );
+
+    // Wrapping Up to index 7 scrolls back down to the last item.
+    key(&fixture, "up", &mut cx);
+    let wrapped_last = cx
+        .debug_bounds(selector(search::option_selector(7)))
+        .expect("wrapped last option bounds");
+    assert!(
+        wrapped_last.top() >= list_bounds.top() - gpui::px(1.0)
+            && wrapped_last.bottom() <= list_bounds.bottom() + gpui::px(1.0),
+        "wrapping up to last option scrolls it into view: {wrapped_last:?} vs {list_bounds:?}"
+    );
+}

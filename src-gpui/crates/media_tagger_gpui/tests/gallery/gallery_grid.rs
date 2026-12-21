@@ -2054,6 +2054,211 @@ mod ported {
             "expected coalesced notifications (< {total_answered}), got {seen}"
         );
     }
+
+    #[gpui::test]
+    fn cached_grid_skips_rebuilds_during_tooltip_transitions_and_live_drag(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui::MouseButton;
+        use media_tagger_client::controls::{
+            TOOLTIP_ENTER_DURATION, TOOLTIP_EXIT_DURATION, TOOLTIP_SHOW_DELAY,
+        };
+        use media_tagger_gpui::ui::tooltip;
+
+        let fixture = Fixture::library(200).with_thumbnails();
+        let (window, mut cx) = open(&fixture, cx);
+        cx.update(|window, _| window.activate_window());
+        settle(&fixture, &mut cx);
+
+        let gallery = gallery_view(&window, &cx);
+        let renders_before = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+        assert!(renders_before > 0);
+
+        // Open, fade in, close, and fade out a header tooltip over the populated gallery.
+        let settings_btn =
+            bounds(gallery::OPEN_SETTINGS_ID.to_owned(), &mut cx).expect("settings button");
+        cx.simulate_mouse_move(settings_btn.center(), None, Modifiers::none());
+        cx.executor()
+            .advance_clock(TOOLTIP_SHOW_DELAY + Duration::from_millis(20));
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds(tooltip::TOOLTIP_SELECTOR).is_some(),
+            "hovering the settings button must open its tooltip"
+        );
+        cx.executor()
+            .advance_clock(TOOLTIP_ENTER_DURATION + Duration::from_millis(20));
+        cx.run_until_parked();
+
+        // Leave to empty header area to trigger the 70ms closing fade and dismiss timer.
+        let row1 = bounds(gallery::HEADER_ROW1_SELECTOR.to_owned(), &mut cx).expect("row 1");
+        cx.simulate_mouse_move(
+            point(row1.left() + px(4.0), row1.center().y),
+            None,
+            Modifiers::none(),
+        );
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(TOOLTIP_EXIT_DURATION + Duration::from_millis(20));
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds(tooltip::TOOLTIP_SELECTOR).is_none(),
+            "tooltip must dismiss after leaving"
+        );
+
+        let renders_after_tooltip = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+        assert_eq!(
+            renders_after_tooltip, renders_before,
+            "tooltip open/enter/leave/exit transitions must not bust `.cached()` GridBodyView"
+        );
+
+        // Drag the tile-size slider without crossing a discrete TILE_SIZE_STEP tick:
+        // once the press focuses the slider and activates `live_drag`, pointer moves at an
+        // unchanged slider value and the final release must keep `.cached()` GridBodyView intact.
+        let thumb = bounds("slider-thumb".to_owned(), &mut cx).expect("tile-size slider thumb");
+        cx.simulate_mouse_down(thumb.center(), MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds(tooltip::TOOLTIP_SELECTOR).is_some(),
+            "dragging the tile-size slider must show its live_drag tooltip"
+        );
+        let renders_after_press = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+
+        for dy in [1.0, -1.0, 2.0, -2.0] {
+            cx.simulate_mouse_move(
+                thumb.center() + point(px(0.0), px(dy)),
+                MouseButton::Left,
+                Modifiers::none(),
+            );
+            cx.run_until_parked();
+        }
+        assert!(
+            cx.debug_bounds(tooltip::TOOLTIP_SELECTOR).is_some(),
+            "live_drag tooltip must stay visible during pointer moves"
+        );
+        let renders_after_drag = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+        assert_eq!(
+            renders_after_drag, renders_after_press,
+            "live_drag mouse moves at an unchanged slider value must not bust `.cached()` GridBodyView"
+        );
+
+        cx.simulate_mouse_up(thumb.center(), MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds(tooltip::TOOLTIP_SELECTOR).is_none(),
+            "releasing a slider drag must dismiss the live_drag tooltip"
+        );
+    }
+
+    #[gpui::test]
+    fn selection_ring_animation_stops_rebuilding_grid_after_window_and_on_deselect(
+        cx: &mut TestAppContext,
+    ) {
+        use media_tagger_client::{
+            gallery::{Interaction, SelectionInput},
+            prefs::MotionPreference,
+        };
+        use media_tagger_gpui::ui::motion;
+
+        let fixture = Fixture::library(60).with_thumbnails();
+        let (window, mut cx) = open(&fixture, cx);
+        cx.update(|window, cx| {
+            window.activate_window();
+            motion::set_active(MotionPreference::Full, cx);
+        });
+        settle(&fixture, &mut cx);
+
+        let gallery = gallery_view(&window, &cx);
+        // Enter selection mode first and let the bulk dock mount animation finish so only
+        // the tile selection ring animation runs below.
+        let toggle = bounds(gallery::BULK_TOGGLE_ID.to_owned(), &mut cx).expect("bulk toggle");
+        cx.simulate_click(toggle.center(), Modifiers::none());
+        cx.executor().advance_clock(Duration::from_millis(300));
+        settle(&fixture, &mut cx);
+
+        // Select tile 0: runs selection ring animation for SELECTION_ANIMATION_WINDOW (100ms).
+        let tile0 = bounds(gallery::tile_selector(0), &mut cx).expect("tile 0");
+        cx.simulate_click(tile0.center(), Modifiers::none());
+        settle(&fixture, &mut cx);
+
+        // Step 7 frames (112ms > 100ms) so the animation window finishes and settles.
+        for _ in 0..7 {
+            cx.executor().advance_clock(Duration::from_millis(16));
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+            });
+            cx.run_until_parked();
+        }
+        let renders_after_window = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+
+        // Additional frames after the 100ms window must not trigger any further grid rebuilds.
+        for _ in 0..8 {
+            cx.executor().advance_clock(Duration::from_millis(16));
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+            });
+            cx.run_until_parked();
+        }
+        let renders_after_extra = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+        assert_eq!(
+            renders_after_extra, renders_after_window,
+            "GridBodyView must stop rebuilding once the 100ms selection ring window elapses"
+        );
+
+        // Move the pointer away from tiles and let any hover exit settle before toggling tile 1
+        // via selection inputs so only the selection ring animation is exercised.
+        let row1 = bounds(gallery::HEADER_ROW1_SELECTOR.to_owned(), &mut cx).expect("row 1");
+        cx.simulate_mouse_move(
+            point(row1.left() + px(4.0), row1.center().y),
+            None,
+            Modifiers::none(),
+        );
+        cx.executor().advance_clock(Duration::from_millis(120));
+        settle(&fixture, &mut cx);
+
+        // Select tile 1 and immediately clear selection mid-animation: rebuilds must stop at once.
+        runtime(&window, &cx).update(&mut cx, |rt, cx| {
+            rt.send(
+                RuntimeInput::Selection(SelectionInput::Interact(Interaction::Click {
+                    asset_id: 2,
+                    asset_index: 1,
+                    ctrl_like: false,
+                    shift: false,
+                })),
+                cx,
+            );
+        });
+        settle(&fixture, &mut cx);
+        cx.executor().advance_clock(Duration::from_millis(16));
+        cx.update(|window, cx| {
+            window.simulate_next_frame(cx);
+        });
+        cx.run_until_parked();
+
+        runtime(&window, &cx).update(&mut cx, |rt, cx| {
+            rt.send(RuntimeInput::Selection(SelectionInput::Clear), cx);
+        });
+        settle(&fixture, &mut cx);
+        // Drain at most one already-queued next_frame callback from before deselect.
+        cx.executor().advance_clock(Duration::from_millis(16));
+        cx.update(|window, cx| {
+            window.simulate_next_frame(cx);
+        });
+        cx.run_until_parked();
+        let renders_after_deselect = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+
+        for _ in 0..6 {
+            cx.executor().advance_clock(Duration::from_millis(16));
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+            });
+            cx.run_until_parked();
+        }
+        let renders_later = gallery.read_with(&cx, |gallery, cx| gallery.grid_renders(cx));
+        assert_eq!(
+            renders_later, renders_after_deselect,
+            "GridBodyView must stop rebuilding immediately after deselecting a tile"
+        );
+    }
 }
 
 /// Measurements, built only with the feature `measure` (ignored; they print numbers).

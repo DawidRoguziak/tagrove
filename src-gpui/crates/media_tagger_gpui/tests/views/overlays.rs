@@ -1047,4 +1047,287 @@ mod nonmodal_layers {
         cx.run_until_parked();
         assert!(!modal.read_with(&cx, |modal, _| modal.is_present()));
     }
+
+    /// Regression (BUG-25b): `layers::focus_initial` skips tab stops inside `explicit_inert`
+    /// containers — both when walking to the first tab stop and when `initial_focus` itself
+    /// lies inside an inert container — and falls back to the modal container when every tab
+    /// stop inside the modal is inert.
+    #[gpui::test]
+    fn focus_initial_skips_explicit_inert_containers(cx: &mut TestAppContext) {
+        struct InertModalPage {
+            container: FocusHandle,
+            inert_box: FocusHandle,
+            inert_btn: FocusHandle,
+            live_box: FocusHandle,
+            live_btn: FocusHandle,
+            outside_btn: FocusHandle,
+            layer: Option<LayerId>,
+        }
+
+        impl InertModalPage {
+            fn new(cx: &mut Context<Self>) -> Self {
+                Self {
+                    container: cx.focus_handle(),
+                    inert_box: cx.focus_handle(),
+                    inert_btn: cx.focus_handle().tab_stop(true),
+                    live_box: cx.focus_handle(),
+                    live_btn: cx.focus_handle().tab_stop(true),
+                    outside_btn: cx.focus_handle().tab_stop(true),
+                    layer: None,
+                }
+            }
+        }
+
+        impl Render for InertModalPage {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                layers::root(cx)
+                    .child(Button::new("outside", "Outside").track_focus(&self.outside_btn))
+                    .child(
+                        div()
+                            .id("modal-container")
+                            .track_focus(&self.container)
+                            .child(div().id("inert-box").track_focus(&self.inert_box).child(
+                                Button::new("inert-btn", "Inert").track_focus(&self.inert_btn),
+                            ))
+                            .child(div().id("live-box").track_focus(&self.live_box).child(
+                                Button::new("live-btn", "Live").track_focus(&self.live_btn),
+                            )),
+                    )
+            }
+        }
+
+        cx.update(ui::init);
+        let window = cx.add_window(|_, cx| InertModalPage::new(cx));
+        let page = window.root(cx).expect("root view");
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| {
+            window.activate_window();
+            layers::focus_root(window, cx);
+        });
+        next_frame(&mut cx);
+
+        let (container, inert_box, inert_btn, live_box, live_btn) =
+            page.read_with(&cx, |page, _| {
+                (
+                    page.container.clone(),
+                    page.inert_box.clone(),
+                    page.inert_btn.clone(),
+                    page.live_box.clone(),
+                    page.live_btn.clone(),
+                )
+            });
+
+        // Case 1: first tab stop is inside an explicit_inert subtree, no initial_focus ->
+        // focus_initial skips `inert_btn` and focuses `live_btn`.
+        cx.update(|window, cx| {
+            layers::set_inert(&inert_box, true, cx);
+            let id = layers::register(
+                LayerOptions::modal(container.clone(), |_, _| {}),
+                window,
+                cx,
+            );
+            page.update(cx, |page, _| page.layer = Some(id));
+        });
+        next_frame(&mut cx);
+        assert!(
+            focused(&live_btn, &mut cx),
+            "focus_initial must skip explicit_inert first tab stop and focus live_btn"
+        );
+        assert!(!focused(&inert_btn, &mut cx));
+
+        // Release layer before Case 2.
+        cx.update(|window, cx| {
+            if let Some(id) = page.update(cx, |page, _| page.layer.take()) {
+                layers::release(id, None, window, cx);
+            }
+        });
+        next_frame(&mut cx);
+
+        // Case 2: designated `initial_focus` lies inside an explicit_inert subtree ->
+        // focus_initial skips it and lands on `live_btn`.
+        cx.update(|window, cx| {
+            let mut options = LayerOptions::modal(container.clone(), |_, _| {});
+            options.initial_focus = Some(inert_btn.clone());
+            let id = layers::register(options, window, cx);
+            page.update(cx, |page, _| page.layer = Some(id));
+        });
+        next_frame(&mut cx);
+        assert!(
+            focused(&live_btn, &mut cx),
+            "focus_initial must skip an initial_focus inside an explicit_inert subtree"
+        );
+
+        // Release layer before Case 3.
+        cx.update(|window, cx| {
+            if let Some(id) = page.update(cx, |page, _| page.layer.take()) {
+                layers::release(id, None, window, cx);
+            }
+        });
+        next_frame(&mut cx);
+
+        // Case 3: every tab stop inside the modal is explicit_inert -> focus_initial falls
+        // back to the modal container itself.
+        cx.update(|window, cx| {
+            layers::set_inert(&live_box, true, cx);
+            let id = layers::register(
+                LayerOptions::modal(container.clone(), |_, _| {}),
+                window,
+                cx,
+            );
+            page.update(cx, |page, _| page.layer = Some(id));
+        });
+        next_frame(&mut cx);
+        assert!(
+            focused(&container, &mut cx),
+            "focus_initial falls back to modal container when every inner tab stop is inert"
+        );
+        assert!(!focused(&inert_btn, &mut cx));
+        assert!(!focused(&live_btn, &mut cx));
+
+        // Cleanup inert flags & layer.
+        cx.update(|window, cx| {
+            layers::set_inert(&inert_box, false, cx);
+            layers::set_inert(&live_box, false, cx);
+            if let Some(id) = page.update(cx, |page, _| page.layer.take()) {
+                layers::release(id, None, window, cx);
+            }
+        });
+    }
+
+    /// Regression: in real GPUI, `Window::on_next_frame` callbacks fire at the start of the
+    /// next frame *before* `Window::draw` paints a newly opened modal. `layers::register`
+    /// must wait one frame for the modal to render so `initial_focus` is not dropped in
+    /// favor of the container, while still respecting focus explicitly placed inside the
+    /// modal (e.g. Lightbox's `FocusTarget::Shell`).
+    #[gpui::test]
+    fn modal_initial_focus_waits_for_first_draw_when_next_frame_runs_before_draw(
+        cx: &mut TestAppContext,
+    ) {
+        struct DelayedModalPage {
+            open: bool,
+            trigger: FocusHandle,
+            container: FocusHandle,
+            first_btn: FocusHandle,
+            second_btn: FocusHandle,
+            layer: Option<media_tagger_client::overlay::LayerId>,
+        }
+
+        impl Render for DelayedModalPage {
+            fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let mut root = layers::root(cx)
+                    .size_full()
+                    .child(div().id("trigger").track_focus(&self.trigger));
+                if self.open {
+                    root = root.child(
+                        div()
+                            .id("delayed-modal")
+                            .track_focus(&self.container)
+                            .child(div().id("first-btn").track_focus(&self.first_btn))
+                            .child(div().id("second-btn").track_focus(&self.second_btn)),
+                    );
+                }
+                root
+            }
+        }
+
+        let window = cx
+            .update(|cx| {
+                ui::init(cx);
+                cx.open_window(Default::default(), |_, cx| {
+                    cx.new(|cx| DelayedModalPage {
+                        open: false,
+                        trigger: cx.focus_handle().tab_stop(true),
+                        container: cx.focus_handle(),
+                        first_btn: cx.focus_handle().tab_stop(true),
+                        second_btn: cx.focus_handle().tab_stop(true),
+                        layer: None,
+                    })
+                })
+            })
+            .expect("open window");
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+
+        let page = window.entity(&cx).expect("page entity");
+        let (trigger, container, first_btn, second_btn) = page.read_with(&cx, |page, _| {
+            (
+                page.trigger.clone(),
+                page.container.clone(),
+                page.first_btn.clone(),
+                page.second_btn.clone(),
+            )
+        });
+
+        // Case 1: modal opens with designated `initial_focus = second_btn`; the first
+        // `on_next_frame` runs *before* the modal is drawn (real GPUI frame order).
+        cx.update(|window, cx| {
+            window.focus(&trigger, cx);
+            let mut options = LayerOptions::modal(container.clone(), |_, _| {});
+            options.initial_focus = Some(second_btn.clone());
+            let id = layers::register(options, window, cx);
+            page.update(cx, |page, cx| {
+                page.open = true;
+                page.layer = Some(id);
+                cx.notify();
+            });
+            // Simulate real GPUI: next-frame callback fires BEFORE `window.draw()`.
+            window.simulate_next_frame(cx);
+        });
+        // Now the window draws the newly opened modal, then the deferred callback runs.
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+        assert!(
+            focused(&second_btn, &mut cx),
+            "designated initial_focus must win after the modal's first draw"
+        );
+        assert!(!focused(&container, &mut cx));
+        assert!(!focused(&first_btn, &mut cx));
+
+        // Close and redraw so the modal leaves the dispatch tree again.
+        cx.update(|window, cx| {
+            if let Some(id) = page.update(cx, |page, cx| {
+                page.open = false;
+                cx.notify();
+                page.layer.take()
+            }) {
+                layers::release(id, None, window, cx);
+            }
+        });
+        next_frame(&mut cx);
+
+        // Case 2: modal opens without `initial_focus`, and the caller focuses `container`
+        // (matching Lightbox's `FocusTarget::Shell`). The deferred callback must not
+        // clobber `container` to `first_btn`.
+        cx.update(|window, cx| {
+            window.focus(&trigger, cx);
+            let id = layers::register(
+                LayerOptions::modal(container.clone(), |_, _| {}),
+                window,
+                cx,
+            );
+            let shell = container.clone();
+            window.on_next_frame(move |window, cx| window.focus(&shell, cx));
+            page.update(cx, |page, cx| {
+                page.open = true;
+                page.layer = Some(id);
+                cx.notify();
+            });
+            window.simulate_next_frame(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        cx.run_until_parked();
+        assert!(
+            focused(&container, &mut cx),
+            "explicitly focused modal container must not be overwritten by deferred focus_initial"
+        );
+
+        cx.update(|window, cx| {
+            if let Some(id) = page.update(cx, |page, _| page.layer.take()) {
+                layers::release(id, None, window, cx);
+            }
+        });
+    }
 }

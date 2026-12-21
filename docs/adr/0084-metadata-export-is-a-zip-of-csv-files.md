@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-09
 - Areas: data safety, import and export, tags, backup format
-- Related: [data safety and portability](../subsystems/data-safety-and-portability.md), [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), plan [csv-tag-definitions](../plans/csv-tag-definitions/README.md), plan [tags v2](../plans/tags-v2/README.md) (whose decision "CSV: the format does not change. The backup carries the definitions." this record supersedes), [ADR 0017](0017-export-target-validated-before-creating-folders.md), [ADR 0076](0076-tag-definitions-schema-version-4-and-the-orphan-rule.md), [ADR 0078](0078-meta-tag-search-semantics.md), [ADR 0081](0081-tag-icons-are-32-px.md)
+- Related: [data safety and portability](../subsystems/data-safety-and-portability.md), [search, tags and media groups](../subsystems/search-tags-and-media-groups.md), plan csv-tag-definitions (removed; in Git history), plan tags v2 (removed; in Git history; whose decision "CSV: the format does not change. The backup carries the definitions." this record supersedes), [ADR 0017](0017-export-target-validated-before-creating-folders.md), [ADR 0076](0076-tag-definitions-schema-version-4-and-the-orphan-rule.md), [ADR 0078](0078-meta-tag-search-semantics.md), [ADR 0081](0081-tag-icons-are-32-px.md)
 
 ## Context
 

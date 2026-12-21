@@ -197,9 +197,7 @@ impl TagOperationOutcome {
     /// name, the deleted tag's name.
     pub fn removed_name(&self) -> Option<&str> {
         match self {
-            Self::Renamed { from, summary, .. }
-                if !from.eq_ignore_ascii_case(&summary.tag.name) =>
-            {
+            Self::Renamed { from, summary, .. } if !same_tag_name(from, &summary.tag.name) => {
                 Some(from)
             }
             Self::Deleted { name, .. } => Some(name),
@@ -234,9 +232,14 @@ enum OperationKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum OperationStage {
-    /// The rename asked which tag has the new name; only the reply to this request
-    /// counts.
-    Checking(RequestToken),
+    /// The rename asked which tag has the new name and refreshed the source tag's media
+    /// count; only replies to these requests count. A merge target waits for the fresh
+    /// count before opening [`Self::ConfirmMerge`].
+    Checking {
+        find: RequestToken,
+        count: Option<RequestToken>,
+        target: Option<TagDefinitionRow>,
+    },
     /// The merge confirmation is open: the tag that has the new name.
     ConfirmMerge(TagDefinitionRow),
     /// The delete read the tag's media count; only the reply to this request counts.
@@ -624,11 +627,17 @@ pub struct TagsPage {
     tag_operation: Option<TagOperation>,
 }
 
-/// Whether two name lists hold the same names, whatever their order and ASCII case: the
+/// Whether two tag names match under Unicode lowercase folding (consistent with core
+/// `canonical_key`).
+fn same_tag_name(left: &str, right: &str) -> bool {
+    left.to_lowercase() == right.to_lowercase()
+}
+
+/// Whether two name lists hold the same names, whatever their order and Unicode case: the
 /// core answers meta-tags sorted by name, the draft keeps the order they were typed in.
 fn same_names(left: &[String], right: &[String]) -> bool {
     fn sorted(names: &[String]) -> Vec<String> {
-        let mut names: Vec<String> = names.iter().map(|name| name.to_ascii_lowercase()).collect();
+        let mut names: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
         names.sort_unstable();
         names
     }
@@ -1158,12 +1167,11 @@ impl TagsPage {
         });
     }
 
-    fn reload_definition(&mut self, effects: &mut Vec<TagsEffect>) {
-        let Some(tag_id) = self.editor.as_ref().map(TagEditor::tag_id) else {
-            return;
-        };
+    fn reload_definition(&mut self, effects: &mut Vec<TagsEffect>) -> Option<RequestToken> {
+        let tag_id = self.editor.as_ref().map(TagEditor::tag_id)?;
         let token = self.issue(Pending::Definition { tag_id });
         effects.push(TagsEffect::Call(TagsCall::GetDefinition { token, tag_id }));
+        Some(token)
     }
 
     /// The modal when its tag is loaded.
@@ -1258,21 +1266,28 @@ impl TagsPage {
         };
         let name = editor.name().unwrap_or_default().to_owned();
         editor.notice = None;
-        if to.eq_ignore_ascii_case(&name) {
+        if same_tag_name(&to, &name) {
             return;
         }
         let tag_id = editor.tag_id;
-        let token = self.issue(Pending::FindTag { tag_id });
+        let find_token = self.issue(Pending::FindTag { tag_id });
+        effects.push(TagsEffect::Call(TagsCall::FindTag {
+            token: find_token,
+            name: to.clone(),
+        }));
+        // The merge confirmation shows the tag's media count as it is now.
+        let count_token = self.reload_definition(effects);
         self.tag_operation = Some(TagOperation {
             tag_id,
             name,
-            kind: OperationKind::Rename { to: to.clone() },
-            stage: OperationStage::Checking(token),
+            kind: OperationKind::Rename { to },
+            stage: OperationStage::Checking {
+                find: find_token,
+                count: count_token,
+                target: None,
+            },
             reopen: false,
         });
-        effects.push(TagsEffect::Call(TagsCall::FindTag { token, name: to }));
-        // The merge confirmation shows the tag's media count as it is now.
-        self.reload_definition(effects);
     }
 
     /// Reads the media count of the modal's tag for its delete confirmation.
@@ -1584,19 +1599,20 @@ impl TagsPage {
                         params: Params::new(),
                     });
                 };
-                if name.eq_ignore_ascii_case(own) {
+                if same_tag_name(&name, own) {
                     return Err(StatusMessage::failed(
                         EDITOR_SAVE_ERROR,
                         tag_errors::SELF_LINK,
                     ));
                 }
-                if !names.iter().any(|known| known.eq_ignore_ascii_case(&name)) {
+                if !names.iter().any(|known| same_tag_name(known, &name)) {
                     names.push(name);
                 }
                 Ok(())
             }),
             TagsCommand::RemoveMetaTag(name) => self.edit_meta_tags(|_, names| {
-                names.retain(|known| !known.eq_ignore_ascii_case(js_trim(&name)));
+                let target = js_trim(&name).to_lowercase();
+                names.retain(|known| known.to_lowercase() != target);
                 Ok(())
             }),
             TagsCommand::ShowInGallery => {
@@ -1756,26 +1772,70 @@ impl TagsPage {
                 self.rows.answer(&key, page, token, result);
             }
             (Pending::Definition { tag_id }, TagsReply::Definition(result)) => {
-                let Some(editor) = self.editor_of(tag_id) else {
+                if self.editor_of(tag_id).is_none() {
                     return;
-                };
+                }
+                let rename_waiting = self.tag_operation.as_ref().is_some_and(|operation| {
+                    operation.tag_id == tag_id
+                        && matches!(
+                            operation.stage,
+                            OperationStage::Checking {
+                                count: Some(waiting),
+                                ..
+                            } if waiting == token
+                        )
+                });
                 match result {
-                    Ok(Some(row)) => editor.row = Some(row),
+                    Ok(Some(row)) => {
+                        if let Some(editor) = self.editor_of(tag_id) {
+                            editor.row = Some(row);
+                        }
+                        if rename_waiting {
+                            if let Some(operation) = self.tag_operation.as_mut() {
+                                if let OperationStage::Checking { count, target, .. } =
+                                    &mut operation.stage
+                                {
+                                    *count = None;
+                                    if let Some(target) = target.take() {
+                                        operation.stage = OperationStage::ConfirmMerge(target);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Ok(None) => {
-                        editor.load_error = Some(StatusMessage::failed(
-                            EDITOR_LOAD_ERROR,
-                            tag_errors::TAG_NOT_FOUND,
-                        ));
+                        if let Some(editor) = self.editor_of(tag_id) {
+                            editor.load_error = Some(StatusMessage::failed(
+                                EDITOR_LOAD_ERROR,
+                                tag_errors::TAG_NOT_FOUND,
+                            ));
+                        }
+                        if rename_waiting {
+                            self.drop_operation(StatusMessage::failed(
+                                RENAME_TAG_ERROR,
+                                tag_errors::TAG_NOT_FOUND,
+                            ));
+                        }
                     }
                     Err(error) => {
-                        editor.load_error =
-                            Some(StatusMessage::failed(EDITOR_LOAD_ERROR, error.text()));
+                        let text = error.text().to_owned();
+                        if let Some(editor) = self.editor_of(tag_id) {
+                            editor.load_error =
+                                Some(StatusMessage::failed(EDITOR_LOAD_ERROR, &text));
+                        }
+                        if rename_waiting {
+                            self.drop_operation(StatusMessage::failed(RENAME_TAG_ERROR, text));
+                        }
                     }
                 }
             }
             (Pending::FindTag { tag_id }, TagsReply::Found(result)) => {
                 let checking = self.tag_operation.as_ref().is_some_and(|operation| {
-                    operation.tag_id == tag_id && operation.stage == OperationStage::Checking(token)
+                    operation.tag_id == tag_id
+                        && matches!(
+                            operation.stage,
+                            OperationStage::Checking { find, .. } if find == token
+                        )
                 });
                 if !checking {
                     return;
@@ -1783,12 +1843,26 @@ impl TagsPage {
                 match result {
                     Ok(Some(target)) if target.tag.id != tag_id => {
                         if let Some(operation) = self.tag_operation.as_mut() {
-                            operation.stage = OperationStage::ConfirmMerge(target);
+                            let count_ready = matches!(
+                                operation.stage,
+                                OperationStage::Checking { count: None, .. }
+                            );
+                            if count_ready {
+                                operation.stage = OperationStage::ConfirmMerge(target);
+                            } else if let OperationStage::Checking {
+                                target: pending_target,
+                                ..
+                            } = &mut operation.stage
+                            {
+                                *pending_target = Some(target);
+                            }
                         }
                     }
                     // The name is the tag's own: nothing to rename.
                     Ok(Some(_)) => self.tag_operation = None,
-                    Ok(None) => self.go_ahead(|stage| *stage == OperationStage::Checking(token)),
+                    Ok(None) => self.go_ahead(|stage| {
+                        matches!(stage, OperationStage::Checking { find, .. } if *find == token)
+                    }),
                     Err(error) => {
                         self.drop_operation(StatusMessage::failed(RENAME_TAG_ERROR, error.text()));
                     }

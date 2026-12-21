@@ -12,7 +12,10 @@ use media_tagger_core::models::{
 
 use super::{DeletedSource, LightboxCommand, LightboxEvent, NavigationStatus, MAX_DISCARDED_READS};
 use crate::{
-    backend::{fake::Call, BackendError, FakeBackend, SelectionSpec},
+    backend::{
+        fake::{sequence, Call},
+        BackendError, FakeBackend, SelectionSpec,
+    },
     exec::{Executor, ManualExecutor},
     i18n::Language,
     library::{
@@ -959,8 +962,14 @@ fn dirty_group_drafts_survive_the_details_and_a_tag_save() {
     assert_eq!(fx.view().media_group_order_editor(), "4");
 
     fx.lightbox(LightboxCommand::SetMediaGroupOrderDraft("x7".into()));
-    assert_eq!(fx.view().media_group_order_editor(), "4", "refused whole");
+    assert_eq!(
+        fx.view().media_group_order_editor(),
+        "x7",
+        "invalid draft stays visible"
+    );
+    assert!(!fx.view().media_group_valid());
     fx.lightbox(LightboxCommand::SetMediaGroupOrderDraft("07".into()));
+    assert!(fx.view().media_group_valid());
     fx.save(&["new"]);
     fx.settle();
     assert_eq!(fx.view().media_group_key_editor(), "draft");
@@ -1536,4 +1545,162 @@ fn a_refresh_that_failed_keeps_the_details_over_the_old_row() {
     fx.settle();
     assert_eq!(fx.view().navigation_status(), NavigationStatus::Failed);
     assert_eq!(fx.view().selected().unwrap().summary.width, Some(999));
+}
+
+#[test]
+fn invalid_media_group_order_drafts_stay_visible_and_disable_apply() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    fx.lightbox(LightboxCommand::SetMediaGroupKeyDraft("album".into()));
+
+    for invalid in ["abc", "0", "1.5"] {
+        fx.lightbox(LightboxCommand::SetMediaGroupOrderDraft(invalid.into()));
+        assert_eq!(fx.view().media_group_order_editor(), invalid, "{invalid}");
+        assert!(!fx.view().media_group_valid(), "{invalid}");
+        fx.lightbox(LightboxCommand::SaveMediaGroup);
+        fx.settle();
+        assert!(
+            !fx.backend
+                .calls()
+                .iter()
+                .any(|call| matches!(call, Call::SetAssetMediaGroup { .. })),
+            "invalid order {invalid:?} must not save"
+        );
+    }
+
+    fx.lightbox(LightboxCommand::SetMediaGroupOrderDraft("2".into()));
+    assert_eq!(fx.view().media_group_order_editor(), "2");
+    assert!(fx.view().media_group_valid());
+    fx.lightbox(LightboxCommand::SaveMediaGroup);
+    fx.settle();
+    assert!(fx.backend.calls().contains(&Call::SetAssetMediaGroup {
+        asset_id: 1,
+        media_group_key: Some("album".into()),
+        media_group_order: Some(2.0),
+    }));
+
+    fx.lightbox(LightboxCommand::SetMediaGroupKeyDraft("album".into()));
+    fx.lightbox(LightboxCommand::SetMediaGroupOrderDraft(String::new()));
+    assert_eq!(fx.view().media_group_order_editor(), "");
+    assert!(fx.view().media_group_valid());
+    fx.lightbox(LightboxCommand::SaveMediaGroup);
+    fx.settle();
+    assert!(fx.backend.calls().contains(&Call::SetAssetMediaGroup {
+        asset_id: 1,
+        media_group_key: Some("album".into()),
+        media_group_order: None,
+    }));
+}
+
+#[test]
+fn deleting_an_asset_with_a_failed_tag_intent_removes_its_intent() {
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    fx.backend
+        .on_set_asset_tags(|_, _, _| Err(BackendError::rejected("disk full")));
+    fx.save(&["cat", "new"]);
+    fx.settle();
+    assert!(fx.view().tag_failed());
+    assert_eq!(fx.view().lightbox.retained_intents(), 1);
+
+    fx.lightbox(LightboxCommand::DeleteSelected { request: 1 });
+    fx.settle();
+    assert_eq!(fx.selected_id(), None);
+    assert_eq!(fx.view().lightbox.retained_intents(), 0);
+
+    // Also prune a retained failed intent when the asset is deleted while not selected.
+    fx.open(2);
+    fx.save(&["cat", "another"]);
+    fx.settle();
+    assert!(fx.view().tag_failed());
+    assert_eq!(fx.view().lightbox.retained_intents(), 1);
+    fx.lightbox(LightboxCommand::Close);
+    assert_eq!(fx.view().lightbox.retained_intents(), 1);
+
+    fx.send(RuntimeInput::library(LibraryInput::Mutate {
+        ticket: Ticket(99),
+        mutation: Mutation::DeleteAsset { asset_id: 2 },
+    }));
+    fx.settle();
+    assert_eq!(fx.view().lightbox.retained_intents(), 0);
+}
+
+#[test]
+fn rapid_favorite_toggles_reflect_the_latest_settled_outcome() {
+    // Fail then succeed: the prior failure must not stick once the newer toggle succeeds.
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    let mut replies = sequence([Err(BackendError::rejected("transient")), Ok(())]);
+    fx.backend.on_set_asset_favorite(move |_, _| replies());
+
+    fx.lightbox(LightboxCommand::ToggleFavorite);
+    fx.lightbox(LightboxCommand::ToggleFavorite);
+    assert!(fx.view().favorite_pending());
+    assert_eq!(fx.executor.pending(), 1);
+
+    fx.answer(0);
+    assert!(fx.view().favorite_pending(), "second toggle still queued");
+    assert!(!fx.view().favorite_failed());
+
+    fx.settle();
+    assert_eq!(fx.favorite_saves(), [(1, true), (1, false)]);
+    assert!(!fx.view().favorite_pending());
+    assert!(!fx.view().favorite_failed());
+    assert!(!fx.view().selected().unwrap().summary.is_favorite);
+
+    // Succeed then fail: failure on the latest toggle must still surface Failed.
+    let mut replies = sequence([Ok(()), Err(BackendError::rejected("write failed"))]);
+    fx.backend.on_set_asset_favorite(move |_, _| replies());
+
+    fx.lightbox(LightboxCommand::ToggleFavorite);
+    fx.lightbox(LightboxCommand::ToggleFavorite);
+    assert!(fx.view().favorite_pending());
+
+    fx.answer(0);
+    assert!(fx.view().favorite_pending());
+    assert!(fx.view().selected().unwrap().summary.is_favorite);
+
+    fx.settle();
+    assert!(!fx.view().favorite_pending());
+    assert!(fx.view().favorite_failed());
+    assert!(fx.view().selected().unwrap().summary.is_favorite);
+}
+
+#[test]
+fn rapid_media_group_saves_reflect_the_latest_settled_outcome() {
+    // Fail then succeed: newer save clears the prior failure.
+    let mut fx = Fx::new(3);
+    fx.open(1);
+    let mut replies = sequence([Err(BackendError::rejected("transient")), Ok(())]);
+    fx.backend
+        .on_set_asset_media_group(move |_, _, _| replies());
+
+    fx.lightbox(LightboxCommand::SetMediaGroupKeyDraft("trip-1".into()));
+    fx.lightbox(LightboxCommand::SaveMediaGroup);
+    fx.lightbox(LightboxCommand::SetMediaGroupKeyDraft("trip-2".into()));
+    fx.lightbox(LightboxCommand::SaveMediaGroup);
+    assert!(fx.view().group_pending());
+
+    fx.answer(0);
+    assert!(fx.view().group_pending());
+    assert!(!fx.view().group_failed());
+
+    fx.settle();
+    assert!(!fx.view().group_pending());
+    assert!(!fx.view().group_failed());
+
+    // Succeed then fail: latest failure surfaces Failed.
+    let mut replies = sequence([Ok(()), Err(BackendError::rejected("write failed"))]);
+    fx.backend
+        .on_set_asset_media_group(move |_, _, _| replies());
+
+    fx.lightbox(LightboxCommand::SetMediaGroupKeyDraft("trip-3".into()));
+    fx.lightbox(LightboxCommand::SaveMediaGroup);
+    fx.lightbox(LightboxCommand::SetMediaGroupKeyDraft("trip-4".into()));
+    fx.lightbox(LightboxCommand::SaveMediaGroup);
+    assert!(fx.view().group_pending());
+
+    fx.settle();
+    assert!(!fx.view().group_pending());
+    assert!(fx.view().group_failed());
 }

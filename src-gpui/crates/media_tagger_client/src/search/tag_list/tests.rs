@@ -432,6 +432,34 @@ fn a_double_click_cancels_the_waiting_click() {
     list.handle(TagListInput::ClickTimerFired(token));
     assert_eq!(list.selections().mode("a"), Some(TagSelectionMode::Exclude));
     assert_eq!(list.selections().filter_input(), "-a");
+
+    // On an already excluded tag, cancelling avoids toggling Exclude -> None -> Exclude.
+    let token = timer(&list.handle(TagListInput::Click {
+        tag: "a".into(),
+        count: 1,
+    }));
+    list.handle(TagListInput::DoubleClick { tag: "a".into() });
+    list.handle(TagListInput::ClickTimerFired(token));
+    assert_eq!(list.selections().mode("a"), Some(TagSelectionMode::Include));
+}
+
+#[test]
+fn a_double_click_on_another_tag_flushes_the_waiting_click() {
+    let mut list = opened(&[], page(&["a", "b"], 2));
+    let token = timer(&list.handle(TagListInput::Click {
+        tag: "a".into(),
+        count: 1,
+    }));
+    assert!(list.click_pending());
+    list.handle(TagListInput::DoubleClick { tag: "b".into() });
+    assert!(!list.click_pending());
+    assert_eq!(list.selections().mode("a"), Some(TagSelectionMode::Include));
+    assert_eq!(list.selections().mode("b"), Some(TagSelectionMode::Exclude));
+    // The stale timer for tag "a" must not toggle it back off.
+    list.handle(TagListInput::ClickTimerFired(token));
+    assert_eq!(list.selections().mode("a"), Some(TagSelectionMode::Include));
+    assert_eq!(list.selections().mode("b"), Some(TagSelectionMode::Exclude));
+    assert_eq!(list.selections().filter_input(), "a -b");
 }
 
 #[test]

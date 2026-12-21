@@ -582,3 +582,125 @@ fn tag_editor_autocomplete_popover_animates_enter_exit_and_honors_reduced_motion
         "reduced motion closes popover instantaneously"
     );
 }
+
+#[gpui::test]
+fn arrow_navigation_scrolls_active_tag_editor_suggestion_into_view(cx: &mut TestAppContext) {
+    let tags = [
+        "tag01", "tag02", "tag03", "tag04", "tag05", "tag06", "tag07", "tag08",
+    ];
+    let backend = Arc::new(FakeBackend::new());
+    backend
+        .on_start_asset_query(|_| {
+            Ok(StartAssetQueryResult::Ready {
+                session_id: 1,
+                revision: 1,
+                total: 0,
+                offset: 0,
+                items: Vec::new(),
+            })
+        })
+        .on_list_tags(move |_, _, _| Ok(TagListPage::of_names(tags, tags.len() as i64)));
+    let executor = Arc::new(ManualExecutor::new());
+    let parts = RuntimeParts {
+        config: RuntimeConfig {
+            theme: ThemeName::Dark,
+            palette: Default::default(),
+            language: Language::En,
+            motion: media_tagger_client::prefs::MotionPreference::Reduce,
+            tutorial_completed: true,
+        },
+        backend,
+        prefs: Arc::new(MemoryPrefsStore::default()),
+        executor: executor.clone() as Arc<dyn Executor>,
+    };
+    let window = cx
+        .update(|cx| {
+            init_application(ThemeName::Dark, cx)?;
+            let runtime = cx.new(|cx| Runtime::new(parts, cx));
+            runtime.update(cx, |runtime, cx| {
+                runtime.send(RuntimeInput::RefreshLibrary, cx)
+            });
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::new(
+                        point(px(0.), px(0.)),
+                        gpui::size(px(800.), px(220.)),
+                    ))),
+                    ..WindowOptions::default()
+                },
+                |window, cx| cx.new(|cx| Host::new(runtime, props(&[]), window, cx)),
+            )
+        })
+        .expect("open compact window");
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    cx.update(|window, cx| {
+        window.activate_window();
+        layers::focus_root(window, cx);
+    });
+    let mut fx = Fixture {
+        executor,
+        window,
+        cx,
+    };
+    fx.settle();
+
+    let editor = fx.editor();
+    fx.cx.update(|window, cx| {
+        let handle = editor.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    });
+    fx.settle();
+    fx.type_text("tag");
+    assert_eq!(fx.suggestions().len(), 8);
+
+    let scroll_metrics = |fx: &mut Fixture| {
+        fx.cx.update(|_, cx| {
+            let handle = &editor.read(cx).suggestions_scroll().handle;
+            (
+                f32::from(handle.offset().y),
+                f32::from(handle.max_offset().y),
+            )
+        })
+    };
+    let (initial_y, max_y) = scroll_metrics(&mut fx);
+    assert!(
+        max_y > 0.0,
+        "8 suggestions exceed popover max_height (max_y={max_y})"
+    );
+    assert_eq!(initial_y, 0.0);
+
+    // TagEditor starts with no active item; 8 ArrowDown presses highlight index 7.
+    for _ in 0..8 {
+        fx.key("down");
+    }
+    let (scrolled_y, _) = scroll_metrics(&mut fx);
+    assert!(
+        scrolled_y < 0.0,
+        "ArrowDown scrolls TagEditor suggestions down (offset_y={scrolled_y})"
+    );
+    let list_bounds = fx
+        .cx
+        .debug_bounds(tag_editor::LIST_SELECTOR)
+        .expect("list bounds");
+    let last_bounds = fx
+        .cx
+        .debug_bounds(leak(tag_editor::option_selector(7)))
+        .expect("last option bounds");
+    assert!(
+        last_bounds.top() >= list_bounds.top() - px(1.0)
+            && last_bounds.bottom() <= list_bounds.bottom() + px(1.0),
+        "active last option stays inside popover viewport: {last_bounds:?} vs {list_bounds:?}"
+    );
+
+    // Wrapping Down to index 0 scrolls back to the top item.
+    fx.key("down");
+    let first_bounds = fx
+        .cx
+        .debug_bounds(leak(tag_editor::option_selector(0)))
+        .expect("first option bounds");
+    assert!(
+        first_bounds.top() >= list_bounds.top() - px(1.0)
+            && first_bounds.bottom() <= list_bounds.bottom() + px(1.0),
+        "wrapping to first option scrolls it into view: {first_bounds:?} vs {list_bounds:?}"
+    );
+}

@@ -52,6 +52,37 @@ pub mod chip {
     /// The input keeps this much room (`min-w-[80px]`); the chips before it give way
     /// and show their end.
     pub const INPUT_MIN_WIDTH: f32 = 80.0;
+    /// Width of the left-edge fade scrim painted over overflowing search chips.
+    pub const OVERFLOW_FADE_WIDTH: f32 = 24.0;
+    /// Fraction of `OVERFLOW_FADE_WIDTH` kept fully opaque at the left edge so clipped
+    /// chip text never crashes into the magnifier icon or `+N` badge.
+    pub const OVERFLOW_FADE_SOLID_STOP: f32 = 0.15;
+    /// Horizontal padding inside the compact `+N` hidden-chip count badge.
+    pub const OVERFLOW_BADGE_PADDING_X: f32 = 5.0;
+    /// A chip whose right edge sits within this distance of the chips container's left
+    /// edge is completely hidden behind the opaque start of the fade scrim.
+    pub const OVERFLOW_SOLID_WIDTH: f32 = OVERFLOW_FADE_WIDTH * OVERFLOW_FADE_SOLID_STOP;
+
+    /// Computes how many leading chips are completely hidden past the left edge of the
+    /// chips container (`chips_left`). Returns `0` when all chips fit within
+    /// `available_without_badge` (preventing `+N` oscillation) or when at most one chip
+    /// exists (a single extra-wide chip is partially visible, not hidden).
+    pub fn hidden_overflow_count(
+        chip_rights: &[f32],
+        content_width: f32,
+        chips_left: f32,
+        available_without_badge: f32,
+    ) -> usize {
+        if chip_rights.len() <= 1 || content_width <= available_without_badge + 0.5 {
+            return 0;
+        }
+        let cutoff = chips_left + OVERFLOW_SOLID_WIDTH;
+        chip_rights
+            .iter()
+            .filter(|&&right| right <= cutoff)
+            .count()
+            .min(chip_rights.len().saturating_sub(1))
+    }
 
     /// The fill and the ink of a chip: a tag on `bg_elevated`, an excluded
     /// tag on `danger_subtle`, an operator on `bg_active` (in mono).
@@ -337,5 +368,27 @@ mod tests {
     fn the_list_is_at_most_288_pixels_or_45_percent_of_the_window() {
         assert_eq!(list::max_height(1000.0), 288.0);
         assert_eq!(list::max_height(600.0), 270.0);
+    }
+
+    #[test]
+    fn hidden_overflow_count_handles_fit_single_wide_and_multiple_hidden_chips() {
+        use super::chip;
+        // All chips fit without a badge -> 0 hidden.
+        assert_eq!(
+            chip::hidden_overflow_count(&[60.0, 120.0, 180.0], 180.0, 0.0, 200.0),
+            0
+        );
+        // Single extra-wide chip overflowing on the left -> 0 hidden (still visible).
+        assert_eq!(chip::hidden_overflow_count(&[200.0], 400.0, 0.0, 200.0), 0);
+        // Multiple chips: first two end at or behind the solid fade edge, third is visible.
+        assert_eq!(
+            chip::hidden_overflow_count(&[-50.0, 2.0, 40.0, 100.0, 160.0], 300.0, 0.0, 160.0),
+            2
+        );
+        // Never reports every chip hidden when at least one chip exists.
+        assert_eq!(
+            chip::hidden_overflow_count(&[-50.0, -10.0], 300.0, 0.0, 100.0),
+            1
+        );
     }
 }

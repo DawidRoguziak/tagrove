@@ -205,9 +205,9 @@ pub(super) fn parse_table<const N: usize>(
     max_field_bytes: usize,
     mut row: impl FnMut(usize, [&str; N]) -> AppResult<()>,
 ) -> AppResult<()> {
-    let mut reader = csv::ReaderBuilder::new()
-        .trim(csv::Trim::All)
-        .from_reader(reader);
+    let mut reader = csv::ReaderBuilder::new().trim(csv::Trim::All).from_reader(
+        crate::services::csv_service::BomStrippingReader::new(reader),
+    );
     let found = reader
         .headers()
         .map_err(|error| format!("{file}: invalid CSV header: {error}"))?
@@ -402,6 +402,22 @@ mod tests {
         assert!(parse("a,b\n\"open,2\n", 10, 64)
             .unwrap_err()
             .contains("invalid CSV record at row 2"));
+
+        // Leading UTF-8 BOM is stripped before matching headers.
+        let mut bom_seen = Vec::new();
+        parse_table(
+            "t.csv",
+            Cursor::new("\u{FEFF}\"a\",b\n1,2\n"),
+            ["a", "b"],
+            10,
+            64,
+            |row, cells| {
+                bom_seen.push((row, cells[0].to_string(), cells[1].to_string()));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(bom_seen, [(2, "1".into(), "2".into())]);
     }
 
     #[test]

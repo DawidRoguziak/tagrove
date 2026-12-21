@@ -390,3 +390,57 @@ fn dismissing_retains_frozen_frame_during_fade_out_and_drops_textures_after(
     assert_eq!(player.read_with(&cx, |p, _| p.cached_frames()), 0);
     assert_eq!(player.read_with(&cx, |p, _| p.retired_pictures()), 0);
 }
+
+#[gpui::test]
+fn step_dots_stay_centered_and_stationary_across_slide_11_and_slide_12(cx: &mut TestAppContext) {
+    let fixture = Fixture::empty();
+    let (_window, mut cx) = open_with(&fixture, false, MotionPreference::Reduce, cx);
+
+    let dot_0_id: &'static str = Box::leak(dot_id(0).to_string().into_boxed_str());
+    let dot_10_id: &'static str = Box::leak(dot_id(10).to_string().into_boxed_str());
+    let dot_11_id: &'static str = Box::leak(dot_id(11).to_string().into_boxed_str());
+
+    let dot_0_slide_1 = bounds(dot_0_id, &mut cx);
+
+    // Jump to Slide 11 (index 10).
+    click(dot_10_id, &mut cx);
+    let stage_11 = bounds(TUTORIAL_STAGE_SELECTOR, &mut cx);
+    let dot_0_slide_11 = bounds(dot_0_id, &mut cx);
+    let dot_11_slide_11 = bounds(dot_11_id, &mut cx);
+    let dots_center_11 =
+        (f32::from(dot_0_slide_11.left()) + f32::from(dot_11_slide_11.right())) / 2.0;
+
+    // Step Right to Slide 12 (index 11 — Skip disappears, Next becomes Get started).
+    cx.simulate_keystrokes("right");
+    cx.run_until_parked();
+    next_frame(&mut cx);
+    assert!(!drawn(TUTORIAL_SKIP_ID, &mut cx));
+    assert!(drawn(TUTORIAL_FINISH_ID, &mut cx));
+
+    let stage_12 = bounds(TUTORIAL_STAGE_SELECTOR, &mut cx);
+    let dot_0_slide_12 = bounds(dot_0_id, &mut cx);
+    let dot_11_slide_12 = bounds(dot_11_id, &mut cx);
+    let dots_center_12 =
+        (f32::from(dot_0_slide_12.left()) + f32::from(dot_11_slide_12.right())) / 2.0;
+
+    assert_eq!(
+        f32::from(dot_0_slide_11.origin.x),
+        f32::from(dot_0_slide_12.origin.x),
+        "tutorial-dot-0 x-position must not shift between slide 11 and slide 12"
+    );
+    assert_eq!(
+        f32::from(dot_0_slide_1.origin.x),
+        f32::from(dot_0_slide_12.origin.x),
+        "tutorial-dot-0 x-position stays identical from slide 1 to slide 12"
+    );
+    assert!(
+        (dots_center_11 - f32::from(stage_11.center().x)).abs() <= 1.0,
+        "dots strip is centered on slide 11 ({dots_center_11} vs {})",
+        f32::from(stage_11.center().x)
+    );
+    assert!(
+        (dots_center_12 - f32::from(stage_12.center().x)).abs() <= 1.0,
+        "dots strip is centered on slide 12 ({dots_center_12} vs {})",
+        f32::from(stage_12.center().x)
+    );
+}

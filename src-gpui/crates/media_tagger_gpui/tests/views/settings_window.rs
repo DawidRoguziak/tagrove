@@ -1661,3 +1661,68 @@ fn scan_show_more_animates_extra_roots_height_and_snaps_under_reduced_motion(
     click(settings::EXPAND_ROOTS_ID, &fixture, &mut cx);
     assert!(cx.debug_bounds("settings-scan-extra-roots").is_none());
 }
+
+/// Regression (BUG-25a): collapsing the extra scan-roots drawer tracks `panel_focus` on
+/// its collapsing container so focus evacuates back to `Show more` and Tab / Shift+Tab
+/// skip the collapsing root rows throughout the 110ms exit transition.
+#[gpui::test]
+fn closing_extra_scan_roots_drawer_evacuates_focus_and_blocks_tab_during_collapse(
+    cx: &mut TestAppContext,
+) {
+    const ROOTS: [&str; 5] = ["/media/a", "/media/b", "/media/c", "/media/d", "/media/e"];
+    let fixture = Fixture::with_roots(&ROOTS);
+    let (window, mut cx) = open_settings(&fixture, cx);
+
+    click(settings::EXPAND_ROOTS_ID, &fixture, &mut cx);
+    pass(std::time::Duration::from_millis(160), &fixture, &mut cx);
+    assert!(cx.debug_bounds("settings-scan-extra-roots").is_some());
+
+    let (panel_focus, trigger_focus) = settings_view(&window, &cx).read_with(&cx, |page, cx| {
+        let disclosure = page.roots_disclosure().read(cx);
+        (
+            disclosure.panel_focus().clone(),
+            gpui::Focusable::focus_handle(disclosure, cx),
+        )
+    });
+
+    // Move focus into an extra root row by Shift+Tabbing backward from the Show less button.
+    cx.update(|window, cx| window.focus(&trigger_focus, cx));
+    settle(&fixture, &mut cx);
+    cx.simulate_keystrokes("shift-tab");
+    settle(&fixture, &mut cx);
+    assert!(
+        cx.update(|window, cx| panel_focus.contains_focused(window, cx)),
+        "Shift+Tab from Show less must enter the expanded extra roots drawer"
+    );
+
+    // Begin collapsing (110ms): focus must evacuate immediately to `trigger_focus` (`Show more`),
+    // and Shift+Tab / Tab during collapse must skip every control inside `panel_focus`.
+    click(settings::EXPAND_ROOTS_ID, &fixture, &mut cx);
+    pass(std::time::Duration::from_millis(55), &fixture, &mut cx);
+    assert!(
+        cx.debug_bounds("settings-scan-extra-roots").is_some(),
+        "extra roots drawer stays mounted mid-close"
+    );
+    assert!(
+        !cx.update(|window, cx| panel_focus.contains_focused(window, cx)),
+        "collapsing extra roots drawer must evacuate focus"
+    );
+
+    cx.update(|window, cx| window.focus(&trigger_focus, cx));
+    settle(&fixture, &mut cx);
+    cx.simulate_keystrokes("shift-tab");
+    settle(&fixture, &mut cx);
+    assert!(
+        !cx.update(|window, cx| panel_focus.contains_focused(window, cx)),
+        "Shift+Tab must skip the collapsing extra roots drawer"
+    );
+    cx.simulate_keystrokes("tab");
+    settle(&fixture, &mut cx);
+    assert!(
+        !cx.update(|window, cx| panel_focus.contains_focused(window, cx)),
+        "Tab must skip the collapsing extra roots drawer"
+    );
+
+    pass(std::time::Duration::from_millis(80), &fixture, &mut cx);
+    assert!(cx.debug_bounds("settings-scan-extra-roots").is_none());
+}

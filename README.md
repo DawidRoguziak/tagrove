@@ -95,7 +95,7 @@ Choose Light or Dark mode, four palettes (Indigo & Amber, Primer, Obsidian, Teal
 
 ## License & privacy
 
-Tagrove is free software, licensed under [GPL-3.0-or-later](LICENSE). Third-party components keep their own licenses; see [licenses and corresponding sources](docs/development/linux-packaging.md#licenses-and-corresponding-sources).
+Tagrove is free software, licensed under [GPL-3.0-or-later](LICENSE). Third-party components keep their own licenses; see [SOURCE-NOTICE.txt](packaging/linux/SOURCE-NOTICE.txt).
 
 Everything stays on your machine: the library is a local SQLite database, with no account, no cloud service and no telemetry. Tagrove can rename and permanently delete files, so **back up your media** before bulk changes. Read the [privacy notice](PRIVACY.md) for details. The license and privacy notice are also available offline in **Settings → About**.
 
@@ -145,5 +145,3 @@ Packages are built in Docker:
 ./scripts/build-linux-docker.sh --format flatpak    # or: appimage | native
 flatpak install --user ./artifacts/linux/flatpak/Tagrove-*.flatpak
 ```
-
-More detail: [setup and build](docs/development/setup-and-build.md) · [Linux packaging](docs/development/linux-packaging.md) · [architecture](docs/architecture/system-overview.md) · [testing](docs/development/testing.md)

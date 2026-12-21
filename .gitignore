@@ -67,6 +67,6 @@ Desktop.ini
 /.release-source/
 **/__pycache__/
 
-# Local multi-agent review reports and evidence
+# Local documentation and multi-agent review reports
 /raports/
-/docs/review/
+/docs/
